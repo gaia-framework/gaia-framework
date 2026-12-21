@@ -17,7 +17,8 @@ describe('SubagentPolicyResolver', () => {
     config.getOptional.callsFake(key => values[typeof key === 'string' ? key : key.join('.')] as never);
 
     return new SubagentPolicyResolver(config, () => ({
-      names: () => new Set(['calculator', 'workspace', 'memory']),
+      names: selection => new Set(['calculator', 'workspace', 'memory',
+        ...(selection === 'implicit' ? [] : ['panel', 'render_panel'])]),
       resolveFunctions: names => new Set(names.flatMap(name => name === 'workspace'
         ? ['workspace_create', 'workspace_execute'] : name === 'knowledgeGraph'
           ? ['get_user_facts', 'store_user_fact'] : [name])),
@@ -31,6 +32,15 @@ describe('SubagentPolicyResolver', () => {
     assert.equal(policy.isEnabled({}, { delegation: { enabled: true } }), true);
     assert.equal(policy.isEnabled({ delegation: { enabled: false } }, { delegation: { enabled: true } }), false);
     assert.equal(resolver({ 'runs.subagents.enabled': false }).isEnabled({ delegation: { enabled: true } }), false);
+  });
+
+  it('excludes per-message tools from both parent and configured worker permissions', () => {
+    const policy = resolver({ 'runs.subagents.allowedTools': ['render_panel', 'calculator'] });
+    const worker = policy.resolveConfiguration({
+      model: 'parent/model', delegationTools: [{ name: 'panel' }, { name: 'dynamic' }],
+    });
+
+    assert.deepEqual(worker.tools, [{ name: 'dynamic' }, { name: 'calculator' }]);
   });
 
   it('limits specialist tools to authorized functions without inheriting private memory or recall', () => {

@@ -9,6 +9,7 @@ import { useMessages } from './useMessages';
 import type { MessageContentItem } from '../types';
 import { createRunFailureNotice, retainIntermediateContent } from '../utils/runMessageUtils';
 import { retainToolContent } from '../utils/toolPresentation';
+import { enabledSettingToolNames } from '../utils/runTools';
 import type { VoiceDelegationMode, VoiceModel, VoiceTranscriptEntry } from '@gaia-framework/browser-sdk';
 import { useLiveVoiceProtocol } from './voice/useLiveVoiceProtocol';
 import { useAuth } from './useAuth';
@@ -817,9 +818,7 @@ export function useVoiceChat({
     }
 
     if (settings.realtimeUseSelectedTools) {
-      payload.tools = Object.entries(settings.enabledTools ?? {})
-        .filter(([, enabled]) => enabled)
-        .map(([name]) => ({ name }));
+      payload.tools = enabledSettingToolNames(settings.enabledTools).map(name => ({ name }));
     }
 
     const voice = sessionVoice?.trim() || settings.realtimeVoice?.trim();

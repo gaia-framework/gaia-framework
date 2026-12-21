@@ -65,8 +65,8 @@ export class RegisteredToolSelectionCatalog implements ToolSelectionCatalog {
     return coverage.size ? Object.fromEntries(coverage) : undefined;
   }
 
-  names(): ReadonlySet<string> {
-    const registered = this.tools.getAllSupportedTools();
+  names(selection: 'all' | 'implicit' = 'all'): ReadonlySet<string> {
+    const registered = this.tools.getAllSupportedTools(selection);
 
     return new Set([
       ...registered.flatMap(tool => [tool.id, ...tool.functions.map(fn => fn.name)]),

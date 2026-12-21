@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { AnswerHistory } from '../InteractiveAnswer/AnswerHistory';
+import { useContext, useRef, useState } from 'react';
 import Collapse from '@mui/material/Collapse';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
@@ -7,10 +8,13 @@ import type { ToolInvocationContentItem } from '../../../types';
 import ToolApprovalContent from './ToolApprovalContent';
 import ToolInvocationDetails from './ToolInvocationDetails';
 import ToolResultMedia, { type ImageResultKind } from './ToolResultMedia';
-import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+import { hasRenderableToolContent, isInteractiveAnswer } from '../../../utils/toolPresentation';
+import InteractiveAnswer from '../InteractiveAnswer/InteractiveAnswer';
+import type { AppendedAnswer } from '../InteractiveAnswer/appendAnswers';
 
 type ToolInvocationContentProps = {
   item: ToolInvocationContentItem;
+  appended?: AppendedAnswer;
   fallbackId: string;
   parentRunId?: string;
   showDetails?: boolean;
@@ -52,11 +56,12 @@ function getImageResultKind(item: ToolInvocationContentItem): ImageResultKind | 
   return undefined;
 }
 
-const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, fallbackId, showDetails = true, onApprovalDecision }) => {
+const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, appended, fallbackId, showDetails = true, onApprovalDecision }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [decisionInFlight, setDecisionInFlight] = useState<{ approvalRequestId: string; decision: 'approve' | 'reject' } | null>(null);
   const submittedApprovals = useRef(new Set<string>());
   const [failedDecisionId, setFailedDecisionId] = useState<string>();
+  const history = useContext(AnswerHistory);
   const toolInvocationId = item.toolInvocationId ?? fallbackId;
   const showDetailsToggle = hasDetails(item);
   const pendingApproval = item.pendingApproval;
@@ -84,6 +89,22 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, fal
   };
 
   if (!hasRenderableToolContent(item, showDetails)) return null;
+
+  if (isInteractiveAnswer(item) && item.status === 'completed' && !pendingApproval) {
+    if (appended && appended.calls[0] !== item) return null;
+    return (
+      <InteractiveAnswer
+        key={JSON.stringify([history?.owner, toolInvocationId])}
+        entry={history?.entries.get(item)}
+        storage={history?.storage}
+        result={appended?.result ?? item.displayResult}
+        invocation={toolInvocationId}
+        details={showDetails && showDetailsToggle && (appended?.calls ?? [item]).map(call => (
+          <ToolInvocationDetails key={call.toolInvocationId} item={call} hideMedia />
+        ))}
+      />
+    );
+  }
 
   return (
     <div className="tool-invocation-block">

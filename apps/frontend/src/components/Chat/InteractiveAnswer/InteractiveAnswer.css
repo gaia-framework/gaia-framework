@@ -1,0 +1,454 @@
+.interactive-answer {
+  --answer-bg: #fff;
+  --answer-panel: #f7f8fa;
+  --answer-line: #dfe3e7;
+  --answer-secondary: #525e68;
+  --answer-accent: #086ba7;
+  --answer-tint: #e6f4fc;
+  --answer-track: #e5e9ed;
+  --answer-fill: #2286bb;
+  background: var(--answer-bg);
+  border: 1px solid var(--answer-line);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-height: 1.4;
+  width: 100%;
+  container-type: inline-size;
+}
+
+.answer-guidance,
+.answer-sync,
+.answer-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .6rem 1rem;
+  margin: 0;
+  font-size: .825rem;
+  color: var(--answer-secondary);
+}
+
+.answer-sync {
+  justify-content: space-between;
+  border-top: 1px solid var(--answer-line);
+}
+
+.answer-guidance {
+  background: var(--answer-panel);
+}
+
+.interactive-answer .answer-version button,
+.interactive-answer .answer-sync button {
+  background: none;
+  border: 0;
+  border-radius: .375rem;
+  padding: .25rem 0;
+  color: var(--answer-accent);
+  cursor: pointer;
+}
+
+.answer-version button:hover,
+.answer-sync button:hover {
+  text-decoration: underline;
+}
+
+.App.dark .interactive-answer {
+  --answer-bg: #242424;
+  --answer-panel: #2d2d2d;
+  --answer-line: #414141;
+  --answer-secondary: #bdbdbd;
+  --answer-accent: #81ceff;
+  --answer-tint: #223948;
+  --answer-track: #414141;
+  --answer-fill: #70c6fa;
+}
+
+.message.assistant:has(.answer-host) {
+  width: min(100%, 46rem);
+}
+
+.answer-host {
+  min-width: 0;
+  width: 100%;
+  margin-block: 0.4rem;
+}
+
+.answer-limit {
+  margin-block: .6rem;
+  padding-inline-start: .8rem;
+  border-inline-start: 3px solid color-mix(in srgb, currentColor 32%, transparent);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.interactive-answer button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2rem;
+  border-radius: .55rem;
+  transition: background-color .15s ease;
+}
+
+.interactive-answer button:focus-visible,
+.answer-task input:focus-visible + .answer-box {
+  outline: 2px solid var(--answer-accent);
+  outline-offset: 2px;
+}
+
+.interactive-answer button:disabled {
+  opacity: .4;
+}
+
+.interactive-answer button svg {
+  flex: none;
+}
+
+.answer-heading {
+  display: flex;
+  align-items: center;
+  padding-right: .7rem;
+}
+
+.interactive-answer .answer-mode {
+  color: var(--answer-secondary);
+  padding: .45rem .6rem;
+  font-size: .84rem;
+  white-space: nowrap;
+}
+
+.answer-details {
+  margin-top: .4rem;
+  font-size: .81rem;
+}
+
+.answer-details > summary {
+  width: fit-content;
+  padding-block: .35rem;
+  line-height: 1.5;
+  cursor: pointer;
+  opacity: .8;
+}
+
+/* The normal tool header overlaps its panel. Keep this disclosure separate. */
+.message.assistant .answer-details > .tool-invocation-details {
+  max-width: 100%;
+  margin: .25rem 0 .75rem;
+  padding: 0;
+}
+
+.answer-text h4 {
+  margin: 0 0 .35rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.answer-text section + section {
+  margin-top: 1rem;
+}
+
+.answer-text p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.answer-text li strong {
+  font-weight: 625;
+}
+
+.answer-text ul {
+  margin: .5rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+
+.answer-text li + li {
+  margin-top: .35rem;
+}
+
+.interactive-answer .answer-title {
+  display: flex;
+  gap: .65rem;
+  flex: 1;
+  min-width: 0;
+  font-size: 1.06rem;
+  font-weight: 650;
+  text-align: left;
+  padding: 1rem 1.15rem;
+  border-radius: 1rem;
+}
+
+.answer-title span,
+.answer-row > :first-child {
+  margin-right: auto;
+  min-width: 0;
+}
+
+.answer-title svg:first-child {
+  color: var(--answer-accent);
+  font-size: 1.15rem;
+}
+
+.answer-title svg:last-child,
+.answer-section output,
+.answer-section small {
+  color: var(--answer-secondary);
+}
+
+.answer-section {
+  border-top: 1px solid var(--answer-line);
+  padding: .95rem 1.15rem 1.1rem;
+}
+
+.answer-row, .answer-filters {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.answer-row h4 {
+  margin: 0 auto 0 0;
+  font-size: .96rem;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.answer-section output {
+  font-variant-numeric: tabular-nums;
+  font-size: .82rem;
+}
+
+.answer-section button {
+  font-size: .84rem;
+  font-weight: 550;
+  padding: .35rem .65rem;
+  border: 1px solid var(--answer-line);
+}
+
+.answer-section button.answer-icon {
+  font-size: 1rem;
+  padding: .4rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.answer-section button[aria-pressed="true"] {
+  color: var(--answer-accent);
+  background-color: var(--answer-tint);
+  border-color: var(--answer-accent);
+}
+
+@media (hover: hover) {
+  .interactive-answer button:enabled:hover,
+  .answer-task:hover {
+    background-color: var(--answer-panel);
+  }
+}
+
+.answer-section small {
+  display: block;
+  font-size: .87rem;
+  line-height: 1.45;
+  margin-top: .2rem;
+}
+
+.answer-section progress,
+.answer-track {
+  display: block;
+  appearance: none;
+  height: .38rem;
+  width: 100%;
+  border: none;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--answer-track);
+}
+
+.answer-section progress {
+  margin: .6rem 0 .5rem;
+}
+
+.answer-section progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.answer-section progress::-webkit-progress-value,
+.answer-track div {
+  background: var(--answer-fill);
+  border-radius: inherit;
+  height: 100%;
+}
+
+.answer-section progress::-moz-progress-bar {
+  background: var(--answer-fill);
+}
+
+.answer-task {
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: .7rem;
+  margin: 0 -.5rem;
+  padding: .65rem .5rem;
+  border-radius: .6rem;
+  font-size: .94rem;
+}
+
+.answer-task input {
+  position: absolute;
+  height: 1.2rem;
+  width: 1.2rem;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.answer-task strong {
+  font-weight: 550;
+}
+
+.answer-box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: .35rem;
+  border: 1.5px solid var(--answer-secondary);
+  margin-top: .1rem;
+}
+
+.answer-task input:checked + .answer-box {
+  color: var(--answer-bg);
+  border-color: var(--answer-accent);
+  background: var(--answer-accent);
+}
+
+.answer-task input:checked ~ span strong {
+  color: var(--answer-secondary);
+  text-decoration: line-through;
+}
+
+.answer-grid {
+  display: grid;
+  gap: .6rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  margin-top: .75rem;
+}
+
+.answer-filters {
+  margin-top: .65rem;
+}
+
+.answer-option,
+.answer-flashcard {
+  background: var(--answer-panel);
+  padding: .9rem;
+  border-radius: .75rem;
+}
+
+.answer-option span {
+  display: block;
+  margin-block: .25rem .45rem;
+  font-size: .93rem;
+  font-weight: 550;
+  color: var(--answer-accent);
+}
+
+.answer-series {
+  display: grid;
+  grid-template-columns: fit-content(33%) minmax(0, 1fr) fit-content(24%);
+  gap: .65rem 1rem;
+  margin-top: .8rem;
+}
+
+.answer-stat {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  font-size: .91rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-stat small {
+  grid-column: 1 / -1;
+}
+
+.answer-stat strong {
+  text-align: right;
+}
+
+.answer-track {
+  height: .62rem;
+}
+
+.answer-flashcard {
+  display: grid;
+  align-content: center;
+  text-align: center;
+  gap: .75rem;
+  min-height: 8rem;
+  margin-block: .75rem;
+}
+
+.answer-flashcard div {
+  color: var(--answer-accent);
+}
+
+@container (max-width: 25rem) {
+  .answer-series {
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  }
+  .answer-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-block: .35rem .1rem;
+  }
+  .answer-mode span {
+    display: none;
+  }
+  .interactive-answer .answer-title svg:first-child {
+    display: none;
+  }
+  .interactive-answer .answer-title {
+    gap: .35rem;
+    font-size: 1rem;
+    padding-block: .8rem;
+  }
+  .interactive-answer .answer-mode {
+    justify-content: center;
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    font-size: 1.1rem;
+  }
+  .answer-section, .interactive-answer .answer-title {
+    padding-inline: .85rem;
+  }
+  .answer-row h4 {
+    flex: 1 0 100%;
+  }
+  .answer-row output {
+    margin-right: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .answer-details > summary {
+    padding-block: .8rem;
+  }
+
+  .interactive-answer .answer-version button,
+  .interactive-answer .answer-sync button,
+  .answer-section button, .interactive-answer .answer-mode {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    justify-content: center;
+  }
+}

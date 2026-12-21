@@ -90,6 +90,7 @@ import { RunLiveEventBuffer } from "../../../domain/services/runs/RunLiveEventBu
 import { Conversation } from "../../../domain/models/conversation/Conversation.js";
 import { Assistant } from "../../../domain/models/assistants/Assistant.js";
 import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
+import { inheritedToolSelection } from "../../../domain/services/tools/InheritedToolSelection.js";
 import { RunRecoverySnapshotService } from "../../../domain/services/runs/RunRecoverySnapshotService.js";
 import type { RunRecoverySnapshot } from "../../../domain/models/runs/RunRecoverySnapshot.js";
 import { RunApprovalDecisionAuditInput, RunApprovalService } from "../../../domain/services/runs/RunApprovalService.js";
@@ -1544,8 +1545,8 @@ export class RunAppServiceImpl implements RunAppService {
 
       const contextScope = await this.scopes!.resolve(dto.userId, dto.conversationId, watcher?.contextScope);
 
-      const identityConversationId = (dto.origin ?? 'interactive') === 'interactive' && !watcher &&
-        conversation.purpose !== 'subagent' ? dto.conversationId : undefined;
+      const interactive = (dto.origin ?? 'interactive') === 'interactive' && !watcher && conversation.purpose !== 'subagent';
+      const identityConversationId = interactive ? dto.conversationId : undefined;
       const identityQuery = identityConversationId
         ? requestMessage.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ').slice(0, 512)
         : undefined;
@@ -1624,9 +1625,10 @@ export class RunAppServiceImpl implements RunAppService {
       const delegationEnabled = !watcher && !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
-      let selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      const personalChat = interactive && !conversation.assistantId && !voice;
+      let selectedTools = this.resolveTools(personalChat, dto.tools, conversation.tools, assistant?.tools);
       if (contextScope.fresh) {
-        selectedTools = (selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+        selectedTools = (selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
           .filter(tool => !isMemoryToolReference(tool.name));
         instructions += '\n' + freshChatGuidance;
       } else if (conversation.workUpdates === 'on_request' && !watcher) {
@@ -1637,7 +1639,7 @@ export class RunAppServiceImpl implements RunAppService {
         instructions = [instructions, 'Use edit_image on the painted area of the first attached image. Omit the optional model argument; GAIA applies the editor selected by the user.'].filter(Boolean).join('\n');
       }
       const tools = delegationEnabled
-        ? [...(selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+        ? [...(selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
           .filter(tool => !isSubagentTool(tool.name)), ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
@@ -1855,23 +1857,15 @@ export class RunAppServiceImpl implements RunAppService {
   }
 
   private resolveTools(
+    personalChat: boolean,
     requestedTools?: ToolReference[] | null,
     conversationTools?: ToolReference[] | null,
     assistantTools?: ToolReference[] | null,
   ): ToolReference[] | undefined {
-    if (requestedTools !== undefined && requestedTools !== null) {
-      return requestedTools;
-    }
+    if (personalChat && requestedTools != null) return requestedTools;
 
-    if (conversationTools !== undefined && conversationTools !== null) {
-      return conversationTools;
-    }
-
-    if (assistantTools !== undefined && assistantTools !== null) {
-      return assistantTools;
-    }
-
-    return undefined;
+    const inherited = requestedTools ?? conversationTools ?? assistantTools;
+    return inherited ? inheritedToolSelection(inherited, this.toolCatalog) : undefined;
   }
 
   private async appendAndPublish(event: RunEvent, run?: Run): Promise<void> {

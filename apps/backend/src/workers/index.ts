@@ -4,5 +4,6 @@ import { initializeGaiaTelemetry } from '@gaia-framework/backend-core/instrument
 await initializeGaiaTelemetry();
 
 const { startCombinedWorkers } = await import('@gaia-framework/backend-core');
+const { interactiveAnswerTools } = await import('../interactiveAnswers.js');
 
-await startCombinedWorkers();
+await startCombinedWorkers({ tools: interactiveAnswerTools() });

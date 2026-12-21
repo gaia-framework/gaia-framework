@@ -1,5 +1,12 @@
+import { interactiveFunction, isPresentationName } from './toolPresentation';
+
 export interface RunToolReference {
   name?: string | null;
+}
+
+export function personalChatTools(names: string[] | undefined, supportsTools?: boolean, imagesOnly?: boolean) {
+  if (imagesOnly) return [];
+  return supportsTools ? names : names?.filter(name => name !== interactiveFunction);
 }
 
 export interface RunToolAssistant {
@@ -10,7 +17,9 @@ export function enabledSettingToolNames(
   enabledTools?: Record<string, boolean> | null,
 ): string[] {
   return Object.entries(enabledTools ?? {})
-    .filter(([, enabled]) => enabled)
+    // Older previews saved presentation in the shared Settings object. Only
+    // scoped, verified preferences may add it to personal chat now.
+    .filter(([name, enabled]) => enabled && !isPresentationName(name))
     .map(([name]) => name);
 }
 
@@ -26,7 +35,7 @@ export function assistantToolNames(assistant?: RunToolAssistant | null): string[
 
   return tools
     .map(tool => tool?.name?.trim())
-    .filter((name): name is string => Boolean(name));
+    .filter((name): name is string => !!name && !isPresentationName(name));
 }
 
 export function resolveRunToolNames(

@@ -92,7 +92,7 @@ export class WorkflowCapabilityAccess {
     const available = new Set(allowed.map((tool) => tool.name));
     for (const name of names) {
       const registration = this.services.registry.findToolForFunction(name);
-      if (!available.has(name) || !registration || registration.id === 'workflows') {
+      if (!available.has(name) || !registration || registration.requiresExplicitSelection || registration.id === 'workflows') {
         throw new AppError(403, 'A workflow function is unavailable in its bound scope.', {
           code: 'workflow_function_unavailable',
         });

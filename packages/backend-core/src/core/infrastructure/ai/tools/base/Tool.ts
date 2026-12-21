@@ -23,6 +23,8 @@ export interface Tool {
   description: string;
   /** Requires trusted durable Run context; unavailable on legacy direct realtime. */
   requiresDurableRun?: boolean;
+  /** Listed for discovery, but excluded from implicit tool selections. */
+  requiresExplicitSelection?: boolean;
 
   voiceResource?: VoiceResourceReader;
   getFunctions?(): ToolFunctionSpec[];

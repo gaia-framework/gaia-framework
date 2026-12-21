@@ -9,6 +9,7 @@ import type { Conversation } from '../../../domain/models/conversation/Conversat
 import type { SubagentConfiguration, SubagentLimits } from '../../../domain/models/subagents/Subagent.js';
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { resolveSubagentTools } from '../../../domain/services/subagents/SubagentToolPolicy.js';
+import { inheritedToolSelection } from '../../../domain/services/tools/InheritedToolSelection.js';
 import { defaultSubagentScheduling, type SubagentScheduling } from '../../../domain/models/subagents/SubagentScheduling.js';
 
 type ParentDefaults = Pick<SubagentConfiguration, 'model' | 'settings'> & {
@@ -58,7 +59,7 @@ export class SubagentPolicyResolver {
       traceContext: this.traces?.capture(),
       model: specialist?.model ?? parent.model,
       settings: specialist && specialist.model !== parent.model ? undefined : parent.settings,
-      tools: resolveSubagentTools(scope, requested),
+      tools: inheritedToolSelection(resolveSubagentTools(scope, requested), catalog),
       instructions: [specialist?.instructions, this.prompts.childCoordination].filter(Boolean).join('\n\n'),
     };
   }

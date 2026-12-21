@@ -248,7 +248,8 @@ export class GaiaWatcherRuntime implements WatcherRuntime {
 
     for (const name of names) {
       const tool = this.services.registry.findToolForFunction(name);
-      if (!tool || tool.id === "watchers" || !available.has(name) || selected && !selected.includes(name)) {
+      // A per-message opt-in cannot authorize unattended observations or future Runs.
+      if (!tool || tool.requiresExplicitSelection || tool.id === "watchers" || !available.has(name) || selected && !selected.includes(name)) {
         throw new WatcherAttentionRequired("A selected watcher function is no longer available in this scope.");
       }
     }

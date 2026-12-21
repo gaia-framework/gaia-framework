@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import type { ConnectedDevice, ToolInfo } from '@gaia-framework/browser-sdk';
 import WatcherArguments from './WatcherArguments';
 import { useServices } from '../../hooks/useServices';
+import { isPresentationName, regularTools } from '../../utils/toolPresentation';
 
 type CatalogFunction = Pick<ToolInfo['functions'][number], 'name' | 'description' | 'parameters'>;
 const filterFunctions = createFilterOptions<CatalogFunction>({
@@ -41,7 +42,7 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
       try {
         if (source.kind === 'tool') {
           const catalog = await toolService.listTools();
-          if (current) setTools(catalog);
+          if (current) setTools(regularTools(catalog));
         } else {
           const catalog = await connectedDevicesService.listDevices();
           if (current) setDevices(catalog.filter(device => device.status !== 'revoked'));
@@ -58,7 +59,7 @@ export default function WatcherSourceFields({ source, onChange }: Readonly<Sourc
   }, [source.kind, toolService, connectedDevicesService]);
 
   const functions = tools.filter(tool => tool.provider === 'gaia-framework').flatMap(tool => tool.functions);
-  if (source.functionName && !functions.some(fn => fn.name === source.functionName)) {
+  if (source.functionName && !isPresentationName(source.functionName) && !functions.some(fn => fn.name === source.functionName)) {
     functions.push({ name: source.functionName, description: '' });
   }
   const selectedFunction = functions.find(fn => fn.name === source.functionName);
