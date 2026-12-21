@@ -2,29 +2,48 @@
 title: Interactive answers
 ---
 
-Interactive answers let a chat model build a small planner, checklist, chart
-or other interactive view inside a reply. This preview is off by default.
-It requires both a server that offers the tool and a personal chat using a
-model with function calling.
+Interactive answers let a chat model build a planner, checklist, chart or
+other interactive view inside a reply. The standard backend offers the tool
+by default. Each user starts with **Off** and chooses a mode separately in
+each client.
 
-## Enable the preview
+## Turn on interactive answers
 
-1. Set `GAIA_A2UI_PREVIEW=true` on the backend and every Runs worker. Apply
-   the release's database migrations before starting the updated services.
-   The shipped YAML reads this flag for `tools.capabilities.interactiveAnswers.enabled`.
-   An explicit `false` for that capability keeps the tool disabled.
-2. On the web, Android, Windows or Apple app, open the tool settings and
-   choose **Interactive answers**. Each account starts with **Off**.
-   Enabling all general tools leaves this preference unchanged. Set the mode
-   separately in each client you use.
-3. Choose **On request** and select **Interactive** in the composer for a
-   single reply, or choose **Automatic** to let the model decide when a
-   visual or a control is useful. The model can still answer in Markdown.
+1. Open **Settings → Tools → Interactive answers**. On Android, open **More**
+   first. Enabling all general tools leaves this preference unchanged.
+2. Choose **On request** to show an **Interactive** button in the composer
+   for a single reply, or **Automatic** to let the model decide when a visual
+   or control would help. The model can still answer in Markdown.
+3. Start a personal text chat with a model that supports function calling.
 
 These choices apply to personal text chats. Selecting an assistant, starting
 a voice call or delegating a task does not grant it the interactive tool.
 Turning the setting off stops new interactive requests. Previously saved
 answers can still be opened in compatible clients.
+
+## Administrator settings
+
+The standard configuration needs no environment flag to offer interactive
+answers. To disable new interactive answers for everyone, set the following
+in `config.local.yaml` on the API and every Runs worker, then restart them.
+
+```yaml
+tools:
+  capabilities:
+    interactiveAnswers:
+      enabled: false
+```
+
+This setting takes precedence over the general tool default and any saved
+user preference. To restore availability, remove the override or set it to
+`true`. Users still choose when to use the tool.
+
+When upgrading, apply the database migrations before starting the updated
+services. The shipped `config.yaml` still honors `GAIA_A2UI_PREVIEW=false`
+for existing deployments. A custom configuration that retains the old
+`${GAIA_A2UI_PREVIEW:-false}` fallback will keep the tool disabled unless
+you update it. If older clients include every discovered tool in **Enable
+All**, keep the capability disabled until you upgrade those clients.
 
 ## Try a trip planner
 

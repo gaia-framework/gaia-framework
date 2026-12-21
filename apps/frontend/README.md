@@ -9,13 +9,12 @@ For the first owner, public Vite settings, sign-in buttons, and provider callbac
 
 The frontend uses the durable runs API for active chat execution.
 
-### Interactive answers (local preview)
+### Interactive answers
 
-Set `GAIA_A2UI_PREVIEW=true` on the backend and every Runs worker.
-The stock configuration uses this flag for `tools.capabilities.interactiveAnswers.enabled`.
-A deployment may explicitly set this capability to false to disable it. In React,
-choose a chat model with function calling. Under **Settings → Tools →
-Interactive answers**, choose when the model can use controls and charts.
+The standard backend offers interactive answers by default. Each user starts
+with **Off**. Choose a personal chat model with function calling, then open
+**Settings → Tools → Interactive answers** to select a mode.
+Administrators can [disable interactive answers for the deployment](../../docs/docs/guides/interactive-answers.md#administrator-settings).
 
 | Mode | Behavior |
 | --- | --- |
