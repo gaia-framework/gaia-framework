@@ -8,7 +8,7 @@ RUN --mount=type=bind,source=.,target=/source \
     find packages apps -mindepth 2 -maxdepth 2 -name package.json -exec cp --parents {} /manifests \; && \
     find examples -name package.json -exec cp --parents {} /manifests \;
 
-FROM node:24.23.0-alpine AS builder
+FROM node:24.24.0-alpine AS builder
 WORKDIR /app
 
 # ARGs for dashboard environment variables
