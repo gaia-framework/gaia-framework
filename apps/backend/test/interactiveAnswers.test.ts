@@ -23,17 +23,17 @@ function reject(input: unknown) {
 
 describe('interactive answers', () => {
   it('offers the tool by default and lets administrators disable it in YAML', () => {
-    const initial = process.env.GAIA_A2UI_PREVIEW;
+    const originalEnv = process.env;
     const basePath = mkdtempSync(join(tmpdir(), 'gaia-interactive-answers-'));
     const enabled = () => createConfigServiceFromFiles({ basePath, argv: [], cache: false })
       .getBoolean('tools.capabilities.interactiveAnswers.enabled');
 
     try {
-      // Load the shipped tool defaults independently of deployment credentials.
+      // Keep local GAIA_CONFIG overrides and deployment credentials out of this fixture.
+      process.env = { NODE_ENV: 'test', GAIA_ENV: 'test' };
       const { tools } = load(readFileSync(new URL('../config.yaml', import.meta.url), 'utf8')) as { tools: unknown };
       writeFileSync(join(basePath, 'config.yaml'), JSON.stringify({ tools }));
 
-      delete process.env.GAIA_A2UI_PREVIEW;
       assert.equal(enabled(), true);
 
       process.env.GAIA_A2UI_PREVIEW = 'false';
@@ -49,8 +49,7 @@ describe('interactive answers', () => {
       ].join('\n'));
       assert.equal(enabled(), false);
     } finally {
-      if (initial === undefined) delete process.env.GAIA_A2UI_PREVIEW;
-      else process.env.GAIA_A2UI_PREVIEW = initial;
+      process.env = originalEnv;
       rmSync(basePath, { recursive: true, force: true });
     }
   });
