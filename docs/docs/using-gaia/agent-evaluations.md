@@ -66,5 +66,5 @@ yarn workspace @gaia-framework/backend-core test:agent-telemetry
 yarn workspace @gaia-framework/backend-core test:agent-telemetry --disabled
 ```
 
-The default ports can be overridden with `GAIA_COMPOSE_OTLP_HTTP_PORT`, `GAIA_COMPOSE_PROMETHEUS_PORT` and
-`GAIA_COMPOSE_JAEGER_PORT`. The test uses only loopback addresses. Keep the stack isolated from production data.
+Set `GAIA_COMPOSE_OTLP_HTTP_PORT`, `GAIA_COMPOSE_PROMETHEUS_PORT`, `GAIA_COMPOSE_JAEGER_PORT` and
+`GAIA_COMPOSE_LOKI_PORT` to override the default ports. The test uses only loopback addresses. Keep the stack isolated from production data.

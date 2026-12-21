@@ -289,7 +289,6 @@ export class OpenAIResponsesApiService {
       };
       const {
         client,
-        modelToUse,
         createParams,
       } = this.createResponsesApiRequestContext(params, options, modelInfoArray);
       const baseMessageCount = toolExecutionContext.executionSession ? 0 : params.messages.length;
