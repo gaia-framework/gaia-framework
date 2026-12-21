@@ -101,6 +101,8 @@ export class KnexRunInspectionReader implements RunInspectionReader {
       const recent = (table: string) => db(table).orderBy('createdAt', 'desc').orderBy('id', 'desc').limit(limit + 1);
       const events = await recent('run_events').where({ runId }).whereIn('type', stateEvents)
         .select('createdAt', 'type');
+      // A child can have only message and completion events, which the state timeline omits.
+      const hasRetainedEvents = events.length > 0 || Boolean(await db('run_events').where({ runId }).first('id'));
       const tools = await recent('tool_invocations').where({ runId })
         .select('createdAt', 'functionName', 'status');
       const approvals = await recent('run_approval_requests').where({ runId, userId })
@@ -119,6 +121,7 @@ export class KnexRunInspectionReader implements RunInspectionReader {
         },
         snapshot: snapshot(row),
         continuation: { compactions: counter(row.compactions), contextCountingSkips: counter(row.contextCountingSkips) },
+        hasRetainedEvents,
         events: events.slice(0, limit).map(event => ({ ...event, createdAt: new Date(event.createdAt) })),
         tools: tools.slice(0, limit).map(tool => ({ ...tool, createdAt: new Date(tool.createdAt) })),
         approvals: approvals.slice(0, limit).map(approval => ({

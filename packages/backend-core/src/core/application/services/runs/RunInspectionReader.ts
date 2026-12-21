@@ -15,6 +15,7 @@ export interface InspectionRecords {
     scope?: 'default' | 'project-only';
   };
   continuation?: { compactions?: number; contextCountingSkips?: number };
+  hasRetainedEvents: boolean;
   events: Array<{ type: string; createdAt: Date }>;
   tools: Array<{ createdAt: Date; functionName: string; status: ToolInvocationStatus }>;
   approvals: Array<{ createdAt: Date; status: RunApprovalStatus; decidedAt?: Date }>;

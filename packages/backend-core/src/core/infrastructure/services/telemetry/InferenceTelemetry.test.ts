@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
+import type Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { context, metrics, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { AggregationTemporality, InMemoryMetricExporter, MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
@@ -12,6 +14,7 @@ import { executeProviderChat } from '../../ai/llm/execution/ProviderChatExecutio
 import { GoogleAIService } from '../../ai/llm/providers/google/GoogleAIService.js';
 import { fetchGoogleGeneration } from '../../ai/llm/providers/google/GooglePhysicalRequestUsage.js';
 import { observeAnthropic } from '../../ai/llm/providers/anthropic/AnthropicInference.js';
+import { OpenAIChatCompletionsService } from '../../ai/llm/providers/openai/chat-completions/OpenAIChatCompletionsService.js';
 import { DefaultToolExecutor } from '../../ai/tools/executors/DefaultToolExecutor.js';
 import { ToolProcessor } from '../../ai/tools/processing/ToolProcessor.js';
 import { createOpenAICompatibleMessageCodec } from '../../models/chat/completions/OpenAICompatibleChatCompletionProtocol.js';
@@ -148,6 +151,31 @@ describe('Inference telemetry', () => {
     assert(histogram.buckets.boundaries.includes(1200));
   });
 
+  it('requests and forwards the trailing usage chunk on direct OpenAI Chat Completions streams', async () => {
+    const usage = { prompt_tokens: 8, completion_tokens: 2, total_tokens: 10 };
+    const data = [
+      { choices: [{ delta: {}, finish_reason: 'stop' }], usage: null },
+      { choices: [], usage },
+    ].map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n';
+    const send = sandbox.stub().resolves(new Response(data, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const tools = sandbox.createStubInstance(ToolProcessor);
+    tools.toTools.returns([]);
+    const service = new OpenAIChatCompletionsService(sandbox.createStubInstance(WinstonLoggerService), tools,
+      new OpenAI({ apiKey: 'fixture', fetch: send }), sandbox.createStubInstance(ConfigService));
+
+    const stream = await service.getChatCompletionStream([], 'openai/gpt-5');
+    const received = [];
+    for await (const chunk of stream) received.push(chunk);
+
+    sinon.assert.calledOnce(send);
+    assert.deepEqual(JSON.parse(send.firstCall.args[1].body).stream_options, { include_usage: true });
+    assert.deepEqual(received.at(-1)?.usage, usage);
+    const { spans, metric } = await captured();
+    assert.equal(spans.length, 1);
+    assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 8);
+    assert.equal(metric('gen_ai.client.inference.usage.output_tokens')?.[0].value, 2);
+  });
+
   it('counts one Responses terminal event, including failure, early close, and missing terminal', async () => {
     const stream = (...events: unknown[]) => observeResponsesStream('openai/gpt-sensitive',
       async () => chunks(...events as ResponseStreamEvent[]));
@@ -244,8 +272,92 @@ describe('Inference telemetry', () => {
     assert.equal(metric('gen_ai.client.inference.usage.output_tokens')?.[0].value, 5);
   });
 
+  for (const mode of ['cancel', 'abort', 'failure']) {
+    it('retains Google SSE usage without settling an interrupted reservation on ' + mode, async () => {
+      const abort = new AbortController();
+      const settle = sandbox.stub().resolves();
+      let source!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          source = controller;
+          controller.enqueue(new TextEncoder().encode('data: {"usageMetadata":{"promptTokenCount":43}}\n\n'));
+        },
+      });
+      sandbox.stub(globalThis, 'fetch').resolves(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+      const response = await fetchGoogleGeneration('google/gemini-test', true, 'https://example.invalid', { signal: abort.signal }, settle);
+      const reader = response.body!.getReader();
+      await reader.read();
+      if (mode === 'cancel') {
+        await reader.cancel();
+      } else {
+        if (mode === 'abort') abort.abort('lease_lost');
+        const failure = abort.signal.reason ?? new Error('sensitive');
+        source.error(failure);
+        await assert.rejects(reader.read(), error => error === failure);
+      }
+
+      const { spans, metric } = await captured();
+      sinon.assert.notCalled(settle);
+      assert.equal(spans.length, 1);
+      assert.equal(spans[0].attributes['gaia.outcome'], mode === 'failure' ? 'failed' : 'cancelled');
+      assert.equal(spans[0].attributes['gaia.token_usage'], 'partial');
+      assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 43);
+      assert.equal(metric('gen_ai.client.inference.usage.output_tokens'), undefined);
+    });
+  }
+
+  it('keeps cumulative Anthropic usage when an interrupted stream has no final message', async () => {
+    const start = { type: 'message_start', message: { usage: {
+      input_tokens: 7, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 0,
+    } } } as Anthropic.Messages.MessageStreamEvent;
+    const delta = { type: 'message_delta', usage: {
+      input_tokens: null, output_tokens: 4, output_tokens_details: { thinking_tokens: 2 },
+    } } as Anthropic.Messages.MessageStreamEvent;
+    const failure = new Error('sensitive');
+    const open = (fail: boolean) => observeAnthropic('anthropic/claude-sensitive', () => ({
+      currentMessage: undefined, abort: sandbox.stub(), finalMessage: sandbox.stub(),
+      async *[Symbol.asyncIterator]() {
+        yield start;
+        yield delta;
+        if (fail) throw failure;
+      },
+    }));
+
+    await drain(open(false));
+    await assert.rejects(drain(open(true)), error => error === failure);
+    for await (const _ of open(false)) break;
+
+    const { spans, metric } = await captured();
+    assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['incomplete', 'failed', 'cancelled']);
+    assert.deepEqual(spans.map(span => span.attributes['gen_ai.usage.output_tokens']), [4, 4, 0]);
+    assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 36);
+    assert.equal(metric('gen_ai.client.inference.usage.cache_read.input_tokens')?.[0].value, 6);
+    assert.equal(metric('gen_ai.client.inference.usage.reasoning.output_tokens')?.[0].value, 4);
+  });
+
+  it('keeps the SDK snapshot when buffered Anthropic generation fails before finalMessage', async () => {
+    const failure = new Error('sensitive');
+    const stream = observeAnthropic('azure/claude-sensitive', () => ({
+      currentMessage: { usage: { input_tokens: 42 } } as Anthropic.Messages.Message,
+      abort: sandbox.stub(), finalMessage: sandbox.stub().rejects(failure),
+      [Symbol.asyncIterator]: () => chunks<Anthropic.Messages.MessageStreamEvent>(),
+    }));
+
+    await assert.rejects(stream.finalMessage(), error => error === failure);
+    stream.abort();
+
+    const { spans, metric } = await captured();
+    assert.equal(spans.length, 1);
+    assert.equal(spans[0].attributes['gaia.outcome'], 'failed');
+    assert.equal(spans[0].attributes['gaia.token_usage'], 'partial');
+    assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 42);
+  });
+
   it('counts an Anthropic SDK final message once and keeps cached reads and writes in the input total', async () => {
-    const message = { stop_reason: 'end_turn', usage: { input_tokens: 7, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 } };
+    const message = { stop_reason: 'end_turn', usage: {
+      input_tokens: 7, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4,
+      output_tokens_details: { thinking_tokens: 2 },
+    } };
     const stream = observeAnthropic('anthropic/claude-sensitive', () => ({
       currentMessage: undefined,
       abort: sandbox.stub(),
@@ -261,6 +373,8 @@ describe('Inference telemetry', () => {
     assert.equal(spans.length, 1);
     assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 12);
     assert.equal(metric('gen_ai.client.inference.usage.cache_read.input_tokens')?.[0].value, 2);
+    assert.equal(metric('gen_ai.client.inference.usage.output_tokens')?.[0].value, 4);
+    assert.equal(metric('gen_ai.client.inference.usage.reasoning.output_tokens')?.[0].value, 2);
   });
 
   it('keeps aborts, unknown totals and explicit zero or known costs distinct', async () => {

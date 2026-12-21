@@ -118,7 +118,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
       const modelInfo = anthropicModelInfo.find((candidate) => candidate.id === model);
 
       if (!modelInfo) {
-        this.loggerService.error(`Invalid model for Anthropic: ${model}`);
+        this.loggerService.error('Invalid model for Anthropic.');
 
         throw new Error(`Invalid model for Anthropic: ${model}`);
       }
@@ -219,7 +219,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
     const modelInfo = anthropicModelInfo.find((m) => m.id === model);
 
     if (!modelInfo) {
-      this.loggerService.error(`Invalid model for Anthropic: ${model}`);
+      this.loggerService.error('Invalid model for Anthropic.');
 
       throw new Error(`Invalid model for Anthropic: ${model}`);
     }

@@ -88,7 +88,7 @@ export class RunInspectionService {
     const gaps: RunInspection['gaps'] = [];
 
     if (!snapshot) gaps.push('snapshot_unavailable');
-    if (!records.events.length) gaps.push('events_unavailable');
+    if (!records.hasRetainedEvents) gaps.push('events_unavailable');
     if (records.truncated) gaps.push('records_limited');
 
     return {

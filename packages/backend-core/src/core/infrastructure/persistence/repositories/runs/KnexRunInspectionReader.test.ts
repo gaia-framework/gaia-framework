@@ -113,6 +113,27 @@ describe('Owner-scoped Run inspection', () => {
     });
   });
 
+  it('distinguishes retained child events from a pruned history without a run.created event', async () => {
+    await db('runs').insert({
+      id: child, userId, parentRunId: runId, status: 'completed', createdAt: at(100), completedAt: at(300),
+    });
+    await db('run_execution_snapshots').insert({ runId: child, payload: JSON.stringify({ model: 'example/worker' }) });
+    await db('run_events').insert([
+      { id: 'parent', runId, type: 'run.created', createdAt: at(0) },
+      { id: 'child', runId: child, type: 'run.completed', createdAt: at(300), payload: 'private' },
+    ]);
+
+    const retained = await inspector.inspect(userId, child);
+    assert.deepEqual(retained?.gaps, []);
+    assert.deepEqual(retained?.timeline, [
+      { kind: 'state', state: 'created', at: at(100).toISOString() },
+      { kind: 'state', state: 'completed', at: at(300).toISOString() },
+    ]);
+
+    await db('run_events').where({ runId: child }).delete();
+    assert.deepEqual((await inspector.inspect(userId, child))?.gaps, ['events_unavailable']);
+  });
+
   it('uses the recorded failure time only when a failed run has no terminal timestamp', async () => {
     await db('runs').where({ id: runId }).update({ status: 'failed', completedAt: null });
     await db('run_events').insert({

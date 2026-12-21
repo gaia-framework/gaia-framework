@@ -65,10 +65,11 @@ const inspection = z.object({
   admissionTraceId: z.string().optional(),
   usage: z.object({
     reservations: z.number(),
-    inputTokens: z.number(),
-    outputTokens: z.number(),
-    cachedInputTokens: z.number(),
-    reasoningOutputTokens: z.number(),
+    missingTokenReports: z.number(),
+    inputTokens: z.number().optional(),
+    outputTokens: z.number().optional(),
+    cachedInputTokens: z.number().optional(),
+    reasoningOutputTokens: z.number().optional(),
     unpriced: z.number(),
   }),
   timeline: z.array(z.object({ kind: z.string(), status: z.string().optional() })),
@@ -99,13 +100,19 @@ async function verifyLogs() {
     assert.equal(attempts.length, 14);
     assert.equal(decisions.length, 2);
     assert.equal(approvals.size, 2);
-    assert.doesNotMatch(JSON.stringify(rows), /private-marker|synthetic-local-only|run-test@|synthetic_check/);
+    const markers = /private-marker|synthetic-local-only|run-test@|synthetic_check|Synthetic check complete/;
+    assert.doesNotMatch(JSON.stringify(rows), markers);
+    // Search every log line from this isolated service, including auto-instrumented Winston messages.
+    const unexpected = '{service_name="' + service + '"} |~ "' + markers.source + '"';
+    const matches = await read(loki + '/loki/api/v1/query_range?since=1h&limit=1&query=' + encodeURIComponent(unexpected));
+    assert.equal(logStreams.parse(matches).data.result.length, 0, 'Sensitive data found in an application log');
 
     for (const [id, { decision, admission }] of approvals) {
       const related = rows.filter(row => row.stream.gaia_run_id === id);
       const outcomes = related.map(row => row.stream.gaia_run_outcome ?? row.stream.gaia_approval_decision);
 
-      assert.deepEqual(outcomes.sort(), [decision, 'waiting_for_approval', 'completed'].sort());
+      assert.equal(outcomes.length, 3);
+      assert.deepEqual(new Set(outcomes), new Set([decision, 'waiting_for_approval', 'completed']));
       assert(related.every(row => row.stream.gaia_run_admission_trace_id === admission));
       assert.equal(new Set(related.map(row => row.stream.trace_id)).size, 3);
 
@@ -133,10 +140,12 @@ async function verifySignals() {
     run_approval_decisions_total: 2,
     run_tool_invocations_total: 1,
     gen_ai_client_inference_duration_seconds_count: 14,
-    gen_ai_client_inference_usage_input_tokens_total: 1680,
-    gen_ai_client_inference_usage_output_tokens_total: 350,
-    gen_ai_client_inference_usage_cache_read_input_tokens_total: 1120,
-    gen_ai_client_inference_usage_reasoning_output_tokens_total: 70,
+    // Eleven full reports plus one input-only report, one explicit zero and one missing report.
+    gen_ai_client_inference_usage_input_tokens_total: 11 * 120 + 12,
+    gen_ai_client_inference_usage_output_tokens_total: 11 * 25,
+    gen_ai_client_inference_usage_cache_read_input_tokens_total: 11 * 80,
+    gen_ai_client_inference_usage_reasoning_output_tokens_total: 11 * 5,
+    gaia_model_usage_reports_total: 14,
   };
   const expression = '{job="' + service + '",__name__=~"' + Object.keys(counts).join('|') + '"}';
   const deadline = Date.now() + 90000;
@@ -153,10 +162,13 @@ async function verifySignals() {
     if (Date.now() >= deadline || totals.runs_completed_total === 12) {
       assert.deepEqual(totals, counts);
       const decisions: Record<string, number> = {};
+      const coverage: Record<string, number> = {};
       for (const { metric, value } of metrics.data.result) {
         if (metric.__name__ === 'run_approval_decisions_total') decisions[metric.decision] = Number(value[1]);
+        if (metric.__name__ === 'gaia_model_usage_reports_total') coverage[metric.gaia_token_usage] = Number(value[1]);
       }
       assert.deepEqual(decisions, { approved: 1, rejected: 1 });
+      assert.deepEqual(coverage, { complete: 12, partial: 1, missing: 1 });
       break;
     }
 
@@ -195,6 +207,30 @@ async function verifySignals() {
 let calls = 0;
 let approved = 0;
 
+// These sequential scenarios exercise the provider decoder, persisted usage and inspector together.
+const receipts = {
+  missing: undefined,
+  partial: { input_tokens: 12 },
+  zero: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+  full: {
+    input_tokens: 120, output_tokens: 25, total_tokens: 145,
+    input_tokens_details: { cached_tokens: 80 }, output_tokens_details: { reasoning_tokens: 5 },
+  },
+};
+
+let receipt: keyof typeof receipts = 'full';
+
+function checkUsage(usage: z.infer<typeof inspection>['usage'], expected: keyof typeof receipts, invoked: number) {
+  const sample = receipts[expected];
+  assert.equal(usage.reservations, invoked);
+  assert.equal(usage.missingTokenReports, expected === 'missing' || expected === 'partial' ? invoked : 0);
+  assert.equal(usage.inputTokens, sample ? sample.input_tokens * invoked : undefined);
+  assert.equal(usage.outputTokens, sample && 'output_tokens' in sample ? sample.output_tokens * invoked : undefined);
+  assert.equal(usage.cachedInputTokens, expected === 'full' ? 80 * invoked : undefined);
+  assert.equal(usage.reasoningOutputTokens, expected === 'full' ? 5 * invoked : undefined);
+  assert.equal(usage.unpriced, invoked);
+}
+
 const vendor = createHttpServer(async (request, response) => {
   const body = [];
   for await (const chunk of request) body.push(chunk);
@@ -213,7 +249,7 @@ const vendor = createHttpServer(async (request, response) => {
       content: [{ type: 'output_text', text: 'Synthetic check complete.', annotations: [] }] };
   const result = {
     object: 'response', id: 'resp_' + calls, model: data.model, status: 'completed', output: [output],
-    usage: { input_tokens: 120, output_tokens: 25, total_tokens: 145, input_tokens_details: { cached_tokens: 80 }, output_tokens_details: { reasoning_tokens: 5 } },
+    usage: receipts[receipt],
   };
   if (!data.stream) return send(result);
 
@@ -351,7 +387,9 @@ try {
     return res.json();
   }
   const durations: number[] = [];
+  const variants = ['missing', 'partial', 'zero'] as const;
   for (const scenario of ['approve', 'reject', ...Array<string>(10).fill('text')]) {
+    receipt = scenario === 'text' ? variants.at(durations.length) ?? 'full' : 'full';
     const chat = z.object({ id: z.string() }).parse(await api('conversations', { title: 'Telemetry ' + scenario, model }));
     const start = performance.now();
     const { runId } = z.object({ runId: z.string() }).parse(await api('runs', {
@@ -385,12 +423,7 @@ try {
     assert.equal(report.status, 'completed');
     assert.equal(!!report.admissionTraceId, enabled);
     const invoked = scenario === 'text' ? 1 : 2;
-    assert.equal(report.usage.reservations, invoked);
-    assert.equal(report.usage.inputTokens, 120 * invoked);
-    assert.equal(report.usage.outputTokens, 25 * invoked);
-    assert.equal(report.usage.cachedInputTokens, 80 * invoked);
-    assert.equal(report.usage.reasoningOutputTokens, 5 * invoked);
-    assert.equal(report.usage.unpriced, invoked);
+    checkUsage(report.usage, receipt, invoked);
     if (scenario !== 'text') {
       if (enabled && report.admissionTraceId) {
         approvals.set(runId, { decision: scenario === 'approve' ? 'approved' : 'rejected', admission: report.admissionTraceId });

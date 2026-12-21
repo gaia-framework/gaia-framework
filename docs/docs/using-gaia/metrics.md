@@ -400,6 +400,11 @@ scrape_configs:
 
 #### Example PromQL queries
 
+HTTP duration and error metrics use the declared route after matching. A request that ends before matching
+uses `unmatched`. Unknown router mounts use `/:resource` followed by the declared endpoint path.
+Active requests share `route="pending"` until they finish. Size histograms include only responses or requests
+with a valid `Content-Length` header, so streamed responses can be absent.
+
 ```
 sum by (route) (rate(http_request_duration_seconds_sum[5m]))
 /
@@ -427,7 +432,7 @@ sum by (route, method, status_code) (http_request_errors_total)
 ```
 
 ```
-sum by (route, method) (http_active_requests)
+sum by (method) (http_active_requests)
 ```
 
 ```

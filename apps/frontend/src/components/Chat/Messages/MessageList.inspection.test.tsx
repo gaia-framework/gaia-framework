@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { RunDto } from '@gaia-framework/browser-sdk';
 import type { ChatMessage } from '../../../types';
+import { RunDock } from '../Companion/RunDock';
 import MessageList from './MessageList';
 
 const service = vi.hoisted(() => ({ getRunInspection: vi.fn() }));
@@ -29,6 +30,28 @@ it.each(['failed', 'cancelled'] as const)('offers one inspection after the origi
   expect(row.nextElementSibling).toHaveTextContent('Later request');
   await user.click(within(row).getByRole('button', { name: 'Inspect run' }));
   expect(service.getRunInspection).toHaveBeenCalledWith(run.id, expect.any(AbortSignal));
+});
+
+it('keeps inspection available when the inline companion replaces the active status row', async () => {
+  const user = userEvent.setup();
+  const dock = { runId: run.id, conversationId: 'chat', mount: vi.fn() };
+  const stream: ChatMessage = { runId: run.id, role: 'assistant', isStreaming: true, content: [] };
+  const chat = (enabled: boolean, showStatus = true) => (
+    <RunDock.Provider value={enabled ? dock : null}>
+      <MessageList conversationId="chat" messages={[request, stream]} runs={[run]} showRunStatusAndDuration={showStatus} />
+    </RunDock.Provider>
+  );
+  const view = render(chat(true, false));
+  expect(screen.queryByRole('button', { name: 'Inspect run' })).toBeNull();
+  view.rerender(chat(true));
+  expect(screen.queryByRole('group', { name: 'Run status' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Inspect run' }));
+  expect(service.getRunInspection).toHaveBeenCalledWith(run.id, expect.any(AbortSignal));
+  const dialog = screen.getByRole('dialog');
+  view.rerender(chat(false));
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('button', { name: 'Inspect run' })).toHaveFocus();
 });
 
 it('retains the open inspector through streaming, persistence and replacement of the launcher', async () => {

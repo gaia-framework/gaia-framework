@@ -22,6 +22,7 @@ export async function fetchGoogleGeneration(
   settle: (usage: ModelRequestUsage) => Promise<void>,
 ) {
   const attempt = startInference(model, 'generate_content', streaming);
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
 
   try {
     const send = () => globalThis.fetch(input, init);
@@ -29,9 +30,9 @@ export async function fetchGoogleGeneration(
 
     if (!response.ok || !response.body) attempt?.finish({ outcome: 'failed' });
 
-    return observeGooglePhysicalResponse(response, settle, attempt);
+    return observeGooglePhysicalResponse(response, settle, attempt, signal);
   } catch (error) {
-    attempt?.fail(error, init?.signal);
+    attempt?.fail(error, signal);
     throw error;
   }
 }
@@ -41,6 +42,7 @@ export function observeGooglePhysicalResponse(
   response: Response,
   settle: (usage: ModelRequestUsage) => Promise<void>,
   attempt?: InferenceTelemetry,
+  signal?: AbortSignal | null,
 ): Response {
   if (!response.body) return response;
 
@@ -52,8 +54,7 @@ export function observeGooglePhysicalResponse(
       controller.enqueue(chunk);
     },
     cancel(reason) {
-      if (reason) attempt?.fail(reason);
-      else attempt?.finish({ outcome: 'cancelled' });
+      capture.interrupt(reason, signal);
     },
     async flush() {
       capture.append(decoder.decode());
@@ -72,6 +73,12 @@ class GoogleUsageCapture {
   private readonly result: InferenceResult = {};
 
   constructor(private readonly eventStream: boolean, private readonly attempt?: InferenceTelemetry) { }
+
+  interrupt(reason: unknown, signal?: AbortSignal | null): void {
+    // Preserve telemetry from complete frames. Only a flushed response can settle the reservation.
+    if (reason) this.attempt?.fail(reason, signal, this.result.usage);
+    else this.attempt?.finish({ outcome: 'cancelled', usage: this.result.usage });
+  }
 
   append(text: string): void {
     this.pending += text;

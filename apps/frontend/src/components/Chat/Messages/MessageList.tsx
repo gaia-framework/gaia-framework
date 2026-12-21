@@ -29,7 +29,7 @@ import type { PresentedVoiceRequest } from '../../../services/voice/VoiceRequest
 import { VoicePendingRequestCard } from '../Voice/VoicePendingRequests';
 import type { PendingConversationRun } from '../../../contexts/RunActivityContext';
 import { runStatusAnchors } from '../../../utils/runStatusAnchors';
-import { RunStatusRow } from '../Runs/RunStatusRow';
+import { InspectRunButton, RunStatusRow } from '../Runs/RunStatusRow';
 import { RunInspectionHost } from '../Runs/RunInspectionHost';
 import { RunExecutionRecoveryNotice } from '../Runs/RunExecutionRecoveryNotice';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
@@ -498,7 +498,11 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     <div className="run-companion-slot" key={companion.runId} data-closing={companion.closing}
       data-status={showRunStatusAndDuration}
       style={{ '--collapse-time': collapseMs + 'ms' } as React.CSSProperties}>
-      <div className="run-companion-mount" ref={companion.mount} inert={companion.closing} />
+      <div className="run-companion-mount" inert={companion.closing}>
+        <div ref={companion.mount} />
+        {showRunStatusAndDuration && !companion.closing && !anchored?.resultMessageId &&
+          <InspectRunButton runId={companion.runId} />}
+      </div>
       {history && <RunStatusRow run={history} />}
     </div>
   );

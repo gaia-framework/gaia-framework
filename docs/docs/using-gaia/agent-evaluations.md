@@ -57,7 +57,7 @@ coverage. A recorded zero remains zero. Child usage is separate. See [Run accoun
 
 After `yarn build:backend`, use a disposable [observability profile](./metrics.md#local-observability-stack).
 The test starts a loopback API, a temporary SQLite database and a deterministic provider. No provider key is needed.
-It approves and rejects one challenge each, checks saved usage for all 12 Runs, and compares 14 model calls,
+It approves and rejects one challenge each, checks all 12 Runs for complete, partial, missing and zero token reports, and compares 14 model calls,
 14 worker attempts and one real tool invocation with Prometheus and Jaeger. Run it again with export disabled
 to exercise the same inspector and approval paths without a Collector.
 

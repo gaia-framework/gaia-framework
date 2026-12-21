@@ -31,7 +31,7 @@ export class AzureModelRouter {
       && !this.warnedImplicitMultiApiModels.has(model.id)
     ) {
       this.warnedImplicitMultiApiModels.add(model.id);
-      this.loggerService.warn(`Azure model ${model.id} advertises multiple APIs without selecting one; using ${api}.`);
+      this.loggerService.warn('Multiple Azure APIs available without an explicit selection.', { api });
     }
 
     if (api === "responses" || api === "chat_completions") {

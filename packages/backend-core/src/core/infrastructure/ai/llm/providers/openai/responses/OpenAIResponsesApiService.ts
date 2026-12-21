@@ -435,7 +435,7 @@ export class OpenAIResponsesApiService {
           budget.consume();
           iterationCount++;
 
-          this.loggerService.info(`Tool call iteration ${iterationCount} for model ${modelToUse}`);
+          this.loggerService.info('Processing OpenAI tool calls.', { iterationCount });
 
           // We must include all previous tool calls in the input for the next iteration to maintain context.
           // Currently, after the final response, the output only includes the final response post tool calls.

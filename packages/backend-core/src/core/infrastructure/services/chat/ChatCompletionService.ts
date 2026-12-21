@@ -80,7 +80,7 @@ export class ChatCompletionService {
     context?: ToolExecutionContext,
     telemetryModel = model,
   ): Promise<ChatCompletion> {
-    this.loggerService.info(`Initiating chat completion for model ${model}`);
+    this.loggerService.info('Initiating chat completion.');
     this.throwIfAborted(abortSignal);
 
     const completion = await observeChatCompletion(telemetryModel,

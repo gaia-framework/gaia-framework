@@ -103,7 +103,7 @@ export class OpenAIChatCompletionsService {
   ) {
     const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: providerOutputTokens(this.modelMap.get(model), settings?.maxTokens, toolExecutionContext) });
     return observeChatStream(model, () => this.client.chat.completions.create(
-      { ...body, stream: true } as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
+      { ...body, stream: true, stream_options: { include_usage: true } } as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
       modelRequestOptions(abortSignal, toolExecutionContext),
     ), abortSignal);
   }
@@ -116,7 +116,7 @@ export class OpenAIChatCompletionsService {
     abortSignal?: AbortSignal | null,
     toolExecutionContext?: ToolExecutionContext,
   ): Promise<ChatCompletion> {
-    this.loggerService.info(`Model for request: ${model}`);
+    this.loggerService.info('Sending OpenAI chat request.');
 
     const body = this.getRequestBody(messages, model, tools, { ...settings, maxTokens: providerOutputTokens(this.modelMap.get(model), settings?.maxTokens, toolExecutionContext) });
 

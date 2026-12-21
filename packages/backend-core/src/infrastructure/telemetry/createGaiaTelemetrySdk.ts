@@ -10,7 +10,7 @@ import type { OTLPExporterNodeConfigBase } from '@opentelemetry/otlp-exporter-ba
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
-import { AggregationTemporality, InstrumentType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
+import { AggregationTemporality, createDenyListAttributesProcessor, InstrumentType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { integrationAutoInstrumentationConfig } from './integrationTelemetry.js';
 
 // Cumulative aggregation retains stale asynchronous observations across collections.
@@ -55,6 +55,11 @@ export function createGaiaTelemetrySdk(configService: ConfigService): NodeSDK {
   return new NodeSDK({
     traceExporter: privateTraceExporter(traceExporter),
     metricReaders: [otlpMetricReader],
+    // The PG meter carries the database name both directly and as part of the pool name.
+    views: [{
+      meterName: '@opentelemetry/instrumentation-pg',
+      attributesProcessors: [createDenyListAttributesProcessor(['db.namespace', 'db.client.connection.pool.name'])],
+    }],
     instrumentations: [getNodeAutoInstrumentations(integrationAutoInstrumentationConfig())],
     // Automatic process and host detectors include user names, executable paths and command arguments.
     resourceDetectors: [envDetector],
