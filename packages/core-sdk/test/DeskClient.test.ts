@@ -20,6 +20,26 @@ test('the Desk extensions merge without changing the old account enums', async (
   assert.deepEqual(response.accounts[0].enabledCapabilities, ['gmail.read', 'contacts.read']);
 });
 
+test('mail search preserves provider state without supplying defaults for older servers', async () => {
+  const query = { provider: 'microsoft', providerAccountId: 'work', source: 'mail', query: 'Report' } as const;
+  const entries = [
+    { id: 'one', title: 'Report', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false },
+    { id: 'two', title: 'Report', detail: 'Read', kind: 'mail' },
+  ];
+  const client = new IntegrationsClient({
+    async request(path, options) {
+      assert.equal(path, '/integrations/desk/search');
+      assert.deepEqual(JSON.parse(String(options.body)), query);
+
+      return Response.json({ entries, partial: false });
+    },
+  });
+  const result = await client.searchDesk(query);
+  assert.deepEqual(result.entries, entries);
+  assert.equal(result.entries[0].canReply, false);
+  assert.equal(result.entries[1].mailState, undefined);
+});
+
 test('a decision sends the owner review proof without resending edited provider fields', async () => {
   const operations: string[] = [];
   const decision = { decision: 'approve', digest: 'a'.repeat(64), reviewVersion: 1, revision: 4 } as const;
@@ -39,4 +59,17 @@ test('a decision sends the owner review proof without resending edited provider 
     '/integrations/desk/items/review',
     '/integrations/desk/items/review/decision',
   ]);
+});
+
+test('checks a saved draft by reference only', async () => {
+  const client = new IntegrationsClient({
+    async request(path, options) {
+      assert.equal(path, '/integrations/desk/items/a%2Fb/check-draft');
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(String(options.body)), {});
+
+      return Response.json({ status: 'changed' });
+    },
+  });
+  assert.deepEqual(await client.checkDeskDraft('a/b'), { status: 'changed' });
 });

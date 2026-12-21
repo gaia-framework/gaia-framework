@@ -17,6 +17,12 @@ interface OutlookContact {
   mobilePhone?: string;
 }
 
+function additional(addresses: (string | undefined)[] | undefined) {
+  const values = addresses?.slice(1).filter((value): value is string => !!value);
+
+  return values?.length ? values : undefined;
+}
+
 const fields = 'names,emailAddresses,phoneNumbers,metadata';
 
 function googleEntry(person: GooglePerson): DeskEntry {
@@ -28,6 +34,7 @@ function googleEntry(person: GooglePerson): DeskEntry {
     kind: 'contact',
     title: person.names?.[0]?.displayName || email || 'Unnamed contact',
     email,
+    otherEmails: additional(person.emailAddresses?.map(row => row.value)),
     phone,
     detail: [email, phone].filter(Boolean).join(' · '),
     version: fingerprint(person.metadata?.sources?.find(source => source.type === 'CONTACT')?.etag ?? person),
@@ -46,6 +53,7 @@ export async function readContact(http: DeskHttp, google: boolean, id: string): 
 
   return {
     id: contact.id, title: contact.displayName, version: contact.changeKey,
+    otherEmails: additional(contact.emailAddresses?.map(row => row.address)),
     email: contact.emailAddresses?.[0]?.address, detail: contact.mobilePhone ?? '',
   };
 }
@@ -65,6 +73,7 @@ export async function findPeople(http: DeskHttp, google: boolean, query: string)
         title: person.displayName || 'Unnamed contact',
         detail: [person.emailAddresses?.[0]?.address, person.mobilePhone].filter(Boolean).join(' · '),
         phone: person.mobilePhone,
+        otherEmails: additional(person.emailAddresses?.map(row => row.address)),
         email: person.emailAddresses?.[0]?.address,
         version: person.changeKey,
       })),
@@ -106,19 +115,20 @@ export async function contactPreview(http: DeskHttp, input: DeskInput) {
 }
 
 export async function applyContact(http: DeskHttp, input: DeskInput, authorize: () => Promise<void>) {
+  const emails = input.email ? [input.email, ...(input.otherEmails ?? [])] : [];
   if (input.provider === 'microsoft') {
     if (input.resourceId) unsupported('Open this contact in Outlook.');
     await authorize();
     await http.json(graph + '/contacts', 'POST', {
       givenName: input.title, displayName: input.title,
       mobilePhone: input.phone,
-      emailAddresses: input.email ? [{ address: input.email }] : [],
+      emailAddresses: emails.map(address => ({ address })),
     });
   } else {
     const before = input.resourceId ? await existing(http, input) : undefined;
     const data = {
       names: [{ unstructuredName: input.title }],
-      ...(input.email ? { emailAddresses: [{ value: input.email }] } : {}),
+      ...(input.email ? { emailAddresses: emails.map(value => ({ value })) } : {}),
       ...(input.phone ? { phoneNumbers: [{ value: input.phone }] } : {}),
     };
     const url = before

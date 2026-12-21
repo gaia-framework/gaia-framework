@@ -1,3 +1,4 @@
+import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
 import { privateDeskProposal, type DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
 import { inject, injectable, optional } from "inversify";
@@ -25,7 +26,10 @@ export class IntegrationsTool extends BaseTool {
       argumentDisplay: {
         fields: {
           body: { visibility: 'secret' },
+          replySubject: { visibility: 'secret' },
+          replyBody: { visibility: 'secret' },
           email: { visibility: 'secret' },
+          recipientName: { visibility: 'secret' },
           title: { visibility: 'secret' },
         },
       },
@@ -37,14 +41,18 @@ export class IntegrationsTool extends BaseTool {
 
         const proposal = privateDeskProposal.safeParse(args);
         if (!proposal.success)
-          return { status: 'needs_input', message: 'No item created. Check the name, address and plain text with the user.' };
+          return { status: 'needs_input', message: 'No item created. Ask for any missing name, address or message text. Do not invent content.' };
         const input = proposal.data;
-        if (input.kind === 'document' && !input.body?.trim())
-          return { status: 'needs_input', message: 'Include the requested document text in body. Ask if the text is missing.' };
         if (input.kind === 'contact' && !input.email)
           return { status: 'needs_input', message: 'Ask for the exact email address. Do not infer it.' };
 
-        return this.desk!.propose(userId, conversationId, input);
+        try {
+          return await this.desk!.propose(userId, conversationId, input);
+        } catch (error) {
+          if (input.recipientName && error instanceof AppError && [403, 404, 409, 422].includes(error.statusCode))
+            return { status: 'needs_input', message: 'Select the contact and exact address in Personal desk. No draft was created.' };
+          throw error;
+        }
       },
     }] : [];
 

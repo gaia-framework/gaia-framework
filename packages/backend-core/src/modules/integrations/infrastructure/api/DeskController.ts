@@ -30,6 +30,8 @@ export class DeskController {
       res.json(await this.desk.prepare(owner, deskPrepare.parse(req.body)))));
     router.get('/desk/items/:id', authenticate, handle(async (owner, req, res) =>
       res.json(await this.desk.get(owner, deskId.parse(req.params.id)))));
+    router.post('/desk/items/:id/check-draft', authenticate, limit, handle(async (owner, req, res) =>
+      res.json(await this.desk.checkDraft(owner, deskId.parse(req.params.id)))));
     router.post('/desk/items/:id/decision', authenticate, decide, handle(async (owner, req, res) =>
       res.json(await this.desk.decide(owner, deskId.parse(req.params.id), deskDecision.parse(req.body)))));
     router.get('/desk/items/:id/download', authenticate, limit, handle(async (owner, req, res) => {

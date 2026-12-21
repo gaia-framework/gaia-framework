@@ -114,7 +114,7 @@ export class OAuthFlowAppService {
           { id: 'gmail.drafts', name: 'Save Gmail drafts', description: 'Save reviewed drafts to your mailbox.' },
           { id: 'gmail.organize', name: 'Organize Gmail', description: 'Review changes to selected messages.' },
           { id: 'drive.create', name: 'Create Drive files', description: 'Save reviewed documents and folders.' },
-          { id: 'drive.write', name: 'Manage Drive files', description: 'Apply supported changes to reviewed items.' },
+          { id: 'drive.write', name: 'Edit Google Docs and copy files', description: 'Review text changes in supported Google Docs or copy private Drive files accessible to GAIA.' },
           { id: 'gmail.read', name: 'Read Gmail', description: 'Search and read messages, threads and attachments.' },
           { id: 'gmail.send', name: 'Send Gmail', description: 'Send messages after explicit approval.' },
           { id: 'drive.read', name: 'Read Google Drive', description: 'Search, read, export and download files.' },
@@ -133,11 +133,11 @@ export class OAuthFlowAppService {
         enabled: true,
         capabilities: [
           { id: 'contacts.read', name: 'Find contacts', description: 'Search the selected address book.' },
-          { id: 'contacts.write', name: 'Manage contacts', description: 'Save reviewed contact changes.' },
+          { id: 'contacts.write', name: 'Create contacts', description: 'Review new contacts before saving. Edit existing contacts in Outlook.' },
           { id: 'outlook.drafts', name: 'Save Outlook drafts', description: 'Save reviewed drafts to your mailbox.' },
           { id: 'outlook.organize', name: 'Organize Outlook', description: 'Review changes to selected messages.' },
-          { id: 'onedrive.create', name: 'Create OneDrive files', description: 'Save reviewed documents and folders.' },
-          { id: 'onedrive.write', name: 'Manage OneDrive files', description: 'Apply supported changes to reviewed items.' },
+          { id: 'onedrive.create', name: 'Create OneDrive files', description: 'Save reviewed files and folders in the GAIA app folder.' },
+          { id: 'onedrive.write', name: 'Organize OneDrive files', description: 'Rename, move or copy supported private files after review.' },
           {
             id: 'outlook.read',
             name: 'Read Outlook email',

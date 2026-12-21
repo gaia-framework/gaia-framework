@@ -9,7 +9,7 @@ import { applyFiles, findFiles, previewFiles } from './DeskFiles.js';
 import { organize } from './DeskMailChanges.js';
 import { destinations } from './DeskMailDestinations.js';
 import { findMail } from './DeskMailSources.js';
-import { applyMail, previewMail } from './DeskMail.js';
+import { applyMail, checkDraft, previewMail } from './DeskMail.js';
 
 @injectable()
 export class ConnectedDeskGateway implements DeskGateway {
@@ -28,6 +28,10 @@ export class ConnectedDeskGateway implements DeskGateway {
 
   contact(token: string, google: boolean, id: string) {
     return readContact(new DeskHttp(token), google, id);
+  }
+
+  checkDraft(token: string, input: DeskContext['input'], receipt: string) {
+    return checkDraft(new DeskHttp(token), input, receipt);
   }
 
   inspect(context: DeskContext) {

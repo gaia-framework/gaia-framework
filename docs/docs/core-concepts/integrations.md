@@ -69,23 +69,35 @@ for its complete permission, reconnect and default-account state.
 
 Open **Personal desk** from Integrations or Activity. People, Mail and Files share the same owner-only review history across web, Windows, Android and iOS. A private GAIA contact, draft or document needs no connected account. Keep it private or explicitly choose a connected account when preparing a separate operation.
 
-**People.** Save an email address or phone number and optionally a private nickname. Select the exact entry when composing. Matching names never merge two contacts. A selected address carries its source, account and version. A changed address or stale version requires a new selection. Directly typed addresses remain literal. Review all recipients, including Cc and Bcc, before sending. Google contact edits require a current revision and supported fields. For edits to existing Outlook contacts, use Outlook.
+**People.** Save a primary email or phone, additional addresses, a private nickname, relationship and an important date. Dates are informational and do not schedule a reminder. To link a nickname, choose one address from a connected contact. GAIA verifies the entry again when using it. If it changes, select it again. Select the exact entry when composing. Matching names never merge two contacts. A selected address carries its source, account and version. A changed address or stale version requires a new selection. Directly typed addresses remain literal. Review all recipients, including Cc and Bcc, before sending. Google contact edits require a current revision and supported fields. For edits to existing Outlook contacts, use Outlook.
 
-**Mail.** Choose a mailbox, select individual messages and review bounded excerpts. The groups in the summary highlight possible requests and dates. Check the originals for full context. A selected message cannot create a task or send a reply. Saving a draft to a mailbox and sending are separate approvals. A send creates a separate message and may leave the earlier draft in the mailbox. A threaded Outlook reply requires the original recipient, with no additional recipients or attachments. For a new message you can attach a saved private document. Organizing affects only the selected messages. A failed batch can leave some messages changed, so read the individual outcomes before deciding what to do next.
+**Mail.** Choose a mailbox, select individual messages and review bounded excerpts. The groups in the summary highlight possible requests and dates. Check the originals for full context. A selected message cannot create a task or send a reply. Saving a draft to a mailbox and sending are separate approvals. A send creates a separate message and may leave the earlier draft in the mailbox. Outlook replies stay with the original sender. You can attach a saved private document to a new message or to an eligible reply. An Outlook reply with an attachment requires a valid original message ID. If a saved draft changed, check the current text in the mailbox. A separate draft starts with the version you reviewed in GAIA. Organizing affects only the selected messages. A failed batch can leave some messages changed, so read the individual outcomes before deciding what to do next.
 
 Use **Follow-ups** for a specific single-recipient message from Sent. Select the mailbox, confirm the expected recipient and choose a future time in your displayed time zone. Enable the corresponding mailbox and follow-up category in [Insights](./proactive-intelligence.md). A watch checks for replies without sending an email.
 
 **Inbox briefings.** In Mail, choose More actions and then Inbox briefings. Select an authorized mailbox, a check time, weekdays or every day, and the last 12 or 24 hours. GAIA checks the unread count in the inbox. A partial result is a lower bound. Turning on mailbox reading alone does not schedule any checks. Stop a schedule here at any time.
 
-**Files.** Create plain text, Markdown or a Word document from text. Compare the saved text of two private documents or two supported Google Docs. A comparison excludes formatting. To revise a private document, make a copy and review it. Google edits are restricted to a verified simple document and use a revision guard. Review the proposed text range. Use the provider editor for complex documents. The Word writer creates a new file from literal paragraphs. It never opens a supplied archive, template, macro or local path. It runs in a bounded worker thread in the application process. Do not extend it to parse arbitrary provider bytes.
+**Files.** Create plain text, Markdown or a Word document from text. Compare the saved text of two private documents or two supported Google Docs. A comparison excludes formatting. Revise a private document as a separate copy. To make a private Word report, start the first line with `# `. Use one to three heading markers, `- ` for bullets, and pipe-delimited Markdown tables with a separator row and up to eight columns. Other text stays literal. To save a connected copy, first review the document privately, then choose the destination. The title, format and file contents stay fixed during that step. Google edits are restricted to a verified simple document and use a revision guard. Review the proposed text range. Use the provider editor for complex documents. The Word writer creates a new file from literal paragraphs. It never opens a supplied archive, template, macro or local path. It runs in a bounded worker thread in the application process. Do not extend it to parse arbitrary provider bytes.
 
 Connect a provider in Integrations and enable only the permissions you intend to use. Creating a document in Google Drive requires the per-file grant. Google editing also requires access to that particular file. OneDrive creation defaults to the GAIA app folder. Selecting another folder can require broader write access. Some shared resources, file types and operations with insufficient conflict checks are unavailable. See [Google setup](../deployment/google-workspace.md) and [Microsoft setup](../deployment/microsoft-workspace.md).
+
+With OneDrive read and write access, leave the destination search blank to choose **My files (OneDrive root)** or a listed private folder. If a recent upload has not appeared in search, enter its exact path, such as `/Reports/Status.docx`. GAIA checks the current item and version again before applying the approved change. If Microsoft marks the app folder as shared, select a different private destination.
+
+#### From voice to a reviewed reply
+
+Ask for a private Word report and a suggested email in an ordinary chat or supported voice session. Open the pending item in Personal desk on any signed-in client. Review both texts, save the document privately and select **Attach to new draft**. Check the recipient and attachment. Keeping a private draft, saving a mailbox copy and sending each require their own decision. Saying “yes” in a call cannot make those decisions.
+
+To use a saved address for an invitation, ask GAIA to create a new event with the exact private contact name or nickname in an ordinary personal chat. The calendar review shows the actual guest email before approval. An ambiguous match, multiple addresses, an inaccessible contact or a changed selection requires another explicit selection. Calendar access and the existing notification policy still apply. The contact lookup does not import the address book or write an event.
 
 #### Developer contract
 
 The provisioned **GAIA Personal desk health** dashboard uses `desk_operations_total` by phase and result and the `desk_duration_ms` histogram. Monitor denied and stale reviews, unconfirmed writes, export failures and ledger recovery. These metrics exclude names, recipients, account IDs and content.
 
 Apply the normal database migrations and configure `integrations.oauthTokenEncryptionKey` before first use. Store the same key on every replica. A lost key makes existing encrypted records unreadable. The `integrations` tool group must be available to a chat or supported voice task for `prepare_desk_item`. That tool proposes a private contact, draft or document and returns an opaque review ID. Fresh chats, project-only contexts and workflow invocations are excluded. A spoken confirmation cannot approve a Desk action. Review the exact text, account and recipients on screen. Speech recognition can mishear names.
+
+#### Local preview performance
+
+Use `yarn dev:backend` for development or `yarn build:backend` for a compiled preview. The backend build prepares the ElevenLabs bundle. Compiling just the TypeScript sources can leave the bundle missing and block unrelated requests when voice discovery first loads the SDK. For an incremental backend compile, run `node scripts/bundleElevenLabsSdk.ts` from `packages/backend-core` before starting the built server. Cache hashed frontend assets and enable compression as in the supplied nginx template. Keep runtime configuration and authenticated responses outside the immutable asset cache.
 
 #### Enabling connected changes
 
@@ -112,8 +124,11 @@ The API uses the owner's session and standard cookie CSRF protection. Requests a
 | `POST /search` | Bounded lookup in one authorized account and source, with a partial-results flag |
 | `POST /prepare` | Freeze a review, or replace a pending review with its ID and current revision. Summaries and comparisons return completed results. |
 | `GET /items/{id}` | Reload the latest record before rendering its review |
+| `POST /items/{id}/check-draft` | Compare an owned, completed mailbox draft with its saved revision. The empty request body is `{}`. Returns `unchanged`, `changed` or `unavailable`. Requires both read and draft grants. |
 | `POST /items/{id}/decision` | Submit `approve` or `cancel` with `reviewVersion: 1`, the displayed revision and digest |
 | `GET /items/{id}/download` | Download a completed private document as an attachment |
+
+Mail search entries can include `mailState` (`draft`, `read` or `unread`) and `canReply`. Use those hints to explain unavailable actions. Older responses can omit both. The server always checks the message again during review and dispatch. Reply tracking requires a different recipient from the sending mailbox.
 
 A TypeScript client can create and inspect a private proposal without approving it.
 
@@ -129,6 +144,10 @@ const current = await client.integrations.getDeskItem(proposed.id)
 // Render current.input, current.details, revision, expiry and status.
 // Keep approval in the explicit owner decision handler.
 ```
+
+A private contact can include `otherEmails`, `relationship` and `importantDate` (YYYY-MM-DD). Up to nine additional addresses are allowed, or two for Outlook. A linked private alias uses one `recipientSources` entry containing the selected email, contact ID, version, provider and account. On a draft, `recipientName` is an optional tool argument for a single exact private name. Calendar create tools accept `privateAttendees` instead of `changes.attendees`. The server resolves up to ten names before freezing the approval, checks the references again on execution and strips them from the provider request. Fresh and project contexts cannot use this calendar lookup.
+
+Use `sourceDocumentId` with the original private document ID for a revision or an unchanged cloud copy. A private proposal can include `replySubject` and `replyBody` together. These fields are kept out of document bytes. A saved mailbox draft can be checked with `client.integrations.checkDeskDraft(id)`. The check reads revision metadata only. It neither synchronizes remote edits into a private draft nor authorizes sending.
 
 The original account arrays retain the previous permission vocabulary. Clients that understand Desk also read the optional `deskPermissions` object with `granted`, `enabled`, `missing` and `isDefaultFor`. The SDK combines these for callers. Use `capabilityVersion: 2` only when saving a complete set of enabled capabilities. Older clients preserve the permissions they cannot display. An OAuth grant and an enabled GAIA capability are both required.
 

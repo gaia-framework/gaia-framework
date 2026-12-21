@@ -10,6 +10,7 @@ import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
 import DeskReview, { statusLabels } from './DeskReview';
 import { matchesAttachment, verifiedDownload } from './documentEvidence';
+import { providerSetupIssue } from './deskErrors';
 import './Desk.css';
 
 const groups = [
@@ -21,6 +22,8 @@ const groups = [
 type Editing = { input: DeskInput; id?: string; revision?: number };
 
 function failureMessage(error: unknown) {
+  const setup = providerSetupIssue(error);
+  if (setup) return setup;
   const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
   switch (status) {
     case 400: return 'Check the selected account, fields and addresses. Each recipient should appear only once.';
@@ -49,6 +52,7 @@ export default function DeskPage() {
   const [query, setQuery] = useState('');
   const [reload, refresh] = useState(0);
   const [error, report] = useState('');
+  const [loadingAccounts, setLoadingAccounts] = useState(2);
   const [unavailable, warn] = useState<string[]>([]);
   const lock = useRef(false);
   const generation = useRef(0);
@@ -61,28 +65,42 @@ export default function DeskPage() {
     setItem(undefined);
     setEditing(undefined);
     report('');
+    setAccounts([]);
+    warn([]);
+    setLoadingAccounts(2);
+
+    // Private reviews never wait for a mailbox. Append successful providers so a
+    // slow response cannot change the account selected in an open form.
+    async function loadProvider(name: 'Google' | 'Microsoft') {
+      try {
+        const response = name === 'Google'
+          ? await integrationsService.listGoogleAccounts() : await integrationsService.listMicrosoftAccounts();
+        if (current !== generation.current) return;
+        const rows = response.accounts.filter(account => account.status === 'connected').map(account => ({
+          provider: account.provider,
+          id: account.providerAccountId,
+          label: name + ' · ' + (account.email ?? account.providerAccountUsername),
+          permissions: account.enabledCapabilities.filter(permission => (account.grantedCapabilities as string[]).includes(permission)),
+        }));
+        setAccounts(previous => [...previous, ...rows]);
+      } catch {
+        if (current === generation.current) warn(previous => [...previous, name]);
+      } finally {
+        if (current === generation.current) setLoadingAccounts(count => count - 1);
+      }
+    }
+    void loadProvider('Google');
+    void loadProvider('Microsoft');
+
     const list = async () => {
-      const [content, review, google, microsoft] = await Promise.all([
-        desk.listDesk(), id ? desk.getDeskItem(id) : undefined,
-        integrationsService.listGoogleAccounts().catch(() => undefined),
-        integrationsService.listMicrosoftAccounts().catch(() => undefined),
-      ]);
+      const [content, review] = await Promise.all([desk.listDesk(), id ? desk.getDeskItem(id) : undefined]);
       if (current !== generation.current) return;
-      const all = [...google?.accounts ?? [], ...microsoft?.accounts ?? []];
-      warn([!google && 'Google', !microsoft && 'Microsoft'].filter((name): name is string => !!name));
-      setAccounts(all.filter(account => account.status === 'connected').map(account => ({
-        provider: account.provider,
-        id: account.providerAccountId,
-        label: (account.provider === 'google' ? 'Google' : 'Microsoft') + ' · ' + (account.email ?? account.providerAccountUsername),
-        permissions: account.enabledCapabilities.filter(permission => (account.grantedCapabilities as string[]).includes(permission)),
-      })));
-      setItems(content.items);
+      setItems(review ? [review, ...content.items.filter(row => row.id !== review.id)] : content.items);
       setContacts(content.contacts);
       setItem(review);
     };
     void list().catch(() => {
       if (current !== generation.current) return;
-      setAccounts([]);
       setItems([]);
       setContacts([]);
       report('Could not refresh your desk. Check your connection and try again.');
@@ -119,6 +137,7 @@ export default function DeskPage() {
         void navigate('/desk/' + encodeURIComponent(response.id));
       } else {
         setItem(response);
+        setItems(previous => [response, ...previous.filter(row => row.id !== response.id)]);
       }
     } catch (error) {
       if (current === generation.current) report(failureMessage(error));
@@ -188,12 +207,25 @@ export default function DeskPage() {
         {!editing && id && <button disabled={busy} onClick={() => refresh(count => count + 1)}>Reload item</button>}
       </div>}
       {busy && <div role="status">Checking your desk…</div>}
+      {!busy && loadingAccounts > 0 && <p role="status">Checking connected accounts… Private items are available.</p>}
       {editing && <DeskForm value={editing.input} accounts={accounts} contacts={contacts} items={items}
         pending={busy} cancel={() => setEditing(undefined)}
         submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
       {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
+        check={() => desk.checkDeskDraft(item.id)}
+        canCopyToCloud={accounts.some(account => permitted(account, 'document'))}
         edit={mode => {
           if (mode === 'edit') setEditing({ input: item.input, id: item.id, revision: item.revision });
+          else if (mode === 'attach') setEditing({ input: {
+            kind: 'draft', provider: 'local', attachmentId: item.id,
+            title: item.input.replySubject ?? item.input.title, body: item.input.replyBody ?? '',
+          } });
+          else if (mode === 'cloud') setEditing({ input: {
+            kind: 'document', title: item.input.title, format: item.input.format, body: item.input.body,
+            provider: accounts.find(row => permitted(row, 'document'))!.provider, sourceDocumentId: item.id,
+          } });
+          else if (item.input.kind === 'document' && item.input.provider === 'local')
+            setEditing({ input: { ...item.input, sourceDocumentId: item.id } });
           else setEditing({ input: { ...item.input, kind: mode === 'send' ? 'send' : item.input.kind } });
         }}
         choose={decision => void perform(() => decide(item, decision))} />}
@@ -225,7 +257,7 @@ export default function DeskPage() {
           </div>
         </section>)}</div>
         {unavailable.length > 0 && <p role="status">Couldn’t load {unavailable.join(' or ')} accounts. Refresh to try again.</p>}
-        {!accounts.length && !unavailable.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
+        {!loadingAccounts && !accounts.length && !unavailable.length && !error && <p>Using private storage. Connect Google or Microsoft for mailbox and cloud actions.</p>}
         <label className="desk-filter">Find items or people
           <input type="search" placeholder="Search by name, address or status" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
@@ -247,6 +279,8 @@ export default function DeskPage() {
               </button>}
               <button aria-label={'Edit ' + person.title} onClick={() => setEditing({ input: {
                 kind: 'contact', provider: 'local', title: person.title, email: person.email, alias: person.alias,
+                otherEmails: person.otherEmails, relationship: person.relationship, importantDate: person.importantDate,
+                recipientSources: items.find(row => row.id === person.id)?.input.recipientSources,
                 phone: person.phone, resourceId: person.id, version: person.version,
               } })}>Edit</button>
             </div>)}

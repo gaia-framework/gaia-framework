@@ -9,6 +9,7 @@ export interface DeskContext {
 
 export interface DeskGateway {
   search(token: string, query: DeskSearch): Promise<{ entries: DeskEntry[]; partial: boolean }>;
+  checkDraft?(token: string, input: DeskInput, receipt: string): Promise<'changed' | 'unchanged' | 'unavailable'>;
   contact(token: string, google: boolean, id: string): Promise<DeskEntry>;
   inspect(context: DeskContext): Promise<string[]>;
   apply(context: DeskContext, operationKey: string, authorize: () => Promise<void>, approved: string[]): Promise<string>;

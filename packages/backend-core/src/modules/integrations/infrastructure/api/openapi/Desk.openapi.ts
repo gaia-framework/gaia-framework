@@ -5,7 +5,12 @@ import { deskId, deskInput, deskDecision, deskPrepare, deskSearch } from '../req
 
 const entry = z.object({
   id: z.string(), title: z.string(), detail: z.string(), followUpEmail: z.email().optional(),
+  otherEmails: z.array(z.email()).optional(), importantDate: z.iso.date().optional(), relationship: z.string().optional(),
   email: z.string().optional(), alias: z.string().optional(), phone: z.string().optional(), version: z.string().optional(), kind: z.string().optional(),
+});
+const searchEntry = entry.extend({
+  mailState: z.enum(['draft', 'read', 'unread']).optional().describe('Mail state at search time. Drafts cannot be organized.'),
+  canReply: z.boolean().optional().describe('Whether this mail result supports a threaded reply. The server checks again at review and approval.'),
 });
 const item = z.object({
   id: deskId,
@@ -42,8 +47,19 @@ export const deskPaths: ZodOpenApiPathsObject = {
   '/desk/search': {
     post: {
       operationId: 'searchDesk', summary: 'Search a selected connected account', tags, security: write,
+      description: 'Mail search requires gmail.read or outlook.read on the selected account. Mail results include mailState and canReply. Other sources omit them.',
       requestBody: jsonBody(deskSearch, { provider: 'google', providerAccountId: 'account', source: 'mail', query: 'is:unread' }),
-      responses: { 200: jsonResponse(z.object({ entries: z.array(entry), partial: z.boolean() }), 'Bounded matches', { entries: [], partial: false }), ...errors },
+      responses: {
+        ...errors,
+        200: jsonResponse(z.object({ entries: z.array(searchEntry), partial: z.boolean() }), 'Bounded matches', {
+          entries: [{
+            id: 'message-1', kind: 'mail', title: 'Project update', version: 'revision-1', email: 'alex@example.com',
+            mailState: 'unread', canReply: true, detail: 'Unread · 2026-12-19T12:00:00.000Z · From: alex@example.com',
+          }],
+          partial: false,
+        }),
+        400: jsonResponse(z.object({ error: z.string(), code: z.string().optional() }), 'Invalid search', { error: 'Check the selected action and fields.' }),
+      },
     },
   },
   '/desk/prepare': {
@@ -58,6 +74,18 @@ export const deskPaths: ZodOpenApiPathsObject = {
     get: {
       operationId: 'getDeskItem', summary: 'Refresh an owned desk item', tags, security, parameters,
       responses: { 200: jsonResponse(item, 'Current review or outcome', sample), ...errors },
+    },
+  },
+  '/desk/items/{id}/check-draft': {
+    post: {
+      operationId: 'checkDeskDraft', summary: 'Compare a saved mailbox draft revision without fetching its body',
+      tags, security: write, parameters,
+      requestBody: jsonBody(z.object({}).strict(), {}),
+      responses: {
+        ...errors,
+        200: jsonResponse(z.object({ status: z.enum(['unchanged', 'changed', 'unavailable']) }),
+          'Revision at the time of the check', { status: 'unchanged' }),
+      },
     },
   },
   '/desk/items/{id}/decision': {

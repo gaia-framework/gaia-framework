@@ -57,6 +57,8 @@ For [Personal desk](../core-concepts/integrations.md#personal-desk), enable the 
 | Organize Gmail | `gmail.modify` |
 | Create or change authorized Drive files | `drive.file` |
 
+If Desk returns `desk_google_people_disabled` or `desk_google_docs_disabled`, check the project that owns GAIA’s OAuth client in the [API Library](https://console.cloud.google.com/apis/library). Enable the corresponding API in that project and retry after activation. Drive can create a document even while the Docs API is disabled, so verify access by comparing two test documents. Reconnecting with the same scopes cannot activate a disabled API.
+
 Some provider grants cover more than the selected action. GAIA checks each enabled capability separately. For example, saving a Gmail draft never enables GAIA sending.
 
 Calendar reading requests the calendar-list, event-read and availability scopes. Calendar writing

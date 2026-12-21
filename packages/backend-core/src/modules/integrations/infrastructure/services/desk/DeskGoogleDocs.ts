@@ -18,7 +18,8 @@ interface Block {
 }
 
 interface Tab {
-  tabId: string;
+  tabId?: string;
+  tabProperties?: { tabId: string; parentTabId?: string };
   childTabs?: Tab[];
   documentTab: {
     body: { content: Block[] };
@@ -41,15 +42,24 @@ function complex(): never {
   unsupported('Use Google Docs for multi-tab documents, suggestions, links, lists or embedded content.');
 }
 
+function reviewedTabId({ tabProperties, tabId }: Tab) {
+  // Older Docs responses put the ID directly on the tab. Never guess a write target.
+  const id = tabProperties === undefined ? tabId : tabProperties?.tabId;
+  if (typeof id !== 'string' || !id.trim() || tabProperties?.parentTabId) complex();
+  if (tabId !== undefined && tabId !== id) complex();
+
+  return id;
+}
+
 function singleTab(document: Document) {
   const tab = document.tabs?.[0];
-  if (!tab?.tabId || document.tabs.length !== 1 || tab.childTabs?.length || !tab.documentTab?.body?.content?.length)
+  if (!tab || document.tabs.length !== 1 || tab.childTabs?.length || !tab.documentTab?.body?.content?.length)
     complex();
   const { headers, footers, footnotes, inlineObjects, positionedObjects, namedRanges } = tab.documentTab;
   if ([headers, footers, footnotes, inlineObjects, positionedObjects, namedRanges]
     .some(value => value && Object.keys(value).length)) complex();
 
-  return tab;
+  return { tab, tabId: reviewedTabId(tab) };
 }
 
 function hasSuggestions(data: object) {
@@ -85,9 +95,9 @@ export async function readDoc(http: DeskHttp, id: string) {
   const url = docs + '/' + segment(id) + '?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE';
   const document = await http.json<Document>(url);
   if (document.documentId !== id || !document.revisionId) changed();
-  const tab = singleTab(document);
+  const { tab, tabId } = singleTab(document);
 
-  return { text: bodyText(tab), revision: document.revisionId, tabId: tab.tabId };
+  return { text: bodyText(tab), revision: document.revisionId, tabId };
 }
 
 type Snapshot = Awaited<ReturnType<typeof readDoc>>;

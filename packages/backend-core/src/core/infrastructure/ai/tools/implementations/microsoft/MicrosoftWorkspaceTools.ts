@@ -1,5 +1,6 @@
 import { requireWorkspaceRead } from '../../../../../../shared/integrations/WorkspaceReadPolicy.js';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
@@ -293,7 +294,8 @@ export class MicrosoftCalendarTool extends CalendarTool {
   constructor(
     @inject(SharedTypes.MicrosoftCalendarService) service: CalendarIntegrationService,
     @inject(SharedTypes.ConfigService) config: ConfigService,
+    @inject(SharedTypes.DeskPreparation) @optional() desk?: DeskPreparation,
   ) {
-    super(service, config, 'microsoft');
+    super(service, config, 'microsoft', desk);
   }
 }

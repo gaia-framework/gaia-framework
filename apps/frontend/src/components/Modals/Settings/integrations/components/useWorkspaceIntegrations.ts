@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
 
 export interface WorkspaceAccount<C extends string, S extends string> {
   providerAccountId: string;
   enabledCapabilities: C[];
   grantedCapabilities: C[];
   isDefaultFor: S[];
+  reconnectRequired?: boolean;
   revocationPending?: boolean;
 }
 
@@ -57,20 +59,29 @@ function canonicalAccounts<C extends string, S extends string, A extends Workspa
   }));
 }
 
-function transactionNotice(
+function completeCallback(
   transaction: WorkspaceTransaction,
-  accounts: { providerAccountId: string }[],
-  label: string
-): string {
+  accounts: WorkspaceAccount<string, string>[],
+  label: string,
+  storageKey: string,
+): string | undefined {
+  if (sessionStorage.getItem(storageKey) !== transaction.txnId) return;
   if (transaction.status === 'pending') return `${label} authorization is still pending.`;
-  if (transaction.status === 'failed')
-    return `${label} authorization was not completed. Review your connections below and try again.`;
 
-  if (transaction.status !== 'connected' || !accounts.some(account => account.providerAccountId === transaction.providerAccountId)) {
-    throw new Error('The connected account was not found.');
+  if (transaction.status === 'failed') {
+    sessionStorage.removeItem(storageKey);
+    return `${label} authorization was not completed. Review your connections and try again.`;
   }
 
-  return `${label} connection updated. Review the permissions granted below.`;
+  const account = accounts.find(item => item.providerAccountId === transaction.providerAccountId);
+  if (transaction.status !== 'connected' || !account) throw new Error('The connected account was not found.');
+
+  sessionStorage.removeItem(storageKey);
+  // The account controls already show current permission and reconnect warnings.
+  if (account.reconnectRequired || account.revocationPending
+    || account.enabledCapabilities.some(capability => !account.grantedCapabilities.includes(capability))) return;
+
+  toast.success(`${label} connection updated.`, { autoClose: 3000 });
 }
 
 export function useWorkspaceIntegrations<C extends string, S extends string, A extends WorkspaceAccount<C, S>>(
@@ -114,7 +125,8 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
   useEffect(() => {
     let active = true;
 
-    if (callback.id !== undefined) {
+    const verify = callback.id !== undefined && callback.id === sessionStorage.getItem(storageKey);
+    if (verify || callback.invalid) {
       const url = new URL(window.location.href);
       callbackKeys.forEach(key => url.searchParams.delete(key));
       replaceCallbackUrl(url);
@@ -126,7 +138,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
       try {
         if (callback.invalid) throw new Error('Uncorrelated callback');
 
-        if (callback.id) {
+        if (verify && callback.id) {
           transaction = await service.transaction(callback.id);
           if (transaction.txnId !== callback.id || transaction.provider !== provider) throw new Error('Uncorrelated transaction');
         }
@@ -142,11 +154,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
 
         setAccounts(accounts);
 
-        if (transaction) {
-          setNotice(transactionNotice(transaction, accounts, label));
-
-          if (transaction.status !== 'pending') sessionStorage.removeItem(storageKey);
-        }
+        if (transaction) setNotice(completeCallback(transaction, accounts, label, storageKey));
       } catch {
         if (active) setError(`${label} connections could not be verified or loaded. Refresh and try again.`);
       } finally {

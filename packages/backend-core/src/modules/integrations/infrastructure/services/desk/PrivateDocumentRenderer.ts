@@ -13,22 +13,22 @@ const formats = {
 
 @injectable()
 export class PrivateDocumentRenderer implements DeskRenderer {
-  async render(input: DeskInput) {
+  async render(input: DeskInput, report = false) {
     const format = input.format ?? 'text';
     const [extension, mimeType] = formats[format];
     const name = input.title.toLowerCase().endsWith(extension) ? input.title : input.title + extension;
     const body = input.body ?? '';
-    const bytes = format === 'docx' ? await this.word(input.title, body) : Buffer.from(body, 'utf8');
+    const bytes = format === 'docx' ? await this.word(input.title, body, report) : Buffer.from(body, 'utf8');
 
     return { bytes, name, mimeType };
   }
 
-  private async word(title: string, body: string): Promise<Buffer> {
+  private async word(title: string, body: string, report: boolean): Promise<Buffer> {
     if (body.length > 32000 || title.length > 200 || body.split('\n').length > 2000)
       throw new AppError(422, 'Reduce the number of paragraphs or the document length.');
 
     const worker = new Worker(new URL('./WordRenderer.js', import.meta.url), {
-      env: {}, execArgv: [], workerData: { kind: 'word', title, body },
+      env: {}, execArgv: [], workerData: { kind: 'word', title, body, report },
       resourceLimits: { maxOldGenerationSizeMb: 48, maxYoungGenerationSizeMb: 8 },
     });
     const failure = new AppError(503, 'Word export is unavailable. Choose text or try again later.');

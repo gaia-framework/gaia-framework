@@ -28,10 +28,10 @@ export function requireDeskWrite(input: DeskInput, enabled: (setting: string) =>
 }
 
 const allowed: Record<DeskInput['kind'], string[]> = {
-  contact: ['email', 'phone', 'alias', 'resourceId', 'version'],
+  contact: ['email', 'phone', 'alias', 'otherEmails', 'importantDate', 'relationship', 'recipientSources', 'resourceId', 'version'],
   draft: ['body', 'to', 'cc', 'bcc', 'recipientSources', 'attachmentId', 'resourceId', 'version'],
   send: ['body', 'to', 'cc', 'bcc', 'recipientSources', 'attachmentId', 'resourceId', 'version'],
-  document: ['body', 'format', 'destinationId'],
+  document: ['body', 'format', 'destinationId', 'sourceDocumentId', 'replySubject', 'replyBody'],
   folder: ['destinationId'],
   edit: ['body', 'resourceId', 'version'],
   rename: ['resourceId', 'version'],
@@ -58,6 +58,24 @@ function checkOrganization(input: DeskInput) {
   }
 }
 
+function checkContact(input: DeskInput) {
+  const local = input.provider === 'local';
+  check(input.email || input.phone, 'Enter an email address or phone number.');
+  check(local || !(input.alias || input.relationship || input.importantDate || input.recipientSources),
+    'Nicknames, relationships and dates stay private to GAIA.');
+  if (input.otherEmails) {
+    check(input.email, 'Choose a primary email address.');
+    const emails = [input.email!, ...input.otherEmails].map(email => email.toLowerCase());
+    check(new Set(emails).size === emails.length, 'Remove duplicate email addresses.');
+    check(input.provider !== 'microsoft' || emails.length <= 3, 'Outlook contacts support up to three addresses.');
+  }
+  if (input.recipientSources) {
+    const [source] = input.recipientSources;
+    check(input.alias && input.recipientSources.length === 1 && source.provider !== 'local'
+      && source.email === input.email && !input.otherEmails, 'Link one connected address to a private nickname.');
+  }
+}
+
 export function validateDesk(input: DeskInput) {
   const { provider, kind } = input;
   const local = provider === 'local';
@@ -71,12 +89,11 @@ export function validateDesk(input: DeskInput) {
   if (input.resourceId || ['edit', 'rename', 'move', 'copy'].includes(kind)) {
     check(input.resourceId && input.version, 'Choose the current version from search.');
   } else check(!input.version, 'Select the original item.');
-  if (kind === 'contact') {
-    check(input.email || input.phone, 'Enter an email address or phone number.');
-    check(!input.alias || local, 'Nicknames are private. Save this contact in GAIA.');
-  }
+  if (kind === 'contact') checkContact(input);
+  if (input.replyBody !== undefined || input.replySubject !== undefined)
+    check(local && input.replySubject && input.replyBody?.trim(), 'Include both the subject and message in a private document review.');
   for (const source of input.recipientSources ?? []) {
-    check(input.to?.includes(source.email), 'Review the selected contact and address.');
+    check(kind === 'contact' || input.to?.includes(source.email), 'Review the selected contact and address.');
     check(source.provider === 'local' ? !source.providerAccountId : !!source.providerAccountId, 'Select a valid contact account.');
   }
   if (kind === 'send') check(input.to?.length && input.body?.trim(), 'Add a recipient and a message.');

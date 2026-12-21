@@ -216,7 +216,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     const toolCalls = await Promise.all(calls.map(async (toolCall, index): Promise<RunToolCallCheckpoint> => {
       const policy = policies[index];
       const preparedArguments = willCheckpoint
-        ? await this.prepareToolArguments(toolCall.toolName, toolCall.toolArguments, input.userId)
+        ? await this.prepareToolArguments(toolCall.toolName, toolCall.toolArguments, input.userId, input.contextScope)
         : toolCall.toolArguments;
 
       const toolArgumentsHash = this.hashToolArguments(preparedArguments);
@@ -364,10 +364,11 @@ export class DefaultRunApprovalService implements RunApprovalService {
   private async prepareToolArguments(
     toolName: string,
     args: RunApprovalJsonValue,
-    userId: string
+    userId: string,
+    scope?: ContextScope
   ): Promise<RunApprovalJsonValue> {
     try {
-      return await this.toolRegistry.prepareArguments(toolName, args, userId) as RunApprovalJsonValue;
+      return await this.toolRegistry.prepareArguments(toolName, args, userId, scope) as RunApprovalJsonValue;
     } catch (error) {
       if (error instanceof AIExecutionFailure || isOperationCancelledError(error)) throw error;
 

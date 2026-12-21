@@ -30,7 +30,7 @@ export interface Tool {
   isAvailableForUser?(functionName: string, userId: string, request?: ToolAvailabilityRequest): Promise<boolean>;
 
   /** Bind mutable defaults before persisting a durable tool-call checkpoint. */
-  prepareArguments?(functionName: string, args: unknown, userId: string): Promise<unknown>;
+  prepareArguments?(functionName: string, args: unknown, userId: string, scope?: ContextScope): Promise<unknown>;
 
   /** Resolve a workflow's explicit principal through this integration's owned grants. */
   workflowAccountSource?(functionName: string): "github-installation" | "spotify-account" | "mcp-connection" | undefined;

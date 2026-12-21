@@ -22,6 +22,9 @@ export interface DeskInput {
   body?: string;
   email?: string;
   alias?: string;
+  otherEmails?: string[];
+  importantDate?: string;
+  relationship?: string;
   phone?: string;
   to?: string[];
   cc?: string[];
@@ -33,6 +36,9 @@ export interface DeskInput {
   action?: 'archive' | 'read' | 'unread' | 'label' | 'unlabel' | 'move';
   ids?: string[];
   attachmentId?: string;
+  sourceDocumentId?: string;
+  replyBody?: string;
+  replySubject?: string;
   recipientSources?: {
     provider: 'local' | 'google' | 'microsoft';
     providerAccountId?: string;
@@ -47,7 +53,12 @@ export interface DeskEntry {
   title: string;
   detail: string;
   followUpEmail?: string;
+  mailState?: 'draft' | 'read' | 'unread';
+  canReply?: boolean;
   alias?: string;
+  otherEmails?: string[];
+  importantDate?: string;
+  relationship?: string;
   phone?: string;
   email?: string;
   version?: string;

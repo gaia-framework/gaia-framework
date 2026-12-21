@@ -3,7 +3,7 @@ import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/sc
 export const integrationsToolSchemas = defineFunctionToolSchemas({
   prepare_desk_item: {
     name: 'prepare_desk_item',
-    description: 'Prepare a private GAIA contact, email draft or document when requested. Direct the owner to the Desk for review. This never sends mail, changes a connected account or approves anything.',
+    description: 'Prepare a private GAIA contact, email draft or document when requested. Wait for the complete message before preparing a draft. Ask for missing content and never submit placeholders. Direct the owner to the Desk for review. This never sends mail, changes a connected account or approves anything.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -12,6 +12,9 @@ export const integrationsToolSchemas = defineFunctionToolSchemas({
         title: { type: 'string', description: 'Contact name, subject or document title.' },
         body: { type: 'string', description: 'Include the complete requested plain text for a document or message here. For contacts pass the empty string.' },
         email: { type: 'string', description: 'Exact address explicitly supplied by the user.' },
+        recipientName: { type: 'string', description: 'Private draft only. Exact contact name or nickname explicitly given by the owner. Omit email and never guess a name or address.' },
+        replySubject: { type: 'string', description: 'Only for a document with a requested accompanying email. Include both email fields, never recipients.' },
+        replyBody: { type: 'string', description: 'Plain text of the requested accompanying message. The owner must select recipients and review separately.' },
         format: { type: 'string', enum: ['text', 'markdown', 'docx'] },
       },
       required: ['kind', 'title', 'body'],

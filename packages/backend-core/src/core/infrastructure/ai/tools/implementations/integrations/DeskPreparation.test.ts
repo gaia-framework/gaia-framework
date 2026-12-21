@@ -28,7 +28,8 @@ describe('Private desk preparation in chat and voice', () => {
   it('permits a proposal only, with no provider selector, action or executable parameter', async () => {
     const { invoke, count } = setup();
     for (const args of [{ kind: 'send' }, { action: 'approve' }, { provider: 'google' }, { command: 'test' },
-      { body: '' }, { body: undefined }, { kind: 'contact', email: undefined }]) {
+      { body: '' }, { body: undefined }, { kind: 'draft', body: '   ' },
+      { kind: 'draft', recipientName: 'Sam', email: 'someone@example.org' }, { replyBody: 'Missing subject' }, { kind: 'contact', email: undefined }]) {
       expect((await invoke({ ...document, ...args })).status).to.equal('needs_input');
     }
     expect(count()).to.equal(0);

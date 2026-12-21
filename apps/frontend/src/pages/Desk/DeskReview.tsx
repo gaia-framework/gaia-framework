@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DeskItem } from '@gaia-framework/core-sdk';
 import { labels } from './DeskForm';
 import { documentEvidence } from './documentEvidence';
@@ -9,6 +10,8 @@ export const statusLabels: Record<DeskItem['status'], string> = {
 
 const caption: Record<string, string> = {
   title: 'Title', to: 'To', cc: 'Cc', bcc: 'Bcc', email: 'Email', alias: 'Nickname', phone: 'Phone',
+  otherEmails: 'Additional addresses', relationship: 'Relationship', importantDate: 'Important date',
+  sourceDocumentId: 'Original document', replySubject: 'Suggested subject', replyBody: 'Suggested email',
   format: 'File format', body: 'Content', action: 'Action', providerAccountId: 'Account reference',
   recipientSources: 'Contact references', attachmentId: 'Attachment reference', resourceId: 'Source reference', version: 'Source version',
   destinationId: 'Destination reference', ids: 'Selected items',
@@ -24,7 +27,7 @@ function completeInput(item: DeskItem) {
   if (input.resourceId && !input.version) return false;
 
   return (input.recipientSources ?? []).every(source =>
-    source.id && source.version && input.to?.includes(source.email)
+    source.id && source.version && (input.kind === 'contact' ? source.email === input.email : input.to?.includes(source.email))
     && (source.provider === 'local' || (['google', 'microsoft'].includes(source.provider) && source.providerAccountId))
     && Object.keys(source).every(key => contactKeys.has(key)));
 }
@@ -36,9 +39,35 @@ export function canReview(item: DeskItem) {
     && Object.keys(item.input).every(key => key === 'kind' || key === 'provider' || Object.hasOwn(caption, key));
 }
 
-export default function DeskReview({ item, busy, choose, edit, download, close }: Readonly<{
+type DraftCheck = () => Promise<{ status: 'changed' | 'unchanged' | 'unavailable' }>;
+
+function DraftStatus({ check }: Readonly<{ check: DraftCheck }>) {
+  const [status, setStatus] = useState<'checking' | 'changed' | 'unchanged' | 'unavailable' | 'error'>();
+  const messages = {
+    checking: 'Checking the mailbox…',
+    unchanged: 'The mailbox draft matched at the last check.',
+    changed: 'The mailbox draft changed. Open it in your mailbox to see the latest text.',
+    unavailable: 'This draft is no longer available in the mailbox.',
+    error: 'Could not check this draft. Verify your mailbox access and try again.',
+  };
+
+  return <div className="desk-selection">
+    <span role="status">{status ? messages[status] : 'This is the copy saved by GAIA. Later changes in your mailbox are separate.'}</span>
+    <button type="button" disabled={status === 'checking'} onClick={async () => {
+      setStatus('checking');
+      try {
+        setStatus((await check()).status);
+      } catch {
+        setStatus('error');
+      }
+    }}>Check mailbox draft</button>
+  </div>;
+}
+
+export default function DeskReview({ item, busy, choose, edit, download, close, check, canCopyToCloud }: Readonly<{
   item: DeskItem; busy: boolean; choose: (action: 'approve' | 'cancel') => void;
-  edit: (mode: 'edit' | 'send' | 'copy') => void; download: () => void; close: () => void;
+  check?: DraftCheck; canCopyToCloud?: boolean;
+  edit: (mode: 'edit' | 'send' | 'copy' | 'attach' | 'cloud') => void; download: () => void; close: () => void;
 }>) {
   const { input } = item;
   const privateItem = input.provider === 'local';
@@ -50,7 +79,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close }
   const action = privateItem ? 'Save privately' : labels[input.kind];
   const copyable = saved && ['draft', 'document'].includes(input.kind);
   const entries = Object.entries(input).filter(([field]) => field !== 'provider' && field !== 'kind');
-  const fields = ['to', 'cc', 'bcc', 'title', 'email', 'phone', 'alias', 'format', 'action', 'body'];
+  const fields = ['to', 'cc', 'bcc', 'title', 'email', 'phone', 'alias', 'otherEmails', 'relationship', 'importantDate', 'format', 'action', 'body', 'replySubject', 'replyBody'];
   const details = entries.filter(([key, value]) => fields.includes(key)
     && !(Array.isArray(value) && value.length === 0)).sort(([a], [b]) => fields.indexOf(a) - fields.indexOf(b));
   const references = entries.filter(([key]) => !fields.includes(key) && key !== 'recipientSources');
@@ -85,6 +114,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close }
       {references.map(([field, value], index) => <div key={field + index}>{caption[field] ?? field} · {String(value)}</div>)}
     </details>}
     {pending && !canReview(item) && <p role="alert">This review is incomplete or expired. Refresh before continuing.</p>}
+    {saved && !privateItem && input.kind === 'draft' && check && <DraftStatus key={item.id} check={check} />}
     <div className="desk-actions">
       {pending && <>
         <button disabled={busy} type="button" onClick={() => choose('cancel')}>Discard</button>
@@ -93,7 +123,11 @@ export default function DeskReview({ item, busy, choose, edit, download, close }
       </>}
       {copyable && <button type="button" onClick={() => edit('copy')}>Revise a copy</button>}
       {saved && input.kind === 'draft' && <button type="button" onClick={() => edit('send')}>Prepare a separate send</button>}
-      {saved && privateItem && input.kind === 'document' && <button type="button" onClick={download}>Download</button>}
+      {saved && privateItem && input.kind === 'document' && <>
+        <button type="button" onClick={download}>Download</button>
+        {canCopyToCloud && <button type="button" onClick={() => edit('cloud')}>Save to cloud</button>}
+        <button type="button" onClick={() => edit('attach')}>Attach to new draft</button>
+      </>}
     </div>
   </section>;
 }

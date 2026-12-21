@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import type { DeskItem } from '@gaia-framework/core-sdk';
+import type { DeskEntry, DeskItem } from '@gaia-framework/core-sdk';
+import DeskPage from './DeskPage';
 import DeskReview, { canReview } from './DeskReview';
-import DeskForm, { permitted } from './DeskForm';
+import DeskForm, { permitted, SearchPicker } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
 
@@ -13,12 +15,30 @@ const api = vi.hoisted(() => ({
   mailFollowUps: vi.fn(async () => ({ items: [] })),
   followMail: vi.fn(),
   searchDesk: vi.fn(),
+  listDesk: vi.fn(async () => ({ items: [], contacts: [] })),
+  prepareDesk: vi.fn(),
 }));
+const integrationsService = vi.hoisted(() => ({
+  desk: api,
+  listGoogleAccounts: async () => ({ accounts: [{
+    status: 'connected', provider: 'google', providerAccountId: 'work', email: 'alex@example.org',
+    enabledCapabilities: ['contacts.write'], grantedCapabilities: ['contacts.write'],
+  }] }),
+  listMicrosoftAccounts: async () => ({ accounts: [] }),
+}));
+vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
-  insightsService: api, integrationsService: { desk: api },
+  insightsService: api, integrationsService,
 }) }));
 
 const account = { provider: 'google' as const, id: 'account', label: 'Work', permissions: ['gmail.read'] };
+const mailbox = { ...account, permissions: ['gmail.read', 'gmail.drafts', 'gmail.organize'] };
+const inbox: DeskEntry[] = [
+  { id: 'draft', title: 'Draft copy', detail: '', mailState: 'draft', canReply: false },
+  { id: 'read', title: 'Read copy', detail: '', mailState: 'read', canReply: true, email: 'ada@example.org', version: 'v1' },
+  { id: 'unread', title: 'New copy', detail: '', mailState: 'unread', canReply: false },
+  { id: 'legacy', title: 'Legacy copy', detail: 'Draft · Unread', email: 'alex@example.org', version: 'v1' },
+];
 const item: DeskItem = {
   createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(),
   digest: 'b'.repeat(64), revision: 2, status: 'pending', id: 'id',
@@ -27,6 +47,150 @@ const item: DeskItem = {
 };
 
 describe('Personal desk', () => {
+  it('blocks drafts and unsupported replies without parsing preview text from older servers', async () => {
+    api.searchDesk.mockResolvedValueOnce({ entries: inbox });
+    const draft = { ...item.input, provider: mailbox.provider, providerAccountId: mailbox.id };
+    render(<DeskForm value={draft} items={[]} accounts={[mailbox]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /Draft copy/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /New copy/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Legacy copy/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Read copy/ }));
+    expect(screen.getByLabelText('To')).toHaveValue('ada@example.org');
+  });
+
+  it('keeps draft excerpts available for read-only summaries', async () => {
+    api.searchDesk.mockResolvedValueOnce({ entries: inbox });
+    const input = { kind: 'summary' as const, title: 'Review messages', provider: mailbox.provider, providerAccountId: mailbox.id };
+    render(<DeskForm value={input} items={[]} accounts={[mailbox]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /Draft copy/ })).toBeEnabled();
+  });
+
+  it('keeps valid selections and requires explicit removal of incompatible messages when an action changes', async () => {
+    const outlook = { ...account, provider: 'microsoft' as const, permissions: ['outlook.read', 'outlook.organize'] };
+    const input = { kind: 'organize' as const, title: 'Organize mail', provider: outlook.provider, providerAccountId: outlook.id };
+    const submit = vi.fn();
+    api.searchDesk.mockResolvedValueOnce({ entries: inbox });
+    render(<DeskForm value={input} items={[]} accounts={[outlook]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={submit} />);
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /Draft copy/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /New copy/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Read copy/ }));
+    const action = screen.getByLabelText('Action');
+    fireEvent.change(action, { target: { value: 'unread' } });
+    expect(screen.getByRole('button', { name: /New copy/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Read copy/ })).toBeEnabled();
+    fireEvent.change(action, { target: { value: 'read' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Read copy');
+    expect(screen.getByText('Review')).toBeDisabled();
+    fireEvent.submit(action.closest('form')!);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Deselect unavailable messages'));
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ ids: ['unread'], action: 'read' }));
+  });
+
+  it('detects a newly read message on repeat search before preparing a change', async () => {
+    api.searchDesk.mockResolvedValueOnce({ entries: inbox })
+      .mockResolvedValueOnce({ entries: [{ ...inbox[2], mailState: 'read' }] });
+    const input = { kind: 'organize' as const, action: 'read' as const, title: 'Organize mail',
+      provider: mailbox.provider, providerAccountId: mailbox.id };
+    render(<DeskForm value={input} items={[]} accounts={[mailbox]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    fireEvent.click(await screen.findByRole('button', { name: /New copy/ }));
+    expect(screen.getByText('Review')).toBeEnabled();
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('New copy');
+    expect(screen.getByText('Review')).toBeDisabled();
+  });
+
+  it('ignores late results from a previously selected mailbox even if message IDs overlap', async () => {
+    const previous = Promise.withResolvers<{ entries: typeof inbox }>();
+    api.searchDesk.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ entries: inbox });
+    const second = { ...mailbox, id: 'other', label: 'Personal' };
+    const input = { kind: 'organize' as const, title: 'Organize mail', provider: mailbox.provider, providerAccountId: mailbox.id };
+    render(<DeskForm value={input} items={[]} accounts={[mailbox, second]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'read' } });
+    fireEvent.click(screen.getByText('Search'));
+    fireEvent.click(await screen.findByRole('button', { name: /New copy/ }));
+    await act(async () => previous.resolve({ entries: [{ ...inbox[2], title: 'Other mailbox', mailState: 'read' }] }));
+    expect(screen.queryByText(/Other mailbox/)).not.toBeInTheDocument();
+    expect(screen.getByText('Review')).toBeEnabled();
+  });
+
+  it('caps selection across searches while keeping earlier selections removable', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 'message' + i);
+    const input = { kind: 'summary' as const, title: 'Review messages', provider: mailbox.provider, providerAccountId: mailbox.id, ids };
+    api.searchDesk.mockResolvedValueOnce({ entries: [{ ...inbox[1], id: ids[0] }, inbox[2]] });
+    render(<DeskForm value={input} items={[]} accounts={[mailbox]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    expect(await screen.findByRole('button', { name: /New copy/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Read copy/ }));
+    expect(screen.getByRole('button', { name: /New copy/ })).toBeEnabled();
+  });
+
+  it.each([
+    [400, 'desk_onedrive_license_required', 'SharePoint Online license'],
+    [403, 'desk_google_people_disabled', 'enable the People API'],
+    [403, 'desk_google_docs_disabled', 'enable the Google Docs API'],
+    [403, 'unrecognized', 'Could not search this account'],
+    [502, 'desk_google_people_disabled', 'Could not search this account'],
+  ])('only shows allowlisted setup guidance for %s %s', async (status, code, message) => {
+    api.searchDesk.mockRejectedValueOnce({ status, code, message: 'Untrusted provider text' });
+    render(<SearchPicker label="Search files" account={account} source="files" select={vi.fn()} />);
+    fireEvent.click(screen.getByText('Search'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message));
+    expect(screen.queryByText(/Untrusted provider/)).not.toBeInTheDocument();
+  });
+
+  it('allows private work while an unrelated connected provider is still loading', async () => {
+    const slow = vi.spyOn(integrationsService, 'listGoogleAccounts').mockReturnValueOnce(new Promise(() => {}));
+    try {
+      render(<MemoryRouter><DeskPage /></MemoryRouter>);
+      fireEvent.click(await screen.findByText('New contact'));
+      expect(screen.getByLabelText('Account')).toHaveValue('-1');
+      expect(screen.getByText(/Checking connected accounts/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Name')).toBeInTheDocument();
+    } finally {
+      slow.mockRestore();
+    }
+  });
+
+  it('binds an explicitly selected secondary address to its original contact and revision', () => {
+    const submit = vi.fn();
+    const entry = { id: 'one', title: 'Sam', email: 'first@example.org', otherEmails: ['alt@example.org'], version: 'v1', detail: '' };
+    render(<DeskForm value={item.input} items={[]} accounts={[]} contacts={[entry]}
+      pending={false} submit={submit} cancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Choose a saved contact'), { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      to: ['alt@example.org'],
+      recipientSources: [expect.objectContaining({ id: 'one', email: 'alt@example.org', version: 'v1' })],
+    }));
+  });
+
+  it('shows safe setup guidance on preparation failure without discarding the contact', async () => {
+    api.prepareDesk.mockRejectedValueOnce({ status: 403, code: 'desk_google_people_disabled', message: 'Private error' });
+    render(<MemoryRouter><DeskPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByText('New contact'));
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.org' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('enable the People API');
+    expect(screen.queryByText(/Private error/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Ada');
+  });
+
   it('renders source instructions literally and rejects stale or unrecognized fields', () => {
     const choose = vi.fn();
     render(<DeskReview item={item} busy={false} choose={choose} close={vi.fn()} download={vi.fn()} edit={vi.fn()} />);

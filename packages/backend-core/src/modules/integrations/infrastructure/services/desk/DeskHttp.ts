@@ -32,6 +32,52 @@ export function segment(id?: string) {
   return encodeURIComponent(id);
 }
 
+async function readJson<T>(response: Response, limit: number): Promise<T> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  if (response.body) {
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        await reader.cancel();
+        unsupported('Too much data to review safely. Select a smaller item.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  }
+
+  return (size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) as T;
+}
+
+interface ProviderFailure {
+  error?: { code?: string; message?: string; details?: { reason?: string }[] };
+}
+
+async function checkSetup(url: URL, response: Response) {
+  // Only recognize known setup failures. Never pass through provider text, URLs or identifiers.
+  const failure = await readJson<ProviderFailure>(response, 16_384).catch(() => undefined);
+  const error = failure?.error;
+  if (response.status === 403 && Array.isArray(error?.details)
+    && error.details.some(item => item?.reason === 'SERVICE_DISABLED')) {
+    if (url.origin === new URL(people).origin)
+      throw new ExternalProviderRejection(403,
+        'Ask your GAIA administrator to enable the People API in Google Cloud, then try again.',
+        'desk_google_people_disabled');
+    if (url.origin === new URL(docs).origin)
+      throw new ExternalProviderRejection(403,
+        'Ask your GAIA administrator to enable the Google Docs API in Google Cloud, then try again.',
+        'desk_google_docs_disabled');
+  }
+  if (response.status === 400 && url.href.startsWith(graph + '/drive/') && error?.code === 'BadRequest'
+    && typeof error.message === 'string' && error.message.toLowerCase().includes('tenant does not have a spo license'))
+    throw new ExternalProviderRejection(400,
+      'Choose a Microsoft account with OneDrive access or ask your administrator for a SharePoint Online license.',
+      'desk_onedrive_license_required');
+}
+
 export class DeskHttp {
   constructor(private readonly token: string) {}
 
@@ -50,30 +96,14 @@ export class DeskHttp {
       signal: AbortSignal.timeout(15000),
       body: bytes ? new Uint8Array(body) : JSON.stringify(body),
     });
-    if (!response.ok) {
-      await response.body?.cancel();
-      if ([409, 412].includes(response.status))
-        throw new ExternalProviderRejection(409, 'The selected version changed. Review the current version.', 'desk_conflict');
-      if ([400, 401, 403, 404, 405, 413, 422, 429].includes(response.status))
-        throw new ExternalProviderRejection(response.status, 'The provider refused the operation.', 'desk_rejected');
-      throw new AppError(502, 'The connected service did not complete the request.');
-    }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    if (response.body) {
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > 2_000_000) {
-          await reader.cancel();
-          unsupported('Too much data to review safely. Select a smaller item.');
-        }
-        chunks.push(Buffer.from(value));
-      }
-    }
+    if (response.ok) return readJson<T>(response, 2_000_000);
+    if (method === 'GET' && [400, 403].includes(response.status)) await checkSetup(url, response);
+    else await response.body?.cancel();
 
-    return (size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) as T;
+    if ([409, 412].includes(response.status))
+      throw new ExternalProviderRejection(409, 'The selected version changed. Review the current version.', 'desk_conflict');
+    if ([400, 401, 403, 404, 405, 413, 422, 429].includes(response.status))
+      throw new ExternalProviderRejection(response.status, 'The provider refused the operation.', 'desk_rejected');
+    throw new AppError(502, 'The connected service did not complete the request.');
   }
 }

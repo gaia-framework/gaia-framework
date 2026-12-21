@@ -1,3 +1,5 @@
+import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
+import { prepareCalendarContacts, verifyCalendarContacts } from './CalendarContacts.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
@@ -71,7 +73,8 @@ export abstract class CalendarTool extends BaseTool {
   constructor(
     protected readonly calendar: CalendarIntegrationService,
     private readonly config: ConfigService,
-    private readonly provider: 'google' | 'microsoft'
+    private readonly provider: 'google' | 'microsoft',
+    private readonly desk?: DeskPreparation,
   ) {
     super();
   }
@@ -91,11 +94,18 @@ export abstract class CalendarTool extends BaseTool {
     return capabilities.includes(reads.includes(operation as CalendarReadOperation) ? 'calendar.read' : 'calendar.write');
   }
 
-  async prepareArguments(name: string, args: unknown, userId: string): Promise<unknown> {
+  async prepareArguments(name: string, args: unknown, userId: string, scope?: ToolAvailabilityRequest['contextScope']): Promise<unknown> {
     const operation = this.operation(name);
     if (!operation) return args;
     if (!args || typeof args !== 'object' || Array.isArray(args))
       throw new TypeError('Expected calendar operation arguments.');
+
+    if ('attendeeContacts' in args) throw new Error('Contact references are assigned by GAIA.');
+    if ('privateAttendees' in args) {
+      if (operation !== 'create') throw new Error('Private contacts can be selected on new events only.');
+
+      return prepareCalendarContacts(args, userId, this.calendar, this.desk, scope);
+    }
 
     if (reads.includes(operation as CalendarReadOperation))
       return this.calendar.prepareRead(userId, operation as CalendarReadOperation, args as Record<string, unknown>);
@@ -128,6 +138,12 @@ export abstract class CalendarTool extends BaseTool {
             calendarId: text,
             ...(writing ? {
               changes: changeSchema(this.provider),
+              ...(operation === 'create' && this.desk?.resolveAttendees ? {
+                privateAttendees: {
+                  type: 'array' as const, items: text, maxItems: 10,
+                  description: 'Only in personal chat, when asked to invite saved contacts. Supply exact private names or nicknames instead of changes.attendees. Never infer addresses.',
+                },
+              } : {}),
               ...(operation === 'create' ? {} : { eventId: text, occurrenceScope: { type: 'string', enum: ['occurrence', 'series'] } }),
               sendUpdates: { type: 'string', enum: ['all', 'externalOnly', 'none'] },
             } : {
@@ -168,7 +184,11 @@ export abstract class CalendarTool extends BaseTool {
         }
 
         try {
-          return await this.calendar.executeMutation(userId, args as unknown as CalendarMutationPreview, {
+          const prepared = 'attendeeContacts' in args
+            ? await verifyCalendarContacts(args, userId, this.desk, context.workflowOperationId ? undefined : context.contextScope)
+            : args;
+
+          return await this.calendar.executeMutation(userId, prepared as unknown as CalendarMutationPreview, {
             operationKey: `${context.runId}:${context.invocation.providerToolCallId}`, approvedDigest: args.digest,
             abortSignal: context.abortSignal, authorizeDispatch: context.authorizeDispatch,
           });

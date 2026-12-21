@@ -259,6 +259,10 @@ export class IntegrationsClient {
     return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id));
   }
 
+  checkDeskDraft(id: string): Promise<{ status: 'unchanged' | 'changed' | 'unavailable' }> {
+    return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id) + '/check-draft', 'POST', {});
+  }
+
   decideDesk(id: string, decision: DeskDecision): Promise<DeskItem> {
     return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id) + '/decision', 'POST', decision);
   }

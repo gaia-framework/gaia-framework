@@ -1,4 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
+import { AppError } from '../../../../../shared/types/errorTypes.js';
 import type { DeskContext } from '../../../application/ports/providers/DeskGateway.js';
 import { changed, DeskHttp, graph, requireVersion, segment, unsupported } from './DeskHttp.js';
 import { type FileInfo, confirmWrite, graphFields, lookup, privateOneDriveItem } from './DeskDriveItems.js';
@@ -10,10 +12,19 @@ async function appFolder(http: DeskHttp, authorize: () => Promise<void>) {
   // Microsoft can provision the application folder on the first GET. This must never run in preview.
   await authorize();
   const item = await http.json<FileInfo>(root + '/special/approot?$select=' + graphFields);
-  privateOneDriveItem(item, true);
-  segment(item.id);
+  try {
+    privateOneDriveItem(item, true);
+    // A newly provisioned app folder can initially omit inherited permissions.
+    // Validate its normal driveItem view before putting any user content in it.
+    const current = await lookup(http, false, item.id, true);
+    if (current.parentReference?.driveId !== item.parentReference?.driveId) changed();
 
-  return item.id;
+    return current.id;
+  } catch (error) {
+    if (!(error instanceof AppError) || ![409, 422].includes(error.statusCode)) throw error;
+    // Only the app folder itself may have been provisioned. The requested write has not started.
+    throw new ExternalProviderRejection(422, 'Choose a private OneDrive folder.', 'desk_onedrive_private_folder_required');
+  }
 }
 
 function verifyTarget(item: FileInfo, name: string, parent: string, folder = false) {
@@ -67,7 +78,8 @@ export async function checkCopy(http: DeskHttp, item: FileInfo, folder: string, 
 async function copy(
   http: DeskHttp, file: FileInfo, folder: string, title: string, authorize: () => Promise<void>,
 ) {
-  const url = root + '/items/' + segment(file.id) + '/copy' + failOnConflict;
+  // Copy fails on conflict by default. Personal OneDrive does not support the override.
+  const url = root + '/items/' + segment(file.id) + '/copy';
   await authorize();
   await http.json(url, 'POST', { name: title, parentReference: { id: folder } }, { 'If-Match': file.eTag! });
 

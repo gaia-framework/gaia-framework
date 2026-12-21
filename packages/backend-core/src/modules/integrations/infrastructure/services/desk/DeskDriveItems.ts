@@ -20,7 +20,7 @@ export interface FileInfo {
   deleted?: unknown;
   package?: unknown;
   parents?: string[];
-  parentReference?: { id?: string; driveId?: string };
+  parentReference?: { id?: string; driveId?: string; driveType?: string };
   folder?: object;
   file?: { mimeType?: string; hashes?: { sha256Hash?: string; sha1Hash?: string; quickXorHash?: string } };
   mimeType?: string;
@@ -73,13 +73,88 @@ export async function searchFiles(http: DeskHttp, google: boolean, query: string
     return results(result.files, !!result.nextPageToken || !!result.incompleteSearch);
   }
 
+  return searchOneDrive(http, query);
+}
+
+function sameDrive(hit: FileInfo, current: FileInfo) {
+  const before = hit.parentReference?.driveId;
+  const after = current.parentReference?.driveId;
+  if (!before || !after) return false;
+  if (before === after) return true;
+
+  // Personal OneDrive search and item endpoints can use different casing for the same hex drive ID.
+  return current.parentReference?.driveType === 'personal'
+    && /^[a-f0-9]+$/i.test(before) && before.toLowerCase() === after.toLowerCase();
+}
+
+// Graph search can omit the version and sharing metadata even with an explicit $select.
+async function oneDriveResult(http: DeskHttp, hit: FileInfo) {
+  if (!original(hit) || hit.shared || !safeName(hit.name)) return;
+  if (hit.eTag) {
+    privateOneDriveItem(hit, !!hit.folder);
+
+    return hit;
+  }
+  const current = await lookup(http, false, hit.id, !!hit.folder);
+  if (current.name !== hit.name || !sameDrive(hit, current)) return;
+
+  return current;
+}
+
+async function privateRoot(http: DeskHttp) {
+  const root = await http.json<FileInfo & { root?: object }>(graph + '/drive/root?$select=' + graphFields + ',root');
+  if (!root.root || !root.id) return;
+  privateOneDriveItem(root, true);
+
+  return { ...root, name: 'My files (OneDrive root)' };
+}
+
+async function oneDrivePath(http: DeskHttp, query: string) {
+  const names = query.slice(1).split('/');
+  if (names.some(name => !safeName(name) || name === '.' || name === '..' || /[\\:*?"<>|%]/u.test(name)))
+    unsupported('Use a path like /Documents/Report.docx with ordinary folder and file names.');
+  const path = names.map(name => encodeURIComponent(name)).join('/');
+  const hit = await http.json<FileInfo>(graph + '/drive/root:/' + path + '?$select=' + graphFields)
+    .catch(error => {
+      if (error instanceof AppError && error.statusCode === 404) return;
+      throw error;
+    });
+  if (!hit) return results([], false);
+  if (hit.name !== names.at(-1)) changed();
+  segment(hit.id);
+  privateOneDriveItem(hit, !!hit.folder);
+
+  return results([hit], false);
+}
+
+function skipUnavailableItem(error: unknown) {
+  if (error instanceof AppError && [403, 404, 409, 422].includes(error.statusCode)) return;
+  throw error;
+}
+
+async function searchOneDrive(http: DeskHttp, query: string) {
+  if (query.startsWith('/')) return oneDrivePath(http, query);
   const escaped = encodeURIComponent(query.replaceAll("'", "''")).replaceAll("'", '%27');
   const path = query ? "search(q='" + escaped + "')" : 'children';
-  const result = await http.json<{ value: FileInfo[]; '@odata.nextLink'?: string }>(
-    graph + '/drive/root/' + path + '?$top=25&$select=' + graphFields,
+  const limit = query ? 10 : 24;
+  const page = await http.json<{ value: FileInfo[]; '@odata.nextLink'?: string }>(
+    graph + '/drive/root/' + path + '?$top=' + limit + '&$select=' + graphFields,
   );
+  const hits = page.value.slice(0, limit);
+  const items: FileInfo[] = [];
+  // Limit metadata lookups and never follow a provider-supplied continuation URL.
+  for (let offset = 0; offset < hits.length; offset += 4) {
+    const batch = hits.slice(offset, offset + 4);
+    const found = await Promise.all(batch.map(hit => oneDriveResult(http, hit).catch(skipUnavailableItem)));
+    for (const result of found) if (result) items.push(result);
+  }
+  const partial = !!page['@odata.nextLink'] || items.length !== page.value.length;
+  if (!query) {
+    const root = await privateRoot(http).catch(skipUnavailableItem);
+    if (root) items.unshift(root);
+  }
 
-  return results(result.value, !!result['@odata.nextLink']);
+  return results(items, partial);
 }
 
 function privateGoogleItem(item: FileInfo, folder: boolean, writable: boolean) {

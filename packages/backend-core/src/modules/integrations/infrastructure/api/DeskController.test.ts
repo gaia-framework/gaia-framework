@@ -67,7 +67,12 @@ describe('Desk boundary and durable decisions', () => {
     swap = false;
     service = new DeskService(repository, access, {
       contact: async () => ({ id: 'person', version: '1', title: 'Ada', detail: '', email: 'ada@example.com' }),
-      search: async () => ({ entries: [], partial: false }),
+      search: async (_token, query) => ({
+        entries: query.source === 'mail'
+          ? [{ id: 'mail-1', title: 'Release', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false }]
+          : [],
+        partial: false,
+      }),
       inspect: async ({ input }) => {
         previews++;
         if (swap && previews === 5) return ['second'];
@@ -98,6 +103,16 @@ describe('Desk boundary and durable decisions', () => {
   const prepare = async (input: object) => (await request(app).post('/desk/prepare').send(input).expect(200)).body as DeskItem;
   const decision = (item: DeskItem, overrides: object = {}) => request(app).post('/desk/items/' + item.id + '/decision')
     .send({ digest: item.digest, revision: item.revision, decision: 'approve', reviewVersion: 1, ...overrides });
+
+  it('serializes mailbox state only for authorized searches and refuses client-supplied reply hints', async () => {
+    const search = { provider: 'google', providerAccountId: 'work', source: 'mail', query: 'Release' };
+    const response = await request(app).post('/desk/search').send(search).expect(200);
+    expect(response.body.entries[0]).to.include({ mailState: 'draft', canReply: false });
+    expect(response.headers['cache-control']).to.equal('no-store');
+    await request(app).post('/desk/search').send({ ...search, canReply: true }).expect(400);
+    authorized = false;
+    await request(app).post('/desk/search').send(search).expect(403);
+  });
 
   it('rejects unsafe names while allowing periods within a document title', async () => {
     const input = { kind: 'document', provider: 'local', body: 'Test' };
@@ -283,6 +298,63 @@ describe('Desk boundary and durable decisions', () => {
     const send = await prepare({ ...sent, recipientSources: [selection] });
     await decision(await prepare({ ...contact, resourceId: saved.id, version: saved.digest, email: 'new@example.com' })).expect(200);
     await decision(send).expect(409);
+    expect(calls).to.be.empty;
+  });
+
+  it('binds aliases and secondary addresses and keeps relationship metadata private', async () => {
+    const alternate = 'secondary@example.com';
+    const extra = { otherEmails: [alternate], relationship: 'Friend', importantDate: '2028-02-29' };
+    const saved = await prepare({ ...contact, ...extra });
+    await decision(saved).expect(200);
+    const selected = { provider: 'local', email: alternate, id: saved.id, version: saved.digest };
+    await prepare({ ...sent, to: [alternate], recipientSources: [selected] });
+    for (const fields of [{ importantDate: '2027-02-29' }, { otherEmails: [contact.email.toUpperCase()] },
+      { provider: 'google', providerAccountId: 'acct', alias: undefined, ...extra }])
+      await request(app).post('/desk/prepare').send({ ...contact, ...fields }).expect(400);
+
+    const source = { provider: 'google', providerAccountId: 'work', id: 'person', version: '1', email: contact.email };
+    const linked = await prepare({ ...contact, recipientSources: [source] });
+    await decision(linked).expect(200);
+    const update = { ...contact, resourceId: linked.id, version: linked.digest };
+    const renamed = await prepare({ ...update, alias: 'New name' });
+    expect(renamed.input.recipientSources).to.deep.equal([source]);
+    await request(app).post('/desk/prepare').send({ ...update, email: alternate }).expect(400);
+    authorized = false;
+    await request(app).post('/desk/prepare').send({
+      ...sent, recipientSources: [{ provider: 'local', email: contact.email, id: linked.id, version: linked.digest }],
+    }).expect(403);
+    expect(calls).to.be.empty;
+  });
+
+  it('keeps an accompanying message private and copies only an exact approved document to cloud storage', async () => {
+    const document = { kind: 'document', title: 'Note', provider: 'local', body: 'Note', format: 'text' };
+    const original = await prepare({ ...document, replySubject: 'Read this', replyBody: 'Attachment enclosed.' });
+    await decision(original).expect(200);
+    const copy = { ...document, sourceDocumentId: original.id };
+    const revised = await prepare({ ...copy, body: 'Updated' });
+    expect(revised.details.join(' ')).to.include('Previous text');
+    const target = { ...copy, providerAccountId: 'work', provider: 'google' };
+    await request(app).post('/desk/prepare').set('owner', 'other').send(target).expect(404);
+    await request(app).post('/desk/prepare').send({ ...target, body: 'Other' }).expect(409);
+    await request(app).post('/desk/prepare').send({ ...target, replyBody: 'Private' }).expect(400);
+    await decision(await prepare(target)).expect(200);
+    expect(calls).to.deep.equal(['document']);
+  });
+
+  it('resolves one exact private nickname for a draft and never guesses between names or addresses', async () => {
+    await decision(await prepare(contact)).expect(200);
+    const draft = { kind: 'draft', title: 'Report', recipientName: 'tester', body: 'Here is the update.' };
+    const item = await service.propose('owner', 'chat', draft);
+    expect(Object.keys(item)).to.have.members(['reviewId', 'status']);
+    const result = await service.get('owner', item.reviewId);
+    expect(result.input.to).to.deep.equal([contact.email]);
+    expect(result.input.recipientSources?.[0].provider).to.equal('local');
+    expect(result.status).to.equal('pending');
+    await decision(await prepare({ ...contact, title: 'Another', otherEmails: ['extra@example.com'] })).expect(200);
+    for (const recipientName of ['tester', 'another', 'tes']) {
+      const error = await service.propose('owner', 'chat', { ...draft, recipientName }).catch(error => error);
+      expect(error.statusCode).to.equal(422);
+    }
     expect(calls).to.be.empty;
   });
 

@@ -10,11 +10,11 @@ const definition: WorkspacePanelDefinition<MicrosoftCapability, MicrosoftIntegra
   services: [{ id: 'outlook', label: 'Outlook' }, { id: 'onedrive', label: 'OneDrive' }, { id: 'calendar', label: 'Calendar' }, { id: 'contacts', label: 'Contacts' }],
   permissions: [
     { id: 'contacts.read', name: 'Find contacts', description: 'Look up names and addresses' },
-    { id: 'contacts.write', name: 'Manage contacts', description: 'Review new contacts and changes before saving' },
+    { id: 'contacts.write', name: 'Create contacts', description: 'Review new contacts before saving. Edit existing contacts in Outlook.' },
     { id: 'outlook.drafts', name: 'Save email drafts', description: 'Keep drafts in your mailbox without sending them' },
     { id: 'outlook.organize', name: 'Organize mail', description: 'Review changes to selected messages' },
-    { id: 'onedrive.create', name: 'Create files', description: 'Create files and folders after review' },
-    { id: 'onedrive.write', name: 'Edit and organize files', description: 'Review file changes and destination access' },
+    { id: 'onedrive.create', name: 'Create files', description: 'Create files and folders in the GAIA app folder after review' },
+    { id: 'onedrive.write', name: 'Organize OneDrive files', description: 'Rename, move or copy supported private files after review' },
     {
       id: 'outlook.read',
       name: 'Read Outlook email',

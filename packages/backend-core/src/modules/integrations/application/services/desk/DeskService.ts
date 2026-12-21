@@ -1,6 +1,6 @@
 import type { ConfigService } from '@gaia-framework/config';
 import { SharedTypes } from '../../../../../shared/di/types.js';
-import { privateDeskProposal } from '../../../../../shared/integrations/DeskPreparation.js';
+import { privateDeskProposal, type DeskAttendee } from '../../../../../shared/integrations/DeskPreparation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../../../core/infrastructure/di/types.js';
@@ -17,6 +17,12 @@ import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
 import { DeskAccess, withDeskDispatch } from './DeskAccess.js';
 import { validateDesk, permissions, readPermission, requireDeskWrite } from './DeskPolicy.js';
 
+const reportLayout = 'Word report · Headings, bullet lists and simple tables. Other text stays literal.';
+
+function isReport(input: DeskInput) {
+  return input.provider === 'local' && input.kind === 'document' && input.format === 'docx' && input.body?.startsWith('# ');
+}
+
 const day = 86400000;
 const digest = (data: unknown) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 type RecipientSource = NonNullable<DeskInput['recipientSources']>[number];
@@ -25,6 +31,15 @@ function documentEvidence(document: DeskDocument) {
   const hash = createHash('sha256').update(document.bytes).digest('hex');
 
   return document.name + ' · ' + document.bytes.byteLength + ' bytes · SHA-256 ' + hash;
+}
+
+function failedReceipt(code?: string) {
+  if (code === 'desk_onedrive_private_folder_required')
+    return 'OneDrive may have created the GAIA app folder. Its privacy could not be verified. Nothing was saved inside it. Choose a private destination.';
+  if (code === 'desk_onedrive_license_required')
+    return 'Choose a Microsoft account with OneDrive access or ask your administrator for a SharePoint Online license.';
+
+  return 'Not completed';
 }
 
 function stale(): never {
@@ -56,18 +71,56 @@ export class DeskService {
   }
 
   async propose(userId: string, conversationId: string, draft: unknown) {
-    const { kind, title, format, email, body } = privateDeskProposal.parse(draft);
+    const { kind, title, format, email, body, replyBody, replySubject, recipientName } = privateDeskProposal.parse(draft);
     const base = { title, provider: 'local' as const };
     const input: DeskInput = kind === 'contact'
       ? { ...base, kind, ...(email ? { email } : {}) }
       : kind === 'draft'
         ? { ...base, kind, ...(body ? { body } : {}), ...(email ? { to: [email] } : {}) }
-        : { ...base, kind, body, format: format ?? 'text' };
+        : { ...base, kind, body, format: format ?? 'text', ...(replySubject || replyBody ? { replySubject, replyBody } : {}) };
+    if (recipientName) {
+      const source = this.matchInIndex(await this.list(userId), recipientName);
+      if (!source) throw new AppError(422, 'Select the exact contact and address in Personal desk.');
+      input.to = [source.email];
+      input.recipientSources = [source];
+    }
     const key = digest([userId, conversationId, input]);
 
     const item = await this.prepare(userId, input, key);
 
     return { status: 'pending' as const, reviewId: item.id };
+  }
+
+  async resolveAttendees(userId: string, names: string[]) {
+    const index = await this.list(userId);
+    const attendees = names.map(name => {
+      const person = this.matchInIndex(index, name);
+      if (!person) throw new AppError(422, 'Choose a single verified email for each calendar guest.');
+
+      return { id: person.id, email: person.email, version: person.version };
+    });
+    await this.verifyAttendees(userId, attendees);
+
+    return attendees;
+  }
+
+  async verifyAttendees(userId: string, contacts: DeskAttendee[]) {
+    const recipientSources = contacts.map(person => ({ ...person, provider: 'local' as const }));
+    await this.checkRecipients(userId, { provider: 'local', kind: 'draft', title: 'Guests', recipientSources });
+  }
+
+  private matchInIndex(
+    { contacts, items }: Awaited<ReturnType<DeskService['list']>>, name: string,
+  ): RecipientSource | undefined {
+    // A bounded index cannot establish that a name is unique if older entries were omitted.
+    if (items.length >= 500) return undefined;
+    const normalize = (value?: string) => value?.normalize('NFC').trim().toLowerCase();
+    const wanted = normalize(name);
+    const matches = contacts.filter(row => normalize(row.alias) === wanted || normalize(row.title) === wanted);
+    const [person] = matches;
+    if (matches.length !== 1 || !person.email || person.otherEmails?.length) return undefined;
+
+    return { provider: 'local', id: person.id, version: person.version, email: person.email };
   }
 
   async list(userId: string) {
@@ -76,7 +129,8 @@ export class DeskService {
     const contacts = items.filter(item => item.status === 'completed' && item.input.provider === 'local'
       && item.input.kind === 'contact' && !item.input.resourceId).map(({ id, input, digest: version }) => ({
       id, title: input.title, kind: 'contact', version, email: input.email, alias: input.alias, phone: input.phone,
-      detail: [input.alias, input.email, input.phone].filter(Boolean).join(' · '),
+      otherEmails: input.otherEmails, importantDate: input.importantDate, relationship: input.relationship,
+      detail: [input.alias, input.email, ...(input.otherEmails ?? []), input.phone, input.relationship, input.importantDate].filter(Boolean).join(' · '),
     }));
 
     return { items, contacts };
@@ -90,13 +144,23 @@ export class DeskService {
     return item;
   }
 
+  async checkDraft(userId: string, id: string) {
+    const { status, input, result } = await this.get(userId, id);
+    if (status !== 'completed' || input.provider === 'local' || input.kind !== 'draft' || !result)
+      throw new AppError(400, 'Choose a completed mailbox draft.');
+    const google = input.provider === 'google';
+
+    return this.access.use(userId, input, google ? ['gmail.read', 'gmail.drafts'] : ['outlook.read', 'outlook.drafts'],
+      async ({ token }) => ({ status: await this.gateway.checkDraft?.(token, input, result) ?? 'unavailable' }));
+  }
+
   async download(userId: string, id: string) {
     const item = await this.get(userId, id);
     if (item.status !== 'completed' || item.input.kind !== 'document' || item.input.provider !== 'local')
       throw new AppError(404, 'Select a saved private document.');
 
     return observeDesk(this.meters, 'document', async () => {
-      const document = await this.renderer.render(item.input);
+      const document = await this.renderer.render(item.input, item.details.includes(reportLayout));
       if (!item.details.includes(documentEvidence(document)))
         throw new AppError(409, 'The exported file differs from the saved review. Review a new copy before using it.');
 
@@ -111,8 +175,19 @@ export class DeskService {
   }
 
   private async artifact(userId: string, input: DeskInput) {
+    if (input.sourceDocumentId) {
+      const source = await this.get(userId, input.sourceDocumentId);
+      const { kind, provider, title, body, format } = source.input;
+      if (source.status !== 'completed' || kind !== 'document' || provider !== 'local') stale();
+      if (input.provider !== 'local') {
+        if (input.title !== title || input.body !== body || (input.format ?? 'text') !== (format ?? 'text'))
+          throw new AppError(409, 'Save changes privately before copying this document to a connected account.');
+
+        return this.download(userId, source.id);
+      }
+    }
     if (input.attachmentId) return this.download(userId, input.attachmentId);
-    if (input.kind === 'document') return observeDesk(this.meters, 'document', () => this.renderer.render(input));
+    if (input.kind === 'document') return observeDesk(this.meters, 'document', () => this.renderer.render(input, isReport(input)));
   }
 
   private async compare(userId: string, ids: string[]) {
@@ -147,16 +222,32 @@ export class DeskService {
       this.gateway.contact(token, source.provider === 'google', source.id));
   }
 
-  private async checkRecipients(userId: string, input: DeskInput, contactTokens?: ReadonlyMap<string, string>) {
+  // Resolve private nicknames before acquiring provider leases. A link can only target
+  // one connected contact, so there is no recursive chain of aliases to follow.
+  private async resolveRecipients(userId: string, input: DeskInput) {
+    const resolved: RecipientSource[] = [];
     for (const source of input.recipientSources ?? []) {
-      if (source.provider === 'local') {
-        const contact = await this.get(userId, source.id);
-        if (contact.input.kind !== 'contact' || contact.input.provider !== 'local' || contact.input.resourceId
-          || contact.status !== 'completed' || contact.input.email !== source.email || contact.digest !== source.version) stale();
-      } else {
-        const contact = await this.connectedContact(userId, source, contactTokens);
-        if (contact.id !== source.id || contact.version !== source.version || contact.email !== source.email) stale();
+      if (source.provider !== 'local') {
+        resolved.push(source);
+        continue;
       }
+      const contact = await this.get(userId, source.id);
+      const record = contact.input;
+      if (record.kind !== 'contact' || record.provider !== 'local' || record.resourceId
+        || contact.status !== 'completed' || contact.digest !== source.version
+        || ![record.email, ...(record.otherEmails ?? [])].includes(source.email)) stale();
+      resolved.push(...(record.recipientSources ?? []));
+    }
+
+    return resolved;
+  }
+
+  private async checkRecipients(userId: string, input: DeskInput, contactTokens?: ReadonlyMap<string, string>) {
+    const resolved = await this.resolveRecipients(userId, input);
+    for (const source of resolved) {
+      const contact = await this.connectedContact(userId, source, contactTokens);
+      if (contact.id !== source.id || contact.version !== source.version
+        || ![contact.email, ...(contact.otherEmails ?? [])].includes(source.email)) stale();
     }
   }
 
@@ -167,6 +258,14 @@ export class DeskService {
       details.push('Selected contacts · ' + input.recipientSources.map(source => source.email + ' (' + source.provider + ')').join(', '));
     }
     if (document) details.push(documentEvidence(document));
+    if (input.sourceDocumentId) {
+      const source = await this.get(userId, input.sourceDocumentId);
+      details.push('New copy of ' + source.input.title + ' · Original unchanged');
+      if (input.provider === 'local' && input.body !== source.input.body)
+        details.push('Previous text\n' + source.input.body);
+    }
+    if (isReport(input)) details.push(reportLayout);
+    if (input.replySubject) details.push('Suggested email only. Choose recipients and review separately before sending.');
     if (input.provider === 'local') {
       if (input.kind === 'compare') return this.compare(userId, input.ids!);
       if (input.resourceId) {
@@ -174,7 +273,7 @@ export class DeskService {
         if (original.status !== 'completed' || original.input.provider !== 'local' || original.input.kind !== 'contact'
           || original.digest !== input.version || original.input.resourceId) stale();
         details.push('Replace private contact: ' + [original.input.title, original.input.email,
-          original.input.phone, original.input.alias].filter(Boolean).join(' · '));
+          ...(original.input.otherEmails ?? []), original.input.phone, original.input.alias, original.input.relationship, original.input.importantDate].filter(Boolean).join(' · '));
       }
 
       return ['Private to your GAIA account', ...details];
@@ -197,6 +296,12 @@ export class DeskService {
 
   private async prepareItem(userId: string, request: DeskInput & { id?: string; revision?: number }, proposalKey?: string) {
     const { id, revision, ...input } = request;
+    if (input.kind === 'contact' && input.provider === 'local' && input.resourceId) {
+      const previousContact = await this.get(userId, input.resourceId);
+      if (previousContact.input.kind !== 'contact' || previousContact.input.provider !== 'local') stale();
+      const linked = previousContact.input.recipientSources;
+      if (linked?.length && !input.recipientSources) input.recipientSources = linked;
+    }
     validateDesk(input);
     this.requireEnabled(input);
     if (Boolean(id) !== Boolean(revision)) stale();
@@ -252,7 +357,7 @@ export class DeskService {
         receipts.push(label + result.message);
       } catch (error) {
         const failed = error instanceof ApprovedExternalOperationFailure && error.outcome === 'not_executed';
-        receipts.push(label + (failed ? 'Not completed' : 'Outcome unknown. Check the provider before retrying.'));
+        receipts.push(label + (failed ? failedReceipt(error.code) : 'Outcome unknown. Check the provider before retrying.'));
         if (index + 1 < targets.length) receipts.push('Remaining messages skipped.');
 
         return this.finish(userId, claim, failed ? 'failed' : 'unknown', receipts.join('\n'));
@@ -276,11 +381,11 @@ export class DeskService {
     };
     const context = { operationKey, approvedDigest: item.digest, abortSignal: AbortSignal.timeout(90000), authorizeDispatch };
 
-    return this.operations.execute(identity, context, authorizeDispatch, mark => withDeskDispatch(
-      this.access, userId, input, permissions(input), context.abortSignal, async ({ token, sender, verify }, contactTokens) => {
+    return this.operations.execute(identity, context, authorizeDispatch, async mark => withDeskDispatch(
+      this.access, userId, { ...input, recipientSources: await this.resolveRecipients(userId, input) }, permissions(input), context.abortSignal, async ({ token, sender, verify }, contactTokens) => {
         const data = { input, token, sender, document };
         const details = await this.gateway.inspect(data);
-        const header = Number(!!document) + Number(!!input.recipientSources?.length);
+        const header = Number(!!document) + Number(!!input.recipientSources?.length) + Number(!!input.sourceDocumentId);
         const offset = header + 1 + index * details.length;
         if (item.details[header] !== input.provider + ' · ' + sender
           || item.details.length !== header + 1 + parts(item.input).length * details.length
@@ -306,7 +411,7 @@ export class DeskService {
       const original = await this.get(userId, current.input.resourceId);
       if (original.digest !== current.input.version) stale();
       const { resourceId: _resourceId, version: _version, ...input } = current.input;
-      const replacement = { ...original, revision: original.revision + 1, input, digest: digest([userId, item.digest, input]) };
+      const replacement = { ...original, revision: original.revision + 1, input, details: ['Private to your GAIA account'], digest: digest([userId, item.digest, input]) };
       await this.repository.replaceContact(userId, original, replacement, current, item);
     } else {
       await this.repository.save(userId, item, current);

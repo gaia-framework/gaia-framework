@@ -1,10 +1,11 @@
+import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { z } from 'zod';
 import type { GoogleMailComposer } from '../../../application/ports/providers/GoogleMailComposer.js';
 import type { DeskContext } from '../../../application/ports/providers/DeskGateway.js';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 import { type DeskHttp, gmail, graph, fingerprint, requireVersion, segment, unsupported } from './DeskHttp.js';
 import { previewChange } from './DeskMailChanges.js';
-import { mailSource, type MailSource } from './DeskMailSources.js';
+import { googleMessageIdIssue, mailSource, type MailSource } from './DeskMailSources.js';
 import { summarizeMail } from './DeskMailSummary.js';
 
 const email = z.email().max(254);
@@ -22,11 +23,8 @@ function validateEnvelope(input: DeskInput) {
 
 function validateGoogleThread(source: MailSource) {
   segment(source.threadId);
-  if (!source.messageId || source.messageId.length > 512 || !/^<[!-~]+>$/u.test(source.messageId))
-    unsupported('The original message has no valid threading information. Start a new email.');
-  const parts = source.messageId.slice(1, -1).split('@');
-  if (parts.length !== 2 || parts.some(part => !part || /[<>,;:"]/u.test(part)))
-    unsupported('Invalid source message ID.');
+  const issue = googleMessageIdIssue(source.messageId);
+  if (issue) unsupported(issue);
 }
 
 async function replySource(http: DeskHttp, input: DeskInput) {
@@ -40,8 +38,12 @@ async function replySource(http: DeskHttp, input: DeskInput) {
   if (!source.subject || replySubject(input.title) !== replySubject(source.subject))
     unsupported('Keep the original subject to reply in this thread.');
   if (google) validateGoogleThread(source);
-  else if (input.to.length !== 1 || input.cc?.length || input.bcc?.length || input.attachmentId)
-    unsupported('For a threaded Outlook reply, use the original sender only and no attachments.');
+  else if (input.to.length !== 1 || input.cc?.length || input.bcc?.length)
+    unsupported('For a threaded Outlook reply, use the original sender only.');
+  else if (input.attachmentId) {
+    const issue = googleMessageIdIssue(source.messageId);
+    if (issue) unsupported(issue);
+  }
 
   return source;
 }
@@ -62,17 +64,22 @@ export async function previewMail(http: DeskHttp, input: DeskInput): Promise<str
   return result;
 }
 
-async function gmailRequest(
+async function composeMessage(
   context: DeskContext, composer: GoogleMailComposer, operationKey: string, source?: MailSource,
 ) {
   const { input, sender, document } = context;
-  if (!email.safeParse(sender).success) unsupported('Check the connected Gmail address.');
+  if (!email.safeParse(sender).success) unsupported('Check the connected sender address.');
   const bytes = await composer.compose({
     providerAccountId: input.providerAccountId!,
     senderAccount: { providerAccountId: input.providerAccountId!, email: sender },
     to: input.to ?? [], cc: input.cc ?? [], bcc: input.bcc ?? [], subject: input.title, body: input.body ?? '',
     inReplyTo: source?.messageId, attachments: [], digest: fingerprint(input),
   }, document ? [document] : [], operationKey);
+  if (input.provider === 'microsoft') {
+    const endpoint = '/messages/' + segment(input.resourceId) + (input.kind === 'send' ? '/reply' : '/createReply');
+
+    return { url: graph + endpoint, body: Buffer.from(bytes.toString('base64'), 'ascii') };
+  }
   const message = { raw: bytes.toString('base64url'), threadId: source?.threadId };
 
   return input.kind === 'send'
@@ -106,11 +113,12 @@ export async function applyMail(
 ) {
   const { input } = context;
   const source = await replySource(http, input);
-  const request = input.provider === 'google'
-    ? await gmailRequest(context, composer, operationKey, source) : outlookRequest(context);
+  // Graph accepts attachments in a threaded reply as a single base64 MIME request.
+  const request = input.provider === 'google' || (source && context.document)
+    ? await composeMessage(context, composer, operationKey, source) : outlookRequest(context);
   await authorize();
   const result = await http.json<{ id?: string; changeKey?: string; message?: { id?: string } }>(
-    request.url, 'POST', request.body,
+    request.url, 'POST', request.body, Buffer.isBuffer(request.body) ? { 'Content-Type': 'text/plain' } : {},
   );
   if (input.kind === 'send') return 'Accepted by the mail provider';
   if (!result.id) unsupported('The mailbox did not return a draft ID. Check the mailbox before retrying.');
@@ -118,4 +126,25 @@ export async function applyMail(
   const version = fingerprint([result.id, result.message?.id, result.changeKey, input]);
 
   return 'Draft saved to mailbox · ID: ' + result.id + ' · Revision: ' + version;
+}
+
+export async function checkDraft(http: DeskHttp, input: DeskInput, receipt: string) {
+  const match = /^Draft saved to mailbox · ID: (\S+) · Revision: ([0-9a-f]{64})$/.exec(receipt);
+  if (!match) return 'unavailable' as const;
+  const [, id, revision] = match;
+  const google = input.provider === 'google';
+  const url = google
+    ? gmail + '/drafts/' + segment(id) + '?format=minimal&fields=id,message(id)'
+    : graph + '/messages/' + segment(id) + '?$select=id,changeKey,isDraft';
+  try {
+    const record = await http.json<{ id: string; message?: { id: string }; changeKey?: string; isDraft?: boolean }>(url);
+    if (record.id !== id || (google ? !record.message?.id : !record.isDraft || !record.changeKey))
+      return 'unavailable' as const;
+    const current = fingerprint([id, record.message?.id, record.changeKey, input]);
+
+    return current === revision ? 'unchanged' as const : 'changed' as const;
+  } catch (error) {
+    if (error instanceof ExternalProviderRejection && error.statusCode === 404) return 'unavailable' as const;
+    throw error;
+  }
 }

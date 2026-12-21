@@ -54,7 +54,7 @@ function googleDocument(documentId: string, text: string) {
 
   return {
     documentId, revisionId: 'reviewed',
-    tabs: [{ tabId: 't.0', documentTab: { body: { content } } }],
+    tabs: [{ tabProperties: { tabId: 't.0', title: 'Tab 1', index: 0 }, documentTab: { body: { content } } }],
   };
 }
 
@@ -74,7 +74,7 @@ function editFixture(doc: object) {
 }
 
 describe('Desk Google Docs', () => {
-  it('changes only the reviewed UTF-16 range in the selected tab and requires its revision', async () => {
+  it('uses the ID from tabProperties and changes only the reviewed UTF-16 range at the required revision', async () => {
     const provider = editFixture(googleDocument('doc', 'Start 🧪test now'));
     const details = await previewFiles(provider, edit);
     assert.ok(details.includes('− Removed\ntest'));
@@ -89,6 +89,23 @@ describe('Desk Google Docs', () => {
       ],
       writeControl: { requiredRevisionId: 'reviewed' },
     });
+  });
+
+  it('accepts the former direct tab ID and refuses conflicting or missing identities', async () => {
+    const doc = googleDocument('doc', 'Original');
+    const tab = doc.tabs[0];
+    const legacy = { tabId: 't.0', documentTab: tab.documentTab };
+    const current = await previewFiles(editFixture(doc), edit);
+    assert.deepEqual(await previewFiles(editFixture({ ...doc, tabs: [legacy] }), edit), current);
+    for (const invalid of [
+      { ...tab, tabId: 't.1' },
+      { documentTab: tab.documentTab },
+      { ...tab, tabProperties: { tabId: 't.0', parentTabId: 't.1' } },
+    ]) {
+      const provider = editFixture({ ...doc, tabs: [invalid] });
+      await assert.rejects(previewFiles(provider, edit), { statusCode: 422 });
+      assert.equal(provider.authorized, false);
+    }
   });
 
   it('does not split a surrogate pair or remove the mandatory trailing paragraph delimiter', async () => {
@@ -237,6 +254,78 @@ describe('Desk OneDrive', () => {
     assert.equal(shared.calls.length, 1);
   });
 
+  it('blocks new app folders whose ordinary driveItem exposes inherited sharing', async () => {
+    const provider = new Provider(({ url }) => url.includes('/special/')
+      ? graphFolder('app') : { ...graphFolder('app'), shared: { scope: 'users' } });
+    const request = context({ provider: 'microsoft', kind: 'document', title: 'Report' });
+
+    await assert.rejects(provider.apply(request, await previewFiles(provider, request)), {
+      statusCode: 422, code: 'desk_onedrive_private_folder_required',
+    });
+    assert.deepEqual(provider.calls.map(call => call.method), ['GET', 'GET']);
+  });
+
+  it('loads missing OneDrive search versions and excludes shared, stale and redirected matches', async () => {
+    const files = ['source', 'shared', 'stale', 'other', '../bad'].map(id => ({
+      ...graphItem(id, document.name), eTag: undefined,
+    }));
+    const provider = new Provider(({ url }) => {
+      if (url.includes('/search(')) return { value: files };
+      if (url.includes('/shared?')) return { ...graphItem('shared', document.name), shared: { scope: 'users' } };
+      if (url.includes('/stale?')) return graphItem('stale', 'Now different.txt');
+
+      return graphItem('source', document.name);
+    });
+    const result = await findFiles(provider, false, 'Report');
+
+    assert.deepEqual(result.entries.map(item => [item.id, item.version]), [['source', '"item,1"']]);
+    assert.equal(result.partial, true);
+    assert.equal(provider.calls.length, 5);
+  });
+
+  it('recognizes case variation only for personal hex drive IDs', async () => {
+    const hit = { ...graphItem('file', document.name), eTag: undefined, parentReference: { driveId: 'AB12' } };
+    for (const driveType of ['personal', 'business']) {
+      const provider = new Provider(({ url }) => url.includes('/search(') ? { value: [hit] }
+        : { ...graphItem('file', document.name), parentReference: { driveType, driveId: 'ab12' } });
+      const found = await findFiles(provider, false, 'report');
+      assert.equal(found.entries.length, driveType === 'personal' ? 1 : 0);
+    }
+  });
+
+  it('finds newly uploaded files by exact OneDrive path without waiting for search indexing', async () => {
+    const provider = new Provider(() => graphItem('file', document.name));
+    const found = await findFiles(provider, false, '/My reports/Report.txt');
+    assert.equal(found.entries[0].version, '"item,1"');
+    assert.ok(provider.calls[0].url.startsWith(graph + '/drive/root:/My%20reports/Report.txt?$select='));
+    for (const path of ['/../Report.txt', '//Report.txt', '/%2e%2e/Report.txt', '/a:/content', '/a?b'])
+      await assert.rejects(findFiles(provider, false, path), { statusCode: 422 });
+    assert.equal(provider.calls.length, 1);
+    const shared = new Provider(() => ({ ...graphItem('file', document.name), shared: {} }));
+    await assert.rejects(findFiles(shared, false, '/Report.txt'), { statusCode: 422 });
+  });
+
+  it('does not present a provider outage as an empty OneDrive search', async () => {
+    const provider = new Provider(({ url }) => {
+      if (url.includes('/search(')) return { value: [{ ...graphItem('id', document.name), eTag: undefined }] };
+      throw new ExternalProviderRejection(429, 'Throttled', 'desk_rejected');
+    });
+
+    await assert.rejects(findFiles(provider, false, 'Report'), { statusCode: 429 });
+    const missing = new Provider(() => { throw new ExternalProviderRejection(404, 'Not found', 'desk_rejected'); });
+    assert.deepEqual(await findFiles(missing, false, '/Missing.txt'), { entries: [], partial: false });
+  });
+
+  it('offers a verified private OneDrive root when browsing without provisioning the app folder', async () => {
+    const provider = new Provider(({ url }) => url.includes('/children')
+      ? { value: [graphFolder('personal')] } : { ...graphFolder('root'), root: {} });
+    const result = await findFiles(provider, false, '');
+
+    assert.deepEqual(result.entries.map(item => item.id), ['root', 'personal']);
+    assert.equal(result.partial, false);
+    assert.ok(provider.calls.every(call => call.method === 'GET' && !call.url.includes('approot')));
+  });
+
   it('refuses unverified audiences, remote shortcuts, cross-drive changes and unsafe versions', async () => {
     const source = graphItem('source', document.name);
     for (const details of [
@@ -320,6 +409,7 @@ describe('Desk OneDrive', () => {
       if (confirmed) assert.equal(await result, 'Copy verified in OneDrive');
       else await assert.rejects(result, { statusCode: 502 });
       assert.equal(writes, 1);
+      assert.equal(provider.calls.find(call => call.method === 'POST')?.url, graph + '/drive/items/source/copy');
     }
   });
 });

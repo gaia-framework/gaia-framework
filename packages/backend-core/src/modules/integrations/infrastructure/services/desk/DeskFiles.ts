@@ -61,7 +61,8 @@ async function destinationDetails(http: DeskHttp, input: DeskInput, source?: Fil
     if (input.kind === 'edit' || input.kind === 'rename') return [];
     if (input.kind === 'move' || input.kind === 'copy') changed();
 
-    return [google ? 'Destination: My Drive' : 'Destination: GAIA app folder. OneDrive may create this folder.'];
+    return [google ? 'Destination: My Drive'
+      : 'Destination: GAIA app folder. OneDrive may create it. If it appears shared, choose a private folder instead.'];
   }
   const folder = await lookup(http, google, input.destinationId, true);
   if (!google && source && source.parentReference?.driveId !== folder.parentReference?.driveId)

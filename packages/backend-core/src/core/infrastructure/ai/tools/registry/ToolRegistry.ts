@@ -103,10 +103,10 @@ export class ToolRegistry {
     return tool.isAvailableForUser ? tool.isAvailableForUser(functionName, userId, request) : true;
   }
 
-  public async prepareArguments(functionName: string, args: unknown, userId: string): Promise<unknown> {
+  public async prepareArguments(functionName: string, args: unknown, userId: string, scope?: ContextScope): Promise<unknown> {
     const tool = this.findToolForFunction(functionName);
 
-    return tool?.prepareArguments ? tool.prepareArguments(functionName, args, userId) : args;
+    return tool?.prepareArguments ? tool.prepareArguments(functionName, args, userId, scope) : args;
   }
 
   private isToolEnabled(tool: Tool): boolean {

@@ -80,6 +80,26 @@ function received(value: number) {
   return Number.isFinite(date.valueOf()) ? date.toISOString() : '';
 }
 
+export function googleMessageIdIssue(id?: string) {
+  if (!id || id.length > 512 || !/^<[!-~]+>$/u.test(id))
+    return 'The original message has no valid threading information. Start a new email.';
+  const parts = id.slice(1, -1).split('@');
+  if (parts.length !== 2 || parts.some(part => !part || /[<>,;:"]/u.test(part)))
+    return 'Invalid source message ID.';
+
+  return undefined;
+}
+
+function searchEntry(source: MailSource, google: boolean): DeskEntry {
+  const thread = !google || (!!source.threadId && !googleMessageIdIssue(source.messageId));
+
+  return {
+    ...source.entry,
+    mailState: source.draft ? 'draft' : source.unread ? 'unread' : 'read',
+    canReply: source.canReply && thread && !!source.subject && source.subject === source.entry.title,
+  };
+}
+
 function describe(
   sender: string, alternate: string, timestamp: number, unread: boolean, draft: boolean, excerpt: string,
 ) {
@@ -193,5 +213,5 @@ export async function findMail(http: DeskHttp, google: boolean, query: string) {
   const { sources, partial } = await (google ? googlePage(http, query) : outlookPage(http, query));
   const matches = query === 'is:unread' ? sources.filter(source => source.unread) : sources;
 
-  return { entries: matches.map(source => source.entry), partial: partial || matches.length !== sources.length };
+  return { entries: matches.map(source => searchEntry(source, google)), partial: partial || matches.length !== sources.length };
 }

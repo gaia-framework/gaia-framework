@@ -1,4 +1,5 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import type { CalendarIntegrationService } from '../../../../../../shared/integrations/calendar/CalendarIntegrationService.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
@@ -12,7 +13,8 @@ export class GoogleCalendarTool extends CalendarTool {
   constructor(
     @inject(SharedTypes.GoogleCalendarService) calendar: CalendarIntegrationService,
     @inject(SharedTypes.ConfigService) config: ConfigService,
+    @inject(SharedTypes.DeskPreparation) @optional() desk?: DeskPreparation,
   ) {
-    super(calendar, config, 'google');
+    super(calendar, config, 'google', desk);
   }
 }

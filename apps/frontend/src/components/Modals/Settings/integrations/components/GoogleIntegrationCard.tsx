@@ -14,7 +14,7 @@ const definition: WorkspacePanelDefinition<GoogleCapability, GoogleIntegrationSe
     { id: 'gmail.drafts', name: 'Save email drafts', description: 'Keep drafts in your mailbox without sending them' },
     { id: 'gmail.organize', name: 'Organize mail', description: 'Review changes to selected messages' },
     { id: 'drive.create', name: 'Create files', description: 'Create files and folders after review' },
-    { id: 'drive.write', name: 'Edit and organize files', description: 'Review file changes and destination access' },
+    { id: 'drive.write', name: 'Edit Google Docs and copy files', description: 'Review text changes in supported Google Docs or copy private Drive files accessible to GAIA' },
     { id: 'gmail.read', name: 'Read Gmail', description: 'Search and read Gmail, including attachments' },
     { id: 'gmail.send', name: 'Send Gmail', description: 'Send email after confirmation' },
     { id: 'drive.read', name: 'Read Google Drive', description: 'Search and read accessible Google Drive files' },

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import type { DeskInput } from '../../../domain/models/Desk.js';
 import { NodemailerGoogleMailComposer } from '../google/NodemailerGoogleMailComposer.js';
 import { DeskHttp, gmail, graph } from './DeskHttp.js';
-import { applyMail, previewMail } from './DeskMail.js';
+import { applyMail, checkDraft, previewMail } from './DeskMail.js';
 import { organize } from './DeskMailChanges.js';
 import { destinations } from './DeskMailDestinations.js';
 import { findMail, mailSource } from './DeskMailSources.js';
@@ -78,6 +78,40 @@ class Provider extends DeskHttp {
 }
 
 describe('Desk mailbox reads', () => {
+  it('describes Gmail results using labels and validated reply headers, independent of preview text', async () => {
+    const messages = [
+      google('unread'),
+      { ...google('draft'), labelIds: ['DRAFT'] },
+      { ...google('read'), labelIds: ['INBOX'], snippet: 'Draft · Unread' },
+      google('alternate'),
+      google('missing-id'),
+    ];
+    messages[3].payload.headers.push({ name: 'Reply-To', value: 'someone@example.test' });
+    messages[4].payload.headers.pop();
+    const fixture = new Provider(url => url.includes('/messages?')
+      ? { messages: messages.map(({ id }) => ({ id })) }
+      : messages.find(message => url.includes('/messages/' + message.id + '?')));
+    const { entries } = await findMail(fixture, true, 'Release');
+
+    expect(entries.map(entry => [entry.mailState, entry.canReply])).to.deep.equal([
+      ['unread', true], ['draft', false], ['read', true], ['unread', false], ['unread', false],
+    ]);
+    expect(fixture.writes).to.be.empty;
+  });
+
+  it('distinguishes same-subject Outlook drafts, read and unread copies and unsupported replies', async () => {
+    const fixture = new Provider(() => ({ value: [
+      outlook(), { ...outlook('draft'), isDraft: true }, { ...outlook('sent'), isRead: true },
+      { ...outlook('empty'), subject: '' }, { ...outlook('alternate'), replyTo: [address(sender)] },
+    ] }));
+    const { entries } = await findMail(fixture, false, 'Release');
+
+    expect(entries.map(entry => [entry.mailState, entry.canReply])).to.deep.equal([
+      ['unread', true], ['draft', false], ['read', true], ['unread', false], ['unread', false],
+    ]);
+    expect(fixture.writes).to.be.empty;
+  });
+
   it('caps Gmail results, checks unread state after lookup and ignores untrusted continuations', async () => {
     const fixture = new Provider(url => {
       if (url.includes('/messages?')) {
@@ -208,7 +242,40 @@ describe('Desk reviewed mail', () => {
     expect(fixture.approvals).to.equal(0);
   });
 
-  it('rejects alternate recipients, rewritten subject, modified source, draft or attachments on Outlook replies', async () => {
+  it('binds an Outlook reply attachment to the exact message using one MIME request', async () => {
+    const fixture = new Provider(() => ({ ...outlook(), internetMessageId: '<request@example.test>' }));
+    const input = await fixture.reply('microsoft');
+    await fixture.deliver({ ...input, attachmentId: 'file' });
+    expect(fixture.writes).to.have.lengthOf(1);
+    const write = fixture.writes[0];
+    expect(write.url).to.equal(graph + '/messages/m1/createReply');
+    expect(write.headers['Content-Type']).to.equal('text/plain');
+    const mime = Buffer.from(String(write.body), 'base64').toString();
+    expect(mime).to.include('In-Reply-To: <request@example.test>').and.include('report.txt');
+    expect(mime).to.include(Buffer.from('Reviewed report.').toString('base64'));
+    expect(mime).not.to.include(fakeInstruction);
+  });
+
+  it('checks only version metadata for each saved draft without overwriting it', async () => {
+    for (const google of [true, false]) {
+      const value = (version: string) => google
+        ? { id: 'draft1', message: { id: version } }
+        : { id: 'draft1', changeKey: version, isDraft: true };
+      let version = 'first';
+      const fixture = new Provider(() => value(version));
+      fixture.response = value(version);
+      const input: DeskInput = { ...draft, provider: google ? 'google' : 'microsoft' };
+      const receipt = await fixture.deliver(input);
+      expect(await checkDraft(fixture, input, receipt)).to.equal('unchanged');
+      version = 'second';
+      expect(await checkDraft(fixture, input, receipt)).to.equal('changed');
+      expect(await checkDraft(fixture, input, 'old receipt')).to.equal('unavailable');
+      expect(fixture.reads).to.have.lengthOf(2);
+      expect(fixture.writes).to.have.lengthOf(1);
+    }
+  });
+
+  it('rejects alternate recipients, rewritten subject, modified source, draft or missing Outlook threading metadata', async () => {
     const source = outlook();
     const fixture = new Provider(() => source);
     const input = await fixture.reply('microsoft');
