@@ -35,7 +35,6 @@ import { gaiaProcessHealth } from '../runtime/GaiaProcessHealth.js';
 import { createGaiaRateLimiter } from './rateLimiting/createGaiaRateLimiter.js';
 import { SharedTypes } from '../../shared/di/types.js';
 import type { RateLimitStoreFactory } from '../../shared/http/RateLimitStoreFactory.js';
-import { sanitizeRequestPathForObservability } from '../../shared/http/sanitizeRequestPathForObservability.js';
 import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
 import { OAuthController } from '../../modules/auth/infrastructure/api/v1/controllers/OAuthController.js';
 import { createAndroidDigitalAssetLinks } from '../../modules/auth/domain/models/AndroidAppIdentity.js';
@@ -181,15 +180,8 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
     max: 1000,
     message: 'Too many requests from this IP, please try again after some time.',
     headers: true,
-    handler: (req, res, _, options) => {
-      let userId = 'unauthenticated';
-
-      if ('userId' in req && typeof req.userId === 'string') {
-        userId = req.userId;
-      }
-
-      const requestPath = sanitizeRequestPathForObservability(req.path);
-      loggerService.warn(`[RateLimit] Limit hit for IP: ${req.ip}, path: ${requestPath}, userId: ${userId}`);
+    handler: (_req, res, _, options) => {
+      loggerService.warn('[RateLimit] Global API request limit reached');
       res.status(options.statusCode || 429).json({ error: options.message });
     }
   }, rateLimitStoreFactory);
@@ -204,6 +196,7 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
 
   const apiBasePath = apiPathPrefix(configService.getString('apiBasePath'));
   const webhooksRouter = container.get<WebhookRouter>(WebhookTypes.WebhookRouter);
+  const requestLogger = logger(loggerService, requestDurationMiddleware.routeTemplate);
 
   app.use(
     helmet({
@@ -218,14 +211,14 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
   app.use(cookieParser());
   app.use(
     `${apiBasePath}/webhooks`,
-    logger(loggerService),
+    requestLogger,
     metricsMiddleware.middleware,
     requestDurationMiddleware.middleware,
     webhooksRouter.router
   );
   app.use(
     `${apiBasePath}/code-reviews/webhooks`,
-    logger(loggerService),
+    requestLogger,
     metricsMiddleware.middleware,
     requestDurationMiddleware.middleware,
     codeReviewWebhookRouter.router,
@@ -233,7 +226,7 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
   app.use(createApiJsonParser(apiBasePath));
   app.use(express.urlencoded({ limit: '25mb', extended: true }));
   app.use(bodyParser.raw({ type: 'application/octet-stream', limit: '25mb' }));
-  app.use(logger(loggerService));
+  app.use(requestLogger);
   app.use(metricsMiddleware.middleware);
   app.use(requestDurationMiddleware.middleware);
 

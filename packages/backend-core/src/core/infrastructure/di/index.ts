@@ -563,6 +563,9 @@ import { RunExecutionSnapshotRepository } from '../../domain/ports/repositories/
 import { RunApprovalRepository } from '../../domain/ports/repositories/runs/RunApprovalRepository.js';
 import { ToolInvocationRepository } from '../../domain/ports/repositories/tools/ToolInvocationRepository.js';
 import { RunProcessingLeaseRepository } from '../../domain/ports/repositories/runs/RunProcessingLeaseRepository.js';
+import type { RunInspectionReader } from '../../application/services/runs/RunInspectionReader.js';
+import { RunInspectionService } from '../../application/services/runs/RunInspectionService.js';
+import { KnexRunInspectionReader } from '../persistence/repositories/runs/KnexRunInspectionReader.js';
 import { RunWorkReader } from '../../application/services/runs/RunWorkReader.js';
 import { KnexRunWorkReader } from '../persistence/repositories/runs/KnexRunWorkReader.js';
 import { RunRepositoryImpl } from '../persistence/repositories/runs/RunRepositoryImpl.js';
@@ -1381,6 +1384,8 @@ export function registerCore(container: Container) {
   container.bind<AssistantRepository>(CoreTypes.AssistantRepository).to(AssistantRepositoryImpl).inSingletonScope();
   container.bind<MediaRepository>(CoreTypes.MediaRepository).to(MediaRepositoryImpl).inSingletonScope();
   container.bind<PromptsRepository>(CoreTypes.PromptsRepository).to(PromptRepositoryImpl).inSingletonScope();
+  container.bind<RunInspectionReader>(CoreTypes.RunInspectionReader).to(KnexRunInspectionReader).inSingletonScope();
+  container.bind(RunInspectionService).toSelf().inSingletonScope();
   container.bind<RunWorkReader>(CoreTypes.RunWorkReader).to(KnexRunWorkReader).inSingletonScope();
   container.bind<RunRepository>(CoreTypes.RunRepository).to(RunRepositoryImpl).inSingletonScope();
   container.bind<VoiceRepository>(CoreTypes.VoiceRepository).to(VoiceRepositoryImpl).inSingletonScope();

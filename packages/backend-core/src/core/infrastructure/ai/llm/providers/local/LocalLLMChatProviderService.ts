@@ -1,3 +1,4 @@
+import { observeChatStream } from '../../../../services/chat/InferenceObservation.js';
 import { executeProviderChat, executeProviderChatEvents, createProviderChatContextAdapter } from '../../execution/ProviderChatExecution.js';
 import type { LLMResponse, LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { getToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
@@ -161,12 +162,12 @@ export class LocalLLMChatProviderService {
       tools: readonly ToolReference[] | null | undefined = options.tools,
       settings: LLMSettings | null | undefined = options.settings,
       abortSignal = options.abortSignal,
-    ) => adapter.stream(nextMessages, modelInfo, {
+    ) => observeChatStream(options.model, () => adapter.stream(nextMessages, modelInfo, {
       ...options,
       tools: tools ? [...tools] : tools,
       settings,
       abortSignal,
-    });
+    }), abortSignal);
     const contextAdapter = options.toolExecutionContext?.executionSession
       ? createProviderChatContextAdapter({
         options,

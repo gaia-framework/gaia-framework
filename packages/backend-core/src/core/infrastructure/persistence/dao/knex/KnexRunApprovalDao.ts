@@ -1,3 +1,5 @@
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import { assertRunExecutionFence, assertRunLeaseOwnership } from './RunExecutionFence.js';
 import { RunExecutionLeaseLostError } from '../../../../domain/errors/RunExecutionLeaseLostError.js';
 import { RunRecoveryRequiredError } from '../../../../domain/errors/RunRecoveryRequiredError.js';
@@ -176,6 +178,7 @@ export class KnexRunApprovalDao implements RunApprovalDao {
     @inject(CoreTypes.MediaReferenceRecorder)
     private readonly mediaReferenceRecorder: MediaReferenceRecorder,
     @optional() @inject(SharedTypes.WorkspaceToolClaimGate) private readonly workspaceGate?: WorkspaceToolClaimGate,
+    @optional() @inject(CoreTypes.MetricsService) private readonly metrics?: MetricsService,
   ) {
     this.knexClient = knexClient;
   }
@@ -208,6 +211,10 @@ export class KnexRunApprovalDao implements RunApprovalDao {
         params.request.id,
         params.request,
       );
+    });
+    recordTelemetry(() => {
+      this.metrics?.incrementCounter('run_approval_requests_total');
+      this.metrics?.incrementCounter('run_gated_tool_calls_total', params.request.gatedToolCalls.length);
     });
   }
 
@@ -548,7 +555,7 @@ export class KnexRunApprovalDao implements RunApprovalDao {
   }
 
   async cancelActiveCheckpointAndClearContinuation(runId: string, authority?: RunExecutionAuthority): Promise<void> {
-    await this.knexClient.transaction(async (trx) => {
+    const expired = await this.knexClient.transaction<number>(async (trx) => {
       if (authority) {
         if (authority.runId !== runId) throw new RunExecutionLeaseLostError();
 
@@ -588,9 +595,13 @@ export class KnexRunApprovalDao implements RunApprovalDao {
         await this.recordCheckpointMedia(trx, checkpoint);
       }
 
-      await trx("run_approval_requests").where({ runId, status: "pending" })
+      const count = await trx("run_approval_requests").where({ runId, status: "pending" })
         .update({ status: "expired", decidedAt: consumedAt });
+
+      return Number(count);
     });
+
+    if (expired) recordTelemetry(() => this.metrics?.incrementCounter('run_approval_expirations_total', expired));
   }
 
   async claimCheckpointToolCallsForExecution(

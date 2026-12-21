@@ -37,6 +37,57 @@ In the current architecture, runs are also the preferred execution primitive for
 
 ---
 
+## Run inspector
+
+In the web client, open **More → Inspect run** on an assistant reply. For work without a
+saved reply, choose **Inspect run** beside the run status, including failed or cancelled
+Runs. **Refresh** updates the snapshot while keeping expanded sections open. In a long
+timeline, **Show all events** reveals the middle entries. The last entry stays visible in
+the shorter view. **Inspect subagent** opens a child Run with its own usage and history.
+
+The inspector reads saved execution metadata on demand. It works when OpenTelemetry is off.
+The timeline orders records by creation time and shows each record’s current state. Elapsed
+time includes queueing, pauses and approvals. An approval row shows the time from request to
+decision when both timestamps exist. A tool row shows the recorded status. Its timestamp is
+the first record of that invocation, so it cannot establish tool duration. For per-attempt
+timings, use [OpenTelemetry](../using-gaia/metrics.md). When captured, the admission trace ID
+under **Context and identifiers** identifies the initial request. To find the individual
+worker attempts, choose **Copy Loki query** and [follow the Run in Grafana](../using-gaia/metrics.md#follow-a-run-in-grafana).
+
+### Reading the numbers
+
+- **Approval wait** combines recorded request-to-decision intervals. Overlapping intervals
+  count once. **Other time** includes everything outside those intervals, including queueing
+  and retries. Work can continue in parallel during an approval. The breakdown appears only
+  for finished Runs with measurable waits, valid timestamps and no record limit.
+- The displayed model and counts of messages, tools and memory claims describe the saved
+  input snapshot. Providers can subsequently adjust context. Auxiliary requests can use other models.
+- The timeline shows model **reservations**. An entry establishes a budget hold, which can
+  exist even if a provider request never completed.
+- Token totals sum the available provider reports. Cached input and reasoning output are
+  subsets. Missing counts remain unknown. A dash indicates that a value is unavailable.
+- **Usage and cost** separates reported cost, estimated cost for other requests and
+  reservations without pricing. Values use the deployment’s micro-units. Budget holds never
+  increase displayed spending. Estimates use the captured rates when token pricing covers
+  all usage. Consult your provider for final charges.
+- The view covers one Run and the latest 100 records in each category. If a limit applies,
+  totals refer only to the displayed records. Retention can remove snapshots or events
+  before the Run itself expires. Missing records do not prove an action never occurred.
+
+### Access and export
+
+Authenticated owners can read `GET /api/v1/runs/{runId}/inspection` or use
+`client.runs.getRunInspection(runId, { signal })` in the browser and Node SDKs.
+The endpoint returns HTTP 404 for both missing and inaccessible Runs and keeps responses
+out of browser caches. It omits prompts, transcripts, private reasoning, event payloads,
+tool arguments and results. Installed native clients can continue using the existing
+Run API unchanged.
+
+**Export evaluation sample** downloads a local JSON file containing outcomes and available
+measurements. The file omits identifiers and content, and assigns aliases to custom tools.
+Review the sample for sensitive workflow patterns before adding it to a dataset. Exporting
+does not execute tools, send the file to another service or replay the Run.
+
 ## Database Model
 
 ### `runs` Table

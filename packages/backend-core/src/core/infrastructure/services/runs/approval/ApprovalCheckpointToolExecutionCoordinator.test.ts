@@ -243,9 +243,10 @@ describe("ApprovalCheckpointToolExecutionCoordinator", () => {
       ])),
     };
     const execute = sinon.stub().resolves({ value: 3 });
+    const observeReplay = sinon.stub().throws(new Error('Telemetry offline'));
     const coordinator = new ApprovalCheckpointToolExecutionCoordinator(
       service as never,
-      { execute } as never,
+      { execute, observeReplay },
     );
 
     const result = await coordinator.resolveCheckpointToolCalls(
@@ -258,6 +259,7 @@ describe("ApprovalCheckpointToolExecutionCoordinator", () => {
       ["approved", "succeeded"],
       ["rejected", "skipped"],
     ]);
+    sinon.assert.calledOnceWithExactly(observeReplay, stored.toolName, 'succeeded');
     sinon.assert.calledOnce(execute);
   });
 

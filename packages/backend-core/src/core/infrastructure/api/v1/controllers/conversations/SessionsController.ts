@@ -46,25 +46,23 @@ export class SessionsController {
 
     const { sessionId } = parseResult.data as VerifyLocalAgentSessionDto;
 
-    this.loggerService.info(`Verifying local agent session ID: ${sessionId}`);
-
     try {
       const userId = await this.localAgentToolService.verifySession(sessionId);
       if (!userId || userId === "") {
-        this.loggerService.warn(`Local agent session verification rejected: sessionId=${sessionId}, reason=invalid_session`);
+        this.loggerService.warn('Local agent session verification rejected', { reason: 'invalid_session' });
         res.status(404).json({ message: 'Invalid local agent session ID' });
         return;
       }
 
       if (userId !== principal.userId) {
-        this.loggerService.warn(`Local agent session verification rejected: sessionId=${sessionId}, userId=${principal.userId}, reason=wrong_owner`);
+        this.loggerService.warn('Local agent session verification rejected', { reason: 'wrong_owner' });
         res.status(403).json({ message: 'Local agent session does not belong to the authenticated user' });
         return;
       }
 
       const session = this.localAgentToolService.getSessionById(sessionId);
       if (principal.deviceId && session?.deviceId !== principal.deviceId) {
-        this.loggerService.warn(`Local agent session verification rejected: sessionId=${sessionId}, deviceId=${principal.deviceId}, reason=wrong_device`);
+        this.loggerService.warn('Local agent session verification rejected', { reason: 'wrong_device' });
         res.status(403).json({ message: 'Local agent session does not belong to the authenticated device' });
         return;
       }
@@ -91,9 +89,9 @@ export class SessionsController {
         access_token: token.token,
         expires_in: 600
       });
-      this.loggerService.info(`Local agent session verification accepted: sessionId=${sessionId}, userId=${userId}`);
+      this.loggerService.info('Local agent session verification accepted');
     } catch (error: any) {
-      this.loggerService.error(`Error verifying local agent session ID: ${error}`);
+      this.loggerService.error('Local agent session verification failed');
       if (String(error?.message ?? "").includes("No user found for session")) {
         res.status(404).json({ message: 'Invalid local agent session ID' });
         return;

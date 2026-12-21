@@ -96,7 +96,7 @@ export class AzureAnthropicHandler extends BaseAzureModelHandler {
       );
 
       if (!modelInfo) {
-        this.loggerService.error(`Invalid model for Anthropic: ${options.model}`);
+        this.loggerService.error('Invalid Azure Anthropic deployment.');
 
         throw new Error(`Invalid model for Anthropic: ${options.model}`);
       }
@@ -182,7 +182,7 @@ export class AzureAnthropicHandler extends BaseAzureModelHandler {
     const modelInfo = getAzureModelInfo(this.configService).find((candidate) => candidate.id === options.model);
 
     if (!modelInfo) {
-      this.loggerService.error(`Invalid model for Anthropic: ${options.model}`);
+      this.loggerService.error('Invalid Azure Anthropic deployment.');
 
       throw new Error(`Invalid model for Anthropic: ${options.model}`);
     }

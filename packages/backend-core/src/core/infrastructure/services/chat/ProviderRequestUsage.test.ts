@@ -35,6 +35,16 @@ describe('provider usage normalization', () => {
     assert.equal(anthropicUsage({ input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 20 }).inputTokens, 110);
     assert.equal(anthropicUsage({ cache_read_input_tokens: 80 }).inputTokens, undefined);
   });
+  it('reports Anthropic thinking as a subset of output and discards contradictory breakdowns', () => {
+    const usage = (thinking: number) => anthropicUsage({ output_tokens: 9, output_tokens_details: { thinking_tokens: thinking } });
+
+    assert.equal(usage(7).outputTokens, 9);
+    assert.equal(usage(7).reasoningOutputTokens, 7);
+    assert.equal(usage(0).reasoningOutputTokens, 0);
+    assert.equal(usage(10).reasoningOutputTokens, undefined);
+    assert.equal(usage(-1).reasoningOutputTokens, undefined);
+    assert.equal(anthropicUsage({ output_tokens_details: { thinking_tokens: 3 } }).outputTokens, undefined);
+  });
   it('includes Google thought output alongside candidate output without duplicating cached input', () => {
     assert.deepEqual(googleUsage({
       promptTokenCount: 90,

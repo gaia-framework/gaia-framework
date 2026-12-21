@@ -29,7 +29,8 @@ import type { PresentedVoiceRequest } from '../../../services/voice/VoiceRequest
 import { VoicePendingRequestCard } from '../Voice/VoicePendingRequests';
 import type { PendingConversationRun } from '../../../contexts/RunActivityContext';
 import { runStatusAnchors } from '../../../utils/runStatusAnchors';
-import { RunStatusRow } from '../Runs/RunStatusRow';
+import { InspectRunButton, RunStatusRow } from '../Runs/RunStatusRow';
+import { RunInspectionHost } from '../Runs/RunInspectionHost';
 import { RunExecutionRecoveryNotice } from '../Runs/RunExecutionRecoveryNotice';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 type MessageListProps = {
@@ -289,6 +290,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
       [runId]: navigation,
     }))} /></div>;
 
+  const inspectedByResult = useMemo(() => new Map(
+    runs.flatMap(run => run.resultMessageId ? [[run.resultMessageId, run.id] as const] : []),
+  ), [runs]);
   const parentByResult = new Map(subagentParentRuns.flatMap(run => run.resultMessageId ? [[run.resultMessageId, run.id] as const] : []));
   const runForMessage = (message: ChatMessage) => message.runId ?? (message.id ? parentByResult.get(message.id) : undefined);
   const lastVisibleMessageByParent = new Map<string, number>();
@@ -494,7 +498,11 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     <div className="run-companion-slot" key={companion.runId} data-closing={companion.closing}
       data-status={showRunStatusAndDuration}
       style={{ '--collapse-time': collapseMs + 'ms' } as React.CSSProperties}>
-      <div className="run-companion-mount" ref={companion.mount} inert={companion.closing} />
+      <div className="run-companion-mount" inert={companion.closing}>
+        <div ref={companion.mount} />
+        {showRunStatusAndDuration && !companion.closing && !anchored?.resultMessageId &&
+          <InspectRunButton runId={companion.runId} />}
+      </div>
       {history && <RunStatusRow run={history} />}
     </div>
   );
@@ -515,6 +523,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     if (message.id) messageById.set(message.id, index);
   });
   const failuresByRun = new Map(runFailures.map(failure => [failure.runId, failure]));
+  statusAnchors.unanswered.forEach((unanswered, index) => {
+    for (const run of unanswered) lastMessageByRun.set(run.id, index);
+  });
   addDeadlineFailures(runs, failuresByRun, lastMessageByRun, messageById);
 
   if (showSubagents) {
@@ -624,6 +635,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         const messageBody = imageOnly ? null : (
           <Message
             message={message}
+            inspectionRunId={message.id ? inspectedByResult.get(message.id) : undefined}
             contentAnnotations={messageContentAnnotations?.(message, messageIndex)}
             showReasoningText={showReasoningText}
             showToolInvocations={showToolInvocations}
@@ -658,6 +670,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
               </>}
               {renderQuestions(message.id)}
             </div>
+            {showRunStatusAndDuration && statusAnchors.unanswered.get(messageIndex)?.map(run =>
+              run.id !== companion?.runId && <RunStatusRow key={run.id} run={run} showInspect />)}
             {renderFailures(failuresAfterMessage)}
           </React.Fragment>
         );
@@ -691,5 +705,5 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
 
 export default React.memo(function ConversationMessageList(props: MessageListProps) {
   // Revoked private media URLs and an open preview belong to the previous conversation.
-  return <MessageList key={props.conversationId} {...props} />;
+  return <RunInspectionHost key={props.conversationId}><MessageList {...props} /></RunInspectionHost>;
 });

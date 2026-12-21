@@ -1,0 +1,12 @@
+# Optional trace-only OTLP/HTTP fan-out. Only the exporter file path enters Compose.
+services:
+  otel-collector:
+    command: ["--config=/etc/otel-collector.yaml", "--config=/etc/otel-traces.yaml"]
+    volumes:
+      - ./infra/observability/otel/otel-collector.traces.yaml:/etc/otel-traces.yaml:ro
+    secrets:
+      - gaia_trace_exporter
+
+secrets:
+  gaia_trace_exporter:
+    file: ${GAIA_COMPOSE_TRACE_EXPORTER_FILE:?Set GAIA_COMPOSE_TRACE_EXPORTER_FILE to a private OTLP HTTP exporter YAML file}

@@ -19,13 +19,16 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
-  "links": [],
+  "links": [
+    { "type": "link", "title": "Agent operations", "url": "/d/gaia-agent-operations", "keepTime": true }
+  ],
   "panels": [
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -56,19 +59,23 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max(run_queue_depth{dispatch_class=\"interactive\"})",
+          "expr": "max(run_queue_depth{dispatch_class=\"interactive\"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120))",
+          "instant": true,
+          "range": false,
           "legendFormat": "interactive",
           "refId": "A"
         }
       ],
+      "description": "Maximum reported value across observers. Observations over two minutes old are excluded.",
       "title": "Interactive Queue Depth",
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -99,19 +106,23 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max(run_queue_depth{dispatch_class=\"recovery\"})",
+          "expr": "max(run_queue_depth{dispatch_class=\"recovery\"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120))",
+          "instant": true,
+          "range": false,
           "legendFormat": "recovery",
           "refId": "A"
         }
       ],
+      "description": "Maximum reported value across observers. Observations over two minutes old are excluded.",
       "title": "Recovery Queue Depth",
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -142,19 +153,23 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max(run_active_count{dispatch_class=\"interactive\"})",
+          "expr": "max(run_active_count{dispatch_class=\"interactive\"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120))",
+          "instant": true,
+          "range": false,
           "legendFormat": "interactive",
           "refId": "A"
         }
       ],
-      "title": "Interactive Active Runs",
+      "description": "Maximum reported value across observers. Observations over two minutes old are excluded.",
+      "title": "Active Interactive Runs",
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -185,16 +200,19 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max(run_oldest_queued_age_ms{dispatch_class=\"recovery\"}) / 1000",
-          "legendFormat": "recovery oldest",
+          "expr": "max(run_oldest_queued_age_ms_milliseconds{dispatch_class=\"recovery\"} and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120)) / 1000",
+          "instant": true,
+          "range": false,
+          "legendFormat": "oldest observed recovery head",
           "refId": "A"
         }
       ],
-      "title": "Recovery Oldest Age",
+      "description": "Oldest observed head by enqueue time, across queue states. Priority and delayed queues can contain older jobs behind their heads.",
+      "title": "Recovery Head Age",
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -216,7 +234,7 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "max by (dispatch_class) (run_queue_depth)",
+          "expr": "max by (dispatch_class) (run_queue_depth and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120))",
           "legendFormat": "{{dispatch_class}}",
           "refId": "A"
         }
@@ -225,7 +243,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -256,7 +274,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -287,7 +305,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -316,7 +334,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -347,7 +365,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -376,7 +394,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -407,7 +425,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -438,7 +456,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -466,10 +484,11 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -509,10 +528,11 @@
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -552,10 +572,11 @@
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -595,10 +616,11 @@
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "mappings": [{ "type": "special", "options": { "match": "null", "result": { "color": "gray", "text": "No data" } } }],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -638,7 +660,7 @@
       "type": "stat"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -665,7 +687,7 @@
       "type": "timeseries"
     },
     {
-      "datasource": "Prometheus",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -686,7 +708,7 @@
       },
       "targets": [
         { "editorMode": "code", "expr": "sum by (dispatch_class) (run_worker_configured_concurrency)", "legendFormat": "capacity {{dispatch_class}}", "refId": "A" },
-        { "editorMode": "code", "expr": "max by (dispatch_class) (run_active_count)", "legendFormat": "active {{dispatch_class}}", "refId": "B" }
+        { "editorMode": "code", "expr": "max by (dispatch_class) (run_active_count and on (job, instance, queue_name, dispatch_class) (time() - run_queue_sample_timestamp_seconds <= 120))", "legendFormat": "active {{dispatch_class}}", "refId": "B" }
       ],
       "title": "Worker Capacity vs Active Runs",
       "type": "timeseries"
@@ -705,6 +727,6 @@
   "timezone": "",
   "title": "Gaia Runs / Scheduling Overview",
   "uid": "gaia-runs-scheduling-overview",
-  "version": 4,
+  "version": 5,
   "weekStart": ""
 }

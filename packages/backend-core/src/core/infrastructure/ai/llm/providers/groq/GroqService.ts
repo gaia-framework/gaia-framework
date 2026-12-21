@@ -1,3 +1,4 @@
+import { observeChatCompletion, observeChatStream } from '../../../../services/chat/InferenceObservation.js';
 import { hasMediaRetrievalTools } from '../../context/MediaRetrievalAvailability.js';
 import { chatCompletionUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
@@ -10,7 +11,6 @@ import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import CoreTypes from "../../../../di/types.js";
 import { ChatCompletionCreateParamsNonStreaming, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
-import { Stream } from "groq-sdk/lib/streaming.mjs";
 import { ConfigService } from "@gaia-framework/config";
 import { LLMSettings } from "../../../../../domain/models/llms/LLMSettings.js";
 import { ChatCompletion } from "../../../../models/chat/completions/ChatCompletion.js";
@@ -75,7 +75,7 @@ export class GroqService {
     settings?: LLMSettings | null,
     abortSignal?: AbortSignal | null,
     toolExecutionContext?: ToolExecutionContext,
-  ): Promise<Stream<Groq.Chat.Completions.ChatCompletionChunk>> {
+  ): Promise<AsyncIterable<Groq.Chat.Completions.ChatCompletionChunk>> {
     const isGroqModel = (model.startsWith('groq/'));
     if (!isGroqModel) {
       throw new Error(`Model ${model} is not a Groq model`);
@@ -97,11 +97,10 @@ export class GroqService {
       params.tools = this.toolProcessor.toTools(tools) as Groq.Chat.Completions.ChatCompletionTool[];
     }
 
-    const chatCompletionStream = this.groq.chat.completions.create(
+    return observeChatStream(model, () => this.groq.chat.completions.create(
       params,
       modelRequestOptions(abortSignal, toolExecutionContext),
-    );
-    return chatCompletionStream;
+    ), abortSignal);
   }
 
   createContextAdapter(model: string, tools?: readonly ToolReference[] | null, context?: ToolExecutionContext, settings?: LLMSettings | null) {
@@ -128,7 +127,8 @@ export class GroqService {
         })),
         summarize: async (history, maxTokens, signal) => {
           const settle = await reserveContextSummary(maxTokens, context);
-          const response = await this.getChatCompletion(summaryInput(history), model, [], { maxTokens }, signal, context);
+          const response = await observeChatCompletion(model,
+            () => this.getChatCompletion(summaryInput(history), model, [], { maxTokens }, signal, context), signal);
 
           await settle?.(chatCompletionUsage(response.usage));
           const choice = response.choices[0];

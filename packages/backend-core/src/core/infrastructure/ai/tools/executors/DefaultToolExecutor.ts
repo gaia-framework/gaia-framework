@@ -1,3 +1,7 @@
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import { SpanStatusCode, trace } from '@opentelemetry/api';
+import { builtinToolCategory } from './ToolTelemetry.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import { bindResolvedFreshWorkspaceCommandClaim, consumeFreshWorkspaceRouteRefusal, freshWorkspaceCommandClaim } from '../../../../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import { SubagentBudgetAdmissionSuspended, isSubagentBudgetStateError } from '../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
 import { RunRecoveryRequiredError } from '../../../../domain/errors/RunRecoveryRequiredError.js';
@@ -49,7 +53,14 @@ export class DefaultToolExecutor implements ToolExecutor {
     @inject(CoreTypes.VoiceToolOperationService) @optional() private readonly voiceOperations?: VoiceToolOperationService,
     @inject(CoreTypes.RunApprovalService) @optional() private readonly continuations?: RunApprovalService,
     @inject(CoreTypes.SubagentRunCoordinator) @optional() private readonly subagents?: SubagentRunCoordinator,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
   ) {}
+
+  observeReplay(toolName: string, status: 'succeeded' | 'failed' | 'skipped'): void {
+    const { category, attributes } = toolTelemetry(toolName);
+    this.metrics?.incrementCounter('run_tool_replays_total', 1, { category, status });
+    trace.getActiveSpan()?.addEvent('gaia.tool.replay', { category, status, ...attributes });
+  }
 
   async execute(params: ToolExecutorExecuteParams): Promise<unknown> {
     if (!params.context.execution?.durable) {
@@ -59,7 +70,10 @@ export class DefaultToolExecutor implements ToolExecutor {
     const execution = await this.getDurableExecution(params);
     const { call } = execution;
 
-    if (['succeeded', 'failed', 'skipped'].includes(call.executionStatus)) {
+    const status = call.executionStatus;
+    if (status === 'succeeded' || status === 'failed' || status === 'skipped') {
+      recordTelemetry(() => this.observeReplay(params.toolName, status));
+
       const stored = call.output ?? call.error ?? null;
 
       if (params.context.checkpointClaimId) return stored;
@@ -250,16 +264,16 @@ export class DefaultToolExecutor implements ToolExecutor {
 
       invoked = true;
 
-      const toolResult = await measureLatency(this.loggerService, 'tool.invoke', { ...timing, operationId }, () => this.functionToolExecutor.execute({
-        toolName,
-        toolArguments: toolArgs,
-        context,
-        providerToolCallId,
-        ...(params.invocationProvider ? { invocationProvider: params.invocationProvider } : {}),
-        imageData
-      }));
-
-      const result = this.completedToolResult(toolName, toolResult);
+      const result = await this.observeInvocation(params, () => measureLatency(
+        this.loggerService, 'tool.invoke', { ...timing, operationId }, () => this.functionToolExecutor.execute({
+          toolName,
+          toolArguments: toolArgs,
+          context,
+          providerToolCallId,
+          ...(params.invocationProvider ? { invocationProvider: params.invocationProvider } : {}),
+          imageData,
+        }),
+      ));
 
       if (!operationId && this.isSubagentCall(context)) {
         persistingResult = true;
@@ -289,6 +303,43 @@ export class DefaultToolExecutor implements ToolExecutor {
     } catch (error) {
       return this.rejectToolExecution(params, error, { toolName, context, operationId, invoked, persistingResult });
     }
+  }
+
+  private async observeInvocation(params: ToolExecutorExecuteParams, invoke: () => Promise<unknown>): Promise<unknown> {
+    const metrics = this.metrics;
+    const { toolName } = params;
+    if (!metrics || metrics.isEnabled?.() === false) return this.completedToolResult(toolName, await invoke());
+
+    const { category, attributes } = toolTelemetry(toolName);
+    const started = performance.now();
+
+    return trace.getTracer('gaia.tools').startActiveSpan('execute_tool', {
+      attributes: { 'gen_ai.operation.name': 'execute_tool', 'gaia.tool.category': category, ...attributes },
+    }, async span => {
+      let outcome = 'completed';
+
+      try {
+        const result = this.completedToolResult(toolName, await invoke());
+        recordTelemetry(() => {
+          if (returnedToolError(toolName, category, result)) outcome = 'error';
+        });
+        return result;
+      } catch (error) {
+        if (this.isSuspendedExecution(error)) outcome = 'suspended';
+        else if (isOperationCancelledError(error, params.context.abortSignal)) outcome = 'cancelled';
+        else outcome = 'error';
+        throw error;
+      } finally {
+        const elapsed = performance.now() - started;
+        recordTelemetry(() => {
+          span.setAttribute('gaia.outcome', outcome);
+          if (outcome === 'error') span.setStatus({ code: SpanStatusCode.ERROR });
+          span.end();
+          metrics.incrementCounter('run_tool_invocations_total', 1, { category, outcome });
+          metrics.recordHistogram('run_tool_duration_ms', elapsed, { category, outcome });
+        });
+      }
+    });
   }
 
   private async resolveCheckpointArguments(
@@ -522,4 +573,15 @@ export class DefaultToolExecutor implements ToolExecutor {
       throw new Error('Subagent wait returned an invalid observation');
     await this.subagents?.acknowledgeJoinResults(runId, userId, result.childRunIds);
   }
+}
+
+function toolTelemetry(name: string) {
+  const category = builtinToolCategory(name);
+  return { category: category ?? 'other', attributes: category ? { 'gen_ai.tool.name': name } : {} };
+}
+
+// These GAIA adapters return { error: string } instead of throwing. Other tools own their result formats.
+function returnedToolError(name: string, category: string, result: unknown): boolean {
+  if (name !== 'approval_required_calculator' && category !== 'recall' && category !== 'run_result') return false;
+  return !!result && typeof result === 'object' && typeof Object.getOwnPropertyDescriptor(result, 'error')?.value === 'string';
 }

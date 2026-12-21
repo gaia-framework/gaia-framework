@@ -45,6 +45,42 @@ describe('TelemetryMetricsService', () => {
     });
   }
 
+  it('resolves slow Runs and subsecond HTTP requests without overflowing the final bucket', async () => {
+    const sandbox = sinon.createSandbox();
+    const reader = new PeriodicExportingMetricReader({
+      exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE),
+    });
+    const provider = new MeterProvider({ readers: [reader] });
+
+    try {
+      sandbox.stub(metrics, 'getMeter').returns(provider.getMeter('test'));
+      const config = sandbox.createStubInstance(ConfigService);
+      config.getBoolean.returns(true);
+      const service = new TelemetryMetricsService(config);
+
+      service.recordRequestDuration(0.08, '/test', 'GET', 200);
+      service.recordResponseSize('/test', 'GET', 1048576);
+      service.recordHistogram('run_queue_wait_ms', 30000);
+      service.recordHistogram('run_context_input_tokens', 128000);
+      service.recordHistogram('run_execution_duration_ms', 300000);
+
+      const { resourceMetrics } = await reader.collect();
+      const histograms = resourceMetrics.scopeMetrics.flatMap(scope => scope.metrics);
+
+      assert.equal(histograms.length, 5);
+      for (const metric of histograms) {
+        const value = metric.dataPoints[0].value;
+        assert(typeof value === 'object' && 'buckets' in value);
+        const index = value.buckets.counts.indexOf(1);
+        assert(index > 0 && index < value.buckets.boundaries.length, metric.descriptor.name);
+        if (metric.descriptor.name === 'run_queue_wait_ms') assert(value.buckets.boundaries.includes(10000));
+      }
+    } finally {
+      sandbox.restore();
+      await provider.shutdown();
+    }
+  });
+
   it('updates the same gauge when attribute keys arrive in a different order', async () => {
     const sandbox = sinon.createSandbox();
     const reader = new PeriodicExportingMetricReader({

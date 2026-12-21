@@ -1,3 +1,4 @@
+import { monitorRunQueue } from './bullmq/monitorRunQueue.js';
 import { Queue } from "bullmq";
 import { inject, injectable, unmanaged } from "inversify";
 import { ConfigService } from "@gaia-framework/config";
@@ -161,10 +162,6 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
       queue_name: target.queueName,
       dispatch_mode: options?.dispatchClass ?? "interactive",
     });
-    stepStartedAt = Date.now();
-    await this.recordQueueSnapshot(queue, target.dispatchClass, target.queueName, "enqueue", input.runId);
-    timings.recordQueueSnapshot = Date.now() - stepStartedAt;
-
     this.loggerService.info("[BullMQRunOrchestrator] dispatchRun timing", {
       runId: input.runId,
       queueName: target.queueName,
@@ -219,6 +216,7 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
       },
     });
 
+    monitorRunQueue(queue, redisConnection, this.metricsService, this.loggerService, dispatchClass, queueConfig.queueName);
     this.queuesByClass.set(dispatchClass, queue);
     this.queuesByName.set(queueConfig.queueName, queue);
 
@@ -273,14 +271,6 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
           fromQueueName: queueName,
           toDispatchClass: targetDispatchClass,
         });
-
-        await this.recordQueueSnapshot(
-          this.getQueue(dispatchClass),
-          dispatchClass,
-          queueName,
-          "migration_remove",
-          runId,
-        );
 
         return null;
       }
@@ -355,13 +345,6 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
 
     if (state === "completed") {
       await job?.remove?.();
-      await this.recordQueueSnapshot(
-        this.getQueue(dispatchClass),
-        dispatchClass,
-        queueName,
-        "completed_remove",
-        runId,
-      );
       return null;
     }
 
@@ -374,60 +357,5 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
     jobId: string,
   ): string {
     return `${dispatchClass}:${queueName}:${jobId}`;
-  }
-
-  private async recordQueueSnapshot(
-    queue: Queue<RunJobData>,
-    dispatchClass: RunDispatchClass,
-    queueName: string,
-    source: string,
-    runId?: string,
-  ): Promise<void> {
-    try {
-      const counts = await queue.getJobCounts("waiting", "prioritized", "delayed", "active");
-      const queuedCount =
-        (counts.waiting ?? 0) +
-        (counts.prioritized ?? 0) +
-        (counts.delayed ?? 0);
-      const activeCount = counts.active ?? 0;
-      const oldestQueuedAgeMs = await this.getOldestQueuedAgeMs(queue);
-      const attributes = {
-        dispatch_class: dispatchClass,
-        queue_name: queueName,
-      };
-
-      this.metricsService.setGauge("run_queue_depth", queuedCount, attributes);
-      this.metricsService.setGauge("run_active_count", activeCount, attributes);
-      this.metricsService.setGauge("run_oldest_queued_age_ms", oldestQueuedAgeMs, attributes);
-
-      this.loggerService.debug("[BullMQRunOrchestrator] Queue snapshot recorded", {
-        source,
-        runId: runId ?? null,
-        dispatchClass,
-        queueName,
-        queuedCount,
-        activeCount,
-        oldestQueuedAgeMs,
-      });
-    } catch (error: any) {
-      this.loggerService.warn("[BullMQRunOrchestrator] Failed to record queue snapshot", {
-        source,
-        runId: runId ?? null,
-        dispatchClass,
-        queueName,
-        error: error?.message || String(error),
-      });
-    }
-  }
-
-  private async getOldestQueuedAgeMs(queue: Queue<RunJobData>): Promise<number> {
-    const jobs = await queue.getJobs(["waiting", "prioritized", "delayed"], 0, 0, true);
-    const oldestJob = jobs[0];
-
-    if (!oldestJob?.timestamp) {
-      return 0;
-    }
-
-    return Math.max(0, Date.now() - oldestJob.timestamp);
   }
 }

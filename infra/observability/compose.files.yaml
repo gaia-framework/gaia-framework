@@ -1,0 +1,6 @@
+services:
+  otel-collector:
+    command: ["--config=/etc/otel-collector.yaml", "--config=/etc/otel-files.yaml"]
+    volumes:
+      - ./infra/observability/otel/otel-collector.files.yaml:/etc/otel-files.yaml:ro
+      - ./out/observability:/out

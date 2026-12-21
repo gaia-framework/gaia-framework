@@ -41,12 +41,16 @@ export function chatCompletionUsage(value: unknown): ModelRequestUsage {
 
 export function anthropicUsage(value: unknown): ModelRequestUsage {
   const usage = record(value);
+  const outputTokens = tokens(usage.output_tokens);
+  const thinking = tokens(record(usage.output_tokens_details).thinking_tokens);
   // Anthropic input_tokens excludes cache reads and writes. Optional cache fields
   // are absent on providers without caching; a missing primary total is unknown.
   return {
     inputTokens: sum(tokens(usage.input_tokens), tokens(usage.cache_read_input_tokens ?? 0), tokens(usage.cache_creation_input_tokens ?? 0)),
-    outputTokens: tokens(usage.output_tokens),
+    outputTokens,
     cachedInputTokens: tokens(usage.cache_read_input_tokens),
+    // Output already includes thinking. A contradictory breakdown must not invalidate the total.
+    ...(thinking !== undefined && (outputTokens === undefined || thinking <= outputTokens) && { reasoningOutputTokens: thinking }),
   };
 }
 

@@ -1,3 +1,5 @@
+import { cohereUsage } from '../../../../services/chat/ProviderRequestUsage.js';
+import { observeInference } from '../../../../services/telemetry/InferenceTelemetry.js';
 import type { LLMSettings } from '../../../../../domain/models/llms/LLMSettings.js';
 import type { Cohere, CohereClientV2 } from 'cohere-ai';
 import { ConfigService } from '@gaia-framework/config';
@@ -7,6 +9,17 @@ import { cohereModelInfo } from './CohereConfig.js';
 import { injectable, inject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 import { CohereClientLoader } from '../../../cohere/CohereClientLoader.js';
+
+function cohereOutcome(reason: string) {
+  switch (reason) {
+    case 'COMPLETE':
+    case 'STOP_SEQUENCE':
+    case 'TOOL_CALL': return 'completed';
+    case 'ERROR':
+    case 'TIMEOUT': return 'failed';
+    default: return 'incomplete';
+  }
+}
 
 @injectable()
 export class CohereService {
@@ -29,7 +42,7 @@ export class CohereService {
     }
 
     const client = await this.clientLoader.getClient(abortSignal ?? undefined);
-    const response = await client.chat(
+    const response = await observeInference(model, () => client.chat(
       {
         messages: messages,
         model: modelInfo.providerModel,
@@ -39,7 +52,10 @@ export class CohereService {
         p: settings?.topP,
       },
       { maxRetries: 0, ...(abortSignal ? { abortSignal } : {}) },
-    );
+    ), result => ({
+      usage: cohereUsage(result),
+      outcome: cohereOutcome(result.finishReason),
+    }), abortSignal);
 
     return response;
   }

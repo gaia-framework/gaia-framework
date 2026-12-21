@@ -16,5 +16,7 @@ export interface ToolExecutorExecuteParams {
  * Interface for tool execution.
  */
 export interface ToolExecutor {
+  /** A checkpoint returned a stored result without calling the tool adapter. */
+  observeReplay?(toolName: string, status: 'succeeded' | 'failed' | 'skipped'): void;
   execute(params: ToolExecutorExecuteParams): Promise<any>;
 }

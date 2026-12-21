@@ -1,3 +1,4 @@
+import { openAnthropicStream } from '../../anthropic/AnthropicInference.js';
 import { trimTrailingSlashes } from "../../../../../../../shared/utils/trimSlashes.js";
 import { hasMediaRetrievalTools } from '../../../context/MediaRetrievalAvailability.js';
 import type { ToolExecutionContext } from "../../../../../../domain/models/tools/ToolExecutionContext.js";
@@ -88,7 +89,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Promise<Anthropic.Messages.Message> {
     try {
-      return await collectAnthropicMessageStream(this.getAnthropicClient(model).messages.stream(
+      return await collectAnthropicMessageStream(openAnthropicStream(model, this.getAnthropicClient(model),
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model),
@@ -112,7 +113,7 @@ export class AzureAnthropicService {
 
   async summarizeContext(messages: readonly Anthropic.Messages.MessageParam[], model: LLMInfo,
     instructions: string, maxTokens: number, signal?: AbortSignal): Promise<Anthropic.Messages.Message> {
-    return collectAnthropicMessageStream(this.getAnthropicClient(model.id).messages.stream({
+    return collectAnthropicMessageStream(openAnthropicStream(model.id, this.getAnthropicClient(model.id), {
       model: model.providerModel,
       messages: [...messages],
       system: instructions,
@@ -133,7 +134,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Promise<Anthropic.Messages.Message> {
     try {
-      return await collectAnthropicMessageStream(this.getAnthropicClient(model.id).messages.stream(
+      return await collectAnthropicMessageStream(openAnthropicStream(model.id, this.getAnthropicClient(model.id),
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model.id),
@@ -165,7 +166,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): AnthropicMessageStream {
     try {
-      return this.getAnthropicClient(model).messages.stream(
+      return openAnthropicStream(model, this.getAnthropicClient(model),
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model),
@@ -197,7 +198,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): AnthropicMessageStream {
     try {
-      return this.getAnthropicClient(model.id).messages.stream(
+      return openAnthropicStream(model.id, this.getAnthropicClient(model.id),
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model.id),

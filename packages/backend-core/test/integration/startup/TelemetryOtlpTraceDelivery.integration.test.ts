@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { afterEach, beforeEach, describe, it } from 'mocha';
-import { logs, trace } from '@opentelemetry/api';
+import { logs, metrics, trace } from '@opentelemetry/api';
 import http from 'node:http';
 import path from 'node:path';
 import { AddressInfo } from 'node:net';
@@ -173,6 +173,11 @@ describe('telemetry OTLP signal delivery integration tests', () => {
     this.timeout(10000);
 
     const metricsService = new TelemetryMetricsService(configService);
+    metrics.getMeter('@opentelemetry/instrumentation-pg').createHistogram('db.client.operation.duration').record(0.02, {
+      'db.operation.name': 'SELECT',
+      'db.namespace': 'private-database',
+      'db.client.connection.pool.name': 'localhost:5432/private-pool',
+    });
     const identity = new IdentityMetrics(metricsService);
     identity.usage({ inputTokens: 18, outputTokens: 4, costMicroUnits: 7 });
     await identity.timeContext('voice', async () => undefined);
@@ -231,6 +236,8 @@ describe('telemetry OTLP signal delivery integration tests', () => {
       resource => resource.scopeMetrics.flatMap(scope => scope.metrics),
     ));
     const dispatchedRuns = exportedMetrics.find(metric => metric.name === 'runs_dispatched_total');
+    const database = exportedMetrics.find(metric => metric.name === 'db.client.operation.duration');
+    expect(JSON.stringify(database)).to.include('SELECT').and.not.match(/private-database|private-pool/);
     expect(dispatchedRuns?.sum?.dataPoints[0]?.asDouble).to.equal(9);
     expect(exportedMetrics.find(metric => metric.name === 'adaptive_identity_model_reported_cost_micro_units_total')?.sum?.dataPoints[0]?.asDouble).to.equal(7);
     expect(exportedMetrics.some(metric => metric.name === 'adaptive_identity_context_duration_ms')).to.equal(true);

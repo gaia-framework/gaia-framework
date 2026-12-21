@@ -402,6 +402,26 @@ describe('Compiled candidate backend HTTP smoke', function () {
     }
   });
 
+  async function verifyRunInspection(runId: string) {
+    const route = '/runs/' + runId + '/inspection';
+    assert.equal((await fetch(candidate.base + candidate.prefix + route)).status, 401);
+
+    const response = await candidate.request(route);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+
+    const inspection = await assertJsonResponse<{
+      runId: string;
+      status: string;
+      timeline: Array<{ kind: string; state?: string }>;
+    }>('/runs/{runId}/inspection', 'get', response);
+
+    assert.equal(inspection.runId, runId);
+    assert.equal(inspection.status, 'completed');
+    assert(inspection.timeline.some(event => event.kind === 'state' && event.state === 'completed'));
+    assert.doesNotMatch(JSON.stringify(inspection), /Synthetic image fixture|data:image|signedUrl/);
+  }
+
   it('persists image upload through Run intake, streams and replays SSE, and delivers signed media bytes', async () => {
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'orange' } })
       .png()
@@ -437,6 +457,8 @@ describe('Compiled candidate backend HTTP smoke', function () {
     const replayText = await replay.text();
     assert(replayText.includes('event: run.completed'));
     assert([...replayText.matchAll(/^id: (\d+)$/gm)].every((match) => Number(match[1]) > sequences[0]!));
+
+    await verifyRunInspection(runId);
 
     const execution = await candidate.request(`/runs/${runId}/execution`);
     assert.equal(execution.status, 200);

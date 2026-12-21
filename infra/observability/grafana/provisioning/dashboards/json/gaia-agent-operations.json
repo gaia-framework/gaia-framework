@@ -1,0 +1,675 @@
+{
+  "title": "GAIA Agents / Run and Inference Operations",
+  "uid": "gaia-agent-operations",
+  "tags": [
+    "gaia",
+    "observability",
+    "agent",
+    "runs",
+    "inference"
+  ],
+  "links": [
+    { "type": "link", "title": "Run scheduling", "url": "/d/gaia-runs-scheduling-overview", "keepTime": true },
+    { "type": "link", "title": "Voice and automation", "url": "/d/gaia-agent-channels", "keepTime": true },
+    {
+      "type": "link",
+      "title": "Explore traces",
+      "url": "/explore?schemaVersion=1&panes=%7B%22gaia%22%3A%7B%22datasource%22%3A%22jaeger%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22uid%22%3A%22jaeger%22%2C%22type%22%3A%22jaeger%22%7D%2C%22queryType%22%3A%22search%22%2C%22service%22%3A%22gaia-framework-backend%22%2C%22limit%22%3A20%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22${__from}%22%2C%22to%22%3A%22${__to}%22%7D%7D%7D",
+      "targetBlank": true
+    },
+    {
+      "type": "link",
+      "title": "Explore logs",
+      "url": "/explore?schemaVersion=1&panes=%7B%22gaia%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22uid%22%3A%22loki%22%2C%22type%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22gaia-framework-backend%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22${__from}%22%2C%22to%22%3A%22${__to}%22%7D%7D%7D",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Last export · cumulative across reporting processes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
+    },
+    {
+      "id": 2,
+      "title": "Run attempts",
+      "description": "Each invocation of the Run engine includes ordinary, parent and child attempts. A resumed Run creates a new attempt.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(run_attempts_total)", "legendFormat": "Run attempts", "instant": true, "range": false }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Inference attempts",
+      "description": "Finished provider adapter calls, including failures and continuations. Includes only instrumented paths.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 6, "y": 1, "w": 6, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(gen_ai_client_inference_duration_seconds_count)", "legendFormat": "Inference attempts", "instant": true, "range": false }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Fresh tool calls",
+      "description": "Fresh tool adapter invocations. A replay consumes a stored result and is counted separately.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 1, "w": 6, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(run_tool_invocations_total)", "legendFormat": "Fresh tool calls", "instant": true, "range": false }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Approval decisions",
+      "description": "Persisted decisions. Pending requests are excluded.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 1, "w": 6, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(run_approval_decisions_total)", "legendFormat": "Approval decisions", "instant": true, "range": false }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Inference · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 5, "w": 24, "h": 1 }
+    },
+    {
+      "id": 7,
+      "title": "Inference attempts by outcome",
+      "description": "Includes one completion record for each observed attempt. A single Run can use several calls.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (gen_ai_provider_name, gaia_outcome) (increase(gen_ai_client_inference_duration_seconds_count[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} · {{gaia_outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Completed attempt latency · p95",
+      "description": "Elapsed seconds through response consumption on completed calls.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_provider_name, gaia_model_family) (rate(gen_ai_client_inference_duration_seconds_bucket{gaia_outcome=\"completed\"}[15m])))",
+          "legendFormat": "{{gen_ai_provider_name}} / {{gaia_model_family}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Time to first chunk · p95",
+      "description": "First provider event on streaming calls, including metadata or reasoning events.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 14, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_provider_name, gaia_model_family) (rate(gen_ai_client_inference_time_to_first_chunk_seconds_bucket[15m])))",
+          "legendFormat": "{{gen_ai_provider_name}} / {{gaia_model_family}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Time to first visible text · p95",
+      "description": "Time to a non-reasoning text delta on a streaming response with text. Excludes responses that never produce visible text.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 14, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_provider_name, gaia_model_family) (rate(gaia_model_time_to_first_text_seconds_bucket[15m])))",
+          "legendFormat": "{{gen_ai_provider_name}} / {{gaia_model_family}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "Reported usage and context · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 22, "w": 24, "h": 1 }
+    },
+    {
+      "id": 12,
+      "title": "Reported tokens",
+      "description": "Input includes cached input. Output includes reasoning where the provider reports it.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 23, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (gen_ai_provider_name) (increase(gen_ai_client_inference_usage_input_tokens_total[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} · input"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (gen_ai_provider_name) (increase(gen_ai_client_inference_usage_output_tokens_total[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} · output"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Token subsets",
+      "description": "Cached input and reasoning output are subsets of the reported totals. Avoid adding them to totals.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 23, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (gen_ai_provider_name) (increase(gen_ai_client_inference_usage_cache_read_input_tokens_total[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} · cached input"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (gen_ai_provider_name) (increase(gen_ai_client_inference_usage_reasoning_output_tokens_total[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} · reasoning"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Usage report coverage",
+      "description": "Attempts by completeness of token reports and availability of provider cost. Missing data remains unknown.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 31, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (gaia_token_usage, gaia_cost_reported) (increase(gaia_model_usage_reports_total[15m]))",
+          "legendFormat": "{{gaia_token_usage}} · cost reported {{gaia_cost_reported}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Reported cost · micro-units",
+      "description": "Populated only when the provider reports a cost. Reservations and estimates are excluded. Blank means no provider cost was observed.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 31, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (gen_ai_provider_name, gaia_model_family) (increase(gaia_model_reported_cost_microunits_total[15m]))",
+          "legendFormat": "{{gen_ai_provider_name}} / {{gaia_model_family}}"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Prepared context size · p95 tokens",
+      "description": "Measured input size during context preparation, including recovery. Skipped counts are excluded.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 39, "w": 8, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(run_context_input_tokens_bucket[15m])))",
+          "legendFormat": "{{provider}}"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Context compactions and skipped counts",
+      "description": "Compactions and cases where context size could not be measured.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 39, "w": 8, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider) (increase(run_context_compactions_total[15m]))",
+          "legendFormat": "{{provider}} · compactions"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (provider, reason) (increase(run_context_count_skips_total[15m]))",
+          "legendFormat": "{{provider}} · {{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "title": "Context preparation with compaction · p95",
+      "description": "Full context preparation time when compaction occurred, including related context management work.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 39, "w": 8, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(run_context_compaction_duration_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "{{provider}}"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Execution and approvals · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 47, "w": 24, "h": 1 }
+    },
+    {
+      "id": 19,
+      "title": "Run attempts by exit state",
+      "description": "A parked attempt may resume. An unknown exit state means no state observation was available.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 48, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role, outcome) (increase(run_attempts_total[15m]))",
+          "legendFormat": "{{role}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "Active execution · p95",
+      "description": "Per-attempt wall time from invocation until exit, excluding time parked between attempts.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 48, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, role) (rate(run_attempt_duration_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "{{role}}"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "title": "Fresh calls and replays",
+      "description": "Only fresh calls invoke a tool. Replays reuse durable results.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 56, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (category, outcome) (increase(run_tool_invocations_total[15m]))",
+          "legendFormat": "{{category}} · {{outcome}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (category, status) (increase(run_tool_replays_total[15m]))",
+          "legendFormat": "{{category}} · replay {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "title": "Tool invocation · p95",
+      "description": "Fresh tool invocations by category and outcome. Includes suspension handling until the invocation returns.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 56, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, category, outcome) (rate(run_tool_duration_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "{{category}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "title": "Approval decisions",
+      "description": "Accepted decisions by outcome. A denial and a tool error are distinct.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 64, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (decision) (increase(run_approval_decisions_total[15m]))",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "title": "Time to approval decision · p95",
+      "description": "Elapsed time from approval creation until a persisted decision. Open approvals are excluded.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 64, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, decision) (rate(run_approval_wait_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    }
+  ],
+  "version": 1,
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "",
+  "editable": true,
+  "graphTooltip": 1
+}

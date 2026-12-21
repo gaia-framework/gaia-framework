@@ -1,3 +1,4 @@
+import { observeChatStream } from '../../../../../services/chat/InferenceObservation.js';
 import type { LLMResponseOptions } from '../../../../../../domain/ports/ai/llm/LLMProvider.js';
 import type { LLMInfo } from '../../../../../../domain/models/llms/LLMInfo.js';
 import { createProviderChatContextAdapter } from '../../../execution/ProviderChatExecution.js';
@@ -91,13 +92,13 @@ export class AzureFoundryService {
     toolExecutionContext?: ToolExecutionContext,
     modelId = model,
   ) {
-    return this.getAzureOpenAIClient(modelId).chat.completions.create(
+    return observeChatStream(modelId, () => this.getAzureOpenAIClient(modelId).chat.completions.create(
       {
         ...this.createRequestBody(messages, model, tools, { ...settings, maxTokens: delegatedOutputCap(settings?.maxTokens, toolExecutionContext) }),
         stream: true,
       },
       modelRequestOptions(abortSignal, toolExecutionContext),
-    );
+    ), abortSignal);
   }
 
   /**
@@ -194,6 +195,7 @@ export class AzureFoundryService {
         settings,
         abortSignal,
         toolExecutionContext,
+        approvalModel,
       ), reduced => { localMessages = [...reduced] as ChatCompletionMessageParam[]; });
 
       // Azure's response format: tool_calls are in choices[0].message.tool_calls
