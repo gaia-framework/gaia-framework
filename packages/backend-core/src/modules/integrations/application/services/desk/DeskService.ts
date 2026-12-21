@@ -16,7 +16,7 @@ import { ExternalProviderRejection } from '../../../../../shared/integrations/Ex
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
 import { type ContactAccounts, DeskAccess, withDeskDispatch } from './DeskAccess.js';
-import { validateDesk, permissions, readPermission, requireDeskWrite } from './DeskPolicy.js';
+import { validateDesk, permissions, readPermission, requireDeskWrite, retainMailContacts } from './DeskPolicy.js';
 
 const reportLayout = 'Word report · Headings, bullet lists and simple tables. Other text stays literal.';
 
@@ -346,11 +346,12 @@ export class DeskService {
       const linked = previousContact.input.recipientSources;
       if (linked?.length && !input.recipientSources) input.recipientSources = linked;
     }
-    validateDesk(input);
-    this.requireEnabled(input);
     if (Boolean(id) !== Boolean(revision)) stale();
     const previous = id ? await this.get(userId, id) : undefined;
     if (previous) requirePending(previous, revision);
+    retainMailContacts(input, previous?.input);
+    validateDesk(input);
+    this.requireEnabled(input);
     const details = await this.preview(userId, input, await this.artifact(userId, input));
     const readOnly = input.kind === 'summary' || input.kind === 'compare';
     const review = {

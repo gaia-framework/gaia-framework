@@ -198,11 +198,24 @@ function EmailField({ value, limit, ...props }: Readonly<React.ComponentPropsWit
     ref={element => element?.setCustomValidity(issue)} />;
 }
 
-function LinkedRecipients({ sources, to, contacts }: Readonly<{
-  sources: DeskInput['recipientSources']; to: string; contacts: DeskEntry[];
+const recipientFields = ['to', 'cc', 'bcc'] as const;
+type MailAddresses = Record<typeof recipientFields[number], string>;
+
+function resolveRecipients(recipients: MailAddresses, sources: DeskInput['recipientSources']) {
+  const linked = new Map(sources?.map(source => [addressKey(source.email), source.email]));
+  const resolve = (field: keyof MailAddresses) =>
+    splitAddresses(recipients[field]).map(email => linked.get(addressKey(email)) ?? email);
+  const fields = { to: resolve('to'), cc: resolve('cc'), bcc: resolve('bcc') };
+  const selected = new Set(Object.values(fields).flat());
+  const active = sources?.filter(source => selected.has(source.email));
+
+  return { ...fields, recipientSources: active?.length ? active : undefined };
+}
+
+function LinkedRecipients({ selection, contacts }: Readonly<{
+  selection: ReturnType<typeof resolveRecipients>; contacts: DeskEntry[];
 }>) {
-  const addresses = new Set(splitAddresses(to).map(addressKey));
-  const linked = sources?.filter(source => addresses.has(addressKey(source.email)));
+  const linked = selection.recipientSources;
   if (!linked?.length) return null;
 
   return <div className="desk-context" role="status">
@@ -213,9 +226,12 @@ function LinkedRecipients({ sources, to, contacts }: Readonly<{
         : undefined;
       const name = person?.title ?? (source.provider === 'local' ? 'Private contact' : 'Connected contact');
 
-      return <div key={source.email}><bdi>{name}</bdi> · <bdi>{source.email}</bdi></div>;
+      const role = recipientFields.find(field => selection[field].includes(source.email));
+
+      return <div key={source.email}>{role?.toUpperCase()} · <bdi>{name}</bdi> · <bdi>{source.email}</bdi></div>;
     })}
-    <small>GAIA will recheck these addresses before saving or sending.</small>
+    {linked.length > 25 ? <span role="alert">Use up to 25 linked contacts across To, Cc and Bcc.</span>
+      : <small>GAIA will recheck these addresses before saving or sending.</small>}
   </div>;
 }
 
@@ -237,6 +253,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
   });
   const { kind, provider } = input;
   const mail = kind === 'draft' || kind === 'send';
+  const selection = resolveRecipients(recipients, input.recipientSources);
+  const tooManyContacts = (selection.recipientSources?.length ?? 0) > 25;
   const local = ['contact', 'draft', 'document', 'compare'].includes(kind);
   const sourceKind = ['summary', 'organize', 'compare'].includes(kind);
   const file = ['move', 'copy', 'rename', 'edit'].includes(kind);
@@ -256,7 +274,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
     ? input.ids?.filter(id => selected[id] && mailRestriction(input, selected[id])) ?? []
     : [];
   const invalidAction = kind === 'organize' && (!input.action || incompatible.length > 0);
-  const blocked = invalidAction || invalidReply || missingAccount || missingAttachment || requiresSource ||
+  const blocked = invalidAction || invalidReply || missingAccount || missingAttachment || requiresSource || tooManyContacts ||
     ((needsFolder || kind === 'copy' || kind === 'move') && !input.destinationId)
     || (sourceKind && !input.ids?.length) || (kind === 'compare' && input.ids?.length !== 2)
     || (kind === 'organize' && ['move', 'label', 'unlabel'].includes(input.action ?? '') && !input.destinationId)
@@ -269,12 +287,14 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       email: contact.email, version: contact.version,
     };
     patch({ recipientSources: [...(input.recipientSources ?? []).filter(item => addressKey(item.email) !== addressKey(source.email)), source] });
-    const list = splitAddresses(recipients.to);
-    // Keep the original sender first on threaded replies.
-    const index = list.findIndex(email => addressKey(email) === addressKey(source.email));
-    if (index < 0) list.push(contact.email);
-    else list[index] = contact.email;
-    setRecipients({ ...recipients, to: list.join(', ') });
+    // Refresh the proof in place. A hidden recipient must never become visible in To.
+    const matches = (email: string) => addressKey(email) === addressKey(source.email);
+    const field = recipientFields.find(key => splitAddresses(recipients[key]).some(matches)) ?? 'to';
+    const list = splitAddresses(recipients[field]);
+    const index = list.findIndex(matches);
+    if (index < 0) list.push(source.email);
+    else list[index] = source.email;
+    setRecipients({ ...recipients, [field]: list.join(', ') });
   };
   function selectSource(entry: DeskEntry) {
     select(previous => ({ ...previous, [entry.id]: { title: entry.title, mailState: entry.mailState } }));
@@ -341,20 +361,13 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       const otherEmails = splitAddresses(extras);
       return submit({ ...input, otherEmails: otherEmails.length ? otherEmails : undefined });
     }
-    if (!mail) return submit(input);
-    const linked = new Map(input.recipientSources?.map(source => [addressKey(source.email), source.email]));
-    const to = splitAddresses(recipients.to).map(email => linked.get(addressKey(email)) ?? email);
-    const sources = input.recipientSources?.filter(source => to.includes(source.email));
-    submit({
-      ...input, to, cc: splitAddresses(recipients.cc), bcc: splitAddresses(recipients.bcc),
-      recipientSources: sources?.length ? sources : undefined,
-    });
+    submit(mail ? { ...input, ...selection } : input);
   }}>
     <h2 tabIndex={-1}>{labels[kind]}</h2>
     {mail && <p>{kind === 'send'
       ? 'Review the recipients and message next. Sending requires your approval.'
       : 'Saving a draft won’t send an email.'}</p>}
-    {mail && <LinkedRecipients sources={input.recipientSources} to={recipients.to} contacts={contacts} />}
+    {mail && <LinkedRecipients selection={selection} contacts={contacts} />}
     <fieldset disabled={pending}>
       <label>Account
         <select title={account?.label} disabled={linked || (kind === 'contact' && !!value.resourceId) || !!input.replySubject}
@@ -475,7 +488,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
         {!outlookReply && account?.permissions.includes('contacts.read') &&
           <SearchPicker key={account.provider + account.id} label="Find a connected contact" source="contacts"
             account={account} restriction={addressRestriction} select={entry => addRecipient(entry, account)} />}
-        {(outlookReply ? ['to'] as const : ['to', 'cc', 'bcc'] as const).map(field => <label key={field}>{field === 'to' ? 'To' : field.toUpperCase()}
+        {(outlookReply ? ['to'] as const : recipientFields).map(field => <label key={field}>{field === 'to' ? 'To' : field.toUpperCase()}
           <EmailField limit={25} readOnly={outlookReply} required={field === 'to' && kind === 'send'}
             value={recipients[field]} onChange={e => setRecipients({ ...recipients, [field]: e.target.value })} />
         </label>)}

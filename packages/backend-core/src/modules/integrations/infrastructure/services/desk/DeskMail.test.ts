@@ -156,13 +156,17 @@ describe('Desk mailbox reads', () => {
       return { ...outlook(id), bodyPreview: snippets[Number(id.slice(1))] };
     });
     const input: DeskInput = {
-      ...draft, provider: 'microsoft', kind: 'summary', ids: ['m0', 'm1', 'm2'],
+      ...draft, provider: 'microsoft', kind: 'summary', ids: ['m2', 'm0', 'm1'],
     };
     const lines = await previewMail(fixture, input);
     const text = lines.join(' ');
 
     expect(text).to.contain('3 selected · 3 unread').and.contain('Possible replies')
       .and.contain('Dates or deadlines').and.contain('For reference').and.contain(fakeInstruction);
+    const excerpts = lines.filter(line => line.includes(' · Message ID: '));
+    expect(excerpts[0]).to.match(/^Message 2 · .* · Message ID: m0$/);
+    expect(excerpts[1]).to.match(/^Message 3 · .* · Message ID: m1$/);
+    expect(excerpts[2]).to.match(/^Message 1 · .* · Message ID: m2$/);
     expect(text).not.to.contain('\u202e');
     expect(text).not.to.contain('x'.repeat(301));
     expect(fixture.reads).to.have.length(3);

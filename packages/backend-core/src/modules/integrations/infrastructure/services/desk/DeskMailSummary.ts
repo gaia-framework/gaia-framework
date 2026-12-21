@@ -25,11 +25,18 @@ export async function summarizeMail(http: DeskHttp, google: boolean, ids: string
     sources.push(...await Promise.all(batch.map(id => mailSource(http, google, id))));
   }
   const unread = sources.filter(source => source.unread).length;
+  // Original-message links use the selection order, even after grouping by topic.
+  const excerpts = sources.map((source, index) => {
+    const { title, detail, id } = source.entry;
+    const prefix = sources.length > 1 ? 'Message ' + (index + 1) + ' · ' : '';
+
+    return { group: category(source), text: prefix + title + ' · ' + detail + ' · Message ID: ' + id };
+  });
   const lines = groups.flatMap((heading, index) => {
-    const selected = sources.filter(source => category(source) === index);
+    const selected = excerpts.filter(excerpt => excerpt.group === index);
     if (selected.length === 0) return [];
 
-    return [heading, ...selected.map(({ entry }) => entry.title + ' · ' + entry.detail + ' · Message ID: ' + entry.id)];
+    return [heading, ...selected.map(excerpt => excerpt.text)];
   });
 
   return [

@@ -23,7 +23,7 @@ export const mailProposal = deskInput.pick({
   reviewId: deskId.optional().describe('Existing pending email ID from find_desk_items source reviews. Always include revision when editing.'),
   revision: revision.optional().describe('Exact pending revision, a positive number.'),
   savedDraftId: deskId.optional(),
-  recipientMode: z.enum(['add', 'replace']).optional().describe('Default add preserves all current recipients. For replace supply the complete new list for each changed field. Names and selected contacts count as To. Use [] to clear. Omitted fields are kept.'),
+  recipientMode: z.enum(['add', 'replace']).optional().describe('Default add preserves all current recipients. For replace supply the complete new list for each changed field. Names and selected contacts count as To unless already in Cc or Bcc. Use [] to clear. Omitted fields are kept.'),
   recipientNames: z.array(input.title).min(1).max(25).optional().describe('Exact personal names or nicknames to add to To. Do not also supply their addresses.'),
   removeAttachment: z.boolean().optional(),
 }).strict();

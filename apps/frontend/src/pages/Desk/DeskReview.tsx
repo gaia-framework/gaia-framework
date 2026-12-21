@@ -29,8 +29,10 @@ function completeInput(item: DeskItem) {
   if ((input.attachmentId || input.kind === 'document') && !documentEvidence(item)) return false;
   if (input.resourceId && !input.version) return false;
 
+  const recipients = new Set([...(input.to ?? []), ...(input.cc ?? []), ...(input.bcc ?? [])]);
+  if ((input.recipientSources?.length ?? 0) > 25) return false;
   return (input.recipientSources ?? []).every(source =>
-    source.id && source.version && (input.kind === 'contact' ? source.email === input.email : input.to?.includes(source.email))
+    source.id && source.version && (input.kind === 'contact' ? source.email === input.email : recipients.has(source.email))
     && (source.provider === 'local' || (['google', 'microsoft'].includes(source.provider) && source.providerAccountId))
   );
 }

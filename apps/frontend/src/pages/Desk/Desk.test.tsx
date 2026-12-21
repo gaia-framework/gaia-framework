@@ -631,6 +631,43 @@ describe('Personal desk', () => {
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'person', providerAccountId: 'first' }));
   });
 
+  it.each(['cc', 'bcc'] as const)('keeps the contact linked when moved to %s without adding it back to To', field => {
+    const email = 'Ada@EXAMPLE.org';
+    const source = { provider: 'local' as const, id: 'one', version: 'v1', email };
+    const submit = vi.fn();
+    const value = { kind: 'send' as const, provider: 'google' as const, providerAccountId: account.id,
+      title: 'Test', body: 'Hello', to: [email], recipientSources: [source] };
+    render(<DeskForm value={value} accounts={[{ ...account, permissions: ['gmail.send'] }]} items={[]}
+      contacts={[{ ...source, title: 'Ada', detail: email, version: 'v2' }]} cancel={vi.fn()} pending={false} submit={submit} />);
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'other@example.org' } });
+    fireEvent.change(screen.getByLabelText(field.toUpperCase()), { target: { value: 'Ada@example.org' } });
+    expect(screen.getByText('Linked contacts')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      to: ['other@example.org'], [field]: [email], recipientSources: [source],
+    }));
+    expect(canReview({ ...item, input: submit.mock.calls[0][0] })).toBe(true);
+    fireEvent.change(screen.getByLabelText('Choose a saved contact'), { target: { value: '0' } });
+    fireEvent.click(screen.getByText('Review'));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      to: ['other@example.org'], [field]: [email], recipientSources: [expect.objectContaining({ version: 'v2' })],
+    }));
+  });
+
+  it('counts linked addresses across all fields without limiting unrelated manual recipients', () => {
+    const sources = Array.from({ length: 26 }, (_, i) => ({
+      provider: 'local' as const, id: String(i), version: 'v1', email: 'person' + i + '@example.org',
+    }));
+    const addresses = sources.map(source => source.email);
+    render(<DeskForm value={{ ...item.input, to: addresses.slice(0, 20), cc: addresses.slice(20, 25),
+      bcc: addresses.slice(25), recipientSources: sources }} items={[]} accounts={[]} contacts={[]}
+      cancel={vi.fn()} pending={false} submit={vi.fn()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('25 linked contacts');
+    expect(screen.getByText('Review')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('BCC'), { target: { value: 'manual@example.org' } });
+    expect(screen.getByText('Review')).toBeEnabled();
+  });
+
   it('preserves contact verification on a domain case change and clears it when switching mailboxes', () => {
     const email = 'Person@EXAMPLE.test';
     const person = { id: 'p', email, provider: 'google' as const, providerAccountId: 'first', version: 'r' };

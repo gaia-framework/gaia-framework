@@ -7,4 +7,6 @@ Add Personal desk contact selection, private documents and drafts, reviewed Goog
 
 Prepare, revise and review mail and file operations from chat or supported voice calls. Add approved reply tracking and inbox schedules, and let clients open verified original messages in Gmail and Outlook.
 
-Recheck saved recipients before mail and calendar writes, retain older unfinished reviews, and honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
+Recheck saved recipients before mail and calendar writes, keep contacts linked across To, Cc and Bcc edits, and retain older unfinished reviews. Honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
+
+Number grouped inbox excerpts to match each original message link.

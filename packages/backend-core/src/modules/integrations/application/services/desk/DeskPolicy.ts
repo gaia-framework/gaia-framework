@@ -1,4 +1,5 @@
 import { AppError } from '../../../../../shared/types/errorTypes.js';
+import { addressKey } from '../../../../../shared/integrations/MailAddress.js';
 import type { DeskInput, DeskSearch } from '../../../domain/models/Desk.js';
 import type { GoogleCapability } from '../../../../../shared/integrations/google/GoogleIntegrationService.js';
 import type { MicrosoftCapability } from '../../../../../shared/integrations/microsoft/MicrosoftIntegrationService.js';
@@ -76,6 +77,48 @@ function checkContact(input: DeskInput) {
   }
 }
 
+function mailRecipients(input: DeskInput) {
+  return [...(input.to ?? []), ...(input.cc ?? []), ...(input.bcc ?? [])];
+}
+
+// Keep an existing contact check when a revision moves the address between
+// recipient fields. An explicit new selection supersedes the previous version.
+export function retainMailContacts(input: DeskInput, previous?: DeskInput) {
+  if (!previous?.recipientSources?.length || !['draft', 'send'].includes(previous.kind)
+    || !['draft', 'send'].includes(input.kind)) return;
+
+  const addresses = new Set(mailRecipients(input).map(addressKey));
+  const supplied = input.recipientSources ?? [];
+  const keys = new Set(supplied.map(source => addressKey(source.email)));
+  const retained = previous.recipientSources.filter(source => {
+    const key = addressKey(source.email);
+
+    return addresses.has(key) && !keys.has(key);
+  });
+  const sameAccount = previous.provider === 'local' || (previous.provider === input.provider
+    && previous.providerAccountId === input.providerAccountId);
+  if (!sameAccount && retained.some(source => source.provider !== 'local'))
+    throw new AppError(409, 'Select the connected contact again for the new mailbox.');
+  if (!retained.length) return;
+  input.recipientSources = [...supplied, ...retained];
+  const linked = new Map(retained.map(source => [addressKey(source.email), source.email]));
+  for (const field of ['to', 'cc', 'bcc'] as const) {
+    if (input[field]) input[field] = input[field].map(email => linked.get(addressKey(email)) ?? email);
+  }
+}
+
+function checkRecipientSources(input: DeskInput) {
+  const recipients = new Set(mailRecipients(input));
+  const sources = input.recipientSources ?? [];
+  check(sources.length <= 25, 'Select up to 25 linked contacts.');
+  const linked = new Set(sources.map(source => addressKey(source.email)));
+  check(linked.size === sources.length, 'Select one contact per address.');
+  for (const source of sources) {
+    check(input.kind === 'contact' || recipients.has(source.email), 'Review the selected contact and address.');
+    check(source.provider === 'local' ? !source.providerAccountId : !!source.providerAccountId, 'Select a valid contact account.');
+  }
+}
+
 export function validateDesk(input: DeskInput) {
   const { provider, kind } = input;
   const local = provider === 'local';
@@ -92,10 +135,7 @@ export function validateDesk(input: DeskInput) {
   if (kind === 'contact') checkContact(input);
   if (input.replyBody !== undefined || input.replySubject !== undefined)
     check(local && input.replySubject && input.replyBody?.trim(), 'Include both the subject and message in a private document review.');
-  for (const source of input.recipientSources ?? []) {
-    check(kind === 'contact' || input.to?.includes(source.email), 'Review the selected contact and address.');
-    check(source.provider === 'local' ? !source.providerAccountId : !!source.providerAccountId, 'Select a valid contact account.');
-  }
+  checkRecipientSources(input);
   if (kind === 'send') check(input.to?.length && input.body?.trim(), 'Add a recipient and a message.');
   if (kind === 'document' || kind === 'edit') check(input.body?.trim(), 'Add document text.');
   if (kind === 'edit' || input.format === 'googleDoc') check(provider === 'google', 'Select Google Docs.');

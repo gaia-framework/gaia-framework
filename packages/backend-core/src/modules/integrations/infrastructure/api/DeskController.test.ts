@@ -644,6 +644,71 @@ describe('Desk boundary and durable decisions', () => {
     expect(calls).to.be.empty;
   });
 
+  for (const field of ['cc', 'bcc'] as const) {
+    it('keeps a contact bound when a chat or editor moves it to ' + field, async () => {
+      const saved = await prepare(contact);
+      await decision(saved).expect(200);
+      const source = { provider: 'local', email: contact.email, id: saved.id, version: saved.digest };
+      const ai = new DeskAssistant(service);
+      const change = { to: ['other@example.org'], [field]: ['ada@EXAMPLE.com'] };
+      const first = await prepare({ ...sent, recipientSources: [source] });
+      await ai.mail('owner', 'chat', { reviewId: first.id, revision: 1, recipientMode: 'replace', ...change });
+      const chat = await service.get('owner', first.id);
+      const second = await prepare({ ...sent, recipientSources: [source] });
+      const edit = await prepare({ ...sent, ...change, id: second.id, revision: 1 });
+      await decision(await prepare({ ...contact, resourceId: saved.id, version: saved.digest, email: 'new@example.com' })).expect(200);
+
+      for (const review of [chat, edit]) {
+        await decision(review).expect(409);
+        expect(review.input.recipientSources).to.deep.equal([source]);
+        expect(review.input[field]).to.deep.equal([contact.email]);
+        expect(review.input.to).to.deep.equal(change.to);
+      }
+      expect(calls).to.be.empty;
+    });
+  }
+
+  it('keeps a hidden contact private when copying a saved draft and selecting the same nickname again', async () => {
+    const saved = await prepare(contact);
+    await decision(saved).expect(200);
+    const source = { provider: 'local', email: contact.email, id: saved.id, version: saved.digest };
+    const draft = await prepare({
+      kind: 'draft', provider: 'local', title: 'Update', body: 'Hello',
+      to: ['team@example.org'], bcc: [contact.email], recipientSources: [source],
+    });
+    await decision(draft).expect(200);
+    const ai = new DeskAssistant(service);
+    const copy = await ai.mail('owner', 'chat', {
+      savedDraftId: draft.id, provider: 'google', providerAccountId: 'acct', kind: 'send',
+      recipientMode: 'replace', recipientNames: ['Tester'], bcc: ['ada@EXAMPLE.com'],
+    });
+    const review = await service.get('owner', copy.reviewId);
+    expect(review.input.to).to.deep.equal(['team@example.org']);
+    expect(review.input.bcc).to.deep.equal([contact.email]);
+    expect(review.input.recipientSources).to.deep.equal([source]);
+    expect(calls).to.be.empty;
+  });
+
+  it('refreshes the same named contact after a phone edit without moving Bcc or accepting conflicting versions', async () => {
+    const saved = await prepare(contact);
+    await decision(saved).expect(200);
+    const source = { provider: 'local' as const, email: contact.email, id: saved.id, version: saved.digest };
+    const review = await prepare({ ...sent, to: ['team@example.org'], bcc: [contact.email], recipientSources: [source] });
+    await decision(await prepare({ ...contact, resourceId: saved.id, version: saved.digest, phone: '123' })).expect(200);
+    const current = await service.get('owner', saved.id);
+    const ai = new DeskAssistant(service);
+    const refresh = { reviewId: review.id, revision: 1, recipientNames: ['Tester'] };
+    await assertRejects(ai.mail('owner', 'chat', { ...refresh, recipientSources: [source] }), /single current contact/);
+    await ai.mail('owner', 'chat', refresh);
+    const updated = await service.get('owner', review.id);
+    expect(updated.input.recipientSources).to.deep.equal([{ ...source, version: current.digest }]);
+    expect(updated.input.bcc).to.deep.equal([contact.email]);
+    expect(updated.input.to).to.deep.equal(['team@example.org']);
+    await decision(review).expect(409);
+    await decision(updated).expect(200);
+    expect(calls).to.deep.equal(['send']);
+  });
+
   it('blocks a pending send when its chosen contact changes, even if a namesake exists', async () => {
     const saved = await prepare(contact);
     await decision(saved).expect(200);

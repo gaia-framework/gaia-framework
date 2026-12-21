@@ -54,31 +54,47 @@ function addresses(current: string[] | undefined, supplied: string[] | undefined
   return [...result.values()];
 }
 
-function recipients(previous: DeskInput | undefined, proposal: MailProposal, resolved: Source[]) {
-  const selected = [...(proposal.recipientSources ?? []), ...resolved];
-  const sources = new Map<string, Source>();
-  for (const source of [...(previous?.recipientSources ?? []), ...selected]) {
+function contactSources(previous: DeskInput | undefined, selected: Source[]) {
+  const sources = new Map(previous?.recipientSources?.map(source => [addressKey(source.email), source]));
+  const refreshed = new Set<string>();
+  for (const source of selected) {
     const key = addressKey(source.email);
     const earlier = sources.get(key);
+    // A selection may refresh a stale version of the same contact. Two
+    // different versions in the same request are still ambiguous.
     if (earlier && (source.id !== earlier.id || source.provider !== earlier.provider
-      || source.providerAccountId !== earlier.providerAccountId || source.version !== earlier.version))
+      || source.providerAccountId !== earlier.providerAccountId || (refreshed.has(key) && source.version !== earlier.version)))
       invalid('Select a single current contact for this address.');
     sources.set(key, source);
+    refreshed.add(key);
   }
+
+  return sources;
+}
+
+function recipients(previous: DeskInput | undefined, proposal: MailProposal, resolved: Source[]) {
+  const selected = [...(proposal.recipientSources ?? []), ...resolved];
+  const sources = contactSources(previous, selected);
   const replace = proposal.recipientMode === 'replace';
-  // A named or connected contact supplies To even without a literal address list.
-  const supplied = proposal.to ?? (selected.length ? [] : undefined);
-  const explicit = addresses(previous?.to, supplied, replace);
-  const to = (explicit ?? []).map(email => sources.get(addressKey(email))?.email ?? email);
-  for (const source of selected) {
+  const verified = (emails?: string[]) => emails?.map(email => sources.get(addressKey(email))?.email ?? email);
+  const cc = verified(addresses(previous?.cc, proposal.cc, replace));
+  const bcc = verified(addresses(previous?.bcc, proposal.bcc, replace));
+  // Only a selection outside Cc/Bcc supplies an implicit To list. Refreshing
+  // a hidden contact must neither disclose it nor replace unrelated recipients.
+  const copies = new Set([...(cc ?? []), ...(bcc ?? [])]);
+  const direct = selected.filter(source => !copies.has(source.email));
+  const supplied = proposal.to ?? (direct.length ? [] : undefined);
+  const to = verified(addresses(previous?.to, supplied, replace)) ?? [];
+  for (const source of direct) {
     if (!to.includes(source.email)) to.push(source.email);
   }
-  const linked = [...sources.values()].filter(source => to.includes(source.email));
+  const included = new Set([...to, ...copies]);
+  const linked = [...sources.values()].filter(source => included.has(source.email));
 
   return {
     to,
-    cc: addresses(previous?.cc, proposal.cc, replace),
-    bcc: addresses(previous?.bcc, proposal.bcc, replace),
+    cc,
+    bcc,
     recipientSources: linked.length ? linked : undefined,
   };
 }
