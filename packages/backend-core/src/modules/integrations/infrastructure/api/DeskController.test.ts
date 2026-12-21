@@ -32,6 +32,7 @@ describe('Desk boundary and durable decisions', () => {
   let calls: string[];
   let authorized: boolean;
   let failAfterDispatch: boolean;
+  let afterWrite: (() => void) | undefined;
   let rendered: string;
   let previews: number;
   let swap: boolean;
@@ -67,6 +68,7 @@ describe('Desk boundary and durable decisions', () => {
     disabled = undefined;
     authorized = true;
     failAfterDispatch = false;
+    afterWrite = undefined;
     calls = [];
     rendered = 'Note';
     previews = 0;
@@ -105,6 +107,7 @@ describe('Desk boundary and durable decisions', () => {
       apply: async ({ input }, _key, authorize) => {
         await authorize();
         calls.push(input.ids?.[0] ?? input.kind);
+        afterWrite?.();
         if (failAfterDispatch) throw new Error('Lost response');
 
         return 'Accepted';
@@ -311,6 +314,56 @@ describe('Desk boundary and durable decisions', () => {
     expect(calls).to.deep.equal(['one']);
   });
 
+  it('preserves sent-mail filters and multi-recipient results outside of reply tracking', async () => {
+    const ai = new DeskAssistant(service);
+    const account = { provider: 'google' as const, providerAccountId: 'work' };
+    const individual = { id: 'one', title: 'Release', detail: 'First', version: 'v1', followUpEmail: 'alex@example.org' };
+    const team = { id: 'two', title: 'Team', detail: 'Second', version: 'v2' };
+    const queries: string[] = [];
+    service.search = async (_owner, search) => {
+      queries.push(search.query);
+      return { entries: [individual, team], partial: true };
+    };
+    const query = 'in:sent to:alex@example.org';
+    expect(await ai.find('owner', { ...account, source: 'mail', query })).to.deep.equal({
+      entries: [individual, team], partial: true,
+    });
+    expect(await ai.find('owner', { ...account, source: 'sent' })).to.deep.equal({
+      entries: [{ ...account, title: 'Release', messageId: 'one', version: 'v1', expectedEmail: individual.followUpEmail }],
+      partial: true,
+    });
+    expect(queries).to.deep.equal([query, 'in:sent']);
+  });
+
+  it('returns the fields needed for an exact non-mail revision only on the owner’s specific review', async () => {
+    const ai = new DeskAssistant(service);
+    const document = {
+      kind: 'document', provider: 'local', title: 'Plan', body: 'First', format: 'docx',
+      replySubject: 'Project plan', replyBody: 'Attached',
+    } as const;
+    const organization = { kind: 'organize', provider: 'google', providerAccountId: 'work', title: 'Archive', ids: ['a', 'b'], action: 'archive' };
+    const privateContact = { ...contact, phone: '123456', relationship: 'Friend' };
+    for (const input of [document, organization, privateContact]) {
+      const review = await prepare(input);
+      const lookup = { source: 'reviews', reviewId: review.id } as const;
+      await assertRejects(ai.find('other', lookup));
+      const selected = await ai.find('owner', lookup);
+      expect(selected).to.deep.include(input);
+      const activity = await ai.find('owner', { ...lookup, source: 'activity' });
+      expect(activity).not.to.have.any.keys('email', 'phone', 'relationship', 'ids', 'action', 'body', 'replyBody');
+      expect(await ai.find('owner', { source: 'reviews', query: input.title })).to.deep.equal({ entries: [activity], partial: false });
+      expect(selected).not.to.have.any.keys('digest', 'details', 'result');
+      if (input.kind !== 'document') continue;
+      const updated = await ai.action('owner', 'other-chat', { ...document, reviewId: review.id, revision: 1, body: 'Second' });
+      await decision(review).expect(409);
+      await decision(await service.get('owner', updated.reviewId)).expect(200);
+      const saved = await ai.find('owner', { ...lookup, source: 'documents' });
+      expect(saved).to.include({ format: 'docx', body: 'Second' });
+      expect(saved).not.to.have.any.keys('replySubject', 'replyBody');
+    }
+    expect(calls).to.be.empty;
+  });
+
   it('recovers exact email selections across turns without exposing excerpts or treating a summary as approval', async () => {
     const ai = new DeskAssistant(service);
     const summary = await ai.action('owner', 'chat', {
@@ -480,6 +533,19 @@ describe('Desk boundary and durable decisions', () => {
     expect(result.body.status).to.equal('unknown');
     await decision(preview).expect(409);
     expect(calls).to.deep.equal(['send']);
+  });
+
+  it('reports a confirmed first write and an unattempted second write if permission changes between claims', async () => {
+    const preview = await prepare({
+      kind: 'organize', title: 'Archive', action: 'archive', ids: ['first', 'second', 'third'],
+      provider: 'google', providerAccountId: 'acct',
+    });
+    afterWrite = () => { disabled = 'integrations.desk.mailOrganization'; };
+    const result = await decision(preview).expect(200);
+    expect(result.body.status).to.equal('failed');
+    expect(result.body.result).to.equal('Message 1 · Accepted\nMessage 2 · Not completed\nRemaining messages skipped.');
+    expect(calls).to.deep.equal(['first']);
+    await decision(preview).expect(409);
   });
 
   it('checks the specific batch member again before each dispatch', async () => {

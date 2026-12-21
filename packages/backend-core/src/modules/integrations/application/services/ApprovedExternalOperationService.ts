@@ -12,7 +12,7 @@ import { ExternalProviderRejection } from '../../../../shared/integrations/Exter
 import { ApprovedExternalOperationFailure } from '../../../../shared/integrations/ApprovedExternalOperationFailure.js';
 
 interface ReconciliationOptions {
-  /** Durable review UIs need a definitive receipt when cancellation prevented dispatch. */
+  /** A new, exclusively held Desk decision needs a receipt even if authority ends before its first claim. */
   reportCancellation?: boolean;
   /** Read-only lookup using a provider idempotency identity; it must never dispatch the mutation again. */
   reconcile?: () => Promise<Record<string, unknown> | undefined>;
@@ -31,7 +31,12 @@ export class ApprovedExternalOperationService {
   ): Promise<Record<string, unknown>> {
     validateContext(identity, context);
 
-    await authorize(context);
+    try {
+      await authorize(context);
+    } catch (error) {
+      if (!options?.reportCancellation) throw error;
+      throw new ApprovedExternalOperationFailure(error, 'not_executed');
+    }
     const claim = await this.repository.claim(identity);
 
     const matches = ['provider', 'providerAccountId', 'operation', 'digest'] as const;

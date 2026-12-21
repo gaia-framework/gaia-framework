@@ -28,6 +28,7 @@ describe('Assistant-led Personal desk tools', () => {
     const { tools, run, seen } = fixture();
     for (const tool of tools) {
       assert(isMemoryToolReference(tool.schema.name));
+      assert(tool.schema.description.length <= 1024, tool.schema.name + ' exceeds the Azure tool description limit');
       assert.doesNotMatch(JSON.stringify(tool.schema.parameters), /"pattern"/);
     }
     for (const args of [{ body: '\u0000' }, { to: ['not-a-mailbox'] }, { decision: 'approve' },

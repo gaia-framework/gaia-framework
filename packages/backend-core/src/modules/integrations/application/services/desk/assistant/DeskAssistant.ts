@@ -3,7 +3,7 @@ import { SharedTypes } from '../../../../../../shared/di/types.js';
 import type { GoogleIntegrationService } from '../../../../../../shared/integrations/google/GoogleIntegrationService.js';
 import type { MicrosoftIntegrationService } from '../../../../../../shared/integrations/microsoft/MicrosoftIntegrationService.js';
 import type { ActionProposal, DeskAssistance, DeskLookup, MailProposal } from '../../../../../../shared/integrations/DeskAssistance.js';
-import { deskPrepare, deskSearch } from '../../../../../../shared/integrations/DeskSchemas.js';
+import { deskInput, deskPrepare, deskSearch } from '../../../../../../shared/integrations/DeskSchemas.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
 import { IntegrationTypes } from '../../../../infrastructure/di/types.js';
 import type { DeskEntry, DeskItem, DeskSearch } from '../../../../domain/models/Desk.js';
@@ -89,7 +89,7 @@ export class DeskAssistant implements DeskAssistance {
     if (reviewId) return this.readReview(owner, source, reviewId, requested);
     if (['sent', 'mail', 'files', 'contacts', 'destinations'].includes(source)) {
       const account = await this.selectAccount(owner, requested);
-      const sent = source === 'sent' || (source === 'mail' && /^in:sent(?:\s|$)/i.test(query));
+      const sent = source === 'sent';
       const search: DeskSearch = deskSearch.parse(sent ? { ...account, source: 'mail', query: 'in:sent' } : { source, query, ...account });
       const { entries, partial } = await this.desk.search(owner, search);
       if (sent) return bounded(sentEntries(entries, account, query), partial);
@@ -120,6 +120,11 @@ export class DeskAssistant implements DeskAssistance {
       throw new AppError(404, 'Review not found.');
     if (source === 'activity') return metadata(item);
     if (source === 'summaries') return { ...metadata(item), ids: item.input.ids };
+    if (source === 'documents') return { ...metadata(item), body: item.input.body, format: item.input.format };
+    // Non-mail edits require a complete replacement. Only the exact pending
+    // review exposes those fields, never list results or operation receipts.
+    if (source === 'reviews' && !['draft', 'send'].includes(item.input.kind))
+      return { ...metadata(item), ...deskInput.parse(item.input) };
     const { to, cc, bcc, body, attachmentId, resourceId } = item.input;
 
     return { ...metadata(item), to, cc, bcc, body, attachmentId, resourceId };

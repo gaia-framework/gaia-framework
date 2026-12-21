@@ -10,3 +10,5 @@ Prepare, revise and review mail and file operations from chat or supported voice
 Recheck saved recipients before mail and calendar writes, keep contacts linked across To, Cc and Bcc edits, and retain older unfinished reviews. Honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
 
 Number grouped inbox excerpts to match each original message link. Keep the matching sender linked when turning a draft into a reply. Handle Gmail threads with unlabeled messages while still verifying the original sent message.
+
+Preserve sent-mail filters and the fields needed to revise a pending Desk action. Distinguish a batch stopped before dispatch from an unconfirmed provider write.

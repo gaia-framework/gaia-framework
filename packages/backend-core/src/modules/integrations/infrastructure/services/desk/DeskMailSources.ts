@@ -196,10 +196,11 @@ async function googlePage(http: DeskHttp, query: string) {
 }
 
 async function outlookPage(http: DeskHttp, query: string) {
-  const sent = query === 'in:sent';
+  const sent = /^in:sent(?:\s|$)/i.test(query);
   const path = sent ? '/mailFolders/sentitems/messages' : '/messages';
-  const filter = query === 'is:unread' ? '&$filter=isRead%20eq%20false'
-    : query && !sent ? '&$search=' + encodeURIComponent(JSON.stringify(query)) : '';
+  const search = sent ? query.slice('in:sent'.length).trimStart() : query;
+  const filter = search === 'is:unread' ? '&$filter=isRead%20eq%20false'
+    : search ? '&$search=' + encodeURIComponent(JSON.stringify(search)) : '';
   const page = await http.json<{ value: MicrosoftMessage[]; '@odata.nextLink'?: string }>(
     graph + path + '?$top=' + mailLimit + '&' + projection + filter,
   );

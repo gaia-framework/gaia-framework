@@ -137,6 +137,15 @@ describe('Desk mailbox reads', () => {
     expect(fixture.writes).to.be.empty;
   });
 
+  it('applies the remaining search inside Outlook Sent Items', async () => {
+    const fixture = new Provider(() => ({ value: [outlook()] }));
+    await findMail(fixture, false, 'in:sent to:alex@example.test');
+    const url = new URL(fixture.reads[0]);
+    expect(url.pathname).to.equal(new URL(graph + '/mailFolders/sentitems/messages').pathname);
+    expect(url.searchParams.get('$search')).to.equal('"to:alex@example.test"');
+    expect(fixture.writes).to.be.empty;
+  });
+
   it('bounds Outlook results and only requests previews', async () => {
     const fixture = new Provider(() => ({ value: [outlook(), { ...outlook('m2'), isRead: true }] }));
     const { entries, partial } = await findMail(fixture, false, 'is:unread');
