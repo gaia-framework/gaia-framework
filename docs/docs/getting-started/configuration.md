@@ -232,6 +232,40 @@ the complete lifecycle, passkey policy, distributed behavior, and recovery proce
 
 ## Optional
 
+### Puppeteer browser tools
+
+Puppeteer is off by default. Set `PUPPETEER_TOOL_ENABLED=true` only on a backend
+that can run Chromium. Each invocation starts with a clean browser context.
+Cookies and sign-ins do not carry over between tool calls.
+
+For self-hosted Compose, use the [Chromium sandbox overlay](../deployment/self-hosted.md#chromium-sandbox)
+and run its preflight check before enabling the tool. The overlay configures
+the existing backend container and requires a sandboxed launch.
+
+On other Linux production hosts that support the Chromium sandbox, set
+`tools.puppeteer.requireSandbox: true`. With this setting, browser calls fail
+if Chromium cannot start sandboxed. The stock Linux production container
+keeps its existing launch mode for compatibility with Docker's default
+namespace restrictions. The browser context isolates site data between
+calls. It does not provide operating system isolation.
+
+The browser allows public HTTP and HTTPS destinations. If your organization
+routes public IP space to internal services, add those networks to your
+configuration override. The following addresses are documentation examples.
+Replace them with your own IPv4 or IPv6 prefixes.
+
+```yaml
+tools:
+  puppeteer:
+    blockedCidrs:
+      - "192.0.2.0/24"
+      - "2001:db8:1234::/48"
+```
+
+The list can only add restrictions. An empty list keeps the built-in address
+checks. These settings apply to Puppeteer and leave other tools unchanged.
+Use a network egress policy as an additional deployment boundary.
+
 ### Generate images with Black Forest Labs
 
 Set these variables in the backend environment and restart the backend:

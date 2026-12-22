@@ -1148,6 +1148,12 @@ tools:
     approval_demo:
       enabled: ${APPROVAL_DEMO_TOOL_ENABLED:-true}
 
+  puppeteer:
+    # Set true on Linux hosts that support sandboxed Chromium in production.
+    requireSandbox: false
+    # Add site-specific networks to the browser's built-in public-address restrictions.
+    blockedCidrs: []
+
   # Uses the existing Run duration and tool-iteration limits. Optional spending
   # caps count every paid primary/fallback attempt and are never reset by replay.
   web:

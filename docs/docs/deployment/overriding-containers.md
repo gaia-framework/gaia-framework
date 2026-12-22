@@ -20,6 +20,26 @@ Use the base Compose file at `infra/compose/self-hosted/compose.yaml` as a check
 
 Start the backend after its configured dependencies are ready. Verify `/health/ready`, then open the frontend through its intended origin, sign in and reload. For an application-owned backend, use its image, entrypoint and migrations. [Application-owned backend setup](./run-gaia.md#run-a-backend-that-you-own) · [Authentication setup](./authentication-setup.md)
 
+### Sandboxed browser tools
+
+If you enable Puppeteer on Linux, test Chromium under the same user and
+runtime policy that will run browser tools. The [Compose instructions](./self-hosted.md#chromium-sandbox)
+include a preflight check. For a Docker-managed backend, add the following
+options to the existing `docker run` command before the image name, from
+the repository root.
+
+```sh
+--cap-drop=ALL \
+--security-opt=no-new-privileges \
+--security-opt="seccomp=$PWD/infra/compose/self-hosted/puppeteer/seccomp.json" \
+--env GAIA_CONFIG_tools_puppeteer_requireSandbox=true
+```
+
+Keep the image's non-root user. The profile applies to the whole container.
+Test any custom subprocesses before rollout. Enable the tool separately with
+`PUPPETEER_TOOL_ENABLED=true` after verifying the sandbox. In a distributed
+deployment, apply the policy to each process that runs browser tools.
+
 ## Extending GAIA container images
 
 Extend a GAIA image when your deployment needs additional packages or startup

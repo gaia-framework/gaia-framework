@@ -246,6 +246,20 @@ Leave one-shot runtime execution and Workspaces disabled until you have configur
 their execution services. They require separate infrastructure; mounting the host
 Docker socket into the backend grants it control over the host's containers.
 
+### Optional browser tools
+
+Before enabling Puppeteer, test Chromium with the actual pod security
+context and container runtime on each eligible node pool. Require sandboxing
+with `tools.puppeteer.requireSandbox: true` in the backend configuration.
+Leave the tool disabled on hosts that cannot start Chromium sandboxed.
+
+The [Docker Compose profile](./self-hosted.md#chromium-sandbox) uses Docker's
+profile format. Kubernetes runtimes have their own defaults. If your cluster
+requires a custom [Kubernetes seccomp profile](https://kubernetes.io/docs/reference/node/seccomp/),
+install a compatible profile on every eligible node before selecting it with
+`Localhost`. The chart shares its security context across workloads, so check
+the rendered API, worker and migration manifests before deploying.
+
 ### Generate and import authentication keys
 
 Follow [Authentication Setup](./authentication-setup.md) and
