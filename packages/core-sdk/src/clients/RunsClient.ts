@@ -167,7 +167,7 @@ export type RunInspectionEvent = { at: string } & (
   | { kind: 'subagent'; runId: string; status: RunStatus; completedAt?: string }
 );
 
-/** Metadata from retained records for a single Run. Child usage is never rolled into parent totals. */
+/** Owner-scoped configuration markers from admission, when diagnostics are enabled. */
 export interface RunVersions {
   instructions?: string;
   tools?: string;
@@ -204,6 +204,7 @@ export interface ConversationInspection {
   nextBefore?: string;
 }
 
+/** Single-run usage excludes child reservations. The tree reports aggregate usage separately. */
 export interface RunInspection {
   versions?: RunVersions;
   diagnostics?: RunDiagnostics;

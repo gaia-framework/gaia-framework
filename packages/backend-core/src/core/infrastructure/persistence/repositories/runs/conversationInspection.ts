@@ -2,7 +2,7 @@ import type { Knex } from 'knex';
 import type { ConversationRecords } from '../../../../application/services/runs/RunInspectionReader.js';
 import type { RunVersions } from '../../../../application/dtos/runs/RunInspectionDto.js';
 import { releaseLabel } from '../../../../../shared/utils/diagnostics/release.js';
-import { counter, field, optionalDate, usage } from './inspectionFields.js';
+import { counter, field, initialContext, optionalDate, usage } from './inspectionFields.js';
 
 const pageSize = 100;
 const childLimit = 700;
@@ -40,19 +40,9 @@ async function conversationRoots(db: Knex, userId: string, conversationId: strin
     query.whereRaw('(??, ??) < (?)', ['r.createdAt', 'r.id', cursor]);
   }
 
-  // The latest context in an attempt can include tool outputs. Only use an explicit
-  // first measurement, never a later total or the sum of billed input tokens.
-  const initial = db('run_operation_batches as b')
-    .whereRaw('?? = ??', ['b.runId', 'r.id'])
-    .select(field(db, 'b.diagnostics', 'context.firstPreparedInputTokens', 'tokens'))
-    .whereRaw(db.client.config.client === 'pg'
-      ? "b.diagnostics::jsonb #>> '{context,firstPreparedInputTokens}' IS NOT NULL"
-      : "json_extract(b.diagnostics, '$.context.firstPreparedInputTokens') IS NOT NULL")
-    .orderBy('b.createdAt').orderBy('b.id').limit(1);
-
   return query.leftJoin('run_execution_snapshots as s', 's.runId', 'r.id')
     .select('r.id', 'r.status', 'r.createdAt', 'r.completedAt', 's.inspectionVersions',
-      initial.as('inputContextTokens'),
+      initialContext(db),
       field(db, 's.payload', 'model', 'model'),
       field(db, 's.payload', 'trimmedMessageHistory', 'historyMessages', true))
     .orderBy('r.createdAt', 'desc').orderBy('r.id', 'desc').limit(pageSize + 1);

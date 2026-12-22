@@ -43,3 +43,18 @@ export function field(db: Knex, column: string, path: string, alias: string, len
 
   return db.raw('json_extract(??, ?) as ??', [column, '$.' + path, alias]);
 }
+
+// The ten most recent batches in a run detail can omit its first measured input.
+// Project that measurement separately in both views, without reading later tool totals.
+export function initialContext(db: Knex) {
+  const measured = db.client.config.client === 'pg'
+    ? "jsonb_typeof(b.diagnostics::jsonb #> '{context,firstPreparedInputTokens}') = 'number'"
+    : "CASE WHEN json_valid(b.diagnostics) THEN json_type(b.diagnostics, '$.context.firstPreparedInputTokens') = 'integer' ELSE 0 END";
+
+  return db('run_operation_batches as b')
+    .whereRaw('?? = ??', ['b.runId', 'r.id'])
+    .whereRaw(measured)
+    .select(field(db, 'b.diagnostics', 'context.firstPreparedInputTokens', 'tokens'))
+    .orderBy('b.createdAt').orderBy('b.id').limit(1)
+    .as('inputContextTokens');
+}

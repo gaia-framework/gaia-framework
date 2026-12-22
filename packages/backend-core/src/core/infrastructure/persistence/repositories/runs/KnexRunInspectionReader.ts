@@ -1,4 +1,4 @@
-import { counter, field, optionalDate, usage } from './inspectionFields.js';
+import { counter, field, initialContext, optionalDate, usage } from './inspectionFields.js';
 import { readConversation, readVersions } from './conversationInspection.js';
 import { inject, injectable } from 'inversify';
 import type { Knex } from 'knex';
@@ -20,6 +20,7 @@ async function admission(db: Knex, userId: string, runId: string) {
     .where({ 'r.id': runId, 'r.userId': userId })
     .first(
       's.inspectionVersions', 'r.id', 'r.status', 'r.statusDetail', 'r.origin', 'r.createdAt', 'r.completedAt',
+      initialContext(db),
       field(db, 's.payload', 'model', 'model'),
       field(db, 's.payload', 'contextScope.mode', 'scope'),
       field(db, 's.payload', 'trimmedMessageHistory', 'historyMessages', true),
@@ -100,7 +101,7 @@ function readBatch(value: unknown): RunDiagnostics | undefined {
   }
 }
 
-async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | undefined> {
+async function diagnostics(db: Knex, runId: string, firstInput?: number): Promise<RunDiagnostics | undefined> {
   const rows = await db('run_operation_batches').where({ runId }).orderBy('createdAt', 'desc')
     .orderBy('id', 'desc').limit(11).select('diagnostics');
   if (!rows.length) return undefined;
@@ -117,12 +118,13 @@ async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | un
     }
 
     operations.push(...batch.operations);
-    const firstInput = context.firstPreparedInputTokens ?? batch.context?.firstPreparedInputTokens;
     Object.assign(context, batch.context);
-    if (firstInput != null) context.firstPreparedInputTokens = firstInput;
     for (const warning of batch.warnings) warnings.add(warning);
     truncated ||= batch.truncated;
   }
+
+  if (firstInput == null) delete context.firstPreparedInputTokens;
+  else context.firstPreparedInputTokens = firstInput;
 
   operations.sort((a, b) => a.at.localeCompare(b.at));
   return { operations: operations.slice(-200), warnings: [...warnings], context, truncated: truncated || operations.length > 200 };
@@ -176,7 +178,7 @@ export class KnexRunInspectionReader implements RunInspectionReader {
       const failedAt = row.status === 'failed' ? events.find(event => event.type === 'run.failed')?.createdAt : undefined;
 
       return {
-        diagnostics: await diagnostics(db, runId),
+        diagnostics: await diagnostics(db, runId, counter(row.inputContextTokens)),
         feedback: rating && { rating: rating.rating, reason: rating.reason ?? undefined },
         ...(children.length ? await descendants(db, userId, runId) : {}),
         run: {

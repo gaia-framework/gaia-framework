@@ -178,6 +178,29 @@ describe('Owner-scoped Run inspection', () => {
     assert.equal(detail?.diagnostics?.truncated, true);
   });
 
+  it('keeps the first context across both views when older batches are malformed or outside the timeline', async () => {
+    await db('conversations').insert({ id: 'chat', userId });
+    await db('runs').update({ conversationId: 'chat' });
+    await db('run_operation_batches').insert({ id: 'broken', runId, createdAt: at(0), diagnostics: '{' });
+
+    for (let n = 1; n <= 12; n++) {
+      await db('run_operation_batches').insert({
+        id: String(n), runId, createdAt: at(n), diagnostics: JSON.stringify({
+          operations: [], warnings: [], truncated: false,
+          context: { firstPreparedInputTokens: n, preparedInputTokens: n + 50 },
+        }),
+      });
+    }
+
+    const page = await inspector.inspectConversation(userId, 'chat');
+    const detail = await inspector.inspect(userId, runId);
+
+    assert.equal(page?.turns[0].inputContextTokens, 1);
+    assert.equal(detail?.diagnostics?.context?.firstPreparedInputTokens, 1);
+    assert.equal(detail?.diagnostics?.context?.preparedInputTokens, 62);
+    assert.equal(detail?.diagnostics?.truncated, true);
+  });
+
   it('merges the latest ten batches, sorts by event time and reports missing measurements', async () => {
     for (let n = 0; n < 12; n++) {
       await db('run_operation_batches').insert({
