@@ -76,6 +76,16 @@ export function sandboxArgs(settings: BrowserSettings, platform: NodeJS.Platform
 
 type Launcher = (options: LaunchOptions) => Promise<Browser>;
 
+// A caller can leave during startup. Release the resource even if it arrives
+// later, without holding the cancelled call open or cancelling a shared launch.
+async function releaseWhenReady(resource: Promise<unknown>, deadline: AbortSignal): Promise<void> {
+  try {
+    await waitForSharedPromise(resource, deadline);
+  } catch (error) {
+    if (!deadline.aborted) throw error;
+  }
+}
+
 /** Only the browser process is shared. No invocation uses the default context. */
 export class BrowserSessions {
   private current?: Promise<Browser>;
@@ -100,23 +110,28 @@ export class BrowserSessions {
     const deadline = AbortSignal.any(signals);
     this.active++;
     try {
-      const browser = await (this.current ??= this.start());
+      const browser = await waitForSharedPromise(this.current ??= this.start(), deadline);
       deadline.throwIfAborted();
-      const context = await browser.createBrowserContext({
-        proxyServer: await proxy.listen(),
+      const proxyServer = await proxy.listen();
+      deadline.throwIfAborted();
+      const pending = browser.createBrowserContext({
+        proxyServer,
         proxyBypassList: ['<-loopback>'],
         downloadBehavior: { policy: 'deny' },
       });
       try {
+        const context = await waitForSharedPromise(pending, deadline);
         deadline.throwIfAborted();
         return await waitForSharedPromise(action(new BrowserSession(context, limit)), deadline);
       } finally {
-        if (!context.closed) await context.close();
+        await releaseWhenReady(pending.then(context => {
+          if (!context.closed) return context.close();
+        }, () => undefined), deadline);
       }
     } finally {
       proxy.close();
       this.active--;
-      await this.closeIdle();
+      await releaseWhenReady(this.closeIdle(), deadline);
     }
   }
 

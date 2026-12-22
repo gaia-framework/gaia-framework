@@ -43,9 +43,18 @@ function normalizeIpv6Address(address: ipaddr.IPv6): ipaddr.IPv4 | ipaddr.IPv6 {
 
 export async function resolvePublicAddress(
   hostname: string,
-  resolver: AddressResolver = resolveHostAddresses,
+  resolver?: AddressResolver,
   guard?: (address: string) => void,
 ): Promise<ResolvedAddress> {
+  const addresses = await resolvePublicAddresses(hostname, resolver, guard);
+  return addresses[0]!;
+}
+
+export async function resolvePublicAddresses(
+  hostname: string,
+  resolver: AddressResolver = resolveHostAddresses,
+  guard?: (address: string) => void,
+): Promise<ResolvedAddress[]> {
   const normalizedHostname = hostname.startsWith("[") && hostname.endsWith("]")
     ? hostname.slice(1, -1)
     : hostname;
@@ -54,7 +63,7 @@ export async function resolvePublicAddress(
     const address = { address: normalizedHostname, family: literalFamily as 4 | 6 };
     assertPublicAddress(address.address, address.family);
     guard?.(address.address);
-    return address;
+    return [address];
   }
 
   const addresses = await resolver(normalizedHostname);
@@ -63,5 +72,5 @@ export async function resolvePublicAddress(
     assertPublicAddress(address.address, address.family);
     guard?.(address.address);
   }
-  return addresses[0] as ResolvedAddress;
+  return addresses;
 }

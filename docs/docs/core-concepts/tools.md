@@ -425,7 +425,7 @@ in both directions combined. Large sites can exceed these limits.
 
 | Function Name | Description |
 |:--|:--|
-| `open_url` | Opens the specified URL in a new headless browser page. |
+| `open_url` | Opens a public web page in an isolated browser context and returns its title. |
 | `take_page_screenshot` | Saves a screenshot and returns its image media ID. |
 | `close_browser` | Releases idle browser resources. Active calls keep their own contexts. |
 | `scrape_content` | Scrapes text content from the specified URL. |

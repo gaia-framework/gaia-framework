@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createConnection } from 'node:net';
-import { parseBrowserUrl, BrowserEgress } from './BrowserEgress.js';
+import { createConnection, createServer } from 'node:net';
+import { parseBrowserUrl, BrowserEgress, connectResolved } from './BrowserEgress.js';
 import { resolvePublicAddress } from '../../../../services/network/PublicAddress.js';
 
 describe('Puppeteer outbound policy', () => {
@@ -25,12 +25,32 @@ describe('Puppeteer outbound policy', () => {
     await assert.rejects(resolvePublicAddress(allowed.address, undefined, deny), /Operator policy/);
   });
 
+  it('tries the next approved address when the first route is unavailable', async () => {
+    // Exercise the socket transport alone with an IPv4-only fixture.
+    const server = createServer(socket => socket.end('connected'));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const endpoint = server.address();
+    assert(endpoint && typeof endpoint !== 'string');
+    const socket = connectResolved('fixture.invalid', endpoint.port, [
+      { address: '::1', family: 6 },
+      { address: '127.0.0.1', family: 4 },
+    ]);
+    try {
+      const [data] = await once(socket, 'data');
+      assert.equal(data.toString(), 'connected');
+    } finally {
+      socket.destroy();
+      server.close();
+    }
+  });
+
   it('pins the validated literal on every connection and closes sockets when the proxy closes', async () => {
     const answers = ['8.8.8.8', '10.0.0.1'];
     const dials: string[] = [];
     const proxy = new BrowserEgress(undefined, async () => [{ address: answers.shift()!, family: 4 }],
-      (address, port) => {
-        dials.push(`${address}:${port}`);
+      (_host, port, addresses) => {
+        dials.push(...addresses.map(({ address }) => `${address}:${port}`));
         throw new Error('No external connections in tests');
       });
     const endpoint = new URL(await proxy.listen());

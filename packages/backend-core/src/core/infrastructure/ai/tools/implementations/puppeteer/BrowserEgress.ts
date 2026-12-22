@@ -2,8 +2,9 @@ import { once } from 'node:events';
 import { createConnection, createServer, isIP, type Socket } from 'node:net';
 import {
   assertPublicAddress,
-  resolvePublicAddress,
+  resolvePublicAddresses,
   type AddressResolver,
+  type ResolvedAddress,
 } from '../../../../services/network/PublicAddress.js';
 
 export function parseBrowserUrl(value: string): URL {
@@ -60,7 +61,16 @@ function parseConnect(data: Buffer): { hostname: string; port: number } | undefi
   return { hostname, port };
 }
 
-type Dial = (address: string, port: number) => Socket;
+// Let Node try alternate IPv4/IPv6 routes within the same connection timeout.
+// Its lookup must return only the already-validated answers, never query DNS.
+export function connectResolved(host: string, port: number, addresses: ResolvedAddress[]): Socket {
+  return createConnection({
+    host,
+    port,
+    autoSelectFamily: true,
+    lookup: (_host, _options, callback) => process.nextTick(callback, null, addresses),
+  });
+}
 
 /**
  * All Chromium network contexts, including popups, workers and WebSockets,
@@ -89,7 +99,7 @@ export class BrowserEgress {
   constructor(
     private readonly guard?: (address: string) => void,
     private readonly resolver?: AddressResolver,
-    private readonly dial: Dial = (host, port) => createConnection({ host, port }),
+    private readonly dial = connectResolved,
   ) {
     this.server.maxConnections = 96;
   }
@@ -121,9 +131,9 @@ export class BrowserEgress {
 
   private async forward(client: Socket): Promise<void> {
     const { hostname, port } = await readDestination(client);
-    const { address } = await resolvePublicAddress(hostname, this.resolver, this.guard);
+    const addresses = await resolvePublicAddresses(hostname, this.resolver, this.guard);
     if (client.destroyed || this.signal.aborted) return;
-    const upstream = this.dial(address, port);
+    const upstream = this.dial(hostname, port, addresses);
     client.once('close', () => upstream.destroy());
     upstream.once('error', () => client.destroy());
     upstream.once('close', () => {

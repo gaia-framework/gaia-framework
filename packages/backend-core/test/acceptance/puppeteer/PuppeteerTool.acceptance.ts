@@ -57,8 +57,9 @@ async function run(): Promise<void> {
     attempts.add(host);
     if (host === 'fixture.example') return [{ address: '8.8.8.8', family: 4 }];
     return [{ address: '10.0.0.1', family: 4 }];
-  }, (address, port) => {
-    assert.equal(address, '8.8.8.8');
+  }, (host, port, addresses) => {
+    assert.equal(host, 'fixture.example');
+    assert.deepEqual(addresses, [{ address: '8.8.8.8', family: 4 }]);
     assert.equal(port, 80);
     return createConnection(endpoint.port, '127.0.0.1');
   }));

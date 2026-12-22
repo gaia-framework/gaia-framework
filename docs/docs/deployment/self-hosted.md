@@ -108,7 +108,9 @@ For a custom backend, set `GAIA_BACKEND_CONFIG_TARGET` to the config path inside
 Puppeteer is optional. If you use [browser tools](../core-concepts/tools.md#puppeteer),
 you can run sandboxed Chromium inside the existing backend container. Use a
 backend image that supports `tools.puppeteer.requireSandbox` and a Linux Docker
-host that permits unprivileged user namespaces. The overlay applies to the
+host that permits unprivileged user namespaces. Images through `1.16.0`
+ignore this setting. Use the backend and recipe from the same supported release
+or build both from this checkout. The overlay applies to the
 entire backend container, including its workers and media processes. It leaves
 the frontend, database and Redis unchanged.
 
@@ -134,7 +136,8 @@ the frontend, database and Redis unchanged.
    dc run --rm -T --no-deps backend node --input-type=module < infra/compose/self-hosted/puppeteer/check-sandbox.mjs
    ```
 
-   The check launches a temporary browser and verifies that Chromium reports
+   The check verifies that the installed backend recognizes the setting, then
+   launches a temporary browser and verifies that Chromium reports
    PID namespaces, network namespaces and its seccomp-BPF sandbox as active.
    If the check fails, leave the tool disabled and check host support for user
    namespaces. Avoid privileged containers or disabling Docker's syscall filter.

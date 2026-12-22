@@ -68,7 +68,7 @@ export const puppeteerToolSchemas = defineFunctionToolSchemas({
   },
   generate_pdf: {
     "name": "generate_pdf",
-    "description": "Generates a PDF from a webpage and uploads it to Azure Blob Storage.",
+    "description": "Generates a PDF from a public webpage and saves it to the user's media library.",
     "parameters": {
       "type": "object",
       "properties": {

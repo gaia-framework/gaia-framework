@@ -4,6 +4,13 @@ import puppeteer from 'puppeteer';
 
 assert.equal(process.env.GAIA_CONFIG_tools_puppeteer_requireSandbox, 'true', 'Apply the Chromium sandbox overlay first.');
 assert.notEqual(process.getuid(), 0, 'Chromium must run as a non-root user.');
+// Older images accept unknown tools settings without enforcing sandboxing.
+// Check the installed schema before testing the Chromium binary itself.
+const schema = new URL('./config/schema.js', import.meta.resolve('@gaia-framework/backend-core'));
+const { BackendConfigSchema } = await import(schema);
+assert.ok(BackendConfigSchema.shape.tools.unwrap().shape.puppeteer?.unwrap().shape.requireSandbox,
+  'This backend image does not support tools.puppeteer.requireSandbox. Upgrade the image first.');
+
 const browser = await puppeteer.launch({
   headless: true,
   pipe: true,

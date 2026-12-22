@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import type { Browser, LaunchOptions } from 'puppeteer';
 import { BrowserSessions, sandboxArgs } from './BrowserSessions.js';
 
 const sandboxed = () => ({ production: true, requireSandbox: true });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
 
 function fakeBrowser() {
   const events = new EventEmitter();
@@ -73,6 +79,67 @@ describe('Puppeteer invocation isolation', () => {
       assert.equal(fake.shutdowns(), 0);
     });
     assert.deepEqual(fake.closed, [2, 3, 1]);
+    assert.equal(fake.shutdowns(), 1);
+  });
+
+  it('releases a late browser without blocking a cancelled caller on launch', async () => {
+    const fake = fakeBrowser();
+    const launch = deferred<Browser>();
+    const started = deferred<void>();
+    const sessions = new BrowserSessions(sandboxed, undefined, () => {
+      started.resolve();
+      return launch.promise;
+    });
+    const controller = new AbortController();
+    const cancelled = sessions.run(async () => assert.fail('unexpected action'), controller.signal);
+    await started.promise;
+    controller.abort(new Error('Cancelled'));
+    await assert.rejects(cancelled, /Cancelled/);
+    const disconnected = once(fake.browser as unknown as EventEmitter, 'disconnected');
+    launch.resolve(fake.browser);
+    await disconnected;
+    assert.equal(fake.shutdowns(), 1);
+    assert.deepEqual(fake.closed, []);
+  });
+
+  it('keeps a pending launch for another caller when the first cancels', async () => {
+    const fake = fakeBrowser();
+    const launch = deferred<Browser>();
+    const sessions = new BrowserSessions(sandboxed, undefined, () => launch.promise);
+    const controller = new AbortController();
+    const cancelled = sessions.run(async () => assert.fail('unexpected action'), controller.signal);
+    const other = sessions.run(async () => 'ok');
+    controller.abort(new Error('Cancelled'));
+    await assert.rejects(cancelled, /Cancelled/);
+    launch.resolve(fake.browser);
+    assert.equal(await other, 'ok');
+    assert.deepEqual(fake.closed, [1]);
+    assert.equal(fake.shutdowns(), 1);
+  });
+
+  it('closes a late context without interrupting a concurrent session', async () => {
+    const fake = fakeBrowser();
+    const sessions = new BrowserSessions(sandboxed, undefined, async () => fake.browser);
+    await sessions.run(async () => {
+      const started = deferred<void>();
+      const resume = deferred<void>();
+      const create = fake.browser.createBrowserContext.bind(fake.browser);
+      fake.browser.createBrowserContext = async () => {
+        started.resolve();
+        await resume.promise;
+        return create();
+      };
+      const controller = new AbortController();
+      const cancelled = sessions.run(async () => assert.fail('unexpected action'), controller.signal);
+      await started.promise;
+      controller.abort(new Error('Cancelled'));
+      await assert.rejects(cancelled, /Cancelled/);
+      resume.resolve();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.deepEqual(fake.closed, [2]);
+      assert.equal(fake.shutdowns(), 0);
+    });
+    assert.deepEqual(fake.closed, [2, 1]);
     assert.equal(fake.shutdowns(), 1);
   });
 

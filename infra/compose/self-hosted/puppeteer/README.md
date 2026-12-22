@@ -2,7 +2,9 @@
 
 The optional `addons/puppeteer.yaml` overlay runs Chromium in the backend
 container. It requires a Linux host with unprivileged user namespaces and
-a backend version that supports `tools.puppeteer.requireSandbox`.
+a backend version that supports `tools.puppeteer.requireSandbox`. Images through
+`1.16.0` ignore this setting. Run the preflight with the intended backend image
+before enabling browser tools.
 Follow the [self-hosted instructions](https://docs.gaiaframework.com/docs/deployment/self-hosted/#chromium-sandbox)
 to enable it. The overlay does not turn on the browser tool.
 
@@ -26,4 +28,5 @@ The file contains no application configuration or credentials. It replaces
 Docker's built-in profile, so review changes to Moby's default on engine
 upgrades. When updating the baseline, retain upstream rules in order, append
 the Chromium rules, update the source and checksums, and run the Compose and
-browser acceptance tests.
+browser acceptance tests. From the checkout root, run
+`node --test infra/compose/tests/*.test.mjs` to check the recipe and profile.
