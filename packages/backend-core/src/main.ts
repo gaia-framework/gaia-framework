@@ -113,6 +113,7 @@ export type { ImageEditRequest, ImageEditResult, ImageEditLimits, ImageEditModel
 export type { ImageEditingProvider, ImageEditingProviderFactory, ImageEditBytes } from './core/domain/ports/ai/images/ImageEditingProvider.js';
 export type { ImageEditingAppService } from './core/application/services/media/ImageEditingAppService.js';
 export type { ImageGenerationProvider, GenerateImageParams } from './core/domain/ports/ai/images/ImageGenerationProvider.js';
+export type { ImageLayerizationProvider, LayerizationOptions, LayerizationResult } from './core/domain/ports/ai/images/ImageLayerizationProvider.js';
 export type { SpeechToTextProvider } from './core/domain/ports/speech/SpeechToTextProvider.js';
 export type { TextToSpeechProvider } from './core/domain/ports/speech/TextToSpeechProvider.js';
 export type { SpeechSynthesisResult, SpeechSynthesisOptions } from './core/domain/models/speech/SpeechSynthesis.js';

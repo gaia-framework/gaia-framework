@@ -6,20 +6,24 @@ import ToolInvocationContent from './ToolInvocationContent';
 
 const messageStyles = readFileSync(resolve(process.cwd(), 'src/components/Chat/Messages/Message.css'), 'utf8');
 
-vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia: vi.fn() } }) }));
+const service = vi.hoisted(() => ({ listImageModels: vi.fn().mockResolvedValue({ models: [] }) }));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { ...service, getMedia: vi.fn() } }) }));
 
 describe('Inline image result spacing', () => {
-  it.each(['generate_image', 'edit_image'])('removes extra top and horizontal insets only for inline %s results', (functionName) => {
+  it.each(['generate_image', 'edit_image', 'layerize_image'])('removes extra top and horizontal insets only for inline %s results', (functionName) => {
     render(<>
       <style>{messageStyles}</style>
       <div className="message assistant"><ToolInvocationContent fallbackId="image" item={{
         type: 'tool_invocation', toolInvocationId: 'image', toolId: 'images', functionName, status: 'completed',
-        displayResult: { value: { images: [{ type: 'image', mediaId: 'saved', url: '/saved.png' }] }, redactions: [], collapsed: [] },
+        displayResult: { value: { layerDocumentId: 'prepared', images: [{ type: 'image', mediaId: 'saved', url: '/saved.png' }] }, redactions: [], collapsed: [] },
       }} /></div>
       <div className="tool-invocation-block"><div className="tool-invocation-details">
         <section className="tool-result-media" data-testid="nested-media" />
       </div></div>
     </>);
+
+    const openLayers = screen.queryByRole('button', { name: 'Open layers' });
+    expect(Boolean(openLayers)).toBe(functionName === 'layerize_image');
 
     const inline = getComputedStyle(screen.getByRole('region', { name: 'Tool output files' }));
     expect(inline.marginInline).toBe('0px');

@@ -298,6 +298,11 @@ export class KnexMediaReferenceRecorder implements MediaReferenceRecorder {
 
       return;
     }
+    if (typeof candidate.layerDocumentId === 'string' && Array.isArray(candidate.images)
+        && typeof candidate.operationId === 'string') {
+      references.push(this.referenceCandidate(candidate.layerDocumentId, completePath + '.layerDocumentId'));
+    }
+
     for (const [key, entry] of Object.entries(candidate)) {
       this.visit(
         entry,

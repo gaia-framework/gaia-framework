@@ -11,6 +11,8 @@ import type { RemoteMediaFetcher } from '../../../../domain/ports/services/media
 import { validateImageEditOptions } from '../../../../domain/services/media/ImageEditPolicy.js';
 import { addIdeogramFile, ideogramConnection, IdeogramError, ideogramForm, mediaUrls, type IdeogramApi } from '../../ideogram/IdeogramApi.js';
 import { IDEOGRAM_MAX_IMAGES, imageCapabilities, ideogramEditModel, ideogramImages, ideogramSize } from './IdeogramImageModels.js';
+import type { ImageLayerizationProvider, LayerizationOptions } from '../../../../domain/ports/ai/images/ImageLayerizationProvider.js';
+import { prepareIdeogramDesign } from './IdeogramDesign.js';
 import { prepareIdeogramLayers } from './IdeogramLayers.js';
 
 const defaultModel = 'ideogram/ideogram-4-6';
@@ -34,6 +36,12 @@ function requestFields(params: GenerateImageParams) {
     ...(params.quality && { quality: params.quality }),
     ...(params.background && { background: params.background }),
   };
+}
+
+function layerizationMode(key: string) {
+  if (key === 'ideogram-4-6') return 'design' as const;
+  if (key === 'ideogram-3') return 'text' as const;
+  return undefined;
 }
 
 function editError(error: unknown): ImageEditingError {
@@ -71,7 +79,7 @@ function toDataUrl(image: ImageEditBytes) {
 }
 
 @injectable()
-export class IdeogramImageGenerationProvider implements ImageGenerationProvider {
+export class IdeogramImageGenerationProvider implements ImageGenerationProvider, ImageLayerizationProvider {
   readonly id = 'ideogram';
 
   constructor(
@@ -91,6 +99,7 @@ export class IdeogramImageGenerationProvider implements ImageGenerationProvider 
         sourceOperations: editing ? ['upscale', 'cutout'] as const : undefined,
         upscaleSizes: editing ? ['2x', '4x', '8x'] : undefined,
         supportsLayerEditor: editing || undefined,
+        layerization: editing ? layerizationMode(key) : undefined,
       },
     }));
   }
@@ -128,6 +137,23 @@ export class IdeogramImageGenerationProvider implements ImageGenerationProvider 
       return [toDataUrl(await fetchPng(this.media, url, signal))];
     } catch (error) {
       throw imageFailure(error);
+    }
+  }
+
+  async layerize(image: ImageEditBytes, options: LayerizationOptions, signal: AbortSignal) {
+    if (options.model === 'ideogram/ideogram-3') {
+      // The text-only adapter rejects results without a non-empty text block.
+      const svg = await this.createLayerDocument(image, signal);
+      return { svg, hasEditableText: true };
+    }
+    if (options.model !== defaultModel) {
+      throw new ImageEditingError('image_edit_unavailable', 'Unsupported Ideogram layer model.');
+    }
+
+    try {
+      return await prepareIdeogramDesign(this.connection(), this.media, image, options, signal);
+    } catch (error) {
+      throw editError(error);
     }
   }
 

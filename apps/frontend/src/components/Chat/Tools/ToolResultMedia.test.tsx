@@ -6,7 +6,8 @@ import ToolResultMedia from './ToolResultMedia';
 const { getMedia, downloadImage, readOriginalImage, saveOriginalImage } = vi.hoisted(() => ({
   getMedia: vi.fn(), downloadImage: vi.fn(), readOriginalImage: vi.fn(), saveOriginalImage: vi.fn(),
 }));
-vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia, downloadImage } }) }));
+const service = vi.hoisted(() => ({ listImageModels: vi.fn().mockResolvedValue({ models: [] }) }));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { ...service, getMedia, downloadImage } }) }));
 vi.mock('../../../utils/downloadOriginalImage', () => ({ readOriginalImage, saveOriginalImage }));
 const output = (url: string, mediaId = 'edited') => ({ images: [{ type: 'image', mediaId, url, fileName: 'edited.png', mimeType: 'image/png' }] });
 

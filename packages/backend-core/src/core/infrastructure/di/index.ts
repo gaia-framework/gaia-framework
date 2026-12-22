@@ -507,6 +507,7 @@ import {
   MiniMaxImageGenerationProvider,
 } from '../ai/images/minimax/MiniMaxImageProviders.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
+import { PreparedImageLayers } from '../../application/services/media/PreparedImageLayers.js';
 import { ImageSourceGenerationService } from '../../application/services/media/ImageSourceGenerationService.js';
 import { NanoBanana3Editor } from '../ai/images/google/NanoBanana3Editor.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
@@ -845,6 +846,7 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditingAppService).to(ImageEditingAppServiceImpl).inSingletonScope();
+  container.bind(PreparedImageLayers).toSelf().inSingletonScope();
   container.bind(ImageSourceGenerationService).toSelf().inSingletonScope();
   container.bind(CoreTypes.ImageEditInputService).to(ImageEditInputServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditOperationRepository).to(KnexImageEditOperationRepository).inSingletonScope();

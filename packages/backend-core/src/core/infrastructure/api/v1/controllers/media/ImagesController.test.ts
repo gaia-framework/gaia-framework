@@ -2,6 +2,8 @@ import { expect } from "chai";
 import sinon from "sinon";
 import { EventEmitter } from 'node:events';
 import nodeMocksHttp, { MockRequest, MockResponse } from "node-mocks-http";
+import { ImageSourceGenerationService } from '../../../../../application/services/media/ImageSourceGenerationService.js';
+import { PreparedImageLayers } from '../../../../../application/services/media/PreparedImageLayers.js';
 import { ImagesController } from "./ImagesController.js";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import { ImageAppService } from "../../../../../application/services/media/ImageAppService.js";
@@ -38,6 +40,32 @@ describe("ImagesController", () => {
 
   afterEach(() => {
     sandbox.restore();
+  });
+
+  describe('createLayerDocument', () => {
+    it('separates prepared documents from provider requests and never falls back to paid extraction', async () => {
+      const sources = sandbox.createStubInstance(ImageSourceGenerationService);
+      const prepared = sandbox.createStubInstance(PreparedImageLayers);
+      const route = new ImagesController(loggerServiceStub, imageAppServiceStub, sources, prepared);
+      const document = { sourceMediaId: 'poster', layerDocumentId: 'prepared' };
+      req.userId = 'owner';
+
+      for (const extra of [{ model: 'model' }, { editableText: false }, { prompt: 'Again' }, { userId: 'other' }]) {
+        req.body = { ...document, ...extra };
+        await route.createLayerDocument(req, res);
+        expect(res.statusCode).to.equal(400);
+      }
+      sinon.assert.notCalled(prepared.open);
+
+      req.body = document;
+      prepared.open.resolves('<svg/>');
+      res.statusCode = 200;
+      await route.createLayerDocument(req, res);
+      expect(res._getJSON).to.deep.equal({ svg: '<svg/>' });
+      expect(res.getHeader('Cache-Control')).to.equal('no-store');
+      sinon.assert.calledOnceWithMatch(prepared.open, 'owner', 'poster', 'prepared', sinon.match.instanceOf(AbortSignal));
+      sinon.assert.notCalled(sources.createLayerDocument);
+    });
   });
 
   describe("generateImagesFromPrompt", () => {
