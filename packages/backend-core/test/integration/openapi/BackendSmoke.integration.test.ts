@@ -66,6 +66,24 @@ describe('Compiled candidate backend HTTP smoke', function () {
     assert.equal((await fetch(`${candidate.base}/api/v1/models`)).status, 404);
   });
 
+  it('mounts both execution status routes for the signed-in owner at the configured prefix', async () => {
+    const id = '4168c36c-1469-4b2b-9122-8f696e585dd5';
+    const history = `/executions?triggerKind=webhook_delivery&triggerId=${id}`;
+    for (const route of [history, `/executions/${id}`]) {
+      const anonymous = await fetch(`${candidate.base}${candidate.prefix}${route}`);
+      assert.equal(anonymous.status, 401);
+    }
+    const list = await candidate.request(history);
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await assertJsonResponse('/executions', 'get', list), { runs: [] });
+    const missing = await candidate.request(`/executions/${id}`);
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await assertJsonResponse('/executions/{runId}', 'get', missing), {
+      error: 'Execution run not found',
+    });
+  });
+
   it('rejects realtime bootstrap before provider work without authentication or cookie CSRF', async () => {
     for (const route of ['/realtime/sessions', '/realtime']) {
       const url = `${candidate.base}${candidate.prefix}${route}`;

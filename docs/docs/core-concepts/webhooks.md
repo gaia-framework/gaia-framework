@@ -114,7 +114,11 @@ GAIA receives provider webhooks, records their delivery and processes them async
 ## Status Tracking
 
 - All webhook deliveries and execution runs are tracked in the database.
-- Clients can poll the `/executions/:runId` endpoint to check processing status.
+- Execution status covers the whole deployment. Poll with an active `admin` or `owner` account.
+  Ordinary accounts receive HTTP 403. If you operate an external monitor, check the role of its
+  polling account before upgrading.
+- Status responses include the run ID, type, status, attempts, trigger and timestamps.
+  Queue details, worker leases, idempotency keys, error details and metadata stay internal.
 - Durable history is maintained for auditing and troubleshooting.
 
 ---
@@ -162,7 +166,8 @@ tokens; ordinary Conversation, Workspace, scheduled, bot-delegated, and recovere
 ## Example Endpoints
 
 - `POST /api/v1/webhooks/github` — Receives GitHub webhooks.
-- `GET /api/v1/executions/:runId` — Polls execution run status.
+- `GET /api/v1/executions/:runId` — Polls execution run status by ID (`{ run }`).
+- `GET /api/v1/executions?triggerKind=webhook_delivery&triggerId=<deliveryId>` — Lists runs for a delivery (`{ runs }`).
 
 ---
 
