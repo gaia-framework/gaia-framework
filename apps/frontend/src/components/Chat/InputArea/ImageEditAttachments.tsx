@@ -16,6 +16,7 @@ function useEditingAvailability(check: boolean) {
   const { imageService, toolService } = useServices();
   const [availability, setAvailability] = useState<Availability>('loading');
   const [capabilities, setCapabilities] = useState<ImageEditingCapabilities>();
+  const [layerTool, setLayerTool] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!check) return;
@@ -23,6 +24,7 @@ function useEditingAvailability(check: boolean) {
     let active = true;
     setAvailability('loading');
     setCapabilities(undefined);
+    setLayerTool(false);
     const timeout = window.setTimeout(() => {
       active = false;
       controller.abort();
@@ -31,7 +33,9 @@ function useEditingAvailability(check: boolean) {
     void Promise.all([imageService.getEditingCapabilities(controller.signal), toolService.listTools()])
       .then(([capabilities, tools]) => {
         if (!active) return;
-        const registered = tools.some(tool => tool.functions.some(fn => fn.name === 'edit_image'));
+        const functions = new Set(tools.flatMap(tool => tool.functions.map(fn => fn.name)));
+        const registered = functions.has('edit_image');
+        setLayerTool(capabilities.enabled && functions.has('layerize_image'));
         if (registered && capabilities.enabled) setCapabilities(capabilities);
         setAvailability(capabilities.enabled && capabilities.models.length > 0 && registered ? 'available' : 'unavailable');
       })
@@ -43,7 +47,7 @@ function useEditingAvailability(check: boolean) {
       window.clearTimeout(timeout);
     };
   }, [check, attempt, imageService, toolService]);
-  return { availability, capabilities, retry: () => setAttempt(current => current + 1) };
+  return { availability, capabilities, layerTool: check && layerTool, retry: () => setAttempt(current => current + 1) };
 }
 
 function EditingStatus({ model, enabled, availability, retry }: { model?: LLMInfo; enabled: boolean; availability: Availability; retry: () => void }) {
@@ -59,12 +63,20 @@ function EditingStatus({ model, enabled, availability, retry }: { model?: LLMInf
   return <><strong>Image Editing is on</strong><span>Describe your changes. {model.displayName} can request an edit using the tool; approval may be required.</span></>;
 }
 
+function LayerStatus({ canEdit }: Readonly<{ canEdit: boolean }>) {
+  return <>
+    <strong>{canEdit ? 'Image editing and layers are on' : 'Layer separation is on'}</strong>
+    <span>Ask to separate an image into editable layers. GAIA will ask for approval first.</span>
+  </>;
+}
+
 interface Props {
   images: SelectedImageReference[];
   additionalFiles?: ReadonlyArray<{ type: string }>;
   onRemove: (mediaId: string) => void;
   model?: LLMInfo;
   editingEnabled: boolean;
+  layeringEnabled?: boolean;
   busy?: boolean;
   allowPainting?: boolean;
   onPaintedAreaChange?: (sourceId: string, area?: PaintedArea) => void;
@@ -97,13 +109,15 @@ function SelectionHighlight({ mask }: { mask: Blob }) {
     style={{ maskImage: `url("${url}")`, backgroundColor: selectionColor }} /> : null;
 }
 
-function AttachmentPanel({ images, additionalFiles = [], model, editingEnabled, onRemove, onPaintedAreaChange, busy, allowPainting = true }: Props) {
+function AttachmentPanel({ images, additionalFiles = [], model, editingEnabled, layeringEnabled,
+  onRemove, onPaintedAreaChange, busy, allowPainting = true }: Props) {
   const check = !model?.supportsConversationalImageEditing && model?.supportsTools === true;
-  const { availability, capabilities, retry } = useEditingAvailability(check);
+  const { availability, capabilities, layerTool, retry } = useEditingAvailability(check);
   const editors = check && editingEnabled && allowPainting && availability === 'available'
     ? availableMaskEditors(capabilities, images.length + additionalFiles.length) : [];
   const [source, ...references] = images;
   if (!source) return null;
+  const canLayer = layeringEnabled && layerTool && !source.paintedArea;
   const canPaint = Boolean(onPaintedAreaChange && editors.length);
   const fileIssue = (source.paintedArea || canPaint) && paintedEditFileIssue(additionalFiles, !!source.paintedArea);
   return <section className="image-edit-attachments" aria-label="Selected saved images">
@@ -116,7 +130,9 @@ function AttachmentPanel({ images, additionalFiles = [], model, editingEnabled, 
       {references.map((image, i) => <ImageThumbnail key={image.mediaId} image={image} index={i + 1} onRemove={onRemove} busy={busy} />)}
     </div>}
     {(fileIssue || !canPaint) && <div className="image-edit-status" role="status" aria-live="polite">
-      {fileIssue || <EditingStatus model={model} enabled={editingEnabled} availability={availability} retry={retry} />}
+      {fileIssue || (canLayer
+        ? <LayerStatus canEdit={editingEnabled && availability === 'available'} />
+        : <EditingStatus model={model} enabled={editingEnabled} availability={availability} retry={retry} />)}
     </div>}
   </section>;
 }
