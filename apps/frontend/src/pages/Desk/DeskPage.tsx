@@ -222,7 +222,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
 
   return <main hidden={hidden} ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
     <div className="workspace-page-body">
-      <WorkspacePageHeader title="Personal desk" icon={<FiInbox />}
+      <WorkspacePageHeader title="Desk" icon={<FiInbox />}
         description="Review what GAIA prepared, track replies and manage contacts and files.">
         <Link to="/integrations">Integrations</Link>
         {!editing && !tracking && <button disabled={busy} onClick={() => refresh(count => count + 1)}>

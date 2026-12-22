@@ -298,7 +298,7 @@ describe('Message', () => {
         displayResult: { value: { status: 'pending', deskReviewId: reviewId, deskRevision: 1 }, redactions: [], collapsed: [] },
       }],
     }} />);
-    expect(screen.getByRole('link', { name: 'Review in Personal desk' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Review in Desk' })).toBeVisible();
     expect(screen.queryByText('Task details')).toBeNull();
     expect(screen.queryByText('prepare_desk_mail')).toBeNull();
   });

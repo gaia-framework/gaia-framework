@@ -55,7 +55,7 @@ export class IntegrationsTool extends BaseTool {
           return result;
         } catch (error) {
           if (input.recipientName && error instanceof AppError && [403, 404, 409, 422].includes(error.statusCode))
-            return { status: 'needs_input', message: 'Select the contact and exact address in Personal desk. No draft was created.' };
+            return { status: 'needs_input', message: 'Select the contact and exact address in Desk. No draft was created.' };
           throw error;
         }
       },

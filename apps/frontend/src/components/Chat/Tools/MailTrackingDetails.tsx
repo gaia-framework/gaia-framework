@@ -41,10 +41,10 @@ function ScheduleDetails({ id, briefing, scheduleKey, confirm }: Readonly<Verifi
     }
     void check().then(result => {
       if (!active) return;
-      setDetail(result ?? 'This schedule is no longer available. Reject this request and check Personal desk.');
+      setDetail(result ?? 'This schedule is no longer available. Reject this request and check Desk.');
       if (result && scheduleKey) release = confirm(scheduleKey);
     })
-      .catch(() => { if (active) setDetail('Couldn’t verify this schedule. Reject this request and check Personal desk.'); });
+      .catch(() => { if (active) setDetail('Couldn’t verify this schedule. Reject this request and check Desk.'); });
 
     return () => {
       active = false;

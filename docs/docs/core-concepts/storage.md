@@ -39,9 +39,11 @@ retain inline delivery. Workspace output and its
 `media_references` rows commit in one database transaction, so referenced artifacts cannot be
 permanently deleted while a Workspace Run or Message still owns them.
 
-## Personal desk storage
+<a id="personal-desk-storage"></a>
 
-[Personal desk](./integrations.md#personal-desk) keeps private document text, contacts, drafts and
+## Desk storage
+
+[Desk](./integrations.md#desk) keeps private document text, contacts, drafts and
 review details in encrypted SQL payloads in `integration_desk`. The database also holds searchable
 metadata such as owner, kind, status and expiry. Preserve `integrations.oauthTokenEncryptionKey`
 in a secret store. Configure every replica with that key, including after a database restore.
@@ -54,7 +56,7 @@ recover these documents.
 Pending reviews and read-only results expire after 24 hours. Saved private originals persist.
 Most terminal receipts expire after seven days. Listing the Desk removes expired rows for the
 owner except those still `dispatching` or `unknown`. Follow the
-[recovery procedure](./activity-recovery.md#recover-a-personal-desk-action) for unresolved writes.
+[recovery procedure](./activity-recovery.md#recover-a-desk-action) for unresolved writes.
 
 ## Message Media Lifecycle
 

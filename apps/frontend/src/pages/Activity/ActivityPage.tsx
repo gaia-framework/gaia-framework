@@ -214,7 +214,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
           icon={<TimelineOutlined />}
           description={id ? undefined : 'See what GAIA is doing, what needs your input and what finished.'}
         >
-          {!id && <Link to="/desk">Personal desk</Link>}
+          {!id && <Link to="/desk">Desk</Link>}
           {id !== 'new' && (
             <button onClick={refresh} aria-label="Refresh activity">
               <Refresh fontSize="small" />

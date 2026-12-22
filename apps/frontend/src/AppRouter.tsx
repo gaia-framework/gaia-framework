@@ -122,7 +122,7 @@ const pageTitles: Record<string, string> = {
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
   '/watchers': 'Watchers',
-  '/desk/:id?': 'Personal desk',
+  '/desk/:id?': 'Desk',
   '/activity': 'Activity',
   '/insights': 'Insights',
   '/workflows': 'Workflows',

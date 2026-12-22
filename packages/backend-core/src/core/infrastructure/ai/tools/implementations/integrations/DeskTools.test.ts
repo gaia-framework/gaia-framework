@@ -5,7 +5,7 @@ import { isMemoryToolReference } from '../../../../../domain/services/memory/Fre
 import { ToolArgumentDisplayService } from '../../../../../domain/services/tools/ToolArgumentDisplayService.js';
 import { deskTools } from './DeskTools.js';
 
-describe('Assistant-led Personal desk tools', () => {
+describe('Assistant-led Desk tools', () => {
   const context: ToolExecutionContext = {
     userId: 'owner', runId: 'run', conversation: { id: 'private' },
   };
@@ -48,7 +48,7 @@ describe('Assistant-led Personal desk tools', () => {
       assert.equal(args.redactions.length, 3);
       assert.deepEqual(tool.resultDisplay?.({ ...result, reviewId: 'fake' }), { status: 'needs_input' });
     }
-    assert.deepEqual(tools[0].resultDisplay?.({ entries: ['private'] }), { message: 'Personal desk lookup' });
+    assert.deepEqual(tools[0].resultDisplay?.({ entries: ['private'] }), { message: 'Desk lookup' });
     assert.equal(seen.length, 1);
   });
 

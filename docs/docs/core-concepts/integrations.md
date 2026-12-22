@@ -65,9 +65,11 @@ Existing GAIA SDK/native models already accept its absence. Consumers generated 
 HTTP contract must update that field before enabling Microsoft. Use each provider's account endpoint
 for its complete permission, reconnect and default-account state.
 
-### Personal desk
+<a id="personal-desk"></a>
 
-Open **Personal desk** from Integrations or Activity. People, Mail and Files share the same owner-only review history across web, Windows, Android and iOS. A private GAIA contact, draft or document needs no connected account. Keep it private or explicitly choose a connected account when preparing a separate operation.
+### Desk
+
+Open **Desk** from Integrations or Activity. People, Mail and Files share the same owner-only review history across web, Windows, Android and iOS. A private GAIA contact, draft or document needs no connected account. Keep it private or explicitly choose a connected account when preparing a separate operation.
 
 **People.** Save a primary email or phone, additional addresses, a private nickname, relationship and an important date. Dates are informational and do not schedule a reminder. To link a nickname, choose one address from a connected contact. GAIA verifies the entry again when using it. If it changes, select it again. Select the exact entry when composing. Matching names never merge two contacts. A selected address carries its source, account and version. A changed address or stale version requires a new selection. Directly typed addresses remain literal. Review all recipients, including Cc and Bcc, before sending. Google contact edits require a current revision and supported fields. For edits to existing Outlook contacts, use Outlook.
 
@@ -87,7 +89,7 @@ With OneDrive read and write access, leave the destination search blank to choos
 
 #### From voice to a reviewed reply
 
-Ask for a private Word report and a suggested email in an ordinary chat or supported voice session. Open the pending item in Personal desk on any signed-in client. Review both texts, save the document privately and select **Attach to new draft**. Check the recipient and attachment. Keeping a private draft, saving a mailbox copy and sending each require their own decision. Saying “yes” in a call cannot make those decisions.
+Ask for a private Word report and a suggested email in an ordinary chat or supported voice session. Open the pending item in Desk on any signed-in client. Review both texts, save the document privately and select **Attach to new draft**. Check the recipient and attachment. Keeping a private draft, saving a mailbox copy and sending each require their own decision. Saying “yes” in a call cannot make those decisions.
 
 To use a saved address for an invitation, ask GAIA to create a new event with the exact private contact name or nickname in an ordinary personal chat. The calendar review shows the actual guest email before approval. An ambiguous match, multiple addresses, an inaccessible contact or a changed selection requires another explicit selection. Calendar access and the existing notification policy still apply. The contact lookup does not import the address book or write an event.
 
@@ -101,11 +103,13 @@ If you lose the response, reload the item with `GET /api/v1/integrations/desk/it
 
 #### Developer contract
 
-The provisioned **GAIA Personal desk health** dashboard uses `desk_operations_total` by phase and result and the `desk_duration_ms` histogram. Monitor denied and stale reviews, unconfirmed writes, export failures and ledger recovery. These metrics exclude names, recipients, account IDs and content.
+The provisioned **GAIA Desk health** dashboard uses `desk_operations_total` by phase and result and the `desk_duration_ms` histogram. Monitor denied and stale reviews, unconfirmed writes, export failures and ledger recovery. These metrics exclude names, recipients, account IDs and content.
 
 Apply the normal database migrations and configure `integrations.oauthTokenEncryptionKey` before first use. Store the same key on every replica. A lost key makes existing encrypted records unreadable. The `integrations` tool group must be available to a chat or supported voice task for `prepare_desk_item`. That tool proposes a private contact, draft or document and returns an opaque review ID. Fresh chats, project-only contexts and workflow invocations are excluded. A spoken confirmation cannot approve a Desk action. Review the exact text, account and recipients on screen. Speech recognition can mishear names.
 
-#### Personal desk in chat and voice
+<a id="personal-desk-in-chat-and-voice"></a>
+
+#### Desk in chat and voice
 
 Enable the Integrations tool group (`INTEGRATIONS_TOOL_ENABLED`) and select only the functions needed in Tools. Check the selected tools for voice as well. A mailbox connection, provider grants, enabled account permissions and the server's Desk write settings are separate requirements. Use an ordinary owner-only chat. A Fresh chat, a shared conversation, a workflow and a project-only context cannot look up private Desk work through these tools.
 
@@ -288,7 +292,7 @@ Microsoft exposes corresponding account lifecycle routes under `/microsoft`: `oa
 
 Calendar previews include exact account/calendar identity, before/after fields, time zones, attendees,
 notification effects and whether the change applies to one occurrence or an entire recurring series.
-Use Personal desk for supported OneDrive writes and mailbox organization. Future-only series splitting and calendar administration remain unavailable. Changing defaults cannot redirect an already approved action. Stale events require a new approval.
+Use Desk for supported OneDrive writes and mailbox organization. Future-only series splitting and calendar administration remain unavailable. Changing defaults cannot redirect an already approved action. Stale events require a new approval.
 
 Microsoft mail acceptance is not proof of delivery. Unknown send/write outcomes cannot be automatically
 repeated. Personal-account availability is derived from accessible events; organizational scheduling can

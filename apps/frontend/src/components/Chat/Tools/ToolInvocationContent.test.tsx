@@ -57,7 +57,7 @@ describe('ToolInvocationContent', () => {
       };
       expect(retainToolContent(item, false)).toBe(true);
       const { rerender } = render(<ToolInvocationContent item={item} fallbackId="review" showDetails={false} />);
-      expect(screen.getByRole('link', { name: 'Review in Personal desk' })).toHaveAttribute('href', '/desk/' + reviewId);
+      expect(screen.getByRole('link', { name: 'Review in Desk' })).toHaveAttribute('href', '/desk/' + reviewId);
       expect(screen.queryByRole('button')).toBeNull();
       expect(reviewableTools({ ...approval, gatedToolCalls: [{ ...approval.gatedToolCalls[0], toolName: functionName }] }).canApprove).toBe(false);
       for (const invalid of [

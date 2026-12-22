@@ -22,9 +22,11 @@ Each read starts from the authenticated account. GAIA checks the current project
 
 Use the freshest revision of a duplicate row. Treat a partial response as incomplete coverage. A malformed state or a failed adapter can affect counts. The standard SQL readers walk successive windows of up to 400 rows. Continue with the returned cursor to reach older history. Recheck the source before concluding that a job disappeared. After reconnecting or receiving a change hint, refetch the authoritative page. An older client should leave unknown controls unavailable and refresh on a stale decision. Selecting a context item or claiming a handoff conveys no approval.
 
-## Recover a Personal desk action
+<a id="recover-a-personal-desk-action"></a>
 
-Open [Personal desk](./integrations.md#personal-desk) from Activity or Integrations as the original
+## Recover a Desk action
+
+Open [Desk](./integrations.md#desk) from Activity or Integrations as the original
 owner. Desk decisions have their own receipts. Restarting an assignment worker cannot resolve them.
 
 1. Reload the item after a disconnect. A stale decision (`409`) requires a fresh review. Check the

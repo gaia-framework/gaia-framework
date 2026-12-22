@@ -52,7 +52,7 @@ const item: DeskItem = {
   details: ['Private to GAIA'],
 };
 
-describe('Personal desk', () => {
+describe('Desk', () => {
   beforeEach(() => {
     for (const method of Object.values(api)) method.mockReset();
   });
@@ -70,6 +70,8 @@ describe('Personal desk', () => {
     });
     render(<MemoryRouter initialEntries={['/desk']}><DeskPage /></MemoryRouter>);
     await screen.findByText('Ask GAIA');
+    expect(screen.getByRole('heading', { name: 'Desk' })).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Desk sections' })).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Mail actions' })).toBeNull();
     expect(screen.queryByText('New draft')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send email' })).toBeNull();
