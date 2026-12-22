@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { BrowserRouter, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GoogleIntegrationAccount } from '@gaia-framework/core-sdk';
 import type { IntegrationsService } from '../../../../../services/IntegrationsService';
@@ -34,6 +35,7 @@ function mockService() {
 }
 
 let service = mockService();
+vi.mock('react-toastify', () => ({ toast: { success: vi.fn() } }));
 vi.mock('../../../../../hooks/useServices', () => ({ useServices: () => ({ integrationsService: service }) }));
 vi.mock('../../../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'light' }) }));
 
@@ -53,6 +55,7 @@ function callback(query = 'integrationTxnId=txn&integrationProvider=google&integ
 
 beforeEach(() => {
   service = mockService();
+  vi.mocked(toast.success).mockClear();
   sessionStorage.clear();
   window.history.replaceState({}, '', '/#settings/integrations');
 });
@@ -84,7 +87,8 @@ describe('Google consent lifecycle', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     expect(service.getGoogleTransaction).toHaveBeenCalledWith('txn');
-    expect(result.current.notice).toContain('Review the permissions');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(result.current.notice).toBeUndefined();
     expect(result.current.accounts[0].grantedCapabilities).toEqual(['gmail.read']);
     expect(result.current.accounts[0].missingCapabilities).toEqual(['gmail.send']);
     expect(sessionStorage.getItem(googleTransactionKey)).toBeNull();
@@ -162,6 +166,17 @@ describe('Google consent lifecycle', () => {
       redirectUri: `${window.location.origin}/#settings/integrations`,
     });
     expect(navigate).toHaveBeenCalledWith('https://accounts.google.com/authorize');
+  });
+
+  it('versions the removal of the last Desk permission before reconnecting', async () => {
+    const connected = account({ enabledCapabilities: ['contacts.read', 'gmail.read'] });
+    service.listGoogleAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
+    service.startGoogleConnection.mockResolvedValue({ txnId: 'new-txn', url: 'https://accounts.google.com/authorize' });
+    const { result } = renderHook(() => useGoogleIntegrations(service, vi.fn()));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.connect(['gmail.read'], connected.providerAccountId));
+    expect(service.setGoogleCapabilities).toHaveBeenCalledWith(connected.providerAccountId, ['gmail.read'], 2);
   });
 
   it('persists capability removals before requesting additional consent for an existing account', async () => {
@@ -266,9 +281,11 @@ describe('Google consent lifecycle', () => {
 });
 
 describe('Google callback router state', () => {
-  it('removes consumed callback parameters from both the browser URL and router location', async () => {
+  it('cleans up the callback URL and confirms success once without leaving a banner on either page', async () => {
     callback();
-    service.listGoogleAccounts.mockResolvedValue({ accounts: [account()], defaults: {} });
+    service.getAvailableIntegrations.mockResolvedValue([{ provider: 'google', enabled: true }]);
+    const connected = account({ grantedCapabilities: ['gmail.read', 'gmail.send'], missingCapabilities: [] });
+    service.listGoogleAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
     service.getGoogleTransaction.mockResolvedValue({
       txnId: 'txn', provider: 'google', status: 'connected', providerAccountId: 'one',
     });
@@ -281,12 +298,22 @@ describe('Google callback router state', () => {
 
     render(<BrowserRouter><SettingsController /><Routes><Route path="/integrations/:provider?" element={<IntegrationsSettings />} /><Route path="/" element={null} /></Routes><LocationProbe /></BrowserRouter>);
 
-    await screen.findByText('Google connection updated. Review the permissions granted below.');
+    await screen.findByLabelText('Google account one@example.test');
+    expect(toast.success).toHaveBeenCalledWith('Google connection updated.', { autoClose: 3000 });
+    expect(screen.queryByText(/Google connection updated/)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('integration-router-search')).toHaveTextContent('empty'));
 
     expect(window.location.search).toBe('');
     expect(window.location.pathname).toBe('/integrations/google');
     expect(window.location.hash).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to integrations' }));
+    const summary = await screen.findByLabelText('Google integration summary');
+    expect(within(summary).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Manage Google' }));
+    await screen.findByLabelText('Google account one@example.test');
+    expect(screen.queryByText(/Google connection updated/)).not.toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledOnce();
     expect(service.getGoogleTransaction).toHaveBeenCalledOnce();
   });
 });

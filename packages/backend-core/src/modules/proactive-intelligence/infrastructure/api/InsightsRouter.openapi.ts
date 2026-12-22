@@ -1,3 +1,4 @@
+import { briefingRequest, followRequest, mailBriefing, mailFollowUp } from '../../application/mail/FollowContract.js';
 import * as planning from '../../application/continuity/PlanningContract.js';
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../shared/http/openapi/HttpApiContract.js';
@@ -239,6 +240,16 @@ const voiceInput = input.voice.meta({
   },
 });
 
+const briefingExample = {
+  provider: 'google', providerAccountId: 'work', timeZone: 'America/New_York',
+  localTime: '09:00', lookbackHours: 24, weekdaysOnly: true,
+};
+const scheduled = { ...briefingExample, id: sampleId, status: 'scheduled' };
+const followExample = {
+  provider: 'google', providerAccountId: 'work', messageId: 'message1',
+  expectedEmail: 'person@example.com', dueAt: '2027-01-14T16:00:00.000Z', timeZone: 'America/New_York',
+};
+const followed = { ...followExample, id: sampleId, status: 'waiting', checkedAt: sampleTime };
 const tags = ['Insights'];
 const parameters = [pathParameter('id', z.uuid())];
 const paging = Object.entries(input.page.shape).map(([key, schema]) => queryParameter(key, schema));
@@ -342,6 +353,42 @@ export const insightsHttpContract = {
       get: {
         ...read('getInsightBriefing', 'Review a short briefing', feed, { items: [], nextCursor: null }),
         parameters: paging,
+      },
+    },
+    '/mail-briefings': {
+      get: read('listMailBriefings', 'List personal Inbox briefings', z.object({ items: z.array(mailBriefing) }), {
+        items: [{ ...scheduled, status: 'available', checkedAt: sampleTime, unread: 3, partial: false }],
+      }),
+      post: {
+        ...read('scheduleMailBriefing', 'Schedule a daily unread Inbox count', mailBriefing, scheduled),
+        security: ownerWrite,
+        description: 'Owner only. Requires active personal Insights, follow-ups and read access for a selected mailbox. Checks the preceding 12 or 24 hours at the selected local time. Counts at most 100 unread messages. A partial count is a lower bound. No message text, alerts or automatic actions. One schedule per mailbox, up to five per owner.',
+        requestBody: jsonBody(briefingRequest, briefingExample),
+        responses: { 200: jsonResponse(mailBriefing, 'Mail briefing scheduled', scheduled), ...errors, ...errorResponses(422, 502) },
+      },
+    },
+    '/mail-briefings/items/{id}': {
+      delete: {
+        ...read('cancelMailBriefing', 'Stop a scheduled Inbox briefing', z.object({ cancelled: z.literal(true) }), { cancelled: true }),
+        security: ownerWrite,
+        parameters,
+      },
+    },
+    '/mail-follow-ups': {
+      get: read('listMailFollowUps', 'List personal mail follow-ups', z.object({ items: z.array(mailFollowUp) }), { items: [followed] }),
+      post: {
+        ...read('followMail', 'Watch one sent message for a reply', mailFollowUp, followed),
+        security: ownerWrite,
+        description: 'Requires owner sign-in, active Personal Insights, follow-ups and explicit read access for the selected mailbox. Choose one recipient, a sent message from the latest search and a UTC deadline within 90 days. No automatic replies. Maximum five active watches.',
+        requestBody: jsonBody(followRequest, { ...followExample, version: 'v1' }),
+        responses: { 200: jsonResponse(mailFollowUp, 'Mail follow-up created', followed), ...errors, ...errorResponses(422, 502) },
+      },
+    },
+    '/mail-follow-ups/items/{id}': {
+      delete: {
+        ...read('cancelMailFollowUp', 'Stop checking this mail thread', z.object({ cancelled: z.literal(true) }), { cancelled: true }),
+        security: ownerWrite,
+        parameters,
       },
     },
     '/status': {

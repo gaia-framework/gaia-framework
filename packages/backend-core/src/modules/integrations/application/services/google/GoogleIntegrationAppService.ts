@@ -1,3 +1,4 @@
+import { preserveDeskPermissions } from '../../../domain/models/DeskPermissions.js';
 import { randomBytes } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
@@ -10,7 +11,7 @@ import {
   type OAuthTokenStore
 } from '../../../../../shared/interfaces/OauthTokenStore.js';
 import type { OAuthToken } from '../../../../../shared/domain/models/OAuthToken.js';
-import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
+import { ConfirmationAuthorizationError, ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import type { OAuthTempState } from '../../../../../shared/domain/models/OAuthTempState.js';
 import type {
   GoogleAccountDto,
@@ -166,7 +167,7 @@ export class GoogleIntegrationAppService {
     if (!saved)
       throw new AppError(409, 'Google account settings changed. Connect again.', { code: 'google_account_changed' });
 
-    for (const service of ['gmail', 'drive', 'calendar'] as const) {
+    for (const service of ['gmail', 'drive', 'calendar', 'contacts'] as const) {
       if (enabled.some(capability => capability.startsWith(`${service}.`) && googleGrantedCapabilities(actual.scopes).includes(capability))) {
         await this.repository.setDefault(state.userId, service, identity.sub, true);
       }
@@ -245,7 +246,7 @@ export class GoogleIntegrationAppService {
         reconnectRequired,
         revocationPending: policy.revocationPending === true,
         status: reconnectRequired ? 'reconnect_required' as const : 'connected' as const,
-        isDefaultFor: (['gmail', 'drive', 'calendar'] as const).filter(service => defaults[service] === policy.providerAccountId)
+        isDefaultFor: (['gmail', 'drive', 'calendar', 'contacts'] as const).filter(service => defaults[service] === policy.providerAccountId)
       }];
     });
 
@@ -275,7 +276,7 @@ export class GoogleIntegrationAppService {
     }));
   }
 
-  async setCapabilities(userId: string, accountId: string, capabilities: GoogleCapability[]) {
+  async setCapabilities(userId: string, accountId: string, capabilities: GoogleCapability[], capabilityVersion?: 2) {
     this.ensureEnabled();
 
     const policy = await this.repository.getAccount(userId, accountId);
@@ -283,6 +284,7 @@ export class GoogleIntegrationAppService {
     if (policy?.revocationPending)
       throw new AppError(409, 'Finish disconnecting this Google account first.', { code: 'google_revocation_pending' });
 
+    capabilities = preserveDeskPermissions(capabilities, policy?.enabledCapabilities, capabilityVersion);
     if (!policy || !await this.repository.saveAccount(userId, accountId, capabilities, policy.version)) {
       throw new AppError(409, 'Google account changed. Retry the settings change.', { code: 'google_account_changed' });
     }
@@ -371,7 +373,7 @@ export class GoogleIntegrationAppService {
     try {
       return await operation(credential.accessToken!);
     } catch (error) {
-      if (error instanceof ExternalProviderRejection && error.statusCode === 401) {
+      if (error instanceof ConfirmationAuthorizationError || (error instanceof ExternalProviderRejection && error.statusCode === 401)) {
         await this.tokens.markReconnectRequired(credential, 'provider_rejected_authorization');
       }
 

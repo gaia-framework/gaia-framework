@@ -2,6 +2,8 @@ export const SharedTypes = {
   GoogleCalendarService: Symbol.for('GoogleCalendarService'),
   MicrosoftCalendarService: Symbol.for('MicrosoftIntegrationCalendarService'),
   MicrosoftIntegrationService: Symbol.for('MicrosoftIntegrationService'),
+  DeskAssistance: Symbol.for('DeskAssistance'),
+  DeskPreparation: Symbol.for('DeskPreparation'),
   GoogleIntegrationService: Symbol.for('GoogleIntegrationService'),
   KnexClient: Symbol.for('KnexClient'),
   DatabaseUnitOfWork: Symbol.for('DatabaseUnitOfWork'),

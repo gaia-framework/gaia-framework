@@ -6,6 +6,7 @@ import AppRouter from './AppRouter';
 import './pages/Knowledge/KnowledgePage';
 
 const auth = vi.hoisted(() => ({ loggedIn: true, authResolved: true }));
+const integrationsModule = vi.hoisted(() => Promise.withResolvers<void>());
 const embeddingService = vi.hoisted(() => ({
   listImports: vi.fn().mockResolvedValue({ items: [], hasMore: false }),
 }));
@@ -20,7 +21,12 @@ vi.mock('./pages/LoginPage/LoginPage', () => ({
   default: () => <div>Selected native sign-in</div>,
 }));
 vi.mock('./pages/HomePage/AppShell', () => ({ default: () => <Outlet /> }));
+vi.mock('./components/Modals/Settings/integrations/IntegrationsSettings', async () => {
+  await integrationsModule.promise;
+  return { default: () => <h1>Integrations</h1> };
+});
 vi.mock('./pages/Computers/ComputersPage', () => ({ default: () => <h1>Computers</h1> }));
+vi.mock('./pages/Desk/DeskPage', () => ({ default: () => <h1>Personal desk</h1> }));
 vi.mock('./pages/Speech/SpeechPage', () => ({
   default: function MockSpeechPage() {
     return <div>Speech tool: {useParams().mode}</div>;
@@ -29,10 +35,31 @@ vi.mock('./pages/Speech/SpeechPage', () => ({
 
 beforeEach(() => {
   auth.loggedIn = true;
+  auth.authResolved = true;
   embeddingService.listImports.mockClear();
 });
 
 afterEach(cleanup);
+
+describe('Route loading', () => {
+  it.each(['/login', '/integrations/google'])('shows progress while resolving the session at %s', path => {
+    auth.authResolved = false;
+    render(<MemoryRouter initialEntries={[path]}><AppRouter /></MemoryRouter>);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Checking your session…');
+    expect(screen.queryByText('Selected native sign-in')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+
+  it('keeps progress visible while the integrations page loads and clears it once ready', async () => {
+    render(<MemoryRouter initialEntries={['/integrations/google']}><AppRouter /></MemoryRouter>);
+
+    expect(await screen.findByText('Loading page…')).toHaveRole('status');
+    integrationsModule.resolve();
+    expect(await screen.findByRole('heading', { name: 'Integrations' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
 
 describe('Knowledge route', () => {
   it('opens the document workspace directly inside the authenticated app', async () => {
@@ -52,6 +79,13 @@ describe('Knowledge route', () => {
     expect(await screen.findByText('Selected native sign-in')).toBeInTheDocument();
     expect(embeddingService.listImports).not.toHaveBeenCalled();
   });
+});
+
+it.each(['/desk', '/desk/81815bb0-b388-4f38-8d08-c0b664e3cf68'])('labels the tab for %s without disclosing the review identifier', async path => {
+  render(<MemoryRouter initialEntries={[path]}><AppRouter /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Personal desk' })).toBeInTheDocument();
+  expect(document.title).toBe('Personal desk · GAIA');
 });
 
 it('sets the Computers tab title when its route opens', async () => {

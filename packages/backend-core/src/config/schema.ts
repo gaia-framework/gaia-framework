@@ -1645,6 +1645,14 @@ const GithubApp = z.object({
 }).passthrough();
 
 const IntegrationsSchema = z.object({
+  desk: z.object({
+    contactWrites: zBool.default(false),
+    mailDrafts: zBool.default(false),
+    mailOrganization: zBool.default(false),
+    mailSend: zBool.default(false),
+    fileCreation: zBool.default(false),
+    fileChanges: zBool.default(false),
+  }).optional(),
   oauthTokenEncryptionKey: z.string().optional(),
 
   x: Integration.optional(),

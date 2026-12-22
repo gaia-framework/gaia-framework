@@ -1,3 +1,4 @@
+import { deskPaths } from '../../../modules/integrations/infrastructure/api/openapi/Desk.openapi.js';
 import type { HttpApiContract } from '../../../shared/http/openapi/HttpApiContract.js';
 import { adminHttpContract } from '../../../modules/admin/infrastructure/api/v1/openapi/AdminRouter.openapi.js';
 import { authHttpContract } from '../../../modules/auth/infrastructure/api/v1/routers/openapi/AuthRouter.openapi.js';
@@ -27,6 +28,7 @@ export const moduleHttpContracts: readonly HttpApiContract[] = [
   codeReviewWebhookHttpContract,
   executionRunHttpContract,
   integrationsHttpContract,
+  { router: 'DeskController', paths: deskPaths },
   ...workspaceIntegrationHttpContracts,
   notificationsHttpContract,
   usersHttpContract,

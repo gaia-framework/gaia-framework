@@ -1,5 +1,6 @@
 import { withOperationExamples } from '../../../../../shared/http/openapi/contractExamples.js';
 import { integrationsExamples } from './IntegrationsExamples.openapi.js';
+import { deskPermissions } from './WorkspaceIntegrationResponses.js';
 import { z } from 'zod';
 import type { ZodOpenApiOperationObject } from 'zod-openapi';
 import type { HttpApiContract } from '../../../../../shared/http/openapi/HttpApiContract.js';
@@ -202,6 +203,7 @@ export const integrationsHttpContract: HttpApiContract = withOperationExamples(
                   grantedCapabilities: z.array(z.string()).optional(),
                   enabledCapabilities: z.array(z.string()).optional(),
                   missingCapabilities: z.array(z.string()).optional(),
+                  deskPermissions,
                   reconnectRequired: z.boolean().optional(),
                   revocationPending: z.boolean().optional(),
                   status: z.enum(['connected', 'reconnect_required']).optional(),

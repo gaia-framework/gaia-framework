@@ -8,7 +8,8 @@ import type { ToolInvocationContentItem } from '../../../types';
 import ToolApprovalContent from './ToolApprovalContent';
 import ToolInvocationDetails from './ToolInvocationDetails';
 import ToolResultMedia, { type ImageResultKind } from './ToolResultMedia';
-import { hasRenderableToolContent, isInteractiveAnswer } from '../../../utils/toolPresentation';
+import { deskReviewId, hasRenderableToolContent, isInteractiveAnswer } from '../../../utils/toolPresentation';
+import { FiArrowUpRight, FiInbox } from 'react-icons/fi';
 import InteractiveAnswer from '../InteractiveAnswer/InteractiveAnswer';
 import type { AppendedAnswer } from '../InteractiveAnswer/appendAnswers';
 
@@ -69,6 +70,7 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, app
   const imageResult = getImageResultKind(item);
   const musicResult = item.status === 'completed' && item.functionName === 'generate_music';
   const videoResult = item.status === 'completed' && item.functionName === 'generate_video';
+  const reviewId = deskReviewId(item);
 
   const handleApprovalDecision = async (decision: 'approve' | 'reject') => {
     if (!pendingApproval || !onApprovalDecision || submittedApprovals.current.has(pendingApproval.approvalRequestId)) {
@@ -135,6 +137,10 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, app
       {(imageResult || videoResult || musicResult) && (
         <ToolResultMedia value={item.displayResult} imageResult={imageResult} videoResult={videoResult} musicResult={musicResult} />
       )}
+      {reviewId && <a className="desk-review-link" href={import.meta.env.BASE_URL + 'desk/' + reviewId}
+        target="_blank" rel="noopener noreferrer" title="Open the latest version in a new tab">
+        <FiInbox aria-hidden /> Review in Personal desk <FiArrowUpRight aria-hidden />
+      </a>}
       {pendingApproval && (
         <div className="approval-message realtime-approval-message">
           <ToolApprovalContent

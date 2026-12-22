@@ -1,3 +1,4 @@
+import { workspaceAccount, workspaceAccounts } from './WorkspaceAccountResponse.js';
 import { inject, injectable, optional } from 'inversify';
 import type { Request, Response, RequestHandler, Router } from 'express';
 import { z } from 'zod';
@@ -74,7 +75,7 @@ export class MicrosoftIntegrationsController {
     router.get(
       '/microsoft/accounts',
       authenticate,
-      authenticated(async (userId, _req, res) => res.json(await this.service.listAccounts(userId))),
+      authenticated(async (userId, _req, res) => res.json(workspaceAccounts(await this.service.listAccounts(userId)))),
     );
     router.patch(
       '/microsoft/accounts/:id',
@@ -83,13 +84,12 @@ export class MicrosoftIntegrationsController {
       authenticated(async (userId, req, res) => {
         const input = microsoftCapabilitiesUpdateSchema.parse(req.body);
 
-        return res.json(
-          await this.service.setCapabilities(
-            userId,
-            parameter(req.params.id),
-            input.enabledCapabilities,
-          ),
+        const result = await this.service.setCapabilities(
+          userId, parameter(req.params.id), input.enabledCapabilities,
+          ...(input.capabilityVersion ? [input.capabilityVersion] as const : []),
         );
+
+        return res.json({ ...result, account: workspaceAccount(result.account) });
       }),
     );
     router.put(

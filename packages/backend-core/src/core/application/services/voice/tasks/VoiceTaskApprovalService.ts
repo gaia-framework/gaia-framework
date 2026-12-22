@@ -14,6 +14,15 @@ interface ApprovalReply {
   presentation: 'thinking' | 'commentary';
 }
 
+// A short task description can still hide the mailbox or the message behind an opaque ID.
+const screenOnlyMailActions = new Set([
+  'gmail_send', 'outlook_send', 'schedule_mail_briefing', 'track_mail_reply', 'cancel_mail_tracking',
+]);
+
+function needsMailReview(approval: PendingRunApproval) {
+  return approval.gatedToolCalls.some(call => screenOnlyMailActions.has(call.toolName));
+}
+
 function approvalReminder(task: string, approval?: PendingRunApproval) {
   const review = { task, speech: 'A task needs your approval. Please review the request in Activity.' };
   if (approval?.gatedToolCalls.length !== 1) return review;
@@ -96,7 +105,7 @@ export class VoiceTaskApprovalService {
         }))
       });
       // An abbreviated readback must not authorize arguments omitted from speech context.
-      const voiceEligible = approval.gatedToolCalls.length > 0
+      const voiceEligible = !needsMailReview(approval) && approval.gatedToolCalls.length > 0
         && approval.gatedToolCalls.every(call => !!call.toolArgumentsHash)
         && this.text.truncate(description, 300) === description;
       const commandId = `approval:${record.id}:${session.identity.epoch}:${approval.approvalRequestId}`;
@@ -143,7 +152,7 @@ export class VoiceTaskApprovalService {
       this.correlateSpokenDecision(session, record, records);
       const currentTarget = records.find(item => item.runId === target.runId && item.status === 'dispatched');
       const offer = currentTarget?.approvalOffer;
-      const guard = this.offerGuard(source, revision, offer, session, fingerprint)
+      const guard = needsMailReview(approval) ? 'ui_review_required' : this.offerGuard(source, revision, offer, session, fingerprint)
         ?? (record.requestSourceResolution && offer
           && record.requestSourceResolution.earliestContextRevision <= offer.contextRevision ? 'decision_predates_offer' : undefined);
 
@@ -286,7 +295,7 @@ export class VoiceTaskApprovalService {
       contextRevision: session.contextRevision,
       commandId: this.childCommandId('approval-child', session, parent, approval.approvalRequestId, fingerprint),
       accepted: false,
-      voiceEligible: approval.gatedToolCalls.length > 0
+      voiceEligible: !needsMailReview(approval) && approval.gatedToolCalls.length > 0
         && approval.gatedToolCalls.every(call => typeof call.toolArgumentsHash === 'string' && !!call.toolArgumentsHash.trim())
         && this.text.truncate(description, 300) === description
     };
@@ -344,7 +353,7 @@ export class VoiceTaskApprovalService {
     const currentParent = records.find(item => item.id === parent.id && item.runId === parent.runId && item.status === 'dispatched');
     const offer = currentParent?.childApprovalOffers?.[approval.approvalRequestId];
     const fingerprint = this.childFingerprint(child);
-    const guard = this.offerGuard(source, revision, offer, session, fingerprint)
+    const guard = needsMailReview(approval) ? 'ui_review_required' : this.offerGuard(source, revision, offer, session, fingerprint)
       ?? (offer?.generation !== session.identity.generation ? 'offer_from_previous_call' : undefined)
       ?? (record.requestSourceResolution && offer && record.requestSourceResolution.earliestContextRevision <= offer.contextRevision
         ? 'decision_predates_offer' : undefined);

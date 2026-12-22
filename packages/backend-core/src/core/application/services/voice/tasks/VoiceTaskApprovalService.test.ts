@@ -139,6 +139,20 @@ describe('Explicit voice approval authority', () => {
     assert.doesNotMatch(speech, /37|64/);
   });
 
+  for (const toolName of ['gmail_send', 'outlook_send', 'schedule_mail_briefing', 'track_mail_reply', 'cancel_mail_tracking']) {
+    it(`requires the screen for ${toolName} even with a short preview or a prior voice offer`, async () => {
+      const s = await fixture();
+      s.approval.approvalRequestId = 'new-mail-request';
+      s.approval.gatedToolCalls[0].toolName = toolName;
+      await s.service.offer(s.session, s.target, s.approval);
+      assert.match(s.session.context.lastCall.args[1], /UI review/);
+      assert.match(s.session.context.lastCall.args[5].speech, /Activity/);
+      await s.service.decide(s.session, s.decision, s.target, s.approval, 'approve');
+      sinon.assert.notCalled(s.runs.approveRunApproval);
+      assert.equal(s.records()[1].approvalReview?.reason, 'ui_review_required');
+    });
+  }
+
   it('announces exact pending arguments once and records explicit consent through normal approval audit', async () => {
     const s = await fixture();
 

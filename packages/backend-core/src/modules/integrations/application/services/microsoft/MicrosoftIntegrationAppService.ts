@@ -1,3 +1,4 @@
+import { preserveDeskPermissions } from '../../../domain/models/DeskPermissions.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
@@ -20,7 +21,7 @@ import {
 } from '../../../domain/models/MicrosoftCapabilities.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 
-const SERVICES = ['outlook', 'onedrive', 'calendar'] as const;
+const SERVICES = ['outlook', 'onedrive', 'calendar', 'contacts'] as const;
 const LEASE_MS = 30_000;
 const CACHE_WAIT_MS = 30_000;
 const CACHE_POLL_MS = 250;
@@ -257,10 +258,11 @@ export class MicrosoftIntegrationAppService {
     );
   }
 
-  async setCapabilities(userId: string, accountId: string, capabilities: MicrosoftCapability[]) {
+  async setCapabilities(userId: string, accountId: string, capabilities: MicrosoftCapability[], capabilityVersion?: 2) {
     this.ensureEnabled();
 
     const value = await this.account(userId, accountId);
+    capabilities = preserveDeskPermissions(capabilities, value.enabledCapabilities, capabilityVersion);
     if (!(await this.repository.setPolicy(userId, accountId, capabilities, value.version)))
       throw accountChanged();
 
@@ -310,6 +312,7 @@ export class MicrosoftIntegrationAppService {
     userId: string,
     capability: MicrosoftCapability,
     requestedAccountId?: string,
+    additionalCapabilities: readonly MicrosoftCapability[] = [],
   ): Promise<MicrosoftAccount> {
     this.ensureEnabled();
     const service = capability.split('.')[0] as MicrosoftService;
@@ -321,12 +324,10 @@ export class MicrosoftIntegrationAppService {
       });
 
     const value = await this.account(userId, accountId);
-    if (!value.enabledCapabilities.includes(capability)) throw disabled();
-    if (
-      value.reconnectRequired ||
-      !microsoftGrantedCapabilities(value.grantedScopes).includes(capability)
-    )
-      throw reconnect();
+    const required = [capability, ...additionalCapabilities];
+    if (!required.every(item => value.enabledCapabilities.includes(item))) throw disabled();
+    const granted = microsoftGrantedCapabilities(value.grantedScopes);
+    if (value.reconnectRequired || !required.every(item => granted.includes(item))) throw reconnect();
 
     return value;
   }
@@ -339,11 +340,15 @@ export class MicrosoftIntegrationAppService {
       accessToken: string,
       account: MicrosoftAccount,
       assertAuthority: () => Promise<void>,
+      markReconnect: () => Promise<void>,
     ) => Promise<T>,
     abortSignal?: AbortSignal,
+    additionalCapabilities: readonly MicrosoftCapability[] = [],
   ): Promise<T> {
     abortSignal?.throwIfAborted();
-    const selected = await this.authorizedAccount(userId, capability, accountId);
+    const required = [capability, ...additionalCapabilities];
+    const authorize = (id?: string) => this.authorizedAccount(userId, capability, id, additionalCapabilities);
+    const selected = await authorize(accountId);
 
     const owner = randomUUID();
 
@@ -371,17 +376,18 @@ export class MicrosoftIntegrationAppService {
 
     try {
       abortSignal?.throwIfAborted();
-      const acquired = await this.authorizedAccount(userId, capability, selected.providerAccountId);
+      const acquired = await authorize(selected.providerAccountId);
       if (acquired.version !== selected.version) throw accountChanged();
 
       abortSignal?.throwIfAborted();
       const token = await this.identity.acquire(acquired, lease.serializedCache, [
         'User.Read',
-        MICROSOFT_SCOPE_BY_CAPABILITY[capability],
+        ...new Set(required.map(item => MICROSOFT_SCOPE_BY_CAPABILITY[item])),
       ]);
       await renewal;
       if (lost) throw accountChanged();
-      if (!microsoftGrantedCapabilities(token.scopes).includes(capability)) throw reconnect();
+      const tokenGrants = microsoftGrantedCapabilities(token.scopes);
+      if (!required.every(item => tokenGrants.includes(item))) throw reconnect();
 
       const grantedScopes = [...new Set([...acquired.grantedScopes, ...token.scopes])];
       if (
@@ -395,7 +401,7 @@ export class MicrosoftIntegrationAppService {
       )
         throw accountChanged();
 
-      const current = await this.authorizedAccount(userId, capability, selected.providerAccountId);
+      const current = await authorize(selected.providerAccountId);
       if (current.version !== selected.version || lost) throw accountChanged();
 
       abortSignal?.throwIfAborted();
@@ -406,7 +412,7 @@ export class MicrosoftIntegrationAppService {
       const assertAuthority = async () => {
         abortSignal?.throwIfAborted();
         await renewal;
-        const policy = await this.authorizedAccount(userId, capability, selected.providerAccountId);
+        const policy = await authorize(selected.providerAccountId);
         if (lost || policy.version !== selected.version) throw accountChanged();
 
         await renew();
@@ -415,7 +421,9 @@ export class MicrosoftIntegrationAppService {
         abortSignal?.throwIfAborted();
       };
 
-      return await action(token.accessToken, current, assertAuthority);
+      const markReconnect = () => this.repository.markReconnect(userId, selected.providerAccountId, owner);
+
+      return await action(token.accessToken, current, assertAuthority, markReconnect);
     } catch (error) {
       if (error instanceof AppError && error.code === 'microsoft_reconnect_required')
         await this.repository.markReconnect(userId, selected.providerAccountId, owner);

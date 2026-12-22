@@ -31,6 +31,20 @@ describe('KnexGoogleIntegrationRepository', () => {
     expect(await repository.defaults('owner')).to.deep.equal({ drive: 'two' });
   });
 
+  it('allows a new contact default after the previous account disables its last contact grant', async () => {
+    await repository.saveAccount('owner', 'one', ['contacts.read', 'contacts.write', 'gmail.read']);
+    await repository.setDefault('owner', 'contacts', 'one');
+    await repository.setDefault('owner', 'gmail', 'one');
+    await repository.saveAccount('owner', 'one', ['contacts.read', 'gmail.read'], 0);
+    expect(await repository.saveAccount('owner', 'one', [], 0)).to.equal(false);
+    expect(await repository.defaults('owner')).to.deep.equal({ contacts: 'one', gmail: 'one' });
+
+    await repository.saveAccount('owner', 'one', ['gmail.read'], 1);
+    await repository.saveAccount('owner', 'two', ['contacts.read']);
+    await repository.setDefault('owner', 'contacts', 'two', true);
+    expect(await repository.defaults('owner')).to.deep.equal({ contacts: 'two', gmail: 'one' });
+  });
+
   it('updates policies only with current version and cannot resurrect a deleted reconnect target', async () => {
     expect(await repository.saveAccount('owner', 'one', ['gmail.read'])).to.equal(true);
     expect(await repository.saveAccount('owner', 'one', ['gmail.send'])).to.equal(false);

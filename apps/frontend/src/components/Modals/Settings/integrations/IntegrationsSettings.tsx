@@ -375,6 +375,9 @@ const IntegrationsSettings: React.FC = () => {
             </div>
           </div>
         </div>
+        {!detailProvider && <div className="workspace-page-actions">
+          <Button variant="outline-secondary" onClick={() => void navigate('/desk')}>Personal desk</Button>
+        </div>}
       </header>
 
       {integrationError ? (

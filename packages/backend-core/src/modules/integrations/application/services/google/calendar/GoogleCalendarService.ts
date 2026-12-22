@@ -7,7 +7,7 @@ import type {
   CalendarMutationPreview,
   CalendarReadOperation,
   CalendarSummary,
-  ExternalOperationContext
+  CalendarMutationContext
 } from '../../../../../../shared/integrations/calendar/CalendarIntegrationService.js';
 import type { ExternalOperationRepository } from '../../../../domain/ports/repositories/ExternalOperationRepository.js';
 import type { GoogleWorkspaceGateway } from '../../../ports/providers/GoogleWorkspaceGateway.js';
@@ -246,7 +246,7 @@ export class GoogleCalendarService implements CalendarIntegrationService {
   async executeMutation(
     userId: string,
     preview: CalendarMutationPreview,
-    context: ExternalOperationContext
+    context: CalendarMutationContext
   ): Promise<Record<string, unknown>> {
     if (preview.provider !== 'google') throw invalid('Incorrect calendar provider.');
 
@@ -267,7 +267,7 @@ export class GoogleCalendarService implements CalendarIntegrationService {
   private async dispatch(
     userId: string,
     preview: CalendarMutationPreview,
-    context: ExternalOperationContext,
+    context: CalendarMutationContext,
     markDispatched: () => void
   ): Promise<Record<string, unknown>> {
     let credential = await this.accounts.authorizedCredential(userId, 'calendar.write', preview.providerAccountId);
@@ -275,8 +275,12 @@ export class GoogleCalendarService implements CalendarIntegrationService {
     const query = { sendUpdates: preview.sendUpdates, conferenceDataVersion: '1' };
 
     const mutation = await this.mutationRequest(credential, preview, context.operationKey);
+    const recheck = await context.verifyAttendees?.();
     credential = await this.accounts.authorizedCredential(userId, 'calendar.write', preview.providerAccountId);
+    if (String(credential.metadata?.email ?? credential.providerAccountUsername) !== preview.accountEmail)
+      throw new AppError(409, 'Calendar account changed. Request a new approval.', { code: 'calendar_approval_changed' });
     await context.authorizeDispatch!();
+    if (recheck) await recheck();
     context.abortSignal!.throwIfAborted();
     markDispatched();
 
@@ -335,7 +339,7 @@ export class GoogleCalendarService implements CalendarIntegrationService {
   private async reconcileCreate(
     userId: string,
     preview: CalendarMutationPreview,
-    context: ExternalOperationContext
+    context: CalendarMutationContext
   ): Promise<Record<string, unknown> | undefined> {
     const credential = await this.accounts.authorizedCredential(userId, 'calendar.write', preview.providerAccountId);
 

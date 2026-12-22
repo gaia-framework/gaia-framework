@@ -1,3 +1,4 @@
+import { requireWorkspaceRead } from '../../../../../shared/integrations/WorkspaceReadPolicy.js';
 import { inject, injectable } from 'inversify';
 import { IntegrationTypes } from '../../../infrastructure/di/types.js';
 import type {
@@ -50,7 +51,7 @@ export class MicrosoftIntegrationServiceImpl implements MicrosoftIntegrationServ
     operation: Exclude<MicrosoftOperation, 'outlook.send'>,
     args: Record<string, unknown>,
   ) {
-    return this.operations.prepareRead(userId, operation, args);
+    return this.operations.prepareRead(userId, requireWorkspaceRead(operation), args);
   }
 
   execute(
@@ -62,6 +63,6 @@ export class MicrosoftIntegrationServiceImpl implements MicrosoftIntegrationServ
   ) {
     return operation === 'outlook.send'
       ? this.mail.send(userId, args, context)
-      : this.operations.execute(userId, operation, args, abortSignal);
+      : this.operations.execute(userId, requireWorkspaceRead(operation), args, abortSignal);
   }
 }

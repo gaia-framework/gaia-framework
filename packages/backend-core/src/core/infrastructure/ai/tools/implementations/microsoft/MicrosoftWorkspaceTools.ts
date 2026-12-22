@@ -1,4 +1,6 @@
-import { inject, injectable } from 'inversify';
+import { requireWorkspaceRead } from '../../../../../../shared/integrations/WorkspaceReadPolicy.js';
+import { inject, injectable, optional } from 'inversify';
+import type { DeskPreparation } from '../../../../../../shared/integrations/DeskPreparation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
@@ -12,6 +14,8 @@ import type {
 import type { CalendarIntegrationService } from '../../../../../../shared/integrations/calendar/CalendarIntegrationService.js';
 import { SharedTypes } from '../../../../../../shared/di/types.js';
 import { CalendarTool } from '../calendar/CalendarTools.js';
+import type { CalendarRuns, CalendarPrivacy } from '../calendar/CalendarContacts.js';
+import CoreTypes from '../../../../di/types.js';
 import { translateExternalOperationFailure } from '../calendar/CalendarToolFailure.js';
 import { ToolExecutionFailure } from '../../executors/ToolExecutionFailure.js';
 import { translateIntegrationReadFailure } from '../IntegrationReadFailure.js';
@@ -85,7 +89,7 @@ const outlook: Definition[] = [
     operation: 'outlook.send',
     name: 'outlook_send',
     description:
-      'Submit exact sender, recipients, subject, body and attachments for mandatory GAIA approval. Optional replyToMessageId replies to that message. Microsoft acceptance does not confirm delivery. Never resend an uncertain operation.',
+      'For editable Personal desk reviews or a saved Desk attachment use prepare_desk_mail instead. Do not duplicate a pending send. Submit exact sender, recipients, subject, body and attachments for mandatory GAIA approval. Optional replyToMessageId replies to that message. Microsoft acceptance does not confirm delivery. Never resend an uncertain operation.',
     capability: 'outlook.send',
     properties: {
       to: { ...addresses, minItems: 1 },
@@ -192,7 +196,7 @@ abstract class MicrosoftWorkspaceTool extends BaseTool {
 
     return definition.operation === 'outlook.send'
       ? this.microsoft.prepareSend(userId, args as Record<string, unknown>)
-      : this.microsoft.prepareRead(userId, definition.operation, args as Record<string, unknown>);
+      : this.microsoft.prepareRead(userId, requireWorkspaceRead(definition.operation), args as Record<string, unknown>);
   }
 
   getFunctions(): ToolFunctionSpec[] {
@@ -226,7 +230,7 @@ abstract class MicrosoftWorkspaceTool extends BaseTool {
       handler: async (args: Record<string, unknown>, userId, _conversationId, context) => {
         if (definition.operation !== 'outlook.send') {
           try {
-            return await this.microsoft.execute(userId, definition.operation, args, undefined, context?.abortSignal);
+            return await this.microsoft.execute(userId, requireWorkspaceRead(definition.operation), args, undefined, context?.abortSignal);
           } catch (error) {
             translateIntegrationReadFailure(error, context?.abortSignal);
           }
@@ -292,7 +296,10 @@ export class MicrosoftCalendarTool extends CalendarTool {
   constructor(
     @inject(SharedTypes.MicrosoftCalendarService) service: CalendarIntegrationService,
     @inject(SharedTypes.ConfigService) config: ConfigService,
+    @inject(SharedTypes.DeskPreparation) @optional() desk?: DeskPreparation,
+    @inject(CoreTypes.RunRepository) @optional() runs?: CalendarRuns,
+    @inject(CoreTypes.CognitiveMemoryStore) @optional() privacy?: CalendarPrivacy,
   ) {
-    super(service, config, 'microsoft');
+    super(service, config, 'microsoft', desk, runs, privacy);
   }
 }

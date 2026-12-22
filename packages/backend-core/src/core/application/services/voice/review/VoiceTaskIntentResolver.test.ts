@@ -65,6 +65,19 @@ for (const profile of ['legacy', 'scoped'] as const)
       };
     }
 
+    it('reports an oversized goal by schema field without logging mail content or accepting a truncated request', async () => {
+      const s = fixture({
+        action: 'new', interpretation: 'identified_request', evidenceId: 'review', consumedText: 'Draft a reply.',
+        supportingEvidenceIds: ['review'], requestGoal: 'Private mail details '.repeat(10), resolvedInstruction: 'Draft a reply.',
+      });
+
+      await assert.rejects(s.resolver.resolve(s.session, [], 'Draft a reply.', false, false, undefined,
+        { evidenceId: 'review' }), { name: 'VoiceIntentValidationError', message: 'voice_intent_invalid_schema' });
+      const warnings = JSON.stringify(s.logger.warn.args);
+      assert.match(warnings, /requestGoal/);
+      assert.doesNotMatch(warnings, /Private mail details/);
+    });
+
     for (const scenario of [
       {
         name: 'wrong evidence identity',

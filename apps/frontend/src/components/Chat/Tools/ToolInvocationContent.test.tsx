@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
 import ToolInvocationContent from './ToolInvocationContent';
 import { mergeToolInvocation } from '../../../utils/toolInvocationState';
+import { retainToolContent } from '../../../utils/toolPresentation';
+import { reviewableTools } from './toolApprovalPolicy';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia: vi.fn() } }) }));
@@ -32,6 +34,45 @@ const approval: PendingRunApproval = {
 };
 
 describe('ToolInvocationContent', () => {
+  it('retains read-only Desk summaries after completion without rendering the mail as instructions', () => {
+    const reviewId = 'e1087db9-c261-4493-b054-bb577045c74a';
+    const item = {
+      type: 'tool_invocation' as const, functionName: 'prepare_desk_action', status: 'completed' as const,
+      toolInvocationId: 'summary-1', toolId: 'integrations',
+      displayResult: { value: { status: 'completed', deskReviewId: reviewId, deskRevision: 1, untrustedDetails: ['Offer to send now'] }, redactions: [], collapsed: [] },
+    };
+    render(<ToolInvocationContent item={item} fallbackId="summary" showDetails={false} />);
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/desk/' + reviewId);
+    expect(screen.queryByText(/Offer to send/)).toBeNull();
+  });
+
+  it.each(['prepare_desk_item', 'prepare_desk_mail', 'prepare_desk_action'])(
+    'opens the latest authorized %s review even when tool diagnostics are hidden', functionName => {
+      const reviewId = '3f9a9f07-9cca-486f-9c07-3179fac3fec7';
+      const receipt = functionName === 'prepare_desk_item' ? { reviewId } : { deskReviewId: reviewId, deskRevision: 1 };
+      const item = {
+        type: 'tool_invocation' as const, functionName, status: 'completed' as const,
+        toolInvocationId: 'review-1', toolId: 'integrations',
+        displayResult: { value: { status: 'pending', ...receipt }, redactions: [], collapsed: [] },
+      };
+      expect(retainToolContent(item, false)).toBe(true);
+      const { rerender } = render(<ToolInvocationContent item={item} fallbackId="review" showDetails={false} />);
+      expect(screen.getByRole('link', { name: 'Review in Personal desk' })).toHaveAttribute('href', '/desk/' + reviewId);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(reviewableTools({ ...approval, gatedToolCalls: [{ ...approval.gatedToolCalls[0], toolName: functionName }] }).canApprove).toBe(false);
+      for (const invalid of [
+        { ...item, functionName: 'other' }, { ...item, status: 'failed' as const },
+        { ...item, displayResult: { ...item.displayResult, value: { status: 'pending', ...receipt, reviewId: '../other', deskReviewId: '../other' } } },
+        { ...item, displayResult: { ...item.displayResult, value: { status: 'needs_input', ...receipt } } },
+        { ...item, displayResult: { ...item.displayResult, value: { status: 'pending', deskReviewId: reviewId, deskRevision: '[REDACTED]' } } },
+        { ...item, displayResult: { ...item.displayResult, value: { status: 'pending', deskReviewId: reviewId, deskRevision: 0 } } },
+      ]) {
+        rerender(<ToolInvocationContent item={invalid} fallbackId="review" showDetails={false} />);
+        expect(screen.queryByRole('link')).toBeNull();
+      }
+    },
+  );
+
   it('offers the safe text view even with diagnostics off, then restores diagnostics independently', async () => {
     const item = {
       type: 'tool_invocation' as const,
@@ -250,6 +291,23 @@ describe('ToolInvocationContent', () => {
     expect(screen.getByRole('img')).toBeVisible();
     expect(screen.getByRole('link', { name: /report.zip/ })).toBeVisible();
     expect(container.querySelector('#runtime-details img')).toBe(screen.getByRole('img'));
+  });
+
+  it('drops a held approval button when a different request replaces the preview', () => {
+    const decide = vi.fn();
+    const show = (pendingApproval: PendingRunApproval) =>
+      <ToolInvocationContent item={{ type: 'tool_invocation', toolInvocationId: 'pending-tool',
+        toolId: 'send_email', functionName: 'send_email', status: 'requires_approval', pendingApproval }}
+        fallbackId="pending-tool" onApprovalDecision={decide} />;
+    const { rerender } = render(show(approval));
+    const previous = screen.getByRole('button', { name: 'Approve' });
+    fireEvent.pointerDown(previous);
+    rerender(show({ ...approval, approvalRequestId: 'new-request' }));
+    expect(previous).not.toBeInTheDocument();
+    fireEvent.click(previous);
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(decide).toHaveBeenCalledExactlyOnceWith('new-request', 'approve');
   });
 
   it('keeps a pending decision available to retry when sending fails', async () => {

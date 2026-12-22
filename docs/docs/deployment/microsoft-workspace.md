@@ -36,13 +36,17 @@ Configure delegated Microsoft Graph permissions, not application permissions:
 | Read Outlook | `Mail.Read` |
 | Send Outlook | `Mail.Send` |
 | Read OneDrive | `Files.Read` |
+| Find contacts | `Contacts.Read` |
+| Create contacts | `Contacts.ReadWrite` |
+| Save drafts or organize messages | `Mail.ReadWrite` |
+| Create documents in the app folder | `Files.ReadWrite.AppFolder` |
+| Manage supported files elsewhere in OneDrive | `Files.ReadWrite` |
 | Read Calendar | `Calendars.Read` |
 | Manage calendar events | `Calendars.ReadWrite` |
 
 GAIA derives requested permissions from the user's selected capabilities; do not add a static
 `oauth.scopes` list to this provider. Calendar write permission also grants
-provider read access; the user still controls which capabilities GAIA enables. No mailbox modification,
-OneDrive write, calendar-sharing or tenant-wide application permission is required. Tenant administrators
+provider read access; the user still controls which capabilities GAIA enables. [Personal desk](../core-concepts/integrations.md#personal-desk) checks draft, organization, send and file permissions separately. Select the least access needed. Calendar-sharing and tenant-wide application permissions are unnecessary. Tenant administrators
 may require approval for delegated consent. See the [Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference).
 
 ## Configure GAIA
@@ -135,6 +139,8 @@ user license. Successful Graph consent does not establish that entitlement: a te
 SharePoint license can reject valid OneDrive reads even when Outlook and Calendar work. Check service
 availability and licensing with the tenant administrator; broader Graph permissions do not supply a
 missing service license. See [Microsoft's OneDrive provisioning prerequisites](https://learn.microsoft.com/en-us/troubleshoot/sharepoint/sites/troubleshooting-guide-for-sites-stopped-at-provisioning).
+
+Personal desk returns `desk_onedrive_license_required` for the Graph tenant license error. For accounts with OneDrive, Desk checks the [app folder](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder) after approval because accessing that special folder can create it. An inherited sharing grant can prevent GAIA from verifying privacy even when a folder looks private in the picker. GAIA stops before writing content in that case. With `Files.Read` and `Files.ReadWrite` enabled, select an explicitly private destination instead. Desk supports [exact drive-relative paths](https://learn.microsoft.com/en-us/graph/api/driveitem-get?view=graph-rest-1.0) beginning with `/` for recent files that search has not indexed. A path selects a cloud item only. No local filesystem is involved.
 
 For a literal filename such as `report.txt`, an empty first search page also permits one exact-path
 lookup in the selected folder or drive root. This uses Microsoft's supported

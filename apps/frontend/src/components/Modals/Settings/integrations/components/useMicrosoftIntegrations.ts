@@ -9,7 +9,7 @@ const options = {
   provider: 'microsoft' as const,
   label: 'Microsoft',
   storageKey: microsoftTransactionKey,
-  services: ['outlook', 'onedrive', 'calendar'] as const
+  services: ['outlook', 'onedrive', 'calendar', 'contacts'] as const
 };
 
 export function useMicrosoftIntegrations(
