@@ -164,7 +164,10 @@ describe('Muse Realtime Voice worker', () => {
 
     const [update] = socket.messages('conversation.item.create');
     assert.ok(update.item.content[0].text.endsWith('Request declined.'));
-    assert.ok(!socket.sent.slice(1).join('').includes('391'));
+    // The random event ID can contain "391" even when the payload is clean.
+    for (const frame of socket.sent.slice(1)) {
+      assert.ok(!JSON.stringify(JSON.parse(frame).message).includes('391'));
+    }
   });
 
   it('drops unplayed and late audio on barge-in, resumes on the next response and archives only played PCM', () => {
