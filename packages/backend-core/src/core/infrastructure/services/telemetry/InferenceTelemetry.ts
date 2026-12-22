@@ -2,6 +2,8 @@ import {
   context, createNoopMeter, metrics, SpanKind, SpanStatusCode, trace,
   type Attributes, type Meter, type MeterProvider, type Span,
 } from '@opentelemetry/api';
+import { observingRun, recordOperation } from '../../../../shared/utils/diagnostics/RunOperations.js';
+import { providerFailure } from './providerFailure.js';
 import type { ModelRequestUsage } from '../../../domain/models/runs/ModelRequestUsage.js';
 
 const scope = 'gaia.inference';
@@ -22,6 +24,7 @@ export type InferenceOutcome = 'completed' | 'cancelled' | 'failed' | 'incomplet
 export interface InferenceResult {
   usage?: ModelRequestUsage;
   outcome?: InferenceOutcome;
+  failure?: ReturnType<typeof providerFailure>;
 }
 
 // Deployment aliases and model IDs may contain private or user-controlled values.
@@ -44,6 +47,7 @@ function createInstruments(meter: Meter) {
     duration: timing('gen_ai.client.inference.duration', 'Inference attempt through response consumption or failure'),
     firstChunk: timing('gen_ai.client.inference.time_to_first_chunk', 'Time to first streamed provider event'),
     firstText: timing('gaia.model.time_to_first_text', 'Time to first streamed non-reasoning text delta'),
+    failures: meter.createCounter('gaia.model.failures', { description: 'Inference failures by bounded reason' }),
     reports: meter.createCounter('gaia.model.usage_reports', { description: 'Coverage of provider-reported tokens and cost per attempt' }),
     cost: meter.createCounter('gaia.model.reported_cost_microunits', { description: 'Reported cost in micro-units without estimates' }),
     input: tokens('input_tokens', 'Reported input tokens, including cached input'),
@@ -79,6 +83,7 @@ function tokenCoverage(usage: ModelRequestUsage) {
 
 /** One SDK invocation, or one HTTP hop where the SDK already exposes physical usage. */
 export class InferenceTelemetry {
+  private readonly at = new Date().toISOString();
   private readonly started = performance.now();
   private ended = false;
   private chunkSeen = false;
@@ -121,19 +126,43 @@ export class InferenceTelemetry {
   }
 
   fail(error: unknown, signal?: AbortSignal | null, usage?: ModelRequestUsage): void {
-    const cancelled = signal?.aborted || (error instanceof Error &&
-      ['AbortError', 'APIUserAbortError', 'OperationCancelledError'].includes(error.name));
+    // Some SDKs turn a deadline into a generic AbortError. The signal retains the cause.
+    if (signal?.aborted) {
+      const failure = providerFailure(signal.reason);
+      if (failure.reason === 'provider_timeout') {
+        this.finish({ outcome: 'failed', usage, failure });
+      } else {
+        this.finish({ outcome: 'cancelled', usage });
+      }
+      return;
+    }
 
-    this.finish({ outcome: cancelled ? 'cancelled' : 'failed', usage });
+    const cancelled = error instanceof Error &&
+      ['AbortError', 'APIUserAbortError', 'OperationCancelledError'].includes(error.name);
+
+    this.finish({ outcome: cancelled ? 'cancelled' : 'failed', usage, failure: cancelled ? undefined : providerFailure(error) });
   }
 
-  finish({ outcome = 'completed', usage = {} }: InferenceResult): void {
+  finish({ outcome = 'completed', usage = {}, failure }: InferenceResult): void {
     if (this.ended) return;
 
     this.ended = true;
 
     try {
+      if (outcome === 'failed') failure ??= { reason: 'unknown' };
       const status: Attributes = { 'gaia.outcome': outcome };
+      recordOperation({
+        kind: 'model', at: this.at, durationMs: Math.round(this.elapsed() * 1000), status: outcome,
+        provider: String(this.labels['gen_ai.provider.name']), model: String(this.labels['gaia.model.family']),
+        inputTokens: reported(usage.inputTokens) ? usage.inputTokens : undefined,
+        outputTokens: reported(usage.outputTokens) ? usage.outputTokens : undefined,
+        ...failure,
+      });
+      if (failure) {
+        this.span.setAttribute('gaia.failure.reason', failure.reason);
+        if (failure.httpStatus) this.span.setAttribute('http.response.status_code', failure.httpStatus);
+        this.meter?.failures.add(1, { ...this.labels, reason: failure.reason });
+      }
 
       if (outcome === 'failed' || outcome === 'incomplete') {
         status['error.type'] = outcome;
@@ -177,7 +206,7 @@ export class InferenceTelemetry {
 export function startInference(model: string, operation: Operation, stream: boolean): InferenceTelemetry | undefined {
   try {
     const meter = instruments();
-    if (!meter && !trace.getActiveSpan()?.isRecording()) return undefined;
+    if (!meter && !observingRun() && !trace.getActiveSpan()?.isRecording()) return undefined;
 
     return new InferenceTelemetry(model, operation, stream, meter);
   } catch {

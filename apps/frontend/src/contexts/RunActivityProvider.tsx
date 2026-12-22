@@ -606,6 +606,11 @@ export const RunActivityProvider: React.FC<{ children: React.ReactNode }> = ({ c
         activeRecoveryControllersRef.current.set(conversationId, lifecycleController);
 
         const deferredRecovery = deferredRecoveredRunsRef.current.get(conversationId);
+        const recoveryKey = 'recovery:' + record.runId;
+        if (deferredRecovery?.runId !== record.runId) {
+          runChatService.experience?.forget(recoveryKey);
+          runChatService.experience?.start(recoveryKey, ['caught_up']);
+        }
 
         recovery = deferredRecovery?.runId === record.runId
           ? deferredRecovery.recovery
@@ -625,6 +630,7 @@ export const RunActivityProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
 
         deferredRecoveredRunsRef.current.delete(conversationId);
+        runChatService.experience?.finish(recoveryKey, 'caught_up');
 
         const messagesForConversation = messagesRef.current.get(conversationId) ?? [];
 

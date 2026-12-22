@@ -1,4 +1,6 @@
 import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import { contextCounts, withinRun } from '../../../../shared/utils/diagnostics/RunOperations.js';
+import type { RunDiagnosticSink } from '../../../domain/ports/services/runs/RunDiagnosticSink.js';
 import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
 import { prepareMemoryRange } from '../../../domain/ports/services/RunMemoryContext.js';
 import { sourceText } from '../../../domain/services/memory/MemorySourceText.js';
@@ -203,6 +205,7 @@ export class RunAppServiceImpl implements RunAppService {
     @inject(SharedTypes.ComputerAppService) @optional() private readonly computers?: ComputerAppService,
     @inject(CoreTypes.ImageEditingAppService) @optional() private readonly imageEditing?: ImageEditingAppService,
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+    @inject(CoreTypes.RunDiagnosticSink) @optional() private readonly diagnostics?: RunDiagnosticSink,
   ) {}
 
 
@@ -514,6 +517,7 @@ export class RunAppServiceImpl implements RunAppService {
         },
       );
 
+      contextCounts({ admittedMessages: trimmedMessageHistory.length });
       recordTelemetry(() => this.metricsService.incrementModelRequest(model));
       const now = new Date();
 
@@ -741,7 +745,13 @@ export class RunAppServiceImpl implements RunAppService {
 
     });
 
-    return this.traces?.stage?.('admission', admit) ?? admit();
+    const execute = () => this.traces?.stage?.('admission', admit) ?? admit();
+    const sink = this.diagnostics;
+    if (!sink?.enabled) return execute();
+
+    return withinRun(execute, (batch, created) => {
+      if (created?.runId) sink.submit(created.runId, batch);
+    }, { phase: 'admission', observer: sink });
   }
 
   private async resolveRunPlacement(request: CreateRunRequestDto, startedAt: number, explicitPlacementOnly: boolean) {

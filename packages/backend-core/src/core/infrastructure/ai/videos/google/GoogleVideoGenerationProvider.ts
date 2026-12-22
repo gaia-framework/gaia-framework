@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import type { GoogleGenAI, GenerateVideosOperation } from '@google/genai';
 import {
   GenerateVideoParams,
@@ -168,7 +169,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     if (connection.kind === 'vertex') {
       const limit = omniOutputByteLimit(this.configService.getOptionalNumber('objectStorage.maxGeneratedVideoBytes'));
       if (!video || (video.mimeType && video.mimeType !== 'video/mp4') || (video.uri && video.videoBytes)) throw new Error('Invalid Vertex video response.');
-      if (video.uri && output) return output.read(video.uri, limit, signal);
+      if (video.uri && output) return mediaStage('video', 'download', () => output.read(video.uri!, limit, signal));
       if (video.videoBytes) return decodeOmniVideo(video.videoBytes, limit);
 
       throw new Error('Missing Vertex video output.');
@@ -176,7 +177,7 @@ export class GoogleVideoGenerationProvider implements VideoGenerationProvider {
     if (!video?.uri) throw new Error('Missing video download.');
 
     try {
-      return await downloadOmniVideo(video.uri, connection.apiKey, signal, fetch, Number.MAX_SAFE_INTEGER);
+      return await mediaStage('video', 'download', () => downloadOmniVideo(video.uri!, connection.apiKey, signal, fetch, Number.MAX_SAFE_INTEGER));
     } catch {
       throwIfVideoAborted(signal, true);
       throw new Error('The generated video could not be downloaded.');

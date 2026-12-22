@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
 import { ideogramVideoModels } from '../../../../domain/models/videos/IdeogramVideoModels.js';
@@ -92,9 +93,9 @@ export class IdeogramVideoGenerationProvider implements VideoGenerationProvider 
 
     return videoProviderRequest(async () => {
       const [url] = mediaUrls(await api.waitForVideo(id, signal), 1);
-      const { buffer } = await this.media.fetch(url, {
+      const { buffer } = await mediaStage('video', 'download', () => this.media.fetch(url, {
         defaultMimeType: 'video/mp4', maximumBytes: 128 * 1024 ** 2, timeoutMs: 60_000, abortSignal: signal,
-      });
+      }));
       if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
         throw new Error('Ideogram returned an invalid MP4.');
       }

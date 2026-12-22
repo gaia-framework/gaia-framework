@@ -39,9 +39,9 @@ In the current architecture, runs are also the preferred execution primitive for
 
 ## Run inspector
 
-In the web client, open **More → Inspect run** on an assistant reply. For work without a
-saved reply, choose **Inspect run** beside the run status, including failed or cancelled
-Runs. **Refresh** updates the snapshot while keeping expanded sections open. In a long
+Open the actions menu on an assistant reply and choose **Inspect run** on the web,
+Android, Windows or Apple clients. For work without a saved reply, use the Run status
+action, including failed or cancelled Runs. Availability depends on server support. **Refresh** updates the snapshot while keeping expanded sections open. In a long
 timeline, **Show all events** reveals the middle entries. The last entry stays visible in
 the shorter view. **Inspect subagent** opens a child Run with its own usage and history.
 
@@ -49,8 +49,8 @@ The inspector reads saved execution metadata on demand. It works when OpenTeleme
 The timeline orders records by creation time and shows each record’s current state. Elapsed
 time includes queueing, pauses and approvals. An approval row shows the time from request to
 decision when both timestamps exist. A tool row shows the recorded status. Its timestamp is
-the first record of that invocation, so it cannot establish tool duration. For per-attempt
-timings, use [OpenTelemetry](../using-gaia/metrics.md). When captured, the admission trace ID
+the first record of that invocation, so it cannot establish tool duration. Expand the
+execution timings for measured intervals. When captured, the admission trace ID
 under **Context and identifiers** identifies the initial request. To find the individual
 worker attempts, choose **Copy Loki query** and [follow the Run in Grafana](../using-gaia/metrics.md#follow-a-run-in-grafana).
 
@@ -70,9 +70,23 @@ worker attempts, choose **Copy Loki query** and [follow the Run in Grafana](../u
   reservations without pricing. Values use the deployment’s micro-units. Budget holds never
   increase displayed spending. Estimates use the captured rates when token pricing covers
   all usage. Consult your provider for final charges.
-- The view covers one Run and the latest 100 records in each category. If a limit applies,
-  totals refer only to the displayed records. Retention can remove snapshots or events
-  before the Run itself expires. Missing records do not prove an action never occurred.
+- The main timeline covers one Run and the latest 100 records per category. Tree totals
+  add available descendant reservations once, separately from the selected Run's figures.
+  The tree follows up to eight levels with at most 63 descendants and 500 descendant
+  reservations. A partial tree is a lower bound on recorded usage. Parallel work overlaps.
+- Execution timings show measured attempts, model calls, tool executions, preparation,
+  context, memory, retries and delivery where available. Durations can nest. A media
+  download inside a provider request is already included in its parent's duration.
+  Do not sum the bars to derive elapsed time. A repeated-tool warning means at least
+  four consecutive calls to the same tool in an attempt. Intentional batches can trigger it.
+- Workers submit a bounded batch asynchronously. Refresh after completion to include late
+  measurements. Inspection reads the latest ten batches, up to 200 operation intervals,
+  plus the retained approval windows. Truncation, shutdown, storage outages and retention
+  can all leave gaps. Missing evidence does not prove an action never occurred.
+- Memory diagnostics show candidate counts and selection limits. Lexical and semantic
+  results can overlap. A candidate count is not a count of distinct memories used by the
+  model. Context utilization compares input tokens before preparation with available input
+  budget. A value above 100% can precede successful compaction.
 
 ### Access and export
 
@@ -80,8 +94,14 @@ Authenticated owners can read `GET /api/v1/runs/{runId}/inspection` or use
 `client.runs.getRunInspection(runId, { signal })` in the browser and Node SDKs.
 The endpoint returns HTTP 404 for both missing and inaccessible Runs and keeps responses
 out of browser caches. It omits prompts, transcripts, private reasoning, event payloads,
-tool arguments and results. Installed native clients can continue using the existing
-Run API unchanged.
+tool arguments and results. Copy identifiers and the Loki query only for authorized
+operators. They identify an individual Run.
+
+The owner can rate a finished Run. A later submission replaces that Run's rating.
+A negative rating can include one fixed reason. Free-form comments are not accepted.
+The API uses `POST /api/v1/runs/{runId}/feedback` and
+`GET /api/v1/runs/{runId}/inspection/sample`. The Node and browser SDKs expose
+`rateRun` and `getRunEvaluationSample`. See [turning ratings into regression cases](../using-gaia/agent-evaluations.md#review-a-rated-run).
 
 **Export evaluation sample** downloads a local JSON file containing outcomes and available
 measurements. The file omits identifiers and content, and assigns aliases to custom tools.

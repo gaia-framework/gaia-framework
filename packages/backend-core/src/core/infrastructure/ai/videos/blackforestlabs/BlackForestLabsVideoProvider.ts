@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
 import {
@@ -60,12 +61,12 @@ export class BlackForestLabsVideoProvider implements VideoGenerationProvider {
     const task = await videoProviderRequest(() => submitFluxVideo(body, key, signal), signal, 'creation');
     return videoProviderRequest(async () => {
       const url = await waitForFluxVideo(task, key, signal);
-      const { buffer } = await this.media.fetch(url, {
+      const { buffer } = await mediaStage('video', 'download', () => this.media.fetch(url, {
         defaultMimeType: 'video/mp4',
         maximumBytes: fluxVideoOutputByteLimit(input.resolution),
         timeoutMs: 60_000,
         abortSignal: signal,
-      });
+      }));
       if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
         throw new Error('Black Forest Labs returned an invalid MP4.');
       }

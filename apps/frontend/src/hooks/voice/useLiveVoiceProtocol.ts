@@ -1,3 +1,4 @@
+import { VoicePlaybackMeasurement } from '../../telemetry/VoicePlaybackMeasurement';
 import type { CameraStreamOptions } from './streamCallVideo';
 import type { DecideMotion } from '../../utils/voice/companionDirection';
 import { VoicePresence } from '../../utils/voice/VoicePresence';
@@ -86,7 +87,8 @@ function selectedDelegation(model: VoiceModel, mode: VoiceDelegationMode | undef
 }
 
 export function useLiveVoiceProtocol(options: Options) {
-  const { realtimeService, mediaService, insightsService } = useServices();
+  const { realtimeService, mediaService, insightsService, runChatService } = useServices();
+  const [playback] = useState(() => new VoicePlaybackMeasurement(runChatService?.experience));
   const callbacks = useRef(options);
   callbacks.current = options;
   const session = useRef<LiveVoiceSession | undefined>(undefined);
@@ -168,6 +170,7 @@ export function useLiveVoiceProtocol(options: Options) {
     presence.clear();
     rtcReadiness.current = { browser: false, worker: false };
     callbacks.current.stopMicrophone();
+    playback.clear();
     player.current?.clear();
     const report = player.current?.report();
 
@@ -182,7 +185,7 @@ export function useLiveVoiceProtocol(options: Options) {
     const media = player.current;
     player.current = undefined;
     void media?.close();
-  }, [presence, previews]);
+  }, [playback, presence, previews]);
 
   const [recovery] = useState(() => new VoiceConnectionRecovery({
     prepare: async (id, signal) => {
@@ -413,6 +416,7 @@ export function useLiveVoiceProtocol(options: Options) {
         reports.current = setInterval(() => {
           const report = player.current?.report();
 
+          if (report) playback.progress(report.playedSamples, outputMutedRef.current);
           if (report)
             voiceTiming('playback.pcm', { ...report, sessionId: event.sessionId }, 1000);
 
@@ -438,13 +442,16 @@ export function useLiveVoiceProtocol(options: Options) {
         }, 250);
         break;
       case 'voice.audio.delta':
-        player.current?.enqueue(String(payload.audio), Number(payload.audioSequence), outputMutedRef.current);
+        if (player.current) {
+          playback.enqueue(player.current, event.sessionId, String(payload.audio), Number(payload.audioSequence), outputMutedRef.current);
+        }
         if (!outputMutedRef.current)
           presence.output(String(payload.audio), Number(payload.audioSequence), () => player.current?.report());
         break;
       case 'voice.playback.clear':
         if (payload.reason === 'interrupted') previews.clear('assistant');
         presence.clear(true);
+        playback.clear();
         player.current?.clear();
         break;
       case 'voice.caption.preview':
@@ -594,7 +601,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
         break;
     }
-  }, [presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness, configureVideo]);
+  }, [playback, presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness, configureVideo]);
 
   const preparePlayback = useCallback((model?: VoiceModel) => {
     if (model)
@@ -665,6 +672,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
     previews.clear();
     presence.clear();
+    playback.clear();
     player.current?.reset();
 
     if (!recoverySessionId.current) {
@@ -711,7 +719,7 @@ export function useLiveVoiceProtocol(options: Options) {
       },
       voiceInstructions: recoverySessionId.current ? undefined : voiceInstructions
     });
-  }, [presence, previews, receive, preparePlayback]);
+  }, [playback, presence, previews, receive, preparePlayback]);
 
   const accept = useCallback((data: string) => {
     try {
@@ -877,6 +885,7 @@ export function useLiveVoiceProtocol(options: Options) {
     generation.current++;
     clearTimeout(closeTimer.current);
     callbacks.current.stopMicrophone();
+    playback.clear();
     player.current?.clear();
     session.current?.transportClosed();
     closeTransport.current();
@@ -884,7 +893,7 @@ export function useLiveVoiceProtocol(options: Options) {
     fallback.current = false;
     connectTransport.current = connect;
     recovery.begin();
-  }, [recovery]);
+  }, [playback, recovery]);
 
   return {
     sessionId,
@@ -946,6 +955,7 @@ export function useLiveVoiceProtocol(options: Options) {
 
       if (muted) {
         presence.clear();
+        playback.clear();
         player.current?.clear();
       }
 

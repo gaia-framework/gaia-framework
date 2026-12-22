@@ -107,3 +107,46 @@ tests:
       - eval_time: 12m
         alertname: GaiaToolErrorsElevated
         exp_alerts: []
+
+  - name: Collector queue pressure excludes idle exporters and zero capacity
+    interval: 30s
+    input_series:
+      - series: 'otelcol_exporter_queue_size{exporter="busy"}'
+        values: '81x16'
+      - series: 'otelcol_exporter_queue_capacity{exporter="busy"}'
+        values: '100x16'
+      - series: 'otelcol_exporter_queue_size{exporter="disabled"}'
+        values: '1x16'
+      - series: 'otelcol_exporter_queue_capacity{exporter="disabled"}'
+        values: '0x16'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GaiaCollectorQueuePressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: telemetry
+              exporter: busy
+            exp_annotations:
+              summary: Telemetry exporter queue above 80%
+              description: Check the downstream exporter and reduce pressure before the bounded buffer fills.
+
+  - name: Failed and refused signals can have identical collector labels
+    interval: 30s
+    input_series:
+      - series: 'otelcol_receiver_refused_log_records{receiver="otlp"}'
+        values: '0+1x12'
+      - series: 'otelcol_receiver_refused_spans{receiver="otlp"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GaiaCollectorSignalFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: telemetry
+            exp_annotations:
+              summary: Telemetry pipeline reporting failures
+              description: Inspect receiver refusals and export failures. A failed attempt can still recover on retry.

@@ -1,3 +1,4 @@
+import { observeToolStart, observingRun, recordOperation, startOperation } from '../../../../../shared/utils/diagnostics/RunOperations.js';
 import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
 import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { builtinToolCategory } from './ToolTelemetry.js';
@@ -58,6 +59,7 @@ export class DefaultToolExecutor implements ToolExecutor {
 
   observeReplay(toolName: string, status: 'succeeded' | 'failed' | 'skipped'): void {
     const { category, attributes } = toolTelemetry(toolName);
+    recordOperation({ kind: 'tool', name: category, at: new Date().toISOString(), status: 'replayed_' + status });
     this.metrics?.incrementCounter('run_tool_replays_total', 1, { category, status });
     trace.getActiveSpan()?.addEvent('gaia.tool.replay', { category, status, ...attributes });
   }
@@ -308,9 +310,10 @@ export class DefaultToolExecutor implements ToolExecutor {
   private async observeInvocation(params: ToolExecutorExecuteParams, invoke: () => Promise<unknown>): Promise<unknown> {
     const metrics = this.metrics;
     const { toolName } = params;
-    if (!metrics || metrics.isEnabled?.() === false) return this.completedToolResult(toolName, await invoke());
+    if ((!metrics || metrics.isEnabled?.() === false) && !observingRun()) return this.completedToolResult(toolName, await invoke());
 
     const { category, attributes } = toolTelemetry(toolName);
+    const timing = startOperation();
     const started = performance.now();
 
     return trace.getTracer('gaia.tools').startActiveSpan('execute_tool', {
@@ -319,6 +322,7 @@ export class DefaultToolExecutor implements ToolExecutor {
       let outcome = 'completed';
 
       try {
+        observeToolStart(toolName);
         const result = this.completedToolResult(toolName, await invoke());
         recordTelemetry(() => {
           if (returnedToolError(toolName, category, result)) outcome = 'error';
@@ -335,8 +339,9 @@ export class DefaultToolExecutor implements ToolExecutor {
           span.setAttribute('gaia.outcome', outcome);
           if (outcome === 'error') span.setStatus({ code: SpanStatusCode.ERROR });
           span.end();
-          metrics.incrementCounter('run_tool_invocations_total', 1, { category, outcome });
-          metrics.recordHistogram('run_tool_duration_ms', elapsed, { category, outcome });
+          recordOperation({ kind: 'tool', name: category, ...timing(), status: outcome });
+          metrics?.incrementCounter('run_tool_invocations_total', 1, { category, outcome });
+          metrics?.recordHistogram('run_tool_duration_ms', elapsed, { category, outcome });
         });
       }
     });

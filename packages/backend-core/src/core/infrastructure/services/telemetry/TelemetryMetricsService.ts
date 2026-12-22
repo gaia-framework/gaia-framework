@@ -30,6 +30,7 @@ const BYTES = [128, 512, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 167
 const QUEUE_GAUGES = new Set(['run_queue_depth', 'run_active_count', 'run_oldest_queued_age_ms']);
 
 function histogramBoundaries(name: string, unit?: string): number[] | undefined {
+  if (name === 'run_context_utilization_percent') return [10, 25, 50, 75, 80, 90, 95, 100, 110, 125, 150, 200];
   if (name === 'run_context_input_tokens') return TOKENS;
   if (name === 'run_approval_wait_ms') return [...MILLISECONDS, 21_600_000, 86_400_000, 604_800_000];
   if (unit === 'ms' || name.endsWith('_ms')) return MILLISECONDS;
@@ -61,6 +62,17 @@ const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
 
 const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
   run_queue_sample_timestamp_seconds: { description: 'Unix timestamp of the most recent successful queue snapshot' },
+  run_release_attempt_ms: { description: 'Worker wall time by release and execution error' },
+  run_client_experience_ms: { description: 'Opt-in local client timings, never server timing or billing evidence' },
+  voice_result_submission_ms: { description: 'Time from terminal run to submitting its result on an active voice session' },
+  voice_result_delivery_total: { description: 'Voice task delivery transitions, not proof of speech playback' },
+  run_diagnostics_dropped_total: { description: 'Diagnostic batches skipped due to capacity or storage errors' },
+  run_diagnostic_warnings_total: { description: 'Attempts with a diagnostic warning' },
+  run_feedback_submissions_total: { description: 'Accepted feedback submissions, including edits' },
+  run_sdk_retries_total: { description: 'Additional physical sends observed by instrumented SDKs' },
+  run_sdk_backoff_ms: { description: 'Cumulative backoff for calls with retries or interrupted waits' },
+  run_context_exclusions_total: { description: 'Baseline memory omissions by selection boundary' },
+  run_context_utilization_percent: { description: 'Input before preparation relative to usable tokens' },
   run_attempts_total: { description: 'Worker execution attempts including resumptions, by observed exit state' },
   run_attempt_duration_ms: { description: 'Worker time per execution attempt, excluding parked time', unit: 'ms' },
   run_context_input_tokens: { description: 'Measured context input tokens per preparation, including recovery' },

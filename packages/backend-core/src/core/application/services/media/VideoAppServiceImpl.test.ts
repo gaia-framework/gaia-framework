@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { withinRun, type Operation } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import sinon from 'sinon';
 import type { Media } from '../../../domain/models/media/Media.js';
 import type { MediaRepository } from '../../../domain/ports/repositories/media/MediaRepository.js';
@@ -45,8 +46,10 @@ describe('VideoAppServiceImpl', () => {
         }
         const service = new VideoAppServiceImpl(videos, logger, media, repository, delivery);
         let failure: unknown;
+        const operations: Operation[] = [];
         try {
-          await service.generateVideo('owner', 'synthetic', undefined, {}, signal.signal);
+          await withinRun(() => service.generateVideo('owner', 'synthetic', undefined, {}, signal.signal),
+            batch => operations.push(...batch.operations));
         } catch (error) {
           failure = error;
         }
@@ -57,6 +60,11 @@ describe('VideoAppServiceImpl', () => {
         });
         expect((failure as Error).message).not.to.include('private');
         expect(videos.generateVideo.calledOnce).to.equal(true);
+        const stages = operations.filter(op => op.kind === 'media').map(op => [op.name, op.status]);
+        expect(stages).to.deep.equal(phase === 'delivery'
+          ? [['video_provider', 'completed'], ['video_save', 'completed'], ['video_delivery', 'failed']]
+          : [['video_provider', 'completed'], ['video_save', 'failed']]);
+        expect(JSON.stringify(operations)).not.to.include('private');
       } finally {
         sandbox.restore();
       }
