@@ -8,6 +8,7 @@ import { AggregationTemporality, InMemoryMetricExporter, MeterProvider, Periodic
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import type { ResponseStreamEvent } from 'openai/resources/responses/responses.js';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions.js';
+import { observeMediaCost, observeSettlement } from '../../../../shared/utils/diagnostics/CostObservations.js';
 import { ConfigService } from '@gaia-framework/config';
 import { ToolRoundBudget } from '../../../domain/services/runs/ToolRoundBudget.js';
 import { executeProviderChat } from '../../ai/llm/execution/ProviderChatExecution.js';
@@ -66,6 +67,30 @@ describe('Inference telemetry', () => {
 
     return { spans, metric };
   }
+
+  it('separates role, settlement source, pricing gaps and flat media rates without private labels', async () => {
+    const model = 'sand-ai/magi-2';
+    const config = sandbox.createStubInstance(ConfigService);
+    config.getOptional.returns([{ operation: 'video', model, microUnitsPerOperation: 0 }]);
+    observeMediaCost(config, 'video', model);
+    observeMediaCost(config, 'image', 'sensitive/sensitive');
+    const request = { model: 'google/gemini-flash', role: 'subagent' as const, tokensComplete: true };
+    observeSettlement({ ...request, first: true, estimated: 70 });
+    observeSettlement({ ...request, first: false, replaced: 70, reported: 45 });
+    observeSettlement({ ...request, first: false });
+
+    const { metric } = await captured();
+    const media = metric('gaia.media.provider_completions');
+    assert.deepEqual(media?.map(row => row.attributes), [
+      { operation: 'video', provider: 'sand-ai', family: 'magi', pricing: 'estimated' },
+      { operation: 'image', provider: 'other', family: 'other', pricing: 'unknown' },
+    ]);
+    assert.deepEqual(metric('gaia.media.estimated_cost_microunits')?.map(row => row.value), [0]);
+    assert.deepEqual(metric('gaia.run.first_settlements')?.map(row => row.value), [1]);
+    assert.deepEqual(metric('gaia.run.cost_microunits')?.map(row => [row.attributes.source, row.value]), [
+      ['estimated', 70], ['reported', 45], ['estimate_replaced', 70],
+    ]);
+  });
 
   it('counts a rejected context, the retry, and the post-tool continuation separately, without changing settlement', async () => {
     const executor = sandbox.createStubInstance(DefaultToolExecutor);

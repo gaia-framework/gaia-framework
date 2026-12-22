@@ -29,6 +29,18 @@ describe('Run operation evidence', () => {
     assert(!/private-name|invalid/.test(JSON.stringify(batches)));
   });
 
+  it('distinguishes the first measured context from later prepared inputs', async () => {
+    const records: OperationBatch[] = [];
+    await withinRun(async () => {
+      contextCounts({ preparedInputTokens: undefined });
+      contextCounts({ preparedInputTokens: 0 });
+      contextCounts({ preparedInputTokens: 200 });
+    }, batch => records.push(batch));
+
+    assert.equal(records[0].context.firstPreparedInputTokens, 0);
+    assert.equal(records[0].context.preparedInputTokens, 200);
+  });
+
   it('preserves successful results and the original error even if the writer fails', async () => {
     const fail = () => { throw new Error('unavailable'); };
     assert.equal(await withinRun(async () => 42, fail), 42);
@@ -90,6 +102,17 @@ describe('Run operation evidence', () => {
     assert.equal(FeedbackSchema.safeParse({ rating: 'negative', text: 'private' }).success, false);
     const sample = { stage: 'first_text', durationMs: 0 };
     for (const platform of ['web', 'android', 'ios', 'windows']) {
+      const event = { stage: 'first_text', outcome: 'started', count: 1 };
+      const batch = { platform, samples: [], coverage: [event] };
+      assert(ExperienceSchema.safeParse(batch).success);
+      assert(!ExperienceSchema.safeParse({ ...batch, coverage: [] }).success);
+      assert(!ExperienceSchema.safeParse({ ...batch, coverage: [event, event] }).success);
+
+      for (const bad of [{ count: 0 }, { count: 1_000_001 }, { outcome: 'received' }, { userId: 'private' }]) {
+        assert(!ExperienceSchema.safeParse({ ...batch, coverage: [{ ...event, ...bad }] }).success);
+      }
+
+      assert(ExperienceSchema.safeParse({ platform, samples: [sample], coverage: [] }).success);
       assert(ExperienceSchema.safeParse({ platform, samples: [sample] }).success);
       assert(!ExperienceSchema.safeParse({ platform, samples: Array(25).fill(sample) }).success);
       assert(!ExperienceSchema.safeParse({ platform, samples: [{ ...sample, runId: 'private' }] }).success);

@@ -137,6 +137,8 @@ async function verifySignals() {
     run_release_attempt_ms_count: 14,
     run_feedback_submissions_total: 2,
     run_client_experience_ms_count: 2,
+    run_client_measurements_total: 8,
+    gaia_run_first_settlements_total: 14,
     runs_completed_total: 12,
     run_attempts_total: 14,
     run_approval_requests_total: 2,
@@ -391,9 +393,19 @@ try {
     if (res.status === 204 || path === 'auth/logout') return {};
     return res.json();
   }
-  const config = z.object({ sampleRate: z.number() }).parse(await api('runs/experience/config'));
+  const config = z.object({
+    sampleRate: z.number(), coverageEnabled: z.boolean(), conversationInspectionEnabled: z.boolean(),
+  }).parse(await api('runs/experience/config'));
   assert.equal(config.sampleRate, enabled ? 1 : 0);
-  await api('runs/experience', { platform: 'web', samples: [
+  assert.equal(config.coverageEnabled, enabled);
+  assert.equal(config.conversationInspectionEnabled, true);
+  await api('runs/experience', { platform: 'web', samples: [], coverage: [
+    { stage: 'first_text', outcome: 'started', count: 2 },
+    { stage: 'first_text', outcome: 'discarded', count: 1 },
+    { stage: 'final_render', outcome: 'started', count: 2 },
+    { stage: 'final_render', outcome: 'dropped', count: 1 },
+  ] });
+  await api('runs/experience', { platform: 'web', coverage: [], samples: [
     { stage: 'first_text', durationMs: 37 }, { stage: 'final_render', durationMs: 55 },
   ] });
   const durations: number[] = [];
@@ -434,6 +446,23 @@ try {
     assert.equal(!!report.admissionTraceId, enabled);
     const invoked = scenario === 'text' ? 1 : 2;
     checkUsage(report.usage, receipt, invoked);
+
+    const page = await api('runs/conversations/' + chat.id + '/inspection');
+    assert(!JSON.stringify(page).includes('private-marker'));
+    const revision = z.object({ tools: z.string(), instructions: z.string(), settings: z.string(), agent: z.string() });
+    const summary = z.object({
+      turns: z.array(z.object({ runId: z.string(), model: z.string(), versions: revision })).length(1),
+      partial: z.boolean(),
+      usage: inspection.shape.usage,
+      models: z.array(z.object({ model: z.string(), usage: inspection.shape.usage })).length(1),
+    }).parse(page);
+
+    assert.equal(summary.turns[0].runId, runId);
+    assert.equal(summary.turns[0].model, model);
+    assert.equal(summary.partial, false);
+    assert.deepEqual(summary.turns[0].versions, z.object({ versions: revision }).parse(rawReport).versions);
+    assert.deepEqual(summary.usage, report.usage);
+    assert.deepEqual(summary.models[0], { model, usage: report.usage });
     if (scenario !== 'text') {
       if (enabled && report.admissionTraceId) {
         approvals.set(runId, { decision: scenario === 'approve' ? 'approved' : 'rejected', admission: report.admissionTraceId });

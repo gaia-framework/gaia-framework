@@ -1,8 +1,10 @@
+import { observeMediaCost } from '../../../../shared/utils/diagnostics/CostObservations.js';
+import type { ConfigService } from '@gaia-framework/config';
 import { mediaStage } from '../../../../shared/utils/diagnostics/MediaStages.js';
 import { ImageSourceGenerationService } from './ImageSourceGenerationService.js';
 import type { ImageGenerationWorkflow } from '../../../domain/ports/ai/images/ImageGenerationProvider.js';
 import type { ImageOutputOptions } from "../../../domain/models/images/ImageOutputOptions.js";
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import type { ResolvedImageContentItem } from "../../../domain/models/messages/Message.js";
 import type { MediaRepository } from "../../../domain/ports/repositories/media/MediaRepository.js";
 import type { ContentMediaService } from "../../../domain/ports/services/media/ContentMediaService.js";
@@ -22,6 +24,7 @@ export class ImageAppServiceImpl implements ImageAppService {
     @inject(CoreTypes.MediaRepository) private readonly mediaRepository: MediaRepository,
     @inject(CoreTypes.MediaDeliveryService) private readonly mediaDeliveryService: MediaDeliveryService,
     @inject(ImageSourceGenerationService) private readonly sourceGeneration?: ImageSourceGenerationService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {}
 
   async generateImages(
@@ -36,6 +39,7 @@ export class ImageAppServiceImpl implements ImageAppService {
     const generated = await mediaStage('image', 'provider', () => this.sourceGeneration && (options?.operation || options?.sourceMediaId)
       ? this.sourceGeneration.generate(userId, { ...options, prompt, model, numberOfImages })
       : this.imageService.generateImages(prompt, model, numberOfImages, options, userId), options?.abortSignal);
+    observeMediaCost(this.config, 'image', () => model || this.imageService.getDefaultModel());
     options?.abortSignal?.throwIfAborted();
     const saved = await mediaStage('image', 'save', async () => {
       const stored = await this.contentMediaService.storeContentMedia(

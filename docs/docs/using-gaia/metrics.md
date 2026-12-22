@@ -159,15 +159,14 @@ Settings live in `apps/backend/config.yaml` under `observability.runDiagnostics`
 
 | Key | Environment override | Default | Effect |
 | --- | --- | --- | --- |
-| `enabled` | `RUN_DIAGNOSTICS_ENABLED` | `true` | Store additional worker and admission intervals. Existing Run records remain inspectable when disabled. |
+| `enabled` | `RUN_DIAGNOSTICS_ENABLED` | `true` | Store additional worker and admission intervals and configuration revisions. Existing Run records remain inspectable when disabled. |
 | `feedbackEnabled` | `RUN_FEEDBACK_ENABLED` | `true` | Allow owners to submit ratings for finished Runs. |
 | `clientSampleRate` | `RUN_CLIENT_SAMPLE_RATE` | `0` | Accept a fraction from 0 to 1. Clients sample timing measurements only when telemetry export is enabled. |
 
 For local testing use a rate of `1`. Clients read `GET /api/v1/runs/experience/config`
 on connection. Reconnect after changing the configuration. The authenticated
 `POST /api/v1/runs/experience` accepts up to 24 samples per request. Each contains
-a stage and a duration in milliseconds from 0 through 3,600,000. Platform is the only
-other dimension. No message IDs, Run IDs, text or device details are sent with these
+a stage and a duration in milliseconds from 0 through 3,600,000. Each batch includes the platform and can also include grouped coverage counts. No message IDs, Run IDs, text or device details are sent with these
 measurements. They cannot be joined to a particular Run.
 
 - First activity, first text and final display measure local progress from a submitted
@@ -195,6 +194,53 @@ measurements. They cannot be joined to a particular Run.
   alone cannot establish delivery. The local rules also flag diagnostic write drops
   and repeated media save, delivery or notification failures. A full 256-entry worker
   buffer drops diagnostic batches instead of waiting in the user request.
+
+### Interpreting coverage and cost
+
+Apply the conversation inspection migration to the shared database before upgrading the
+API and workers. The two nullable columns store admission revisions and reservation model
+attribution. An index supports paging through a conversation. The inspector reads retained
+data on demand. Export and client sampling are optional.
+
+The **Agent reliability** dashboard separates three kinds of evidence.
+
+- `run_client_measurements_total` counts sampled stages by platform, stage and outcome.
+  A start opens a marker. Discarded markers ended without a valid visible measurement.
+  Dropped timings could not fit in a client buffer. Received counts come from validated
+  timing samples in coverage-aware batches. A start and a completion can arrive in separate
+  windows. Sign-out, offline clients and failed uploads can leave gaps. These counts do
+  not measure all sessions or prove delivery. Clients send bounded aggregate counts only
+  when the server advertises `coverageEnabled` and sampling is active. Older clients can
+  still send latency samples without affecting coverage.
+- `gaia_run_first_settlements_total` records the first committed usage settlement for a
+  reservation by root or subagent, provider, model family, token completeness and pricing
+  availability. Later updates can fill gaps. `gaia_run_cost_microunits_total` separates new
+  reported amounts from estimates based on frozen, fully covering token rates. When a
+  report replaces an estimate, `estimate_replaced` offsets the old amount, which may
+  belong to an earlier window. Never sum all three series or add these amounts to the
+  inference provider counter. Read the inspector for the current retained values.
+- `gaia_media_provider_completions_total` counts successful generation operations before
+  storage and delivery. `gaia_media_estimated_cost_microunits_total` uses optional
+  deployment rates. Both use bounded dimensions. Unknown private model aliases fall into
+  the other group. No raw model identifiers, user identifiers or revision codes are labels.
+
+For a provider with a fixed price per successful operation, configure a rate in the same
+micro-units used for your deployment's budgets. This illustrative price is per operation,
+even when it returns multiple files.
+
+```yaml
+observability:
+  mediaGenerationEstimates:
+    - operation: image
+      model: example/fixed-price-model
+      microUnitsPerOperation: 20000
+```
+
+The default list is empty. Each pair of operation (`image`, `image_edit`, `video` or
+`music`) and exact selected model can appear once. Leave variable-duration, per-file or
+resolution-dependent rates unconfigured unless the flat rate covers every supported
+option. A missing price stays unknown. These metrics do not change authorization,
+billing or budget enforcement. A dropped export or process exit can leave gaps.
 
 ### Follow a Run in Grafana
 

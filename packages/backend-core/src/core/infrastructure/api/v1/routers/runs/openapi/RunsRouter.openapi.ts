@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
-import { RunInspectionSchema, inspectionExample } from './RunInspection.openapi.js';
+import { ConversationInspectionId, ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
+import { ConversationInspectionSchema, RunInspectionSchema, inspectionExample } from './RunInspection.openapi.js';
 import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRequestSchema.js';
 import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from '../../../requests/runs/ListRunsRequestSchema.js';
@@ -312,13 +312,36 @@ export const runsContract: HttpApiContract = {
         },
       },
     },
+    '/conversations/{conversationId}/inspection': {
+      parameters: [pathParameter('conversationId', ConversationInspectionId)],
+      get: {
+        operationId: 'getConversationInspection', tags: ['Runs'], security: readSecurity,
+        summary: 'Inspect one page of an owned conversation',
+        description: 'Newest first. Totals include the returned turns and owned descendants once. Partial pages have missing or bounded records. Unknown query parameters are rejected.',
+        parameters: [queryParameter('before', RunInspectionIdSchema, 'Exclusive cursor from nextBefore on the preceding page.')],
+        responses: {
+          200: {
+            ...jsonResponse(ConversationInspectionSchema, 'Conversation page', {
+              conversationId: 'example', turns: [], models: [], toolCalls: 0, childRuns: 0, modelSwitches: 0, partial: false,
+              usage: { reservations: 0, unpriced: 0, missingTokenReports: 0 },
+              childUsage: { reservations: 0, unpriced: 0, missingTokenReports: 0 },
+            }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(400, 401, 403, 404, 429, 500, 501),
+        },
+      },
+    },
     '/experience/config': {
       get: {
         operationId: 'getRunExperienceConfig', tags: ['Runs'], security: readSecurity,
         summary: 'Discover inspection availability and client sampling policy',
         responses: {
           200: {
-            ...jsonResponse(z.object({ sampleRate: z.number().min(0).max(1), inspectionEnabled: z.boolean() }),
+            ...jsonResponse(z.object({
+              sampleRate: z.number().min(0).max(1), inspectionEnabled: z.boolean(),
+              conversationInspectionEnabled: z.boolean().optional(), coverageEnabled: z.boolean().optional(),
+            }),
               'Sampling policy', { sampleRate: 0, inspectionEnabled: true }),
             headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
           },

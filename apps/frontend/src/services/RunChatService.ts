@@ -179,6 +179,10 @@ export class RunChatService {
     return this.client.runs.rateRun(runId, feedback, { signal });
   }
 
+  getConversationInspection(conversationId: string, before: string | undefined, signal: AbortSignal) {
+    return this.client.runs.getConversationInspection(conversationId, { before, signal });
+  }
+
   getRunInspection(runId: string, signal: AbortSignal) {
     return this.client.runs.getRunInspection(runId, { signal });
   }

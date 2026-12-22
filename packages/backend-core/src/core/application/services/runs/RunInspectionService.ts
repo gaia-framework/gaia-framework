@@ -1,38 +1,9 @@
+import { requestUsage, summarize } from './inspectionUsage.js';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { RunInspection, RunInspectionEvent, RunInspectionUsage } from '../../dtos/runs/RunInspectionDto.js';
+import { conversationSummary } from './conversationSummary.js';
 import type { InspectionRecords, RunInspectionReader } from './RunInspectionReader.js';
-
-function requestUsage(row: InspectionRecords['reservations'][number]): RunInspectionUsage {
-  const usage = row.actualUsage;
-
-  return {
-    inputTokens: usage?.inputTokens,
-    outputTokens: usage?.outputTokens,
-    cachedInputTokens: usage?.cachedInputTokens,
-    reasoningOutputTokens: usage?.reasoningOutputTokens,
-    reportedCostMicroUnits: usage?.costMicroUnits,
-    estimatedCostMicroUnits: usage?.costMicroUnits == null ? row.estimatedCostMicroUnits : undefined,
-  };
-}
-
-function summarize(requests: RunInspectionUsage[]): RunInspection['usage'] {
-  const totals: RunInspection['usage'] = { reservations: requests.length, missingTokenReports: 0, unpriced: 0 };
-
-  for (const usage of requests) {
-    if (usage.inputTokens == null || usage.outputTokens == null) totals.missingTokenReports++;
-
-    if (usage.reportedCostMicroUnits == null && usage.estimatedCostMicroUnits == null) totals.unpriced++;
-
-    for (const key of Object.keys(usage) as (keyof RunInspectionUsage)[]) {
-      const value = usage[key];
-
-      if (value != null) totals[key] = (totals[key] ?? 0) + value;
-    }
-  }
-
-  return totals;
-}
 
 function orderedTimeline(records: InspectionRecords, requests: RunInspectionUsage[]) {
   const { run, events, tools, approvals, children, reservations } = records;
@@ -78,6 +49,16 @@ function orderedTimeline(records: InspectionRecords, requests: RunInspectionUsag
 export class RunInspectionService {
   constructor(@inject(CoreTypes.RunInspectionReader) private readonly reader: RunInspectionReader) {}
 
+  get supportsConversations() {
+    return !!this.reader.conversation;
+  }
+
+  async inspectConversation(userId: string, conversationId: string, before?: string) {
+    const page = await this.reader.conversation?.(userId, conversationId, before);
+
+    return page ? conversationSummary(conversationId, page) : null;
+  }
+
   async saveFeedback(userId: string, runId: string, feedback: NonNullable<RunInspection['feedback']>) {
     return this.reader.saveFeedback?.(userId, runId, feedback) ?? false;
   }
@@ -118,6 +99,7 @@ export class RunInspectionService {
     }
 
     return {
+      versions: records.versions,
       diagnostics, feedback: records.feedback,
       tree: { nodes: [current, ...nodes], usage: treeUsage, partial: !!records.partialTree || records.truncated },
       runId: run.id,

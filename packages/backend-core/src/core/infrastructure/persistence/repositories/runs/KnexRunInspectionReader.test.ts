@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import knex, { type Knex } from 'knex';
 import { RunInspectionService } from '../../../../application/services/runs/RunInspectionService.js';
-import { RunInspectionSchema } from '../../../api/v1/routers/runs/openapi/RunInspection.openapi.js';
+import { ConversationInspectionSchema, RunInspectionSchema } from '../../../api/v1/routers/runs/openapi/RunInspection.openapi.js';
 import { KnexRunInspectionReader } from './KnexRunInspectionReader.js';
 
 const runId = '949b1504-9e33-4607-9ad4-1077eb16d13d';
@@ -19,13 +19,14 @@ describe('Owner-scoped Run inspection', () => {
 
     for (const [table, fields] of Object.entries({
       run_operation_batches: 'id runId createdAt diagnostics',
-      runs: 'id userId status statusDetail origin createdAt completedAt parentRunId errorMessage',
-      run_execution_snapshots: 'runId payload',
+      conversations: 'id userId',
+      runs: 'id conversationId rootRunId userId status statusDetail origin createdAt completedAt parentRunId errorMessage',
+      run_execution_snapshots: 'runId payload inspectionVersions',
       run_continuations: 'runId state',
       run_events: 'id runId createdAt type payload',
       tool_invocations: 'id runId createdAt functionName status displayResult',
       run_approval_requests: 'id runId userId createdAt decidedAt status summary',
-      subagent_usage_reservations: 'id runId userId createdAt reservedCostMicroUnits estimatedCostMicroUnits actualUsage',
+      subagent_usage_reservations: 'id runId requestModel userId createdAt reservedCostMicroUnits estimatedCostMicroUnits actualUsage',
     })) {
       await db.schema.createTable(table, t => {
         for (const field of fields.split(' ')) {
@@ -48,6 +49,81 @@ describe('Owner-scoped Run inspection', () => {
   });
 
   afterEach(async () => { await db.destroy(); });
+
+  it('aggregates owner-only model usage and descendants once without leaking raw context', async () => {
+    await db('conversations').insert({ id: 'chat', userId });
+    await db('runs').update({ conversationId: 'chat' });
+    await db('runs').insert([
+      { id: child, parentRunId: runId, rootRunId: runId, userId, createdAt: at(1) },
+      { id: 'foreign', parentRunId: runId, rootRunId: runId, userId: 'other', createdAt: at(2) },
+    ]);
+    const versions = { tools: '0123456789abcdef' };
+    await db('run_execution_snapshots').insert({
+      runId, inspectionVersions: JSON.stringify({ ...versions, instructions: 'private', secret: 'private' }),
+      payload: JSON.stringify({ model: 'google/main', trimmedMessageHistory: ['private'] }),
+    });
+    for (const [id, count] of [42, 100].entries()) {
+      await db('run_operation_batches').insert({
+        id: String(id), runId, createdAt: at(id + 1),
+        diagnostics: JSON.stringify({ context: { firstPreparedInputTokens: count, preparedInputTokens: 1234 } }),
+      });
+    }
+    await db('tool_invocations').insert([{ runId }, { runId: child }, { runId: 'foreign' }]);
+    await db('subagent_usage_reservations').insert([
+      { id: 'a', runId, userId, requestModel: 'google/main', estimatedCostMicroUnits: '90',
+        actualUsage: JSON.stringify({ inputTokens: 0, outputTokens: 8, costMicroUnits: 0 }) },
+      { id: 'b', runId: child, userId, requestModel: 'openai/worker', estimatedCostMicroUnits: '20',
+        actualUsage: JSON.stringify({ inputTokens: 10, outputTokens: 5 }) },
+      { id: 'c', runId, userId },
+      { id: 'd', runId: 'foreign', userId: 'other', requestModel: 'private' },
+    ]);
+
+    const result = await inspector.inspectConversation(userId, 'chat');
+    const page = ConversationInspectionSchema.parse(result);
+
+    assert.equal(page.turns.length, 1);
+    assert.equal(page.turns[0].inputContextTokens, 42);
+    assert.equal(page.turns[0].historyMessages, 1);
+    assert.deepEqual(page.turns[0].versions, versions);
+    assert.equal(page.partial, false);
+    assert.equal(page.childRuns, 1);
+    assert.equal(page.childUsage.estimatedCostMicroUnits, 20);
+    assert.equal(page.models.length, 3);
+    assert.equal(page.models.find(group => !group.model)?.usage.unpriced, 1);
+    assert.equal(page.toolCalls, 2);
+    assert.deepEqual(page.usage, {
+      reservations: 3, inputTokens: 10, outputTokens: 13, unpriced: 1, missingTokenReports: 1,
+      reportedCostMicroUnits: 0, estimatedCostMicroUnits: 20,
+    });
+    assert.deepEqual(page.turns[0].usage, page.usage);
+    assert(!JSON.stringify(result).includes('private'));
+    assert.equal(await inspector.inspectConversation('other', 'chat'), null);
+    assert.equal(await inspector.inspectConversation(userId, 'chat', child), null);
+  });
+
+  it('paginates tied timestamps without mixing chats or guessing missing snapshots', async () => {
+    await db('conversations').insert({ id: 'chat', userId });
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      id: 'e16087ab-eeaa-496a-be84-' + String(index).padStart(12, '0'),
+      conversationId: 'chat', userId, status: 'completed', createdAt: at(10),
+    }));
+    await db('runs').insert(rows);
+    await db('run_execution_snapshots').insert(rows.slice(-2).map((row, index) => ({
+      runId: row.id, payload: JSON.stringify({ model: 'model-' + index }),
+    })));
+
+    const first = ConversationInspectionSchema.parse(await inspector.inspectConversation(userId, 'chat'));
+    assert.equal(first.turns.length, 100);
+    assert.equal(first.modelSwitches, 1);
+    assert.equal(first.turns[0].inputContextTokens, undefined);
+    assert.equal(first.turns[0].versions, undefined);
+    assert(first.partial);
+    assert.equal(first.nextBefore, rows[1].id);
+    const second = await inspector.inspectConversation(userId, 'chat', first.nextBefore);
+    assert.deepEqual(second?.turns.map(turn => turn.runId), [rows[0].id]);
+    assert.equal(second?.nextBefore, undefined);
+    assert.equal(await inspector.inspectConversation(userId, 'chat', runId), null);
+  });
 
   it('combines owned generations once, keeping explicit zero, partial usage and estimates distinct', async () => {
     const grandchild = '3825ffc3-1b82-43db-a322-99d7c5e34a38';

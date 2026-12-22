@@ -79,6 +79,7 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
 
       return await this.workers.reserveModelRequest(userId, runId, {
         requestId,
+        requestModel: reservation.model,
         pricing: reservation.tokenPricingCoversAllUsage === true
           && reservation.inputMicroUnitsPerMillion != null && reservation.outputMicroUnitsPerMillion != null
           ? {

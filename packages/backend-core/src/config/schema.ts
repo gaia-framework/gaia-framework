@@ -499,6 +499,12 @@ const LoggingSchema = z.object({
 }).passthrough();
 
 const ObservabilitySchema = z.object({
+  mediaGenerationEstimates: z.array(z.object({
+    operation: z.enum(['image', 'image_edit', 'music', 'video']),
+    model: z.string().trim().min(1).max(256),
+    microUnitsPerOperation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  }).strict()).max(256).refine(rows => new Set(rows.map(row => row.operation + ':' + row.model)).size === rows.length,
+    'Only one media estimate per operation and model is allowed.').optional(),
   runDiagnostics: z.object({
     enabled: zBool.default(true),
     feedbackEnabled: zBool.default(true),

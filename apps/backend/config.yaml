@@ -72,6 +72,8 @@ logging:
       logEndpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://localhost:4318/v1/logs}
 
 observability:
+  # Optional flat rates per completed provider operation. No prices are assumed.
+  mediaGenerationEstimates: []
   runDiagnostics:
     enabled: ${RUN_DIAGNOSTICS_ENABLED:-true}
     feedbackEnabled: ${RUN_FEEDBACK_ENABLED:-true}

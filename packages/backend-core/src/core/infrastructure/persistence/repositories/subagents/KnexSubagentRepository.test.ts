@@ -1,5 +1,6 @@
 import { getBundledSubagentPromptTemplates } from '../../../prompts/GaiaPromptTemplateLoader.js';
 import { SubagentTool } from '../../../ai/tools/implementations/subagents/SubagentTool.js';
+import { up as inspectionUp } from '../../db/knex/migrations/runs/20261222000100_conversation_inspection.js';
 import { up as usageUp } from '../../db/knex/migrations/subagents/20261025000100_add_subagent_usage_ledger.js';
 import { up as namesUp, down as namesDown } from '../../db/knex/migrations/subagents/20261023000100_add_subagent_names.js';
 import { up as progressUp } from '../../db/knex/migrations/subagents/20261022000200_add_subagent_progress.js';
@@ -84,6 +85,7 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     await progressUp(db);
     await namesUp(db);
     await usageUp(db);
+    await inspectionUp(db);
     await db('users').insert([{ id: 'owner' }, { id: 'other' }]);
     await db('runs').insert(['root', 'another-root'].map(id => ({ id, userId: 'owner', status: 'running', createdAt: now, updatedAt: now })));
     repository = new KnexSubagentRepository(db);
@@ -716,6 +718,12 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
         modelRequestCount: 3
       });
       await usageUp(legacy);
+      await legacy.schema.alterTable('runs', table => {
+        table.string('conversationId');
+        table.timestamp('createdAt');
+      });
+      await legacy.schema.createTable('run_execution_snapshots', table => table.string('runId').primary());
+      await inspectionUp(legacy);
       const upgraded = new KnexSubagentRepository(legacy);
       const previous = await upgraded.getExecutionBudget('owner', 'legacy-root');
 

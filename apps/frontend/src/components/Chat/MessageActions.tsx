@@ -9,6 +9,7 @@ import { MessageMoreActions } from './MessageMoreActions';
 
 interface MessageActionsProps {
   readonly message: ChatMessage;
+  readonly inspectionConversationId?: string;
   readonly inspectionRunId?: string;
   readonly showOriginalActions: boolean;
   readonly hasAssistantTextContent: boolean;
@@ -62,6 +63,12 @@ export function MessageActions(props: MessageActionsProps) {
         {copied ? <CheckIcon /> : <ContentCopyIcon />}
       </button>
     </Tooltip>}
-    <MessageMoreActions runId={runId} webSources={message.webSources} sessionId={sessionId} entryId={message.realtime?.source?.entryId ?? undefined} />
+    <MessageMoreActions
+      conversationId={props.inspectionConversationId || message.conversationId}
+      runId={runId}
+      webSources={message.webSources}
+      sessionId={sessionId}
+      entryId={message.realtime?.source?.entryId ?? undefined}
+    />
   </div>;
 }

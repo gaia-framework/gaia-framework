@@ -54,6 +54,38 @@ execution timings for measured intervals. When captured, the admission trace ID
 under **Context and identifiers** identifies the initial request. To find the individual
 worker attempts, choose **Copy Loki query** and [follow the Run in Grafana](../using-gaia/metrics.md#follow-a-run-in-grafana).
 
+### Inspect a conversation
+
+Choose **Inspect conversation** in the chat actions to compare retained turns. Select a turn to
+inspect its timeline, then go back to compare it with its neighbors. On the web, **History**
+compares the number of messages retained at admission. **Elapsed** compares completed turns,
+including queueing and approval waits. Context tokens show the first retained prepared input
+measurement where available. Later tool rounds can use different inputs. A missing count is
+unknown, even if the provider reported a total for the entire run.
+
+Each page covers up to 100 top-level runs, newest first. Page totals count owned descendants
+once. Subagent usage is a subset. Tool requests include declines. Model switches compare
+adjacent known top-level models within the page. The usage breakdown follows the model
+on each reservation, including separate review models. Legacy reservations without attribution
+stay in an unknown group. Page totals can change while a run is active. The API flags partial
+results when a snapshot is missing or a page exceeds 700 descendants or 5,000 reservations.
+Older pages cover additional top-level runs, not omitted descendants.
+
+Expand **Configuration versions** inside a run to compare the admitted system instructions,
+selected tool names, model settings and agent configuration for that account. These short
+change markers exclude the transcript, tool arguments and results. They are comparison aids
+within one account. They cannot reproduce a prompt, track changes inside a tool implementation
+or identify a particular deployed build unless the reported release changes. Existing snapshots
+keep their original markers through retries and have no backfilled markers after upgrade.
+
+Clients discover support through `conversationInspectionEnabled` on
+`GET /api/v1/runs/experience/config`. Use
+`client.runs.getConversationInspection(conversationId, { before, signal })` or
+`GET /api/v1/runs/conversations/{conversationId}/inspection`. Omit `before` on the first
+request and pass the returned `nextBefore` to read older turns. Inaccessible chats and
+unavailable cursors both return HTTP 404. Start again at the newest page if retention
+removed a cursor.
+
 ### Reading the numbers
 
 - **Approval wait** combines recorded request-to-decision intervals. Overlapping intervals

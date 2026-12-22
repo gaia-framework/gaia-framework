@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Dropdown } from 'react-bootstrap';
+import QueryStatsIcon from '@mui/icons-material/QueryStats';
 import TrashIcon from '../Icons/TrashIcon';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -14,6 +15,7 @@ interface ItemListProps {
   activeItemId: string | null;
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
+  onInspect?: (id: string) => void;
   onMove?: (id: string) => void;
   onOpenInsights?: (id: string) => void;
   onOpenIdentity?: (id: string) => void;
@@ -32,6 +34,7 @@ const ItemList: React.FC<ItemListProps> = ({
   onEdit,
   onOpenInsights,
   onOpenIdentity,
+  onInspect,
   onMove,
   showEdit = true,
   generateClassNames,
@@ -85,6 +88,11 @@ const ItemList: React.FC<ItemListProps> = ({
                 {showEdit && onEdit && (
                   <Dropdown.Item onClick={() => onEdit(item.id)}>
                     <EditIcon /> Edit
+                  </Dropdown.Item>
+                )}
+                {onInspect && (
+                  <Dropdown.Item onClick={() => onInspect(item.id)}>
+                    <QueryStatsIcon /> Inspect conversation
                   </Dropdown.Item>
                 )}
                 {onOpenInsights && (

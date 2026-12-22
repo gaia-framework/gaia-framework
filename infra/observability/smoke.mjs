@@ -101,6 +101,7 @@ function recordSignals(service, startInference) {
   service.incrementCounter('run_tool_invocations_total', 1, { category: 'other', outcome: 'completed' });
   service.incrementCounter('run_tool_replays_total', 1, { category: 'other', status: 'completed' });
   service.incrementModelRequest('other/example');
+  service.incrementCounter('run_client_measurements_total', 1, { platform: 'web', stage: 'first_text', outcome: 'received' });
   service.recordHistogram('run_client_experience_ms', 450, { platform: 'web', stage: 'first_text' });
   service.recordHistogram('run_release_attempt_ms', 550, { release: '1.0.0', result: 'other' });
   service.recordHistogram('voice_result_submission_ms', 125, {});
@@ -132,6 +133,12 @@ function recordSignals(service, startInference) {
 
 async function exerciseMediaStages() {
   const { mediaStage, generatedDownload } = await import('../../packages/backend-core/src/shared/utils/diagnostics/MediaStages.ts');
+
+  const { observeMediaCost, observeSettlement } = await import('../../packages/backend-core/src/shared/utils/diagnostics/CostObservations.ts');
+  const model = 'google/' + canary;
+  const rates = [{ operation: 'video', model, microUnitsPerOperation: 73 }];
+  observeMediaCost({ getOptional: () => rates }, 'video', model);
+  observeSettlement({ model, role: 'subagent', first: true, tokensComplete: true, estimated: 17 });
 
   await mediaStage('video', 'provider', () => generatedDownload(async () => 'synthetic'));
   await mediaStage('video', 'save', async () => undefined);
@@ -190,6 +197,7 @@ async function verifyMetrics(instance) {
   const selector = `job="${serviceName}",instance="${instance}"`;
   const metrics = await query(`{${selector}}`);
   assert(!JSON.stringify(metrics).includes(canary));
+  assert(!JSON.stringify(metrics).includes(canary), 'Private deployment name in a metric');
   const media = metrics.filter(item => item.metric.__name__ === 'gaia_media_stage_duration_seconds_count');
   const stages = media.map(({ metric, value }) => [metric.medium, metric.stage, metric.status, value[1]].join('/'));
   assert.deepEqual(stages.sort(), [
@@ -200,6 +208,11 @@ async function verifyMetrics(instance) {
     model_requests_total: 2,
     run_release_attempt_ms_sum: 1100,
     run_client_experience_ms_sum: 900,
+    run_client_measurements_total: 2,
+    gaia_run_cost_microunits_total: 17,
+    gaia_run_first_settlements_total: 1,
+    gaia_media_provider_completions_total: 1,
+    gaia_media_estimated_cost_microunits_total: 73,
     voice_result_submission_ms_sum: 250,
     run_sdk_backoff_ms_sum: 1000,
     run_context_utilization_percent_sum: 124,

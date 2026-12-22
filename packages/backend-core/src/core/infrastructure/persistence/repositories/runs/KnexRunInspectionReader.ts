@@ -1,7 +1,8 @@
+import { counter, field, optionalDate, usage } from './inspectionFields.js';
+import { readConversation, readVersions } from './conversationInspection.js';
 import { inject, injectable } from 'inversify';
 import type { Knex } from 'knex';
 import type { InspectionRecords, RunInspectionReader } from '../../../../application/services/runs/RunInspectionReader.js';
-import type { ModelRequestUsage } from '../../../../domain/models/runs/ModelRequestUsage.js';
 import CoreTypes from '../../../di/types.js';
 import { RunDiagnosticsSchema } from '../../../models/runs/RunDiagnosticsSchema.js';
 import type { RunDiagnostics, RunFeedback } from '../../../../application/dtos/runs/RunInspectionDto.js';
@@ -12,56 +13,13 @@ const stateEvents = [
   'run.waiting_for_voice_context', 'run.cancel_requested',
 ];
 
-function counter(value: unknown): number | undefined {
-  const number = Number(value);
-
-  return value != null && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
-}
-
-function optionalDate(value?: Date | null): Date | undefined {
-  return value == null ? undefined : new Date(value);
-}
-
-function usage(value: string | ModelRequestUsage | null): ModelRequestUsage | undefined {
-  if (!value) return undefined;
-
-  const report: ModelRequestUsage = typeof value === 'string' ? JSON.parse(value) : value;
-
-  return {
-    inputTokens: counter(report.inputTokens),
-    outputTokens: counter(report.outputTokens),
-    cachedInputTokens: counter(report.cachedInputTokens),
-    reasoningOutputTokens: counter(report.reasoningOutputTokens),
-    costMicroUnits: counter(report.costMicroUnits),
-  };
-}
-
-// Project scalar values and array lengths inside the database, including for large snapshots.
-function field(db: Knex, column: string, path: string, alias: string, length = false) {
-  if (db.client.config.client === 'pg') {
-    const accessor = length ? 'jsonb_extract_path' : 'jsonb_extract_path_text';
-    const segments = path.split('.');
-    const expression = accessor + '(??::jsonb, ' + segments.map(() => '?').join(', ') + ')';
-
-    return db.raw((length ? "jsonb_array_length(nullif(" + expression + ", 'null'::jsonb))" : expression) + ' as ??',
-      [column, ...segments, alias]);
-  }
-
-  if (length) {
-    return db.raw("case when json_type(??, ?) = 'array' then json_array_length(??, ?) end as ??",
-      [column, '$.' + path, column, '$.' + path, alias]);
-  }
-
-  return db.raw('json_extract(??, ?) as ??', [column, '$.' + path, alias]);
-}
-
 async function admission(db: Knex, userId: string, runId: string) {
   return db('runs as r')
     .leftJoin('run_execution_snapshots as s', 's.runId', 'r.id')
     .leftJoin('run_continuations as c', 'c.runId', 'r.id')
     .where({ 'r.id': runId, 'r.userId': userId })
     .first(
-      'r.id', 'r.status', 'r.statusDetail', 'r.origin', 'r.createdAt', 'r.completedAt',
+      's.inspectionVersions', 'r.id', 'r.status', 'r.statusDetail', 'r.origin', 'r.createdAt', 'r.completedAt',
       field(db, 's.payload', 'model', 'model'),
       field(db, 's.payload', 'contextScope.mode', 'scope'),
       field(db, 's.payload', 'trimmedMessageHistory', 'historyMessages', true),
@@ -159,7 +117,9 @@ async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | un
     }
 
     operations.push(...batch.operations);
+    const firstInput = context.firstPreparedInputTokens ?? batch.context?.firstPreparedInputTokens;
     Object.assign(context, batch.context);
+    if (firstInput != null) context.firstPreparedInputTokens = firstInput;
     for (const warning of batch.warnings) warnings.add(warning);
     truncated ||= batch.truncated;
   }
@@ -171,6 +131,10 @@ async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | un
 @injectable()
 export class KnexRunInspectionReader implements RunInspectionReader {
   constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+
+  conversation(userId: string, conversationId: string, before?: string) {
+    return readConversation(this.db, userId, conversationId, before);
+  }
 
   async saveFeedback(userId: string, runId: string, feedback: RunFeedback) {
     return this.db.transaction(async db => {
@@ -219,6 +183,7 @@ export class KnexRunInspectionReader implements RunInspectionReader {
           id: row.id, status: row.status, statusDetail: row.statusDetail ?? undefined,
           origin: row.origin ?? undefined, createdAt: new Date(row.createdAt), completedAt: optionalDate(row.completedAt ?? failedAt),
         },
+        versions: readVersions(row.inspectionVersions),
         snapshot: snapshot(row),
         continuation: { compactions: counter(row.compactions), contextCountingSkips: counter(row.contextCountingSkips) },
         hasRetainedEvents,

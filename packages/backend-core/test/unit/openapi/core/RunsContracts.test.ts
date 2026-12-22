@@ -121,6 +121,39 @@ describe('Runs HTTP contracts', () => {
     expect(runsContract.paths['/{runId}/inspection']?.get?.security).to.deep.equal(readSecurity);
   });
 
+  it('returns a private conversation page only to the authenticated owner with a valid cursor', async () => {
+    const { controller, inspection } = setup();
+    const validate = validator('/components/schemas/CoreConversationInspection');
+    const before = '6f246d2a-7c17-4e7d-8492-8e9278c61f91';
+    const invoke = async (userId?: string, query = { before }) => {
+      const response = nodeMocksHttp.createResponse();
+      const req = nodeMocksHttp.createRequest<AuthenticatedRequest>({ userId, params: { conversationId: 'chat' }, query });
+      await controller.inspectConversation(req, response);
+
+      return response;
+    };
+
+    sandbox.stub(inspection, 'supportsConversations').get(() => true);
+    expect((await invoke()).statusCode).to.equal(401);
+    expect((await invoke('owner', { before: 'invalid' })).statusCode).to.equal(400);
+    sinon.assert.notCalled(inspection.inspectConversation);
+
+    inspection.inspectConversation.resolves(null);
+    expect((await invoke('other')).statusCode).to.equal(404);
+    sinon.assert.calledOnceWithExactly(inspection.inspectConversation, 'other', 'chat', before);
+
+    const empty = { reservations: 0, missingTokenReports: 0, unpriced: 0 };
+    inspection.inspectConversation.resolves({
+      conversationId: 'chat', turns: [], models: [], usage: empty, childUsage: empty,
+      toolCalls: 0, childRuns: 0, modelSwitches: 0, partial: false,
+    });
+    const response = await invoke('owner');
+    expect(response.statusCode).to.equal(200);
+    expect(response.getHeader('Cache-Control')).to.equal('private, no-store');
+    expect(validate(response._getJSONData()), JSON.stringify(validate.errors)).to.equal(true);
+    expect(runsContract.paths['/conversations/{conversationId}/inspection']?.get?.security).to.deep.equal(readSecurity);
+  });
+
   it('documents and validates explicit active filtering while preserving the serialized listing envelope', async () => {
     const { service, controller } = setup();
     service.listRuns.resolves([baseRun]);

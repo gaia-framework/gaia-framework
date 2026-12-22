@@ -34,7 +34,41 @@ const totals = usage.extend({
   reservations: count, missingTokenReports: count, unpriced: count,
 });
 
+const versions = z.object({
+  instructions: z.string().optional(),
+  tools: z.string().optional(),
+  settings: z.string().optional(),
+  agent: z.string().optional(),
+  release: z.string().optional(),
+}).describe('Admission markers, scoped to the owner. Absent for earlier snapshots.');
+
+export const ConversationInspectionSchema = z.object({
+  conversationId: z.string(),
+  turns: z.array(z.object({
+    runId: RunInspectionIdSchema,
+    status,
+    createdAt: DateTimeSchema,
+    completedAt: DateTimeSchema.optional(),
+    model: z.string().optional(),
+    historyMessages: count.optional(),
+    inputContextTokens: count.optional().describe('First retained prepared context measurement, when available. Excludes descendants.'),
+    toolCalls: count,
+    childRuns: count,
+    usage: totals,
+    versions: versions.optional(),
+  })).max(100),
+  usage: totals,
+  childUsage: totals.describe('Subset of usage attributable to descendants.'),
+  models: z.array(z.object({ model: z.string().optional(), usage: totals })),
+  toolCalls: count.describe('Recorded tool requests, including rejected requests.'),
+  childRuns: count,
+  modelSwitches: count.describe('Changes between adjacent known turn models within this page.'),
+  partial: z.boolean(),
+  nextBefore: RunInspectionIdSchema.optional(),
+}).meta({ id: 'CoreConversationInspection' });
+
 export const RunInspectionSchema = z.object({
+  versions: versions.optional(),
   diagnostics: RunDiagnosticsSchema.optional(),
   tree: z.object({
     nodes: z.array(z.object({

@@ -1,3 +1,5 @@
+import { observeMediaCost } from '../../../../shared/utils/diagnostics/CostObservations.js';
+import type { ConfigService } from '@gaia-framework/config';
 import { mediaStage } from '../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject, injectable, optional } from 'inversify';
 import type { ResolvedVideoContentItem } from '../../../domain/models/messages/Message.js';
@@ -31,6 +33,7 @@ export class VideoAppServiceImpl implements VideoAppService {
     @inject(CoreTypes.VideoGenerationRequestService)
     @optional()
     private readonly requests?: VideoGenerationRequestService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {}
 
   async generateVideo(
@@ -56,6 +59,7 @@ export class VideoAppServiceImpl implements VideoAppService {
       selectedModel,
       prepared ?? { userId, abortSignal: signal },
     ), signal);
+    observeMediaCost(this.config, 'video', selectedModel);
     try {
       return await this.persistGeneratedVideo(userId, prompt, selectedModel, generated, signal, options.resolution);
     } catch {

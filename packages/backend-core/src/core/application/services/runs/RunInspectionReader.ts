@@ -1,3 +1,4 @@
+import type { RunVersions } from '../../dtos/runs/RunInspectionDto.js';
 import type { Run, RunStatus } from '../../../domain/models/runs/Run.js';
 import type { ModelRequestUsage } from '../../../domain/models/runs/ModelRequestUsage.js';
 import type { ToolInvocationStatus } from '../../../domain/models/messages/Message.js';
@@ -18,6 +19,7 @@ export interface InspectionRecords {
   }>;
   partialTree?: boolean;
   run: Pick<Run, 'id' | 'status' | 'statusDetail' | 'origin' | 'createdAt' | 'completedAt'>;
+  versions?: RunVersions;
   snapshot?: {
     model: string;
     admissionTraceId?: string;
@@ -41,7 +43,22 @@ export interface InspectionRecords {
   truncated: boolean;
 }
 
+export interface ConversationRecords {
+  roots: Array<Pick<Run, 'id' | 'status' | 'createdAt' | 'completedAt'> & {
+    model?: string;
+    historyMessages?: number;
+    inputContextTokens?: number;
+    versions?: RunVersions;
+  }>;
+  children: Array<{ id: string; rootRunId: string }>;
+  tools: Array<{ runId: string; count: number }>;
+  requests: Array<InspectionRecords['reservations'][number] & { runId: string; model?: string }>;
+  partial: boolean;
+  nextBefore?: string;
+}
+
 export interface RunInspectionReader {
+  conversation?(userId: string, conversationId: string, before?: string): Promise<ConversationRecords | null>;
   saveFeedback?(userId: string, runId: string, feedback: import('../../dtos/runs/RunInspectionDto.js').RunFeedback): Promise<boolean>;
   read(userId: string, runId: string): Promise<InspectionRecords | null>;
 }

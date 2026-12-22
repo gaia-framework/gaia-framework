@@ -18,7 +18,7 @@ function label(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ');
 }
 
-function Fields({ items }: Readonly<{ items: [string, string | number | undefined][] }>) {
+export function Fields({ items }: Readonly<{ items: [string, string | number | undefined][] }>) {
   return (
     <dl className="run-inspector__fields">
       {items.map(([name, value]) => value != null && (
@@ -141,6 +141,19 @@ export function RunInspectionDetails({ data, inspectChild }: DetailProps) {
     <>
       <Summary data={data} />
       <Waterfall data={data} />
+      {data.versions && (
+        <details>
+          <summary>Configuration versions <ExpandMoreIcon /></summary>
+          <Fields items={[
+            ['Framework', data.versions.release],
+            ['System instructions', data.versions.instructions],
+            ['Tool selection', data.versions.tools],
+            ['Model settings', data.versions.settings],
+            ['Agent configuration', data.versions.agent],
+          ]} />
+          <small>Captured when the run started. Matching codes identify unchanged settings for this account.</small>
+        </details>
+      )}
       <ExecutionTree tree={data.tree} inspectChild={inspectChild} />
       <RunInspectionTimeline data={data} inspectChild={inspectChild} />
       <details>
