@@ -111,6 +111,10 @@ suite('PostgreSQL Desk isolation and recovery', function () {
       });
       const readers = await Promise.all([first, second].map(store => recoverDeskItem(store, 'owner', item)));
       for (const receipt of readers) assert.equal(receipt.status, confirmed ? 'completed' : 'unknown');
+
+      // A reader captured the claim before another reader committed its receipt.
+      const lateReader = await recoverDeskItem(second, 'owner', item);
+      assert.deepEqual(lateReader, readers[0]);
       assert.equal((await db('integration_external_operations').where({ digest: item.digest })).length, 1);
     }
   });
