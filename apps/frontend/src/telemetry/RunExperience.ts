@@ -1,5 +1,6 @@
 import type { RunExperience as Batch, RunExperienceStage as Stage, RunsClient } from '@gaia-framework/browser-sdk';
 
+type Coverage = NonNullable<Batch['coverage']>[number];
 type Transport = Pick<RunsClient, 'recordRunExperience' | 'getRunExperienceConfig'>;
 type Marker = {
   start: number;
@@ -13,6 +14,8 @@ export class RunExperience {
   private readonly pending = new Map<string, Marker>();
   private readonly approvals = new Set<string>();
   private readonly samples: Batch['samples'] = [];
+  private readonly counts = new Map<string, Coverage>();
+  private reportCoverage = false;
   private rate = 0;
   private visibleSince = 0;
   private timer?: ReturnType<typeof setTimeout>;
@@ -20,14 +23,16 @@ export class RunExperience {
 
   constructor(private readonly transport: Transport) {}
 
-  connect() {
+  connect(onInspection?: (supported: boolean) => void) {
     const scope = new AbortController();
     this.scope = scope;
     this.visibleSince = performance.now();
-    void this.load(scope.signal);
+    void this.load(scope.signal, onInspection);
 
     const visibilityChanged = () => {
-      if (document.hidden) this.pending.clear();
+      if (document.hidden) {
+        for (const key of this.pending.keys()) this.forget(key);
+      }
       else this.visibleSince = performance.now();
     };
     document.addEventListener('visibilitychange', visibilityChanged);
@@ -41,15 +46,21 @@ export class RunExperience {
       this.pending.clear();
       this.approvals.clear();
       this.samples.length = 0;
+      this.counts.clear();
+      this.reportCoverage = false;
       this.rate = 0;
     };
   }
 
-  private async load(signal: AbortSignal) {
+  private async load(signal: AbortSignal, onInspection?: (supported: boolean) => void) {
     try {
       const config = await this.transport.getRunExperienceConfig({ signal });
       const rate = config.sampleRate;
-      if (!signal.aborted && Number.isFinite(rate) && rate >= 0 && rate <= 1) this.rate = rate;
+      if (signal.aborted) return;
+
+      onInspection?.(config.conversationInspectionEnabled === true);
+      if (Number.isFinite(rate) && rate >= 0 && rate <= 1) this.rate = rate;
+      this.reportCoverage = this.enabled && config.coverageEnabled === true;
     } catch { /* Optional on older deployments. */ }
   }
 
@@ -62,6 +73,10 @@ export class RunExperience {
   }
 
   forget(key: string) {
+    const marker = this.pending.get(key);
+    if (!marker) return;
+
+    for (const stage of marker.pending) this.count(stage, 'discarded');
     this.pending.delete(key);
   }
 
@@ -108,9 +123,10 @@ export class RunExperience {
     // A Run ID can arrive after a tab switch or a new sign-in, well after the caller pressed Send.
     if (!this.rate || document.hidden || start < this.visibleSince) return;
     if (this.pending.has(key) || Math.random() >= this.rate) return;
-    if (this.pending.size >= 64) this.pending.delete(this.pending.keys().next().value!);
+    if (this.pending.size >= 64) this.forget(this.pending.keys().next().value!);
     const marker: Marker = { start, pending: new Set(stages) };
     this.pending.set(key, marker);
+    for (const stage of marker.pending) this.count(stage, 'started');
 
     return marker;
   }
@@ -118,15 +134,40 @@ export class RunExperience {
   finish(key: string, stage: Stage) {
     const marker = this.pending.get(key);
     if (!marker?.pending.delete(stage)) return;
-    if (!marker.pending.size || stage === 'final_render') this.pending.delete(key);
+    if (!marker.pending.size || stage === 'final_render') this.forget(key);
 
     const durationMs = Math.round(performance.now() - marker.start);
-    if (durationMs < 0 || durationMs > 3_600_000 || document.hidden || this.samples.length >= 24) return;
+    if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 3_600_000 || document.hidden) {
+      this.count(stage, 'discarded');
+      return;
+    }
+
+    if (this.samples.length >= 24) {
+      this.count(stage, 'dropped');
+      return;
+    }
 
     this.samples.push({ stage, durationMs });
+    this.schedule();
+  }
+
+  private count(stage: Stage, outcome: Coverage['outcome']) {
+    if (!this.reportCoverage) return;
+
+    const key = stage + ':' + outcome;
+    const current = this.counts.get(key);
+    if (current) current.count = Math.min(current.count + 1, 1_000_000);
+    else this.counts.set(key, { stage, outcome, count: 1 });
+
+    this.schedule();
+  }
+
+  private schedule() {
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
-      const batch = { platform: 'web' as const, samples: this.samples.splice(0) };
+      const batch: Batch = { platform: 'web', samples: this.samples.splice(0) };
+      if (this.reportCoverage) batch.coverage = Array.from(this.counts.values());
+      this.counts.clear();
       void this.send(batch, this.scope?.signal);
     }, 1500);
   }

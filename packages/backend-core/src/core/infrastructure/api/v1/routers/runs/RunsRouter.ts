@@ -20,6 +20,8 @@ export class RunsRouter {
   }
 
   private initializeRoutes() {
+    this.router.get('/conversations/:conversationId/inspection',
+      (req, res) => this.runsController.inspectConversation(req, res));
     this.router.get('/experience/config', (req, res) => this.runsController.getExperienceConfig(req, res));
     this.router.post('/experience', (req, res) => this.runsController.recordExperience(req, res));
     this.router.post('/:runId/feedback', (req, res) => this.runsController.rateRun(req, res));

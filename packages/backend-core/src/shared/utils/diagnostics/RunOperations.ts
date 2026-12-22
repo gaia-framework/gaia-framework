@@ -61,7 +61,11 @@ export function contextCounts(counts: Record<string, number | undefined>): void 
   if (!scope || scope.closed) return;
 
   for (const [key, count] of Object.entries(counts)) {
-    if (count != null && Number.isSafeInteger(count) && count >= 0) scope.batch.context[key] = count;
+    if (count == null || !Number.isSafeInteger(count) || count < 0) continue;
+
+    if (key === 'preparedInputTokens') scope.batch.context.firstPreparedInputTokens ??= count;
+
+    scope.batch.context[key] = count;
   }
 }
 

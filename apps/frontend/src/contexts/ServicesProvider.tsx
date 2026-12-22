@@ -28,6 +28,8 @@ import { LibraryRenderService } from "../services/LibraryRenderService";
 import { RealtimeMediaService } from "../services/RealtimeMediaService";
 import { useAuth } from "../hooks/useAuth";
 
+import { ConversationInspectionHost } from '../components/Chat/Runs/ConversationInspectionHost';
+
 interface ServicesProviderProps {
   children: ReactNode;
 }
@@ -104,15 +106,14 @@ export const ServicesProvider: React.FC<ServicesProviderProps> = ({ children }) 
     libraryRenderService: new LibraryRenderService(sharedServices.mediaService),
     subagentsService: new SubagentsService(gaiaFrameworkClient, { endpoint, userId }),
   }), [gaiaFrameworkClient, endpoint, sharedServices, userId]);
-  React.useEffect(() => {
-    if (userId) return services.runChatService.experience?.connect();
-  }, [services, userId]);
 
   React.useEffect(() => () => services.libraryRenderService.dispose(), [services]);
 
   return (
     <ServicesContext.Provider value={services}>
-      {children}
+      <ConversationInspectionHost userId={userId} experience={services.runChatService.experience}>
+        {children}
+      </ConversationInspectionHost>
     </ServicesContext.Provider>
   );
 };

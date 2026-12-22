@@ -1,3 +1,4 @@
+import { up as inspectionUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20261222000100_conversation_inspection.js';
 import { up as usageUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261025000100_add_subagent_usage_ledger.ts';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
@@ -31,6 +32,8 @@ describe('Controlled durable longevity reservation capacity (actual SQLite)', ()
       await db.schema.createTable('runs', table => {
         table.uuid('id').primary();
         table.string('userId');
+        table.string('conversationId');
+        table.timestamp('createdAt');
         table.uuid('rootRunId');
         table.uuid('parentRunId');
         table.string('status');
@@ -39,6 +42,8 @@ describe('Controlled durable longevity reservation capacity (actual SQLite)', ()
       });
       await up(db);
       await usageUp(db);
+      await db.schema.createTable('run_execution_snapshots', table => table.uuid('runId').primary());
+      await inspectionUp(db);
       await db('users').insert({ id: 'owner' });
       await db('runs').insert({ id: runId, userId: 'owner', status: 'running', updatedAt: new Date() });
       const config = sandbox.createStubInstance(ConfigService);

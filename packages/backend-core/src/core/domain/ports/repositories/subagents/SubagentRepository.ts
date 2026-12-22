@@ -103,6 +103,7 @@ export interface InitializeSubagentBudgetInput extends SubagentBudgetLimits {
 }
 
 export interface SubagentModelRequestBudget {
+  requestModel?: string;
   maxConcurrent?: number;
   requestId?: string;
   pricing?: {

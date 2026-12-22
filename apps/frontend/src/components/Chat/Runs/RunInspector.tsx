@@ -14,6 +14,7 @@ import './RunInspector.css';
 
 interface InspectorProps {
   readonly runId: string;
+  readonly onBack?: () => void;
   readonly onClose: () => void;
 }
 
@@ -66,7 +67,7 @@ function useInspection(runId: string) {
   };
 }
 
-export function RunInspector({ runId, onClose }: InspectorProps) {
+export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
   const { theme } = useTheme();
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -100,6 +101,11 @@ export function RunInspector({ runId, onClose }: InspectorProps) {
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={id}
       slotProps={{ paper: { className: `message-source-surface run-inspector ${theme}` } }}>
       <div className="run-inspector__header">
+        {!child && onBack && (
+          <IconButton aria-label="Back to conversation" title="Back to conversation" onClick={onBack}>
+            <ArrowBackIcon fontSize="small" />
+          </IconButton>
+        )}
         {child && (
           <IconButton aria-label="Back to parent run" title="Back to parent run" onClick={() => navigate(path.slice(0, -1))}>
             <ArrowBackIcon fontSize="small" />

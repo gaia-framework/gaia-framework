@@ -1,0 +1,118 @@
+.conversation-inspector__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0;
+  background: color-mix(in srgb, var(--source-text) 5%, transparent);
+  border-radius: 12px;
+}
+
+.conversation-inspector__stats dd {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin: 2px 0 0;
+}
+
+.conversation-inspector__heading,
+.conversation-inspector__line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.conversation-inspector__heading {
+  margin: 20px 0 8px;
+}
+
+.run-inspector .conversation-inspector__heading h3 {
+  margin: 0;
+}
+
+.conversation-inspector__compare {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--source-text) 5%, transparent);
+}
+
+.conversation-inspector__compare button {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--source-muted);
+  background: transparent;
+  font-weight: 600;
+  font-size: .85rem;
+}
+
+.conversation-inspector__compare button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--source-accent) 16%, transparent);
+  color: var(--source-text);
+}
+
+.conversation-inspector__turns {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversation-inspector__turns li {
+  border-top: 1px solid var(--source-border);
+}
+
+.conversation-inspector__turns button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  gap: 3px 8px;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  border-radius: 8px;
+  padding: 13px 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.conversation-inspector__turns button:hover {
+  background: var(--source-hover);
+}
+
+.conversation-inspector__turns button > :not(svg) {
+  grid-column: 1;
+}
+
+.conversation-inspector__turns button > svg {
+  grid-area: 1 / 2 / 6;
+  align-self: center;
+  color: var(--source-muted);
+}
+
+.conversation-inspector__track {
+  height: 4px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--source-text) 9%, transparent);
+}
+
+.conversation-inspector__track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--source-accent);
+}
+
+.run-inspector .conversation-inspector__changes {
+  color: var(--source-accent);
+}
+
+@media (max-width: 570px) {
+  .conversation-inspector__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -40,6 +40,9 @@ test('Run observation endpoints propagate cancellation and only send explicit fi
   const feedback = { rating: 'negative', reason: 'slow' } as const;
   const samples = [{ stage: 'first_text' as const, durationMs: 10 }];
   await client.getRunExperienceConfig(options);
+  await client.getConversationInspection('chat/id', { ...options, before: 'id?hidden' });
+  const coverage = [{ stage: 'first_text' as const, outcome: 'started' as const, count: 1, rawId: 'private' }];
+  await client.recordRunExperience({ platform: 'web', samples: [], coverage }, options);
   const batch = {
     platform: 'web' as const, runId: 'private', samples: [{ ...samples[0], prompt: 'private' }],
   };
@@ -49,6 +52,9 @@ test('Run observation endpoints propagate cancellation and only send explicit fi
   await client.getRunEvaluationSample('run/1', options);
   assert.deepEqual(requests, [
     ['GET', '/runs/experience/config', undefined],
+    ['GET', '/runs/conversations/chat%2Fid/inspection?before=id%3Fhidden', undefined],
+    ['POST', '/runs/experience', { platform: 'web', samples: [],
+      coverage: [{ stage: 'first_text', outcome: 'started', count: 1 }] }],
     ['POST', '/runs/experience', { platform: 'web', samples }],
     ['POST', '/runs/run%2F1/feedback', feedback],
     ['GET', '/runs/run%2F1/inspection/sample', undefined],

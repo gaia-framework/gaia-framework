@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import PublicIcon from '@mui/icons-material/Public';
 import { Button, IconButton, Menu, MenuItem } from '@mui/material';
@@ -6,6 +6,7 @@ import type { MessageWebSources } from '@gaia-framework/browser-sdk';
 import { VoiceRecordingsButton } from './Voice/VoiceRecordingsButton';
 import { getViewableWebSources } from '../../utils/messageWebSources';
 import { useTheme } from '../../hooks/useTheme';
+import { InspectConversation } from './Runs/ConversationInspectionHost';
 import { useRunInspection } from './Runs/RunInspectionHost';
 import { MessageSourcesPanel } from './MessageSourcesPanel';
 import './MessageMoreActions.css';
@@ -16,7 +17,8 @@ interface AudioActions {
   readonly exporting: boolean;
 }
 
-export function MessageMoreActions({ webSources, sessionId, entryId, runId }: Readonly<{
+export function MessageMoreActions({ conversationId, webSources, sessionId, entryId, runId }: Readonly<{
+  conversationId?: string;
   runId?: string;
   webSources?: MessageWebSources;
   sessionId?: string;
@@ -24,6 +26,7 @@ export function MessageMoreActions({ webSources, sessionId, entryId, runId }: Re
 }>) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const inspectConversation = useContext(InspectConversation);
   const { inspect, dialog, trigger } = useRunInspection(runId);
   const { theme } = useTheme();
   const id = useId();
@@ -70,6 +73,9 @@ export function MessageMoreActions({ webSources, sessionId, entryId, runId }: Re
     {anchor && <Menu id={`${id}-menu`} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
       slotProps={{ paper: { className: `message-source-surface message-more-menu ${theme}` }, list: { 'aria-label': 'Message actions' } }}>
       {runId && <MenuItem onClick={() => closeMenu(() => inspect(runId))}>Inspect run</MenuItem>}
+      {conversationId && inspectConversation && (
+        <MenuItem onClick={() => closeMenu(() => inspectConversation(conversationId))}>Inspect conversation</MenuItem>
+      )}
       {audio && entryId && <MenuItem disabled={audio.exporting} onClick={() => closeMenu(audio.saveAudio)}>Export message audio</MenuItem>}
       {audio && <MenuItem onClick={() => closeMenu(audio.openRecordings)}>Call recordings &amp; export</MenuItem>}
     </Menu>}

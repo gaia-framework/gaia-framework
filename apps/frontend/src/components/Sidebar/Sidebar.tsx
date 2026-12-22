@@ -30,10 +30,12 @@ import logger from '../../utils/logger';
 import DescriptionIcon from '@mui/icons-material/Description';
 import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 import DevicesOtherIcon from '@mui/icons-material/DevicesOther';
+import { InspectConversation } from '../Chat/Runs/ConversationInspectionHost';
 import AccountMenu from './AccountMenu';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 
 export const Sidebar: React.FC = () => {
+  const inspectConversation = React.useContext(InspectConversation);
   const {
     conversations,
     removeConversation,
@@ -355,6 +357,7 @@ export const Sidebar: React.FC = () => {
             onSelect={handleConversationSelect}
             onRemove={handleRemoveConversation}
             onEdit={handleEditChat}
+            onInspect={inspectConversation}
             onOpenIdentity={id => {
               const chat = conversations.find(item => item.id === id);
               if (!chat) return;

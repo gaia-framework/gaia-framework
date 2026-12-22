@@ -637,6 +637,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         const messageBody = imageOnly ? null : (
           <Message
             message={message}
+            inspectionConversationId={conversationId}
             inspectionRunId={message.id ? inspectedByResult.get(message.id) : undefined}
             contentAnnotations={messageContentAnnotations?.(message, messageIndex)}
             showReasoningText={showReasoningText}

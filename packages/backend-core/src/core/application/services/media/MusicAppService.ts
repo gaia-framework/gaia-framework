@@ -1,5 +1,7 @@
+import { observeMediaCost } from '../../../../shared/utils/diagnostics/CostObservations.js';
+import type { ConfigService } from '@gaia-framework/config';
 import { mediaStage } from '../../../../shared/utils/diagnostics/MediaStages.js';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,6 +25,7 @@ export class MusicAppService {
     @inject(CoreTypes.ObjectStorageService) private readonly storage: ObjectStorageService,
     @inject(CoreTypes.MediaFormatPolicy) private readonly formats: MediaFormatPolicy,
     @inject(CoreTypes.MediaUploadService) private readonly uploads: MediaUploadService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
   ) {}
 
   models() {
@@ -43,6 +46,7 @@ export class MusicAppService {
     const result = await mediaStage('music', 'provider', () => provider.generateMusic({
       model: model.id, prompt: request.prompt, format, ...source, signal: providerSignal,
     }), providerSignal);
+    observeMediaCost(this.config, 'music', model.id);
 
     // Once the provider has completed, save even if the client has disconnected.
     try {

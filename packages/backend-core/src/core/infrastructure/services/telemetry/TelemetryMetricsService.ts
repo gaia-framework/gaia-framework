@@ -63,6 +63,7 @@ const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
 const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
   run_queue_sample_timestamp_seconds: { description: 'Unix timestamp of the most recent successful queue snapshot' },
   run_release_attempt_ms: { description: 'Worker wall time by release and execution error' },
+  run_client_measurements_total: { description: 'Opt-in client stage starts, retained samples and observed losses' },
   run_client_experience_ms: { description: 'Opt-in local client timings, never server timing or billing evidence' },
   voice_result_submission_ms: { description: 'Time from terminal run to submitting its result on an active voice session' },
   voice_result_delivery_total: { description: 'Voice task delivery transitions, not proof of speech playback' },

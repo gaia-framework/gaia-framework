@@ -3,7 +3,7 @@ import { RunInspectionService } from '../../../../../application/services/runs/R
 import { evaluationSample } from '../../../../../application/services/runs/evaluationSample.js';
 import { recordTelemetry } from '../../../../../domain/ports/metrics/recordTelemetry.js';
 import type { MetricsService } from '../../../../../domain/ports/metrics/MetricsService.js';
-import { ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../requests/runs/RunInspectionRequestSchema.js';
+import { ConversationInspectionId, ConversationInspectionQuery, ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../requests/runs/RunInspectionRequestSchema.js';
 import { RunAppService } from "../../../../../application/services/runs/RunAppService.js";
 import CoreTypes from "../../../../di/types.js";
 import { AuthenticatedRequest } from "../../../../../../shared/types/authTypes.js";
@@ -169,7 +169,14 @@ export class RunsController {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    return res.json({ sampleRate: this.sampleRate(), inspectionEnabled: !!this.inspection });
+    const sampleRate = this.sampleRate();
+
+    return res.json({
+      sampleRate,
+      inspectionEnabled: !!this.inspection,
+      conversationInspectionEnabled: !!this.inspection?.supportsConversations,
+      coverageEnabled: sampleRate > 0,
+    });
   }
 
   recordExperience(req: AuthenticatedRequest, res: Response) {
@@ -178,8 +185,16 @@ export class RunsController {
     const input = ExperienceSchema.safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: 'Invalid client timings' });
     if (this.sampleRate() > 0) {
-      const { platform, samples } = input.data;
+      const { platform, samples, coverage } = input.data;
+      const count = (stage: string, outcome: string, amount: number) =>
+        recordTelemetry(() => this.runMetrics?.incrementCounter('run_client_measurements_total', amount,
+          { platform, stage, outcome }));
+
+      for (const row of coverage ?? []) count(row.stage, row.outcome, row.count);
+
       for (const { stage, durationMs } of samples) {
+        // Keep legacy samples out of the coverage denominator and numerator.
+        if (coverage) count(stage, 'received', 1);
         recordTelemetry(() => this.runMetrics?.recordHistogram('run_client_experience_ms', durationMs, { platform, stage }));
       }
     }
@@ -208,6 +223,26 @@ export class RunsController {
     }));
 
     return res.json({ ok: true });
+  }
+
+  async inspectConversation(req: AuthenticatedRequest, res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const id = ConversationInspectionId.safeParse(req.params.conversationId);
+    const query = ConversationInspectionQuery.safeParse(req.query);
+
+    if (!id.success || !query.success) return res.status(400).json({ error: 'Invalid conversation or cursor' });
+
+    if (!this.inspection?.supportsConversations)
+      return res.status(501).json({ error: 'Conversation inspection is unavailable' });
+
+    const result = await this.inspection.inspectConversation(req.userId, id.data, query.data.before);
+
+    if (!result) return res.status(404).json({ error: 'Conversation or cursor not found' });
+
+    return res.json(result);
   }
 
   async getRunInspection(req: AuthenticatedRequest, res: Response, sample = false) {

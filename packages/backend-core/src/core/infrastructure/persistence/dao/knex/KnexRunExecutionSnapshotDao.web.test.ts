@@ -14,6 +14,7 @@ describe('KnexRunExecutionSnapshotDao verifier policy persistence', () => {
     await db.schema.createTable('run_execution_snapshots', table => {
       table.string('runId').primary();
       table.text('payload').notNullable();
+      table.json('inspectionVersions');
       table.timestamp('createdAt').notNullable();
       table.timestamp('updatedAt').notNullable();
     });

@@ -1,3 +1,4 @@
+import { observeMediaCost } from '../../../../shared/utils/diagnostics/CostObservations.js';
 import { createHash } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
@@ -123,6 +124,7 @@ export class ImageEditingAppServiceImpl implements ImageEditingAppService {
         await execution.authorizeDispatch?.();
         const outputs = await provider.editImages({ ...normalized, images: mask ? inputs.slice(0, -1) : inputs,
           ...(mask ? { mask: inputs.at(-1)! } : {}), abortSignal: signal }, userId);
+        observeMediaCost(this.config, 'image_edit', model);
         signal.throwIfAborted();
         if (outputs.length !== normalized.numberOfImages) throw new ImageEditingError('image_edit_invalid_output', 'The provider returned an incomplete image edit.', 502);
         for (const [index, output] of outputs.entries()) {

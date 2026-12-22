@@ -38,6 +38,7 @@ describe('KnexRunExecutionSnapshotDao recovery eligibility', () => {
     await db.schema.createTable('run_execution_snapshots', table => {
       table.string('runId').primary();
       table.json('payload').notNullable();
+      table.json('inspectionVersions');
       table.timestamp('createdAt').notNullable();
       table.timestamp('updatedAt').notNullable();
     });
@@ -65,6 +66,31 @@ describe('KnexRunExecutionSnapshotDao recovery eligibility', () => {
   });
 
   afterEach(async () => { await db.destroy(); });
+
+  it('freezes admission revisions across retries and honors the diagnostics switch', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('observability.runDiagnostics.enabled').returns(false);
+    const media = sinon.createStubInstance(KnexMediaReferenceRecorder);
+    const logger = sinon.createStubInstance(WinstonLoggerService);
+    const input = {
+      runId: 'run', userId: 'owner', conversationId: 'chat', triggerMessageId: 'message',
+      model: 'chat', instructions: 'private', trimmedMessageHistory: [],
+    };
+    const active = new KnexRunExecutionSnapshotDao(logger, db, media);
+    const disabled = new KnexRunExecutionSnapshotDao(logger, db, media, config);
+    const captured = async () => (await db('run_execution_snapshots').where({ runId: 'run' }).first()).inspectionVersions;
+
+    await active.save('run', input);
+    const original = await captured();
+    assert.ok(JSON.parse(original).instructions);
+    await active.save('run', { ...input, instructions: 'changed' });
+    assert.equal(await captured(), original);
+
+    await disabled.save('off', { ...input, runId: 'off' });
+    const inactive = await db('run_execution_snapshots').where({ runId: 'off' }).first();
+    assert.equal(inactive.inspectionVersions, null);
+    assert.equal((await disabled.getByRunId('off'))?.input.instructions, 'private');
+  });
 
   it('pins the painted mask separately from the source until the Run snapshot is deleted', async () => {
     await db.schema.createTable('media', table => {

@@ -105,6 +105,7 @@ export type RunExperienceStage = 'first_text' | 'first_activity' | 'approval_vis
 
 export interface RunExperience {
   platform: 'web' | 'android' | 'ios' | 'windows';
+  coverage?: Array<{ stage: RunExperienceStage; outcome: 'started' | 'discarded' | 'dropped'; count: number }>;
   samples: Array<{ stage: RunExperienceStage; durationMs: number }>;
 }
 
@@ -166,8 +167,42 @@ export type RunInspectionEvent = { at: string } & (
   | { kind: 'subagent'; runId: string; status: RunStatus; completedAt?: string }
 );
 
-/** Metadata from retained records for a single Run. Child usage is never rolled into parent totals. */
+/** Owner-scoped configuration markers from admission, when diagnostics are enabled. */
+export interface RunVersions {
+  instructions?: string;
+  tools?: string;
+  settings?: string;
+  agent?: string;
+  release?: string;
+}
+
+/** Turn totals include its owned descendants. Context counts refer to the top-level run. */
+export interface ConversationTurn extends Pick<RunInspection,
+  'runId' | 'status' | 'createdAt' | 'completedAt' | 'model' | 'versions' | 'usage'
+> {
+  historyMessages?: number;
+  inputContextTokens?: number;
+  toolCalls: number;
+  childRuns: number;
+}
+
+/** Newest first. Totals cover this page, including each owned descendant exactly once. */
+export interface ConversationInspection {
+  conversationId: string;
+  turns: ConversationTurn[];
+  usage: RunInspection['usage'];
+  childUsage: RunInspection['usage'];
+  models: Array<{ model?: string; usage: RunInspection['usage'] }>;
+  toolCalls: number;
+  childRuns: number;
+  modelSwitches: number;
+  partial: boolean;
+  nextBefore?: string;
+}
+
+/** Single-run usage excludes child reservations. The tree reports aggregate usage separately. */
 export interface RunInspection {
+  versions?: RunVersions;
   diagnostics?: RunDiagnostics;
   feedback?: RunFeedback;
   feedbackEnabled?: boolean;
@@ -678,7 +713,12 @@ export class RunsClient {
     return response.json();
   }
 
-  async getRunExperienceConfig(options?: RunsRequestOptions): Promise<{ sampleRate: number; inspectionEnabled: boolean }> {
+  async getRunExperienceConfig(options?: RunsRequestOptions): Promise<{
+    sampleRate: number;
+    inspectionEnabled: boolean;
+    conversationInspectionEnabled?: boolean;
+    coverageEnabled?: boolean;
+  }> {
     const response = await this.transport.request('/runs/experience/config', {
       method: 'GET', headers: options?.headers, signal: options?.signal,
     }, options?.token);
@@ -690,6 +730,7 @@ export class RunsClient {
   async recordRunExperience(batch: RunExperience, options?: RunsRequestOptions): Promise<void> {
     await this.submitObservation('/runs/experience', {
       platform: batch.platform,
+      coverage: batch.coverage?.map(({ stage, outcome, count }) => ({ stage, outcome, count })),
       samples: batch.samples.map(({ stage, durationMs }) => ({ stage, durationMs })),
     }, options);
   }
@@ -716,6 +757,21 @@ export class RunsClient {
     }, options?.token);
 
     if (!response.ok) throw await createApiClientError(response, 'Failed to export the evaluation sample');
+
+    return response.json();
+  }
+
+  async getConversationInspection(
+    conversationId: string,
+    options?: RunsRequestOptions & { before?: string },
+  ): Promise<ConversationInspection> {
+    const path = '/runs/conversations/' + encodeURIComponent(conversationId) + '/inspection';
+    const query = options?.before ? '?before=' + encodeURIComponent(options.before) : '';
+    const response = await this.transport.request(path + query, {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Failed to inspect conversation');
 
     return response.json();
   }

@@ -2,21 +2,12 @@ import {
   context, createNoopMeter, metrics, SpanKind, SpanStatusCode, trace,
   type Attributes, type Meter, type MeterProvider, type Span,
 } from '@opentelemetry/api';
+import { modelDimensions } from '../../../../shared/utils/diagnostics/modelDimensions.js';
 import { observingRun, recordOperation } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { providerFailure } from './providerFailure.js';
 import type { ModelRequestUsage } from '../../../domain/models/runs/ModelRequestUsage.js';
 
 const scope = 'gaia.inference';
-const providers = new Set([
-  'abliteration', 'alibaba', 'amazon', 'anthropic', 'azure', 'cerebras', 'cloudflare', 'cohere',
-  'deepseek', 'empero', 'fireworks', 'foundry-local', 'google', 'groq', 'huggingface', 'lmstudio',
-  'meta', 'minimax', 'mistral', 'nvidia', 'ollama', 'ollama-cloud', 'openai', 'opencode',
-  'openrouter', 'perplexity', 'requesty', 'togetherai', 'vertex', 'xai',
-]);
-const providerNames = new Map([
-  ['amazon', 'aws.bedrock'], ['google', 'gcp.gen_ai'], ['vertex', 'gcp.vertex_ai'], ['azure', 'azure.ai.inference'],
-]);
-const modelFamilies = /(?:^|[/.])(?:meta-)?(gpt|claude|gemini|llama|mistral|qwen|grok|gemma|deepseek|minimax|command|muse)(?:[-.\d]|$)/i;
 const durationBuckets = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800];
 
 type Operation = 'chat' | 'generate_content';
@@ -29,9 +20,7 @@ export interface InferenceResult {
 
 // Deployment aliases and model IDs may contain private or user-controlled values.
 function dimensions(model: string, operation: Operation) {
-  const route = model.split('/', 1)[0];
-  const provider = providers.has(route) ? providerNames.get(route) ?? route : 'other';
-  const family = modelFamilies.exec(model.slice(model.indexOf('/') + 1, 192))?.[1].toLowerCase() ?? 'other';
+  const { provider, family } = modelDimensions(model);
 
   return { 'gen_ai.provider.name': provider, 'gen_ai.operation.name': operation, 'gaia.model.family': family };
 }
