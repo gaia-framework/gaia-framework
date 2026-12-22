@@ -11,13 +11,13 @@ export async function recoverDeskItem(repository: DeskRepository, owner: string,
   if (item.status !== 'dispatching' || item.input.provider === 'local') return item;
   const count = item.input.kind === 'organize' ? item.input.ids!.length : 1;
   const keys = Array.from({ length: count }, (_, index) => operationKey(item, index));
-  const outcomes = await repository.interrupted(owner, item, keys);
-  if (!outcomes) return item;
+  const recovery = await repository.interrupted(owner, item, keys);
+  if ('current' in recovery) return recovery.current;
 
   const receipts: string[] = [];
   let status: DeskItem['status'] = 'completed';
   for (const [index, key] of keys.entries()) {
-    const outcome = outcomes.get(key);
+    const outcome = recovery.outcomes.get(key);
     const result = outcome?.status;
     const label = count === 1 ? '' : 'Message ' + (index + 1) + ' · ';
     // Serial execution stops at the first failure. An absent later claim is a

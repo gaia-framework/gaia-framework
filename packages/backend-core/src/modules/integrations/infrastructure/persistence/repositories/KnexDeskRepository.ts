@@ -5,7 +5,7 @@ import { SharedTypes } from '../../../../../shared/di/types.js';
 import { decrypt, encrypt } from '../../../../../shared/utils/crypto.js';
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { retainedDeskExpiry, type DeskItem } from '../../../domain/models/Desk.js';
-import type { DeskOperationOutcome, DeskRepository } from '../../../domain/ports/repositories/DeskRepository.js';
+import type { DeskOperationOutcome, DeskRecoveryState, DeskRepository } from '../../../domain/ports/repositories/DeskRepository.js';
 import { parseDraftReceipt } from '../../../application/services/desk/DeskDraftReceipt.js';
 
 const table = 'integration_desk';
@@ -82,22 +82,30 @@ export class KnexDeskRepository implements DeskRepository {
     return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(entry => entry.item);
   }
 
-  async interrupted(userId: string, item: DeskItem, keys: string[]) {
+  async interrupted(userId: string, item: DeskItem, keys: string[]): Promise<DeskRecoveryState> {
     const cutoff = new Date(Date.now() - 30 * 60000).toISOString();
-    const stalled = await this.db(table)
-      .where({ userId, id: item.id, revision: item.revision, status: 'dispatching' })
-      .where('updatedAt', '<', cutoff).first('id');
-    if (!stalled) return undefined;
+
+    // A worker or another reader may have already committed a receipt since the initial read.
+    const stored = await this.db(table)
+      .where({ userId, id: item.id, revision: item.revision })
+      .where(query => query.whereNot('status', 'dispatching').orWhere('updatedAt', '<', cutoff))
+      .first('id', 'status', 'payload');
+
+    if (!stored) return { current: item };
+    if (stored.status !== 'dispatching') return { current: this.decode(userId, stored) };
+
     const draft = item.input.kind === 'draft';
     const rows = await this.db('integration_external_operations').where({
       userId, digest: item.digest, provider: item.input.provider, providerAccountId: item.input.providerAccountId!,
       operation: 'desk.' + item.input.kind,
     }).whereIn('operationKey', keys).select('operationKey', 'status', ...(draft ? ['result'] : []));
 
-    return new Map<string, DeskOperationOutcome>(rows.map(row => [row.operationKey, {
+    const outcomes = new Map<string, DeskOperationOutcome>(rows.map(row => [row.operationKey, {
       status: row.status,
       draftReceipt: draft && row.status === 'succeeded' ? draftReceipt(row.result) : undefined,
     }]));
+
+    return { outcomes };
   }
 
   async replaceContact(userId: string, original: DeskItem, replacement: DeskItem, pending: DeskItem, receipt: DeskItem) {
