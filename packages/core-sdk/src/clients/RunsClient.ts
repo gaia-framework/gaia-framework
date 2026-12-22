@@ -176,18 +176,14 @@ export interface RunVersions {
   release?: string;
 }
 
-export interface ConversationTurn {
-  runId: string;
-  status: string;
-  createdAt: string;
-  completedAt?: string;
-  model?: string;
+/** Turn totals include its owned descendants. Context counts refer to the top-level run. */
+export interface ConversationTurn extends Pick<RunInspection,
+  'runId' | 'status' | 'createdAt' | 'completedAt' | 'model' | 'versions' | 'usage'
+> {
   historyMessages?: number;
   inputContextTokens?: number;
   toolCalls: number;
   childRuns: number;
-  usage: RunInspection['usage'];
-  versions?: RunVersions;
 }
 
 /** Newest first. Totals cover this page, including each owned descendant exactly once. */
