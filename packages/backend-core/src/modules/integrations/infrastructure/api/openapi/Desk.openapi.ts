@@ -9,6 +9,7 @@ const entry = z.object({
   email: z.string().optional(), alias: z.string().optional(), phone: z.string().optional(), version: z.string().optional(), kind: z.string().optional(),
 });
 const searchEntry = entry.extend({
+  otherEmails: z.array(z.string()).optional().describe('Additional directory values. Verify each address before use.'),
   mailState: z.enum(['draft', 'read', 'unread']).optional().describe('Mail state at search time. Drafts cannot be organized.'),
   canReply: z.boolean().optional().describe('Whether this mail result supports a threaded reply. The server checks again at review and approval.'),
 });

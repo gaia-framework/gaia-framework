@@ -14,7 +14,7 @@ import {
   preferredCalendarSchema,
   workspaceOAuthCallbackSchema,
 } from '../requests/WorkspaceIntegrationRequestSchemas.js';
-import { workspaceFailureResponses } from './WorkspaceIntegrationResponses.js';
+import { deskPermissions, workspaceFailureResponses } from './WorkspaceIntegrationResponses.js';
 
 const accountFields = {
   providerAccountId: z.string(),
@@ -24,10 +24,7 @@ const accountFields = {
   reconnectRequired: z.boolean(),
   status: z.enum(['connected', 'reconnect_required']),
   preferredCalendarId: z.string().optional(),
-  deskPermissions: z.object({
-    granted: z.array(z.string()), enabled: z.array(z.string()), missing: z.array(z.string()),
-    isDefaultFor: z.array(z.string()),
-  }).optional(),
+  deskPermissions,
 };
 
 const googleAccount = z.object({
