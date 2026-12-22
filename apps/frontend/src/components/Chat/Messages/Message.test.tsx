@@ -288,6 +288,21 @@ describe('Message', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
   });
 
+  it('keeps the Desk review visible on saved voice tasks with diagnostics hidden', () => {
+    const reviewId = 'f9c698a1-8272-4c3f-bbdb-2d73d13293e3';
+    render(<Message collapseContent showToolInvocations={false} message={{
+      role: 'assistant', voice: { sessionId: 'call', kind: 'task_result' },
+      content: [{
+        type: 'tool_invocation', toolInvocationId: 'prepare', toolId: 'integrations',
+        functionName: 'prepare_desk_mail', status: 'completed',
+        displayResult: { value: { status: 'pending', deskReviewId: reviewId, deskRevision: 1 }, redactions: [], collapsed: [] },
+      }],
+    }} />);
+    expect(screen.getByRole('link', { name: 'Review in Personal desk' })).toBeVisible();
+    expect(screen.queryByText('Task details')).toBeNull();
+    expect(screen.queryByText('prepare_desk_mail')).toBeNull();
+  });
+
   it('keeps task activity with its answer before the message actions', () => {
     render(<Message message={{ role: 'assistant', content: [{ type: 'text', text: 'Completed answer' }] }}
       activity={<button>Subagents · 2 completed</button>} />);

@@ -71,6 +71,8 @@ export interface Choices {
 }
 export type Tuning = Scope & { kind: Category; raise: boolean };
 export interface Continuity extends Choices {
+  mailBriefings?: import('../MailBriefing.js').BriefingRecord[];
+  mailFollowUps?: import('../MailFollowUp.js').FollowRecord[];
   workSchedule?: WorkShift[];
   spokenBriefings?: boolean;
   briefingLength?: 'brief' | 'detailed';
@@ -105,6 +107,7 @@ export interface Signal extends Scope {
   reviewedAt?: number;
 }
 export interface ContinuityUpdate {
+  mailChanged?: boolean;
   next: Continuity;
   reset?: Scope & { id?: string };
   expectedItem?: Scope & { id: string; revision: number; digest: string };

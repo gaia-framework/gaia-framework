@@ -7,7 +7,10 @@ import type { SubagentDto } from '@gaia-framework/browser-sdk';
 
 const fixtures = vi.hoisted(() => ({
   message: vi.fn(),
-  services: { subagentsService: { findActiveParentRun: vi.fn(async () => undefined), listSubagents: vi.fn(async () => [] as SubagentDto[]) } },
+  services: {
+    subagentsService: { findActiveParentRun: vi.fn(async () => undefined), listSubagents: vi.fn(async () => [] as SubagentDto[]) },
+    insightsService: { mailBriefings: vi.fn() },
+  },
   subagents: vi.fn(),
   second: undefined as unknown,
   review: {
@@ -116,6 +119,63 @@ it('never enables the in-call Approve button for incomplete tool details', () =>
   }
 });
 
+it.each([true, false])('requires an exact in-call briefing preview before approval (complete = %s)', complete => {
+  const schedule = {
+    provider: 'google', providerAccountId: 'personal', localTime: '09:15',
+    timeZone: 'America/Chicago', weekdaysOnly: true, lookbackHours: complete ? 24 : null,
+  };
+  const call = { providerCallId: 'mail', toolName: 'schedule_mail_briefing', summary: 'Schedule an inbox check',
+    requestedPayloadPreview: schedule };
+  const pendingApproval = { approvalRequestId: 'mail-check', status: 'pending', summary: call.summary, gatedToolCalls: [call] };
+  fixtures.second = { ...fixtures.review, state: { run: { id: 'second', status: 'running' }, snapshot: { pendingApproval } } };
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['second'], pendingRequests: [] }} ready recordingAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Activity' }));
+  const approve = dialog.getByRole('button', { name: 'Approve' });
+  expect(dialog.getByRole('button', { name: 'Reject' })).toBeEnabled();
+  if (complete) {
+    expect(dialog.getByText('09:15 · America/Chicago')).toBeVisible();
+    expect(dialog.getByText('Last 24 hours')).toBeVisible();
+    fireEvent.click(approve);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('mail-check', 'approve');
+  } else {
+    expect(approve).toBeDisabled();
+    expect(dialog.getByRole('alert')).toHaveTextContent('exact mail settings');
+    expect(fixtures.review.decide).not.toHaveBeenCalled();
+  }
+});
+
+it.each([true, false])('locks the in-call cancellation until the matching schedule loads (available = %s)', async available => {
+  const id = 'ea89d666-4c4a-41e7-a8dd-33374dea70d0';
+  const lookup = Promise.withResolvers<unknown>();
+  fixtures.services.insightsService.mailBriefings.mockReturnValueOnce(lookup.promise);
+  const call = { providerCallId: 'mail', toolName: 'cancel_mail_tracking', summary: 'Cancel this check',
+    requestedPayloadPreview: { type: 'briefing', id } };
+  const pendingApproval = { approvalRequestId: 'stop', status: 'pending', gatedToolCalls: [call] };
+  fixtures.second = { ...fixtures.review, state: { run: { id: 'second', status: 'running' }, snapshot: { pendingApproval } } };
+  render(<LiveVoiceControls live={{ ...live, taskIds: ['second'], pendingRequests: [] }} ready recordingAllowed={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Review approval' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Activity' }));
+  const approve = dialog.getByRole('button', { name: 'Approve' });
+  const reject = dialog.getByRole('button', { name: 'Reject' });
+  expect(approve).toBeDisabled();
+  expect(reject).toBeEnabled();
+  await act(async () => {
+    if (available) lookup.resolve({ items: [{ id, provider: 'google', providerAccountId: 'work', localTime: '09:15',
+      timeZone: 'America/Chicago', weekdaysOnly: true, lookbackHours: 24 }] });
+    else lookup.reject(new Error('offline'));
+  });
+  if (available) {
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('stop', 'approve');
+  } else {
+    expect(approve).toBeDisabled();
+    fireEvent.click(reject);
+    expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('stop', 'reject');
+  }
+});
+
 it('keeps observing approval work while minimized and brings the caller back before reviewing', () => {
   const onReturn = vi.fn();
   const view = render(<LiveVoiceControls live={live} ready recordingAllowed={false} compact onReturn={onReturn} />);
@@ -217,7 +277,12 @@ it('names identical tasks separately and applies each footer decision only to it
   fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
   expect(fixtures.review.decide).toHaveBeenCalledExactlyOnceWith('approval', 'approve');
   expect(second.decide).not.toHaveBeenCalled();
+  const oldReject = within(dialog).getByRole('button', { name: 'Reject' });
+  fireEvent.pointerDown(oldReject);
   fireEvent.click(within(dialog).getByRole('button', { name: '2. Multiply numbers Needs approval' }));
+  expect(oldReject).not.toBeInTheDocument();
+  fireEvent.click(oldReject);
+  expect(second.decide).not.toHaveBeenCalled();
   expect(fixtures.subagents).toHaveBeenLastCalledWith({ parentRunId: 'second', active: true, embedded: true });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
   expect(second.decide).toHaveBeenCalledExactlyOnceWith('second-approval', 'reject');

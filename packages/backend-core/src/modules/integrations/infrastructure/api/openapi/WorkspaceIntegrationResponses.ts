@@ -2,6 +2,13 @@ import { z } from 'zod';
 import type { ZodOpenApiResponseObject } from 'zod-openapi';
 import { jsonResponse } from '../../../../../shared/http/openapi/contractHelpers.js';
 
+export const deskPermissions = z.object({
+  granted: z.array(z.string()),
+  enabled: z.array(z.string()),
+  missing: z.array(z.string()),
+  isDefaultFor: z.array(z.string()),
+}).optional();
+
 /** Provider controllers sanitize failures; Microsoft also retains structured retry details. */
 export function workspaceFailureResponses(
   provider: 'google' | 'microsoft',

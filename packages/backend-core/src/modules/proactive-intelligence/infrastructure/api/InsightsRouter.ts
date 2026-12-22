@@ -1,3 +1,4 @@
+import { briefingRequest, followRequest } from '../../application/mail/FollowContract.js';
 import { nextRequest, compareRequest } from '../../application/continuity/PlanningContract.js';
 import { destination } from '../../application/Selection.js';
 import express from 'express';
@@ -31,6 +32,24 @@ export class InsightsRouter {
     this.router.use((_req, res, next) => {
       res.set('Cache-Control', 'private, no-store');
       next();
+    });
+    this.router.get('/mail-briefings', async (req, res) => {
+      res.json(await service.mailBriefings.list(owner(req)));
+    });
+    this.router.post('/mail-briefings', async (req, res) => {
+      res.json(await service.mailBriefings.create(owner(req), parse(briefingRequest, req.body)));
+    });
+    this.router.delete('/mail-briefings/items/:id', async (req, res) => {
+      res.json(await service.mailBriefings.cancel(owner(req), id(req)));
+    });
+    this.router.get('/mail-follow-ups', async (req, res) => {
+      res.json(await service.mailFollowUps.list(owner(req)));
+    });
+    this.router.post('/mail-follow-ups', async (req, res) => {
+      res.json(await service.mailFollowUps.create(owner(req), parse(followRequest, req.body)));
+    });
+    this.router.delete('/mail-follow-ups/items/:id', async (req, res) => {
+      res.json(await service.mailFollowUps.cancel(owner(req), id(req)));
     });
     this.router.get('/status', async (req, res) => {
       res.json(await service.status(owner(req)));

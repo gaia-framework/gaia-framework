@@ -188,6 +188,11 @@ Every normal request performs only a bounded in-memory scan over messages alread
 
 Operational telemetry records only coverage state, represented-message count, same-conversation result count, retrieval mode, timings, and result sizes. It does not record canonical IDs, queries, transcript text, vectors, or tool context.
 
+Conversation recall does not search [Personal desk](../core-concepts/integrations.md#personal-desk)
+records. The preparation tool returns only a status and review ID. Text you type, dictate or quote in
+an eligible conversation can still appear in its transcript and be indexed under normal recall rules.
+To keep a draft out of chat history, compose it directly in the Desk.
+
 Troubleshooting rules:
 
 - If older evidence from a permanent conversation never appears, verify its chunks are indexed and the invocation contains canonical persisted message IDs.

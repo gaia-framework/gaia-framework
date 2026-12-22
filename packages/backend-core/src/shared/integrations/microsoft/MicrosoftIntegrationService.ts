@@ -5,10 +5,10 @@ export const MICROSOFT_CAPABILITIES = [
   'outlook.send',
   'onedrive.read',
   'calendar.read',
-  'calendar.write',
+  'calendar.write', 'contacts.read', 'contacts.write', 'outlook.drafts', 'outlook.organize', 'onedrive.create', 'onedrive.write',
 ] as const;
 export type MicrosoftCapability = (typeof MICROSOFT_CAPABILITIES)[number];
-export type MicrosoftService = 'outlook' | 'onedrive' | 'calendar';
+export type MicrosoftService = 'outlook' | 'onedrive' | 'calendar' | 'contacts';
 export type MicrosoftOperation =
   | 'outlook.search'
   | 'outlook.message'

@@ -1,3 +1,4 @@
+import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -754,6 +755,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
             setSelection({ scope: selectionScope, id });
           }} />
           {desktopActions}
+          <a className="icon-button" href={import.meta.env.BASE_URL + "desk"} target="_blank" rel="noopener noreferrer"
+            title="Personal desk" aria-label="Open personal desk in a new tab"><InboxOutlined fontSize="small" /></a>
 
           <button
             className="icon-button"

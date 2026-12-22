@@ -99,7 +99,7 @@ export class KnexMicrosoftIntegrationRepository implements MicrosoftIntegrationR
         });
       if (updated !== 1) return false;
 
-      for (const service of ['outlook', 'onedrive', 'calendar'] as const) {
+      for (const service of ['outlook', 'onedrive', 'calendar', 'contacts'] as const) {
         if (!capabilities.some((capability) => capability.startsWith(`${service}.`)))
           await trx('microsoft_integration_defaults')
             .where({ userId, providerAccountId, service })

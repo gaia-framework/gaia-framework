@@ -2,8 +2,6 @@ import { z } from 'zod';
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-openapi';
 import type { HttpApiContract } from '../../../../../shared/http/openapi/HttpApiContract.js';
 import { jsonBody, jsonResponse, pathParameter, queryParameter, readSecurity, writeSecurity } from '../../../../../shared/http/openapi/contractHelpers.js';
-import { GOOGLE_CAPABILITIES } from '../../../../../shared/integrations/google/GoogleIntegrationService.js';
-import { MICROSOFT_CAPABILITIES } from '../../../../../shared/integrations/microsoft/MicrosoftIntegrationService.js';
 import {
   googleOAuthStartSchema,
   microsoftOAuthStartSchema,
@@ -16,7 +14,7 @@ import {
   preferredCalendarSchema,
   workspaceOAuthCallbackSchema,
 } from '../requests/WorkspaceIntegrationRequestSchemas.js';
-import { workspaceFailureResponses } from './WorkspaceIntegrationResponses.js';
+import { deskPermissions, workspaceFailureResponses } from './WorkspaceIntegrationResponses.js';
 
 const accountFields = {
   providerAccountId: z.string(),
@@ -26,15 +24,16 @@ const accountFields = {
   reconnectRequired: z.boolean(),
   status: z.enum(['connected', 'reconnect_required']),
   preferredCalendarId: z.string().optional(),
+  deskPermissions,
 };
 
 const googleAccount = z.object({
   ...accountFields,
   provider: z.literal('google'),
-  grantedCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  enabledCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  missingCapabilities: z.array(z.enum(GOOGLE_CAPABILITIES)),
-  isDefaultFor: z.array(googleServiceSchema),
+  grantedCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  enabledCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  missingCapabilities: z.array(z.enum(['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'])),
+  isDefaultFor: z.array(googleServiceSchema.exclude(['contacts'])),
   revocationPending: z.boolean().optional(),
 }).meta({ id: 'GoogleIntegrationAccount' });
 
@@ -43,10 +42,10 @@ const microsoftAccount = z.object({
   provider: z.literal('microsoft'),
   tenantId: z.string(),
   accountKind: z.enum(['personal', 'organization']),
-  grantedCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  enabledCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  missingCapabilities: z.array(z.enum(MICROSOFT_CAPABILITIES)),
-  isDefaultFor: z.array(microsoftServiceSchema),
+  grantedCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  enabledCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  missingCapabilities: z.array(z.enum(['outlook.read', 'outlook.send', 'onedrive.read', 'calendar.read', 'calendar.write'])),
+  isDefaultFor: z.array(microsoftServiceSchema.exclude(['contacts'])),
 }).meta({ id: 'MicrosoftIntegrationAccount' });
 
 const calendarSummary = z.object({
@@ -132,7 +131,9 @@ function workspaceContract(config: ProviderContract): HttpApiContract {
     },
     [`${prefix}/accounts`]: {
       get: operation('ListAccounts', 'List accounts, enabled/granted permissions and service defaults', z.object({
-        accounts: z.array(config.account), defaults: z.partialRecord(config.services, z.string()),
+        accounts: z.array(config.account), defaults: z.partialRecord(
+          provider === 'google' ? googleServiceSchema.exclude(['contacts']) : microsoftServiceSchema.exclude(['contacts']), z.string(),
+        ),
       }), { accounts: [sampleAccount], defaults: {} })
     },
     [`${prefix}/accounts/{id}`]: {
@@ -140,6 +141,7 @@ function workspaceContract(config: ProviderContract): HttpApiContract {
         ...operation('SetCapabilities', 'Change locally enabled capabilities without granting new provider permissions', z.object({ account: config.account }),
           { account: sampleAccount }, true),
         parameters: [accountId],
+        description: 'Use capabilityVersion 2 with the full enabled list to add or remove Desk permissions. Omitting it preserves existing Desk permissions and rejects new ones.',
         requestBody: jsonBody(config.update, { enabledCapabilities: [config.readCapability] }),
       },
       delete: {

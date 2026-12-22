@@ -1,3 +1,4 @@
+import { requireWorkspaceRead } from '../../../../../shared/integrations/WorkspaceReadPolicy.js';
 import { inject, injectable } from 'inversify';
 import { IntegrationTypes } from '../../../infrastructure/di/types.js';
 import type {
@@ -43,10 +44,10 @@ export class GoogleIntegrationServiceImpl implements GoogleIntegrationService {
   }
 
   prepareRead(userId: string, operation: Exclude<GoogleOperation, 'gmail.send'>, args: Record<string, unknown>) {
-    return this.operations.prepareRead(userId, operation, args);
+    return this.operations.prepareRead(userId, requireWorkspaceRead(operation), args);
   }
 
   execute(userId: string, operation: GoogleOperation, args: Record<string, unknown>, context?: GoogleOperationContext) {
-    return operation === 'gmail.send' ? this.mail.send(userId, args, context) : this.operations.execute(userId, operation, args);
+    return operation === 'gmail.send' ? this.mail.send(userId, args, context) : this.operations.execute(userId, requireWorkspaceRead(operation), args);
   }
 }

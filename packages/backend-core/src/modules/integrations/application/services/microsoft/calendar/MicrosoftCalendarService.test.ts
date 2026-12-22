@@ -1,9 +1,11 @@
+import { rejects } from 'node:assert/strict';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import moment from 'moment-timezone';
 import { MicrosoftCalendarService } from './MicrosoftCalendarService.js';
 import { MicrosoftIntegrationAppService } from '../MicrosoftIntegrationAppService.js';
 import { MicrosoftGraphGatewayImpl } from '../../../../infrastructure/services/microsoft/MicrosoftGraphGatewayImpl.js';
+import { KnexExternalOperationRepository } from '../../../../infrastructure/persistence/repositories/KnexExternalOperationRepository.js';
 import { KnexMicrosoftIntegrationRepository } from '../../../../infrastructure/persistence/repositories/KnexMicrosoftIntegrationRepository.js';
 import { ApprovedExternalOperationService } from '../../ApprovedExternalOperationService.js';
 import {
@@ -66,7 +68,7 @@ describe('MicrosoftCalendarService', () => {
     accounts.account.callsFake(async () => account);
     accounts.authorizedAccount.callsFake(async () => account);
     accounts.withAccess.callsFake(async (_user, _account, _capability, action) =>
-      action('access', account, async () => undefined),
+      action('access', account, async () => undefined, async () => undefined),
     );
     graph.request.callsFake(async (_token, method, path, body) => {
       if (method !== 'GET') {
@@ -112,6 +114,52 @@ describe('MicrosoftCalendarService', () => {
 
     expect(accounts.withAccess.lastCall.args.slice(0, 3)).to.deep.equal(['owner', 'tenant:account', 'calendar.read']);
     expect(graph.request.lastCall.args[2]).to.equal('/me/calendars/calendar/events/event');
+  });
+
+  it('checks connected guests outside the Microsoft lease and private versions after acquiring it', async () => {
+    const preview = await service.prepareMutation('owner', 'create', {
+      ...args, changes: { ...args.changes, attendees: [{ email: 'old@example.test' }] },
+    });
+    let leasing = false;
+    accounts.withAccess.callsFake(async (_user, _id, _capability, action) => {
+      leasing = true;
+      try {
+        return await action('access', account, async () => undefined, async () => undefined);
+      } finally {
+        leasing = false;
+      }
+    });
+    const verifyAttendees = sandbox.spy(async () => {
+      expect(leasing).to.equal(false);
+
+      return async () => {
+        expect(leasing).to.equal(true);
+        throw new Error('Contact changed while acquiring the lease.');
+      };
+    });
+
+    await rejects(service.executeMutation('owner', preview, { ...context, verifyAttendees }), /Contact changed/);
+    sinon.assert.calledOnce(verifyAttendees);
+    expect(graph.request.getCalls().every(call => call.args[1] === 'GET')).to.equal(true);
+  });
+
+  it('returns a previous Microsoft receipt without reading stale guests or opening a second lease', async () => {
+    const preview = await service.prepareMutation('owner', 'create', {
+      ...args, changes: { ...args.changes, attendees: [{ email: 'old@example.test' }] },
+    });
+    const ledger = sandbox.createStubInstance(KnexExternalOperationRepository);
+    ledger.claim.callsFake(async identity => ({
+      ...identity, claimed: false, status: 'succeeded', result: { eventId: 'saved' },
+    }));
+    const calendar = new MicrosoftCalendarService(accounts, graph, repository, new ApprovedExternalOperationService(ledger));
+    const verifyAttendees = sandbox.stub().rejects(new Error('Stale contact'));
+    accounts.withAccess.resetHistory();
+
+    const result = await calendar.executeMutation('owner', preview, { ...context, approvedDigest: preview.digest, verifyAttendees });
+
+    expect(result).to.include({ eventId: 'saved', deduplicated: true });
+    sinon.assert.notCalled(verifyAttendees);
+    sinon.assert.notCalled(accounts.withAccess);
   });
 
   it('captures the actual default calendar ID when no preferred calendar is configured', async () => {

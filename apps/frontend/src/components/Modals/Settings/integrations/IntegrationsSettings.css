@@ -51,6 +51,27 @@
   overflow-wrap: anywhere;
 }
 
+.integration-catalog .provider-card {
+  border-radius: 1rem;
+}
+
+.integration-catalog .provider-card::before {
+  content: none;
+}
+
+.integration-catalog .provider-identity {
+  align-items: center;
+}
+
+.integration-catalog .provider-logo {
+  box-shadow: none;
+}
+
+.integration-catalog .provider-description {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .integration-catalog .workspace-provider-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -62,12 +83,24 @@
 .integration-catalog .catalog-open {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 1.25rem;
+  height: 2.75rem;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--gaia-dialog-muted);
+}
+
+.integration-catalog .catalog-open:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.integration-catalog .catalog-open:enabled:is(:hover, :focus-visible) {
+  color: var(--shell-text);
+  outline: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .integration-catalog .catalog-open::after {
@@ -76,7 +109,7 @@
   content: "";
 }
 
-.integration-catalog .provider-card:has(.catalog-open:hover) {
+.integration-catalog .provider-card:has(.catalog-open:enabled:hover) {
   background: var(--gaia-dialog-hover);
 }
 

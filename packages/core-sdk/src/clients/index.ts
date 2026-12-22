@@ -26,6 +26,7 @@ export * from "./MediaClient";
 export * from "./CodeReviewsClient";
 export * from "./AdminClient";
 export * from "./IntegrationsClient";
+export * from "./Desk";
 export * from "./RealtimeMediaClient";
 
 export * from "./SubagentsClient";

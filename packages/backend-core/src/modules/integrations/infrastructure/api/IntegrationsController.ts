@@ -1,3 +1,4 @@
+import { workspaceAccount } from './WorkspaceAccountResponse.js';
 import { OAuthTempStateStore } from "../../../../shared/interfaces/OauthTokenStore.js";
 import { inject, optional } from "inversify";
 import { IntegrationTypes } from "../di/types.js";
@@ -138,13 +139,13 @@ export class IntegrationsController {
 
         const account = googleAccounts.find(candidate => candidate.providerAccountId === integration.providerAccountId);
 
-        return account ? [{ ...integration, ...account, metadata: undefined }] : [];
+        return account ? [{ ...integration, ...workspaceAccount(account), metadata: undefined }] : [];
       });
 
       const microsoftAccounts = this.microsoftIntegrationAppService
         ? (await this.microsoftIntegrationAppService.listAccounts(userId)).accounts : [];
 
-      return res.json({ integrations: [...integrations, ...microsoftAccounts.map(account => ({ ...account, authType: 'oauth' }))] });
+      return res.json({ integrations: [...integrations, ...microsoftAccounts.map(account => ({ ...workspaceAccount(account), authType: 'oauth' }))] });
     } catch (error: any) {
       this.loggerService.error(`List connected integrations error: ${error.message}, ip: ${req.ip}`);
 

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
 
 export interface WorkspaceAccount<C extends string, S extends string> {
   providerAccountId: string;
   enabledCapabilities: C[];
   grantedCapabilities: C[];
   isDefaultFor: S[];
+  reconnectRequired?: boolean;
   revocationPending?: boolean;
 }
 
@@ -19,11 +21,15 @@ export interface WorkspaceConnectionService<C extends string, S extends string, 
   list(): Promise<{ accounts: A[]; defaults: Partial<Record<S, string>> }>;
   transaction(id: string): Promise<WorkspaceTransaction>;
   start(input: { capabilities: C[]; providerAccountId?: string; redirectUri: string }): Promise<{ txnId: string; url: string }>;
-  save(id: string, capabilities: C[]): Promise<unknown>;
+  save(id: string, capabilities: C[], capabilityVersion?: 2): Promise<unknown>;
   setDefault(service: S, id: string): Promise<unknown>;
   disconnect(id: string): Promise<unknown>;
 }
 
+const legacyCapabilities = new Set([
+  'gmail.read', 'gmail.send', 'drive.read', 'outlook.read', 'outlook.send', 'onedrive.read',
+  'calendar.read', 'calendar.write',
+]);
 const callbackKeys = ['integrationTxnId', 'integrationProvider', 'integrationStatus', 'error', 'errorCode'];
 const redirect = (url: string) => window.location.assign(url);
 const replaceHistoryUrl = (url: URL) => window.history.replaceState(window.history.state, '', url);
@@ -57,20 +63,29 @@ function canonicalAccounts<C extends string, S extends string, A extends Workspa
   }));
 }
 
-function transactionNotice(
+function completeCallback(
   transaction: WorkspaceTransaction,
-  accounts: { providerAccountId: string }[],
-  label: string
-): string {
+  accounts: WorkspaceAccount<string, string>[],
+  label: string,
+  storageKey: string,
+): string | undefined {
+  if (sessionStorage.getItem(storageKey) !== transaction.txnId) return;
   if (transaction.status === 'pending') return `${label} authorization is still pending.`;
-  if (transaction.status === 'failed')
-    return `${label} authorization was not completed. Review your connections below and try again.`;
 
-  if (transaction.status !== 'connected' || !accounts.some(account => account.providerAccountId === transaction.providerAccountId)) {
-    throw new Error('The connected account was not found.');
+  if (transaction.status === 'failed') {
+    sessionStorage.removeItem(storageKey);
+    return `${label} authorization was not completed. Review your connections and try again.`;
   }
 
-  return `${label} connection updated. Review the permissions granted below.`;
+  const account = accounts.find(item => item.providerAccountId === transaction.providerAccountId);
+  if (transaction.status !== 'connected' || !account) throw new Error('The connected account was not found.');
+
+  sessionStorage.removeItem(storageKey);
+  // The account controls already show current permission and reconnect warnings.
+  if (account.reconnectRequired || account.revocationPending
+    || account.enabledCapabilities.some(capability => !account.grantedCapabilities.includes(capability))) return;
+
+  toast.success(`${label} connection updated.`, { autoClose: 3000 });
 }
 
 export function useWorkspaceIntegrations<C extends string, S extends string, A extends WorkspaceAccount<C, S>>(
@@ -114,7 +129,8 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
   useEffect(() => {
     let active = true;
 
-    if (callback.id !== undefined) {
+    const verify = callback.id !== undefined && callback.id === sessionStorage.getItem(storageKey);
+    if (verify || callback.invalid) {
       const url = new URL(window.location.href);
       callbackKeys.forEach(key => url.searchParams.delete(key));
       replaceCallbackUrl(url);
@@ -126,7 +142,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
       try {
         if (callback.invalid) throw new Error('Uncorrelated callback');
 
-        if (callback.id) {
+        if (verify && callback.id) {
           transaction = await service.transaction(callback.id);
           if (transaction.txnId !== callback.id || transaction.provider !== provider) throw new Error('Uncorrelated transaction');
         }
@@ -142,11 +158,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
 
         setAccounts(accounts);
 
-        if (transaction) {
-          setNotice(transactionNotice(transaction, accounts, label));
-
-          if (transaction.status !== 'pending') sessionStorage.removeItem(storageKey);
-        }
+        if (transaction) setNotice(completeCallback(transaction, accounts, label, storageKey));
       } catch {
         if (active) setError(`${label} connections could not be verified or loaded. Refresh and try again.`);
       } finally {
@@ -194,13 +206,21 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
     }
   }
 
+  function saveCapabilities(id: string, capabilities: C[]) {
+    // Old servers reject extra fields. Include the version when removing the last Desk grant, too.
+    const previous = accounts.find(account => account.providerAccountId === id)?.enabledCapabilities ?? [];
+    const hasDesk = [...previous, ...capabilities].some(permission => !legacyCapabilities.has(permission));
+
+    return hasDesk ? service.save(id, capabilities, 2) : service.save(id, capabilities);
+  }
+
   function connect(capabilities: C[], providerAccountId?: string) {
     if (!authorizationAvailable || !capabilities.length || (providerAccountId && unverifiedAccountIds.includes(providerAccountId))
       || accounts.some(account => account.providerAccountId === providerAccountId && account.revocationPending)) return;
 
     return perform(async isCurrent => {
       if (providerAccountId) {
-        await service.save(providerAccountId, capabilities);
+        await saveCapabilities(providerAccountId, capabilities);
         if (!isCurrent()) return;
       }
 
@@ -222,7 +242,7 @@ export function useWorkspaceIntegrations<C extends string, S extends string, A e
       if (!authorizationAvailable || unverifiedAccountIds.includes(id)
         || accounts.some(account => account.providerAccountId === id && account.revocationPending)) return;
 
-      return perform(() => service.save(id, value));
+      return perform(() => saveCapabilities(id, value));
     },
     setDefault: (name: S, id: string) => {
       if (!authorizationAvailable || unverifiedAccountIds.includes(id)

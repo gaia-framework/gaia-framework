@@ -224,6 +224,24 @@
   min-width: 0;
 }
 
+.tool-invocation-block .desk-review-link {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--shell-border-strong);
+  border-radius: 0.85rem;
+  background: var(--gaia-dialog-field);
+  color: var(--shell-text);
+  text-decoration: none;
+  font-weight: 550;
+}
+
+.desk-review-link :first-child { color: var(--gaia-dialog-primary); }
+.desk-review-link:is(:hover, :focus-visible) { border-color: var(--shell-focus); }
+
 /* Keep closed details mounted without an empty flex row before progress. */
 .message.assistant > .tool-invocation-block:has(+ .intermediate-content) > .MuiCollapse-hidden {
   display: none;

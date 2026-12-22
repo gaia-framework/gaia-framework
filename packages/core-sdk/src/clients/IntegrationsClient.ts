@@ -1,3 +1,4 @@
+import type { DeskDecision, DeskEntry, DeskInput, DeskItem, DeskSearch } from './Desk';
 import type { Transport } from '../transport';
 import type { RequestOptions } from '../types/index.js';
 import { createApiClientError } from './AuthClient';
@@ -17,10 +18,10 @@ export interface IntegrationAccount {
   supportsAppInstallationLink?: boolean;
 }
 
-export type GoogleCapability = 'gmail.read' | 'gmail.send' | 'drive.read' | 'calendar.read' | 'calendar.write';
-export type GoogleIntegrationServiceName = 'gmail' | 'drive' | 'calendar';
-export type MicrosoftCapability = 'outlook.read' | 'outlook.send' | 'onedrive.read' | 'calendar.read' | 'calendar.write';
-export type MicrosoftIntegrationServiceName = 'outlook' | 'onedrive' | 'calendar';
+export type GoogleCapability = 'gmail.read' | 'gmail.send' | 'drive.read' | 'calendar.read' | 'calendar.write' | 'contacts.read' | 'contacts.write' | 'gmail.drafts' | 'gmail.organize' | 'drive.create' | 'drive.write';
+export type GoogleIntegrationServiceName = 'gmail' | 'drive' | 'calendar' | 'contacts';
+export type MicrosoftCapability = 'outlook.read' | 'outlook.send' | 'onedrive.read' | 'calendar.read' | 'calendar.write' | 'contacts.read' | 'contacts.write' | 'outlook.drafts' | 'outlook.organize' | 'onedrive.create' | 'onedrive.write';
+export type MicrosoftIntegrationServiceName = 'outlook' | 'onedrive' | 'calendar' | 'contacts';
 
 export interface IntegrationCalendarSummary {
   id: string;
@@ -109,7 +110,13 @@ export class IntegrationsClient {
   constructor(private readonly transport: Transport) {}
 
   async listMicrosoftAccounts(): Promise<MicrosoftIntegrationAccounts> {
-    return this.workspaceRequest('microsoft', '/accounts');
+    const response = await this.workspaceRequest<MicrosoftIntegrationAccounts>('microsoft', '/accounts');
+
+    const accounts = response.accounts.map(mergeDeskPermissions);
+    const contact = accounts.find(account => account.isDefaultFor?.includes('contacts'));
+    const defaults = contact ? { ...response.defaults, contacts: contact.providerAccountId } : response.defaults;
+
+    return { ...response, accounts, defaults };
   }
 
   async startMicrosoftConnection(input: {
@@ -124,15 +131,17 @@ export class IntegrationsClient {
     return this.workspaceRequest('microsoft', `/oauth/transactions/${encodeURIComponent(txnId)}`);
   }
 
+  /** Pass 2 and the complete enabled list to change Desk access. Omit it to preserve existing Desk grants. */
   async setMicrosoftCapabilities(
     providerAccountId: string,
-    enabledCapabilities: MicrosoftCapability[]
+    enabledCapabilities: MicrosoftCapability[],
+    capabilityVersion?: 2
   ): Promise<MicrosoftIntegrationAccount> {
     const result = await this.workspaceRequest<{ account: MicrosoftIntegrationAccount }>(
-      'microsoft', `/accounts/${encodeURIComponent(providerAccountId)}`, 'PATCH', { enabledCapabilities },
+      'microsoft', `/accounts/${encodeURIComponent(providerAccountId)}`, 'PATCH', { enabledCapabilities, capabilityVersion },
     );
 
-    return result.account;
+    return mergeDeskPermissions(result.account);
   }
 
   async setMicrosoftDefault(service: MicrosoftIntegrationServiceName, providerAccountId: string): Promise<void> {
@@ -171,7 +180,13 @@ export class IntegrationsClient {
   }
 
   async listGoogleAccounts(): Promise<GoogleIntegrationAccounts> {
-    return this.googleRequest('/accounts');
+    const response = await this.googleRequest<GoogleIntegrationAccounts>('/accounts');
+
+    const accounts = response.accounts.map(mergeDeskPermissions);
+    const contact = accounts.find(account => account.isDefaultFor?.includes('contacts'));
+    const defaults = contact ? { ...response.defaults, contacts: contact.providerAccountId } : response.defaults;
+
+    return { ...response, accounts, defaults };
   }
 
   async startGoogleConnection(input: {
@@ -186,17 +201,19 @@ export class IntegrationsClient {
     return this.googleRequest(`/oauth/transactions/${encodeURIComponent(txnId)}`);
   }
 
+  /** Pass 2 and the complete enabled list to change Desk access. Omit it to preserve existing Desk grants. */
   async setGoogleCapabilities(
     providerAccountId: string,
-    enabledCapabilities: GoogleCapability[]
+    enabledCapabilities: GoogleCapability[],
+    capabilityVersion?: 2
   ): Promise<GoogleIntegrationAccount> {
     const result = await this.googleRequest<{ account: GoogleIntegrationAccount }>(
       `/accounts/${encodeURIComponent(providerAccountId)}`,
       'PATCH',
-      { enabledCapabilities }
+      { enabledCapabilities, capabilityVersion }
     );
 
-    return result.account;
+    return mergeDeskPermissions(result.account);
   }
 
   async setGoogleDefault(service: GoogleIntegrationServiceName, providerAccountId: string): Promise<void> {
@@ -228,12 +245,47 @@ export class IntegrationsClient {
     return response;
   }
 
+  listDesk(): Promise<{ contacts: DeskEntry[]; items: DeskItem[] }> {
+    return this.workspaceRequest('desk', '');
+  }
+
+  searchDesk(query: DeskSearch): Promise<{ entries: DeskEntry[]; partial: boolean }> {
+    return this.workspaceRequest('desk', '/search', 'POST', query);
+  }
+
+  getDeskMessageLink(input: Pick<DeskSearch, 'provider' | 'providerAccountId'> & { messageId: string }): Promise<{ url: string }> {
+    return this.workspaceRequest('desk', '/message-link', 'POST', input);
+  }
+
+  prepareDesk(input: DeskInput & { id?: string; revision?: number; expectedOwnerId?: string }): Promise<DeskItem> {
+    return this.workspaceRequest('desk', '/prepare', 'POST', input);
+  }
+
+  getDeskItem(id: string): Promise<DeskItem> {
+    return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id));
+  }
+
+  checkDeskDraft(id: string): Promise<{ status: 'unchanged' | 'changed' | 'unavailable' }> {
+    return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id) + '/check-draft', 'POST', {});
+  }
+
+  decideDesk(id: string, decision: DeskDecision): Promise<DeskItem> {
+    return this.workspaceRequest('desk', '/items/' + encodeURIComponent(id) + '/decision', 'POST', decision);
+  }
+
+  async downloadDeskDocument(id: string): Promise<Response> {
+    const response = await this.transport.request('/integrations/desk/items/' + encodeURIComponent(id) + '/download', { method: 'GET' });
+    if (!response.ok) throw await createApiClientError(response, 'Document unavailable.');
+
+    return response;
+  }
+
   private async googleRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     return this.workspaceRequest('google', path, method, body);
   }
 
   private async workspaceRequest<T>(
-    provider: 'google' | 'microsoft' | 'mcp',
+    provider: 'google' | 'microsoft' | 'mcp' | 'desk',
     path: string,
     method = 'GET',
     body?: unknown
@@ -333,4 +385,19 @@ export class IntegrationsClient {
     });
     if (!response.ok) throw await createApiClientError(response, `Failed to link installation: ${response.status}`);
   }
+}
+
+function mergeDeskPermissions<T extends GoogleIntegrationAccount | MicrosoftIntegrationAccount>(account: T): T {
+  const { deskPermissions } = account as T & {
+    deskPermissions?: { granted: string[]; enabled: string[]; missing: string[]; isDefaultFor: string[] };
+  };
+  if (!deskPermissions) return account;
+
+  return {
+    ...account,
+    grantedCapabilities: [...account.grantedCapabilities, ...deskPermissions.granted],
+    enabledCapabilities: [...account.enabledCapabilities, ...deskPermissions.enabled],
+    missingCapabilities: [...account.missingCapabilities, ...deskPermissions.missing],
+    isDefaultFor: [...account.isDefaultFor, ...deskPermissions.isDefaultFor],
+  };
 }

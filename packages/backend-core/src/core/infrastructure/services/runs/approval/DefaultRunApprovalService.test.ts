@@ -853,11 +853,12 @@ describe("DefaultRunApprovalService", () => {
 
   it('checkpoints an admitted voice batch even when ordinary tool approvals are disabled', async () => {
     const { snapshots } = snapshotFixture();
-    const { service, repository, configService } = makeService(undefined, undefined, snapshots);
+    const { service, repository, configService, toolRegistry } = makeService(undefined, undefined, snapshots);
 
     configService.getOptional.returns(undefined);
 
     assert.deepEqual(await service.evaluateToolCallBatch(voiceBatch), { kind: 'allow' });
+    assert.equal(toolRegistry.prepareArguments.firstCall.args[4], 'voice-run');
 
     sinon.assert.calledOnceWithExactly(snapshots.getByRunId, 'voice-run');
     sinon.assert.calledOnce(repository.createVoiceContextCheckpoint);
@@ -876,6 +877,7 @@ describe("DefaultRunApprovalService", () => {
       await service.evaluateToolCallBatch({ ...voiceBatch, voiceTaskCoordination: undefined, [mode]: true });
 
       sinon.assert.calledOnce(toolRegistry.prepareArguments);
+      assert.equal(toolRegistry.prepareArguments.firstCall.args[4], mode === 'subagentBudget' ? undefined : voiceBatch.runId);
       sinon.assert.calledOnce(repository.createVoiceContextCheckpoint);
       const checkpoint = repository.createVoiceContextCheckpoint.firstCall.args[0];
       expect(checkpoint).to.include({ kind: 'subagent', approvalRequestId: null });

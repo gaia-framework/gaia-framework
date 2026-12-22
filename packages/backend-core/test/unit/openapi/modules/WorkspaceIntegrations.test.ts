@@ -1,3 +1,5 @@
+import { GOOGLE_CAPABILITIES } from '../../../../src/shared/integrations/google/GoogleIntegrationService.js';
+import { MICROSOFT_CAPABILITIES } from '../../../../src/shared/integrations/microsoft/MicrosoftIntegrationService.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import express, { type RequestHandler } from 'express';
@@ -11,6 +13,10 @@ import { createRequest, createResponse } from 'node-mocks-http';
 import type { Response } from 'express';
 import { IntegrationsController } from '../../../../src/modules/integrations/infrastructure/api/IntegrationsController.js';
 import { integrationsHttpContract } from '../../../../src/modules/integrations/infrastructure/api/openapi/IntegrationsRouter.openapi.js';
+import { deskPaths } from '../../../../src/modules/integrations/infrastructure/api/openapi/Desk.openapi.js';
+import { findPeople } from '../../../../src/modules/integrations/infrastructure/services/desk/DeskContacts.js';
+import { DeskHttp } from '../../../../src/modules/integrations/infrastructure/services/desk/DeskHttp.js';
+import { deskPrepare } from '../../../../src/modules/integrations/infrastructure/api/requests/DeskSchemas.js';
 import { IntegrationAppServiceImpl } from '../../../../src/modules/integrations/application/services/integrations/IntegrationAppServiceImpl.js';
 import { OAuthFlowAppService } from '../../../../src/modules/integrations/application/services/oauth/OAuthFlowAppService.js';
 import { WinstonLoggerService } from '../../../../src/core/infrastructure/services/logging/WinstonLoggerService.js';
@@ -30,7 +36,7 @@ import { AppError } from '../../../../src/shared/types/errorTypes.js';
 const document = createDocument({
   openapi: '3.1.1',
   info: { title: 'Workspace integrations', version: 'test' },
-  paths: Object.assign({}, integrationsHttpContract.paths, ...workspaceIntegrationHttpContracts.map(contract => contract.paths))
+  paths: Object.assign({}, integrationsHttpContract.paths, deskPaths, ...workspaceIntegrationHttpContracts.map(contract => contract.paths))
 });
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 (addFormats as unknown as FormatsPlugin)(ajv);
@@ -84,6 +90,26 @@ describe('Workspace integration HTTP contracts', () => {
     assert.equal(validate({ integrations: [{ ...account, createdAt: 'not-a-date' }] }), false);
   });
 
+  it('describes unverified directory values without accepting them as saved contact addresses', async () => {
+    const http = sandbox.createStubInstance(DeskHttp);
+    const addresses = ['owner@example.test', 'notify@example'];
+    http.json.onFirstCall().resolves({
+      connections: [{ resourceName: 'people/account', emailAddresses: addresses.map(value => ({ value })) }],
+    });
+    http.json.onSecondCall().resolves({
+      value: [{ id: 'account', emailAddresses: addresses.map(address => ({ address })) }],
+    });
+
+    for (const google of [true, false]) {
+      const matches = await findPeople(http, google, '');
+      assert.deepEqual(matches.entries[0].otherEmails, ['notify@example']);
+      validateResponse('/desk/search', 'post', 200, matches);
+    }
+    const saved = { provider: 'local', kind: 'contact', title: 'Owner', email: addresses[0] };
+    assert.ok(deskPrepare.safeParse(saved).success);
+    assert.equal(deskPrepare.safeParse({ ...saved, otherEmails: addresses.slice(1) }).success, false);
+  });
+
   it('describes real capability discovery and both rich provider accounts on the existing connected endpoint', async () => {
     const unused = <T>(): T => new Proxy({}, { get: () => { throw new Error('Unexpected unused port access'); } }) as T;
     const config = sandbox.createStubInstance(ConfigService);
@@ -92,8 +118,9 @@ describe('Workspace integration HTTP contracts', () => {
     const microsoft = sandbox.createStubInstance(MicrosoftIntegrationAppService);
     const common = {
       providerAccountId: 'account', providerAccountUsername: 'owner@example.test', email: 'owner@example.test',
-      grantedCapabilities: [], enabledCapabilities: [], missingCapabilities: [], reconnectRequired: false,
-      status: 'connected' as const, isDefaultFor: []
+      grantedCapabilities: ['contacts.read' as const], enabledCapabilities: ['contacts.read' as const],
+      missingCapabilities: ['contacts.write' as const], reconnectRequired: false,
+      status: 'connected' as const, isDefaultFor: ['contacts' as const],
     };
     google.listAccounts.resolves({ accounts: [{ ...common, provider: 'google' }], defaults: {} });
     microsoft.listAccounts.resolves({ accounts: [{ ...common, provider: 'microsoft', tenantId: 'tenant', accountKind: 'organization' }], defaults: {} });
@@ -119,7 +146,12 @@ describe('Workspace integration HTTP contracts', () => {
     validateResponse('/', 'get', 200, available._getJSONData());
 
     assert.equal(available._getJSONData().integrations.length, 2);
-    assert.equal(available._getJSONData().integrations[0].capabilities.length, 5);
+    const catalog = available._getJSONData().integrations;
+    for (const item of catalog) {
+      const expected = item.provider === 'google' ? GOOGLE_CAPABILITIES : MICROSOFT_CAPABILITIES;
+      const ids = item.capabilities.map((entry: { id: string }) => entry.id);
+      assert.deepEqual(ids.sort(), [...expected].sort());
+    }
 
     const connected = createResponse<Response>();
 
@@ -128,6 +160,12 @@ describe('Workspace integration HTTP contracts', () => {
     validateResponse('/connected', 'get', 200, connected._getJSONData());
 
     assert.equal(connected._getJSONData().integrations.length, 2);
+    for (const account of connected._getJSONData().integrations) {
+      assert.deepEqual(account.grantedCapabilities, []);
+      assert.deepEqual(account.deskPermissions, {
+        granted: ['contacts.read'], enabled: ['contacts.read'], missing: ['contacts.write'], isDefaultFor: ['contacts'],
+      });
+    }
     assert.equal(Object.hasOwn(connected._getJSONData().integrations[1], 'createdAt'), false);
   });
 

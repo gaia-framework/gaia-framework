@@ -1,4 +1,4 @@
-import { Alert, Button } from 'react-bootstrap';
+import { Alert } from 'react-bootstrap';
 import { FaChevronRight } from 'react-icons/fa';
 import type { CSSProperties } from 'react';
 import { getProviderInfo } from '../providerDisplay';
@@ -48,10 +48,10 @@ export default function WorkspaceProviderSummary(props: WorkspaceProviderSummary
           </div>
         </div>
         <div className="provider-actions workspace-provider-actions">
-          <Button id={`manage-${provider}-integration`} variant="link" className="catalog-open" size="sm" onClick={onManage} disabled={disabled}>
+          <button type="button" id={`manage-${provider}-integration`} className="catalog-open" onClick={onManage} disabled={disabled}>
             <span className="visually-hidden">{actionLabel ?? (accountCount > 0 || error || !authorizationAvailable ? `Manage ${label}` : `Connect ${label}`)}</span>
             <FaChevronRight aria-hidden="true" />
-          </Button>
+          </button>
         </div>
       </header>
       {(!authorizationAvailable || error || notice) && (

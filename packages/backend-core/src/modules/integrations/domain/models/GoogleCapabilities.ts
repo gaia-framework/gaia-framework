@@ -1,6 +1,12 @@
 import { GOOGLE_CAPABILITIES, type GoogleCapability } from '../../../../shared/integrations/google/GoogleIntegrationService.js';
 
 export const GOOGLE_SCOPE_BY_CAPABILITY: Record<GoogleCapability, string> = {
+  'contacts.read': 'https://www.googleapis.com/auth/contacts.readonly',
+  'contacts.write': 'https://www.googleapis.com/auth/contacts',
+  'gmail.drafts': 'https://www.googleapis.com/auth/gmail.compose',
+  'gmail.organize': 'https://www.googleapis.com/auth/gmail.modify',
+  'drive.create': 'https://www.googleapis.com/auth/drive.file',
+  'drive.write': 'https://www.googleapis.com/auth/drive.file',
   'gmail.read': 'https://www.googleapis.com/auth/gmail.readonly',
   'gmail.send': 'https://www.googleapis.com/auth/gmail.send',
   'drive.read': 'https://www.googleapis.com/auth/drive.readonly',
@@ -39,6 +45,8 @@ function grantedCapability(capability: GoogleCapability, scopes: readonly string
   if (capability === 'calendar.write')
     return scopes.includes(calendarListScope) && scopes.includes(GOOGLE_SCOPE_BY_CAPABILITY[capability]);
 
+  if (capability === 'contacts.read' && scopes.includes(GOOGLE_SCOPE_BY_CAPABILITY['contacts.write'])) return true;
+  if (capability === 'gmail.read' && scopes.includes(GOOGLE_SCOPE_BY_CAPABILITY['gmail.organize'])) return true;
   return scopes.includes(GOOGLE_SCOPE_BY_CAPABILITY[capability]);
 }
 
