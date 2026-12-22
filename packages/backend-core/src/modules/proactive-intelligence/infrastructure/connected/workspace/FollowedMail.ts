@@ -6,7 +6,7 @@ import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { IntegrationTypes } from '../../../../integrations/infrastructure/di/types.js';
 import type { DeskAccess } from '../../../../integrations/application/services/desk/DeskAccess.js';
 import { DeskHttp, requireVersion, unsupported } from '../../../../integrations/infrastructure/services/desk/DeskHttp.js';
-import { mailSource } from '../../../../integrations/infrastructure/services/desk/DeskMailSources.js';
+import { followUpTarget, mailSource } from '../../../../integrations/infrastructure/services/desk/DeskMailSources.js';
 import type { BriefingRecord, BriefingRequest } from '../../../domain/MailBriefing.js';
 import { inboxCount } from './UnreadInbox.js';
 import { followAllowed, type FollowRequest, type FollowRecord } from '../../../domain/MailFollowUp.js';
@@ -18,6 +18,14 @@ import { SourceError } from '../SourceChecks.js';
 import { inspectFollowedThread } from './FollowedThread.js';
 
 const blocked = () => new AppError(403, 'Enable Insights access to the selected mailbox.');
+
+function handleMailboxFailure(error: unknown): never {
+  // The connection can disappear after discovery or during the final grant check.
+  // A provider's missing message or a disabled deployment uses a different code.
+  if (error instanceof AppError && error.statusCode === 404 && error.code === 'not_found') throw blocked();
+  if (error instanceof SourceError && error.status === 'blocked') throw blocked();
+  throw error;
+}
 
 export class FollowedMail implements FollowProvider {
   constructor(private readonly services: Container) {}
@@ -58,15 +66,10 @@ export class FollowedMail implements FollowProvider {
       this.requireEnabled(check);
       const result = await work(new DeskHttp(token), mailbox.email ?? sender, source);
       await verify();
-      try {
-        await verifyAccount(office, userId, mailbox, permission);
-      } catch (error) {
-        if (error instanceof SourceError && error.status === 'blocked') throw blocked();
-        throw error;
-      }
+      await verifyAccount(office, userId, mailbox, permission);
 
       return result;
-    });
+    }).catch(handleMailboxFailure);
   }
 
   authorizeBriefing(account: Account, input: BriefingRequest) {
@@ -81,11 +84,10 @@ export class FollowedMail implements FollowProvider {
     return this.read(account, request, async (http, sender, source) => {
       const selected = await mailSource(http, request.provider === 'google', request.messageId, true);
       requireVersion(request.version, selected.entry.version!);
-      if (!sameMailbox(selected.entry.email, sender)
-        || selected.entry.followUpEmail !== request.expectedEmail || sender.toLowerCase() === request.expectedEmail.toLowerCase()
-        || !selected.threadId || !selected.messageId || !/^<[^<>\s@]+@[^<>\s@]+>$/u.test(selected.messageId))
+      const target = followUpTarget(selected);
+      if (!target || !sameMailbox(selected.entry.email, sender) || target.email !== request.expectedEmail)
         unsupported('Choose a sent message from this mailbox with one recipient.');
-      const binding = { source, thread: selected.threadId, anchor: selected.messageId };
+      const binding = { source, thread: target.thread, anchor: target.anchor };
       if (await inspectFollowedThread(http, { ...request, ...binding }) !== 'unchanged')
         unsupported('The thread changed. Select the latest sent message.');
 

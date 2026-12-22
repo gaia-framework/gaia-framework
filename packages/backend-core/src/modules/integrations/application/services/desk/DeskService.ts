@@ -131,9 +131,7 @@ export class DeskService {
   async verifyAttendees(userId: string, contacts: DeskAttendee[]) {
     const recipientSources = contacts.map(person => ({ ...person, provider: 'local' as const }));
     const input: DeskInput = { provider: 'local', kind: 'draft', title: 'Guests', recipientSources };
-    await this.checkRecipients(userId, input);
-
-    return async () => { await this.resolveRecipients(userId, input); };
+    return this.checkRecipients(userId, input);
   }
 
   private matchInIndex(
@@ -251,7 +249,12 @@ export class DeskService {
     ];
   }
 
-  private connectedContact(userId: string, source: RecipientSource, contactAccounts?: ContactAccounts) {
+  private connectedContact(
+    userId: string,
+    source: RecipientSource,
+    grants: Map<string, () => Promise<void>>,
+    contactAccounts?: ContactAccounts,
+  ) {
     if (source.provider === 'microsoft' && contactAccounts) {
       const account = contactAccounts.get(source.providerAccountId!);
       if (!account) stale();
@@ -259,8 +262,13 @@ export class DeskService {
       return this.gateway.contact(account.token, false, source.id).catch(account.reject);
     }
 
-    return this.access.use(userId, source, ['contacts.read'], ({ token, verify }) =>
-      verifiedRead(this.gateway.contact(token, source.provider === 'google', source.id), verify));
+    return this.access.use(userId, source, ['contacts.read'], async ({ token, verify, verifyGrant }) => {
+      const contact = await verifiedRead(this.gateway.contact(token, source.provider === 'google', source.id), verify);
+      const key = JSON.stringify([source.provider, source.providerAccountId]);
+      if (!grants.has(key)) grants.set(key, verifyGrant ?? verify);
+
+      return contact;
+    });
   }
 
   // Resolve private nicknames before acquiring provider leases. A link can only target
@@ -288,11 +296,19 @@ export class DeskService {
 
   private async checkRecipients(userId: string, input: DeskInput, contactAccounts?: ContactAccounts) {
     const resolved = await this.resolveRecipients(userId, input);
+    const grants = new Map<string, () => Promise<void>>();
     for (const source of resolved) {
-      const contact = await this.connectedContact(userId, source, contactAccounts);
+      const contact = await this.connectedContact(userId, source, grants, contactAccounts);
       if (contact.id !== source.id || contact.version !== source.version
         || ![contact.email, ...(contact.otherEmails ?? [])].includes(source.email)) stale();
     }
+
+    // Earlier lookups can lose access while we wait for another contact or the
+    // sender. Accounts still held by withDeskDispatch are checked with the sender.
+    return async () => {
+      await Promise.all(Array.from(grants.values(), verify => verify()));
+      await this.resolveRecipients(userId, input);
+    };
   }
 
   private async preview(userId: string, input: DeskInput, document?: DeskDocument) {
@@ -436,11 +452,10 @@ export class DeskService {
           || item.details.length !== header + 1 + parts(item.input).length * details.length
           || digest(item.details.slice(offset, offset + details.length)) !== digest(details)) stale();
         const message = await this.gateway.apply(data, operationKey, async () => {
-          await this.checkRecipients(userId, input, contactAccounts).catch(isolateContactRejection);
+          const recheck = await this.checkRecipients(userId, input, contactAccounts).catch(isolateContactRejection);
           await verify();
           await authorizeDispatch();
-          // A private contact can change while provider lookups or leases are pending.
-          await this.resolveRecipients(userId, input);
+          await recheck().catch(isolateContactRejection);
           context.abortSignal.throwIfAborted();
           mark();
         }, item.details);

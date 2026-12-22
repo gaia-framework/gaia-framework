@@ -91,11 +91,22 @@ export function googleMessageIdIssue(id?: string) {
   return undefined;
 }
 
+// Only advertise a watch when the message has a usable reply anchor.
+// Binding still verifies mailbox ownership and checks for newer activity.
+export function followUpTarget({ entry, threadId, messageId }: MailSource) {
+  const { email: sender, followUpEmail } = entry;
+  if (!sender || !followUpEmail || sender.toLowerCase() === followUpEmail.toLowerCase()) return;
+  if (!threadId || !messageId || !/^<[^<>\s@]+@[^<>\s@]+>$/u.test(messageId)) return;
+
+  return { email: followUpEmail, thread: threadId, anchor: messageId };
+}
+
 function searchEntry(source: MailSource, google: boolean): DeskEntry {
   const thread = !google || (!!source.threadId && !googleMessageIdIssue(source.messageId));
 
   return {
     ...source.entry,
+    followUpEmail: followUpTarget(source)?.email,
     mailState: source.draft ? 'draft' : source.unread ? 'unread' : 'read',
     canReply: source.canReply && thread && !!source.subject && source.subject === source.entry.title,
   };

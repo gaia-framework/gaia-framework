@@ -68,6 +68,7 @@ async function setup(db: Knex) {
     revoke: false,
     mailEnabled: true,
     beforeAccess: undefined as (() => Promise<void>) | undefined,
+    afterRead: undefined as (() => Promise<void>) | undefined,
     inThread: undefined as (() => Promise<void>) | undefined,
   };
   const access = {
@@ -78,6 +79,7 @@ async function setup(db: Knex) {
       assert.deepEqual(permissions, ['gmail.read']);
 
       const verify = async () => {
+        await check.afterRead?.();
         if (check.revoke) mailbox.enabledCapabilities = [];
       };
 
@@ -572,10 +574,31 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     assert.equal(reads.length, count);
   });
 
+  it('keeps all sent Gmail messages in search but offers tracking only for a distinct recipient and usable thread', async () => {
+    const to = header('To', expectedEmail);
+    const from = header('From', sender);
+    const messageId = header('Message-ID', anchor);
+    const messages = [
+      original,
+      { ...original, id: 'self', payload: { headers: [from, header('To', sender.toUpperCase()), messageId] } },
+      { ...original, id: 'missing-sender', payload: { headers: [to, messageId] } },
+      { ...original, id: 'missing-id', payload: { headers: [to, from] } },
+      { ...original, id: 'bad-id', payload: { headers: [to, from, header('Message-ID', 'invalid')] } },
+      { ...original, id: 'missing-thread', threadId: undefined },
+    ];
+    const http = new DeskHttp('unused');
+    sinon.stub(http, 'json').callsFake(async url => url.includes('/messages?')
+      ? { messages } : messages.find(message => url.includes('/messages/' + message.id + '?')));
+    const { entries } = await findMail(http, true, 'in:sent');
+    assert.deepEqual(entries.map(entry => entry.id), messages.map(message => message.id));
+    assert.equal(entries[0].followUpEmail, expectedEmail);
+    assert.ok(entries.slice(1).every(entry => entry.followUpEmail === undefined));
+  });
+
   it('checks Outlook recipient and threading, rejecting an alternative sender or forwarded message', async () => {
     const recipient = (value: string) => ({ emailAddress: { address: value } });
     const sent = {
-      id: 'm1', parentFolderId: 'sent', isDraft: false, changeKey: 'c1', conversationId: 'thread',
+      id: 'm1', parentFolderId: 'sent', isDraft: false, changeKey: 'c1', conversationId: 'thread', internetMessageId: anchor,
       isRead: true, toRecipients: [recipient(expectedEmail)], ccRecipients: [], bccRecipients: [],
       from: recipient(sender), sender: recipient(sender), receivedDateTime: iso(start),
     };
@@ -588,14 +611,19 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     const rows = [sent];
     sinon.stub(http, 'json').callsFake(async (url, method) => {
       assert.equal(method ?? 'GET', 'GET');
-      if (url.includes('/mailFolders/sentitems/messages?')) return { value: [sent] };
+      if (url.includes('/mailFolders/sentitems/messages?')) return { value: [
+        sent,
+        { ...sent, id: 'self', toRecipients: [recipient(sender)] },
+        { ...sent, id: 'missing-id', internetMessageId: undefined },
+        { ...sent, id: 'missing-thread', conversationId: undefined },
+      ] };
       if (url.includes('/mailFolders/sentitems?')) return { id: 'sent' };
       assert.ok(decodeURIComponent(url).includes('conversationId+eq+'));
       return { value: rows };
     });
     const watched = { messageId: 'm1', anchor, provider: 'microsoft' as const, expectedEmail, thread: 'thread' };
     const search = await findMail(http, false, 'in:sent');
-    assert.equal(search.entries[0].followUpEmail, expectedEmail);
+    assert.deepEqual(search.entries.map(entry => entry.followUpEmail), [expectedEmail, undefined, undefined, undefined]);
     assert.equal(await inspectFollowedThread(http, watched), 'unchanged');
     rows.push(incoming);
     assert.equal(await inspectFollowedThread(http, watched), 'reply');
@@ -623,6 +651,36 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     mailbox.enabledCapabilities = ['gmail.read'];
     assert.equal(await tick(), 'unavailable');
     assert.equal(reads.length, count);
+  });
+
+  for (const stage of ['beforeAccess', 'afterRead'] as const) {
+    it('keeps both schedules stopped when the local account disappears at ' + stage, async () => {
+      const { app, input, enable, tick, check, reads, inbox, repo } = await setup(db);
+      await enable();
+      await request(app).post(path).send(input).expect(200);
+      await request(app).post(schedulePath).send(schedule).expect(200);
+      const before = reads.length;
+      check[stage] = async () => { throw new AppError(404, 'Account not found.', { code: 'not_found' }); };
+      assert.equal(await tick(day + 15 * 60_000), 'unavailable');
+      const state = (await repo.account(owner)).continuity!;
+      assert.ok(state.mailFollowUps![0].stopped && state.mailBriefings![0].stopped);
+
+      check[stage] = undefined;
+      assert.equal(await tick(), 'unavailable');
+      const attempted = stage === 'afterRead' ? 1 : 0;
+      assert.equal(reads.length, before + attempted);
+      assert.equal(inbox.calls.length, attempted);
+    });
+  }
+
+  it('keeps a missing provider resource distinct from a disconnected account', async () => {
+    const { app, input, enable, tick, check } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    check.inThread = async () => { throw new AppError(404, 'Missing thread.', { code: 'desk_rejected' }); };
+    assert.equal(await tick(), 'unavailable');
+    check.inThread = undefined;
+    assert.equal(await tick(), 'due');
   });
 
   it('does not restart after a mailbox is revoked and later reconnected', async () => {

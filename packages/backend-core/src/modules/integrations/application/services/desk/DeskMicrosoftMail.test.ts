@@ -1,8 +1,10 @@
 import 'reflect-metadata';
+import { rejects } from 'node:assert/strict';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import createKnex, { type Knex } from 'knex';
 import { ConfigService } from '@gaia-framework/config';
+import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import type { DeskInput, DeskItem } from '../../../domain/models/Desk.js';
 import { KnexDeskRepository } from '../../../infrastructure/persistence/repositories/KnexDeskRepository.js';
@@ -37,6 +39,8 @@ describe('Desk mail approval with multiple connected accounts', () => {
   let accounts: KnexMicrosoftIntegrationRepository;
   let googleSender: string | undefined;
   let beforeSend: () => Promise<void>;
+  let onContact: (id: string) => Promise<void>;
+  let googleContactsDisabled: boolean;
   let sent: string[];
   let reads: string[];
   let version: string;
@@ -73,6 +77,8 @@ describe('Desk mail approval with multiple connected accounts', () => {
     rejectedConfirmation = false;
     rejectedAccount = undefined;
     beforeSend = async () => undefined;
+    onContact = async () => undefined;
+    googleContactsDisabled = false;
     version = 'v1';
     reads = [];
     sent = [];
@@ -91,10 +97,15 @@ describe('Desk mail approval with multiple connected accounts', () => {
       config, tokens, sandbox.createStubInstance(OAuthTempStateAppService),
       sandbox.createStubInstance(KnexGoogleIntegrationRepository), sandbox.createStubInstance(GoogleWorkspaceGatewayImpl),
     );
-    sandbox.stub(googleAccess, 'authorizedCredential').callsFake(async (userId, _permission, id) => ({
-      userId, id: id!, provider: 'google', authType: 'oauth', providerAccountId: id!,
-      providerAccountUsername: googleSender ?? id + '@example.com', accessToken: id, createdAt: new Date(), updatedAt: new Date(),
-    }));
+    sandbox.stub(googleAccess, 'authorizedCredential').callsFake(async (userId, permission, id) => {
+      if (permission === 'contacts.read' && id === 'a' && googleContactsDisabled)
+        throw new AppError(403, 'Contacts disabled.');
+
+      return {
+        userId, id: id!, provider: 'google', authType: 'oauth', providerAccountId: id!,
+        providerAccountUsername: googleSender ?? id + '@example.com', accessToken: id, createdAt: new Date(), updatedAt: new Date(),
+      };
+    });
     const access = new DeskAccess(googleAccess, microsoftAccess);
     repository = new KnexDeskRepository(db, config);
     draftHttp = sandbox.createStubInstance(DeskHttp);
@@ -106,8 +117,9 @@ describe('Desk mail approval with multiple connected accounts', () => {
         if (!google) expect(issued.get(token)).to.include('Contacts.Read');
         if (token === rejectedAccount) throw new ExternalProviderRejection(401, 'Unauthorized', 'desk_rejected');
         reads.push(token);
+        await onContact(id);
 
-        return { id, version, email: 'ada@example.com', title: 'Ada', detail: '' };
+        return { id, version, email: 'ada@example.com', otherEmails: ['ben@example.com'], title: 'Ada', detail: '' };
       },
       inspect: async ({ token, input }) => {
         expect(token).to.equal(input.providerAccountId);
@@ -160,6 +172,41 @@ describe('Desk mail approval with multiple connected accounts', () => {
   }
 
   for (const provider of ['google', 'microsoft'] as const) {
+    const source = { provider, providerAccountId: 'a', id: 'a', version: 'v1', email: 'ada@example.com' };
+
+    async function disableContacts() {
+      if (provider === 'google') googleContactsDisabled = true;
+      else expect(await accounts.setPolicy('owner', 'a', ['outlook.send'], 0)).to.be.true;
+    }
+
+    it('blocks Gmail dispatch when an earlier ' + provider + ' contact loses access during the last lookup', async () => {
+      const review = await service.prepare('owner', {
+        kind: 'send', title: 'Report', body: 'Ready', provider: 'google', providerAccountId: 'sender',
+        to: [source.email], cc: ['ben@example.com'],
+        recipientSources: [source, {
+          provider: 'google', providerAccountId: 'b', id: 'b', version: 'v1', email: 'ben@example.com',
+        }],
+      });
+      beforeSend = async () => {
+        onContact = async id => { if (id === 'b') await disableContacts(); };
+      };
+
+      expect((await approve(review)).status).to.equal('failed');
+      expect(sent).to.be.empty;
+      expect((await db('integration_external_operations').first()).status).to.equal('not_dispatched');
+      sinon.assert.notCalled(tokens.markReconnectRequired);
+    });
+
+    it('rechecks linked ' + provider + ' contacts after the calendar has acquired write access', async () => {
+      const saved = await approve(await service.prepare('owner', {
+        kind: 'contact', title: 'Ada', alias: 'Ada L', provider: 'local', email: source.email, recipientSources: [source],
+      }));
+      const recheck = await service.verifyAttendees('owner', [{ id: saved.id, email: source.email, version: saved.digest }]);
+      await recheck();
+      await disableContacts();
+      await rejects(recheck, { statusCode: 403 });
+    });
+
     it('marks ' + provider + ' for reconnect without retrying an accepted write after a 401 confirmation', async () => {
       const item = await service.prepare('owner', {
         kind: 'send', title: 'Report', body: 'Ready', provider, providerAccountId: 'a',

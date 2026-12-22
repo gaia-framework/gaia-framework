@@ -13,4 +13,6 @@ Number grouped inbox excerpts to match each original message link. Keep the matc
 
 Preserve sent-mail filters and the fields needed to revise a pending Desk action. Distinguish a batch stopped before dispatch from an unconfirmed provider write.
 
-Resume scheduled Gmail checks after temporary quota limits while continuing to stop checks when mailbox access is revoked.
+Resume scheduled Gmail checks after temporary quota limits. Stop follow-ups and briefings if the connected mailbox disappears during a check, even if the same account later reconnects.
+
+Recheck linked address book permissions before dispatching email or calendar invitations. Offer reply tracking only for sent messages with a usable recipient and thread.

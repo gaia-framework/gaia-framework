@@ -95,7 +95,9 @@ To use a saved address for an invitation, ask GAIA to create a new event with th
 
 Desk keeps saved private items, pending decisions and unresolved writes separate from the recent receipt limit. Private name matching considers all saved contacts. If two people share a nickname, choose the address explicitly. A mailbox change clears recipients selected from the previous account. Changing only the capitalization of the domain keeps the original verified address.
 
-A cancelled operation that never reached dispatch is reported as **Not completed**. In a batch, messages after a confirmed failure are skipped. If a provider accepted a copy but the confirmation read failed, inspect the destination before trying again. Reconnect the affected account if requested. A repeated approval can recover a confirmed receipt without issuing the write again.
+Discarding a pending review produces a **Canceled** receipt. If an approved operation stops before dispatch, its receipt says **Not completed**. A confirmed failure skips the remaining messages in a batch.
+
+If you lose the response, reload the item with `GET /api/v1/integrations/desk/items/{id}`. A repeated decision on an already handled review returns HTTP 409. After 30 minutes a read can recover a stalled operation from its ledger without repeating the write. If the outcome remains unknown, inspect the destination before preparing another action. Reconnect the affected account if requested.
 
 #### Developer contract
 

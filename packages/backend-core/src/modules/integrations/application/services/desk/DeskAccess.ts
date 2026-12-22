@@ -14,6 +14,8 @@ interface Access {
   token: string;
   sender: string;
   verify: () => Promise<void>;
+  // Microsoft cache leases expire after use. Recheck policy without reacquiring the lease.
+  verifyGrant?: () => Promise<void>;
   reject?: (error: unknown) => Promise<never>;
 }
 
@@ -83,8 +85,14 @@ export class DeskAccess {
     return this.microsoft.withAccess(userId, id, first, async (token, account, verify, markReconnect) => {
       await verify();
       const reject = (error: unknown) => rejectGraph(error, markReconnect);
+      const verifyGrant = async () => {
+        const current = await this.microsoft.authorizedAccount(userId, first, id, additional).catch(isolateReconnect);
+        if (current.version !== account.version || current.username !== account.username
+          || current.homeAccountId !== account.homeAccountId || current.tenantId !== account.tenantId)
+          throw new AppError(409, 'The Microsoft account changed. Review this action again.');
+      };
 
-      return work({ token, sender: account.username, verify, reject }).catch(reject);
+      return work({ token, sender: account.username, verify, verifyGrant, reject }).catch(reject);
     }, signal, additional);
   }
 }
