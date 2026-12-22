@@ -16,7 +16,7 @@ const layerResult = z.object({ data: z.array(z.object({
   text_blocks: z.array(block).max(500),
 })).length(1) });
 
-function escapeXml(source: string) {
+export function escapeXml(source: string) {
   const printable = Array.from(source).filter(character => {
     const code = character.codePointAt(0) ?? 0;
     return code === 9 || code === 10 || code === 13
@@ -59,7 +59,7 @@ export async function prepareIdeogramLayers(api: IdeogramApi, media: RemoteMedia
   const { buffer } = await media.fetch(design.base_image_url, {
     defaultMimeType: 'image/png', maximumBytes: 13 * 1024 ** 2, timeoutMs: 60_000, abortSignal: signal,
   });
-  const base = await sharp(buffer).rotate().png().toBuffer({ resolveWithObject: true });
+  const base = await sharp(buffer, { limitInputPixels: 32e6 }).rotate().png().toBuffer({ resolveWithObject: true });
   const { width, height } = base.info;
   if (base.data.byteLength > 13 * 1024 ** 2 || width * height > 32e6) {
     throw new IdeogramError(413, 'The editable Ideogram document exceeds the layer editor size limit.');

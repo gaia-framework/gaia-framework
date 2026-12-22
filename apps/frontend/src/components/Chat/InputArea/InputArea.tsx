@@ -674,7 +674,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         )}
         <div className="composer-media" ref={mediaTray}>
           <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
-            editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
+            editingEnabled={editingEnabled} layeringEnabled={!voiceInput.active && allowsResolvedTool(runToolNames, 'layerize_image')}
+            allowPainting={!voiceInput.active} onRemoveFile={removeFile}
             onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
             onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
           {audio.controls && <AudioReview controls={audio.controls} busy={draft.submitting} />}

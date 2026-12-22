@@ -53,14 +53,18 @@ export interface ImageGenerationProvider {
    */
   id: string;
 
+  /** Optional extraction for images regardless of their original generator. */
+  layerize?: import('./ImageLayerizationProvider.js').ImageLayerizationProvider['layerize'];
+
+  /** Original provider workflow, including Nano Banana 3. */
+  createLayerDocument?(source: import('./ImageEditingProvider.js').ImageEditBytes, signal: AbortSignal): Promise<string>;
+
   /**
    * Generates images based on the provided parameters.
    *
    * @param params - The parameters for image generation.
    * @returns A promise that resolves to an array of image results (URLs or base64 strings).
    */
-  createLayerDocument?(source: import('./ImageEditingProvider.js').ImageEditBytes, signal: AbortSignal): Promise<string>;
-
   generateFromSource?(
     params: GenerateImageParams,
     source: import('./ImageEditingProvider.js').ImageEditBytes,

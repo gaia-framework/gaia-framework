@@ -8,10 +8,27 @@ import type {
   MediaListResponse,
 } from "@gaia-framework/browser-sdk";
 
+export type LayerRequest = {
+  layerDocumentId?: string;
+  model?: string;
+  prompt?: string;
+  editableText?: boolean;
+};
+
 export class MediaService {
   constructor(private readonly client: GaiaFrameworkClient) {}
 
+  // A conversation may display many image results at once. Share only the in-flight catalog request.
+  private pendingImageModels?: ReturnType<MediaService['fetchImageModels']>;
+
   listImageModels() {
+    this.pendingImageModels ??= this.fetchImageModels().finally(() => {
+      this.pendingImageModels = undefined;
+    });
+    return this.pendingImageModels;
+  }
+
+  private fetchImageModels() {
     return this.client.models.getModels('image');
   }
 
@@ -19,8 +36,12 @@ export class MediaService {
     return this.client.images.generateImage(params, { signal });
   }
 
-  createLayerDocument(sourceMediaId: string, signal: AbortSignal) {
-    return this.client.images.createLayerDocument(sourceMediaId, { signal });
+  createLayerDocument(
+    sourceMediaId: string,
+    signal: AbortSignal,
+    options?: LayerRequest,
+  ) {
+    return this.client.images.createLayerDocument(sourceMediaId, { signal, ...options });
   }
 
   listMusicModels() {

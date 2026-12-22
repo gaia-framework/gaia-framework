@@ -44,6 +44,21 @@ describe('Image edit attachments', () => {
     expect(props.onRemove).not.toHaveBeenCalled();
   });
 
+  it('distinguishes layer approval from ordinary edits without enabling the mask editor', async () => {
+    listTools.mockResolvedValue([{ functions: [{ name: 'edit_image' }, { name: 'layerize_image' }] }]);
+    const { rerender } = render(<ImageEditAttachments {...props} layeringEnabled />);
+
+    expect(await screen.findByText('Layer separation is on')).toBeVisible();
+    expect(screen.getByText(/GAIA will ask for approval first/)).toBeVisible();
+    expect(screen.queryByText('Image Editing is off')).toBeNull();
+
+    rerender(<ImageEditAttachments {...props} editingEnabled layeringEnabled />);
+    expect(screen.getByText('Image editing and layers are on')).toBeVisible();
+
+    rerender(<ImageEditAttachments {...props} layeringEnabled={false} />);
+    expect(screen.getByText('Image Editing is off')).toBeVisible();
+  });
+
   it('reacts to the tool preference without replacing references or changing the model', async () => {
     const { rerender } = render(<ImageEditAttachments {...props} />);
     await screen.findByText('Image Editing is off');

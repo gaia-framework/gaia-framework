@@ -1,7 +1,7 @@
 import type { RunInspection } from '@gaia-framework/browser-sdk';
 
 const toolNames = new Set([
-  'generate_image', 'edit_image', 'generate_video', 'generate_music', 'get_video_models',
+  'generate_image', 'edit_image', 'layerize_image', 'generate_video', 'generate_music', 'get_video_models',
   'subagent_wait', 'subagent_inspect', 'subagent_spawn', 'subagent_message', 'subagent_list',
 ]);
 const statuses = new Set([

@@ -7,6 +7,8 @@ import { toast } from 'react-toastify';
 import { useTheme } from '../../hooks/useTheme';
 import { useServices } from '../../hooks/useServices';
 import DeleteItemDialog from '../../components/Modals/DeleteItemDialog';
+import LayersOutlined from '@mui/icons-material/LayersOutlined';
+import { layerChoices } from '../../components/Media/LayerEditor/layerModels';
 import LayerEditor from '../../components/Media/LayerEditor/LayerEditor';
 import ImageComposer from './ImageComposer';
 import { useImageEditors, type ImageStart } from './ImageReferences';
@@ -291,7 +293,7 @@ const LibraryPage: React.FC = () => {
               next.set('video', item.id);
               setParams(next, { replace: true, preventScrollReset: true });
             }}
-            onEditLayers={item.type === 'image' && imageModels.some(m => m.id === item.generationModel && m.capabilities?.supportsLayerEditor)
+            onEditLayers={item.type === 'image' && layerChoices(item, imageModels).length > 0
               ? () => setLayerSource(item) : undefined}
             imageEdit={editors.forMedia(item)}
             videoActions={videoShortcuts(item, videoModels)}
@@ -378,7 +380,7 @@ const LibraryPage: React.FC = () => {
         )}
       </div>
 
-      {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
+      {layerSource && <LayerEditor source={layerSource} models={imageModels} onClose={() => setLayerSource(undefined)} />}
       {(linkedMediaId || detailItem) && (
         <MediaDetails key={linkedMediaId || detailItem?.id} item={selectedMedia} error={linkedMediaId ? clipError : ''}
           music={!!musicId || selectedMedia?.metadata?.music === true}
@@ -515,7 +517,9 @@ const MediaCard: React.FC<MediaCardProps> = ({
             download={item.fileName} target="_blank" rel="noopener noreferrer" className="media-download-inline" onClick={handleDownload}>
             <DownloadOutlined fontSize="small" aria-hidden="true" />
           </a>
-          {onEditLayers && <button type="button" className="media-download-inline" onClick={onEditLayers}>Edit layers</button>}
+          {onEditLayers && <button type="button" aria-haspopup="dialog" className="media-download-inline gap-1" onClick={onEditLayers}>
+            <LayersOutlined fontSize="small" aria-hidden="true" /> Edit layers
+          </button>}
           <button type="button" className="media-more" aria-label={`More actions for ${title}`}
             aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-controls={anchor ? menuId : undefined}
             onClick={event => setAnchor(event.currentTarget)}>

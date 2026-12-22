@@ -7,10 +7,18 @@ import type { EditImageParams, EditImageResponse, ImageEditingCapabilities } fro
 export class ImagesClient {
   constructor(private readonly transport: Transport) {}
 
-  /** Prepare an editable document using the saved image's original provider. Treat the SVG as untrusted. */
-  async createLayerDocument(sourceMediaId: string, options?: RequestOptions): Promise<{ svg: string }> {
+  /** Use the source provider by default, select a layerizer or reopen a prepared document. Treat SVG as untrusted. */
+  async createLayerDocument(sourceMediaId: string, options?: RequestOptions & {
+    model?: string;
+    prompt?: string;
+    editableText?: boolean;
+    layerDocumentId?: string;
+  }): Promise<{ svg: string }> {
     const response = await this.transport.request('/images/layer-documents', {
-      method: 'POST', signal: options?.signal, body: JSON.stringify({ sourceMediaId }),
+      method: 'POST', signal: options?.signal, body: JSON.stringify({
+        sourceMediaId, model: options?.model, prompt: options?.prompt,
+        editableText: options?.editableText, layerDocumentId: options?.layerDocumentId,
+      }),
       headers: { ...options?.headers, 'Content-Type': 'application/json' },
     }, options?.token);
     if (!response.ok) {

@@ -1,5 +1,7 @@
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
+import { PreparedImageLayers } from '../../../../../application/services/media/PreparedImageLayers.js';
+import { layerizeImageFunctions } from './LayerizeImageFunction.js';
 import { BaseTool } from '../../base/BaseTool.js';
 import type { ToolFunctionSpec } from '../../base/ToolSpec.js';
 import type { ImageEditingAppService } from '../../../../../application/services/media/ImageEditingAppService.js';
@@ -13,7 +15,8 @@ export class ImageEditingTool extends BaseTool {
   readonly id = 'imageEditing';
   readonly description = 'Edit selected saved images with an explicitly supported image editor';
   constructor(@inject(CoreTypes.ImageEditingAppService) private readonly editing: ImageEditingAppService,
-    @inject(CoreTypes.ConfigService) private readonly config: ConfigService) { super(); }
+    @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
+    @inject(PreparedImageLayers) private readonly layers?: PreparedImageLayers) { super(); }
 
   getEnabledOverride() {
     return this.config.getOptionalBoolean('tools.capabilities.imageEditing.enabled') === true
@@ -69,6 +72,6 @@ export class ImageEditingTool extends BaseTool {
         scope: { runId: context.runId, conversationId: context.conversation.id,
           messageIds: context.conversation.workingContext.messageIds },
       });
-    } }];
+    } }, ...layerizeImageFunctions(this.layers)];
   }
 }

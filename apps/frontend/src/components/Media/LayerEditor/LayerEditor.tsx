@@ -1,113 +1,133 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Dropdown, Form, Modal, Spinner } from 'react-bootstrap';
-import { FiDownload, FiLink2, FiRotateCcw } from 'react-icons/fi';
-import type { MediaDto } from '@gaia-framework/browser-sdk';
+import { Alert, Button, Dropdown, Modal } from 'react-bootstrap';
+import { FiCheck, FiCornerUpLeft, FiCornerUpRight, FiDownload, FiLayers } from 'react-icons/fi';
+import LayerInspector from './LayerInspector';
+import LayerOutline from './LayerOutline';
+import { useLayerHistory } from './useLayerHistory';
+import LayerSetup from './LayerSetup';
+import { layerChoices } from './layerModels';
+import type { LayerRequest } from '../../../services/MediaService';
+import type { MediaDto, ImageGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../hooks/useTheme';
 import { config } from '../../../config/config';
 import { saveOriginalImage } from '../../../utils/downloadOriginalImage';
 import { layerDraft } from './layerDraft';
-import { readScene, renderScene, type Edits, type LayerEdit } from './layerDocument';
-import { canLink, exportScene, joinLayers, moveLayers, peers, unlinkLayer } from './layerLinks';
+import { readScene, renderScene, type Edits } from './layerDocument';
+import { canLink, exportScene, joinLayers, moveLayers } from './layerLinks';
 import { pickLayer } from './pickLayer';
 import './LayerEditor.css';
 
-type Props = { source: MediaDto; onClose: () => void };
+type Props = {
+  source: MediaDto;
+  models: ImageGenerationModelInfo[];
+  layerDocumentId?: string;
+  onClose: () => void;
+};
 
-export default function LayerEditor({source,onClose}: Readonly<Props>) {
+export default function LayerEditor({ source, models, layerDocumentId, onClose }: Readonly<Props>) {
   const id = useId();
-  const {mediaService} = useServices();
-  const {currentUser} = useAuth();
-  const {theme} = useTheme();
-  const draftKey = JSON.stringify([config.apiBaseUrl,config.apiBasePath,currentUser?.id,source.id]);
-  const [original,setOriginal] = useState('');
-  const [edits,setEdits] = useState<Edits>({});
-  const [saved,setSaved] = useState<Edits>({});
-  const [history,setHistory] = useState<Edits[]>([]);
-  const [index,setIndex] = useState(-1);
-  const [busy,setBusy] = useState('Opening');
-  const [error,setError] = useState('');
-  const [preview,setPreview] = useState('');
-  const [savedHere,setSavedHere] = useState(false);
+  const { mediaService } = useServices();
+  const { currentUser } = useAuth();
+  const { theme } = useTheme();
+  const draftKey = JSON.stringify([config.apiBaseUrl, config.apiBasePath, currentUser?.id, source.id, ...(layerDocumentId ? [layerDocumentId] : [])]);
+  const [original, setOriginal] = useState('');
+  const { edits, dirty, canUndo, canRedo, restore, markSaved, commitEdit, endFieldEdit, undo, redo } = useLayerHistory();
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [index, setIndex] = useState(-1);
+  const [busy, setBusy] = useState('Opening');
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState('');
+  const [savedHere, setSavedHere] = useState(false);
   const abort = useRef<AbortController | null>(null);
-  const [dragPreview,setDragPreview] = useState<Edits>();
+  const [dragPreview, setDragPreview] = useState<Edits>();
   const [showSource, setShowSource] = useState(false);
-  const [linking,setLinking] = useState(false);
-  const layerSelect = useRef<HTMLSelectElement>(null);
-  const linkButton = useRef<HTMLButtonElement>(null);
-  const [announcement,setAnnouncement] = useState('');
+  const [linking, setLinking] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
+  const [announcement, setAnnouncement] = useState('');
   const drag = useRef<{ pointer: number; controller: AbortController; finish: (x: number, y: number, up: boolean) => void } | null>(null);
-  const scene = useMemo(() => original ? readScene(original) : undefined,[original]);
-  const layer = scene?.layers.find(l => l.index === index) ?? scene?.layers.find(l => l.text !== undefined) ?? scene?.layers.find(l => !scene.elements[l.index].closest('defs')) ?? scene?.layers[0];
-  const current = layer ? edits[layer.index] ?? {} : {};
+  const scene = useMemo(() => original ? readScene(original) : undefined, [original]);
+  const layer = scene?.layers.find(item => item.index === index)
+    ?? scene?.layers.find(item => item.text !== undefined)
+    ?? scene?.layers.find(item => !scene.elements[item.index].closest('defs'))
+    ?? scene?.layers[0];
   const svg = useMemo(() => scene ? renderScene(scene, dragPreview ?? edits) : '', [scene, edits, dragPreview]);
-  const linked = layer ? peers(edits, layer.index).filter(i => i !== layer.index) : [];
-  const canStartLink = scene && layer && !scene.elements[layer.index].closest('defs');
-  const dirty = edits !== saved;
 
   useEffect(() => {
     let active = true;
     setOriginal('');
     setSavedHere(false);
     setError('');
-    setHistory([]);
+    setAnnouncement('');
+    restore({});
+    setShowSource(false);
+    setLinking(false);
+    setConfirmClose(false);
     setIndex(-1);
     setBusy('Opening');
-    void layerDraft(draftKey).then(draft => {
+    const controller = new AbortController();
+    void layerDraft(draftKey).catch(() => {
+      if (active) setError('Local draft storage is unavailable. You can still download your edits.');
+    }).then(async draft => {
+      if (active && !draft && layerDocumentId) {
+        const response = await mediaService.createLayerDocument(source.id, controller.signal, { layerDocumentId });
+        if (!active) return;
+        const clean = renderScene(readScene(response.svg), {});
+        setOriginal(clean);
+        restore({});
+        return;
+      }
       if (active && draft) {
         readScene(draft.svg);
         setOriginal(draft.svg);
-        setEdits(draft.edits);
-        setSaved(draft.edits);
+        restore(draft.edits);
         setSavedHere(true);
       }
     }).catch(() => {
-      if (active) setError('Local draft storage is unavailable. You can still download your edits.');
+      if (!active) return;
+      setError(layerDocumentId
+        ? 'Could not open the prepared layers. Retry without generating again.'
+        : 'Could not open the saved draft. Preparing layers again may incur a charge.');
     }).finally(() => { if (active) setBusy(''); });
-    return () => { active = false; abort.current?.abort(); drag.current?.controller.abort(); };
-  },[draftKey]);
+    return () => { active = false; controller.abort(); abort.current?.abort(); drag.current?.controller.abort(); };
+  }, [draftKey, layerDocumentId, mediaService, restore, source.id]);
 
   useEffect(() => {
     if (!svg) return;
-    const url = URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     setPreview(url);
     return () => URL.revokeObjectURL(url);
-  },[svg]);
+  }, [svg]);
 
-  async function prepare() {
-    if (abort.current) return;
+  async function prepare(options: LayerRequest) {
+    if (abort.current || busy) return;
     const controller = new AbortController();
     abort.current = controller;
-    setBusy('Preparing layers');
+    setBusy(options.layerDocumentId ? 'Opening' : 'Preparing layers');
     setError('');
     try {
-      const {svg:raw} = await mediaService.createLayerDocument(source.id,controller.signal);
-      const clean = renderScene(readScene(raw),{});
+      const { svg: raw } = await mediaService.createLayerDocument(source.id, controller.signal, options);
+      const clean = renderScene(readScene(raw), {});
       controller.signal.throwIfAborted();
       const empty = {};
       setOriginal(clean);
-      setEdits(empty);
-      setSaved(empty);
-      await layerDraft(draftKey,{svg:clean,edits:empty});
-      setSavedHere(true);
+      restore(empty);
+      try {
+        await layerDraft(draftKey, { svg: clean, edits: empty });
+        setSavedHere(true);
+      } catch {
+        setError('Could not save layers on this device. Export the document before closing.');
+      }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not prepare layers.');
     } finally {
       abort.current = null;
-      if (!controller.signal.aborted) setBusy('');
+      if (!controller.signal.aborted) {
+        setConfirmClose(false);
+        setBusy('');
+      }
     }
-  }
-
-  function change(patch: LayerEdit) {
-    if (!layer) return;
-    commitEdit({...edits,[layer.index]:{...current,...patch}});
-  }
-
-  function commitEdit(next: Edits) {
-    if (next === edits) return;
-    setHistory(previous => [...previous.slice(-39), edits]);
-    setEdits(next);
   }
 
   function choose(target: number) {
@@ -130,12 +150,18 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
     setError('');
     setBusy('Saving');
     try {
-      await layerDraft(draftKey,{svg:original,edits});
-      setSaved(edits);
+      await layerDraft(draftKey, { svg: original, edits });
+      markSaved(edits);
       setSavedHere(true);
     } catch {
       setError('Could not save on this device. Download the SVG to keep your edits.');
     } finally { setBusy(''); }
+  }
+
+  function cancelDrag() {
+    drag.current?.controller.abort();
+    drag.current = null;
+    setDragPreview(undefined);
   }
 
   function startGesture(event: React.PointerEvent<HTMLButtonElement>) {
@@ -151,6 +177,8 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
     let ready = false, released = false;
     let dx = 0, dy = 0;
     function finish(x: number, y: number, up: boolean) {
+      // Hit testing may still be pending when the pointer is released. Ignore later hover events.
+      if (released) return;
       dx = x - startX;
       dy = y - startY;
       released = up;
@@ -192,7 +220,7 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
   async function download(format: 'png' | 'svg') {
     if (!scene || !svg) return;
     const name = (source.fileName || 'image').replace(/\.[^.]+$/,'') + '-edited.' + format;
-    const blob = new Blob([format === 'svg' ? exportScene(scene, edits) : svg],{type:'image/svg+xml'});
+    const blob = new Blob([format === 'svg' ? exportScene(scene, edits) : svg], { type: 'image/svg+xml' });
     if (format === 'svg') { saveOriginalImage(blob,name); return; }
     const url = URL.createObjectURL(blob);
     try {
@@ -212,167 +240,160 @@ export default function LayerEditor({source,onClose}: Readonly<Props>) {
     finally { URL.revokeObjectURL(url); }
   }
 
-  function close() {
-    if (!scene || !dirty || window.confirm('Close without saving these layer edits?')) onClose();
+  function setLinkMode(value: boolean) {
+    cancelDrag();
+    setLinking(value);
+    setAnnouncement('');
   }
 
-  return <Modal show centered scrollable size="xl" fullscreen="md-down" dialogClassName="layer-dialog" data-bs-theme={theme} aria-labelledby={id} onHide={close}
+  function revert(forward = false) {
+    setLinkMode(false);
+    if (forward) redo();
+    else undo();
+  }
+
+  function focusChoice() {
+    const panel = workspace.current;
+    const stack = panel?.querySelector<HTMLElement>('.layer-stack');
+    const active = stack?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ?? stack?.querySelector('button');
+    if (active?.offsetWidth) active.focus();
+    else panel?.querySelector('select')?.focus();
+  }
+
+  function close() {
+    if (busy === 'Saving') return;
+    if (confirmClose) {
+      setConfirmClose(false);
+      return;
+    }
+    cancelDrag();
+    if (dirty || preparing) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  }
+
+  function handleShortcut(event: React.KeyboardEvent) {
+    if (confirmClose || !scene || busy || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === 's') {
+      event.preventDefault();
+      if (!showSource && !linking && !upToDate) void save();
+      return;
+    }
+    if (showSource || (event.target instanceof HTMLElement && event.target.closest('input,textarea,select'))) return;
+    if (key === 'z' || key === 'y') {
+      event.preventDefault();
+      revert(key === 'y' || event.shiftKey);
+    }
+  }
+
+  const preparing = busy === 'Preparing layers';
+  const upToDate = !dirty && (savedHere || Boolean(layerDocumentId));
+  const status = busy === 'Saving' ? 'Saving…' : dirty ? 'Unsaved changes' : savedHere ? 'Saved on this device' : 'Original unchanged';
+
+  return <Modal show centered scrollable size="xl" fullscreen="md-down"
+    dialogClassName={scene ? 'layer-dialog layer-editing' : 'layer-dialog'}
+    data-bs-theme={theme} aria-labelledby={id} onHide={close} onKeyDown={handleShortcut}
     onEscapeKeyDown={event => {
-      if (linking) {
+      if (linking && !confirmClose) {
         event.preventDefault();
-        setLinking(false);
-        setAnnouncement('Linking cancelled.');
-        linkButton.current?.focus();
+        setLinkMode(false);
+        workspace.current?.querySelector<HTMLButtonElement>('.layer-link-toggle')?.focus();
       }
     }}>
-    <Modal.Header closeButton><Modal.Title id={id}>Edit layers</Modal.Title></Modal.Header>
+    <Modal.Header closeButton>
+      <Modal.Title id={id}><FiLayers aria-hidden="true" /> Edit layers</Modal.Title>
+    </Modal.Header>
     <Modal.Body>
-      {error && <Alert variant="warning" role="alert">{error}</Alert>}
-      {!scene && <div className="layer-start">
+      {error && <Alert variant="warning" role="alert" dismissible onClose={() => setError('')}>{error}</Alert>}
+      {!scene && <div className="layer-start" inert={confirmClose}>
         <img src={source.signedUrl} alt="Source image" />
-        <div><p>{source.generationModel?.startsWith('ideogram/')
-          ? 'Ideogram makes detected text editable. Fonts and placement can differ from the original, and traces of the original lettering can remain in the background.'
-          : <>Prepare editable layers with Nano Banana 3 on {source.generationModel?.startsWith('vertex/') ? 'Vertex AI' : 'Gemini'}. Fine textures and lighting can change.</>}</p>
-          <Button disabled={Boolean(busy) || !currentUser?.id} onClick={() => void prepare()}>{busy ? <><Spinner size="sm" /> {busy}…</> : 'Prepare layers'}</Button>
-        </div>
+        {layerDocumentId
+          ? <Button disabled={Boolean(busy)} onClick={() => void prepare({ layerDocumentId })}>
+            {busy ? 'Opening…' : 'Open prepared layers'}
+          </Button>
+          : <LayerSetup models={layerChoices(source, models)} busy={busy} disabled={!currentUser?.id}
+            onPrepare={options => void prepare(options)} />}
       </div>}
-      {scene && layer && <div className="layer-workspace">
+      {scene && layer && <div className="layer-workspace" ref={workspace} inert={confirmClose}>
         <div className="layer-canvas">
           <div className="layer-toolbar">
             <div className="layer-views" role="group" aria-label="Compare image">
               {['Layers', 'Original'].map(view => (
                 <button key={view} type="button" aria-pressed={showSource === (view === 'Original')}
-                  onClick={() => { setShowSource(view === 'Original'); setLinking(false); }}>
+                  onClick={() => { setShowSource(view === 'Original'); setLinkMode(false); }}>
                   {view}
                 </button>
               ))}
             </div>
-            <Button size="sm" variant="outline-secondary" aria-label="Undo" disabled={showSource || !history.length} onClick={() => {
-              setLinking(false);
-              setAnnouncement('');
-              setEdits(history[history.length - 1]);
-              setHistory(history.slice(0, -1));
-            }}><FiRotateCcw aria-hidden="true" /> Undo</Button>
+            <div className="layer-history" role="group" aria-label="Edit history">
+              <button type="button" aria-label="Undo" title="Undo" disabled={showSource || !canUndo}
+                onClick={() => revert()}><FiCornerUpLeft aria-hidden="true" /></button>
+              <button type="button" aria-label="Redo" title="Redo" disabled={showSource || !canRedo}
+                onClick={() => revert(true)}><FiCornerUpRight aria-hidden="true" /></button>
+            </div>
           </div>
           <div className="layer-stage">
-          {showSource ? <img src={source.signedUrl} alt="Original image" className="layer-original" /> : preview && <button
-            type="button" className="layer-surface" aria-label="Select or move a layer"
-            onClick={event => { if (event.detail === 0) layerSelect.current?.focus(); }}
-            aria-describedby={id+'-move'} onPointerDown={startGesture}
-            onPointerMove={event => {
-              if (drag.current?.pointer === event.pointerId) drag.current.finish(event.clientX,event.clientY,false);
-            }}
-            onPointerUp={event => {
-              if (drag.current?.pointer === event.pointerId) drag.current.finish(event.clientX,event.clientY,true);
-            }}
-            onPointerCancel={() => {
-              drag.current?.controller.abort();
-              drag.current = null;
-              setDragPreview(undefined);
-            }} onKeyDown={event => {
-              const delta: Record<string,[number,number]> = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
-              const direction = delta[event.key];
-              if (!direction) return;
-              event.preventDefault();
-              const step = event.shiftKey ? 10 : 1;
-              if (!linking) commitEdit(moveLayers(scene, edits, layer.index, direction[0]*step, direction[1]*step));
-            }}>
+            {showSource ? <img src={source.signedUrl} alt="Original image" className="layer-original" /> : preview && <button
+              type="button" className="layer-surface" aria-label="Select or move a layer"
+              style={{ aspectRatio: scene.width / scene.height, width: 'min(100cqw, ' + (100 * scene.width / scene.height) + 'cqh)' }}
+              onClick={event => { if (event.detail === 0) focusChoice(); }}
+              aria-describedby={id + '-move'} onPointerDown={startGesture}
+              onPointerMove={event => {
+                if (drag.current?.pointer === event.pointerId) drag.current.finish(event.clientX, event.clientY, false);
+              }}
+              onPointerUp={event => {
+                if (drag.current?.pointer === event.pointerId) drag.current.finish(event.clientX, event.clientY, true);
+              }}
+              onPointerCancel={cancelDrag} onKeyDown={event => {
+                const delta: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+                const direction = delta[event.key];
+                if (!direction) return;
+                event.preventDefault();
+                const step = event.shiftKey ? 10 : 1;
+                if (!linking) commitEdit(moveLayers(scene, edits, layer.index, direction[0] * step, direction[1] * step));
+              }}>
               <img src={preview} alt="Edited layer preview" draggable={false} />
+              {!dragPreview && <LayerOutline scene={scene} edits={edits} index={layer.index} />}
             </button>}
           </div>
-          <small id={id+'-move'} className="layer-hint">{showSource
+          <small id={id + '-move'} className="layer-hint">{showSource
             ? 'Viewing the original. Choose Layers to continue editing.'
-            : <>Select and drag an object to move it.<span className="layer-key-hint"> Use arrow keys to nudge, or Shift + arrow for a larger step.</span></>}</small>
+            : linking ? 'Select a second object on the image or in the layer list.'
+              : <>Drag a layer to move it.<span className="layer-key-hint"> Use arrow keys to nudge, or Shift + arrow for a larger step.</span></>}
+          </small>
         </div>
-        <fieldset className="layer-controls" disabled={showSource} aria-label="Layer properties">
-          <Form.Group controlId={id+'-layer'}><Form.Label>{linking ? 'Link with' : 'Layer'}</Form.Label>
-            <Form.Select ref={layerSelect} value={linking ? '' : layer.index} onChange={e => choose(Number(e.target.value))}>
-              {linking && <option value="" disabled>Choose a second layer</option>}
-              {scene.layers.filter(l => !linking || canLink(scene,edits,layer.index,l.index)).map(l => (
-                <option key={l.index} value={l.index}>
-                  {edits[l.index]?.text || l.label}{scene.elements[l.index].closest('defs') ? ' (shared source)' : ''}
-                </option>
-              ))}
-            </Form.Select>
-          </Form.Group>
-          <div className="layer-link-actions">
-            {linked.length > 0 && <p className="layer-members"><FiLink2 aria-hidden="true" /> Linked to {linked.map(i => edits[i]?.text || scene.layers.find(l => l.index === i)?.label).join(', ')}</p>}
-            {linking && <p>Click the object to link with {edits[layer.index]?.text || layer.label}, or choose it from the list.</p>}
-            {canStartLink && <Button ref={linkButton} size="sm" variant="outline-secondary" onClick={() => {
-              setLinking(!linking); setAnnouncement('');
-            }}>{linking ? 'Cancel linking' : 'Link layers'}</Button>}
-            {linked.length > 0 && !linking && <Button size="sm" variant="link" onClick={() => {
-              commitEdit(unlinkLayer(edits,layer.index)); setAnnouncement('Layer unlinked.');
-            }}>Unlink layer</Button>}
-            <small className="layer-feedback" role="status">{announcement}</small>
-          </div>
-          {layer.text !== undefined && <Form.Group controlId={id+'-text'}><Form.Label>Text</Form.Label>
-            <Form.Control maxLength={4000} value={current.text ?? layer.text} onChange={e => change({text:e.target.value})} />
-          </Form.Group>}
-          {layer.paintAttribute && <Form.Group controlId={id+'-color'}><Form.Label>{layer.paintAttribute === 'stroke' ? 'Stroke color' : 'Fill color'}</Form.Label>
-            <LayerColor value={current.color ?? toHex(layer.paint)} onChange={color => change({color})} />
-          </Form.Group>}
-          <div className="layer-position">
-            {(['x', 'y'] as const).map(axis => (
-              <OffsetField key={layer.index + axis} id={id + axis} axis={axis} value={current[axis] ?? 0}
-                onChange={value => {
-                  const delta = value - (current[axis] ?? 0);
-                  if (delta) commitEdit(moveLayers(scene, edits, layer.index, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0, true));
-                }} />
-            ))}
-          </div>
-        </fieldset>
+        <LayerInspector scene={scene} layer={layer} edits={edits} linking={linking} disabled={showSource}
+          onBlur={endFieldEdit} onLinking={setLinkMode} onChoose={choose} announcement={announcement}
+          onEdit={(next, key) => {
+            setAnnouncement('');
+            commitEdit(next, key);
+          }} />
       </div>}
     </Modal.Body>
-    {scene && <Modal.Footer className="layer-footer"><small role="status" className="me-auto">{dirty ? 'Unsaved changes' : savedHere ? 'Saved on this device' : ''}</small>
+    {confirmClose && <Modal.Footer className="layer-footer layer-confirm">
+      <span role="alert">{preparing ? 'Stop waiting? The provider may still charge for this request.' : 'Discard unsaved changes?'}</span>
+      <Button autoFocus variant="outline-secondary" onClick={() => setConfirmClose(false)}>
+        {preparing ? 'Keep waiting' : 'Keep editing'}
+      </Button>
+      <Button variant="danger" onClick={onClose}>{preparing ? 'Stop waiting' : 'Discard edits'}</Button>
+    </Modal.Footer>}
+    {scene && !confirmClose && <Modal.Footer className="layer-footer">
+      <small role="status">{!dirty && savedHere && <FiCheck aria-hidden="true" />} {status}</small>
       <Dropdown drop="up" align="end">
-        <Dropdown.Toggle variant="outline-secondary" aria-label="Export"><FiDownload aria-hidden="true" /> Export</Dropdown.Toggle>
+        <Dropdown.Toggle variant="outline-secondary" aria-label="Export" disabled={showSource || linking || Boolean(busy)}>
+          <FiDownload aria-hidden="true" /> Export
+        </Dropdown.Toggle>
         <Dropdown.Menu>
           <Dropdown.Item as="button" onClick={() => void download('svg')}>Download SVG</Dropdown.Item>
           <Dropdown.Item as="button" onClick={() => void download('png')}>Download PNG</Dropdown.Item>
         </Dropdown.Menu>
       </Dropdown>
-      <Button disabled={Boolean(busy) || !dirty && savedHere} onClick={() => void save()}>Save edits</Button>
+      {upToDate
+        ? <Button disabled={Boolean(busy)} onClick={onClose}>Done</Button>
+        : <Button disabled={Boolean(busy) || showSource || linking} onClick={() => void save()}>Save edits</Button>}
     </Modal.Footer>}
   </Modal>;
-}
-
-function OffsetField({ id, axis, value, onChange }: {
-  id: string; axis: 'x' | 'y'; value: number; onChange: (value: number) => void;
-}) {
-  const [input, setInput] = useState<string>();
-  const display = String(Number(value.toFixed(1)));
-
-  return <Form.Group controlId={id}>
-    <Form.Label>{axis.toUpperCase()} offset</Form.Label>
-    <Form.Control type="number" step="any" value={input ?? display}
-      onChange={event => {
-        const raw = event.currentTarget.value;
-        setInput(raw);
-        if (raw && Number.isFinite(Number(raw))) onChange(Number(raw));
-      }}
-      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-      onBlur={() => setInput(undefined)} />
-  </Form.Group>;
-}
-
-function LayerColor({value,onChange}: { value: string; onChange: (value: string) => void }) {
-  const [hex,setHex] = useState(value);
-  useEffect(() => setHex(value),[value]);
-  return <div className="layer-color">
-    <Form.Control type="color" value={value} onInput={e => onChange((e.currentTarget as HTMLInputElement).value)} />
-    <input aria-label="Hex color" className="form-control" value={hex} maxLength={7} spellCheck={false}
-      onBlur={() => setHex(value)} onChange={e => {
-        const next = e.target.value;
-        setHex(next);
-        if (/^#[0-9a-f]{6}$/i.test(next)) onChange(next);
-      }} />
-  </div>;
-}
-
-function toHex(value?: string) {
-  const ctx = document.createElement('canvas').getContext('2d');
-  if (!ctx || !value) return '#000000';
-  ctx.fillStyle = value;
-  return /^#[a-f0-9]{6}$/i.test(ctx.fillStyle) ? ctx.fillStyle : '#000000';
 }

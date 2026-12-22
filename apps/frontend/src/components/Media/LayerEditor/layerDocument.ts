@@ -16,6 +16,8 @@ function accept(tag: string, key: string, value: string): boolean {
     return ['use', 'linearGradient', 'radialGradient'].includes(tag) && value.startsWith('#') && idPattern.test(value.slice(1));
   }
   if (value.length > (key === 'd' || key === 'points' ? 500_000 : 1000)) return false;
+  if (key === 'textLength') return (tag === 'text' || tag === 'tspan') && Number(value) > 0 && Number(value) <= 16384 && scalar.test(value);
+  if (key === 'lengthAdjust') return (tag === 'text' || tag === 'tspan') && ['spacing', 'spacingAndGlyphs'].includes(value);
   if (key === 'id') return idPattern.test(value);
   if (paints.has(key)) return color.test(value) || reference.test(value);
   if (resources.has(key)) return reference.test(value);
@@ -99,6 +101,21 @@ export function readScene(xml: string): Scene {
   return {root,elements:all,layers,width,height};
 }
 
+function replaceText(element: Element, original: string, text: string) {
+  const replacement = text.slice(0, 4000);
+  element.textContent = replacement;
+
+  // Preserve the source alignment and cap longer titles at the detected bounds.
+  // Stretching a short replacement to the old width distorts individual glyphs.
+  const width = Number(element.getAttribute('textLength'));
+  if (!width || !original) return;
+
+  const count = Array.from(replacement).length;
+  const originalCount = Array.from(original).length;
+  if (!count) element.removeAttribute('textLength');
+  else if (count < originalCount) element.setAttribute('textLength', String(width * count / originalCount));
+}
+
 export function editedRoot(scene: Scene, edits: Edits): Element {
   const root = scene.root.cloneNode(true) as Element;
   const elements = root.querySelectorAll('*');
@@ -106,7 +123,7 @@ export function editedRoot(scene: Scene, edits: Edits): Element {
     const edit = edits[layer.index];
     if (!edit) continue;
     const el = elements[layer.index];
-    if (layer.text !== undefined && typeof edit.text === 'string') el.textContent = edit.text.slice(0,4000);
+    if (layer.text !== undefined && typeof edit.text === 'string') replaceText(el, layer.text, edit.text);
     if (layer.paintAttribute && edit.color && /^#[\da-f]{6}$/i.test(edit.color)) el.setAttribute(layer.paintAttribute, edit.color);
     const {x = 0,y = 0} = edit;
     if ((x || y) && Number.isFinite(x) && Number.isFinite(y)) {

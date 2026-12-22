@@ -6,7 +6,8 @@ import ToolResultMedia from './ToolResultMedia';
 const { getMedia, downloadImage, readOriginalImage, saveOriginalImage } = vi.hoisted(() => ({
   getMedia: vi.fn(), downloadImage: vi.fn(), readOriginalImage: vi.fn(), saveOriginalImage: vi.fn(),
 }));
-vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia, downloadImage } }) }));
+const service = vi.hoisted(() => ({ listImageModels: vi.fn().mockResolvedValue({ models: [] }) }));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { ...service, getMedia, downloadImage } }) }));
 vi.mock('../../../utils/downloadOriginalImage', () => ({ readOriginalImage, saveOriginalImage }));
 const output = (url: string, mediaId = 'edited') => ({ images: [{ type: 'image', mediaId, url, fileName: 'edited.png', mimeType: 'image/png' }] });
 
@@ -36,6 +37,21 @@ describe('Tool image delivery stability', () => {
     await waitFor(() => expect(preview).toHaveAttribute('src', '/video-recovered.mp4'));
     fireEvent.error(preview);
     expect(getMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('only offers prepared layers for an unambiguous receipt and never triggers a paid fallback', () => {
+    const first = output('/first.png', 'first');
+    const second = output('/second.png', 'second');
+    const receipt = { ...first, layerDocumentId: 'prepared' };
+    const { rerender } = render(<ToolResultMedia value={receipt} imageResult="layered" />);
+    expect(screen.getByRole('button', { name: 'Open layers' })).toBeEnabled();
+
+    for (const value of [first, { ...receipt, layerDocumentId: 'bad/id' },
+      { ...receipt, images: [...first.images, ...second.images] }]) {
+      rerender(<ToolResultMedia value={value} imageResult="layered" />);
+      expect(screen.queryByRole('button', { name: /layers/i })).toBeNull();
+    }
+    expect(service.listImageModels).not.toHaveBeenCalled();
   });
 
   it('keeps signed original downloads for unsupported runtime image output', () => {

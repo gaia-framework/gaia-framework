@@ -1,7 +1,7 @@
 import type { ImageContentItem, ContentItem } from '../../models/messages/Message.js';
 
 export function isImageEditingToolName(name: string): boolean {
-  return name === 'imageEditing' || name === 'edit_image';
+  return name === 'imageEditing' || name === 'edit_image' || name === 'layerize_image';
 }
 
 /** Canonical image references only: never infer a source from a URL or arbitrary string. */

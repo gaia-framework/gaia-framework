@@ -16,6 +16,7 @@ import { encodeSubagentJoinObservation, readSubagentCompletion, readSubagentJoin
 import { RunToolResultTool } from '../../../ai/tools/implementations/run-results/RunToolResultTool.js';
 import { MemoryTool } from '../../../ai/tools/implementations/memories/MemoryTool.js';
 import { MemoryToolService } from '../../../ai/tools/implementations/memories/MemoryToolService.js';
+import { PreparedImageLayers } from '../../../../application/services/media/PreparedImageLayers.js';
 import { ImageEditingTool } from '../../../ai/tools/implementations/images/ImageEditingTool.js';
 import { ImageEditingAppServiceImpl } from '../../../../application/services/media/ImageEditingAppServiceImpl.js';
 import { ConfigService } from '@gaia-framework/config';
@@ -717,6 +718,29 @@ describe("DefaultRunApprovalService", () => {
 
     return { snapshot, snapshots };
   }
+
+  it('requires approval before sending an image for layer extraction even when optional approvals are off', async () => {
+    const { snapshot, snapshots } = snapshotFixture();
+    snapshots.getByRunId.resolves({ ...snapshot, input: { ...snapshot.input, voice: undefined } });
+    const { service, configService, toolRegistry } = makeService(undefined, undefined, snapshots);
+    const editing = sinon.createStubInstance(ImageEditingAppServiceImpl);
+    editing.getCapabilities.returns({ enabled: true, defaultModel: 'ideogram/ideogram-4-6', models: [], limits: {} as never });
+    const layers = sinon.createStubInstance(PreparedImageLayers);
+    layers.models.returns([{
+      id: 'ideogram/ideogram-4-6', displayName: 'Ideogram 4.6', provider: 'Ideogram',
+      type: 'image', providerModel: 'ideogram-4-6', capabilities: { layerization: 'design' },
+    }]);
+    const tool = new ImageEditingTool(editing, sinon.createStubInstance(ConfigService), layers);
+    toolRegistry.getApprovalPolicyForFunction.withArgs('layerize_image').returns(tool.getApprovalPolicy().layerize_image);
+    configService.getOptional.withArgs('toolApprovals.enabled').returns(false);
+
+    const evaluation = await service.evaluateToolCall({
+      ...voiceBatch, voiceTaskCoordination: undefined, toolCallId: 'layers',
+      toolName: 'layerize_image', toolArguments: { sourceMediaId: 'poster' },
+    });
+    assert.equal(evaluation.kind, 'approval_required');
+    sinon.assert.notCalled(layers.prepare);
+  });
 
   it('requires approval for the persisted source, mask and model even when ordinary tool approvals are disabled', async () => {
     const { snapshot, snapshots } = snapshotFixture();

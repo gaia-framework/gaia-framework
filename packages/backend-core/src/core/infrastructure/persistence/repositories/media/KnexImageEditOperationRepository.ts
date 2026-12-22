@@ -36,6 +36,11 @@ export class KnexImageEditOperationRepository implements ImageEditOperationRepos
       const updated = await trx('image_edit_operations').where({ id, userId, status: 'processing' })
         .where('expiresAt', '>', Date.now()).update({ status: 'completed', result: JSON.stringify(result) });
       if (!updated) return false;
+      if (result.layerDocumentId) {
+        // Layer extraction retains the source's existing visibility and ownership.
+        await this.references.deleteReferences(trx, 'image_edit', id);
+        return true;
+      }
       // Completed edit results are independently owned Library images, not permanent operation pins.
       const published = await trx('media').where({ userId, status: 'ready' }).whereIn('id', result.images.map(image => image.mediaId))
         .update({ listedAt: new Date(), referenceState: 'independent', updatedAt: new Date() });

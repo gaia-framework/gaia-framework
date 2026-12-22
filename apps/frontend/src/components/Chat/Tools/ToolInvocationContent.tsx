@@ -53,6 +53,7 @@ function hasDetails(item: ToolInvocationContentItem) {
 function getImageResultKind(item: ToolInvocationContentItem): ImageResultKind | undefined {
   if (item.status !== 'completed') return undefined;
   if (item.functionName === 'generate_image') return 'generated';
+  if (item.functionName === 'layerize_image') return 'layered';
   if (item.functionName === 'edit_image') return 'edited';
   return undefined;
 }

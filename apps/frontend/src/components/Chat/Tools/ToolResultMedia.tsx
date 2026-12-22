@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { MediaDto } from '@gaia-framework/browser-sdk';
+import { layerChoices } from '../../Media/LayerEditor/layerModels';
+import type { MediaDto, ImageGenerationModelInfo } from '@gaia-framework/browser-sdk';
 import LayerEditor from '../../Media/LayerEditor/LayerEditor';
+import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import UseImageForEditButton from '../Messages/UseImageForEditButton';
@@ -11,6 +13,14 @@ import { readOriginalImage, saveOriginalImage } from '../../../utils/downloadOri
 import { createMediaDownloadUrl } from '../../../utils/mediaDownload';
 
 import { collectToolResultMedia, type ToolResultMediaItem } from '../../../utils/toolResultMedia';
+
+export function preparedLayerId(result: unknown) {
+  if (!result || typeof result !== 'object') return undefined;
+  const output = 'value' in result ? result.value : result;
+  if (!output || typeof output !== 'object' || !('layerDocumentId' in output)) return undefined;
+  const id = output.layerDocumentId;
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? id : undefined;
+}
 
 const isExpiringSoon = (expiresAt?: string) => {
   if (!expiresAt) return false;
@@ -37,9 +47,10 @@ function ToolImagePreview({ url, label, recover }: { url: string; label: string;
   return <img src={previewUrl} alt={label} onError={onError} onLoad={() => { recoveryAttempted.current = false; }} />;
 }
 
-export type ImageResultKind = 'generated' | 'edited';
+export type ImageResultKind = 'generated' | 'edited' | 'layered';
 
 function getResultTitle(count: number, imageResult?: ImageResultKind, videoResult = false) {
+  if (imageResult === 'layered') return 'Editable layers';
   if (imageResult) {
     return `${imageResult === 'generated' ? 'Generated' : 'Edited'} ${count === 1 ? 'image' : 'images'}`;
   }
@@ -108,14 +119,18 @@ const ToolResultMedia: React.FC<{
       .map(item => [item.mediaId, item]),
   ).values());
   const [layerSource, setLayerSource] = useState<MediaDto>();
-  const [layerModels, setLayerModels] = useState<string[]>([]);
-  const hasLayerCandidate = imageResult === 'generated' && items.some(item =>
-    item.generationModel === 'google/nano-banana-3' || item.generationModel === 'vertex/nano-banana-3');
+  const [layerModels, setLayerModels] = useState<ImageGenerationModelInfo[]>([]);
+  const layerDocumentId = imageResult === 'layered' && items.length === 1 && items[0].type === 'image'
+    ? preparedLayerId(value)
+    : undefined;
+  const hasLayerCandidate = (imageResult === 'generated' || imageResult === 'edited')
+    && items.some(item => item.type === 'image');
+
   useEffect(() => {
     if (!hasLayerCandidate) return;
     let active = true;
     void mediaService.listImageModels().then(({models}) => {
-      if (active) setLayerModels(models.filter(m => m.capabilities?.supportsLayerEditor).map(m => m.id));
+      if (active) setLayerModels(models);
     }).catch(() => {});
     return () => { active = false; };
   }, [hasLayerCandidate, mediaService]);
@@ -123,15 +138,22 @@ const ToolResultMedia: React.FC<{
   const [refreshedUrls, setRefreshedUrls] = useState<Record<string, string>>({});
   const refreshes = useRef(new Map<string, Promise<string | null>>());
   const downloads = useRef(new Map<string, AbortController>());
-  const [editorError,setEditorError] = useState('');
+  const [editorError, setEditorError] = useState('');
+  const [opening, setOpening] = useState<string>();
+
   async function openLayers(mediaId: string) {
+    if (opening) return;
+    setOpening(mediaId);
     try {
       setEditorError('');
       setLayerSource(await mediaService.getMedia(mediaId));
     } catch {
       setEditorError('Could not open this library image.');
+    } finally {
+      setOpening(undefined);
     }
   }
+
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
   const [downloadErrors, setDownloadErrors] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -190,7 +212,7 @@ const ToolResultMedia: React.FC<{
   return (
     <section className="tool-result-media" aria-label="Tool output files">
       <div className="tool-result-media__title">{musicResult ? 'Generated music' : getResultTitle(items.length, imageResult, videoResult)}</div>
-      {layerSource && <LayerEditor source={layerSource} onClose={() => setLayerSource(undefined)} />}
+      {layerSource && <LayerEditor source={layerSource} models={layerModels} layerDocumentId={layerDocumentId} onClose={() => setLayerSource(undefined)} />}
       {editorError && <span role="alert">{editorError}</span>}
       {items.map(item => {
         const url = refreshedUrls[item.mediaId] ?? item.url;
@@ -224,9 +246,13 @@ const ToolResultMedia: React.FC<{
           <div className={`tool-result-media__item${item.type === 'image' ? ' tool-result-media__item--image' : ''}`} key={item.mediaId}>
             {item.type === 'image' && <ToolImagePreview url={url} label={label} recover={() => refresh(item.mediaId)} />}
             {item.type === 'image' && <div className="tool-result-media__image-actions">
+              {(layerDocumentId || (hasLayerCandidate && layerChoices(item, layerModels).length > 0)) &&
+                <button type="button" className="use-image-for-edit" aria-haspopup="dialog"
+                  disabled={Boolean(opening)} onClick={() => void openLayers(item.mediaId)}>
+                  <LayersOutlined aria-hidden="true" fontSize="inherit" />
+                  {opening === item.mediaId ? 'Opening…' : layerDocumentId ? 'Open layers' : 'Edit layers'}
+                </button>}
               {canUseForEdit && <UseImageForEditButton mediaId={item.mediaId} />}
-              {imageResult === 'generated' && item.generationModel && layerModels.includes(item.generationModel) &&
-                <button type="button" onClick={() => void openLayers(item.mediaId)}>Edit layers</button>}
               {downloadLink}
             </div>}
             {item.type === 'audio' && <ToolPlayer audioLabel={label}
