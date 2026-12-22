@@ -42,6 +42,11 @@ code that runs inside that sandbox. Corresponding source for Debian packages is
 available from Debian's archive for the exact versions in each image, and Python and
 npm packages are available from their registries.
 
+The optional [Chromium sandbox profile](infra/compose/self-hosted/puppeteer/seccomp.json)
+is derived from [Moby Profiles seccomp v0.2.3](https://github.com/moby/profiles/tree/seccomp/v0.2.3/seccomp)
+under the [Apache License 2.0](infra/compose/self-hosted/puppeteer/LICENSE).
+GAIA adds namespace and filesystem rules for Chromium on Linux amd64 and arm64.
+
 Check the exact lockfile and image digest used for each release. This index is
 not an exhaustive dependency-license inventory or a substitute for the component
 licenses included in the distribution. GAIA names and artwork are covered by the

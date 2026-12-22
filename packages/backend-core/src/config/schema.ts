@@ -1692,6 +1692,12 @@ const ToolsSchema = z.object({
   }).passthrough().default({ enabled: true }),
 
   capabilities: z.record(z.string(), ToolCapability).default({}),
+  puppeteer: z.object({
+    requireSandbox: zBool.optional()
+      .describe("Require a sandboxed Chromium launch even in production Linux containers."),
+    blockedCidrs: z.array(z.union([z.cidrv4(), z.cidrv6()])).optional()
+      .describe("Additional IPv4 or IPv6 networks the Puppeteer browser must never contact."),
+  }).strict().optional(),
   web: z.object({
     provider: z.enum(["tavily"]).default("tavily"),
     firecrawlFallbackEnabled: zBool.default(false),

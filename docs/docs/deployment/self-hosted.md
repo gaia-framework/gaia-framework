@@ -103,6 +103,54 @@ Open [the chat app at localhost:3000](http://localhost:3000) and [sign in as the
 
 For a custom backend, set `GAIA_BACKEND_CONFIG_TARGET` to the config path inside its image (for example, `/app/config.production.local.yaml`). It must listen on port 3001 and support the GAIA API and readiness endpoint. If the app runs migrations separately, start `db` and `redis`, run its migration command, then start the full stack. Give concurrent installations distinct project names, private directories and loopback ports.
 
+## Chromium sandbox
+
+Puppeteer is optional. If you use [browser tools](../core-concepts/tools.md#puppeteer),
+you can run sandboxed Chromium inside the existing backend container. Use a
+backend image that supports `tools.puppeteer.requireSandbox` and a Linux Docker
+host that permits unprivileged user namespaces. The overlay applies to the
+entire backend container, including its workers and media processes. It leaves
+the frontend, database and Redis unchanged.
+
+1. In your private `compose.override.yaml`, add the following `extends` to
+   the existing `services.backend` entry. Keep your image selection and other
+   settings. Compose resolves the path from the base recipe directory.
+
+   ```yaml
+   services:
+     backend:
+       extends:
+         file: ./addons/puppeteer.yaml
+         service: backend
+   ```
+
+2. Check the host before switching on the tool. From the checkout root, with
+   the [Compose helper](#build-from-source) loaded, run the following commands.
+   For a standalone recipe copy, use `puppeteer/check-sandbox.mjs` as the input
+   path instead. The backend image must already be built or available locally.
+
+   ```sh
+   dc config --quiet
+   dc run --rm -T --no-deps backend node --input-type=module < infra/compose/self-hosted/puppeteer/check-sandbox.mjs
+   ```
+
+   The check launches a temporary browser and verifies that Chromium reports
+   PID namespaces, network namespaces and its seccomp-BPF sandbox as active.
+   If the check fails, leave the tool disabled and check host support for user
+   namespaces. Avoid privileged containers or disabling Docker's syscall filter.
+   A required sandbox that fails to start can surface as a browser launch or
+   target-closed error. GAIA does not retry with sandboxing disabled.
+
+3. After the check passes, set `PUPPETEER_TOOL_ENABLED=true` in your private
+   `backend.env`. Run `dc up -d --wait`, then `dc ps`. Verify a browser tool
+   can open a public page. Backend health alone does not exercise Chromium.
+
+The overlay drops Linux capabilities, prevents privilege gains and supplies
+a Docker seccomp profile with five additional rules for Chromium. Keep the entire `puppeteer/`
+folder when updating a copied recipe. To return to the original deployment,
+disable the tool in `backend.env`, remove the overlay's `extends` and run
+`dc up -d --wait` again.
+
 ## Optional services
 
 For WebSocket devices, LAN MQTT, standard GAIA bots and managed or self-hosted LiveKit, see [Devices, bots and live media](./self-hosted-integrations.md).

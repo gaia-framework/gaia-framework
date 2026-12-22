@@ -404,18 +404,33 @@ side effects. Persistent repositories and multi-step work belong in Workspace Ru
 
 ### Puppeteer
 
-#### Functions
+Enable the [Puppeteer browser tools](../getting-started/configuration.md#puppeteer-browser-tools)
+to visit public HTTP and HTTPS pages. Each invocation starts in a fresh browser
+context. Cookies, sign-ins and origin storage last only for that call. A crawl
+can reuse state between pages in the same call. To interact with a page, pass
+its URL directly to the click or screenshot function.
 
-The Puppeteer tool provides the following functions:
+GAIA rejects local files, credentials embedded in URLs and nonpublic network
+destinations. Chromium uses a local proxy that resolves hostnames and connects
+to validated addresses, including for redirects, frames, subresources and
+WebSockets. Configure `tools.puppeteer.blockedCidrs` for additional network
+ranges that your deployment uses internally.
+
+Each invocation has a two-minute budget. A crawl visits up to 50 pages.
+GAIA limits the pages it opens to 2,000 intercepted requests per call and
+limits the call's network proxy to 512 connections and 128 MiB of traffic
+in both directions combined. Large sites can exceed these limits.
+
+#### Functions
 
 | Function Name | Description |
 |:--|:--|
 | `open_url` | Opens the specified URL in a new headless browser page. |
-| `take_screenshot` | Takes a screenshot of the specified URL and returns the image. |
-| `close_browser` | Closes the currently open browser instance. |
+| `take_page_screenshot` | Saves a screenshot and returns its image media ID. |
+| `close_browser` | Releases idle browser resources. Active calls keep their own contexts. |
 | `scrape_content` | Scrapes text content from the specified URL. |
 | `click_navigable_element_by_text` | Clicks on a clickable element containing the specified text and waits for navigation. |
-| `generate_pdf` | Generates a PDF file from the specified URL and uploads it if configured. |
+| `generate_pdf` | Saves a PDF and returns its document media ID. |
 | `crawl_and_scrape_page` | Crawls the page starting from the specified URL up to a given depth and scrapes content. |
 | `perform_google_search` | Performs a Google search for the specified query and returns search results. |
 
@@ -429,6 +444,18 @@ For host development, install the browser and libraries appropriate to your OS,
 or use the [devcontainer](../getting-started/development.md#devcontainer). The
 development-mode browser runs with a display; use the documented Xvfb command
 in a headless Linux environment.
+
+For Docker Compose, follow the [Chromium sandbox guide](../deployment/self-hosted.md#chromium-sandbox)
+to test the host and apply the bundled policy to the existing backend.
+On other hosts that support the Chromium sandbox, set
+`tools.puppeteer.requireSandbox: true`. Chromium must then start sandboxed.
+There is no automatic fallback. For compatibility with the stock container,
+Linux production launches keep `--no-sandbox` unless you require sandboxing.
+Run the browser tool as an unprivileged user in an isolated deployment and
+enforce outbound restrictions at the network boundary.
+Browser contexts separate site data but do not provide operating-system
+isolation. Leave this optional tool disabled where the deployment cannot
+isolate untrusted web content.
 
 ### GitHub
 

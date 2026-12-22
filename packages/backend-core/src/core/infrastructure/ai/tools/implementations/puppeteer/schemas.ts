@@ -3,7 +3,7 @@ import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/sc
 export const puppeteerToolSchemas = defineFunctionToolSchemas({
   open_url: {
     "name": "open_url",
-    "description": "Open a URL in a browser and return the page title.",
+    "description": "Open a public HTTP or HTTPS URL in a browser and return the page title.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -17,7 +17,7 @@ export const puppeteerToolSchemas = defineFunctionToolSchemas({
   },
   take_page_screenshot: {
     "name": "take_page_screenshot",
-    "description": "Take a screenshot of a webpage and return it as a base64-encoded image.",
+    "description": "Save a screenshot of a public webpage and return its image media ID.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -45,7 +45,7 @@ export const puppeteerToolSchemas = defineFunctionToolSchemas({
   },
   close_browser: {
     "name": "close_browser",
-    "description": "Close the browser session and free up resources.",
+    "description": "Release idle browser resources. Each tool call already closes its own browser session.",
     "parameters": {}
   },
   click_navigable_element_by_text: {
