@@ -353,6 +353,25 @@ describe('Inference telemetry', () => {
     assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 42);
   });
 
+  it('records incomplete Claude schema replies even when the SDK resolves the message', async () => {
+    for (const [stop, text] of [['stop_sequence', '{}'], ['end_turn', ' '], ['end_turn', '{}']]) {
+      const message = {
+        stop_reason: stop, usage: { input_tokens: 7, output_tokens: 2 },
+        content: [{ type: 'text', text: 'draft' }, { type: 'text', text }],
+      };
+      const stream = observeAnthropic('anthropic/claude-opus-5-6', () => ({
+        currentMessage: undefined, abort: sandbox.stub(), finalMessage: sandbox.stub().resolves(message),
+        [Symbol.asyncIterator]: () => chunks<Anthropic.Messages.MessageStreamEvent>(),
+      }), undefined, undefined, true);
+
+      await stream.finalMessage();
+      stream.abort();
+    }
+
+    const { spans } = await captured();
+    assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['incomplete', 'incomplete', 'completed']);
+  });
+
   it('counts an Anthropic SDK final message once and keeps cached reads and writes in the input total', async () => {
     const message = { stop_reason: 'end_turn', usage: {
       input_tokens: 7, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4,

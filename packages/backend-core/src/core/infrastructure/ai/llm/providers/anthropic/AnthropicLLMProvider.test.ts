@@ -109,31 +109,68 @@ describe("AnthropicLLMProvider instruction support", () => {
     return { provider, toolExecutor };
   }
 
-  for (const mode of ['response', 'stream'] as const) {
-    for (const closed of [false, true]) {
-      it(`rejects truncated SDK tool JSON ${closed ? 'with' : 'without'} a block stop in ${mode}`, async () => {
-        const native = anthropicMessage('partial-call', 'tool_use', []);
-        const transport = sandbox.stub().callsFake(async () => eventStreamResponse([
-          { type: 'message_start', message: { ...native, model: 'claude-sonnet-5-6', content: [], stop_reason: null } },
-          { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call', name: 'write_file', input: {} } },
-          { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file":"partial","body":"unfinished' } },
-          ...(closed ? [{ type: 'content_block_stop', index: 0 }] : []),
-          messageDelta('tool_use'), { type: 'message_stop' },
-        ]));
-        const { provider, toolExecutor } = createProviderWithSdk(transport);
-        const onModelUsage = sandbox.stub().resolves();
-        const input = { messages, model: 'anthropic/claude-sonnet-5-6', userId: 'user', toolExecutionContext: { userId: 'user', onModelUsage } };
+  describe('Claude 5.6 SDK tool streams', () => {
+    const start = { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call', name: 'write_file', input: {} } };
+    const partial = { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file":"partial","body":"unfinished' } };
+    const complete = { ...partial, delta: { type: 'input_json_delta', partial_json: '{"file":"complete","body":"text"}' } };
+    const close = { type: 'content_block_stop', index: 0 };
+    const stop = { type: 'message_stop' };
+    const terminal = [messageDelta('tool_use', 49), stop];
+    const invalid = { name: 'LLMResponseIncompleteError', reason: 'anthropic_stream_invalid_tool_input' };
 
-        await rejects(async () => {
-          if (mode === 'response') await provider.getResponse(input);
-          else for await (const event of provider.getResponseStream(input)) expect(event.type).not.to.equal('message.completed');
-        }, { name: 'LLMResponseIncompleteError', reason: closed ? 'anthropic_stream_invalid_tool_input' : 'anthropic_stream_unfinished_tool_block' });
-        sinon.assert.calledOnce(transport);
-        sinon.assert.calledOnce(onModelUsage);
-        sinon.assert.notCalled(toolExecutor.execute);
-      });
+    for (const mode of ['buffered', 'streaming']) {
+      for (const scenario of [
+        { name: 'truncated tool JSON with a block stop', events: [start, partial, close, ...terminal], expected: invalid },
+        {
+          name: 'truncated tool JSON without a block stop',
+          events: [start, partial, ...terminal],
+          expected: { name: 'LLMResponseIncompleteError', reason: 'anthropic_stream_unfinished_tool_block' },
+        },
+        {
+          name: 'a duplicate tool block index',
+          events: [start, partial, { ...start, content_block: { ...start.content_block, id: 'second' } }, close, ...terminal],
+          expected: invalid,
+        },
+        {
+          name: 'a skipped tool block index',
+          events: [{ ...start, index: 1 }, { ...complete, index: 1 }, { ...close, index: 1 }, ...terminal],
+          expected: invalid,
+        },
+        { name: 'a tool input delta after the block closed', events: [start, close, partial, ...terminal], expected: invalid },
+        {
+          name: 'a refusal midway through a tool call',
+          events: [start, partial, close, messageDelta('refusal', 49), stop],
+          expected: { code: 'provider_request_rejected', retryable: false },
+        },
+        { name: 'a missing message_stop after final usage', events: [start, complete, close, messageDelta('tool_use', 49)], expected: Error },
+      ]) {
+        it(`rejects ${scenario.name} and reports usage once in ${mode} mode`, async () => {
+          const native = anthropicMessage('partial-call', 'tool_use', []);
+          native.usage.input_tokens = 125;
+          native.usage.output_tokens = 0;
+          const transport = sandbox.stub().callsFake(async () => eventStreamResponse([
+            { type: 'message_start', message: { ...native, model: 'claude-sonnet-5-6', stop_reason: null } },
+            ...scenario.events,
+          ]));
+          const { provider, toolExecutor } = createProviderWithSdk(transport);
+          const onModelUsage = sandbox.stub().resolves();
+          const input = { messages, model: 'anthropic/claude-sonnet-5-6', userId: 'user', toolExecutionContext: { userId: 'user', onModelUsage } };
+          const events: (string | undefined)[] = [];
+
+          await rejects(async () => {
+            if (mode === 'buffered') await provider.getResponse(input);
+            else for await (const event of provider.getResponseStream(input)) events.push(event.type);
+          }, scenario.expected);
+
+          expect(events).not.to.include('message.completed');
+          sinon.assert.calledOnce(transport);
+          sinon.assert.calledOnce(onModelUsage);
+          expect(onModelUsage.firstCall.args[0]).to.include({ inputTokens: 125, outputTokens: 49 });
+          sinon.assert.notCalled(toolExecutor.execute);
+        });
+      }
     }
-  }
+  });
 
   for (const mode of ['response', 'events', 'stream'] as const) {
     it(`rejects BA thinking-only private audit truncation through real SDK ${mode} without repair or a completed answer`, async () => {
@@ -1182,6 +1219,7 @@ function streamFixture(
 
 function messageDelta(
   stopReason: Anthropic.Messages.StopReason,
+  outputTokens = 1,
 ): Anthropic.Messages.MessageStreamEvent {
   return {
     type: "message_delta",
@@ -1195,7 +1233,7 @@ function messageDelta(
       cache_creation_input_tokens: null,
       cache_read_input_tokens: null,
       input_tokens: null,
-      output_tokens: 1,
+      output_tokens: outputTokens,
       output_tokens_details: null,
       server_tool_use: null,
     },

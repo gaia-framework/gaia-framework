@@ -226,8 +226,10 @@ belongs in the deterministic unit/integration suites.
 
 The Claude suite exercises the production direct Anthropic and Azure Foundry services and tool
 loops against real endpoints. Each selected model runs completed text, streamed text and both
-forms of tool continuation, each supported `xhigh` or `max` effort, and one compaction case around a
-signed tool exchange. The only tool returns a synthetic marker; it has no external effects.
+forms of tool continuation, each supported `xhigh` or `max` effort, and one compaction case around
+a tool exchange. The test checks that compaction retains the entire assistant turn, including
+any signed thinking blocks, and its matching tool result. The only tool returns a synthetic
+marker and has no external effects.
 Requests must use API version `2026-10-21` and omit sampling parameters.
 
 Set `GAIA_CLAUDE_ACCEPTANCE_TARGETS=anthropic,azure`, or select just one target. Direct calls need

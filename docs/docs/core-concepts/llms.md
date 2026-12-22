@@ -320,7 +320,7 @@ Changing models never carries an incompatible browser preference forward.
 | GPT-5.2 Pro, GPT-5.5 Pro | medium, high, xhigh |
 | GPT-5.6, Sol, Terra, Luna | none, low, medium, high, xhigh, max |
 | GPT-5 Chat Latest and retained audio/transcription entries | no explicit reasoning |
-| Claude Fable 5/5.1, Opus 4.7/4.8/5/5.5, Sonnet 5/5.5, Haiku 5.5 | low, medium, high, xhigh, max |
+| Claude Fable 5/5.1/5.2, Opus 4.7/4.8/5/5.5/5.6, Sonnet 5/5.5/5.6, Haiku 5.5 | low, medium, high, xhigh, max |
 | Claude Opus 4.6, Sonnet 4.6 | low, medium, high, max |
 | Claude Haiku 4.5 | no explicit reasoning effort |
 
@@ -847,10 +847,10 @@ provider.
 
 Azure `messages` deployments use the native Anthropic Messages stream exposed by Microsoft
 Foundry. Direct Anthropic and Azure Foundry therefore emit the same ordered GAIA text, visible
-reasoning, tool invocation, and completion events. Setting `providerStreamingEnabled: false`
-selects the non-streaming Messages request; `true` or an omitted value selects native streaming.
-GAIA does not retry a rejected or interrupted stream as a non-streaming request because doing so
-could repeat tool calls or other side effects.
+reasoning, tool invocation, and completion events. Both routes use the SDK's streaming
+transport. Setting `providerStreamingEnabled: false` buffers each response before delivery.
+With `true` or an omitted value, GAIA forwards events as they arrive. GAIA avoids replaying
+interrupted requests because a retry could repeat tool calls or other side effects.
 
 ## Anthropic Messages And Tools
 
@@ -963,8 +963,9 @@ Claude 5.6 checks signed thinking against the preceding messages, system prompt 
 Compaction or a change in available tools can invalidate a signature. When replaying thinking
 on either route, GAIA sends the original blocks and uses Anthropic's
 [`thinking-binding-controls-2026-08-01` option](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
-with adaptive thinking. Claude drops only blocks that no longer match. This can increase
-output token use. The same policy applies to direct Anthropic token counts.
+with adaptive thinking. Claude drops a mismatched block and any consecutive thinking blocks
+that follow it in the same turn. This can increase output token use. The same policy applies
+to direct Anthropic token counts.
 
 Claude can decline a request with `stop_reason: "refusal"`. GAIA surfaces that as a rejected provider
 request and does not retry on another model.

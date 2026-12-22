@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, it } from 'mocha';
 import sinon from 'sinon';
 import Anthropic from '@anthropic-ai/sdk';
@@ -41,7 +42,7 @@ suite('Claude Messages release contract', function () {
     for (const model of acceptanceModels(target)) {
       registerMessageCases(target, model);
       registerEffortCases(target, model);
-      it(`${target}/${model} compacts history around a signed tool exchange and continues`, () => withSanitizedFixture(target, model, assertCompactionContinues));
+      it(`${target}/${model} compacts history around a tool exchange and preserves any signed blocks`, () => withSanitizedFixture(target, model, assertCompactionContinues));
     }
   }
 });
@@ -118,6 +119,7 @@ async function assertCompactionContinues(fixture: ReturnType<typeof createFixtur
   const toolUse = first.content.find(block => block.type === 'tool_use');
 
   assert(toolUse?.type === 'tool_use', `Claude must request the synthetic tool (${responseOutcome(first)})`);
+  const original = structuredClone(first.content);
 
   const items: Anthropic.Messages.MessageParam[] = [
     ...history,
@@ -142,8 +144,12 @@ async function assertCompactionContinues(fixture: ReturnType<typeof createFixtur
   const compacted = await adapter.compact(items, 100_000, signal);
 
   assert(compacted.length < items.length, 'Compaction must replace older history');
-  assert(compacted.some(item => item.role === 'assistant' && item.content === first.content || JSON.stringify(item.content).includes(toolUse.id)),
-    'The in-flight tool exchange must stay intact');
+  // Compare the complete assistant turn without printing signatures in failure output.
+  assert(compacted.some(item => item.role === 'assistant' && isDeepStrictEqual(item.content, original)),
+    'Compaction must preserve the tool call and any signed blocks in their original order');
+  assert(compacted.some(item => item.role === 'user' && Array.isArray(item.content)
+    && item.content.some(block => block.type === 'tool_result' && block.tool_use_id === toolUse.id)),
+    'Compaction must preserve the matching tool result');
 
   const continued = await fixture.service.createToolMessage(compacted, ...requestArgs);
   const text = visibleText({ role: 'assistant', content: continued.content });

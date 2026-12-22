@@ -20,8 +20,8 @@ export type ClaudeRequestOptions = ReturnType<typeof modelRequestOptions>;
 
 /**
  * Compaction and changes to the available tools can invalidate signed thinking.
- * Keep the full history intact and let Claude drop only blocks whose prefix no
- * longer matches. Token counting checks the same signatures as generation.
+ * Keep the full history intact and let Claude handle prefix mismatches.
+ * Token counting checks the same signatures as generation.
  */
 export function prepareClaudeRequest<T extends Anthropic.Messages.MessageStreamParams | Anthropic.Messages.MessageCountTokensParams>(
   body: T,
