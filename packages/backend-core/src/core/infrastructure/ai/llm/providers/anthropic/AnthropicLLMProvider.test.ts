@@ -28,7 +28,38 @@ describe("AnthropicLLMProvider instruction support", () => {
   const outputSchema = { name: 'private_review', schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } };
 
   for (const streaming of [false, true]) {
-    it(`propagates schema without tools in ${streaming ? 'streaming' : 'buffered'} private responses`, async () => {
+    const mode = streaming ? 'streaming' : 'buffered';
+    const providerModel = streaming ? 'claude-opus-5-6' : 'claude-sonnet-5-6';
+    const model = `anthropic/${providerModel}`;
+
+    it(`exposes only the last Claude 5.6 JSON text block in a ${mode} response`, async () => {
+      const answer = '{"answer":"complete"}';
+      const { provider } = createProviderWithSdk(async () => textStreamResponse(providerModel, 'end_turn', ['{"answer":"draft', answer]));
+
+      const input = { messages, model, userId: 'user', outputSchema };
+      const events = [];
+      for await (const event of streaming ? provider.getResponseStream(input) : provider.getResponseEvents(input)) events.push(event);
+
+      expect(events.map(event => event.type)).to.deep.equal(['message.completed']);
+      expect(events[0]).to.have.nested.property('message.content').deep.equal([{ type: 'text', text: answer, contentItemId: 'gaia_text_1' }]);
+    });
+
+    for (const reason of ['schema_enforcement_failed', 'stop_sequence', 'max_tokens', 'end_turn'] as const) {
+      const expected = reason === 'end_turn' ? 'anthropic_missing_schema_text' : `anthropic_${reason}`;
+      it(`discards Claude 5.6 ${mode} schema output on ${expected} without retrying`, async () => {
+        const texts = reason === 'end_turn' ? ['{"answer":"draft"}', ' '] : ['invalid'];
+        const transport = sandbox.stub().callsFake(async () => textStreamResponse(providerModel, reason, texts));
+        const { provider } = createProviderWithSdk(transport);
+
+        const input = { messages, model, userId: 'user', outputSchema };
+        await rejects(async () => {
+          for await (const event of streaming ? provider.getResponseStream(input) : provider.getResponseEvents(input)) expect.fail(event.type);
+        }, { name: 'LLMResponseIncompleteError', reason: expected });
+        sinon.assert.calledOnce(transport);
+      });
+    }
+
+    it(`propagates schema without tools in ${mode} private responses`, async () => {
       const { anthropicService, provider } = createProvider();
       const native = anthropicMessage('response', 'end_turn', [{ type: 'text', text: '{"answer":"complete"}', citations: null }]);
 
@@ -50,7 +81,7 @@ describe("AnthropicLLMProvider instruction support", () => {
       expect(events.at(-1)?.type).to.equal('message.completed');
     });
 
-    it(`rejects schema with tools before ${streaming ? 'streaming' : 'buffered'} requests`, async () => {
+    it(`rejects schema with tools before ${mode} requests`, async () => {
       const { anthropicService, toolExecutor, provider } = createProvider();
       let failure: unknown;
       const input = { messages, model: 'anthropic/claude-sonnet-4-6', userId: 'user', tools: [{ name: 'lookup' }], outputSchema };
@@ -65,15 +96,47 @@ describe("AnthropicLLMProvider instruction support", () => {
     });
   }
 
+  function createProviderWithSdk(transport: typeof fetch) {
+    const { provider, configService, loggerService, toolExecutor } = createProvider();
+    const toolProcessor = sandbox.createStubInstance(ToolProcessor);
+
+    toolProcessor.getSchemasForTools.returns([]);
+    configService.getString.withArgs('ai.llm.providers.anthropic.apiKey').returns('fixture-key');
+
+    const service = new AnthropicService(loggerService, toolProcessor, configService);
+    Reflect.set(service, 'anthropic', new Anthropic({ apiKey: 'fixture-key', maxRetries: 0, fetch: transport }));
+    Reflect.set(provider, 'anthropicService', service);
+    return { provider, toolExecutor };
+  }
+
+  for (const mode of ['response', 'stream'] as const) {
+    for (const closed of [false, true]) {
+      it(`rejects truncated SDK tool JSON ${closed ? 'with' : 'without'} a block stop in ${mode}`, async () => {
+        const native = anthropicMessage('partial-call', 'tool_use', []);
+        const transport = sandbox.stub().callsFake(async () => eventStreamResponse([
+          { type: 'message_start', message: { ...native, model: 'claude-sonnet-5-6', content: [], stop_reason: null } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call', name: 'write_file', input: {} } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file":"partial","body":"unfinished' } },
+          ...(closed ? [{ type: 'content_block_stop', index: 0 }] : []),
+          messageDelta('tool_use'), { type: 'message_stop' },
+        ]));
+        const { provider, toolExecutor } = createProviderWithSdk(transport);
+        const onModelUsage = sandbox.stub().resolves();
+        const input = { messages, model: 'anthropic/claude-sonnet-5-6', userId: 'user', toolExecutionContext: { userId: 'user', onModelUsage } };
+
+        await rejects(async () => {
+          if (mode === 'response') await provider.getResponse(input);
+          else for await (const event of provider.getResponseStream(input)) expect(event.type).not.to.equal('message.completed');
+        }, { name: 'LLMResponseIncompleteError', reason: closed ? 'anthropic_stream_invalid_tool_input' : 'anthropic_stream_unfinished_tool_block' });
+        sinon.assert.calledOnce(transport);
+        sinon.assert.calledOnce(onModelUsage);
+        sinon.assert.notCalled(toolExecutor.execute);
+      });
+    }
+  }
+
   for (const mode of ['response', 'events', 'stream'] as const) {
     it(`rejects BA thinking-only private audit truncation through real SDK ${mode} without repair or a completed answer`, async () => {
-      const { provider, configService, loggerService, toolExecutor } = createProvider();
-      const toolProcessor = sandbox.createStubInstance(ToolProcessor);
-
-      toolProcessor.getSchemasForTools.returns([]);
-      configService.getString.withArgs('ai.llm.providers.anthropic.apiKey').returns('fixture-key');
-
-      const service = new AnthropicService(loggerService, toolProcessor, configService);
       const native = anthropicMessage('thinking-only-audit', 'max_tokens', [
         { type: 'thinking', thinking: 'Private bounded audit reasoning.', signature: 'private-signature' },
       ]);
@@ -92,8 +155,7 @@ describe("AnthropicLLMProvider instruction support", () => {
         return thinkingOnlyTransportResponse(native, body.stream === true);
       });
 
-      Reflect.set(service, 'anthropic', new Anthropic({ apiKey: 'fixture-key', maxRetries: 0, fetch: transport }));
-      Reflect.set(provider, 'anthropicService', service);
+      const { provider, toolExecutor } = createProviderWithSdk(transport);
 
       const repair = sandbox.stub().rejects(new Error('An incomplete private response must not reach parsing or repair.'));
       const options = { messages, model: 'anthropic/claude-haiku-5-5', userId: 'user', tools: [], outputSchema,
@@ -1082,6 +1144,22 @@ function thinkingOnlyTransportResponse(native: Anthropic.Messages.Message, strea
     { type: 'message_stop' },
   ];
 
+  return eventStreamResponse(events);
+}
+
+function textStreamResponse(model: string, reason: Anthropic.Messages.StopReason, texts: string[]): Response {
+  return eventStreamResponse([
+    { type: 'message_start', message: { ...anthropicMessage('response', reason, []), model, stop_reason: null } },
+    ...texts.flatMap((text, index) => [
+      { type: 'content_block_start', index, content_block: { type: 'text', text: '', citations: null } },
+      { type: 'content_block_delta', index, delta: { type: 'text_delta', text } },
+      { type: 'content_block_stop', index },
+    ]),
+    messageDelta(reason), { type: 'message_stop' },
+  ]);
+}
+
+function eventStreamResponse<T extends { type: string }>(events: readonly T[]): Response {
   return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
     { headers: { 'content-type': 'text/event-stream' } });
 }

@@ -1,11 +1,12 @@
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
 import type { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
-import { providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
+import { type modelRequestOptions, providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
 import {
   getAnthropicReasoningEfforts,
+  isClaude56Model,
   isEffortWithoutXHighClaudeModel,
   isFullEffortClaudeModel,
   usesSummarizedClaudeThinking,
@@ -14,6 +15,35 @@ import {
 
 const MANUAL_THINKING_BUDGET_TOKENS = 10_000;
 const MINIMUM_MANUAL_THINKING_BUDGET_TOKENS = 1024;
+
+export type ClaudeRequestOptions = ReturnType<typeof modelRequestOptions>;
+
+/**
+ * Compaction and changes to the available tools can invalidate signed thinking.
+ * Keep the full history intact and let Claude drop only blocks whose prefix no
+ * longer matches. Token counting checks the same signatures as generation.
+ */
+export function prepareClaudeRequest<T extends Anthropic.Messages.MessageStreamParams | Anthropic.Messages.MessageCountTokensParams>(
+  body: T,
+  options?: ClaudeRequestOptions,
+  baseModel: string = body.model,
+) {
+  const hasThinking = isClaude56Model(baseModel) && body.messages.some(message =>
+    message.role === 'assistant' && Array.isArray(message.content)
+      && message.content.some(block => block.type === 'thinking' || block.type === 'redacted_thinking'));
+
+  if (!hasThinking) return [body, options] as const;
+
+  const thinking = {
+    ...(body.thinking?.type === 'adaptive' ? body.thinking : { type: 'adaptive' as const }),
+    block_binding: { prefix_mismatch_behavior: 'drop_block' },
+  } as const;
+
+  return [
+    { ...body, thinking },
+    { ...options, headers: { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' } },
+  ] as const;
+}
 
 /** Omitted or model-unsupported effort stays off the wire so manual-thinking models keep their existing policy. */
 export function resolveAnthropicOutputConfig(

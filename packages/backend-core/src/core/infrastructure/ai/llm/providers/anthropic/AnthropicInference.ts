@@ -1,7 +1,9 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropicUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { startInference, type InferenceTelemetry } from '../../../../services/telemetry/InferenceTelemetry.js';
-import type { AnthropicMessageStream } from './AnthropicMessageStream.js';
+import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
+import { ToolBlockTracker, type AnthropicMessageStream } from './AnthropicMessageStream.js';
+import { prepareClaudeRequest, type ClaudeRequestOptions } from './AnthropicThinkingPolicy.js';
 
 class AnthropicUsageSnapshot {
   private readonly counts: Partial<Anthropic.Messages.MessageDeltaUsage> = {};
@@ -52,20 +54,32 @@ async function* observeEvents(
 /** Prepare provider options and validate the request before starting an attempt. */
 export function openAnthropicStream(
   model: string, client: { messages: Pick<Anthropic['messages'], 'stream'> },
-  ...args: Parameters<Anthropic['messages']['stream']>
+  body: Anthropic.Messages.MessageStreamParams,
+  options?: ClaudeRequestOptions,
+  onIncompleteUsage?: ToolExecutionContext['onModelUsage'],
+  baseModel?: string,
 ): AnthropicMessageStream {
-  return observeAnthropic(model, () => client.messages.stream(...args), args[1]?.signal);
+  const [request, requestOptions] = prepareClaudeRequest(body, options, baseModel);
+  const tools = new ToolBlockTracker();
+
+  return observeAnthropic(model, () => {
+    const stream = client.messages.stream(request, requestOptions);
+
+    // Buffered callers don't iterate events. Observe both paths without consuming the stream.
+    stream.on?.('streamEvent', event => tools.observe(event));
+    return stream;
+  }, options?.signal, tools, onIncompleteUsage);
 }
 
 /** Both buffered and streaming callers read the SDK's authoritative final message. */
 export function observeAnthropic(
   model: string, open: () => AnthropicMessageStream, signal?: AbortSignal | null,
+  tools?: ToolBlockTracker, onIncompleteUsage?: ToolExecutionContext['onModelUsage'],
 ): AnthropicMessageStream {
   const attempt = startInference(model, 'chat', true);
-  if (!attempt) return open();
 
   try {
-    const stream = attempt.run(open);
+    const stream = attempt ? attempt.run(open) : open();
     const snapshot = new AnthropicUsageSnapshot(stream);
 
     return {
@@ -73,28 +87,36 @@ export function observeAnthropic(
         return stream.currentMessage;
       },
       abort() {
-        attempt.finish({ outcome: 'cancelled', usage: snapshot.interrupted() });
+        attempt?.finish({ outcome: 'cancelled', usage: snapshot.interrupted() });
         stream.abort();
       },
-      [Symbol.asyncIterator]: () => observeEvents(stream, attempt, snapshot, signal),
+      [Symbol.asyncIterator]: () => attempt ? observeEvents(stream, attempt, snapshot, signal) : stream[Symbol.asyncIterator](),
       async finalMessage() {
+        let message: Anthropic.Messages.Message;
+
         try {
-          const message = await stream.finalMessage();
-
-          attempt.finish({
-            usage: anthropicUsage(message.usage),
-            outcome: ['end_turn', 'stop_sequence', 'tool_use'].includes(message.stop_reason ?? '') ? 'completed' : 'incomplete',
-          });
-
-          return message;
+          message = await stream.finalMessage();
         } catch (error) {
-          attempt.fail(error, signal, snapshot.interrupted());
+          attempt?.fail(error, signal, snapshot.interrupted());
           throw error;
         }
+
+        const failure = tools?.failure();
+        const usage = anthropicUsage(message.usage);
+
+        attempt?.finish({
+          usage,
+          outcome: !failure && ['end_turn', 'stop_sequence', 'tool_use'].includes(message.stop_reason ?? '') ? 'completed' : 'incomplete',
+        });
+        if (failure) {
+          await onIncompleteUsage?.(usage);
+          throw failure;
+        }
+        return message;
       },
     };
   } catch (error) {
-    attempt.fail(error, signal);
+    attempt?.fail(error, signal);
     throw error;
   }
 }

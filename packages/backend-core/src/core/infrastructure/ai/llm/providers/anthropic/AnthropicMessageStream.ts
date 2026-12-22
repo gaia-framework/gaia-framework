@@ -8,6 +8,38 @@ export interface AnthropicMessageStream extends AsyncIterable<Anthropic.Messages
   finalMessage(): Promise<Anthropic.Messages.Message>;
 }
 
+/** The SDK can return a partially parsed input when a stream truncates a tool call. */
+export class ToolBlockTracker {
+  private readonly pending = new Map<number, string[]>();
+  private invalid = false;
+
+  observe(event: Anthropic.Messages.MessageStreamEvent): void {
+    if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
+      this.pending.set(event.index, []);
+    } else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta") {
+      this.pending.get(event.index)?.push(event.delta.partial_json);
+    } else if (event.type === "content_block_stop") {
+      const json = this.pending.get(event.index)?.join("");
+      if (json && !isCompleteJson(json)) this.invalid = true;
+      this.pending.delete(event.index);
+    }
+  }
+
+  failure(): LLMResponseIncompleteError | undefined {
+    if (this.invalid) return new LLMResponseIncompleteError("anthropic_stream_invalid_tool_input");
+    if (this.pending.size) return new LLMResponseIncompleteError("anthropic_stream_unfinished_tool_block");
+  }
+}
+
+function isCompleteJson(json: string): boolean {
+  try {
+    JSON.parse(json);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Collect buffered replies over streaming transport so large output ceilings remain supported. */
 export async function collectAnthropicMessageStream(
   stream: AnthropicMessageStream,

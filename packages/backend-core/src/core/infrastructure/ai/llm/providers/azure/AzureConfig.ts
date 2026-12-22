@@ -75,7 +75,8 @@ export interface AzureDeploymentConfig {
  *       azure:
  *         deployments:
  *           gpt-5.4: {}
- *           claude-opus-5-5:
+ *           claude-sonnet-5-6: {}
+ *           claude-opus-5-6:
  *             deploymentName: my-opus-deployment
  *           gpt-5.4-safe:
  *             template: gpt-5.4
@@ -127,6 +128,8 @@ function createGpt6ResponsesTemplate(baseModel: string, displayName: string): Az
 }
 
 export const azureModelTemplates: Record<string, AzureModelTemplate> = {
+  "claude-opus-5-6": createAdaptiveClaudeTemplate("claude-opus-5-6", "Claude Opus 5.6 (Azure)"),
+  "claude-sonnet-5-6": createAdaptiveClaudeTemplate("claude-sonnet-5-6", "Claude Sonnet 5.6 (Azure)"),
   "claude-opus-5-5": createAdaptiveClaudeTemplate("claude-opus-5-5", "Claude Opus 5.5 (Azure)"),
   "claude-sonnet-5-5": createAdaptiveClaudeTemplate("claude-sonnet-5-5", "Claude Sonnet 5.5 (Azure)"),
   "claude-haiku-5-5": createAdaptiveClaudeTemplate("claude-haiku-5-5", "Claude Haiku 5.5 (Azure)"),

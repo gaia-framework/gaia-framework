@@ -5,6 +5,7 @@ import { CONTEXT_SUMMARY_INSTRUCTIONS, CONTEXT_SUMMARY_INSTRUCTIONS_WITHOUT_LITE
 
 describe("AnthropicThinkingPolicy", () => {
   for (const model of [
+    'claude-opus-5-6', 'claude-sonnet-5-6',
     'claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
     'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5', 'claude-haiku-5-5-20261021',
   ]) {
@@ -29,8 +30,9 @@ describe("AnthropicThinkingPolicy", () => {
     });
   }
 
-  it('does not apply the new Haiku effort policy to old models or malformed family lookalikes', () => {
+  it('does not apply the effort policy to older models or unrecognized versions', () => {
     for (const model of [
+      'claude-haiku-5-6', 'claude-opus-5-60', 'claude-sonnet-5-6x', 'claude-opus-5-7',
       'claude-haiku-4-5-20251001', 'claude-haiku-5', 'claude-haiku-5-50', 'claude-haiku-5-5x', 'other-claude-haiku-5-5',
       'claude-opus-4-80', 'claude-opus-4-8x', 'other-claude-opus-4-8', 'claude-sonnet-5-50', 'claude-fable-5-3',
     ]) {
@@ -44,6 +46,7 @@ describe("AnthropicThinkingPolicy", () => {
 
   it("requests visible summaries without manual budgets on current Claude models", () => {
     for (const model of [
+      'claude-opus-5-6', 'claude-sonnet-5-6',
       'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-opus-4-8', 'claude-opus-4-7',
     ]) {
       expect(resolveAnthropicThinkingPolicy(model)).to.deep.equal({

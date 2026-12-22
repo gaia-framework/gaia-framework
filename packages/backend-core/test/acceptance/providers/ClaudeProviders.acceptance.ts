@@ -23,7 +23,7 @@ import { createAcceptanceBudget } from './support/ProviderRequestBudget.ts';
 import { PortableContextAdapter } from '../../../src/core/infrastructure/ai/llm/context/PortableContextAdapter.js';
 import { anthropicContextCodec } from '../../../src/core/infrastructure/ai/llm/context/codecs/PortableContextCodecs.js';
 import { estimateChatRequestTokens } from '../../../src/core/infrastructure/ai/llm/context/counting/ChatContextTokenEstimator.js';
-import { getAnthropicReasoningEfforts, resolveClaudeContextSummaryInstructions, usesSummarizedClaudeThinking } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicModelCapabilities.js';
+import { getAnthropicReasoningEfforts, isClaude56Model, resolveClaudeContextSummaryInstructions, usesSummarizedClaudeThinking } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicModelCapabilities.js';
 import { getAnthropicTextContent } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicResponsePolicy.js';
 
 const suite = process.env.GAIA_RUN_CLAUDE_PROVIDER_ACCEPTANCE === 'true' ? describe : describe.skip;
@@ -174,6 +174,25 @@ async function withSanitizedFixture(
   }
 }
 
+function assertThinkingPolicy(model: string, body: Anthropic.Messages.MessageStreamParams, headers: Headers) {
+  const summary = body.system === resolveClaudeContextSummaryInstructions(model);
+  const replay = isClaude56Model(model) && body.messages.some(item => item.role === 'assistant'
+    && Array.isArray(item.content) && item.content.some(block => block.type === 'thinking' || block.type === 'redacted_thinking'));
+
+  if (summary) assert(!Object.hasOwn(body, 'tools'), 'Summaries must not offer tools');
+  if (replay) assert.equal(headers.get('anthropic-beta'), 'thinking-binding-controls-2026-08-01');
+
+  if (summary && !replay) {
+    assert(!Object.hasOwn(body, 'thinking'), 'Summaries without signed history must not select a thinking mode');
+  } else if (usesSummarizedClaudeThinking(model)) {
+    assert.deepEqual(body.thinking, {
+      type: 'adaptive',
+      ...(!summary && { display: 'summarized' }),
+      ...(replay && { block_binding: { prefix_mismatch_behavior: 'drop_block' } }),
+    });
+  }
+}
+
 function createFixture(sandbox: sinon.SinonSandbox, target: string, model: string) {
   assert(target === 'anthropic' || target === 'azure', 'Select anthropic or azure');
   assert(model, 'Set explicit Claude model identifiers');
@@ -214,12 +233,7 @@ function createFixture(sandbox: sinon.SinonSandbox, target: string, model: strin
       assert(body && typeof body === 'object');
       wire.push(body);
       for (const field of ['temperature', 'top_p', 'top_k']) assert(!Object.hasOwn(body, field));
-      if (Reflect.get(body, 'system') === resolveClaudeContextSummaryInstructions(model)) {
-        assert(!Object.hasOwn(body, 'thinking'), 'Summaries must not select a thinking mode');
-        assert(!Object.hasOwn(body, 'tools'), 'Summaries must not offer tools');
-      } else if (usesSummarizedClaudeThinking(model)) {
-        assert.deepEqual(Reflect.get(body, 'thinking'), { type: 'adaptive', display: 'summarized' });
-      }
+      assertThinkingPolicy(model, body as Anthropic.Messages.MessageStreamParams, headers);
       const toolChoice: unknown = Reflect.get(body, 'tool_choice');
       if (toolChoice !== undefined) {
         assert(toolChoice && typeof toolChoice === 'object');

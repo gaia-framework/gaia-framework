@@ -24,6 +24,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Google Gemini](#google-gemini)
 - [Azure Foundry deployments](#azure-foundry-deployments) and [Azure OpenAI streaming](#azure-openai-streaming)
 - [Anthropic messages and tools](#anthropic-messages-and-tools)
+  - [Claude Opus 5.6 and Sonnet 5.6](#claude-opus-56-and-sonnet-56)
 - [Chat Completions provider contract](#chat-completions-provider-contract)
 - [OpenAI Responses tool contract](#openai-responses-tool-contract)
 - [Output budgets](#output-budgets) and [context metadata](#context-metadata)
@@ -881,11 +882,63 @@ Its default `metadata_only` mode excludes prompts and completions. Do not enable
 capture environment option unless the resulting telemetry storage is appropriate for that data.
 The 1.x SDK packages use the Apache-2.0 license; their license files are included in the packages.
 
-The direct Anthropic catalog includes Haiku 4.5, Opus 4.6/4.7/4.8, Sonnet 4.6, Sonnet/Opus/Fable 5,
-Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2. Models that have retired or are scheduled to retire during 2026
-are intentionally not advertised or accepted as catalog models. Azure Foundry has matching Claude
-templates, except Haiku 4.5, and remains deployment-driven: adding a template does not expose a model
-until its deployment is configured.
+### Claude Opus 5.6 and Sonnet 5.6
+
+For direct access, set `ANTHROPIC_LLM_PROVIDER_ENABLED=true` and `ANTHROPIC_API_KEY` on the
+backend. Select `anthropic/claude-opus-5-6` or `anthropic/claude-sonnet-5-6`. Existing model
+selections stay unchanged.
+
+For [Azure Foundry](#azure-foundry-deployments), set `AZURE_LLM_PROVIDER_ENABLED=true`,
+configure the resource connection and create the deployments in Foundry.
+Add the entries you use to `apps/backend/config.local.yaml`. With one configured connection
+and deployment names matching the model IDs, the template supplies the Messages API and limits.
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          claude-opus-5-6: {}
+          claude-sonnet-5-6: {}
+```
+
+Select `azure/claude-opus-5-6` or `azure/claude-sonnet-5-6`. To use a custom GAIA key and
+deployment name, replace the corresponding entry under `deployments` with an entry like this.
+
+```yaml
+team-sonnet:
+  template: claude-sonnet-5-6
+  deploymentName: my-sonnet-deployment
+  connection: eastus2
+```
+
+Here `azure/team-sonnet` sends `my-sonnet-deployment` to the configured `eastus2` connection
+and uses Sonnet 5.6 capabilities. Supply `connection` when you have multiple connections.
+Configuration layers merge deployment maps. Set `enabled: false` on an inherited entry to hide it.
+
+**Check hosting and data retention before sending requests.** Foundry offers Opus 5.6 only
+on Anthropic infrastructure. Opus 5.6 requires 30-day data retention on both routes unless
+your organization qualifies for zero data retention for this model. For Sonnet 5.6, choose
+Azure or Anthropic hosting in Foundry, subject to subscription and feature availability.
+GAIA leaves these settings to the provider. See [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry)
+and the [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+and [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide) migration guides.
+
+Both models accept text and images, return text and support tools. Each has a
+1,000,000-token context window and a 128,000-token output limit. Adaptive thinking is
+always on. Choose `low`, `medium`, `high`, `xhigh` or `max` reasoning effort. Both models
+default to `medium` when GAIA sends no effort setting.
+
+For direct Anthropic requests with a JSON schema, GAIA waits for a completed turn and
+reads the final text block. Claude 5.6 can return earlier blocks containing unfinished drafts.
+
+### Earlier Claude models
+
+The direct Anthropic catalog still includes Haiku 4.5, Opus 4.6/4.7/4.8, Sonnet 4.6,
+Sonnet/Opus/Fable 5, Fable 5.1 and 5.2, and Opus/Sonnet/Haiku 5.5.
+Azure Foundry has matching Claude templates except for Haiku 4.5. You can keep existing
+deployments such as `claude-opus-5-5` and `claude-fable-5-2` alongside the new entries.
 
 #### Removed Claude models
 
@@ -900,35 +953,18 @@ and `anthropic/claude-opus-4-5-20251101` are no longer catalog models, nor are t
   template no longer exists has no capability metadata, and backend startup fails unless it declares
   `maxContextLength`. Renaming a key does not provision a Foundry deployment, so point it at one that exists.
 
-For example, an existing Foundry deployment can be selected in application configuration:
+### Claude thinking and tool calls
 
-```yaml
-ai:
-  llm:
-    providers:
-      azure:
-        deployments:
-          claude-fable-5-2:
-            deploymentName: claude-fable-5-2
-          claude-opus-5-5:
-            deploymentName: claude-opus-5-5
-          team-fable:
-            template: claude-fable-5-1
-            deploymentName: my-fable-deployment
-```
+Portable context compaction normally omits the thinking mode. Fable, Opus 5.5 and 5.6, and Sonnet
+5.5 and 5.6 reject `thinking: { type: "disabled" }`. Models that support effort summarize at
+`low`. Thinking tokens count toward the summary's output allowance.
 
-Put this under `ai.llm.providers.azure` in `apps/backend/config.yaml`, or in an override file such as
-ignored `config.local.yaml`. Configuration layers merge object maps, so an override adds or replaces
-individual deployment entries and still inherits the rest from earlier files. Set `enabled: false`
-on an inherited entry to hide it. A map key that matches a built-in template, such as
-`claude-fable-5-2`, uses that template. Use `template` when the catalog key and the Foundry
-deployment name differ. Use the actual deployment names from the Foundry resource configured by the
-Azure project endpoint. The template determines capabilities, reasoning efforts and thinking policy
-independently of a custom deployment name. GAIA does not create the Foundry deployment.
-
-Portable context compaction sends each Claude summary without an explicit thinking mode, because Fable
-and Opus/Sonnet 5.5 reject `thinking: { type: "disabled" }`. Models that support effort summarize at
-`low`: always-on thinking shares the summary's bounded output allowance rather than enlarging it.
+Claude 5.6 checks signed thinking against the preceding messages, system prompt and tools.
+Compaction or a change in available tools can invalidate a signature. When replaying thinking
+on either route, GAIA sends the original blocks and uses Anthropic's
+[`thinking-binding-controls-2026-08-01` option](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+with adaptive thinking. Claude drops only blocks that no longer match. This can increase
+output token use. The same policy applies to direct Anthropic token counts.
 
 Claude can decline a request with `stop_reason: "refusal"`. GAIA surfaces that as a rejected provider
 request and does not retry on another model.
@@ -981,7 +1017,7 @@ existing intermediate-text approval behavior uses the same terminal-message inva
 
 Claude 4.6 uses adaptive thinking. Older reasoning-capable Claude models retain the bounded manual
 thinking policy already supported by GAIA. Claude Sonnet 5, Opus 5 and Fable 5 use provider-default
-adaptive behavior. Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2 explicitly use adaptive thinking with
+adaptive behavior. Opus/Sonnet 5.6, Opus/Sonnet/Haiku 5.5, Fable 5.1 and Fable 5.2 explicitly use adaptive thinking with
 `display: summarized` so their visible reasoning and tool-progress summaries reach GAIA's existing
 event stream. No manual thinking budgets or forced tool choice are sent for these models. The
 signed blocks stay unchanged during tool continuation, including blocks with empty display text.
@@ -994,10 +1030,6 @@ settings. Mythos 5.2 is not catalogued because it requires Anthropic's verificat
 See the [Opus 5.5 migration guide](https://platform.claude.com/docs/en/models/opus-5-5/migration-guide),
 the [Fable 5.1 migration guide](https://platform.claude.com/docs/en/models/fable-5-1/migration-guide),
 and the [Fable 5.2 overview](https://platform.claude.com/docs/en/models/fable-5-2/overview).
-
-Azure contains matching Claude 5 templates only for deployment validation. A model is exposed by
-the Azure catalog only when the operator adds a deployment using the matching template and the
-actual Foundry deployment name. GAIA does not create or infer Azure deployments.
 
 If Claude rejects a tool request for a missing `input_schema`, verify that the running backend was
 built with the typed Anthropic adapter and that the selected tool exists in GAIA's Tool Registry.

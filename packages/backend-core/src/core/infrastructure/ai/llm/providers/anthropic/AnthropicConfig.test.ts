@@ -8,7 +8,11 @@ describe("anthropicModelInfo", () => {
     expect(model?.maxContextLength).to.equal(1_000_000);
     expect(model?.maxOutputTokens).to.equal(128_000);
   });
-  for (const model of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1']) {
+
+  for (const model of [
+    'claude-opus-5-6', 'claude-sonnet-5-6',
+    'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1',
+  ]) {
     it(`advertises the supported ${model} catalog contract`, () => {
       const info = anthropicModelInfo.find(entry => entry.id === `anthropic/${model}`);
 
@@ -21,6 +25,7 @@ describe("anthropicModelInfo", () => {
         maxOutputTokens: 128_000,
       });
       expect(info?.inputModalities).to.deep.equal(['text', 'image']);
+      expect(info?.outputModalities).to.deep.equal(['text']);
       expect(info?.defaultSettings?.temperature).to.equal(undefined);
     });
   }
@@ -28,6 +33,8 @@ describe("anthropicModelInfo", () => {
   it("advertises only models that are not scheduled to retire in 2026", () => {
     expect(anthropicModelInfo.map(model => model.providerModel)).to.deep.equal([
       'claude-fable-5-2',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
@@ -51,6 +58,7 @@ describe("anthropicModelInfo", () => {
     const effortsFor = (id: string) => anthropicModelInfo.find(model => model.providerModel === id)?.supportedReasoningEfforts;
 
     for (const id of [
+      'claude-opus-5-6', 'claude-sonnet-5-6',
       'claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
       'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5',
     ]) expect(effortsFor(id), id).to.deep.equal(allEfforts);
