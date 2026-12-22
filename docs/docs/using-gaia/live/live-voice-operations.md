@@ -416,9 +416,9 @@ For a lookup or calculation, a registered function can provide `voiceAnswer(valu
 
 ### A voice draft is still pending
 
-A [Personal desk review](../../core-concepts/live.md#personal-desk-reviews) stays pending after the
+A [Desk review](../../core-concepts/live.md#desk-reviews) stays pending after the
 call ends. Check the signed-in owner's Desk within 24 hours. If a connected action was approved on
-screen and its response was lost, [check the receipt](../../core-concepts/activity-recovery.md#recover-a-personal-desk-action)
+screen and its response was lost, [check the receipt](../../core-concepts/activity-recovery.md#recover-a-desk-action)
 before making another request.
 
 ### Changes to shared resources

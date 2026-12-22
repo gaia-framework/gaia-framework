@@ -19,7 +19,7 @@ function client() {
   });
 }
 
-describe('Personal desk browser session', () => {
+describe('Desk browser session', () => {
   let desk: GaiaFrameworkClient;
   let otherTab: GaiaFrameworkClient;
   let owner: string;

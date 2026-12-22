@@ -48,7 +48,7 @@ scopes are derived from those capabilities; do not add a static `oauth.scopes` l
 | Read availability | `https://www.googleapis.com/auth/calendar.events.freebusy` | Non-sensitive |
 | Manage calendar events | `https://www.googleapis.com/auth/calendar.events` | Sensitive |
 
-For [Personal desk](../core-concepts/integrations.md#personal-desk), enable the People API for contacts and the Docs API for Google Docs. Configure these additional scopes only for the corresponding actions. Review the current Google consent and verification requirements for your deployment.
+For [Desk](../core-concepts/integrations.md#desk), enable the People API for contacts and the Docs API for Google Docs. Configure these additional scopes only for the corresponding actions. Review the current Google consent and verification requirements for your deployment.
 
 | Capability | Scope under `https://www.googleapis.com/auth/` |
 | --- | --- |

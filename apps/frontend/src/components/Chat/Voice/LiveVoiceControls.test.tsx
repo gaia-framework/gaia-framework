@@ -28,6 +28,8 @@ it('keeps saved task details available when Activity closes or its last task com
   const view = render(content());
   fireEvent.click(screen.getByRole('button', { name: 'Activity (1)' }));
   expect(screen.getByRole('dialog', { name: 'Activity' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Review contacts, drafts and files in Desk' }))
+    .toHaveAttribute('href', '/desk');
   expect(screen.queryByRole('region', { name: 'Saved task details' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.getByRole('region', { name: 'Saved task details' })).toBeVisible();

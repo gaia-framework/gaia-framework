@@ -195,6 +195,15 @@ describe('InputArea', () => {
     });
   });
 
+  it('opens Desk in a separate tab without replacing the current chat', () => {
+    render(<InputArea />);
+    const link = screen.getByRole('link', { name: 'Open Desk in a new tab' });
+
+    expect(link).toHaveAttribute('title', 'Desk');
+    expect(link).toHaveAttribute('href', '/desk');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
   it('removes the previous conversation desktop action when switching chats with voice history', () => {
     const conversation = useConversationMock();
     const view = render(<InputArea desktopActions={<button key="conversation-1">First desktop</button>} />);

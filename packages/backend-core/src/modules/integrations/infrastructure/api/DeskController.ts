@@ -31,7 +31,7 @@ export class DeskController {
     router.post('/desk/prepare', authenticate, limit, handle(async (owner, req, res) => {
       const { expectedOwnerId, ...input } = deskPrepare.parse(req.body);
       if (expectedOwnerId !== undefined && expectedOwnerId !== owner)
-        throw new AppError(409, 'Your sign-in changed. Open Personal desk again.', { code: 'desk_owner_changed' });
+        throw new AppError(409, 'Your sign-in changed. Open Desk again.', { code: 'desk_owner_changed' });
 
       return res.json(await this.desk.prepare(owner, input));
     }));

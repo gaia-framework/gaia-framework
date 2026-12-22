@@ -756,7 +756,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
           }} />
           {desktopActions}
           <a className="icon-button" href={import.meta.env.BASE_URL + "desk"} target="_blank" rel="noopener noreferrer"
-            title="Personal desk" aria-label="Open personal desk in a new tab"><InboxOutlined fontSize="small" /></a>
+            title="Desk" aria-label="Open Desk in a new tab"><InboxOutlined fontSize="small" /></a>
 
           <button
             className="icon-button"

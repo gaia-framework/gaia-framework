@@ -139,7 +139,7 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, app
       )}
       {reviewId && <a className="desk-review-link" href={import.meta.env.BASE_URL + 'desk/' + reviewId}
         target="_blank" rel="noopener noreferrer" title="Open the latest version in a new tab">
-        <FiInbox aria-hidden /> Review in Personal desk <FiArrowUpRight aria-hidden />
+        <FiInbox aria-hidden /> Review in Desk <FiArrowUpRight aria-hidden />
       </a>}
       {pendingApproval && (
         <div className="approval-message realtime-approval-message">

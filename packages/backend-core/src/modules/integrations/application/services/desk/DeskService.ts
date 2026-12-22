@@ -99,7 +99,7 @@ export class DeskService {
         : { ...base, kind, body, format: format ?? 'text', ...(replySubject || replyBody ? { replySubject, replyBody } : {}) };
     if (recipientName) {
       const source = this.matchInIndex(await this.list(userId), recipientName);
-      if (!source) throw new AppError(422, 'Select the exact contact and address in Personal desk.');
+      if (!source) throw new AppError(422, 'Select the exact contact and address in Desk.');
       input.to = [source.email];
       input.recipientSources = [source];
     }
