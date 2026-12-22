@@ -39,7 +39,7 @@ export interface ActiveVoiceSessionDependencies {
 /** One accepting instance owns audio. Durable work runs independently of this connection. */
 export class ActiveVoiceSession implements VoiceDelegationSession {
   readonly identity: VoiceSessionRecord;
-  private readonly turnTelemetry?: VoiceTurnTelemetry;
+  private turnTelemetry?: VoiceTurnTelemetry;
   private readonly receiptTelemetry: VoiceReceiptTelemetry;
   private readonly provider: VoiceProviderConnection;
   private readonly observeConnection?: VoiceConnectionObserver;
@@ -189,7 +189,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     delegationId: string | null,
     commandId: string,
     presentation?: 'task_result',
-    announcement?: VoiceTaskAnnouncement
+    announcement?: VoiceTaskAnnouncement,
+    observer?: import('./VoiceTurnTelemetry.js').VoiceDeliveryObserver,
   ): void {
     if (this.identity.status !== 'active' || this.closing)
       return;
@@ -201,7 +202,10 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (kind === 'reply' || kind === 'receipt' || kind === 'commentary' || delegationId !== null)
       this.initialSpokenHandoff = undefined;
     this.provider.appendContext(kind, content, delegationId, commandId, announcement);
-    if (presentation === 'task_result') this.turnTelemetry?.start('submission', commandId);
+    if (presentation === 'task_result') {
+      if (observer) this.turnTelemetry ??= new VoiceTurnTelemetry(undefined);
+      this.turnTelemetry?.start('submission', commandId, observer);
+    }
 
     observeLatency(this.dependencies.logger, 'voice.context.submitted', {
       sessionId: this.identity.sessionId,
@@ -880,6 +884,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       lastInputAgeMs: this.identity.clientTransport === 'webrtc' ? undefined : closeStarted - this.lastInputAt
     });
     this.identity.status = 'closing';
+    this.turnTelemetry?.close();
     this.receiptTelemetry.close(reason);
     this.stopMemoryMonitor?.();
     clearInterval(this.heartbeat);

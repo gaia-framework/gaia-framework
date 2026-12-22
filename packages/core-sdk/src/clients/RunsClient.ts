@@ -100,6 +100,55 @@ export interface RunDto {
   completedAt?: string | null;
 }
 
+export type RunExperienceStage = 'first_text' | 'first_activity' | 'approval_visible' | 'approval_resume'
+  | 'caught_up' | 'final_render' | 'voice_playback';
+
+export interface RunExperience {
+  platform: 'web' | 'android' | 'ios' | 'windows';
+  samples: Array<{ stage: RunExperienceStage; durationMs: number }>;
+}
+
+export interface RunOperation {
+  kind: string;
+  at: string;
+  status: string;
+  name?: string;
+  provider?: string;
+  model?: string;
+  durationMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  reason?: string;
+  httpStatus?: number;
+  waitMs?: number;
+  retries?: number;
+}
+
+export interface RunEvaluationSample {
+  version: 1;
+  status: string;
+  partial: boolean;
+  durationMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  reportedCostMicroUnits?: number;
+  compactions?: number;
+  tools: Array<{ tool: string; status: string }>;
+  approvals: string[];
+  children: string[];
+}
+
+export type RunFeedback =
+  | { rating: 'positive'; reason?: never }
+  | { rating: 'negative'; reason?: 'incorrect' | 'wrong_tool' | 'incomplete' | 'slow' | 'instructions' | 'other' };
+
+export interface RunDiagnostics {
+  operations: RunOperation[];
+  context?: Record<string, number>;
+  warnings: string[];
+  truncated: boolean;
+}
+
 export interface RunInspectionUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -119,6 +168,23 @@ export type RunInspectionEvent = { at: string } & (
 
 /** Metadata from retained records for a single Run. Child usage is never rolled into parent totals. */
 export interface RunInspection {
+  diagnostics?: RunDiagnostics;
+  feedback?: RunFeedback;
+  feedbackEnabled?: boolean;
+  tree?: {
+    nodes: Array<{
+      runId: string;
+      parentRunId?: string;
+      model?: string;
+      status: string;
+      createdAt: string;
+      completedAt?: string;
+      usage: RunInspection['usage'];
+    }>;
+    partial: boolean;
+    usage: RunInspection['usage'];
+  };
+
   runId: string;
   status: RunStatus;
   statusDetail?: RunStatusDetail;
@@ -608,6 +674,48 @@ export class RunsClient {
     }, options?.token);
 
     if (!response.ok) throw await createApiClientError(response, 'Failed to load Run tool result');
+
+    return response.json();
+  }
+
+  async getRunExperienceConfig(options?: RunsRequestOptions): Promise<{ sampleRate: number; inspectionEnabled: boolean }> {
+    const response = await this.transport.request('/runs/experience/config', {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Failed to load timing settings');
+
+    return response.json();
+  }
+
+  async recordRunExperience(batch: RunExperience, options?: RunsRequestOptions): Promise<void> {
+    await this.submitObservation('/runs/experience', {
+      platform: batch.platform,
+      samples: batch.samples.map(({ stage, durationMs }) => ({ stage, durationMs })),
+    }, options);
+  }
+
+  async rateRun(runId: string, feedback: RunFeedback, options?: RunsRequestOptions): Promise<void> {
+    const value: RunFeedback = feedback.rating === 'positive'
+      ? { rating: feedback.rating }
+      : { rating: feedback.rating, reason: feedback.reason };
+    await this.submitObservation('/runs/' + encodeURIComponent(runId) + '/feedback', value, options);
+  }
+
+  private async submitObservation(path: string, data: RunFeedback | RunExperience, options?: RunsRequestOptions) {
+    const response = await this.transport.request(path, {
+      method: 'POST', signal: options?.signal,
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(data),
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Failed to submit observation');
+  }
+
+  async getRunEvaluationSample(runId: string, options?: RunsRequestOptions): Promise<RunEvaluationSample> {
+    const response = await this.transport.request('/runs/' + encodeURIComponent(runId) + '/inspection/sample', {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Failed to export the evaluation sample');
 
     return response.json();
   }

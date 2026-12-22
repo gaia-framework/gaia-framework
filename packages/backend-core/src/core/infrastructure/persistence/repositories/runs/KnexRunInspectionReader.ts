@@ -3,6 +3,8 @@ import type { Knex } from 'knex';
 import type { InspectionRecords, RunInspectionReader } from '../../../../application/services/runs/RunInspectionReader.js';
 import type { ModelRequestUsage } from '../../../../domain/models/runs/ModelRequestUsage.js';
 import CoreTypes from '../../../di/types.js';
+import { RunDiagnosticsSchema } from '../../../models/runs/RunDiagnosticsSchema.js';
+import type { RunDiagnostics, RunFeedback } from '../../../../application/dtos/runs/RunInspectionDto.js';
 
 const limit = 100;
 const stateEvents = [
@@ -84,9 +86,103 @@ function snapshot(row: Awaited<ReturnType<typeof admission>>): InspectionRecords
   };
 }
 
+// Scope every generation independently. Bound depth, fan-out and total usage rows.
+async function descendants(db: Knex, userId: string, runId: string) {
+  const nodes: NonNullable<InspectionRecords['descendants']> = [];
+  const visited = new Set([runId]);
+  let parents = [runId];
+  let partialTree = false;
+
+  for (let depth = 0; parents.length && depth < 8; depth++) {
+    const rows = await db('runs as r')
+      .leftJoin('run_execution_snapshots as s', 's.runId', 'r.id')
+      .where('r.userId', userId).whereIn('r.parentRunId', parents)
+      .select('r.id', 'r.parentRunId', 'r.status', 'r.createdAt', 'r.completedAt', field(db, 's.payload', 'model', 'model'))
+      .orderBy('r.createdAt').orderBy('r.id').limit(64 - nodes.length);
+
+    parents = [];
+    for (const row of rows) {
+      if (visited.has(row.id) || nodes.length >= 63) {
+        partialTree = true;
+        continue;
+      }
+
+      nodes.push({
+        id: row.id, parentRunId: row.parentRunId, model: row.model ?? undefined, status: row.status,
+        createdAt: new Date(row.createdAt), completedAt: optionalDate(row.completedAt), reservations: [],
+      });
+      parents.push(row.id);
+      visited.add(row.id);
+    }
+    if (partialTree) break;
+  }
+
+  const index = new Map(nodes.map(n => [n.id, n]));
+  const rows = await db('subagent_usage_reservations').where({ userId }).whereIn('runId', [...index.keys()])
+    .select('runId', 'createdAt', 'actualUsage', 'estimatedCostMicroUnits')
+    .orderBy('createdAt', 'desc').orderBy('id', 'desc').limit(501);
+
+  for (const row of rows.slice(0, 500)) {
+    index.get(row.runId)?.reservations.push({
+      createdAt: new Date(row.createdAt), actualUsage: usage(row.actualUsage),
+      estimatedCostMicroUnits: counter(row.estimatedCostMicroUnits),
+    });
+  }
+
+  return { descendants: nodes, partialTree: partialTree || parents.length > 0 || rows.length > 500 };
+}
+
+function readBatch(value: unknown): RunDiagnostics | undefined {
+  try {
+    const parsed = RunDiagnosticsSchema.safeParse(typeof value === 'string' ? JSON.parse(value) : value);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    // A damaged optional batch must not make the durable Run history unreadable.
+    return undefined;
+  }
+}
+
+async function diagnostics(db: Knex, runId: string): Promise<RunDiagnostics | undefined> {
+  const rows = await db('run_operation_batches').where({ runId }).orderBy('createdAt', 'desc')
+    .orderBy('id', 'desc').limit(11).select('diagnostics');
+  if (!rows.length) return undefined;
+
+  const operations: RunDiagnostics['operations'] = [];
+  const context: Record<string, number> = {};
+  const warnings = new Set<string>();
+  let truncated = rows.length > 10;
+  for (const row of rows.slice(0, 10).reverse()) {
+    const batch = readBatch(row.diagnostics);
+    if (!batch) {
+      truncated = true;
+      continue;
+    }
+
+    operations.push(...batch.operations);
+    Object.assign(context, batch.context);
+    for (const warning of batch.warnings) warnings.add(warning);
+    truncated ||= batch.truncated;
+  }
+
+  operations.sort((a, b) => a.at.localeCompare(b.at));
+  return { operations: operations.slice(-200), warnings: [...warnings], context, truncated: truncated || operations.length > 200 };
+}
+
 @injectable()
 export class KnexRunInspectionReader implements RunInspectionReader {
   constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+
+  async saveFeedback(userId: string, runId: string, feedback: RunFeedback) {
+    return this.db.transaction(async db => {
+      const run = await db('runs').where({ id: runId, userId })
+        .whereIn('status', ['completed', 'failed', 'cancelled']).first('id');
+      if (!run) return false;
+
+      const rating = { rating: feedback.rating, reason: feedback.reason ?? null, updatedAt: new Date() };
+      await db('run_feedback').insert({ runId, ...rating }).onConflict('runId').merge(rating);
+      return true;
+    });
+  }
 
   async read(userId: string, runId: string): Promise<InspectionRecords | null> {
     const options: Knex.TransactionConfig = this.db.client.config.client === 'pg'
@@ -112,9 +208,13 @@ export class KnexRunInspectionReader implements RunInspectionReader {
       const reservations = await recent('subagent_usage_reservations').where({ runId, userId })
         .select('createdAt', 'actualUsage', 'reservedCostMicroUnits', 'estimatedCostMicroUnits');
 
+      const rating = await db('run_feedback').where({ runId }).first('rating', 'reason');
       const failedAt = row.status === 'failed' ? events.find(event => event.type === 'run.failed')?.createdAt : undefined;
 
       return {
+        diagnostics: await diagnostics(db, runId),
+        feedback: rating && { rating: rating.rating, reason: rating.reason ?? undefined },
+        ...(children.length ? await descendants(db, userId, runId) : {}),
         run: {
           id: row.id, status: row.status, statusDetail: row.statusDetail ?? undefined,
           origin: row.origin ?? undefined, createdAt: new Date(row.createdAt), completedAt: optionalDate(row.completedAt ?? failedAt),

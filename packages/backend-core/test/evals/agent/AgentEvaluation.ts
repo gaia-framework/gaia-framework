@@ -26,15 +26,35 @@ const expectation = z.object({
   maximum: thresholds.optional(),
 }).strict();
 
+const feedbackReason = z.enum(['incorrect', 'wrong_tool', 'incomplete', 'slow', 'instructions', 'other']).optional();
 const identifier = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 export const suiteSchema = z.object({
   version: z.literal(1),
   cases: z.array(z.object({
     id: identifier,
     feedback: z.enum(['positive', 'negative', 'unrated']).default('unrated'),
+    feedbackReason,
     turns: z.array(expectation).min(1).max(100),
-  }).strict()).min(1).max(1000),
+  }).strict().refine(item => !item.feedbackReason || item.feedback === 'negative')).min(1).max(1000),
 }).strict().refine(suite => new Set(suite.cases.map(item => item.id)).size === suite.cases.length);
+
+const rating = z.object({
+  rating: z.enum(['positive', 'negative']),
+  reason: feedbackReason,
+}).strict();
+
+/** Never infer a passing expectation from a recorded action or retain the inspector payload. */
+export function reviewedCase(id: string, expected: unknown, feedback: unknown, evidence: unknown) {
+  const label = rating.parse(feedback);
+  const sample = sampleSchema.parse(evidence);
+  if (!['completed', 'failed', 'cancelled'].includes(sample.status)) throw new Error('Run is unfinished');
+
+  const suite = suiteSchema.parse({
+    version: 1, cases: [{ id, feedback: label.rating, feedbackReason: label.reason, turns: [expected] }],
+  });
+
+  return { suite, sample };
+}
 
 export type AgentSample = z.infer<typeof sampleSchema>;
 type Expectation = z.infer<typeof expectation>;
@@ -76,7 +96,9 @@ export async function evaluateSuite(dataset: unknown, load: (id: string, turn: n
     }
 
     if (failures.length) failed++;
-    results.push({ id: item.id, feedback: item.feedback, failures });
+    results.push({
+      id: item.id, feedback: item.feedback, ...(item.feedbackReason && { feedbackReason: item.feedbackReason }), failures,
+    });
   }
 
   return { version: 1, cases: results.length, turns, failed, results };

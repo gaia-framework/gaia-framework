@@ -192,6 +192,8 @@ describe('Inference telemetry', () => {
     const { spans, metric } = await captured();
     assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['completed', 'failed', 'incomplete', 'cancelled']);
     assert.deepEqual(spans.map(span => span.attributes['gaia.token_usage']), ['complete', 'partial', 'missing', 'missing']);
+    assert.equal(spans[1].attributes['gaia.failure.reason'], 'unknown');
+    assert.equal(metric('gaia.model.failures')?.[0].value, 1);
     assert.equal(spans.filter(span => span.events.some(event => event.name === 'gaia.model.first_text')).length, 1);
     assert.equal(metric('gen_ai.client.inference.usage.input_tokens')?.[0].value, 12);
     assert.equal(metric('gen_ai.client.inference.usage.output_tokens')?.[0].value, 9);
@@ -264,6 +266,9 @@ describe('Inference telemetry', () => {
     await failure.json();
 
     const { spans, metric } = await captured();
+    assert.equal(spans[1].attributes['gaia.failure.reason'], 'rate_limited');
+    assert.equal(spans[1].attributes['http.response.status_code'], 429);
+    assert.equal(metric('gaia.model.failures')?.[0].value, 1);
     assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['completed', 'failed']);
     assert.equal(spans[0].attributes['gen_ai.provider.name'], 'gcp.vertex_ai');
     assert.equal(typeof spans[0].attributes['gen_ai.response.time_to_first_chunk'], 'number');
@@ -394,6 +399,21 @@ describe('Inference telemetry', () => {
     assert.equal(metric('gen_ai.client.inference.usage.cache_read.input_tokens')?.[0].value, 2);
     assert.equal(metric('gen_ai.client.inference.usage.output_tokens')?.[0].value, 4);
     assert.equal(metric('gen_ai.client.inference.usage.reasoning.output_tokens')?.[0].value, 2);
+  });
+
+  it('distinguishes deadlines from explicit cancellations even if the SDK masks the cause', async () => {
+    const deadline = AbortSignal.abort(new DOMException('sensitive', 'TimeoutError'));
+    const failure = new DOMException('sensitive', 'AbortError');
+    const request = () => Promise.reject(failure);
+
+    await assert.rejects(observeResponsesRequest('openai/gpt', request, deadline), error => error === failure);
+    await drain(await observeResponsesStream('openai/gpt', async () => chunks<ResponseStreamEvent>(), deadline));
+    await assert.rejects(observeResponsesRequest('openai/gpt', request, AbortSignal.abort()), error => error === failure);
+
+    const { spans, metric } = await captured();
+    assert.deepEqual(spans.map(span => span.attributes['gaia.outcome']), ['failed', 'failed', 'cancelled']);
+    assert.deepEqual(spans.map(span => span.attributes['gaia.failure.reason']), ['provider_timeout', 'provider_timeout', undefined]);
+    assert.equal(metric('gaia.model.failures')?.[0].value, 2);
   });
 
   it('keeps aborts, unknown totals and explicit zero or known costs distinct', async () => {

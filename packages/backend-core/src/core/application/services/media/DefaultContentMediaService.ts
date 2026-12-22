@@ -1,3 +1,4 @@
+import { generatedDownload } from '../../../../shared/utils/diagnostics/MediaStages.js';
 import { DEFAULT_AUDIO_UPLOAD_BYTES, videoUploadLimit } from '../../../domain/models/media/VideoUpload.js';
 import { createHash } from "node:crypto";
 import { inject, injectable, optional } from "inversify";
@@ -650,12 +651,12 @@ export class DefaultContentMediaService implements ContentMediaService {
     }
 
     if (/^https?:\/\//i.test(value)) {
-      return this.remoteMediaFetcher.fetch(value, {
+      return generatedDownload(() => this.remoteMediaFetcher.fetch(value, {
         defaultMimeType,
         maximumBytes: this.maximumInputMediaBytes(),
         timeoutMs: this.configService.getOptionalNumber("objectStorage.mediaFetchTimeoutMs") ?? 30_000,
         abortSignal,
-      });
+      }));
     }
 
     const buffer = this.decodeBase64(value);

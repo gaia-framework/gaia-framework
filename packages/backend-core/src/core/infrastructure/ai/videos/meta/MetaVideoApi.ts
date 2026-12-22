@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import timers from 'node:timers/promises';
 import { z } from 'zod';
 import { VideoGenerationFailure } from '../../../../domain/models/videos/VideoGenerationRequest.js';
@@ -106,7 +107,7 @@ export class MetaVideoApi {
     const result = await videoProviderRequest(() => this.poll(job, signal), signal, 'completion');
     if (result.status === 'failed') throw rejection(result.error?.code);
 
-    return videoProviderRequest(() => this.download(job.id, signal), signal, 'completion');
+    return videoProviderRequest(() => mediaStage('video', 'download', () => this.download(job.id, signal)), signal, 'completion');
   }
 
   private async create(payload: object, signal: AbortSignal): Promise<VideoJob> {

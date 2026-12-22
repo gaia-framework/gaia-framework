@@ -5,6 +5,18 @@ import type { RunApprovalStatus } from '../../../domain/models/runs/RunApproval.
 
 /** Project only metadata. Never load message history, event payloads, tool arguments or results. */
 export interface InspectionRecords {
+  diagnostics?: import('../../dtos/runs/RunInspectionDto.js').RunDiagnostics;
+  feedback?: import('../../dtos/runs/RunInspectionDto.js').RunFeedback;
+  descendants?: Array<{
+    id: string;
+    parentRunId: string;
+    createdAt: Date;
+    completedAt?: Date;
+    status: string;
+    model?: string;
+    reservations: InspectionRecords['reservations'];
+  }>;
+  partialTree?: boolean;
   run: Pick<Run, 'id' | 'status' | 'statusDetail' | 'origin' | 'createdAt' | 'completedAt'>;
   snapshot?: {
     model: string;
@@ -30,5 +42,6 @@ export interface InspectionRecords {
 }
 
 export interface RunInspectionReader {
+  saveFeedback?(userId: string, runId: string, feedback: import('../../dtos/runs/RunInspectionDto.js').RunFeedback): Promise<boolean>;
   read(userId: string, runId: string): Promise<InspectionRecords | null>;
 }

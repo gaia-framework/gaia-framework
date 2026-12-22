@@ -499,6 +499,11 @@ const LoggingSchema = z.object({
 }).passthrough();
 
 const ObservabilitySchema = z.object({
+  runDiagnostics: z.object({
+    enabled: zBool.default(true),
+    feedbackEnabled: zBool.default(true),
+    clientSampleRate: zNum.pipe(z.number().min(0).max(1)).default(0),
+  }).optional(),
   streamTracing: z.object({
     mode: z.enum(["off", "aggregate", "sampled"]).default("aggregate"),
     intervalMs: zNum.pipe(z.number().int().min(250).max(60_000)).default(1_000),

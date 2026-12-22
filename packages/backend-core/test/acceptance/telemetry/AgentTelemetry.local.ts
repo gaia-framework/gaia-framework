@@ -134,6 +134,9 @@ async function verifySignals() {
   // Check a single isolated process. No extrapolation, rate calculations or baseline subtraction.
   const counts = {
     runs_created_total: 12,
+    run_release_attempt_ms_count: 14,
+    run_feedback_submissions_total: 2,
+    run_client_experience_ms_count: 2,
     runs_completed_total: 12,
     run_attempts_total: 14,
     run_approval_requests_total: 2,
@@ -320,6 +323,8 @@ const env: NodeJS.ProcessEnv = {
   RUNTIME_EXECUTOR_ENABLED: 'false',
   CODE_REVIEW_ENABLED: 'false',
   OTEL_ENABLED: String(enabled),
+  RUN_CLIENT_SAMPLE_RATE: '1',
+  GAIA_VERSION: '1.2.3',
   INITIAL_OWNER_EMAIL: email,
   INITIAL_OWNER_PASSWORD: password,
   GAIA_AUTH_EMAIL_ENABLED: 'true',
@@ -386,6 +391,11 @@ try {
     if (res.status === 204 || path === 'auth/logout') return {};
     return res.json();
   }
+  const config = z.object({ sampleRate: z.number() }).parse(await api('runs/experience/config'));
+  assert.equal(config.sampleRate, enabled ? 1 : 0);
+  await api('runs/experience', { platform: 'web', samples: [
+    { stage: 'first_text', durationMs: 37 }, { stage: 'final_render', durationMs: 55 },
+  ] });
   const durations: number[] = [];
   const variants = ['missing', 'partial', 'zero'] as const;
   for (const scenario of ['approve', 'reject', ...Array<string>(10).fill('text')]) {
@@ -429,6 +439,32 @@ try {
         approvals.set(runId, { decision: scenario === 'approve' ? 'approved' : 'rejected', admission: report.admissionTraceId });
       }
 
+      const feedback = scenario === 'approve' ? { rating: 'positive' } : { rating: 'negative', reason: 'wrong_tool' };
+      await api(route + '/feedback', feedback);
+      const sample = await api(route + '/inspection/sample');
+      assert(!/synthetic_check|private-marker|openai|runId|traceId/i.test(JSON.stringify(sample)));
+
+      const until = Date.now() + 5000;
+      // Writes are intentionally not awaited by the worker or the end-user request.
+      for (;;) {
+        const detail = z.object({
+          feedback: z.object({ rating: z.string(), reason: z.string().optional() }),
+          tree: z.object({ usage: z.object({ reservations: z.number() }) }),
+          diagnostics: z.object({ operations: z.array(z.object({ kind: z.string() })) }).optional(),
+        }).parse(await api(route + '/inspection'));
+        assert.deepEqual(detail.feedback, feedback);
+        assert.equal(detail.tree.usage.reservations, 2);
+        const kinds = detail.diagnostics?.operations.map(item => item.kind) ?? [];
+        if (kinds.filter(k => k === 'attempt').length >= 2) {
+          assert.equal(kinds.filter(k => k === 'approval').length, 1);
+          assert.equal(kinds.filter(k => k === 'admission').length, 1);
+          assert.equal(kinds.filter(k => k === 'model').length, 2);
+          assert.equal(kinds.filter(k => k === 'tool').length, scenario === 'approve' ? 1 : 0);
+          break;
+        }
+        assert(Date.now() < until, 'Missing durable operations');
+        await sleep(50);
+      }
       const tool = report.timeline.find(item => item.kind === 'tool');
       assert.equal(tool?.status, scenario === 'approve' ? 'completed' : 'rejected');
     }

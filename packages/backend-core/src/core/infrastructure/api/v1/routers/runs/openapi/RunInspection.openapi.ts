@@ -1,6 +1,7 @@
+import { RunDiagnosticsSchema } from '../../../../../models/runs/RunDiagnosticsSchema.js';
 import { z } from 'zod';
 import { DateTimeSchema } from '../../../openapi/coreSchemas.js';
-import { RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
+import { FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
 
 const count = z.number().int().nonnegative();
 const status = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled']);
@@ -29,7 +30,21 @@ const event = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const totals = usage.extend({
+  reservations: count, missingTokenReports: count, unpriced: count,
+});
+
 export const RunInspectionSchema = z.object({
+  diagnostics: RunDiagnosticsSchema.optional(),
+  tree: z.object({
+    nodes: z.array(z.object({
+      runId: RunInspectionIdSchema, parentRunId: RunInspectionIdSchema.optional(), status: z.string(),
+      createdAt: DateTimeSchema, completedAt: DateTimeSchema.optional(), model: z.string().optional(), usage: totals,
+    })),
+    usage: totals, partial: z.boolean(),
+  }).optional(),
+  feedback: FeedbackSchema.optional(),
+  feedbackEnabled: z.boolean().optional(),
   runId: RunInspectionIdSchema,
   status,
   statusDetail: z.string().optional(),

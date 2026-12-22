@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { ServicesContext } from '../../../contexts/ServicesContext';
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
 import CompletedToolCallCard from './CompletedToolCallCard';
 import GatedToolCallCard from './GatedToolCallCard';
@@ -16,6 +18,7 @@ const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
   decisionInFlight = null,
   onApprovalDecision,
 }) => {
+  const experience = useContext(ServicesContext)?.runChatService?.experience;
   const { gatedToolCalls, incompleteEnvelope, canApprove } = reviewableTools(pendingApproval);
   const hasMultipleGatedCalls = gatedToolCalls.length > 1;
 
@@ -27,7 +30,9 @@ const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
         <div className="approval-message__section-label">Action needed</div>
       </>}
       {incompleteEnvelope && <div role="alert">The action details are incomplete. Reject this request and ask GAIA to prepare it again.</div>}
-      <div className="approval-message__tools">
+      <div className="approval-message__tools" ref={element => {
+        if (element) experience?.visible(element, 'approval:' + pendingApproval.approvalRequestId, 'approval_visible');
+      }}>
         {gatedToolCalls.map((toolCall) => (
           <GatedToolCallCard
             key={toolCall.providerCallId}
