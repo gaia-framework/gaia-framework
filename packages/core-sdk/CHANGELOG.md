@@ -1,5 +1,29 @@
 # @gaia-framework/core-sdk
 
+## 2.26.0-rc.0
+
+### Minor Changes
+
+- aa03cb1: Add an owner-scoped Run inspection endpoint and SDK client for retained timeline, approval, context and usage data. Extend optional OpenTelemetry reporting with agent execution, inference, voice and queue diagnostics. Use matched HTTP routes, bounded metric dimensions and filtered trace exports.
+- 3f9522b: Inspect retained conversations across model changes, tool requests and subagents. Add owner-scoped configuration revisions, optional client measurement coverage and separate telemetry for reported costs and deployment estimates. Apply the conversation inspection database migration before upgrading the API and workers.
+- c7c6428: Extend Run inspection with execution intervals, subagent accounting, diagnostics and owner feedback. Add a filtered evaluation sample endpoint and opt-in, batched client timing reports. Apply the included database migration before updating workers. Client timing reports default to off.
+- bdc86a8: Save and restore private interactive answer selections across devices. The Messages client supports revision-checked updates and reset without changing the original conversation transcript.
+- 6c84528: Add Desk to manage contacts, private documents and drafts, review Google and Microsoft actions, and opt in to Insights follow-ups for sent mail.
+  
+  Prepare, revise and review mail and file operations from chat or supported voice calls. Add approved reply tracking and inbox schedules, and let clients open verified original messages in Gmail and Outlook.
+  
+  Recheck saved recipients before mail and calendar writes, keep contacts linked across To, Cc and Bcc edits, and retain older unfinished reviews. Honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
+  
+  Number grouped inbox excerpts to match each original message link. Keep the matching sender linked when turning a draft into a reply. Handle Gmail threads with unlabeled messages while still verifying the original sent message.
+  
+  Preserve sent-mail filters and the fields needed to revise a pending Desk action. Distinguish a batch stopped before dispatch from an unconfirmed provider write.
+  
+  Resume scheduled Gmail checks after temporary quota limits. Stop follow-ups and briefings if the connected mailbox disappears during a check, even if the same account later reconnects.
+  
+  Recheck linked address book permissions before dispatching email or calendar invitations. Offer reply tracking only for sent messages with a usable recipient and thread.
+  
+  Protect private Desk editors when another browser tab switches accounts. Clients can send `expectedOwnerId` during preparation to reject a changed session before storing a proposal.
+
 ## 2.25.0
 
 ### Minor Changes
