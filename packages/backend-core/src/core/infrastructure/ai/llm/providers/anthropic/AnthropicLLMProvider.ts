@@ -7,7 +7,7 @@ import { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
 import { AnthropicService } from "./AnthropicService.js";
-import { assertAnthropicStructuredOutput, supportsAnthropicStructuredOutput } from './AnthropicStructuredOutputPolicy.js';
+import { assertAnthropicStructuredOutput, getFinalSchemaText, supportsAnthropicStructuredOutput } from './AnthropicStructuredOutputPolicy.js';
 import { resolveAnthropicRequestBudget } from './AnthropicThinkingPolicy.js';
 import { contextSummaryOutputCap, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
 import CoreTypes from "../../../../di/types.js";
@@ -15,7 +15,7 @@ import { LLMInputContentItem, Message, MessageContentInput } from "../../../../.
 import { ClaudeChatMessageMapper } from "../../../../mappers/chat/anthropic/ClaudeChatMessageMapper.js";
 import { BaseLLMProvider } from "../../base/BaseLLMProvider.js";
 import { anthropicModelInfo } from "./AnthropicConfig.js";
-import { resolveClaudeContextSummaryInstructions } from "./AnthropicModelCapabilities.js";
+import { isClaude56Model, resolveClaudeContextSummaryInstructions } from "./AnthropicModelCapabilities.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { LLMResponse, LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
 import type { ApprovalRequiredEvent, LLMExecutionEvent } from "../../../../../domain/models/messages/MessageEvent.js";
@@ -149,6 +149,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
         approvalResumeCheckpoint: options.approvalResumeCheckpoint,
         baseMessageCount: mappedMessages.length,
         beforeFinalCandidate: this.finalCandidatePolicy(options),
+        requireFinalTextBlock: !!options.outputSchema && isClaude56Model(modelInfo.providerModel),
         textContentItemId: getNextGaiaTextContentItemId(options.assistantContentPrefix ?? []),
         request: contextMessages => modelInfo.supportsTools
           ? this.anthropicService.createToolMessageStream(
@@ -278,7 +279,9 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
 
     yield builder.completeMessage(this.messageMapper.convertToMessage({
       role: "assistant",
-      content: getAnthropicTextContent(response.content),
+      content: options.outputSchema && isClaude56Model(modelInfo.providerModel)
+        ? getFinalSchemaText(response)
+        : getAnthropicTextContent(response.content),
     }));
   }
 
@@ -333,6 +336,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
       approvalResumeCheckpoint,
       baseMessageCount,
       beforeFinalCandidate,
+      requireFinalTextBlock: !!outputSchema && isClaude56Model(model.providerModel),
       request: contextMessages => this.anthropicService.createToolMessage(
         contextMessages,
         model,

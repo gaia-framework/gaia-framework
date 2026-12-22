@@ -16,6 +16,7 @@ import {
 } from "../../../tools/executors/ToolExecutionFailure.js";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
 import { ensureAnthropicTerminalResponse } from "./AnthropicResponsePolicy.js";
+import { getFinalSchemaText } from "./AnthropicStructuredOutputPolicy.js";
 import type { ToolInvocationService } from "../../../../../domain/services/tools/ToolInvocationService.js";
 import type { RunApprovalCheckpoint, RunApprovalJsonValue } from "../../../../../domain/models/runs/RunApproval.js";
 import type { ApprovalRequiredEvent } from "../../../../../domain/models/messages/MessageEvent.js";
@@ -42,6 +43,7 @@ interface AnthropicToolExecutionOptions {
   readonly approvalCoordinator?: AnthropicApprovalCoordinator;
   readonly approvalResumeCheckpoint?: RunApprovalCheckpoint | null;
   readonly baseMessageCount?: number;
+  readonly requireFinalTextBlock?: boolean;
   readonly beforeFinalCandidate?: (candidate: Anthropic.Messages.MessageParam, remainingToolTurns: number) => Promise<LLMFinalCandidateDecision>;
 }
 
@@ -146,6 +148,7 @@ export async function* streamAnthropicToolLoop(
     rejectAnthropicRefusal(response);
 
     const assistantMessage = toAssistantMessage(response.content);
+    const candidate = options.requireFinalTextBlock ? toVisibleAssistantMessage([getFinalSchemaText(response)]) : assistantMessage;
 
     for (const text of getVisibleAnthropicReasoning(response.content)) {
       yield { kind: "reasoning_text", text };
@@ -158,7 +161,7 @@ export async function* streamAnthropicToolLoop(
     if (toolUses.length === 0) {
       ensureAnthropicTerminalResponse(response.stop_reason);
 
-      const decision = await reviewFinalCandidate(options, assistantMessage, budget.remaining);
+      const decision = await reviewFinalCandidate(options, candidate, budget.remaining);
 
       if (decision?.kind === 'continue') {
         budget.consume();
@@ -170,7 +173,7 @@ export async function* streamAnthropicToolLoop(
         continue;
       }
 
-      yield { kind: "completed", message: assistantMessage, ...(decision ? { finalMessage: decision.message } : {}) };
+      yield { kind: "completed", message: candidate, ...(decision ? { finalMessage: decision.message } : {}) };
 
       return;
     }
@@ -218,13 +221,14 @@ export async function* streamAnthropicNativeToolLoop(
       finalMessage: () => nativeStream!.finalMessage(),
       [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](),
     };
-    const response = yield* projectAnthropicStreamTurn(stream, options.textContentItemId, visibleTextParts.length > 0, Boolean(options.beforeFinalCandidate));
+    const holdText = Boolean(options.beforeFinalCandidate || options.requireFinalTextBlock);
+    const response = yield* projectAnthropicStreamTurn(stream, options.textContentItemId, visibleTextParts.length > 0, holdText);
 
     await options.toolExecutionContext.onModelUsage?.(anthropicUsage(response.usage));
 
     rejectAnthropicRefusal(response);
 
-    const turnText = getVisibleAnthropicText(response.content).join("");
+    const turnText = options.requireFinalTextBlock ? getFinalSchemaText(response) : getVisibleAnthropicText(response.content).join("");
 
     if (turnText) visibleTextParts.push(turnText);
 

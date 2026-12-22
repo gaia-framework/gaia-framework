@@ -12,7 +12,7 @@ import CoreTypes from "../../../../di/types.js";
 import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import { ToolReference } from "../../../../../domain/models/tools/ToolReference.js";
 import { buildAnthropicMessagesTools } from "./AnthropicMessagesToolAdapter.js";
-import { resolveAnthropicRequestBudget, resolveAnthropicSummaryOutputConfig } from "./AnthropicThinkingPolicy.js";
+import { prepareClaudeRequest, resolveAnthropicRequestBudget, resolveAnthropicSummaryOutputConfig } from "./AnthropicThinkingPolicy.js";
 import { anthropicStructuredOutputConfig } from './AnthropicStructuredOutputPolicy.js';
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import type { ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
@@ -66,6 +66,7 @@ export class AnthropicService {
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       ));
 
     } catch (error) {
@@ -105,12 +106,13 @@ export class AnthropicService {
     instructions?: string | null,
     signal?: AbortSignal,
   ): Promise<number> {
-    const result = await this.anthropic.messages.countTokens({
+    const [request, options] = prepareClaudeRequest({
       model: model.providerModel,
       messages: [...messages],
       system: model.supportsInstructions ? instructions ?? undefined : undefined,
       tools: buildAnthropicMessagesTools(this.toolProcessor, tools),
     }, { signal });
+    const result = await this.anthropic.messages.countTokens(request, options);
 
     return result.input_tokens;
   }
@@ -145,6 +147,7 @@ export class AnthropicService {
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema, messageTools.length > 0),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       ));
 
     } catch (error) {
@@ -182,6 +185,7 @@ export class AnthropicService {
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       );
     } catch (error) {
       this.loggerService.error("Anthropic message stream creation failed.", {
@@ -222,6 +226,7 @@ export class AnthropicService {
           output_config: anthropicStructuredOutputConfig(modelInfo.id, modelInfo.providerModel, reasoningEffort, outputSchema, messageTools.length > 0),
         },
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       );
     } catch (error) {
       this.loggerService.error("Anthropic tool stream creation failed.", {

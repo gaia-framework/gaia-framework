@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, it } from 'mocha';
 import sinon from 'sinon';
 import Anthropic from '@anthropic-ai/sdk';
@@ -23,7 +24,7 @@ import { createAcceptanceBudget } from './support/ProviderRequestBudget.ts';
 import { PortableContextAdapter } from '../../../src/core/infrastructure/ai/llm/context/PortableContextAdapter.js';
 import { anthropicContextCodec } from '../../../src/core/infrastructure/ai/llm/context/codecs/PortableContextCodecs.js';
 import { estimateChatRequestTokens } from '../../../src/core/infrastructure/ai/llm/context/counting/ChatContextTokenEstimator.js';
-import { getAnthropicReasoningEfforts, resolveClaudeContextSummaryInstructions, usesSummarizedClaudeThinking } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicModelCapabilities.js';
+import { getAnthropicReasoningEfforts, isClaude56Model, resolveClaudeContextSummaryInstructions, usesSummarizedClaudeThinking } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicModelCapabilities.js';
 import { getAnthropicTextContent } from '../../../src/core/infrastructure/ai/llm/providers/anthropic/AnthropicResponsePolicy.js';
 
 const suite = process.env.GAIA_RUN_CLAUDE_PROVIDER_ACCEPTANCE === 'true' ? describe : describe.skip;
@@ -41,7 +42,7 @@ suite('Claude Messages release contract', function () {
     for (const model of acceptanceModels(target)) {
       registerMessageCases(target, model);
       registerEffortCases(target, model);
-      it(`${target}/${model} compacts history around a signed tool exchange and continues`, () => withSanitizedFixture(target, model, assertCompactionContinues));
+      it(`${target}/${model} compacts history around a tool exchange and preserves any signed blocks`, () => withSanitizedFixture(target, model, assertCompactionContinues));
     }
   }
 });
@@ -118,6 +119,7 @@ async function assertCompactionContinues(fixture: ReturnType<typeof createFixtur
   const toolUse = first.content.find(block => block.type === 'tool_use');
 
   assert(toolUse?.type === 'tool_use', `Claude must request the synthetic tool (${responseOutcome(first)})`);
+  const original = structuredClone(first.content);
 
   const items: Anthropic.Messages.MessageParam[] = [
     ...history,
@@ -142,8 +144,12 @@ async function assertCompactionContinues(fixture: ReturnType<typeof createFixtur
   const compacted = await adapter.compact(items, 100_000, signal);
 
   assert(compacted.length < items.length, 'Compaction must replace older history');
-  assert(compacted.some(item => item.role === 'assistant' && item.content === first.content || JSON.stringify(item.content).includes(toolUse.id)),
-    'The in-flight tool exchange must stay intact');
+  // Compare the complete assistant turn without printing signatures in failure output.
+  assert(compacted.some(item => item.role === 'assistant' && isDeepStrictEqual(item.content, original)),
+    'Compaction must preserve the tool call and any signed blocks in their original order');
+  assert(compacted.some(item => item.role === 'user' && Array.isArray(item.content)
+    && item.content.some(block => block.type === 'tool_result' && block.tool_use_id === toolUse.id)),
+    'Compaction must preserve the matching tool result');
 
   const continued = await fixture.service.createToolMessage(compacted, ...requestArgs);
   const text = visibleText({ role: 'assistant', content: continued.content });
@@ -171,6 +177,25 @@ async function withSanitizedFixture(
     throw error;
   } finally {
     sandbox.restore();
+  }
+}
+
+function assertThinkingPolicy(model: string, body: Anthropic.Messages.MessageStreamParams, headers: Headers) {
+  const summary = body.system === resolveClaudeContextSummaryInstructions(model);
+  const replay = isClaude56Model(model) && body.messages.some(item => item.role === 'assistant'
+    && Array.isArray(item.content) && item.content.some(block => block.type === 'thinking' || block.type === 'redacted_thinking'));
+
+  if (summary) assert(!Object.hasOwn(body, 'tools'), 'Summaries must not offer tools');
+  if (replay) assert.equal(headers.get('anthropic-beta'), 'thinking-binding-controls-2026-08-01');
+
+  if (summary && !replay) {
+    assert(!Object.hasOwn(body, 'thinking'), 'Summaries without signed history must not select a thinking mode');
+  } else if (usesSummarizedClaudeThinking(model)) {
+    assert.deepEqual(body.thinking, {
+      type: 'adaptive',
+      ...(!summary && { display: 'summarized' }),
+      ...(replay && { block_binding: { prefix_mismatch_behavior: 'drop_block' } }),
+    });
   }
 }
 
@@ -214,12 +239,7 @@ function createFixture(sandbox: sinon.SinonSandbox, target: string, model: strin
       assert(body && typeof body === 'object');
       wire.push(body);
       for (const field of ['temperature', 'top_p', 'top_k']) assert(!Object.hasOwn(body, field));
-      if (Reflect.get(body, 'system') === resolveClaudeContextSummaryInstructions(model)) {
-        assert(!Object.hasOwn(body, 'thinking'), 'Summaries must not select a thinking mode');
-        assert(!Object.hasOwn(body, 'tools'), 'Summaries must not offer tools');
-      } else if (usesSummarizedClaudeThinking(model)) {
-        assert.deepEqual(Reflect.get(body, 'thinking'), { type: 'adaptive', display: 'summarized' });
-      }
+      assertThinkingPolicy(model, body as Anthropic.Messages.MessageStreamParams, headers);
       const toolChoice: unknown = Reflect.get(body, 'tool_choice');
       if (toolChoice !== undefined) {
         assert(toolChoice && typeof toolChoice === 'object');

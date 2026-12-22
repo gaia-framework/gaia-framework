@@ -4,8 +4,48 @@ import { LLMResponseIncompleteError } from "../../../../../domain/errors/LLMResp
 /** Structural SDK boundary shared by direct Anthropic and Microsoft Foundry. */
 export interface AnthropicMessageStream extends AsyncIterable<Anthropic.Messages.MessageStreamEvent> {
   readonly currentMessage: Anthropic.Messages.Message | undefined;
+  on?(event: "streamEvent", listener: (event: Anthropic.Messages.MessageStreamEvent) => void): unknown;
   abort(): void;
   finalMessage(): Promise<Anthropic.Messages.Message>;
+}
+
+/** The SDK can return a partially parsed input when a stream truncates a tool call. */
+export class ToolBlockTracker {
+  private readonly pending = new Map<number, string[]>();
+  private readonly closed = new Set<number>();
+  private nextIndex = 0;
+  private invalid = false;
+
+  observe(event: Anthropic.Messages.MessageStreamEvent): void {
+    if (event.type === "content_block_start") {
+      // The SDK appends blocks but applies deltas by index. A gap or repeat can
+      // otherwise associate valid arguments with a different tool.
+      if (event.index !== this.nextIndex) this.invalid = true;
+      this.nextIndex++;
+      if (event.content_block.type === "tool_use") this.pending.set(event.index, []);
+    } else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta") {
+      if (this.closed.has(event.index)) this.invalid = true;
+      this.pending.get(event.index)?.push(event.delta.partial_json);
+    } else if (event.type === "content_block_stop") {
+      const json = this.pending.get(event.index)?.join("");
+      if (json && !isCompleteJson(json)) this.invalid = true;
+      if (this.pending.delete(event.index)) this.closed.add(event.index);
+    }
+  }
+
+  failure(): LLMResponseIncompleteError | undefined {
+    if (this.invalid) return new LLMResponseIncompleteError("anthropic_stream_invalid_tool_input");
+    if (this.pending.size) return new LLMResponseIncompleteError("anthropic_stream_unfinished_tool_block");
+  }
+}
+
+function isCompleteJson(json: string): boolean {
+  try {
+    JSON.parse(json);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Collect buffered replies over streaming transport so large output ceilings remain supported. */

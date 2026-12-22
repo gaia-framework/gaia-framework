@@ -105,23 +105,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@anthropic-ai/foundry-sdk@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@anthropic-ai/foundry-sdk@npm:1.0.0"
+"@anthropic-ai/foundry-sdk@npm:^1.2.2":
+  version: 1.2.2
+  resolution: "@anthropic-ai/foundry-sdk@npm:1.2.2"
   dependencies:
     "@anthropic-ai/sdk": "npm:>=1.0.0 <2"
     "@opentelemetry/api": "npm:^1.4.1"
-  checksum: 10c0/e5894dcae4429c91dc0ceb9842c27bd6b25a7a9d07de2cb1e0a23947dbf2b589e9d7ecc6b97c81f7d7a0872a428bef4ae22a27b9229261cbd174ff3aa9c9e027
+  checksum: 10c0/433a598be937b4193420408bb24f022725b12e71457dcd01545ed294ef61dc58a05c34085e860514f31f23112ddef2fb0dbbf793409e2b534fab5f8ab6b13914
   languageName: node
   linkType: hard
 
-"@anthropic-ai/sdk@npm:>=1.0.0 <2, @anthropic-ai/sdk@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@anthropic-ai/sdk@npm:1.1.0"
+"@anthropic-ai/sdk@npm:>=1.0.0 <2, @anthropic-ai/sdk@npm:^1.24.0":
+  version: 1.24.0
+  resolution: "@anthropic-ai/sdk@npm:1.24.0"
   dependencies:
     "@opentelemetry/api": "npm:^1.4.1"
     json-schema-to-ts: "npm:^3.1.1"
-    standardwebhooks: "npm:^1.0.0"
+    standardwebhooks: "npm:>=1.0.0 <1.4.0"
   peerDependencies:
     zod: ^3.25.0 || ^4.0.0
   peerDependenciesMeta:
@@ -129,7 +129,7 @@ __metadata:
       optional: true
   bin:
     anthropic-ai-sdk: bin/cli
-  checksum: 10c0/150c6e19b5460b8a852fb6567f1ebd5c045112a20fd0462509b05ba60e4bab470cdac17cbb782d8fef889040654b1625a69fc84681823b95fab598d3d3fb7744
+  checksum: 10c0/ed40747623ee9cc3b4df6cfef74669588ca00d57641eac0d149c850fb65ae105bd87caac249f9b5746b94347961815bc610cfdfa82e8e0141f364c07e4662bee
   languageName: node
   linkType: hard
 
@@ -3006,8 +3006,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@gaia-framework/backend-core@workspace:packages/backend-core"
   dependencies:
-    "@anthropic-ai/foundry-sdk": "npm:^1.0.0"
-    "@anthropic-ai/sdk": "npm:^1.1.0"
+    "@anthropic-ai/foundry-sdk": "npm:^1.2.2"
+    "@anthropic-ai/sdk": "npm:^1.24.0"
     "@aws-sdk/client-bedrock-runtime": "npm:3.1149.0"
     "@aws-sdk/client-polly": "npm:^3.1149.0"
     "@aws-sdk/client-s3": "npm:3.1149.0"
@@ -23719,13 +23719,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"standardwebhooks@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "standardwebhooks@npm:1.0.0"
+"standardwebhooks@npm:>=1.0.0 <1.4.0":
+  version: 1.3.0
+  resolution: "standardwebhooks@npm:1.3.0"
   dependencies:
     "@stablelib/base64": "npm:^1.0.0"
     fast-sha256: "npm:^1.3.0"
-  checksum: 10c0/aee097d0f3c05172c19b80df1ed9596a2ce92f8956957650d0bbe47c2ca6d36515796b51d523333cb4a48c889b2ab130d789e7879e14975c4381bc7a61274327
+  checksum: 10c0/46d3239465fb3f7dfb6c90a28334e3ca1867aa16837b8a12e2f6f6d9cef387b32f7475ea04f08f553fce014d4c98387ddd6c38c6fa7b618024414a6148ef16af
   languageName: node
   linkType: hard
 

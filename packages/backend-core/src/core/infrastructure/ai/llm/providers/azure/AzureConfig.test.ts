@@ -274,6 +274,32 @@ describe("AzureConfig", () => {
     });
   }
 
+  it("resolves the default Claude 5.6 deployment names alongside existing Claude deployments", () => {
+    (configService.getOptional as sinon.SinonStub).returns({
+      "claude-opus-5-6": {},
+      "claude-sonnet-5-6": {},
+      "claude-opus-5-5": {},
+      "claude-sonnet-5-5": { enabled: false },
+    });
+
+    const models = getAzureModelInfo(configService);
+
+    expect(models.map(model => model.id)).to.have.members([
+      "azure/claude-opus-5-6",
+      "azure/claude-sonnet-5-6",
+      "azure/claude-opus-5-5",
+    ]);
+
+    for (const model of models) {
+      expect(model.id).to.equal(`azure/${model.providerModel}`);
+      expect(model.baseModel).to.equal(model.providerModel);
+      expect(model.supportedApis).to.deep.equal(["messages"]);
+      expect(model.supportsTools).to.equal(true);
+      expect(model.outputModalities).to.deep.equal(["text"]);
+      expect(model.defaultSettings).to.be.undefined;
+    }
+  });
+
   it("exposes a Claude 5 template only through an actual configured deployment", () => {
     (configService.getOptional as sinon.SinonStub).returns({
       "claude-sonnet-5": {

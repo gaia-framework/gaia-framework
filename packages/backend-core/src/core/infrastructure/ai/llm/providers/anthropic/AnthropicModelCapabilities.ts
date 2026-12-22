@@ -15,12 +15,16 @@ const EFFORT_WITHOUT_XHIGH_MODEL = /^claude-(?:opus|sonnet)-4-6(?:$|-(?:\d{8}|[a
 const REFUSES_LITERAL_VALUE_SUMMARY_MODEL = /^claude-opus-5(?:$|-(?:\d{8}|[a-z]))/;
 const SUMMARIZED_THINKING_MODEL = /^claude-(?:(?:opus|sonnet|haiku)-5-5|fable-5-[12]|opus-4-[78])(?:$|-(?:\d{8}|[a-z]))/;
 
+export function isClaude56Model(providerModel: string): boolean {
+  return providerModel === 'claude-opus-5-6' || providerModel === 'claude-sonnet-5-6';
+}
+
 export function isFullEffortClaudeModel(providerModel: string): boolean {
-  return FULL_EFFORT_MODEL.test(providerModel);
+  return isClaude56Model(providerModel) || FULL_EFFORT_MODEL.test(providerModel);
 }
 
 export function usesSummarizedClaudeThinking(providerModel: string): boolean {
-  return SUMMARIZED_THINKING_MODEL.test(providerModel);
+  return isClaude56Model(providerModel) || SUMMARIZED_THINKING_MODEL.test(providerModel);
 }
 
 export function isEffortWithoutXHighClaudeModel(providerModel: string): boolean {

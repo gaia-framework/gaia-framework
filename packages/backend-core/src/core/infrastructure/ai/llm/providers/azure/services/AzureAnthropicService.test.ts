@@ -7,6 +7,8 @@ import { AzureAnthropicService, toAnthropicFoundryBaseURL } from "./AzureAnthrop
 
 describe("AzureAnthropicService", () => {
   const deployments = {
+    "team-analysis": { template: "claude-opus-5-6", deploymentName: "company-analysis-prod" },
+    "team-chat": { template: "claude-sonnet-5-6", deploymentName: "company-chat-prod" },
     "team-opus": { template: "claude-opus-4-8", deploymentName: "company-opus-prod" },
     "team-small": { template: "claude-sonnet-5-5", maxOutputTokens: 2_048 },
     "team-limited": { template: "claude-sonnet-5-5", maxOutputTokens: 32_768 },
@@ -53,14 +55,37 @@ describe("AzureAnthropicService", () => {
     expect(stream.firstCall.args[0].max_tokens).to.equal(2_048);
   });
 
-  it("targets the customer deployment while applying the template's effort policy", async () => {
+  for (const key of ["team-opus", "team-analysis", "team-chat"] as const) {
+    const { template, deploymentName } = deployments[key];
+
+    it(`targets the customer deployment while applying the ${template} effort policy`, async () => {
+      const { service, stream } = createService();
+
+      await service.createMessage([], `azure/${key}`, undefined, 2048, undefined, undefined, "xhigh");
+
+      const request = stream.firstCall.args[0];
+
+      expect(request).to.include({ model: deploymentName, max_tokens: 2048 });
+      expect(request.output_config).to.deep.equal({ effort: "xhigh" });
+      expect(request.thinking).to.deep.equal({ type: "adaptive", display: "summarized" });
+      expect(request).not.to.have.any.keys("temperature", "top_p", "top_k", "tool_choice");
+    });
+  }
+
+  it("uses the template for signed history, preserving the deployment, cancellations and retry policy", async () => {
     const { service, stream } = createService();
+    const model = { id: "azure/team-chat", providerModel: "company-chat-prod", provider: "Azure", type: "llm" as const, displayName: "Chat" };
+    const { signal } = new AbortController();
+    const history = [{ role: "assistant" as const, content: [{ type: "redacted_thinking" as const, data: "signed" }] }];
 
-    await service.createMessage([], "azure/team-opus", undefined, 2048, undefined, undefined, "xhigh");
+    await service.summarizeContext(history, model, "Summarize", 2048, signal);
+    service.createMessageStream(history, "azure/team-opus", undefined, 2048, signal);
 
-    expect(stream.firstCall.args[0]).to.include({ model: "company-opus-prod", max_tokens: 2048 });
-    expect(stream.firstCall.args[0].output_config).to.deep.equal({ effort: "xhigh" });
-    expect(stream.firstCall.args[0].thinking).to.deep.equal({ type: "adaptive", display: "summarized" });
+    expect(stream.firstCall.args[0].model).to.equal("company-chat-prod");
+    expect(stream.firstCall.args[0].thinking).to.deep.equal({ type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } });
+    expect(stream.firstCall.args[1]).to.deep.equal({ signal, maxRetries: 0, headers: { "anthropic-beta": "thinking-binding-controls-2026-08-01" } });
+    expect(stream.secondCall.args[0].thinking).to.deep.equal({ type: "adaptive", display: "summarized" });
+    expect(stream.secondCall.args[1]).to.deep.equal({ signal });
   });
 
   it("carries effort through tool requests and keeps omission and unsupported levels off the wire", async () => {
