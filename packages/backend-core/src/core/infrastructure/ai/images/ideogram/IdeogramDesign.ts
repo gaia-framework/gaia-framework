@@ -8,6 +8,7 @@ import { escapeXml } from './IdeogramLayers.js';
 
 const maxBytes = 13 * 1024 ** 2;
 const maxPixels = 32_000_000;
+const maxElements = 6000;
 const dimension = z.number().positive().max(16384);
 const position = z.number().min(-32768).max(32768);
 const box = z.object({ x: position, y: position, width: dimension, height: dimension });
@@ -64,6 +65,19 @@ const response = z.object({
     }),
   })).length(1),
 });
+
+// Match the editor's element budget before downloading assets or expanding multi-line text.
+function validateElementCount(layers: z.infer<typeof response>['data'][number]['document']['layers']) {
+  let count = layers.length;
+  for (const layer of layers) {
+    if (layer.type !== 'text') continue;
+
+    // Each extra line adds a text element. Gradients add defs, linearGradient and its stops.
+    count += layer.text.split('\n').length - 1;
+    if (layer.fill.type === 'gradient') count += 2 + layer.fill.stops.length;
+    if (count > maxElements) throw tooLarge();
+  }
+}
 
 function rotation({ box: b, rotation: angle }: z.infer<typeof raster | typeof textLayer | typeof container>) {
   return angle ? ` transform="rotate(${angle} ${b.x + b.width / 2} ${b.y + b.height / 2})"` : '';
@@ -138,6 +152,7 @@ export async function prepareIdeogramDesign(
   if (!result.success) throw new IdeogramError(502, 'Ideogram did not return a usable multi-layer design.');
   const { canvas, layers } = result.data.data[0].document;
   if (canvas.width * canvas.height > maxPixels) throw tooLarge();
+  validateElementCount(layers);
 
   // Reconstruct passive markup in paint order. Never pass signed assets, provider markup or font URLs to clients.
   const parts: string[] = [];

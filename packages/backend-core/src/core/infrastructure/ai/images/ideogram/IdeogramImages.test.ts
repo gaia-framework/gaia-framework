@@ -139,6 +139,23 @@ describe('Ideogram images', () => {
     assert.ok(generator.getModels().every(model => !model.capabilities.layerization));
   });
 
+  it('rejects designs exceeding the editor element limit before downloading assets', async () => {
+    const { generator, source, http, download } = await fixture();
+    const box = { x: 0, y: 0, width: 100, height: 50 };
+    const image = { type: 'image', box, image: { url: 'https://media.example/base.png' } };
+    const title = {
+      type: 'text', box, text: 'a\n'.repeat(1996) + 'b',
+      font: { family: 'Ocean', size_px: 12 }, layout: {},
+      fill: { type: 'gradient', angle_deg: 0, stops: [{ color: '#111122', position: 0 }] },
+    };
+    // Each title has 1,997 text elements plus three gradient elements.
+    const document = { schema_version: 1, canvas: box, layers: [image, title, title, title] };
+    http.callsFake(async () => Response.json({ data: [{ document, is_image_safe: true }] }));
+
+    await assert.rejects(generator.layerize(source, { model: 'ideogram/ideogram-4-6' }, signal), { statusCode: 413 });
+    sinon.assert.notCalled(download);
+  });
+
   it('validates the whole structured document before fetching any assets', async () => {
     const { generator, source, http, download } = await fixture();
     const box = { x: 0, y: 0, width: 20, height: 20 };

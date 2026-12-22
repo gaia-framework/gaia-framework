@@ -42,7 +42,10 @@ export class ImagesController {
       if (!svg) throw new ImageEditingError('layers_unavailable', 'These layers are unavailable.', 404);
       res.set('Cache-Control', 'no-store').json({ svg });
     } catch (error) {
-      if (error instanceof ImageEditingError || error instanceof AIExecutionFailure || error instanceof AppError && error.expose) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        res.status(504).json({ error: 'Preparing editable layers timed out.' });
+      } else if (error instanceof ImageEditingError || error instanceof AIExecutionFailure || error instanceof AppError && error.expose) {
         res.status(error.statusCode).json({ error: error.message });
       } else {
         res.status(502).json({ error: 'Could not prepare editable layers.' });

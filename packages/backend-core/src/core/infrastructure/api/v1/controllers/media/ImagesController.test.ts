@@ -43,6 +43,20 @@ describe("ImagesController", () => {
   });
 
   describe('createLayerDocument', () => {
+    it('reports a layer queue timeout without leaking details or retrying the request', async () => {
+      const sources = sandbox.createStubInstance(ImageSourceGenerationService);
+      const route = new ImagesController(loggerServiceStub, imageAppServiceStub, sources);
+      sources.createLayerDocument.rejects(new DOMException('queue details', 'TimeoutError'));
+      req.userId = 'owner';
+      req.body = { sourceMediaId: 'poster', model: 'design' };
+
+      await route.createLayerDocument(req, res);
+
+      expect(res.statusCode).to.equal(504);
+      expect(res._getJSON).to.deep.equal({ error: 'Preparing editable layers timed out.' });
+      sinon.assert.calledOnce(sources.createLayerDocument);
+    });
+
     it('separates prepared documents from provider requests and never falls back to paid extraction', async () => {
       const sources = sandbox.createStubInstance(ImageSourceGenerationService);
       const prepared = sandbox.createStubInstance(PreparedImageLayers);

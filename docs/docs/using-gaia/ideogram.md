@@ -26,7 +26,7 @@ For chat, enable `IMAGE_EDITING_TOOL_ENABLED=true` on the server. In the web app
 
 Use a chat model that supports tools. Attach an image or identify an image already in the conversation, then ask GAIA to separate its layers. Review and approve the request before GAIA sends the image for extraction. Choose **Open layers** on the result to reuse the prepared document without another provider call. Access requires the original image and the same GAIA account.
 
-Select or drag a layer, link layers to move them together, or edit detected text and its color. Compare with the original, save the changes on the current device, or export PNG or SVG. No edits overwrite the original. GAIA embeds the artwork and uses local fonts. Reconstructed lettering, curved text, effects and lighting may differ from the original. Some text can remain in the artwork. There is no automatic scene relighting. Documents are limited to 18 MiB.
+Select or drag a layer, link layers to move them together, or edit detected text and its color. Compare with the original, save the changes on the current device, or export PNG or SVG. No edits overwrite the original. GAIA embeds the artwork and uses local fonts. Reconstructed lettering, curved text, effects and lighting may differ from the original. Some text can remain in the artwork. There is no automatic scene relighting. Documents are limited to 18 MiB and 6,000 SVG elements. Each line of editable text counts as one element.
 
 See [Ideogram 4.6 Layerize](https://developer.ideogram.ai/v2/api-reference/images/layerize/ideogram-4-6) and [Ideogram 3.0 text extraction](https://developer.ideogram.ai/v2/api-reference/images/layerize/ideogram-3).
 

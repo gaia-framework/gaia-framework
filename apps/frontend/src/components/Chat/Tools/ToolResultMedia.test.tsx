@@ -39,6 +39,21 @@ describe('Tool image delivery stability', () => {
     expect(getMedia).toHaveBeenCalledTimes(1);
   });
 
+  it('only offers prepared layers for an unambiguous receipt and never triggers a paid fallback', () => {
+    const first = output('/first.png', 'first');
+    const second = output('/second.png', 'second');
+    const receipt = { ...first, layerDocumentId: 'prepared' };
+    const { rerender } = render(<ToolResultMedia value={receipt} imageResult="layered" />);
+    expect(screen.getByRole('button', { name: 'Open layers' })).toBeEnabled();
+
+    for (const value of [first, { ...receipt, layerDocumentId: 'bad/id' },
+      { ...receipt, images: [...first.images, ...second.images] }]) {
+      rerender(<ToolResultMedia value={value} imageResult="layered" />);
+      expect(screen.queryByRole('button', { name: /layers/i })).toBeNull();
+    }
+    expect(service.listImageModels).not.toHaveBeenCalled();
+  });
+
   it('keeps signed original downloads for unsupported runtime image output', () => {
     const value = output('/original');
     value.images[0].mimeType = 'image/avif';

@@ -120,7 +120,9 @@ const ToolResultMedia: React.FC<{
   ).values());
   const [layerSource, setLayerSource] = useState<MediaDto>();
   const [layerModels, setLayerModels] = useState<ImageGenerationModelInfo[]>([]);
-  const layerDocumentId = imageResult === 'layered' ? preparedLayerId(value) : undefined;
+  const layerDocumentId = imageResult === 'layered' && items.length === 1 && items[0].type === 'image'
+    ? preparedLayerId(value)
+    : undefined;
   const hasLayerCandidate = (imageResult === 'generated' || imageResult === 'edited')
     && items.some(item => item.type === 'image');
 
@@ -244,7 +246,7 @@ const ToolResultMedia: React.FC<{
           <div className={`tool-result-media__item${item.type === 'image' ? ' tool-result-media__item--image' : ''}`} key={item.mediaId}>
             {item.type === 'image' && <ToolImagePreview url={url} label={label} recover={() => refresh(item.mediaId)} />}
             {item.type === 'image' && <div className="tool-result-media__image-actions">
-              {(layerDocumentId || layerChoices(item, layerModels).length > 0) &&
+              {(layerDocumentId || (hasLayerCandidate && layerChoices(item, layerModels).length > 0)) &&
                 <button type="button" className="use-image-for-edit" aria-haspopup="dialog"
                   disabled={Boolean(opening)} onClick={() => void openLayers(item.mediaId)}>
                   <LayersOutlined aria-hidden="true" fontSize="inherit" />

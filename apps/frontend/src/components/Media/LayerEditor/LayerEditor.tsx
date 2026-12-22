@@ -85,7 +85,10 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
         setSavedHere(true);
       }
     }).catch(() => {
-      if (active) setError('Could not open the prepared layers. Retry without generating again.');
+      if (!active) return;
+      setError(layerDocumentId
+        ? 'Could not open the prepared layers. Retry without generating again.'
+        : 'Could not open the saved draft. Preparing layers again may incur a charge.');
     }).finally(() => { if (active) setBusy(''); });
     return () => { active = false; controller.abort(); abort.current?.abort(); drag.current?.controller.abort(); };
   }, [draftKey, layerDocumentId, mediaService, restore, source.id]);
@@ -174,6 +177,8 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
     let ready = false, released = false;
     let dx = 0, dy = 0;
     function finish(x: number, y: number, up: boolean) {
+      // Hit testing may still be pending when the pointer is released. Ignore later hover events.
+      if (released) return;
       dx = x - startX;
       dy = y - startY;
       released = up;
@@ -286,7 +291,7 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
 
   const preparing = busy === 'Preparing layers';
   const upToDate = !dirty && (savedHere || Boolean(layerDocumentId));
-  const status = busy === 'Saving' ? 'SavingÃ¢â‚¬Â¦' : dirty ? 'Unsaved changes' : savedHere ? 'Saved on this device' : 'Original unchanged';
+  const status = busy === 'Saving' ? 'Saving…' : dirty ? 'Unsaved changes' : savedHere ? 'Saved on this device' : 'Original unchanged';
 
   return <Modal show centered scrollable size="xl" fullscreen="md-down"
     dialogClassName={scene ? 'layer-dialog layer-editing' : 'layer-dialog'}
@@ -307,7 +312,7 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
         <img src={source.signedUrl} alt="Source image" />
         {layerDocumentId
           ? <Button disabled={Boolean(busy)} onClick={() => void prepare({ layerDocumentId })}>
-            {busy ? 'OpeningÃ¢â‚¬Â¦' : 'Open prepared layers'}
+            {busy ? 'Opening…' : 'Open prepared layers'}
           </Button>
           : <LayerSetup models={layerChoices(source, models)} busy={busy} disabled={!currentUser?.id}
             onPrepare={options => void prepare(options)} />}
