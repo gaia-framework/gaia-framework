@@ -25,6 +25,36 @@ test('Run inspection uses the public client and preserves incomplete, estimated 
   await assert.rejects(createClient(Response.json({ error: 'Run not found' }, { status: 404 })).getRunInspection('absent'), ApiClientError);
 });
 
+test('Run observation endpoints propagate cancellation and only send explicit fields', async () => {
+  const signal = new AbortController().signal;
+  const requests: unknown[] = [];
+  const client = new RunsClient({
+    request: async (path, init, token) => {
+      assert.equal(init?.signal, signal);
+      assert.equal(token, 'session');
+      requests.push([init?.method, path, init?.body && JSON.parse(String(init.body))]);
+      return Response.json({ ok: true });
+    },
+  });
+  const options = { token: 'session', signal };
+  const feedback = { rating: 'negative', reason: 'slow' } as const;
+  const samples = [{ stage: 'first_text' as const, durationMs: 10 }];
+  await client.getRunExperienceConfig(options);
+  const batch = {
+    platform: 'web' as const, runId: 'private', samples: [{ ...samples[0], prompt: 'private' }],
+  };
+  const rating = { ...feedback, freeText: 'private' };
+  await client.recordRunExperience(batch, options);
+  await client.rateRun('run/1', rating, options);
+  await client.getRunEvaluationSample('run/1', options);
+  assert.deepEqual(requests, [
+    ['GET', '/runs/experience/config', undefined],
+    ['POST', '/runs/experience', { platform: 'web', samples }],
+    ['POST', '/runs/run%2F1/feedback', feedback],
+    ['GET', '/runs/run%2F1/inspection/sample', undefined],
+  ]);
+});
+
 const createClient = (response: Response) => new RunsClient({
   request: async () => response,
 } satisfies Transport);

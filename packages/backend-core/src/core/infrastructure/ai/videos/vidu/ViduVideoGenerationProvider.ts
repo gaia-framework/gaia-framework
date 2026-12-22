@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable } from 'inversify';
 import { readWithRetry, submitViduTask, viduConnection, ViduRequestError, waitForViduResult } from '../../vidu/ViduTasks.js';
@@ -80,9 +81,9 @@ export class ViduVideoGenerationProvider implements VideoGenerationProvider {
 
     return videoProviderRequest(async () => {
       const url = await waitForViduResult(connection, id, signal);
-      const { buffer } = await readWithRetry(() => this.media.fetch(url, {
+      const { buffer } = await mediaStage('video', 'download', () => readWithRetry(() => this.media.fetch(url, {
         defaultMimeType: 'video/mp4', maximumBytes: 128 * 1024 ** 2, timeoutMs: 60_000, abortSignal: signal,
-      }), signal);
+      }), signal));
 
       if (buffer.length < 12 || buffer.toString('ascii', 4, 8) !== 'ftyp') {
         throw new Error('Vidu returned an invalid MP4.');

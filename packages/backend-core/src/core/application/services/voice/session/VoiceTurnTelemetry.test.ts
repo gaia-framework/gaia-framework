@@ -3,6 +3,26 @@ import sinon from 'sinon';
 import { VoiceTurnTelemetry } from './VoiceTurnTelemetry.js';
 
 describe('Voice turn timing', () => {
+  it('observes delivery exactly once per submission without treating acceptance as playback', () => {
+    const delivered = sinon.spy();
+    let now = 0;
+    const turn = new VoiceTurnTelemetry(undefined, () => now);
+    turn.start('submission', 'first', delivered);
+    turn.activity('acknowledgement', 'first');
+    turn.playback('rtc', 12, false);
+    turn.interrupt();
+    turn.start('submission', 'second', delivered);
+    turn.playback('rtc', 13, true);
+    turn.playback('rtc', 14, true);
+    turn.interrupt();
+    turn.start('submission', 'third', delivered);
+    now = 120_001;
+    turn.close();
+    assert.deepEqual(delivered.args.flat(), [
+      'submitted', 'interrupted', 'submitted', 'playback_progress', 'submitted', 'observation_expired',
+    ]);
+  });
+
   it('separates transcript and task anchors, ignores silence and duplicate or unrelated reports', () => {
     let now = 45;
     const metrics = { incrementCounter: sinon.spy(), recordHistogram: sinon.spy() };

@@ -581,6 +581,7 @@ import { RunEventRepositoryImpl } from '../persistence/repositories/runs/RunEven
 import { RunRecoveryProjectionRepository } from '../../domain/ports/repositories/runs/RunRecoveryProjectionRepository.js';
 import { RunEngine } from '../../domain/services/runs/RunEngine.js';
 import { NativeRunEngine } from '../../domain/services/runs/NativeRunEngine.js';
+import { RunDiagnosticStore } from '../services/runs/RunDiagnosticStore.js';
 import { TracedRunEngine, OpenTelemetryRunTraceContext } from '../services/runs/TracedRunEngine.js';
 import { RunRecoveryProjectionService } from '../../domain/services/runs/RunRecoveryProjectionService.js';
 import { RunRecoveryService } from '../../domain/services/runs/RunRecoveryService.js';
@@ -766,6 +767,7 @@ export function registerCore(container: Container) {
   container.bind<AzureFoundryService>(CoreTypes.AzureFoundryService).to(AzureFoundryService).inSingletonScope();
   container.bind(NativeRunEngine).toSelf().inSingletonScope();
   container.bind(CoreTypes.RunTraceContext).to(OpenTelemetryRunTraceContext).inSingletonScope();
+  container.bind(CoreTypes.RunDiagnosticSink).to(RunDiagnosticStore).inSingletonScope();
   container.bind<RunEngine>(CoreTypes.RunEngine).to(TracedRunEngine).inSingletonScope();
   container.bind<RunIntakePolicy>(CoreTypes.RunIntakePolicy).to(ConfigDrivenRunIntakePolicy).inSingletonScope();
   container.bind<EventSourcedRunRecoverySnapshotService>(CoreTypes.EventSourcedRunRecoverySnapshotService).to(EventSourcedRunRecoverySnapshotService).inSingletonScope();

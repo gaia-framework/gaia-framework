@@ -1,3 +1,4 @@
+import { releaseLabel } from '../../shared/utils/diagnostics/release.js';
 import { privateLogExporter, privateTraceExporter } from './privateExport.js';
 import { randomUUID } from 'node:crypto';
 import { NodeSDK } from '@opentelemetry/sdk-node';
@@ -32,6 +33,7 @@ export function createGaiaTelemetrySdk(configService: ConfigService): NodeSDK {
   const customResource = resourceFromAttributes({
     [ATTR_SERVICE_NAME]: configService.getString('logging.providers.otel.serviceName'),
     'service.instance.id': randomUUID(),
+    'service.version': releaseLabel(),
     'deployment.environment': configService.getString('nodeEnv'),
   });
   const mergedResource = defaultResource().merge(customResource);

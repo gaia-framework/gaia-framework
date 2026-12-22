@@ -84,8 +84,36 @@ describe('TracedRunEngine', () => {
 
     sinon.assert.calledTwice(logger);
     sinon.assert.calledTwice(engine.startRun);
-    sinon.assert.calledTwice(metrics.recordHistogram);
+    sinon.assert.calledTwice(metrics.recordHistogram.withArgs('run_attempt_duration_ms'));
+    sinon.assert.calledTwice(metrics.recordHistogram.withArgs('run_release_attempt_ms'));
+    sinon.assert.calledWith(metrics.recordHistogram, 'run_release_attempt_ms', sinon.match.number,
+      sinon.match({ result: 'error', release: sinon.match.string }));
     sinon.assert.calledWithExactly(metrics.incrementCounter, 'run_attempts_total', 1, { role: 'ordinary', outcome: 'error' });
+  });
+
+  it('retains skipped and failed attempt outcomes without an active telemetry provider', async () => {
+    const observer = new OpenTelemetryRunTraceContext();
+    const statuses: string[] = [];
+    const engine = { startRun: sinon.stub(), cancelRun: sinon.stub() };
+    const wrapped = new TracedRunEngine(engine, { isEnabled: () => false } as MetricsService, {
+      enabled: true,
+      voice: sinon.stub(),
+      retry: sinon.stub(),
+      submit: (_, batch) => statuses.push(batch.operations[0].status),
+    });
+    const input = { runId: 'a' } as StartRunInput;
+    engine.startRun.onFirstCall().callsFake(async () => {
+      observer.observeSkippedAttempt('a', 'lease_lost');
+      observer.observeRun({ id: 'a', status: 'completed' });
+    });
+    engine.startRun.onSecondCall().callsFake(async () => {
+      observer.observeRun({ id: 'a', status: 'failed' });
+      observer.observeSkippedAttempt('b', 'already_terminal');
+    });
+
+    await wrapped.startRun(input);
+    await wrapped.startRun(input);
+    assert.deepEqual(statuses, ['lease_lost', 'failed']);
   });
 
   it('preserves ordinary execution and cancellation without adding delegation telemetry', async () => {

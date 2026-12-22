@@ -72,6 +72,10 @@ logging:
       logEndpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://localhost:4318/v1/logs}
 
 observability:
+  runDiagnostics:
+    enabled: ${RUN_DIAGNOSTICS_ENABLED:-true}
+    feedbackEnabled: ${RUN_FEEDBACK_ENABLED:-true}
+    clientSampleRate: ${RUN_CLIENT_SAMPLE_RATE:-0}
   streamTracing:
     mode: ${STREAM_TRACING_MODE:-aggregate}
     intervalMs: ${STREAM_TRACING_INTERVAL_MS:-1000}

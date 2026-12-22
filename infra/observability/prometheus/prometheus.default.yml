@@ -10,3 +10,6 @@ scrape_configs:
       - targets: ['otel-collector:8889']
     # Keep the exporter's service and instance labels for separate API and worker counters.
     honor_labels: true
+  - job_name: 'gaia-collector-internal'
+    static_configs:
+      - targets: ['otel-collector:8888']

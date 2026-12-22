@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject, multiInject } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 import { VideoGenerationProvider } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
@@ -70,14 +71,15 @@ export class VideoGenerationToolService {
       });
       signal = prepared.abortSignal;
 
-      const bytes = await service.generateVideo({
+      const bytes = await mediaStage('video', 'provider', () => service.generateVideo({
         ...prepared,
         input_reference: usesSavedReferences ? input_reference : finalInputReference,
-      });
+      }), signal);
 
       generated = true;
       throwIfVideoAborted(signal, true);
-      const mediaId = await this.storeVideo(bytes, prompt, selectedModel, owner, prepared.resolution, signal, context);
+      const mediaId = await mediaStage('video', 'save', () =>
+        this.storeVideo(bytes, prompt, selectedModel, owner, prepared.resolution, signal, context), signal);
       return { videos: [{ type: 'video', mediaId }] };
     } catch (error) {
       throw this.generationFailure(error, generated, signal);

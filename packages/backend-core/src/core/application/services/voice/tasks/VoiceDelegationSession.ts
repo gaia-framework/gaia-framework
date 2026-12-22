@@ -19,7 +19,8 @@ export interface VoiceDelegationSession {
     delegationId: string | null,
     commandId: string,
     presentation?: 'task_result',
-    announcement?: VoiceTaskAnnouncement
+    announcement?: VoiceTaskAnnouncement,
+    observer?: import('../session/VoiceTurnTelemetry.js').VoiceDeliveryObserver,
   ): void;
   emit(type: string, payload: Record<string, unknown>): void;
 }

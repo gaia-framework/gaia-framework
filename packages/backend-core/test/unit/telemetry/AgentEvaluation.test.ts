@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateSuite } from '../../evals/agent/AgentEvaluation.js';
+import { evaluateSuite, reviewedCase } from '../../evals/agent/AgentEvaluation.js';
 
 describe('Agent regression evaluation', () => {
   const expected = { status: 'completed', approvals: ['rejected'], tools: [], children: [] };
@@ -21,6 +21,19 @@ describe('Agent regression evaluation', () => {
     await assert.rejects(evaluateSuite(suite, async () => ({ ...sample, prompt: 'private' })));
     await assert.rejects(evaluateSuite({ ...suite, cases: [{ id: '../unsafe', turns: [expected] }] }, async () => sample));
     await assert.rejects(evaluateSuite({ ...suite, cases: [...suite.cases, ...suite.cases] }, async () => sample));
+  });
+
+  it('keeps feedback separate from the reviewed expectation and never turns a failed case into a pass', async () => {
+    const feedback = { rating: 'negative', reason: 'wrong_tool' };
+    const input = reviewedCase('decline', expected, feedback, { ...sample, approvals: ['approved'] });
+    const report = await evaluateSuite(input.suite, async () => input.sample);
+
+    assert.equal(report.failed, 1);
+    assert.equal(report.results[0].feedbackReason, 'wrong_tool');
+    assert.throws(() => reviewedCase('unsafe', expected, { ...feedback, rating: 'positive' }, sample));
+    assert.throws(() => reviewedCase('unsafe', expected, feedback, { ...sample, prompt: 'private' }));
+    assert.throws(() => reviewedCase('unsafe', expected, feedback, { ...sample, status: 'running' }));
+    assert.throws(() => reviewedCase('unsafe', expected, undefined, sample));
   });
 
   it('accepts exact multi-turn matches including reported zero cost', async () => {

@@ -28,7 +28,7 @@ export async function fetchGoogleGeneration(
     const send = () => globalThis.fetch(input, init);
     const response = await (attempt ? attempt.run(send) : send());
 
-    if (!response.ok || !response.body) attempt?.finish({ outcome: 'failed' });
+    if (!response.ok || !response.body) attempt?.fail({ status: response.status }, signal);
 
     return observeGooglePhysicalResponse(response, settle, attempt, signal);
   } catch (error) {

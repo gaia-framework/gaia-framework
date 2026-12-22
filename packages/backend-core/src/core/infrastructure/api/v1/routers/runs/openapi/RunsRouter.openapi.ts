@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
+import { ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
 import { RunInspectionSchema, inspectionExample } from './RunInspection.openapi.js';
 import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRequestSchema.js';
 import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
@@ -309,6 +309,65 @@ export const runsContract: HttpApiContract = {
           ...errorResponses(401, 403, 429, 500),
           404: jsonResponse(HttpErrorSchema, 'Tool result missing or inaccessible', { error: 'Tool result not found' }),
           501: jsonResponse(HttpErrorSchema, 'The configured Run service does not support tool result retrieval', { error: 'Tool result retrieval is unavailable' }),
+        },
+      },
+    },
+    '/experience/config': {
+      get: {
+        operationId: 'getRunExperienceConfig', tags: ['Runs'], security: readSecurity,
+        summary: 'Discover inspection availability and client sampling policy',
+        responses: {
+          200: {
+            ...jsonResponse(z.object({ sampleRate: z.number().min(0).max(1), inspectionEnabled: z.boolean() }),
+              'Sampling policy', { sampleRate: 0, inspectionEnabled: true }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(401, 403, 429, 500),
+        },
+      },
+    },
+    '/experience': {
+      post: {
+        operationId: 'recordRunExperience', tags: ['Runs'], security: writeSecurity,
+        summary: 'Submit an opt-in batch of content-free client timings',
+        description: 'If sampling is disabled, valid batches are acknowledged and discarded.',
+        requestBody: jsonBody(ExperienceSchema, { platform: 'web', samples: [{ stage: 'first_text', durationMs: 650 }] }),
+        responses: {
+          200: jsonResponse(z.object({ ok: z.boolean() }), 'Accepted', { ok: true }),
+          ...errorResponses(400, 401, 403, 429, 500),
+        },
+      },
+    },
+    '/{runId}/feedback': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      post: {
+        operationId: 'rateRun', tags: ['Runs'], security: writeSecurity,
+        summary: 'Set or replace feedback on an owned terminal Run',
+        requestBody: jsonBody(FeedbackSchema, { rating: 'negative', reason: 'incomplete' }),
+        responses: {
+          200: jsonResponse(z.object({ ok: z.boolean() }), 'Saved', { ok: true }),
+          ...errorResponses(400, 401, 403, 404, 429, 500),
+        },
+      },
+    },
+    '/{runId}/inspection/sample': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      get: {
+        operationId: 'getRunEvaluationSample', tags: ['Runs'], security: readSecurity,
+        summary: 'Export allowlisted evaluation evidence without content or identifiers',
+        responses: {
+          200: {
+            ...jsonResponse(z.object({
+              version: z.literal(1), status: z.string(), partial: z.boolean(),
+              durationMs: z.number().optional(), inputTokens: z.number().optional(), outputTokens: z.number().optional(),
+              reportedCostMicroUnits: z.number().optional(), compactions: z.number().optional(),
+              tools: z.array(z.object({ tool: z.string(), status: z.string() })),
+              approvals: z.array(z.string()), children: z.array(z.string()),
+            }), 'Evaluation sample', { version: 1, status: 'completed', partial: false, tools: [], approvals: [], children: [] }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          501: jsonResponse(HttpErrorSchema, 'Inspection service unavailable', { error: 'Run inspection is unavailable' }),
+          ...errorResponses(400, 401, 403, 404, 429, 500),
         },
       },
     },

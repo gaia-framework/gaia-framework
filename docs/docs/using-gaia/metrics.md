@@ -130,7 +130,7 @@ The Jaeger image is pinned to a release providing the service discovery API used
 
 ### Check the pipeline
 
-1. Check `up{job="gaia-backend-local"}` in Prometheus. A value of `1` means Prometheus can scrape the Collector's internal endpoint on port 8889. This scrape needs no GAIA account or GAIA API token.
+1. Check `up{job="gaia-backend-local"}` in Prometheus. A value of `1` means Prometheus can scrape the Collector's exported application metrics on port 8889. This scrape needs no GAIA account or GAIA API token.
 2. Send a message in a conversation. Look for `gaia.run.execute` under the configured service in Jaeger. Expand the attempt to see its child spans. A linked admission or earlier execution can belong to another trace.
 3. Allow a full SDK export interval (normally 60 seconds) plus the five-second Prometheus scrape interval. Query `sum by (role, outcome) (run_attempts_total)` and `sum by (gen_ai_provider_name, gaia_outcome) (gen_ai_client_inference_duration_seconds_count)`.
 4. Open the **Gaia Observability** folder in Grafana. **Run and Inference Operations** includes Run attempts, bounded model families, provider latency, first chunk and visible text, token coverage, tools, approvals and context. **Voice, Media and Automation** covers observed voice stages, media tools and uploads, workflows and scheduled delivery.
@@ -146,6 +146,55 @@ Use the owner-restricted Run Inspector for an individual Run.
 - A replay consumes an existing result. A suspended tool or an approval denial does not count as a tool execution error.
 - Voice histograms measure observations on the backend clock. First audio or reported playback alone cannot establish whether the assistant spoke a verified tool result.
 - Issuing a media tool call, rendering a file and registering an upload are separate events.
+
+### Experience and reliability
+
+Open [GAIA Agents / Experience and reliability](http://127.0.0.1:3002/d/gaia-agent-reliability)
+to compare worker attempts by release, inspect delivery failures, or check the pipeline
+before interpreting empty charts. Use your configured Grafana port if different.
+
+Apply the Run diagnostics migration before starting the API and workers. The tables
+`run_operation_batches` and `run_feedback` are removed with their parent Run.
+Settings live in `apps/backend/config.yaml` under `observability.runDiagnostics`.
+
+| Key | Environment override | Default | Effect |
+| --- | --- | --- | --- |
+| `enabled` | `RUN_DIAGNOSTICS_ENABLED` | `true` | Store additional worker and admission intervals. Existing Run records remain inspectable when disabled. |
+| `feedbackEnabled` | `RUN_FEEDBACK_ENABLED` | `true` | Allow owners to submit ratings for finished Runs. |
+| `clientSampleRate` | `RUN_CLIENT_SAMPLE_RATE` | `0` | Accept a fraction from 0 to 1. Clients sample timing measurements only when telemetry export is enabled. |
+
+For local testing use a rate of `1`. Clients read `GET /api/v1/runs/experience/config`
+on connection. Reconnect after changing the configuration. The authenticated
+`POST /api/v1/runs/experience` accepts up to 24 samples per request. Each contains
+a stage and a duration in milliseconds from 0 through 3,600,000. Platform is the only
+other dimension. No message IDs, Run IDs, text or device details are sent with these
+measurements. They cannot be joined to a particular Run.
+
+- First activity, first text and final display measure local progress from a submitted
+  turn. Approval display starts at client receipt. Resume measures from the decision
+  to observed progress, including a recovered completion or the next approval request.
+  Seeing the same pending request again does not count as progress.
+  Catch-up measures recovery after a disrupted stream. Voice playback observes local
+  player progress. Missing boundaries produce no measurement. The reports are sampled
+  client observations, unsuitable for billing or access decisions.
+- Server voice signals distinguish result acceptance, submission, playback progress,
+  interruption and expiry. Progress does not establish which words were spoken or heard.
+  Media measures provider work, nested downloads where instrumented, saving, delivery
+  and notification. Cancellations are distinct from failures.
+- Feedback counts submissions, including replacements. The inspector retains the
+  latest rating. Release charts group by `GAIA_VERSION` or the backend package version
+  when available. Unrecognized labels appear as `unknown`. Compare similar workloads
+  and sample sizes. Worker attempts include resumed work.
+- Failure labels use bounded categories and HTTP statuses where available. Unknown
+  errors stay unknown. SDK retry and backoff reporting covers instrumented OpenAI
+  clients. Other providers may retry internally without emitting this detail.
+  Aggregate retries and repeated-tool warnings continue after the inspector reaches
+  its limit of 100 recorded operations per attempt.
+- Check `up{job="gaia-collector-internal"}` for the Collector's own metrics on port
+  8888. Check exporter queues, refused data and failed sends separately. A healthy scrape
+  alone cannot establish delivery. The local rules also flag diagnostic write drops
+  and repeated media save, delivery or notification failures. A full 256-entry worker
+  buffer drops diagnostic batches instead of waiting in the user request.
 
 ### Follow a Run in Grafana
 
