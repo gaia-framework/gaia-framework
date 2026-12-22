@@ -248,6 +248,34 @@ describe('Mail follow-ups with HTTP, controlled Gmail, Insights worker and SQLit
     });
   }
 
+  it('recovers a throttled Gmail thread and briefing on their next eligible polls without reauthorization', async () => {
+    const { app, enable, tick, input, repo } = await setup(db);
+    await enable();
+    await request(app).post(path).send(input).expect(200);
+    await request(app).post(schedulePath).send(schedule).expect(200);
+
+    // Exercise the real HTTP adapter for both worker reads.
+    sinon.restore();
+    const fetch = sinon.stub(globalThis, 'fetch').callsFake(async () => Response.json({
+      error: { errors: [{ domain: 'usageLimits', reason: 'userRateLimitExceeded' }] },
+    }, { status: 403 }));
+    assert.equal(await tick(day + 15 * 60_000), 'unavailable');
+    const state = (await repo.account(owner)).continuity!;
+    assert.equal(state.mailBriefings![0].status, 'unavailable');
+    assert.ok(!state.mailBriefings![0].stopped && !state.mailFollowUps![0].stopped);
+    assert.equal(fetch.callCount, 2);
+
+    fetch.callsFake(async url => Response.json(String(url).includes('/threads/')
+      ? { id: 'thread1', messages: [original, reply] } : { resultSizeEstimate: 0 }));
+    assert.equal(await tick(5 * 60_000), 'reply');
+    assert.equal(fetch.callCount, 3);
+    await tick();
+    const { body } = await request(app).get(schedulePath).expect(200);
+    assert.equal(body.items[0].status, 'available');
+    assert.equal(body.items[0].unread, 0);
+    assert.equal(fetch.callCount, 4);
+  });
+
   it('resumes due watches and briefings after a temporary mail shutdown without treating it as revocation', async () => {
     const { app, enable, tick, input, reads, check, inbox, repo } = await setup(db);
     await enable();

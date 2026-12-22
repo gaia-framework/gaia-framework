@@ -53,13 +53,30 @@ async function readJson<T>(response: Response, limit: number): Promise<T> {
 }
 
 interface ProviderFailure {
-  error?: { code?: string; message?: string; details?: { reason?: string }[] };
+  error?: {
+    code?: string;
+    message?: string;
+    details?: { reason?: string }[];
+    errors?: { domain?: string; reason?: string }[];
+  };
 }
 
-async function checkSetup(url: URL, response: Response) {
-  // Only recognize known setup failures. Never pass through provider text, URLs or identifiers.
+const gmailLimits = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'dailyLimitExceeded']);
+
+function gmailReadLimited(url: URL, error: ProviderFailure['error']) {
+  const reasons = error?.errors;
+
+  return url.origin === new URL(gmail).origin && Array.isArray(reasons) && reasons.length > 0
+    && reasons.every(item => item?.domain === 'usageLimits' && gmailLimits.has(item.reason ?? ''));
+}
+
+async function checkReadFailure(url: URL, response: Response) {
+  // Never pass through provider text, URLs or identifiers.
   const failure = await readJson<ProviderFailure>(response, 16_384).catch(() => undefined);
   const error = failure?.error;
+  // Gmail also uses 403 for quota limits. Preserve schedules only for unambiguous throttling.
+  if (response.status === 403 && gmailReadLimited(url, error))
+    throw new ExternalProviderRejection(429, 'The provider refused the operation.', 'desk_rejected');
   if (response.status === 403 && Array.isArray(error?.details)
     && error.details.some(item => item?.reason === 'SERVICE_DISABLED')) {
     if (url.origin === new URL(people).origin)
@@ -97,7 +114,7 @@ export class DeskHttp {
       body: bytes ? new Uint8Array(body) : JSON.stringify(body),
     });
     if (response.ok) return readJson<T>(response, 2_000_000);
-    if (method === 'GET' && [400, 403].includes(response.status)) await checkSetup(url, response);
+    if (method === 'GET' && [400, 403].includes(response.status)) await checkReadFailure(url, response);
     else await response.body?.cancel();
 
     if ([409, 412].includes(response.status))

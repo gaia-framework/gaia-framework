@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
 import { findPeople } from './DeskContacts.js';
 import { findFiles, previewFiles } from './DeskFiles.js';
-import { DeskHttp, docs, drive, graph, people } from './DeskHttp.js';
+import { DeskHttp, docs, drive, gmail, graph, people } from './DeskHttp.js';
 
 describe('Desk provider setup errors', () => {
   const http = new DeskHttp('fixture');
@@ -58,9 +58,24 @@ describe('Desk provider setup errors', () => {
     assert.equal(fetch.callCount, 1);
   });
 
+  it('distinguishes Gmail read limits from access denials without retrying or exposing provider details', async () => {
+    const fetch = sinon.stub(globalThis, 'fetch');
+    for (const reason of ['userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded']) {
+      const error = { errors: [{ domain: 'usageLimits', reason }], message: 'Private provider details' };
+      fetch.resolves(Response.json({ error }, { status: 403 }));
+      await assert.rejects(http.json(gmail + '/messages'), rejection(429, 'desk_rejected', 'The provider refused the operation.'));
+    }
+    assert.equal(fetch.callCount, 3);
+  });
+
   it('leaves unrelated denials and write rejections generic and never retries a write', async () => {
     const fetch = sinon.stub(globalThis, 'fetch');
+    const limit = { domain: 'usageLimits', reason: 'userRateLimitExceeded' };
     const cases = [
+      [gmail + '/messages', 'GET', 403, { error: { errors: [limit, { reason: 'domainPolicy' }] } }],
+      [gmail + '/messages', 'GET', 403, { error: { errors: [] } }],
+      [gmail + '/messages/send', 'POST', 403, { error: { errors: [limit] } }],
+      [graph + '/messages', 'GET', 403, { error: { errors: [limit] } }],
       [graph + '/contacts', 'GET', 400, license],
       [graph + '/drive/root/children', 'GET', 400, { error: { code: 'BadRequest', message: 'Other failure' } }],
       [drive, 'GET', 403, disabled],

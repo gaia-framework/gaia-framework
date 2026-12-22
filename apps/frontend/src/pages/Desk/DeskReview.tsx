@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FiExternalLink, FiPaperclip } from 'react-icons/fi';
+import { z } from 'zod';
 import type { DeskItem } from '@gaia-framework/core-sdk';
 import { isDeskId } from '../../utils/toolPresentation';
 import { labels } from './DeskForm';
@@ -42,10 +43,16 @@ function knownFields(item: DeskItem) {
     && (item.input.recipientSources ?? []).every(source => Object.keys(source).every(key => contactKeys.has(key)));
 }
 
+const deadline = z.string().datetime({ offset: true });
+
+function expiresAt(value: string) {
+  return deadline.safeParse(value).success ? Date.parse(value) : Number.NaN;
+}
+
 export function canReview(item: DeskItem) {
   return item.status === 'pending' && Object.hasOwn(labels, item.input.kind) && ['google', 'microsoft', 'local'].includes(item.input.provider) && item.details.length > 0
     && item.details.every(line => typeof line === 'string') && item.details.some(line => line.trim()) && completeInput(item) && /^[a-f0-9]{64}$/.test(item.digest)
-    && Number.isInteger(item.revision) && item.revision > 0 && Date.parse(item.expiresAt) > Date.now()
+    && Number.isInteger(item.revision) && item.revision > 0 && expiresAt(item.expiresAt) > Date.now()
     && knownFields(item);
 }
 
@@ -119,7 +126,7 @@ export default function DeskReview({ item, busy, choose, edit, download, close, 
   const copyable = saved && knownFields(item) && ['draft', 'document'].includes(input.kind);
   const [, refresh] = useState(0);
   useEffect(() => {
-    const delay = Date.parse(item.expiresAt) - Date.now();
+    const delay = expiresAt(item.expiresAt) - Date.now();
     if (!pending || !(delay > 0)) return;
     const timer = window.setTimeout(() => refresh(count => count + 1), delay);
 

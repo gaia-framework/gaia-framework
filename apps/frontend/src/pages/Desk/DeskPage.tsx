@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FiInbox, FiRefreshCw } from 'react-icons/fi';
 import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
@@ -122,7 +122,8 @@ export default function DeskPage() {
   }, [error]);
 
   // A chat or call may have revised the proposal while this review tab was hidden.
-  useEffect(() => {
+  // Listen before the actions become visible, including the first paint after loading.
+  useLayoutEffect(() => {
     if (item?.status !== 'pending' || editing || busy) return;
     const recheck = () => {
       if (document.visibilityState !== 'visible' || lockedGeneration.current === generation.current) return;

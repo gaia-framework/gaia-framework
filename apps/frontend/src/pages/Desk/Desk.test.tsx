@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeskEntry, DeskItem } from '@gaia-framework/core-sdk';
 import DeskPage from './DeskPage';
 import * as evidence from './documentEvidence';
@@ -51,6 +51,10 @@ const item: DeskItem = {
 };
 
 describe('Personal desk', () => {
+  beforeEach(() => {
+    for (const method of Object.values(api)) method.mockReset();
+  });
+
   it('groups mail decisions and history separately from saved files and contacts', async () => {
     api.listDesk.mockResolvedValueOnce({
       contacts: [],
@@ -561,6 +565,18 @@ describe('Personal desk', () => {
     render(<DeskReview item={draft} busy={false} choose={vi.fn()} close={vi.fn()} download={vi.fn()} edit={vi.fn()} />);
     expect(screen.queryByText('Prepare a separate send')).toBeNull();
     expect(screen.queryByText('Revise a copy')).toBeNull();
+  });
+
+  it('requires an exact approval deadline without date rollover or a missing time zone', () => {
+    const choose = vi.fn();
+    const review = { ...item, expiresAt: '2099-02-29T12:00:00Z' };
+    render(<DeskReview item={review} busy={false} choose={choose} close={vi.fn()} download={vi.fn()} edit={vi.fn()} />);
+    expect(screen.getByText('Save privately')).toBeDisabled();
+    expect(screen.getByText('Edit')).toBeDisabled();
+    expect(screen.getByText('Discard')).toBeDisabled();
+    expect(canReview({ ...item, expiresAt: '2099-03-01T12:00:00' })).toBe(false);
+    expect(canReview({ ...item, expiresAt: '2099-03-01T12:00:00+05:30' })).toBe(true);
+    expect(choose).not.toHaveBeenCalled();
   });
 
   it('renders source instructions literally and rejects stale or unrecognized fields', () => {

@@ -259,6 +259,8 @@ A watch belongs to Personal Insights. It does not create a memory or a commitmen
 | `unavailable` | A check failed, is stale or cannot run. Check worker health, access and the integration. A provider outage cannot establish that a response is missing. Reconnect and create a new follow-up after revocation. |
 | `expired` | Polling ended seven days after the deadline. Remove the record or set up a new follow-up. |
 
+Gmail can report quota limits as HTTP 403. When the read response identifies only a rate or daily limit, Desk treats it as throttling (429). The follow-up or inbox briefing stays scheduled and reports `unavailable` until a later eligible check succeeds. A permission denial still stops the watch. GAIA never retries a mail write as part of this recovery.
+
 The Insights worker checks at most once every five minutes per active thread, with a check on the first sweep that crosses the deadline. A thread over 50 messages or an incomplete response cannot establish a missing reply. Source checks and normal interruption limits still apply. If the inbox is quiet, inspect `GET /status`, the watch’s `checkedAt`, your delivery preferences and the deployment’s `proactiveIntelligence.mailEnabled` switch. The worker stores identifiers, address, timing and status in the owner's versioned Insights state. It drops expired records on a later active sweep 14 days after the deadline. Removing the mailbox source or disabling Insights clears its watches. Cancelling a follow-up leaves the original mail unchanged.
 
 ### Compare a failing check
