@@ -414,6 +414,13 @@ private, share only sanitized summaries and restore the normal log level after t
 
 For a lookup or calculation, a registered function can provide `voiceAnswer(value)`. It receives the stored display value of a successful invocation. Return a short, complete answer, or `undefined` when the value is missing or needs interpretation. GAIA uses it when one function answers the entire spoken request. Requests for comparisons, explanations or additional steps continue through the Run. A gated action must complete its normal approval and execution before GAIA can speak the result.
 
+### A voice draft is still pending
+
+A [Desk review](../../core-concepts/live.md#desk-reviews) stays pending after the
+call ends. Check the signed-in owner's Desk within 24 hours. If a connected action was approved on
+screen and its response was lost, [check the receipt](../../core-concepts/activity-recovery.md#recover-a-desk-action)
+before making another request.
+
 ### Changes to shared resources
 
 Set `voiceReceipt: true` on a registered tool function when its successful result can answer a single spoken request. Return a public confirmation and the revision assigned by your application when it saved the change. For example, a cart edit might return:

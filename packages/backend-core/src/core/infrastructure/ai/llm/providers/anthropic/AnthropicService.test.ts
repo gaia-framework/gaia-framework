@@ -36,6 +36,23 @@ describe('AnthropicService explicit effort', () => {
     }
   }
 
+  it('uses SDK streams for default tool and plain answers above the non-streaming ceiling', async () => {
+    const { service, stream, create } = fixture();
+    const model = anthropicModelInfo.find(candidate => candidate.providerModel === 'claude-sonnet-5-5')!;
+
+    await service.createMessage([], model.id);
+    await service.createToolMessage([], model);
+    service.createMessageStream([], model.id);
+    service.createToolMessageStream([], model);
+
+    sinon.assert.notCalled(create);
+    sinon.assert.callCount(stream, 4);
+
+    for (const request of stream.getCalls()) {
+      expect(request.args[0].max_tokens).to.equal(128_000);
+    }
+  });
+
   it('rejects schema plus actual tool declarations before dispatch', async () => {
     const { service, create, toolProcessor } = fixture();
 
@@ -73,8 +90,8 @@ describe('AnthropicService explicit effort', () => {
 
           expect(options).to.deep.equal({ signal: controller.signal });
           expect(body.output_config).to.deep.equal(providerModel === 'claude-sonnet-5' ? { effort: 'low' } : undefined);
-          expect(body.max_tokens).to.equal(providerModel === 'claude-sonnet-5' ? 4096 : 10001);
-          expect(body.thinking).to.deep.equal(providerModel === 'claude-sonnet-5' ? undefined : { type: 'enabled', budget_tokens: 10000 });
+          expect(body.max_tokens).to.equal(4096);
+          expect(body.thinking).to.deep.equal(providerModel === 'claude-sonnet-5' ? undefined : { type: 'enabled', budget_tokens: 4095 });
         });
       }
     }
@@ -111,6 +128,28 @@ describe('AnthropicService explicit effort', () => {
     });
   }
 
+  it('preserves signed blocks and applies the same 5.6 replay controls to token counts and generation', async () => {
+    const { service, stream, client } = fixture();
+    const model = anthropicModelInfo.find(entry => entry.providerModel === 'claude-opus-5-6')!;
+    const count = sandbox.stub(client.messages, 'countTokens').resolves({ input_tokens: 42 } as never);
+    const messages: Anthropic.Messages.MessageParam[] = [
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'signed' }] },
+      { role: 'user', content: 'Continue' },
+    ];
+    const { signal } = new AbortController();
+    const headers = { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' };
+    const binding = { prefix_mismatch_behavior: 'drop_block' };
+
+    assert.equal(await service.countTokens(messages, model, [], undefined, signal), 42);
+    await service.createToolMessage(messages, model, [], undefined, 2048, signal, 'high');
+
+    assert.deepEqual(count.firstCall.args[0].thinking, { type: 'adaptive', block_binding: binding });
+    assert.deepEqual(count.firstCall.args[1], { signal, headers });
+    assert.deepEqual(stream.firstCall.args[0].thinking, { type: 'adaptive', display: 'summarized', block_binding: binding });
+    assert.deepEqual(stream.firstCall.args[0].messages, messages);
+    assert.deepEqual(stream.firstCall.args[1], { signal, headers });
+  });
+
   function fixture() {
     const config = sandbox.createStubInstance(ConfigService);
 
@@ -129,7 +168,7 @@ describe('AnthropicService explicit effort', () => {
       abort: sandbox.stub(),
     } as never);
 
-    return { service, create, stream, toolProcessor };
+    return { service, create, stream, toolProcessor, client };
   }
 });
 

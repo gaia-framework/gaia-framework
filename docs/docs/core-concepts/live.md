@@ -927,6 +927,19 @@ speech and receives pending-action context; the conversation's selected reasonin
 the user's decision. That classification request has `tools: []` and returns JSON. GAIA application
 code validates and records the decision before the existing task can resume.
 
+<a id="personal-desk-reviews"></a>
+
+### Desk reviews
+
+In an eligible voice task with the `integrations` tool group, ask GAIA to prepare a private
+contact, draft or document. The `prepare_desk_item` result contains only a pending status and
+review ID. Fresh chats, project-only contexts and workflows cannot use this tool.
+
+Open [Desk](./integrations.md#desk) from Activity or Integrations to check the
+transcription, especially names and addresses. Approve the current revision on screen or cancel it.
+A spoken decision on a Run cannot approve a Desk item. Saving privately leaves the mailbox and
+cloud drive unchanged. Sending or writing to a connected account needs a separate review.
+
 ### Manual decision flow
 
 1. **Review approval** opens the saved pending request and its backend-sanitized argument display.

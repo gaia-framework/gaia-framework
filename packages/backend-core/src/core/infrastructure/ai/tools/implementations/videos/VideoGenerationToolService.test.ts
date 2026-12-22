@@ -13,6 +13,7 @@ import { MetaVideoGenerationProvider } from '../../../videos/meta/MetaVideoGener
 import { SandVideoGenerationProvider } from '../../../videos/sand/SandVideoGenerationProvider.js';
 import { DefaultContentMediaService } from '../../../../../application/services/media/DefaultContentMediaService.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
+import { withinRun, type Operation } from '../../../../../../shared/utils/diagnostics/RunOperations.js';
 import { MediaAppServiceImpl } from '../../../../../application/services/media/MediaAppServiceImpl.js';
 import { VideoGenerationRequestService } from '../../../../../application/services/media/VideoGenerationRequestService.js';
 import { MediaRepositoryImpl } from '../../../../persistence/repositories/media/MediaRepositoryImpl.js';
@@ -620,6 +621,19 @@ describe('Video tool selection and canonical persistence', () => {
       },
     });
     expect(test.media.storeContentMedia.called).to.equal(false);
+  });
+
+  it('measures a rejected metadata write as a single failed save', async () => {
+    const test = setup();
+    const operations: Operation[] = [];
+    test.repository.updateGenerationDetails.rejects(new Error('private metadata write'));
+    await rejects(withinRun(() => test.service.generateVideo({ prompt: 'A marble', model: OMNI_VIDEO_MODEL }, 'owner'),
+      batch => operations.push(...batch.operations)),
+      { code: 'video_persistence_failed', retryable: false, outcome: 'unknown' });
+    expect(operations.filter(op => op.kind === 'media').map(op => [op.name, op.status])).to.deep.equal([
+      ['video_provider', 'completed'], ['video_save', 'failed'],
+    ]);
+    sinon.assert.calledOnce(test.google.generateVideo);
   });
 
   it('marks a completed paid result with failed storage as unknown and nonretryable', async () => {

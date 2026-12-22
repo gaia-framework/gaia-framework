@@ -1,6 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import LoginPage from './LoginPage';
 import { ApiClientError } from '../../services/AuthService';
 import userEvent from '@testing-library/user-event';
@@ -16,7 +16,8 @@ const {
   toastErrorMock,
   microsoftLoginRedirectMock,
   getCapabilitiesMock,
-  googleIdentityPropsMock,
+  createGoogleChallengeMock,
+  completeGoogleMock,
 } = vi.hoisted(() => ({
   loginWithCredentialsMock: vi.fn(),
   startPasskeyLoginMock: vi.fn(),
@@ -28,15 +29,8 @@ const {
   toastErrorMock: vi.fn(),
   microsoftLoginRedirectMock: vi.fn(),
   getCapabilitiesMock: vi.fn(),
-  googleIdentityPropsMock: vi.fn(),
-}));
-
-vi.mock('@gaia-framework/auth-ui', async () => ({
-  ...await vi.importActual<typeof import('@gaia-framework/auth-ui')>('@gaia-framework/auth-ui'),
-  GoogleIdentityButton: (props: Record<string, unknown>) => {
-    googleIdentityPropsMock(props);
-    return <button type="button">Continue with Google</button>;
-  },
+  createGoogleChallengeMock: vi.fn(),
+  completeGoogleMock: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -91,6 +85,8 @@ vi.mock('../../services/AuthService', async () => {
       loginWithCredentials = loginWithCredentialsMock;
       startPasskeyLogin = startPasskeyLoginMock;
       completePasskeyLogin = completePasskeyLoginMock;
+      createGoogleChallenge = createGoogleChallengeMock;
+      completeGoogle = completeGoogleMock;
       completeExternalIdentityClaim = completeExternalIdentityClaimMock;
       getCapabilities = getCapabilitiesMock;
     },
@@ -127,24 +123,61 @@ vi.mock('react-toastify', () => ({
 vi.mock('../../components/Modals/SignUpModal', () => ({ default: () => null }));
 vi.mock('../../components/Modals/ForgotPasswordModal', () => ({ default: () => null }));
 
+const loginCapabilities = {
+  methods: {
+    email: { enabled: true },
+    passkey: { enabled: true },
+    microsoft: { enabled: true },
+    apple: { enabled: false },
+    google: { enabled: false },
+  },
+  features: {
+    accountEmailChange: { enabled: true },
+    registrationEmailConfirmation: { enabled: true },
+    passwordRecovery: { enabled: true },
+  },
+};
+
+function setupGoogleLogin(clientId: string) {
+  const initialize = vi.fn();
+  const renderButton = vi.fn();
+  vi.stubGlobal('google', { accounts: { id: { initialize, renderButton } } });
+  vi.stubGlobal('__gaiaGoogleIdentityRuntime__', undefined);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+
+  let attempt = 0;
+  createGoogleChallengeMock.mockImplementation(async () => {
+    attempt += 1;
+    return {
+      challengeToken: `challenge-${attempt}`,
+      nonce: `nonce-${attempt}`,
+      expiresAt: '2099-01-01T00:00:00Z',
+    };
+  });
+
+  getCapabilitiesMock.mockResolvedValue({
+    ...loginCapabilities,
+    methods: {
+      ...loginCapabilities.methods,
+      google: {
+        enabled: true,
+        clientId,
+        redirectUri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
+        stateCookieDomain: 'gaiaframework.com',
+      },
+    },
+  });
+
+  return { initialize, renderButton };
+}
+
 describe('LoginPage', () => {
   it.beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
-    getCapabilitiesMock.mockResolvedValue({
-      methods: {
-        email: { enabled: true },
-        passkey: { enabled: true },
-        microsoft: { enabled: true },
-        apple: { enabled: false },
-        google: { enabled: false },
-      },
-      features: {
-        accountEmailChange: { enabled: true },
-        registrationEmailConfirmation: { enabled: true },
-        passwordRecovery: { enabled: true },
-      },
-    });
+    getCapabilitiesMock.mockResolvedValue(loginCapabilities);
   });
 
   it('shows account recovery entry points and pending-deletion recovery CTA after local login denial', async () => {
@@ -185,6 +218,17 @@ describe('LoginPage', () => {
     expect(view.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
     expect(view.getByRole('alert')).toHaveTextContent('Sign-in methods are temporarily unavailable');
     expect(view.queryByRole('status')).toBeNull();
+  });
+
+  it.each([true, false])('prioritizes one sign-in method when passkey support is %s', async (enabled) => {
+    getCapabilitiesMock.mockResolvedValueOnce({
+      ...loginCapabilities,
+      methods: { ...loginCapabilities.methods, passkey: { enabled } },
+    });
+
+    const view = render(<MemoryRouter><LoginPage /></MemoryRouter>);
+    const primary = await view.findByRole('button', { name: enabled ? 'Sign In with Passkey' : 'Sign In with Email' });
+    expect(view.getAllByRole('button').filter(button => button.classList.contains('btn-primary'))).toEqual([primary]);
   });
 
   it('restores the passkey action after a failed attempt', async () => {
@@ -277,7 +321,7 @@ describe('LoginPage', () => {
     expect(await waitFor(() => getByRole('heading', { name: 'Choose an account' }))).toBeInTheDocument();
     expect(getByText('Sign in with the GAIA account you want to use with this app.')).toBeInTheDocument();
     expect(getByRole('button', { name: 'Sign In with Email' })).toBeInTheDocument();
-    expect(getByRole('button', { name: /Continue with Microsoft Account/ })).toBeInTheDocument();
+    expect(getByRole('button', { name: 'Continue with Microsoft' })).toBeInTheDocument();
   });
 
   it('starts Microsoft sign-in once when a native OAuth client requests that method', async () => {
@@ -288,7 +332,7 @@ describe('LoginPage', () => {
     );
 
     expect(getByText('Opening Microsoft sign-in...')).toBeInTheDocument();
-    expect(queryByRole('button', { name: /Continue with Microsoft Account/ })).not.toBeInTheDocument();
+    expect(queryByRole('button', { name: 'Continue with Microsoft' })).not.toBeInTheDocument();
     await waitFor(() => expect(microsoftLoginRedirectMock).toHaveBeenCalledTimes(1));
     expect(microsoftLoginRedirectMock).toHaveBeenCalledWith({
       scopes: [],
@@ -317,7 +361,7 @@ describe('LoginPage', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(await waitFor(() => getByRole('button', { name: /Continue with Microsoft Account/ })));
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Continue with Microsoft' })));
 
     await waitFor(() => expect(microsoftLoginRedirectMock).toHaveBeenCalledWith({
       scopes: [],
@@ -326,49 +370,59 @@ describe('LoginPage', () => {
     }));
   });
 
-  it('uses Google redirect UX for hosted native OAuth while keeping normal web sign-in on popup UX', async () => {
-    getCapabilitiesMock.mockResolvedValue({
-      methods: {
-        email: { enabled: true },
-        passkey: { enabled: true },
-        microsoft: { enabled: true },
-        apple: { enabled: false },
-        google: {
-          enabled: true,
-          clientId: '123-example.apps.googleusercontent.com',
-          redirectUri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
-          stateCookieDomain: 'gaiaframework.com',
-        },
-      },
-      features: {
-        accountEmailChange: { enabled: true },
-        registrationEmailConfirmation: { enabled: true },
-        passwordRecovery: { enabled: true },
-      },
-    });
-
-    const nativeView = render(
+  it('shares the native Google redirect state across both button themes', async () => {
+    const { initialize, renderButton } = setupGoogleLogin('native-client');
+    render(
       <MemoryRouter initialEntries={['/login?native_oauth=1&prompt=login&redirect=%2Fapi%2Fv1%2Foauth%2Fauthorize']}>
         <LoginPage />
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(googleIdentityPropsMock).toHaveBeenCalled());
-    expect(googleIdentityPropsMock.mock.lastCall?.[0]).toMatchObject({
-      uxMode: 'redirect',
-      loginUri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
-      stateCookieDomain: 'gaiaframework.com',
-    });
-    nativeView.unmount();
-    googleIdentityPropsMock.mockClear();
+    await waitFor(() => expect(renderButton).toHaveBeenCalledTimes(2));
+    expect(initialize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ux_mode: 'redirect',
+      login_uri: 'https://api.gaiaframework.com/v1/auth/google/redirect',
+      state_cookie_domain: 'gaiaframework.com',
+    }));
+    for (const theme of ['outline', 'filled_black']) {
+      expect(renderButton).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({
+        theme,
+        state: 'challenge-1.nonce-1',
+        click_listener: expect.any(Function),
+      }));
+    }
+  });
 
-    render(
+  it('allows a fresh Google popup after canceling two-factor verification', async () => {
+    const { initialize, renderButton } = setupGoogleLogin('popup-client');
+    completeGoogleMock.mockResolvedValue({
+      requiresTotp: true,
+      primaryAuthMethod: 'federated',
+      challengeToken: 'second-factor',
+      expiresAt: '2099-01-01T00:00:00Z',
+    });
+
+    const view = render(
       <MemoryRouter initialEntries={['/login']}>
         <LoginPage />
       </MemoryRouter>,
     );
 
-    await waitFor(() => expect(googleIdentityPropsMock).toHaveBeenCalled());
-    expect(googleIdentityPropsMock.mock.lastCall?.[0]).toMatchObject({ uxMode: 'popup' });
+    await waitFor(() => expect(renderButton).toHaveBeenCalledTimes(2));
+    expect(initialize.mock.calls[0][0].ux_mode).toBe('popup');
+    await act(async () => {
+      initialize.mock.calls[0][0].callback({ credential: 'first' });
+    });
+    await userEvent.click(await view.findByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(initialize).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      initialize.mock.calls[1][0].callback({ credential: 'second' });
+    });
+    expect(completeGoogleMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      credential: 'second',
+      challengeToken: 'challenge-2',
+      nonce: 'nonce-2',
+    }));
   });
 });

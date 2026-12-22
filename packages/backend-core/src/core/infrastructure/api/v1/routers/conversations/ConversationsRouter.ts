@@ -1,6 +1,7 @@
 import express from 'express';
 import { ConversationController } from '../../controllers/conversations/ConversationController.js';
 import { MessagesController } from '../../controllers/messages/MessagesController.js';
+import { InteractiveStateController } from '../../controllers/messages/InteractiveStateController.js';
 import { inject, injectable } from 'inversify';
 import CoreTypes from '../../../../di/types.js';
 
@@ -11,6 +12,7 @@ export class ConversationRouter {
   constructor(
     @inject(CoreTypes.ConversationController) private readonly conversationController: ConversationController,
     @inject(CoreTypes.MessagesController) private readonly messagesController: MessagesController,
+    @inject(InteractiveStateController) private readonly interactiveState: InteractiveStateController,
   ) {
     this.initializeRoutes();
   }
@@ -30,6 +32,7 @@ export class ConversationRouter {
     
     this.router.get('/:conversationId/messages', (req, res) => this.messagesController.getMessages(req, res));
     this.router.post('/:conversationId/messages', (req, res) => this.messagesController.addMessage(req, res));
-
+    this.router.get('/:conversationId/messages/:messageId/interactive-state/:invocationId', (req, res) => this.interactiveState.handle(req, res));
+    this.router.put('/:conversationId/messages/:messageId/interactive-state/:invocationId', (req, res) => this.interactiveState.handle(req, res));
   }
 }

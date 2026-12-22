@@ -1,3 +1,4 @@
+import { openAnthropicStream } from '../../anthropic/AnthropicInference.js';
 import { trimTrailingSlashes } from "../../../../../../../shared/utils/trimSlashes.js";
 import { hasMediaRetrievalTools } from '../../../context/MediaRetrievalAvailability.js';
 import type { ToolExecutionContext } from "../../../../../../domain/models/tools/ToolExecutionContext.js";
@@ -14,7 +15,7 @@ import { ConfigService } from "@gaia-framework/config";
 import { ToolProcessor } from "../../../../tools/processing/ToolProcessor.js";
 import { ToolReference } from "../../../../../../domain/models/tools/ToolReference.js";
 import { buildAnthropicMessagesTools } from "../../anthropic/AnthropicMessagesToolAdapter.js";
-import { resolveAnthropicMaxTokens, resolveAnthropicOutputConfig, resolveAnthropicSummaryOutputConfig, resolveAnthropicThinkingPolicy } from "../../anthropic/AnthropicThinkingPolicy.js";
+import { resolveAnthropicRequestBudget, resolveAnthropicOutputConfig, resolveAnthropicSummaryOutputConfig } from "../../anthropic/AnthropicThinkingPolicy.js";
 import { classifyAnthropicErrorForLogging } from "../../anthropic/AnthropicErrorPolicy.js";
 import { collectAnthropicMessageStream, type AnthropicMessageStream } from "../../anthropic/AnthropicMessageStream.js";
 
@@ -42,6 +43,15 @@ export class AzureAnthropicService {
     return new AnthropicFoundry({ apiKey, baseURL: toAnthropicFoundryBaseURL(endpoint) });
   }
 
+  private openStream(
+    modelId: string, body: Anthropic.Messages.MessageStreamParams,
+    options?: ReturnType<typeof modelRequestOptions>, onIncompleteUsage?: ToolExecutionContext['onModelUsage'],
+  ) {
+    const baseModel = resolveAzureModelBaseModel(this.configService, modelId);
+
+    return openAnthropicStream(modelId, this.getAnthropicClient(modelId), body, options, onIncompleteUsage, baseModel);
+  }
+
   private requireModelInfo(modelId: string): LLMInfo {
     const modelInfo = this.getModelMap().get(modelId);
     if (!modelInfo) {
@@ -61,16 +71,15 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Anthropic.Messages.MessageCreateParamsNonStreaming {
     const policyModel = resolveAzureModelBaseModel(this.configService, modelInfo.id);
-    const thinkingPolicy = resolveAnthropicThinkingPolicy(policyModel, maxTokens, toolExecutionContext);
+
     return {
       model: modelInfo.providerModel,
-      max_tokens: resolveAnthropicMaxTokens(maxTokens, modelInfo.defaultSettings?.maxTokens, thinkingPolicy.minimumMaxTokens, toolExecutionContext),
+      ...resolveAnthropicRequestBudget(modelInfo, maxTokens, toolExecutionContext, policyModel),
       messages: [...messages],
       tools: includeTools
         ? buildAnthropicMessagesTools(this.toolProcessor, tools)
         : undefined,
       system: modelInfo.supportsInstructions ? instructions ?? undefined : undefined,
-      thinking: thinkingPolicy.thinking,
       output_config: resolveAnthropicOutputConfig(policyModel, reasoningEffort),
     };
   }
@@ -89,7 +98,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Promise<Anthropic.Messages.Message> {
     try {
-      return await collectAnthropicMessageStream(this.getAnthropicClient(model).messages.stream(
+      return await collectAnthropicMessageStream(this.openStream(model,
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model),
@@ -101,6 +110,7 @@ export class AzureAnthropicService {
           reasoningEffort,
         ),
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       ));
 
     } catch (error) {
@@ -113,7 +123,7 @@ export class AzureAnthropicService {
 
   async summarizeContext(messages: readonly Anthropic.Messages.MessageParam[], model: LLMInfo,
     instructions: string, maxTokens: number, signal?: AbortSignal): Promise<Anthropic.Messages.Message> {
-    return collectAnthropicMessageStream(this.getAnthropicClient(model.id).messages.stream({
+    return collectAnthropicMessageStream(this.openStream(model.id, {
       model: model.providerModel,
       messages: [...messages],
       system: instructions,
@@ -134,7 +144,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): Promise<Anthropic.Messages.Message> {
     try {
-      return await collectAnthropicMessageStream(this.getAnthropicClient(model.id).messages.stream(
+      return await collectAnthropicMessageStream(this.openStream(model.id,
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model.id),
@@ -146,6 +156,7 @@ export class AzureAnthropicService {
           reasoningEffort,
         ),
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       ));
 
     } catch (error) {
@@ -166,7 +177,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): AnthropicMessageStream {
     try {
-      return this.getAnthropicClient(model).messages.stream(
+      return this.openStream(model,
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model),
@@ -178,6 +189,7 @@ export class AzureAnthropicService {
           reasoningEffort,
         ),
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       );
     } catch (error) {
       this.loggerService.error("Azure Anthropic message stream creation failed.", {
@@ -198,7 +210,7 @@ export class AzureAnthropicService {
     reasoningEffort?: ReasoningEffort,
   ): AnthropicMessageStream {
     try {
-      return this.getAnthropicClient(model.id).messages.stream(
+      return this.openStream(model.id,
         this.buildMessageRequest(
           messages,
           this.requireModelInfo(model.id),
@@ -210,6 +222,7 @@ export class AzureAnthropicService {
           reasoningEffort,
         ),
         modelRequestOptions(abortSignal, toolExecutionContext),
+        toolExecutionContext?.onModelUsage,
       );
     } catch (error) {
       this.loggerService.error("Azure Anthropic tool stream creation failed.", {

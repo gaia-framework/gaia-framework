@@ -1,3 +1,4 @@
+import { followCandidate } from '../../../domain/MailFollowUp.js';
 import { z } from 'zod';
 import { SourceError } from '../SourceChecks.js';
 import type { MicrosoftGraphGateway } from '../../../../integrations/application/ports/providers/MicrosoftGraphGateway.js';
@@ -348,9 +349,13 @@ export class MailInsights implements Connector {
           kind: 'mail',
           label,
           description:
-            'Review only threads explicitly named by ID in follow-up commitments. No mail is sent.',
+            'Check only threads you follow in Desk or name by ID in a follow-up commitment. No mail is sent.',
         },
         read: async (ctx, signal) => {
+          const personal = !ctx.scope.projectId && !ctx.scope.assistantId && !ctx.account.settings.shadow;
+          const watched = personal ? (ctx.account.continuity?.mailFollowUps ?? [])
+            .filter(row => row.source === id && row.createdAt >= consentSince(ctx.account, id))
+            .flatMap(row => followCandidate(row, ctx.now)) : [];
           const linked = linkedThreads(ctx, account, accounts);
           if (linked.size > 5) ctx.failed?.(id, new SourceError('incomplete'));
           const rows = await collectBounded(
@@ -370,8 +375,8 @@ export class MailInsights implements Connector {
             signal,
             (error) => ctx.failed?.(id, error),
           );
-          if (rows.length) await verifyAccount(this.office, userId, account, capability);
-          return rows;
+          if (rows.length || watched.length) await verifyAccount(this.office, userId, account, capability);
+          return [...watched, ...rows];
         },
       };
     });

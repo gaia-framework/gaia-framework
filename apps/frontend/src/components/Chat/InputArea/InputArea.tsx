@@ -1,3 +1,4 @@
+import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -5,6 +6,8 @@ import type { ChangeEvent, KeyboardEvent } from 'react';
 import './InputArea.css';
 import { useQueuedRunMessage } from './useQueuedRunMessage';
 import HeadsetMicIcon from '@mui/icons-material/HeadsetMic';
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { toast } from 'react-toastify';
 import { useMessages } from '../../../hooks/useMessages';
@@ -23,7 +26,7 @@ import useModels from '../../../hooks/useModels';
 import { useConversation } from '../../../hooks/useConversation';
 import { useAssistant } from '../../../hooks/useAssistant';
 import { useRunToolNames } from '../../../hooks/useRunToolNames';
-import { allowsResolvedTool } from '../../../utils/runTools';
+import { allowsResolvedTool, personalChatTools } from '../../../utils/runTools';
 import { useRunActivity } from '../../../hooks/useRunActivity';
 import { createConversationTitle } from '../../../utils/stringUtils';
 import logger from '../../../utils/logger';
@@ -124,7 +127,6 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     consumeRetryDraft = () => undefined,
   } = useMessages();
   const { settings } = useSettings();
-  const runToolNames = useRunToolNames();
   const voiceInput = useVoiceComposerInput(activeConversationId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -176,9 +178,15 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
   const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
   const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
+  const { runToolNames, onRequestScope, requested } = useRunToolNames(
+    inputModel?.supportsTools === true && !inputConversation?.assistantId && !voiceInput.active && !switchingChats,
+    draft.interactiveRequestScope,
+  );
   // Personal tool preferences apply only when the selected native image model can call tools.
   const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
-  const chatTools = nativeImagesOnly && !activeAssistantId && !currentAssistant ? [] : runToolNames;
+  const chatTools = !activeAssistantId && !currentAssistant
+    ? personalChatTools(runToolNames, inputModel?.supportsTools, nativeImagesOnly)
+    : runToolNames;
   const attachmentLabel = voiceInput.active ? 'Attach images' : 'Attach images, audio or MP4 videos';
   const attachmentIssueId = useId();
   const mediaTray = useRef<HTMLDivElement>(null);
@@ -438,7 +446,10 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     if (!id) throw new Error('Conversation creation did not return an ID.');
 
     const target = store.forKey(`chat:${id}`);
-    target.update({ text: submitted.text, files: submitted.files, images: submitted.images, submitting: true });
+    target.update({
+      text: submitted.text, files: submitted.files, images: submitted.images,
+      interactiveRequestScope: submitted.interactiveRequestScope, submitting: true,
+    });
     const snapshot = target.get();
     entry.removeSubmitted(submitted);
     entry.update({ submitting: false });
@@ -744,6 +755,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
             setSelection({ scope: selectionScope, id });
           }} />
           {desktopActions}
+          <a className="icon-button" href={import.meta.env.BASE_URL + "desk"} target="_blank" rel="noopener noreferrer"
+            title="Desk" aria-label="Open Desk in a new tab"><InboxOutlined fontSize="small" /></a>
 
           <button
             className="icon-button"
@@ -756,6 +769,16 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
 
           {activeConversationId && <VoiceConversationHistory key={`voice-history:${activeConversationId}`} conversationId={activeConversationId} />}
           {activeConversationId && <ConversationSubagentsButton />}
+          {onRequestScope && (
+            <button type="button" className="interactive-request"
+              aria-label="Interactive answer for this message" aria-pressed={requested}
+              title="Allow the model to use interactive controls for this message"
+              disabled={draft.submitting || isUpdatingConversationModel || followUp.queued}
+              onClick={() => entry.update({ interactiveRequestScope: requested ? undefined : onRequestScope })}>
+              {requested ? <CheckRoundedIcon aria-hidden /> : <DashboardOutlinedIcon aria-hidden />}
+              Interactive
+            </button>
+          )}
 
           <div className="send-button">
             <GenerationSettingsMenu

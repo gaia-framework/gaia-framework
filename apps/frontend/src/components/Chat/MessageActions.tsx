@@ -9,6 +9,8 @@ import { MessageMoreActions } from './MessageMoreActions';
 
 interface MessageActionsProps {
   readonly message: ChatMessage;
+  readonly inspectionConversationId?: string;
+  readonly inspectionRunId?: string;
   readonly showOriginalActions: boolean;
   readonly hasAssistantTextContent: boolean;
   readonly hasRecordedAudio: boolean;
@@ -42,9 +44,10 @@ export function MessageActions(props: MessageActionsProps) {
     sessionId, playbackLabel, playbackActive, playbackLoading, copied, onReadAloud, onCopy } = props;
   const hasSources = hasViewableWebSources(message);
   const hasOriginalContent = hasAssistantTextContent || hasRecordedAudio || Boolean(props.playbackDescription);
+  const runId = message.isStreaming ? undefined : props.inspectionRunId;
   const showActions = showOriginalActions || (!message.isStreaming && hasSources);
 
-  if (message.role !== 'assistant' || !showActions || (!hasOriginalContent && !hasSources)) return null;
+  if (message.role !== 'assistant' || (!runId && (!showActions || (!hasOriginalContent && !hasSources)))) return null;
 
   const showContentActions = showOriginalActions && hasOriginalContent;
   const copyLabel = copied ? 'Copied' : 'Copy';
@@ -60,6 +63,12 @@ export function MessageActions(props: MessageActionsProps) {
         {copied ? <CheckIcon /> : <ContentCopyIcon />}
       </button>
     </Tooltip>}
-    <MessageMoreActions webSources={message.webSources} sessionId={sessionId} entryId={message.realtime?.source?.entryId ?? undefined} />
+    <MessageMoreActions
+      conversationId={props.inspectionConversationId || message.conversationId}
+      runId={runId}
+      webSources={message.webSources}
+      sessionId={sessionId}
+      entryId={message.realtime?.source?.entryId ?? undefined}
+    />
   </div>;
 }

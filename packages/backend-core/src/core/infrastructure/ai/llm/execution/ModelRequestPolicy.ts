@@ -1,3 +1,5 @@
+import { accountedOutputTokens } from '../../../../domain/services/models/ModelService.js';
+import type { LLMInfo } from '../../../../domain/models/llms/LLMInfo.js';
 import type { ToolExecutionContext } from "../../../../domain/models/tools/ToolExecutionContext.js";
 import { createAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
 import type { ModelRequestUsage } from '../../../../domain/models/runs/ModelRequestUsage.js';
@@ -22,6 +24,13 @@ export function modelRequestOptions(signal?: AbortSignal | null, context?: ToolE
 
 export function delegatedOutputCap(maxTokens?: number | null, context?: ToolExecutionContext) {
   return maxTokens ?? (isAccountedModelRequest(context) ? 8192 : undefined);
+}
+
+/** A direct call without settings must still fit any existing durable reservation. */
+export function providerOutputTokens(model: LLMInfo | undefined, requestedMaxTokens?: number | null, context?: ToolExecutionContext): number {
+  if (requestedMaxTokens != null) return requestedMaxTokens;
+
+  return Math.min(accountedOutputTokens(model), delegatedOutputCap(undefined, context) ?? Infinity);
 }
 
 export function contextSummaryOutputCap(modelLimit: number | undefined, reservedTokens: number, context?: ToolExecutionContext): number | undefined {

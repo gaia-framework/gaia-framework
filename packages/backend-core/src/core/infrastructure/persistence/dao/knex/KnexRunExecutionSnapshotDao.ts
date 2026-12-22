@@ -1,4 +1,6 @@
-import { inject, injectable } from "inversify";
+import { runVersions } from './RunVersions.js';
+import { inject, injectable, optional } from "inversify";
+import type { ConfigService } from "@gaia-framework/config";
 import type { Knex } from "knex";
 import {
   PersistedStartRunInput,
@@ -34,6 +36,7 @@ interface SnapshotDeleteRow {
 @injectable()
 export class KnexRunExecutionSnapshotDao implements RunExecutionSnapshotDao {
   private readonly knexClient: Knex;
+  private readonly captureVersions: boolean;
 
   constructor(
     @inject(CoreTypes.LoggerService)
@@ -41,8 +44,10 @@ export class KnexRunExecutionSnapshotDao implements RunExecutionSnapshotDao {
     @inject(CoreTypes.KnexClient) knexClient: Knex,
     @inject(CoreTypes.MediaReferenceRecorder)
     private readonly mediaReferenceRecorder: MediaReferenceRecorder,
+    @inject(CoreTypes.ConfigService) @optional() config?: ConfigService,
   ) {
     this.knexClient = knexClient;
+    this.captureVersions = config?.getOptionalBoolean("observability.runDiagnostics.enabled") ?? true;
   }
 
   async save(
@@ -52,10 +57,12 @@ export class KnexRunExecutionSnapshotDao implements RunExecutionSnapshotDao {
     assertNoResolvedMediaForPersistence(input);
     const now = new Date();
     const payload = JSON.stringify(input);
+    const inspectionVersions = this.captureVersions ? JSON.stringify(runVersions(input)) : null;
 
     await this.knexClient.transaction(async trx => {
       await trx("run_execution_snapshots")
-        .insert({ runId, payload, createdAt: now, updatedAt: now })
+        // A re-save during recovery must not replace the original revision markers.
+        .insert({ runId, payload, inspectionVersions, createdAt: now, updatedAt: now })
         .onConflict("runId")
         .merge({ payload, updatedAt: now });
       await this.mediaReferenceRecorder.replaceReferences(trx, 'run_snapshot', runId, input);

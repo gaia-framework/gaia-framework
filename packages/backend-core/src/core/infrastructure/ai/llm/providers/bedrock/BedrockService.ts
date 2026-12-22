@@ -16,7 +16,7 @@ import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMP
 import CoreTypes from '../../../../di/types.js';
 import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
 import { isContextSizeRejection } from '../../execution/ContextOverflowRecovery.js';
-import { delegatedOutputCap } from '../../execution/ModelRequestPolicy.js';
+import { providerOutputTokens } from '../../execution/ModelRequestPolicy.js';
 import type { LocalLLMChatAdapter } from '../local/LocalLLMChatProviderService.js';
 import { BedrockCatalog, bedrockConfig, type BedrockModel } from './BedrockCatalog.js';
 import { bedrockMessages } from './BedrockMessages.js';
@@ -109,10 +109,7 @@ export class BedrockService implements LocalLLMChatAdapter {
       messages,
       system: model.supportsInstructions ? system : undefined,
       inferenceConfig: {
-        maxTokens: delegatedOutputCap(
-          options.settings?.maxTokens ?? model.defaultSettings?.maxTokens,
-          options.toolExecutionContext,
-        ),
+        maxTokens: providerOutputTokens(model, options.settings?.maxTokens, options.toolExecutionContext),
         temperature: options.settings?.temperature,
         topP: options.settings?.topP,
       },

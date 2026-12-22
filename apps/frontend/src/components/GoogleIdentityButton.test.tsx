@@ -48,7 +48,12 @@ describe('GoogleIdentityButton', () => {
     expect(renderButton).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['button', 'iframe'] as const)('keeps keyboard focus on the Google %s across a resize until the user moves away', async tag => {
+  it.each([
+    ['button', false],
+    ['iframe', false],
+    ['button', true],
+    ['iframe', true],
+  ] as const)('keeps focus on the visible Google %s across a resize (preloadBothThemes=%s)', async (tag, preloadBothThemes) => {
     const challenge = { challengeToken: 'focus-challenge', nonce: 'focus-nonce', expiresAt: '2099-01-01T00:00:00Z' };
     const renderButton = (host: HTMLElement) => { host.appendChild(document.createElement(tag)); };
     Object.defineProperty(window, 'google', { configurable: true, value: { accounts: { id: { initialize: vi.fn(), renderButton } } } });
@@ -65,17 +70,25 @@ describe('GoogleIdentityButton', () => {
     try {
       const view = render(<>
         <input aria-label="Other sign-in field" />
-        <GoogleIdentityButton clientId="focus-test" challengeScope={tag} createChallenge={() => Promise.resolve(challenge)}
-          complete={vi.fn()} focusOnLoad />
+        <GoogleIdentityButton
+          clientId="focus-test"
+          challengeScope={tag}
+          createChallenge={() => Promise.resolve(challenge)}
+          complete={vi.fn()}
+          theme="dark"
+          preloadBothThemes={preloadBothThemes}
+          focusOnLoad
+        />
       </>);
       const host = view.container.querySelector('.gaia-google-identity-button__host')!;
-      await waitFor(() => expect(host.querySelector(tag)).toBe(document.activeElement));
+      const visibleControl = () => Array.from(host.querySelectorAll(tag)).find(control => !control.closest('[hidden]'));
+      await waitFor(() => expect(visibleControl()).toBe(document.activeElement));
       expect((host as HTMLElement).tabIndex).toBe(-1);
       const original = document.activeElement;
 
       act(() => { width = 270; onResize(); });
       expect(original!.isConnected).toBe(false);
-      expect(document.activeElement).toBe(host.querySelector(tag));
+      expect(document.activeElement).toBe(visibleControl());
 
       const other = view.getByLabelText('Other sign-in field');
       other.focus();
@@ -153,6 +166,49 @@ describe('GoogleIdentityButton', () => {
     expect(renderButton).toHaveBeenLastCalledWith(expect.any(HTMLElement), expect.objectContaining({
       theme: 'filled_black',
     }));
+  });
+
+  it('switches preloaded themes without rebuilding Google controls or restarting sign-in', async () => {
+    const challenge = { challengeToken: 'login-token', nonce: 'theme-switch', expiresAt: '2099-01-01T00:00:00Z' };
+    const createChallenge = vi.fn().mockResolvedValue(challenge);
+    const complete = vi.fn().mockResolvedValue(undefined);
+    const initialize = vi.fn();
+    const renderButton = vi.fn((host: HTMLElement, options: { theme: string }) => {
+      const button = document.createElement('button');
+      button.textContent = options.theme;
+      host.appendChild(button);
+    });
+    Object.defineProperty(window, 'google', { configurable: true, value: { accounts: { id: { initialize, renderButton } } } });
+
+    const login = (theme: 'light' | 'dark') => (
+      <StrictMode>
+        <GoogleIdentityButton
+          clientId="login-theme"
+          createChallenge={createChallenge}
+          complete={complete}
+          theme={theme}
+          preloadBothThemes
+        />
+      </StrictMode>
+    );
+    const view = render(login('dark'));
+    const dark = await view.findByRole('button', { name: 'filled_black' });
+    expect(view.getAllByRole('button')).toHaveLength(1);
+
+    view.rerender(login('light'));
+    const light = view.getByRole('button', { name: 'outline' });
+    expect(dark).not.toBeVisible();
+    expect(dark.isConnected).toBe(true);
+
+    view.rerender(login('dark'));
+    expect(view.getByRole('button')).toBe(dark);
+    expect(light).not.toBeVisible();
+    expect(renderButton).toHaveBeenCalledTimes(2);
+    expect(initialize).toHaveBeenCalledOnce();
+    expect(createChallenge).toHaveBeenCalledOnce();
+
+    await act(async () => { initialize.mock.calls[0][0].callback({ credential: 'credential' }); });
+    expect(complete).toHaveBeenCalledExactlyOnceWith('credential', challenge);
   });
 
   it('keeps the provider button mounted when the parent supplies new callbacks', async () => {

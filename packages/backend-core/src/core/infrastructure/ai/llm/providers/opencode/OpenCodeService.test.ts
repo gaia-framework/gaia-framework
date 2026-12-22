@@ -190,7 +190,7 @@ describe("OpenCode inference", () => {
         });
         const request = { ...options, outputFormat: "json_object" as const, requireCompleteOutput: false };
         const response = streamed ? collect(provider.getResponseStream(request)) : provider.getResponse(request);
-        await assert.rejects(response, LLMResponseIncompleteError);
+        await assert.rejects(response, { name: "LLMResponseIncompleteError", outputLimitReached: finish === "length" });
       }
       assert.equal(execute.callCount, 0);
       assert.equal(fetch.callCount, 4);
@@ -260,6 +260,19 @@ describe("OpenCode inference", () => {
       assert.equal(consumed.callCount, 1);
     });
   }
+
+  it("uses the route output maximum when neither caller nor profile chooses a smaller amount", async () => {
+    const { service } = fixture();
+    const route = { ...model, maxContextLength: 128_000, maxOutputTokens: 32_768, defaultSettings: undefined };
+    const fetch = sinon.stub(globalThis, "fetch").resolves(Response.json(
+      choice({ role: "assistant", content: "OK" }, "stop", false),
+    ));
+
+    await service.complete([{ role: "user", content: "Hello" }], route, { ...options, settings: undefined });
+
+    const body = JSON.parse(String(fetch.firstCall.args[1]?.body));
+    assert.equal(body.max_completion_tokens, 32_768);
+  });
 
   it("validates the selected route's settings and supported inputs before inference", async () => {
     const { service, provider } = fixture();

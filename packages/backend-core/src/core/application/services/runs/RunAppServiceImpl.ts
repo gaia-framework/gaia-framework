@@ -1,3 +1,7 @@
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import { contextCounts, withinRun } from '../../../../shared/utils/diagnostics/RunOperations.js';
+import type { RunDiagnosticSink } from '../../../domain/ports/services/runs/RunDiagnosticSink.js';
+import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
 import { prepareMemoryRange } from '../../../domain/ports/services/RunMemoryContext.js';
 import { sourceText } from '../../../domain/services/memory/MemorySourceText.js';
 import { projectPendingRunApprovalForDelivery } from '../../../domain/services/runs/RunApprovalDeliveryProjection.js';
@@ -75,7 +79,7 @@ import { ImageEditingError, type ImageEditSelection } from '../../../domain/mode
 import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
-import { ModelService } from "../../../domain/services/models/ModelService.js";
+import { admissionContextWindow, type ModelService } from "../../../domain/services/models/ModelService.js";
 import { PromptsAppService } from "../prompts/PromptsAppService.js";
 import { ConversationContextService } from "../../../domain/services/index.js";
 import { RunEventSequenceGenerator } from "../../../domain/services/runs/RunEventSequenceGenerator.js";
@@ -90,6 +94,7 @@ import { RunLiveEventBuffer } from "../../../domain/services/runs/RunLiveEventBu
 import { Conversation } from "../../../domain/models/conversation/Conversation.js";
 import { Assistant } from "../../../domain/models/assistants/Assistant.js";
 import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
+import { inheritedToolSelection } from "../../../domain/services/tools/InheritedToolSelection.js";
 import { RunRecoverySnapshotService } from "../../../domain/services/runs/RunRecoverySnapshotService.js";
 import type { RunRecoverySnapshot } from "../../../domain/models/runs/RunRecoverySnapshot.js";
 import { RunApprovalDecisionAuditInput, RunApprovalService } from "../../../domain/services/runs/RunApprovalService.js";
@@ -199,6 +204,8 @@ export class RunAppServiceImpl implements RunAppService {
     @inject(CoreTypes.ToolAvailabilityService) @optional() private readonly toolAvailability?: ToolAvailabilityService,
     @inject(SharedTypes.ComputerAppService) @optional() private readonly computers?: ComputerAppService,
     @inject(CoreTypes.ImageEditingAppService) @optional() private readonly imageEditing?: ImageEditingAppService,
+    @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+    @inject(CoreTypes.RunDiagnosticSink) @optional() private readonly diagnostics?: RunDiagnosticSink,
   ) {}
 
 
@@ -450,7 +457,7 @@ export class RunAppServiceImpl implements RunAppService {
     automation?: AutomationRunIdentity & { runId: string; trigger?: Message },
     captureOwnerTurn?: true,
   ) {
-    return measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
+    const admit = () => measureLatency(this.loggerService, 'run.admission', { conversationId: dto.conversationId }, async () => {
       const startedAt = Date.now();
       const timings: Record<string, number> = {};
 
@@ -503,10 +510,15 @@ export class RunAppServiceImpl implements RunAppService {
         contextScope,
       } = await timeStep(
         "prepareRunExecutionContext",
-        () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation, captureOwnerTurn),
+        () => {
+          const prepare = () => this.prepareRunExecutionContext(dto, conversation, runId, voice, execution, automation, captureOwnerTurn);
+
+          return this.traces?.stage?.('prepare', prepare) ?? prepare();
+        },
       );
 
-      this.metricsService.incrementModelRequest(model);
+      contextCounts({ admittedMessages: trimmedMessageHistory.length });
+      recordTelemetry(() => this.metricsService.incrementModelRequest(model));
       const now = new Date();
 
       const run: Run = {
@@ -571,7 +583,9 @@ export class RunAppServiceImpl implements RunAppService {
       const firstToolProposal = matchVoiceProposal(voice, runId, savedTriggerMessage, {
         model, settings, instructions, tools, trimmedMessageHistory, contextScope,
       });
+      const traceContext = this.traces?.capture();
       const startRunInput = {
+        ...(traceContext && { traceContext }),
         ...(automation && 'phase' in automation && automation.phase === "evaluate" ? { watcherEvaluation: true as const } : {}),
         ...(firstToolProposal ? { firstToolProposal } : {}),
         ...(deferAudio && { deferAudio: true }),
@@ -730,6 +744,14 @@ export class RunAppServiceImpl implements RunAppService {
       };
 
     });
+
+    const execute = () => this.traces?.stage?.('admission', admit) ?? admit();
+    const sink = this.diagnostics;
+    if (!sink?.enabled) return execute();
+
+    return withinRun(execute, (batch, created) => {
+      if (created?.runId) sink.submit(created.runId, batch);
+    }, { phase: 'admission', observer: sink });
   }
 
   private async resolveRunPlacement(request: CreateRunRequestDto, startedAt: number, explicitPlacementOnly: boolean) {
@@ -833,7 +855,7 @@ export class RunAppServiceImpl implements RunAppService {
         tools,
         settings,
         preserveProjection: execution?.defaultContextBudget,
-        contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+        contextWindowTokens: admissionContextWindow(execution),
       },
     );
 
@@ -1544,8 +1566,8 @@ export class RunAppServiceImpl implements RunAppService {
 
       const contextScope = await this.scopes!.resolve(dto.userId, dto.conversationId, watcher?.contextScope);
 
-      const identityConversationId = (dto.origin ?? 'interactive') === 'interactive' && !watcher &&
-        conversation.purpose !== 'subagent' ? dto.conversationId : undefined;
+      const interactive = (dto.origin ?? 'interactive') === 'interactive' && !watcher && conversation.purpose !== 'subagent';
+      const identityConversationId = interactive ? dto.conversationId : undefined;
       const identityQuery = identityConversationId
         ? requestMessage.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ').slice(0, 512)
         : undefined;
@@ -1624,9 +1646,10 @@ export class RunAppServiceImpl implements RunAppService {
       const delegationEnabled = !watcher && !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
-      let selectedTools = this.resolveTools(dto.tools, conversation.tools, assistant?.tools);
+      const personalChat = interactive && !conversation.assistantId && !voice;
+      let selectedTools = this.resolveTools(personalChat, dto.tools, conversation.tools, assistant?.tools);
       if (contextScope.fresh) {
-        selectedTools = (selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+        selectedTools = (selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
           .filter(tool => !isMemoryToolReference(tool.name));
         instructions += '\n' + freshChatGuidance;
       } else if (conversation.workUpdates === 'on_request' && !watcher) {
@@ -1637,7 +1660,7 @@ export class RunAppServiceImpl implements RunAppService {
         instructions = [instructions, 'Use edit_image on the painted area of the first attached image. Omit the optional model argument; GAIA applies the editor selected by the user.'].filter(Boolean).join('\n');
       }
       const tools = delegationEnabled
-        ? [...(selectedTools ?? [...(this.toolCatalog?.names() ?? [])].map(name => ({ name })))
+        ? [...(selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
           .filter(tool => !isSubagentTool(tool.name)), ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
@@ -1694,7 +1717,7 @@ export class RunAppServiceImpl implements RunAppService {
             tools,
             settings,
             preserveProjection: execution?.defaultContextBudget,
-            contextWindowTokens: execution?.defaultContextBudget ? execution.context?.contextWindowTokens : undefined,
+            contextWindowTokens: admissionContextWindow(execution),
           },
         ),
       );
@@ -1855,23 +1878,15 @@ export class RunAppServiceImpl implements RunAppService {
   }
 
   private resolveTools(
+    personalChat: boolean,
     requestedTools?: ToolReference[] | null,
     conversationTools?: ToolReference[] | null,
     assistantTools?: ToolReference[] | null,
   ): ToolReference[] | undefined {
-    if (requestedTools !== undefined && requestedTools !== null) {
-      return requestedTools;
-    }
+    if (personalChat && requestedTools != null) return requestedTools;
 
-    if (conversationTools !== undefined && conversationTools !== null) {
-      return conversationTools;
-    }
-
-    if (assistantTools !== undefined && assistantTools !== null) {
-      return assistantTools;
-    }
-
-    return undefined;
+    const inherited = requestedTools ?? conversationTools ?? assistantTools;
+    return inherited ? inheritedToolSelection(inherited, this.toolCatalog) : undefined;
   }
 
   private async appendAndPublish(event: RunEvent, run?: Run): Promise<void> {
@@ -1942,10 +1957,30 @@ export class RunAppServiceImpl implements RunAppService {
           await step('voiceAuthority', async () => this.voiceGuard?.assertCurrent(runId, userId));
       }
 
-      const request = decision === "approved"
-        ? await step('recordDecision', () => this.runApprovalService!.approve(runId, approvalRequestId, userId, audit))
-        : await step('recordDecision', () => this.runApprovalService!.reject(runId, approvalRequestId, userId, audit));
+      const recordDecision = async () => {
+        const saved = decision === "approved"
+          ? await step('recordDecision', () => this.runApprovalService!.approve(runId, approvalRequestId, userId, audit))
+          : await step('recordDecision', () => this.runApprovalService!.reject(runId, approvalRequestId, userId, audit));
 
+        // Record only accepted decisions and keep their log on the approval span, before any requeue.
+        recordTelemetry(() => {
+          const elapsed = saved.decidedAt && saved.createdAt
+            ? saved.decidedAt.getTime() - saved.createdAt.getTime()
+            : Number.NaN;
+          const waitMs = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
+
+          recordTelemetry(() => this.traces?.observeApproval?.({
+            runId, traceContext: snapshot.input.traceContext, decision, waitMs, gatedCalls: saved.gatedToolCalls.length,
+          }));
+
+          this.metricsService.incrementCounter('run_approval_decisions_total', 1, { decision });
+          if (waitMs != null) this.metricsService.recordHistogram('run_approval_wait_ms', waitMs, { decision });
+        });
+
+        return saved;
+      };
+
+      const request = await (this.traces?.stage?.('approval', recordDecision, snapshot.input) ?? recordDecision());
       const voice = snapshot.input.voice;
 
       const control = voice !== undefined

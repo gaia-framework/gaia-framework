@@ -32,6 +32,7 @@ describe('Together AI serverless chat', () => {
 
     assert.equal(models, same);
     assert.deepEqual(models.map(item => item.id), ['togetherai/zai-org/GLM-5.3-Flash']);
+    assert.equal(models[0].defaultSettings?.maxTokens, undefined);
     sinon.assert.calledOnce(fetch);
   });
 

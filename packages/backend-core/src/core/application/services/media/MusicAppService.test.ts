@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withinRun, type Operation } from '../../../../shared/utils/diagnostics/RunOperations.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sinon from 'sinon';
@@ -133,9 +134,15 @@ describe('MusicAppService', () => {
     generateMusic.resolves({ bytes: Buffer.from('invalid'), mimeType: 'audio/wav' });
     validate.rejects(new Error('sensitive processing details'));
 
-    await assert.rejects(service.generate('owner', { prompt, editMediaId: source.id }), {
+    const operations: Operation[] = [];
+    await assert.rejects(withinRun(() => service.generate('owner', { prompt, editMediaId: source.id }),
+      batch => operations.push(...batch.operations)), {
       code: 'music_save_failed', status: 502, uncertain: true,
     });
+    assert.deepEqual(operations.filter(op => op.kind === 'media').map(op => [op.name, op.status]), [
+      ['music_provider', 'completed'], ['music_save', 'failed'],
+    ]);
+    assert.doesNotMatch(JSON.stringify(operations), /sensitive|private-session/);
     sinon.assert.calledOnce(generateMusic);
     const [params] = generateMusic.firstCall.args;
     assert.equal(params.continuation, source.metadata?.musicContinuation);

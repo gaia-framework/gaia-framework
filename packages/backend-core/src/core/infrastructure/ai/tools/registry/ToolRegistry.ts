@@ -103,10 +103,10 @@ export class ToolRegistry {
     return tool.isAvailableForUser ? tool.isAvailableForUser(functionName, userId, request) : true;
   }
 
-  public async prepareArguments(functionName: string, args: unknown, userId: string): Promise<unknown> {
+  public async prepareArguments(functionName: string, args: unknown, userId: string, scope?: ContextScope, runId?: string): Promise<unknown> {
     const tool = this.findToolForFunction(functionName);
 
-    return tool?.prepareArguments ? tool.prepareArguments(functionName, args, userId) : args;
+    return tool?.prepareArguments ? tool.prepareArguments(functionName, args, userId, scope, runId) : args;
   }
 
   private isToolEnabled(tool: Tool): boolean {
@@ -145,13 +145,11 @@ export class ToolRegistry {
     return this.findToolForFunction(functionName)?.requiresDurableRun === true;
   }
 
-  /**
-   * Get all available schemas from registered tools.
-   * @returns {FunctionToolSchema[]} - All tool schemas.
-   */
+  /** Default schemas offered when the caller omits its selection. */
   public getAllSchemas(): FunctionToolSchema[] {
     return this.tools
-      .filter(tool => this.isToolEnabled(tool) && tool.id !== 'subagents' && tool.id !== 'subagent_progress')
+      .filter(tool => !tool.requiresExplicitSelection && this.isToolEnabled(tool)
+        && tool.id !== 'subagents' && tool.id !== 'subagent_progress')
       .flatMap(tool => tool.getSchemas());
   }
 
@@ -265,9 +263,9 @@ export class ToolRegistry {
       .find(projector => projector !== undefined);
   }
 
-  public getAllSupportedTools(): SupportedTool[] {
+  public getAllSupportedTools(selection: 'all' | 'implicit' = 'all'): SupportedTool[] {
     return this.tools
-      .filter(tool => this.isToolEnabled(tool))
+      .filter(tool => (selection === 'all' || !tool.requiresExplicitSelection) && this.isToolEnabled(tool))
       .map(tool => ({
         id: tool.id,
         description: tool.description,

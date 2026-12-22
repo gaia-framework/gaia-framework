@@ -50,7 +50,7 @@ describe("UserAppServiceImpl", () => {
 
       expect(result).to.equal(user);
       sinon.assert.calledOnceWithExactly(userServiceMock.registerUser, dto, "1.2.3.4", "UA");
-      sinon.assert.calledWith(loggerMock.info, sinon.match.string);
+      sinon.assert.calledOnceWithExactly(loggerMock.info, "Registering user");
     });
   });
 

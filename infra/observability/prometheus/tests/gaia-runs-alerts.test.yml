@@ -1,0 +1,152 @@
+rule_files:
+  - ../rules/gaia-runs-alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: A queue backed up at 30 seconds can exceed the p95 alert threshold
+    interval: 30s
+    input_series:
+      - series: 'run_queue_wait_ms_milliseconds_bucket{dispatch_class="interactive",le="10000"}'
+        values: '0x26'
+      - series: 'run_queue_wait_ms_milliseconds_bucket{dispatch_class="interactive",le="30000"}'
+        values: '0+20x26'
+      - series: 'run_queue_wait_ms_milliseconds_bucket{dispatch_class="interactive",le="+Inf"}'
+        values: '0+20x26'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GaiaInteractiveQueueWaitP95High
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: scheduling
+            exp_annotations:
+              summary: Interactive queue wait p95 is high
+              description: The p95 interactive queue wait has stayed above 10 seconds for at least 10 minutes.
+
+  - name: A stale observer cannot raise a backlog alert or mask an active observer
+    interval: 30s
+    input_series:
+      - series: 'run_queue_sample_timestamp_seconds{dispatch_class="interactive",queue_name="chat",instance="old"}'
+        values: '0x25'
+      - series: 'run_queue_depth{dispatch_class="interactive",queue_name="chat",instance="old"}'
+        values: '90x25'
+      - series: 'run_queue_sample_timestamp_seconds{dispatch_class="interactive",queue_name="chat",instance="current"}'
+        values: '0+30x25'
+      - series: 'run_queue_depth{dispatch_class="interactive",queue_name="chat",instance="current"}'
+        values: '2x25'
+      - series: 'run_queue_sample_timestamp_seconds{dispatch_class="recovery",queue_name="retry",instance="current"}'
+        values: '0+30x25'
+      - series: 'run_oldest_queued_age_ms_milliseconds{dispatch_class="recovery",queue_name="retry",instance="current"}'
+        values: '310000x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GaiaInteractiveRunQueueBacklog
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GaiaQueueObservationStale
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GaiaRecoveryQueueAgeHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: recovery
+            exp_annotations:
+              summary: Recovery queue heads are aging
+              description: Observed recovery queue heads have been waiting for more than 5 minutes for at least 10 minutes.
+
+  - name: Missing snapshots are observable even after Collector expiration
+    interval: 30s
+    input_series:
+      - series: 'run_queue_sample_timestamp_seconds{dispatch_class="interactive",queue_name="chat"}'
+        values: '0 30 stale'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GaiaQueueObservationStale
+        exp_alerts:
+          - exp_labels:
+              dispatch_class: interactive
+              queue_name: chat
+              severity: warning
+              area: runs
+              component: scheduling
+            exp_annotations:
+              summary: Run queue observations are stale
+              description: No observer of chat has reported a recent sample. Check workers, Redis and the telemetry pipeline.
+
+  - name: Provider failures use a traffic floor and exclude cancellations
+    interval: 30s
+    input_series:
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="active",gaia_outcome="failed"}'
+        values: '0+3x25'
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="active",gaia_outcome="completed"}'
+        values: '0+7x25'
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="active",gaia_outcome="cancelled"}'
+        values: '0+50x25'
+      - series: 'gen_ai_client_inference_duration_seconds_count{gen_ai_provider_name="sparse",gaia_outcome="failed"}'
+        values: '0 1x24'
+      - series: 'run_tool_invocations_total{category="media",outcome="suspended"}'
+        values: '0+50x25'
+      - series: 'run_tool_replays_total{category="media",status="error"}'
+        values: '0+50x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: GaiaInferenceFailuresElevated
+        exp_alerts:
+          - exp_labels:
+              gen_ai_provider_name: active
+              severity: warning
+              area: runs
+              component: inference
+            exp_annotations:
+              summary: Elevated inference failure rate
+              description: More than 20% of inference attempts for active failed or were incomplete. Cancellations are excluded.
+      - eval_time: 12m
+        alertname: GaiaToolErrorsElevated
+        exp_alerts: []
+
+  - name: Collector queue pressure excludes idle exporters and zero capacity
+    interval: 30s
+    input_series:
+      - series: 'otelcol_exporter_queue_size{exporter="busy"}'
+        values: '81x16'
+      - series: 'otelcol_exporter_queue_capacity{exporter="busy"}'
+        values: '100x16'
+      - series: 'otelcol_exporter_queue_size{exporter="disabled"}'
+        values: '1x16'
+      - series: 'otelcol_exporter_queue_capacity{exporter="disabled"}'
+        values: '0x16'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GaiaCollectorQueuePressure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: telemetry
+              exporter: busy
+            exp_annotations:
+              summary: Telemetry exporter queue above 80%
+              description: Check the downstream exporter and reduce pressure before the bounded buffer fills.
+
+  - name: Failed and refused signals can have identical collector labels
+    interval: 30s
+    input_series:
+      - series: 'otelcol_receiver_refused_log_records{receiver="otlp"}'
+        values: '0+1x12'
+      - series: 'otelcol_receiver_refused_spans{receiver="otlp"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GaiaCollectorSignalFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: runs
+              component: telemetry
+            exp_annotations:
+              summary: Telemetry pipeline reporting failures
+              description: Inspect receiver refusals and export failures. A failed attempt can still recover on retry.

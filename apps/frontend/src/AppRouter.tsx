@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { Link, matchPath, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { useAuth } from "./hooks";
 import { useTheme } from "./hooks/useTheme";
+import AuthProgress from './pages/Auth/AuthProgress';
 import { isAllowedAbsolutePostLoginRedirect } from "./utils/postLoginRedirect";
 import { integrationDetailProvider, integrationPath } from './components/Modals/Settings/integrations/navigation';
 import { getSettingsTabFromHash } from './components/Modals/Settings/settingsRoute';
@@ -19,6 +20,7 @@ const IntegrationsPage = lazy(() => import('./components/Modals/Settings/integra
 const ProjectsPage = lazy(() => import('./pages/Projects/ProjectsPage'));
 const TasksPage = lazy(() => import('./pages/Tasks/TasksPage'));
 const WatchersPage = lazy(() => import('./pages/Watchers/WatchersPage'));
+const DeskPage = lazy(() => import('./pages/Desk/DeskPage'));
 const ActivityPage = lazy(() => import('./pages/Activity/ActivityPage'));
 const InsightsPage = lazy(() => import('./pages/Insights/InsightsPage'));
 const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'));
@@ -36,17 +38,25 @@ const GoogleIdentityLinkPage = lazy(() => import('./pages/AccountAccess/GoogleId
 const MicrosoftIdentityLinkPage = lazy(() => import('./pages/AccountAccess/MicrosoftIdentityLinkPage'));
 const PasskeyAccountAccessPage = lazy(() => import('./pages/AccountAccess/PasskeyAccountAccessPage'));
 
-const RouteFallback: React.FC = () => {
-  const { theme } = useTheme();
-  return <div style={{ backgroundColor: theme === 'dark' ? '#181818' : '#f4f5f7', minHeight: '100vh' }} />;
-};
+const RouteFallback = () => <AuthProgress label="Loading GAIA…" />;
+
+function WorkspaceRoute({ children }: Readonly<React.PropsWithChildren>) {
+  const loading = (
+    <output className="d-flex flex-grow-1 align-items-center justify-content-center gap-2">
+      <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+      Loading page…
+    </output>
+  );
+
+  return <Suspense fallback={loading}>{children}</Suspense>;
+}
 
 const ProtectedAppShell: React.FC = () => {
   const { loggedIn, authResolved } = useAuth();
   const location = useLocation();
 
   if (!authResolved) {
-    return <RouteFallback />;
+    return <AuthProgress label="Checking your session…" />;
   }
 
   if (loggedIn) {
@@ -84,7 +94,7 @@ const PublicLoginPage: React.FC = () => {
     && (loginParams.has("login_method") || loginParams.get("prompt") === "login");
 
   if (!authResolved) {
-    return <RouteFallback />;
+    return <AuthProgress label="Checking your session…" />;
   }
 
   if (loggedIn && !requiresInteractiveNativeLogin) {
@@ -112,6 +122,7 @@ const pageTitles: Record<string, string> = {
   '/projects': 'Projects', '/projects/:projectId': 'Project', '/speech/:mode': 'Speech',
   '/computers': 'Computers',
   '/watchers': 'Watchers',
+  '/desk/:id?': 'Desk',
   '/activity': 'Activity',
   '/insights': 'Insights',
   '/workflows': 'Workflows',
@@ -156,29 +167,30 @@ const AppRouter: React.FC = () => {
       <Route path="/cli/authorize-operation" element={<Suspense fallback={<RouteFallback />}><CliOperationAuthorizationPage /></Suspense>} />
       <Route path="/cli/authorize" element={<Suspense fallback={<RouteFallback />}><CliAuthorizePage /></Suspense>} />
       <Route path="/" element={<ProtectedAppShell />}>
-        <Route index element={<Suspense fallback={<RouteFallback />}><ChatPage /></Suspense>} />
-        <Route path="conversations/:conversationId" element={<Suspense fallback={<RouteFallback />}><ChatPage /></Suspense>} />
-        <Route path="library" element={<Suspense fallback={<RouteFallback />}><LibraryPage /></Suspense>} />
-        <Route path="identity" element={<Suspense fallback={<RouteFallback />}><IdentityPage /></Suspense>} />
-        <Route path="assistants/:assistantId/identity" element={<Suspense fallback={<RouteFallback />}><IdentityPage /></Suspense>} />
-        <Route path="integrations/:provider?" element={<Suspense fallback={<RouteFallback />}><IntegrationsPage /></Suspense>} />
-        <Route path="projects" element={<ProjectsPage />} />
-        <Route path="projects/:projectId" element={<ProjectsPage />} />
-        <Route path="tasks" element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
-        <Route path="watchers" element={<Suspense fallback={<RouteFallback />}><WatchersPage /></Suspense>} />
-        <Route path="activity/:id?" element={<Suspense fallback={<RouteFallback />}><ActivityPage /></Suspense>} />
-        <Route path="insights/:id?" element={<Suspense fallback={<RouteFallback />}><InsightsPage /></Suspense>} />
-        <Route path="workflows" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
-        <Route path="workflows/:workflowId" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
-        <Route path="workflow-executions/:executionId" element={<Suspense fallback={<RouteFallback />}><WorkflowsPage /></Suspense>} />
-        <Route path="knowledge" element={<Suspense fallback={<RouteFallback />}><KnowledgePage /></Suspense>} />
-        <Route path="/prompts" element={<Suspense fallback={<RouteFallback />}><PromptsPage /></Suspense>} />
+        <Route index element={<WorkspaceRoute><ChatPage /></WorkspaceRoute>} />
+        <Route path="conversations/:conversationId" element={<WorkspaceRoute><ChatPage /></WorkspaceRoute>} />
+        <Route path="library" element={<WorkspaceRoute><LibraryPage /></WorkspaceRoute>} />
+        <Route path="identity" element={<WorkspaceRoute><IdentityPage /></WorkspaceRoute>} />
+        <Route path="assistants/:assistantId/identity" element={<WorkspaceRoute><IdentityPage /></WorkspaceRoute>} />
+        <Route path="integrations/:provider?" element={<WorkspaceRoute><IntegrationsPage /></WorkspaceRoute>} />
+        <Route path="projects" element={<WorkspaceRoute><ProjectsPage /></WorkspaceRoute>} />
+        <Route path="projects/:projectId" element={<WorkspaceRoute><ProjectsPage /></WorkspaceRoute>} />
+        <Route path="tasks" element={<WorkspaceRoute><TasksPage /></WorkspaceRoute>} />
+        <Route path="watchers" element={<WorkspaceRoute><WatchersPage /></WorkspaceRoute>} />
+        <Route path="desk/:id?" element={<WorkspaceRoute><DeskPage /></WorkspaceRoute>} />
+        <Route path="activity/:id?" element={<WorkspaceRoute><ActivityPage /></WorkspaceRoute>} />
+        <Route path="insights/:id?" element={<WorkspaceRoute><InsightsPage /></WorkspaceRoute>} />
+        <Route path="workflows" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
+        <Route path="workflows/:workflowId" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
+        <Route path="workflow-executions/:executionId" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
+        <Route path="knowledge" element={<WorkspaceRoute><KnowledgePage /></WorkspaceRoute>} />
+        <Route path="/prompts" element={<WorkspaceRoute><PromptsPage /></WorkspaceRoute>} />
         <Route path="speech" element={<Navigate to="/speech/transcription" replace />} />
-        <Route path="speech/:mode" element={<Suspense fallback={<RouteFallback />}><SpeechPage /></Suspense>} />
+        <Route path="speech/:mode" element={<WorkspaceRoute><SpeechPage /></WorkspaceRoute>} />
         <Route path="translation" element={<Navigate to="/speech/translation" replace />} />
         <Route path="transcription" element={<Navigate to="/speech/transcription" replace />} />
-        <Route path="connected-devices" element={<Suspense fallback={<RouteFallback />}><ConnectedDevicesPage /></Suspense>} />
-        <Route path="computers" element={<Suspense fallback={<RouteFallback />}><ComputersPage /></Suspense>} />
+        <Route path="connected-devices" element={<WorkspaceRoute><ConnectedDevicesPage /></WorkspaceRoute>} />
+        <Route path="computers" element={<WorkspaceRoute><ComputersPage /></WorkspaceRoute>} />
       </Route>
       <Route path="/reset-password" element={<Suspense fallback={<RouteFallback />}><ResetPasswordPage /></Suspense>} />
       <Route path="/recover-account" element={<Suspense fallback={<RouteFallback />}><RecoverAccountPage /></Suspense>} />

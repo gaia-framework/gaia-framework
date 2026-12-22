@@ -24,8 +24,10 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Google Gemini](#google-gemini)
 - [Azure Foundry deployments](#azure-foundry-deployments) and [Azure OpenAI streaming](#azure-openai-streaming)
 - [Anthropic messages and tools](#anthropic-messages-and-tools)
+  - [Claude Opus 5.6 and Sonnet 5.6](#claude-opus-56-and-sonnet-56)
 - [Chat Completions provider contract](#chat-completions-provider-contract)
 - [OpenAI Responses tool contract](#openai-responses-tool-contract)
+- [Output budgets](#output-budgets) and [context metadata](#context-metadata)
 - [Ollama Cloud](#ollama-cloud)
 - [Local models](#local-models), including [Ollama](#ollama) and [LM Studio](#lm-studio)
 - [Adding a new LLM provider](#adding-a-new-llm-provider)
@@ -253,7 +255,9 @@ GAIA lists paid text-chat models from the workspace's authenticated OpenCode Mod
 
 Tool calls, reasoning settings, and image input depend on the selected model. GAIA can request a strict JSON schema when the model advertises structured output. For a task that only needs a JSON object, such as citation review, GAIA can also ask the model for JSON in the prompt and validate the returned object before using it.
 
-GAIA uses the smaller of the catalog's context and input limits when both are present, then reserves space for output. The default output allowance is the smallest of 4,096 tokens, the model's output limit, and one quarter of that window.
+GAIA uses the smaller of the catalog's context and input limits when both are present.
+It reserves the route's output limit when it fits. See [Output budgets](#output-budgets) for
+the fallback used when the route offers almost the entire window for output.
 
 To test tool calling with your own key, run the following from the repository root. It makes billed requests, tests both buffered and streamed tool calls, and sends a small PNG when the selected model supports vision. Set `OPENCODE_LIVE_TEST_MODEL` to use a different tool-capable OpenCode route.
 
@@ -316,7 +320,7 @@ Changing models never carries an incompatible browser preference forward.
 | GPT-5.2 Pro, GPT-5.5 Pro | medium, high, xhigh |
 | GPT-5.6, Sol, Terra, Luna | none, low, medium, high, xhigh, max |
 | GPT-5 Chat Latest and retained audio/transcription entries | no explicit reasoning |
-| Claude Fable 5/5.1, Opus 4.7/4.8/5/5.5, Sonnet 5/5.5, Haiku 5.5 | low, medium, high, xhigh, max |
+| Claude Fable 5/5.1/5.2, Opus 4.7/4.8/5/5.5/5.6, Sonnet 5/5.5/5.6, Haiku 5.5 | low, medium, high, xhigh, max |
 | Claude Opus 4.6, Sonnet 4.6 | low, medium, high, max |
 | Claude Haiku 4.5 | no explicit reasoning effort |
 
@@ -609,12 +613,28 @@ GOOGLE_LLM_PROVIDER_ENABLED=true
 GOOGLE_AI_API_KEY=replace-with-your-key
 ```
 
-The text catalog includes Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
+The text catalog includes Gemini Helium, Gemini 4 Neon, Hydrogen, Carbon, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, 3.5 Flash, 3.5 Flash Lite, 3.1 Flash Lite,
 3.1 Pro Preview, and 3 Flash Preview. The conversational image catalog includes Nano Banana 2
 Lite, Nano Banana 2, Nano Banana 2.1, Nano Banana 3, and Nano Banana Pro under their provider model IDs. Retired Gemini 2.x,
 Gemma, Imagen, and shut-down preview entries are not retained as aliases. A saved unsupported model
 selection therefore follows GAIA's normal model-resolution policy rather than silently invoking a
 different Google model under the old name.
+
+### Gemini Helium
+
+Choose **Gemini Helium** in the model picker or set the model ID to
+`google/gemini-helium` for the Gemini API. For [Vertex AI](../using-gaia/google-vertex-ai.md),
+use `vertex/gemini-helium` with `VERTEX_LOCATION=global` or `VERTEX_LOCATION=us`.
+Helium is unavailable on the `eu` endpoint. Both routes use the existing provider credentials.
+
+GAIA supports text, image and video input, streamed text, function calls, approvals and structured
+JSON output. Google chooses how to process each video, using static sampling for short clips
+and agentic processing for long recordings. Other models keep their existing video settings.
+
+Choose `minimal`, `low`, `medium`, `high` or `xhigh` reasoning. Omitting the setting uses Google's
+`high` default. Helium shares a 1,048,576-token window across input, thinking and output.
+GAIA defaults to the same 65,536-token output ceiling as its Gemini 4 models. See Google's [Helium guide](https://aistudio.google.com/docs/whats-new-gemini-helium)
+and [Cloud model card](https://docs.cloud.google.com/gemini/platform/models/gemini/helium).
 
 ### Gemini 4 models
 
@@ -625,12 +645,12 @@ function tools, approval recovery and native streaming. They are not image-gener
 Existing provider defaults and Gemini 3/Nano Banana behavior remain unchanged.
 
 Each model's input, thinking and output share a 1,048,576-token context. GAIA reserves output within
-that window and supports up to 65,536 output tokens, defaulting to 32,768. This release does not
+that window and defaults to the supported 65,536 output tokens. This release does not
 expose the model's larger 1M-output feature. The installed Google SDK handles continuation within
 the requested cap; cancellation applies to the whole generation, with a 20-minute Gemini 4 deadline
 and no automatic request retries. No provider conversation ID or continuation token is persisted.
 
-Automatic SDK continuation is enabled only for these Gemini 4 profiles. Legacy Gemini 3 and Nano Banana chat
+Automatic SDK continuation is enabled for these Gemini 4 profiles and Helium. Legacy Gemini 3 and Nano Banana chat
 models, and standalone Google image generation, retain their existing single-request behavior.
 
 All three models support `low`, `medium`, and `high` reasoning. Neon and Hydrogen also support `xhigh`.
@@ -827,10 +847,10 @@ provider.
 
 Azure `messages` deployments use the native Anthropic Messages stream exposed by Microsoft
 Foundry. Direct Anthropic and Azure Foundry therefore emit the same ordered GAIA text, visible
-reasoning, tool invocation, and completion events. Setting `providerStreamingEnabled: false`
-selects the non-streaming Messages request; `true` or an omitted value selects native streaming.
-GAIA does not retry a rejected or interrupted stream as a non-streaming request because doing so
-could repeat tool calls or other side effects.
+reasoning, tool invocation, and completion events. Both routes use the SDK's streaming
+transport. Setting `providerStreamingEnabled: false` buffers each response before delivery.
+With `true` or an omitted value, GAIA forwards events as they arrive. GAIA avoids replaying
+interrupted requests because a retry could repeat tool calls or other side effects.
 
 ## Anthropic Messages And Tools
 
@@ -862,11 +882,63 @@ Its default `metadata_only` mode excludes prompts and completions. Do not enable
 capture environment option unless the resulting telemetry storage is appropriate for that data.
 The 1.x SDK packages use the Apache-2.0 license; their license files are included in the packages.
 
-The direct Anthropic catalog includes Haiku 4.5, Opus 4.6/4.7/4.8, Sonnet 4.6, Sonnet/Opus/Fable 5,
-Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2. Models that have retired or are scheduled to retire during 2026
-are intentionally not advertised or accepted as catalog models. Azure Foundry has matching Claude
-templates, except Haiku 4.5, and remains deployment-driven: adding a template does not expose a model
-until its deployment is configured.
+### Claude Opus 5.6 and Sonnet 5.6
+
+For direct access, set `ANTHROPIC_LLM_PROVIDER_ENABLED=true` and `ANTHROPIC_API_KEY` on the
+backend. Select `anthropic/claude-opus-5-6` or `anthropic/claude-sonnet-5-6`. Existing model
+selections stay unchanged.
+
+For [Azure Foundry](#azure-foundry-deployments), set `AZURE_LLM_PROVIDER_ENABLED=true`,
+configure the resource connection and create the deployments in Foundry.
+Add the entries you use to `apps/backend/config.local.yaml`. With one configured connection
+and deployment names matching the model IDs, the template supplies the Messages API and limits.
+
+```yaml
+ai:
+  llm:
+    providers:
+      azure:
+        deployments:
+          claude-opus-5-6: {}
+          claude-sonnet-5-6: {}
+```
+
+Select `azure/claude-opus-5-6` or `azure/claude-sonnet-5-6`. To use a custom GAIA key and
+deployment name, replace the corresponding entry under `deployments` with an entry like this.
+
+```yaml
+team-sonnet:
+  template: claude-sonnet-5-6
+  deploymentName: my-sonnet-deployment
+  connection: eastus2
+```
+
+Here `azure/team-sonnet` sends `my-sonnet-deployment` to the configured `eastus2` connection
+and uses Sonnet 5.6 capabilities. Supply `connection` when you have multiple connections.
+Configuration layers merge deployment maps. Set `enabled: false` on an inherited entry to hide it.
+
+**Check hosting and data retention before sending requests.** Foundry offers Opus 5.6 only
+on Anthropic infrastructure. Opus 5.6 requires 30-day data retention on both routes unless
+your organization qualifies for zero data retention for this model. For Sonnet 5.6, choose
+Azure or Anthropic hosting in Foundry, subject to subscription and feature availability.
+GAIA leaves these settings to the provider. See [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry)
+and the [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+and [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide) migration guides.
+
+Both models accept text and images, return text and support tools. Each has a
+1,000,000-token context window and a 128,000-token output limit. Adaptive thinking is
+always on. Choose `low`, `medium`, `high`, `xhigh` or `max` reasoning effort. Both models
+default to `medium` when GAIA sends no effort setting.
+
+For direct Anthropic requests with a JSON schema, GAIA waits for a completed turn and
+reads the final text block. Claude 5.6 can return earlier blocks containing unfinished drafts.
+
+### Earlier Claude models
+
+The direct Anthropic catalog still includes Haiku 4.5, Opus 4.6/4.7/4.8, Sonnet 4.6,
+Sonnet/Opus/Fable 5, Fable 5.1 and 5.2, and Opus/Sonnet/Haiku 5.5.
+Azure Foundry has matching Claude templates except for Haiku 4.5. You can keep existing
+deployments such as `claude-opus-5-5` and `claude-fable-5-2` alongside the new entries.
 
 #### Removed Claude models
 
@@ -881,35 +953,19 @@ and `anthropic/claude-opus-4-5-20251101` are no longer catalog models, nor are t
   template no longer exists has no capability metadata, and backend startup fails unless it declares
   `maxContextLength`. Renaming a key does not provision a Foundry deployment, so point it at one that exists.
 
-For example, an existing Foundry deployment can be selected in application configuration:
+### Claude thinking and tool calls
 
-```yaml
-ai:
-  llm:
-    providers:
-      azure:
-        deployments:
-          claude-fable-5-2:
-            deploymentName: claude-fable-5-2
-          claude-opus-5-5:
-            deploymentName: claude-opus-5-5
-          team-fable:
-            template: claude-fable-5-1
-            deploymentName: my-fable-deployment
-```
+Portable context compaction normally omits the thinking mode. Fable, Opus 5.5 and 5.6, and Sonnet
+5.5 and 5.6 reject `thinking: { type: "disabled" }`. Models that support effort summarize at
+`low`. Thinking tokens count toward the summary's output allowance.
 
-Put this under `ai.llm.providers.azure` in `apps/backend/config.yaml`, or in an override file such as
-ignored `config.local.yaml`. Configuration layers merge object maps, so an override adds or replaces
-individual deployment entries and still inherits the rest from earlier files. Set `enabled: false`
-on an inherited entry to hide it. A map key that matches a built-in template, such as
-`claude-fable-5-2`, uses that template. Use `template` when the catalog key and the Foundry
-deployment name differ. Use the actual deployment names from the Foundry resource configured by the
-Azure project endpoint. The template determines capabilities, reasoning efforts and thinking policy
-independently of a custom deployment name. GAIA does not create the Foundry deployment.
-
-Portable context compaction sends each Claude summary without an explicit thinking mode, because Fable
-and Opus/Sonnet 5.5 reject `thinking: { type: "disabled" }`. Models that support effort summarize at
-`low`: always-on thinking shares the summary's bounded output allowance rather than enlarging it.
+Claude 5.6 checks signed thinking against the preceding messages, system prompt and tools.
+Compaction or a change in available tools can invalidate a signature. When replaying thinking
+on either route, GAIA sends the original blocks and uses Anthropic's
+[`thinking-binding-controls-2026-08-01` option](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+with adaptive thinking. Claude drops a mismatched block and any consecutive thinking blocks
+that follow it in the same turn. This can increase output token use. The same policy applies
+to direct Anthropic token counts.
 
 Claude can decline a request with `stop_reason: "refusal"`. GAIA surfaces that as a rejected provider
 request and does not retry on another model.
@@ -962,7 +1018,7 @@ existing intermediate-text approval behavior uses the same terminal-message inva
 
 Claude 4.6 uses adaptive thinking. Older reasoning-capable Claude models retain the bounded manual
 thinking policy already supported by GAIA. Claude Sonnet 5, Opus 5 and Fable 5 use provider-default
-adaptive behavior. Opus/Sonnet/Haiku 5.5, Fable 5.1, and Fable 5.2 explicitly use adaptive thinking with
+adaptive behavior. Opus/Sonnet 5.6, Opus/Sonnet/Haiku 5.5, Fable 5.1 and Fable 5.2 explicitly use adaptive thinking with
 `display: summarized` so their visible reasoning and tool-progress summaries reach GAIA's existing
 event stream. No manual thinking budgets or forced tool choice are sent for these models. The
 signed blocks stay unchanged during tool continuation, including blocks with empty display text.
@@ -975,10 +1031,6 @@ settings. Mythos 5.2 is not catalogued because it requires Anthropic's verificat
 See the [Opus 5.5 migration guide](https://platform.claude.com/docs/en/models/opus-5-5/migration-guide),
 the [Fable 5.1 migration guide](https://platform.claude.com/docs/en/models/fable-5-1/migration-guide),
 and the [Fable 5.2 overview](https://platform.claude.com/docs/en/models/fable-5-2/overview).
-
-Azure contains matching Claude 5 templates only for deployment validation. A model is exposed by
-the Azure catalog only when the operator adds a deployment using the matching template and the
-actual Foundry deployment name. GAIA does not create or infer Azure deployments.
 
 If Claude rejects a tool request for a missing `input_schema`, verify that the running backend was
 built with the typed Anthropic adapter and that the selected tool exists in GAIA's Tool Registry.
@@ -1019,14 +1071,52 @@ with an automatic container, and computer use only for compatible models. Unknow
 before a provider request. GAIA does not expose OpenAI `apply_patch` merely because it appears in the
 SDK's `Tool` union.
 
-The ordinary direct OpenAI chat catalog starts at GPT-5. GPT-3.5, GPT-4, and o-series chat and
-reasoning models are intentionally omitted. Existing GPT-4o audio-preview and transcription entries
-remain available through their established media paths; this policy does not change Realtime,
-speech, image, embedding, or moderation catalogs.
+The direct OpenAI chat catalog starts at GPT-5 and uses the Responses API. GPT-4o audio
+previews and transcription models are excluded from chat selection. Use the Speech catalog
+for transcription and text-to-speech. This change leaves Azure deployments and the separate
+Realtime, speech, image, embedding and moderation catalogs intact. Update scheduled
+tasks pinned to one of the removed chat IDs. GAIA reports `run_model_unavailable`
+if that ID is unavailable instead of silently routing the task to the default model.
 
 Responses tool failures follow the same complete-batch continuation rule as Chat Completions. The
 provider receives one `function_call_output` for each original call ID and may issue a corrected call
 on the next outer Responses turn. There is no provider-local recursive feedback loop.
+
+## Output budgets
+
+For a regular chat request, GAIA uses the caller's `settings.maxTokens` when supplied.
+Otherwise it uses a deployment or model default, then the model's known output limit.
+Local runtimes and routes with version-specific limits can have smaller defaults.
+For example, the unversioned Azure GPT-4o template defaults to 4,096 tokens. Set the
+deployment's `maxOutputTokens` to the limit supported by its version.
+
+When neither a default nor a known output limit is available, GAIA falls back to 8,192 tokens.
+You can change the fallback in the backend configuration or set
+`GAIA_FALLBACK_OUTPUT_TOKENS` with the stock configuration.
+
+```yaml
+ai:
+  llm:
+    options:
+      fallbackOutputTokens: 8192
+```
+
+GAIA keeps room for the prompt and conversation history. It aims to leave at least a
+quarter of the context window for input, up to 4,096 tokens. If the model's implicit
+output allowance leaves less room, GAIA reserves the smaller of the configured fallback
+and a quarter of the effective window for output. For example, a 16,384-token window
+with a model that normally allows 128,000 output tokens gets a 4,096-token allowance
+with the stock settings.
+
+An explicit limit must still fit the model and the available context. Some image models
+require reserving their full output because the provider does not expose a token limit.
+
+GAIA uses the resolved allowance to budget the prompt, reserve usage and submit the
+request. Responses can finish earlier. Larger allowances can trigger automatic compaction
+earlier or exhaust a shared Run budget sooner. Use a smaller explicit limit to keep more
+history or restrict potential usage. Compaction shortens input history. It cannot extend
+a reply that has already reached its output limit. If a provider reports that stop reason,
+GAIA returns `llm_output_limit_reached` so the caller can split the task or change the limit.
 
 ### Context Metadata
 
@@ -1038,8 +1128,8 @@ deployments without a built-in template must set `maxContextLength`.
 
 For backward-compatible catalog entries that omit context metadata, GAIA uses
 a conservative 32,768-token fallback and emits one sanitized warning per model.
-When neither the request nor model selects an output limit, GAIA reserves at
-most 4,096 tokens and no more than one quarter of the context for output.
+For automatic Runs with no output metadata, the stock [output fallback](#output-budgets)
+leaves 24,576 tokens for input in this window.
 
 See the official [Azure Responses streaming
 guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)

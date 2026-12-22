@@ -8,10 +8,14 @@ import { consumeFreshGuiActivityClaim, freshWorkspaceCommandClaim, markWorkspace
 import { workspaceCommandId } from '../../../../../shared/utils/workspaceCommandIdentity.js';
 import { SubagentBudgetAdmissionSuspended } from '../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
 import { SubagentStateError } from '../../../../domain/models/subagents/Subagent.js';
+import { withinRun, type OperationBatch } from '../../../../../shared/utils/diagnostics/RunOperations.js';
 import { flushLatencyDiagnostics } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { expect, use } from "chai";
 import chaiAsPromised from 'chai-as-promised';
 import sinon from "sinon";
+import { SpanStatusCode, trace } from '@opentelemetry/api';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { TelemetryMetricsService } from '../../../services/telemetry/TelemetryMetricsService.js';
 import { DefaultToolExecutor } from "./DefaultToolExecutor.js";
 import { ToolExecutor } from "../base/ToolExecutor.js";
 import { FunctionToolExecutor } from "./FunctionToolExecutor.js";
@@ -44,6 +48,19 @@ describe("DefaultToolExecutor", () => {
   });
 
   afterEach(() => sandbox.restore());
+
+  it('marks replays as observations without fabricating duration, counting calls or flagging loops', async () => {
+    const records: OperationBatch[] = [];
+    await withinRun(async () => {
+      for (let n = 0; n < 4; n++) executor.observeReplay('private-custom-tool', 'succeeded');
+    }, batch => records.push(batch));
+
+    expect(records[0].operations.slice(1).map(row => row.status)).to.deep.equal(Array(4).fill('replayed_succeeded'));
+    expect(records[0].operations[1]).not.to.have.property('durationMs');
+    expect(records[0].warnings).to.be.empty;
+    expect(JSON.stringify(records)).not.to.include('private-custom-tool');
+    sinon.assert.notCalled(functionToolExecutorStub.execute);
+  });
 
   it('mints one-use workspace custody only for a genuinely new pending claim across shell, file, Git and GUI actions', async () => {
     const examples = [
@@ -684,6 +701,108 @@ describe("DefaultToolExecutor", () => {
     } finally {
       flushLatencyDiagnostics();
     }
+  });
+
+  describe('tool telemetry', () => {
+    let metrics: sinon.SinonStubbedInstance<TelemetryMetricsService>;
+    let exporter: InMemorySpanExporter;
+    let provider: TracerProvider;
+    const invoke = (toolName: string) => executor.execute({
+      toolName, providerToolCallId: 'private-call', toolArguments: { topic: 'private-input' }, context: { userId: 'private-owner' },
+    });
+
+    beforeEach(() => {
+      exporter = new InMemorySpanExporter();
+      provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
+      sandbox.stub(trace, 'getTracer').returns(provider.getTracer('test'));
+      metrics = sandbox.createStubInstance(TelemetryMetricsService);
+      metrics.isEnabled.returns(true);
+      executor = new DefaultToolExecutor(functionToolExecutorStub, loggerServiceStub,
+        undefined, undefined, undefined, undefined, metrics);
+    });
+
+    afterEach(async () => { await provider.shutdown(); });
+
+    it('names only reviewed functions in traces and keeps metrics grouped by category', async () => {
+      functionToolExecutorStub.execute.resolves({ value: 'private-output' });
+      const cases = [
+        ['approval_safe_context_lookup', 'approval_demo'], ['approval_required_calculator', 'approval_demo'],
+        ['get_video_models', 'media'], ['workspace_exec', 'workspace'], ['subagent_message', 'subagent'],
+        ['web_search', 'web'], ['workspace_private', 'other'], ['personal_mcp_call_private', 'other'], ['constructor', 'other'],
+      ];
+      for (const [name] of cases) await invoke(name);
+
+      const spans = exporter.getFinishedSpans();
+      expect(spans).to.have.length(cases.length);
+      cases.forEach(([name, category], index) => {
+        expect(spans[index].name).to.equal('execute_tool');
+        expect(spans[index].attributes).to.deep.equal({
+          'gen_ai.operation.name': 'execute_tool', 'gaia.tool.category': category, 'gaia.outcome': 'completed',
+          ...(category === 'other' ? {} : { 'gen_ai.tool.name': name }),
+        });
+        const labels = { category, outcome: 'completed' };
+        expect(metrics.incrementCounter.getCall(index).args).to.deep.equal(['run_tool_invocations_total', 1, labels]);
+        expect(metrics.recordHistogram.getCall(index).args[2]).to.deep.equal(labels);
+      });
+    });
+
+    it('identifies replayed built-ins without counting another invocation', () => {
+      const parent = provider.getTracer('test').startSpan('attempt');
+      sandbox.stub(trace, 'getActiveSpan').returns(parent);
+      executor.observeReplay('approval_required_calculator', 'succeeded');
+      executor.observeReplay('subagent_private', 'failed');
+      parent.end();
+
+      expect(exporter.getFinishedSpans()[0].events.map(event => event.attributes)).to.deep.equal([
+        { category: 'approval_demo', status: 'succeeded', 'gen_ai.tool.name': 'approval_required_calculator' },
+        { category: 'other', status: 'failed' },
+      ]);
+      expect(metrics.incrementCounter.args).to.deep.equal([
+        ['run_tool_replays_total', 1, { category: 'approval_demo', status: 'succeeded' }],
+        ['run_tool_replays_total', 1, { category: 'other', status: 'failed' }],
+      ]);
+      sinon.assert.notCalled(functionToolExecutorStub.execute);
+    });
+
+    it('records GAIA error results without changing responses or interpreting custom results', async () => {
+      const result = { error: 'private-error' };
+      functionToolExecutorStub.execute.resolves(result);
+      expect(await invoke('approval_required_calculator')).to.equal(result);
+      expect(await invoke('private')).to.equal(result);
+
+      const [failure, custom] = exporter.getFinishedSpans();
+      expect(failure.status).to.deep.equal({ code: SpanStatusCode.ERROR });
+      expect(failure.attributes['gaia.outcome']).to.equal('error');
+      expect(custom.attributes['gaia.outcome']).to.equal('completed');
+      expect(metrics.incrementCounter.firstCall.args[2]).to.deep.equal({ category: 'approval_demo', outcome: 'error' });
+    });
+
+    it('distinguishes suspension, cancellation and thrown failures without exporting the exception', async () => {
+      for (const error of [new VoiceContextSuspended('task', 'hold', 'Cancelled a private event?'),
+        new OperationCancelledError(), new Error('private-error')]) {
+        functionToolExecutorStub.execute.rejects(error);
+        await expect(invoke('get_current_weather')).to.be.rejectedWith(error);
+      }
+      const spans = exporter.getFinishedSpans();
+      expect(spans.map(span => span.attributes['gaia.outcome'])).to.deep.equal(['suspended', 'cancelled', 'error']);
+      expect(spans.map(span => span.status)).to.deep.equal([
+        { code: SpanStatusCode.UNSET }, { code: SpanStatusCode.UNSET }, { code: SpanStatusCode.ERROR },
+      ]);
+    });
+  });
+
+  it('preserves fresh side effects when the meter fails during completion', async () => {
+    const metrics = { incrementCounter: sandbox.stub().throws(new Error('Telemetry offline')) };
+    const observed = new DefaultToolExecutor(functionToolExecutorStub, loggerServiceStub,
+      undefined, undefined, undefined, undefined, metrics as never);
+
+    functionToolExecutorStub.execute.resolves('committed');
+    const result = await observed.execute({ toolName: 'custom', toolArguments: {}, context: { userId: 'owner' } });
+
+    expect(result).to.equal('committed');
+    sinon.assert.calledOnce(functionToolExecutorStub.execute);
+    sinon.assert.calledOnceWithExactly(metrics.incrementCounter, 'run_tool_invocations_total', 1,
+      { category: 'other', outcome: 'completed' });
   });
 
   it("logs and executes a tool with its trusted context", async () => {

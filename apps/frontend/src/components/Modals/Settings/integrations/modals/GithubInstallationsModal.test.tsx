@@ -8,6 +8,7 @@ it('keeps the portaled installations dialog in the current Settings theme', () =
     <ThemeContext.Provider value={{ theme, toggleTheme: vi.fn() }}>
       <GithubInstallationsModal
         show
+        canLink
         installations={[]}
         connected={[]}
         linkingInstallationId={null}
@@ -18,7 +19,7 @@ it('keeps the portaled installations dialog in the current Settings theme', () =
   );
 
   const { container, rerender } = render(dialogIn('dark'));
-  const dialog = screen.getByRole('dialog', { name: 'Available GitHub App Installations' });
+  const dialog = screen.getByRole('dialog', { name: 'GitHub App installations' });
   expect(container).not.toContainElement(dialog);
   expect(dialog).toHaveClass('settings-nested-modal', 'github-installations-modal', 'dark');
 

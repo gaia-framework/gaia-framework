@@ -1,6 +1,6 @@
 import { executeCompatibleToolChat } from '../../execution/CompatibleToolChat.js';
 import { ChatCompletionService } from '../../../../services/chat/ChatCompletionService.js';
-import { reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
+import { providerOutputTokens, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
 import { cloudflareUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { CONTEXT_SUMMARY_INSTRUCTIONS } from '../../context/PortableContextAdapter.js';
 import { prepareProviderSingleCall } from '../../execution/ProviderChatExecution.js';
@@ -70,7 +70,10 @@ export class CloudflareLLMProvider extends BaseLLMProvider {
           return result.result.response;
         },
       });
-      const response = await this.cloudflareService.performRequest(mappedMessages, model, abortSignal, options.settings);
+      const response = await this.cloudflareService.performRequest(mappedMessages, model, abortSignal, {
+        ...options.settings,
+        maxTokens: providerOutputTokens(modelInfo, options.settings?.maxTokens, options.toolExecutionContext),
+      });
 
       await options.toolExecutionContext?.onModelUsage?.(cloudflareUsage(response));
 

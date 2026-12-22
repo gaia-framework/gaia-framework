@@ -3,6 +3,8 @@ import { getAnthropicReasoningEfforts } from "./AnthropicModelCapabilities.js";
 
 export const anthropicModelInfo: LLMInfo[] = [
   createAdaptiveClaudeModel('claude-fable-5-2', 'Claude Fable 5.2'),
+  createAdaptiveClaudeModel('claude-opus-5-6', 'Claude Opus 5.6'),
+  createAdaptiveClaudeModel('claude-sonnet-5-6', 'Claude Sonnet 5.6'),
   createAdaptiveClaudeModel('claude-opus-5-5', 'Claude Opus 5.5'),
   createAdaptiveClaudeModel('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
   createAdaptiveClaudeModel('claude-haiku-5-5', 'Claude Haiku 5.5'),

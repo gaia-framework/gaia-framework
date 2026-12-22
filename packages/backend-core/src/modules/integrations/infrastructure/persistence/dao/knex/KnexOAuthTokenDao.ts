@@ -3,6 +3,7 @@ import type { Knex } from "knex";
 import { OAuthTokenDao } from "../OAuthTokenDao.js";
 import { v4 as uuidv4 } from "uuid";
 import { OAuthToken, type OAuthRefreshUpdate } from "../../../../../../shared/domain/models/OAuthToken.js";
+import { AppError } from "../../../../../../shared/types/errorTypes.js";
 import { ConfigService } from "@gaia-framework/config";
 import { decrypt, encrypt } from "../../../../../../shared/utils/crypto.js";
 import CoreTypes from "../../../../../../core/infrastructure/di/types.js";
@@ -30,7 +31,7 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
     const results = await query;
     if (!results || results.length === 0) return [];
 
-    return results.map(result => this.toDomain(result));
+    return this.toUserCredentials(results);
   }
 
   async storeTokens(token: Omit<OAuthToken, 'id' | 'createdAt' | 'updatedAt'>, replaceGrant?: boolean): Promise<OAuthToken> {
@@ -113,7 +114,7 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
       query = query.andWhere({ provider });
     }
     const results = await query;
-    return results.map(result => this.toDomain(result));
+    return this.toUserCredentials(results);
   }
 
   async findById(id: string): Promise<OAuthToken | null> {
@@ -288,6 +289,10 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
   }
 
   async setPrimaryAccount(userId: string, provider: string, providerAccountId: string): Promise<void> {
+    if (provider === "github") {
+      return this.setPrimaryGitHubAccount(userId, providerAccountId);
+    }
+
     await this.knexClient('oauth_tokens')
       .where({ userId, provider })
       .update({
@@ -296,6 +301,34 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
           [providerAccountId]
         )
       });
+  }
+
+  private async setPrimaryGitHubAccount(userId: string, providerAccountId: string): Promise<void> {
+    const owner = { userId, provider: "github" };
+
+    await this.knexClient.transaction(async trx => {
+      // The same GitHub user ID can identify both a personal connection and an App authorization.
+      const rows = await trx<OAuthToken>("oauth_tokens")
+        .where(owner)
+        .select("id", "providerAccountId", "authType")
+        .orderBy("id")
+        .forUpdate();
+      const candidates = rows.filter(row =>
+        row.providerAccountId === providerAccountId && isGitHubAccount(row.authType)
+      );
+      const [target] = candidates;
+
+      if (!target) {
+        throw new AppError(404, "Account not found for this user and provider.", { code: "account_not_found" });
+      }
+      if (candidates.length > 1) {
+        throw new AppError(400, "This ID matches multiple GitHub connections.", { code: "ambiguous_account" });
+      }
+
+      await trx("oauth_tokens")
+        .where(owner)
+        .update({ isPrimary: trx.raw('"id" = ?', [target.id]) });
+    });
   }
 
   async updateMetadataByProviderAccountId(
@@ -344,12 +377,25 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
     return undefined;
   }
 
+  private toUserCredentials(rows: readonly OAuthToken[]): OAuthToken[] {
+    const credentials = rows.map(row => this.toDomain(row));
+    const githubPrimaries = credentials.filter(token => token.provider === "github" && token.isPrimary);
+
+    // Legacy ID collisions could mark both a user and an installation primary. Never choose by row order.
+    if (githubPrimaries.length > 1) {
+      for (const token of githubPrimaries) token.isPrimary = false;
+    }
+
+    return credentials;
+  }
+
   private toDomain(row: any): OAuthToken {
     const key = this.getEncryptionKey();
 
     return {
       ...row,
-      isPrimary: Boolean(row.isPrimary),
+      // Ignore primary flags on legacy GitHub App user grants, even before the next selection.
+      isPrimary: Boolean(row.isPrimary) && (row.provider !== "github" || isGitHubAccount(row.authType)),
       accessToken: row.accessToken ? decrypt(JSON.parse(row.accessToken), key) : undefined,
       refreshToken: row.refreshToken ? decrypt(JSON.parse(row.refreshToken), key) : undefined,
       expiresAt: row.expiresAt ? new Date(row.expiresAt) : undefined,
@@ -362,6 +408,10 @@ export class KnexOAuthTokenDao implements OAuthTokenDao {
       updatedAt: new Date(row.updatedAt),
     };
   }
+}
+
+function isGitHubAccount(authType: OAuthToken["authType"]): boolean {
+  return authType === "oauth" || authType === "app_installation";
 }
 
 function parseMetadata(value: unknown): Record<string, unknown> {

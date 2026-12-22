@@ -1,5 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { toast } from 'react-toastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MicrosoftIntegrationAccount } from '@gaia-framework/core-sdk';
 import type { IntegrationsService } from '../../../../../services/IntegrationsService';
@@ -21,6 +23,7 @@ function mockService() {
 }
 
 let service = mockService();
+vi.mock('react-toastify', () => ({ toast: { success: vi.fn() } }));
 vi.mock('../../../../../hooks/useServices', () => ({ useServices: () => ({ integrationsService: service }) }));
 vi.mock('../../../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'light' }) }));
 
@@ -35,11 +38,60 @@ function account(overrides: Partial<MicrosoftIntegrationAccount> = {}): Microsof
 
 beforeEach(() => {
   service = mockService();
+  vi.mocked(toast.success).mockClear();
   sessionStorage.clear();
   window.history.replaceState({}, '', '/#settings/integrations');
 });
 
 describe('Microsoft connections', () => {
+  it('keeps the legacy permission request when editing calendar access and versions new grants', async () => {
+    const connected = account();
+    service.listMicrosoftAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
+    const { result } = renderHook(() => useMicrosoftIntegrations(service));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.save(connected.providerAccountId, ['outlook.read']));
+    expect(service.setMicrosoftCapabilities).toHaveBeenLastCalledWith(connected.providerAccountId, ['outlook.read']);
+    await act(() => result.current.save(connected.providerAccountId, ['contacts.read']));
+    expect(service.setMicrosoftCapabilities).toHaveBeenLastCalledWith(connected.providerAccountId, ['contacts.read'], 2);
+  });
+
+  function completeConsent(connected: MicrosoftIntegrationAccount) {
+    sessionStorage.setItem(microsoftTransactionKey, 'txn');
+    window.history.replaceState({}, '', '/?integrationProvider=microsoft&integrationTxnId=txn#settings/integrations');
+    service.getMicrosoftTransaction.mockResolvedValue({
+      txnId: 'txn', provider: 'microsoft', status: 'connected', providerAccountId: connected.providerAccountId,
+    });
+    service.listMicrosoftAccounts.mockResolvedValue({ accounts: [connected], defaults: {} });
+  }
+
+  it('confirms a verified Microsoft connection once, even when the service is refreshed', async () => {
+    completeConsent(account());
+    const { result, rerender } = renderHook(current => useMicrosoftIntegrations(current), {
+      initialProps: service, wrapper: StrictMode,
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(toast.success).toHaveBeenCalledWith('Microsoft connection updated.', { autoClose: 3000 });
+    expect(result.current.notice).toBeUndefined();
+    expect(sessionStorage.getItem(microsoftTransactionKey)).toBeNull();
+
+    const refreshed = mockService();
+    rerender(refreshed);
+    await waitFor(() => expect(result.current.accounts).toHaveLength(0));
+    expect(refreshed.getMicrosoftTransaction).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledOnce();
+  });
+
+  it('shows the reconnect action instead of reporting a successful connection', async () => {
+    completeConsent(account({ reconnectRequired: true }));
+    render(<MicrosoftIntegrationCard />);
+
+    expect(await screen.findByText('Reconnect required')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Review permissions' })).toBeEnabled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('keeps a Google callback and its pending transaction untouched', async () => {
     sessionStorage.setItem(googleTransactionKey, 'google-txn');
     window.history.replaceState({}, '', '/?integrationProvider=google&integrationTxnId=google-txn#settings/integrations');

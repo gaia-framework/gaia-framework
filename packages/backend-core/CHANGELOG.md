@@ -1,5 +1,71 @@
 # @gaia-framework/backend-core
 
+## 7.15.0
+
+### Minor Changes
+
+- aa03cb1: Add an owner-scoped Run inspection endpoint and SDK client for retained timeline, approval, context and usage data. Extend optional OpenTelemetry reporting with agent execution, inference, voice and queue diagnostics. Use matched HTTP routes, bounded metric dimensions and filtered trace exports.
+- 3f9522b: Inspect retained conversations across model changes, tool requests and subagents. Add owner-scoped configuration revisions, optional client measurement coverage and separate telemetry for reported costs and deployment estimates. Apply the conversation inspection database migration before upgrading the API and workers.
+- c7c6428: Extend Run inspection with execution intervals, subagent accounting, diagnostics and owner feedback. Add a filtered evaluation sample endpoint and opt-in, batched client timing reports. Apply the included database migration before updating workers. Client timing reports default to off.
+- f7d04dd: Add Claude Opus 5.6 and Claude Sonnet 5.6 to Anthropic and Azure Foundry, with configurable Azure deployments and five reasoning effort levels.
+- 274c861: Add Gemini Helium to Google Gemini and to Vertex AI in `global` and `us`, with five reasoning levels and automatic video processing.
+- bdc86a8: Save and restore private interactive answer selections across devices. The Messages client supports revision-checked updates and reset without changing the original conversation transcript.
+- 6c84528: Add Desk to manage contacts, private documents and drafts, review Google and Microsoft actions, and opt in to Insights follow-ups for sent mail.
+  
+  Prepare, revise and review mail and file operations from chat or supported voice calls. Add approved reply tracking and inbox schedules, and let clients open verified original messages in Gmail and Outlook.
+  
+  Recheck saved recipients before mail and calendar writes, keep contacts linked across To, Cc and Bcc edits, and retain older unfinished reviews. Honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
+  
+  Number grouped inbox excerpts to match each original message link. Keep the matching sender linked when turning a draft into a reply. Handle Gmail threads with unlabeled messages while still verifying the original sent message.
+  
+  Preserve sent-mail filters and the fields needed to revise a pending Desk action. Distinguish a batch stopped before dispatch from an unconfirmed provider write.
+  
+  Resume scheduled Gmail checks after temporary quota limits. Stop follow-ups and briefings if the connected mailbox disappears during a check, even if the same account later reconnects.
+  
+  Recheck linked address book permissions before dispatching email or calendar invitations. Offer reply tracking only for sent messages with a usable recipient and thread.
+  
+  Protect private Desk editors when another browser tab switches accounts. Clients can send `expectedOwnerId` during preparation to reject a changed session before storing a proposal.
+- bdc86a8: Tool authors can set `requiresExplicitSelection` to keep a tool discoverable while excluding it from default chat, agent and voice tool selections.
+
+### Patch Changes
+
+- b5c3a55: Use model output limits for chat by default, align automatic compaction and request accounting, and identify replies truncated by an output limit. Configure the fallback for unknown model limits with `ai.llm.options.fallbackOutputTokens`. Remove GPT-4o audio preview and transcription entries from the OpenAI chat catalog while retaining Speech support.
+- 5a01d85: Register Google and Vertex realtime event handlers synchronously so they are ready when a voice session starts.
+- f0534e7: GitHub tools now use the selected primary account even when the same GitHub user has authorized both the GitHub App and personal OAuth.
+
+## 7.15.0-rc.0
+
+### Minor Changes
+
+- aa03cb1: Add an owner-scoped Run inspection endpoint and SDK client for retained timeline, approval, context and usage data. Extend optional OpenTelemetry reporting with agent execution, inference, voice and queue diagnostics. Use matched HTTP routes, bounded metric dimensions and filtered trace exports.
+- 3f9522b: Inspect retained conversations across model changes, tool requests and subagents. Add owner-scoped configuration revisions, optional client measurement coverage and separate telemetry for reported costs and deployment estimates. Apply the conversation inspection database migration before upgrading the API and workers.
+- c7c6428: Extend Run inspection with execution intervals, subagent accounting, diagnostics and owner feedback. Add a filtered evaluation sample endpoint and opt-in, batched client timing reports. Apply the included database migration before updating workers. Client timing reports default to off.
+- f7d04dd: Add Claude Opus 5.6 and Claude Sonnet 5.6 to Anthropic and Azure Foundry, with configurable Azure deployments and five reasoning effort levels.
+- 274c861: Add Gemini Helium to Google Gemini and to Vertex AI in `global` and `us`, with five reasoning levels and automatic video processing.
+- bdc86a8: Save and restore private interactive answer selections across devices. The Messages client supports revision-checked updates and reset without changing the original conversation transcript.
+- 6c84528: Add Desk to manage contacts, private documents and drafts, review Google and Microsoft actions, and opt in to Insights follow-ups for sent mail.
+  
+  Prepare, revise and review mail and file operations from chat or supported voice calls. Add approved reply tracking and inbox schedules, and let clients open verified original messages in Gmail and Outlook.
+  
+  Recheck saved recipients before mail and calendar writes, keep contacts linked across To, Cc and Bcc edits, and retain older unfinished reviews. Honor cancelled mailbox checks and temporary pauses. Distinguish skipped work from unconfirmed writes during recovery.
+  
+  Number grouped inbox excerpts to match each original message link. Keep the matching sender linked when turning a draft into a reply. Handle Gmail threads with unlabeled messages while still verifying the original sent message.
+  
+  Preserve sent-mail filters and the fields needed to revise a pending Desk action. Distinguish a batch stopped before dispatch from an unconfirmed provider write.
+  
+  Resume scheduled Gmail checks after temporary quota limits. Stop follow-ups and briefings if the connected mailbox disappears during a check, even if the same account later reconnects.
+  
+  Recheck linked address book permissions before dispatching email or calendar invitations. Offer reply tracking only for sent messages with a usable recipient and thread.
+  
+  Protect private Desk editors when another browser tab switches accounts. Clients can send `expectedOwnerId` during preparation to reject a changed session before storing a proposal.
+- bdc86a8: Tool authors can set `requiresExplicitSelection` to keep a tool discoverable while excluding it from default chat, agent and voice tool selections.
+
+### Patch Changes
+
+- b5c3a55: Use model output limits for chat by default, align automatic compaction and request accounting, and identify replies truncated by an output limit. Configure the fallback for unknown model limits with `ai.llm.options.fallbackOutputTokens`. Remove GPT-4o audio preview and transcription entries from the OpenAI chat catalog while retaining Speech support.
+- 5a01d85: Register Google and Vertex realtime event handlers synchronously so they are ready when a voice session starts.
+- f0534e7: GitHub tools now use the selected primary account even when the same GitHub user has authorized both the GitHub App and personal OAuth.
+
 ## 7.14.0
 
 ### Minor Changes

@@ -195,6 +195,10 @@ import { MemoryRepositoryImpl } from '../persistence/repositories/memory/MemoryR
 import { KnexMemorySearchRepository } from '../persistence/repositories/memory/KnexMemorySearchRepository.js';
 import { KnexMemoryEmbeddingProjectionRepository } from '../persistence/repositories/memory/KnexMemoryEmbeddingProjectionRepository.js';
 import { MessageRepositoryImpl } from '../persistence/repositories/messages/MessageRepositoryImpl.js';
+import { KnexInteractiveStateRepository } from '../persistence/repositories/messages/KnexInteractiveStateRepository.js';
+import type { InteractiveStateRepository } from '../../domain/ports/repositories/conversations/InteractiveStateRepository.js';
+import { InteractiveStateAppService } from '../../application/services/messages/InteractiveStateAppService.js';
+import { InteractiveStateController } from '../api/v1/controllers/messages/InteractiveStateController.js';
 import { AzureBlobStorageService } from '../services/storage/azure/AzureBlobStorageService.js';
 import { AzureContainerInstanceService } from '../services/compute/azure/AzureContainerInstanceService.js';
 import { FileShareService, AzureFileShareService } from '../services/storage/azure/AzureFileShareService.js';
@@ -559,6 +563,9 @@ import { RunExecutionSnapshotRepository } from '../../domain/ports/repositories/
 import { RunApprovalRepository } from '../../domain/ports/repositories/runs/RunApprovalRepository.js';
 import { ToolInvocationRepository } from '../../domain/ports/repositories/tools/ToolInvocationRepository.js';
 import { RunProcessingLeaseRepository } from '../../domain/ports/repositories/runs/RunProcessingLeaseRepository.js';
+import type { RunInspectionReader } from '../../application/services/runs/RunInspectionReader.js';
+import { RunInspectionService } from '../../application/services/runs/RunInspectionService.js';
+import { KnexRunInspectionReader } from '../persistence/repositories/runs/KnexRunInspectionReader.js';
 import { RunWorkReader } from '../../application/services/runs/RunWorkReader.js';
 import { KnexRunWorkReader } from '../persistence/repositories/runs/KnexRunWorkReader.js';
 import { RunRepositoryImpl } from '../persistence/repositories/runs/RunRepositoryImpl.js';
@@ -574,6 +581,7 @@ import { RunEventRepositoryImpl } from '../persistence/repositories/runs/RunEven
 import { RunRecoveryProjectionRepository } from '../../domain/ports/repositories/runs/RunRecoveryProjectionRepository.js';
 import { RunEngine } from '../../domain/services/runs/RunEngine.js';
 import { NativeRunEngine } from '../../domain/services/runs/NativeRunEngine.js';
+import { RunDiagnosticStore } from '../services/runs/RunDiagnosticStore.js';
 import { TracedRunEngine, OpenTelemetryRunTraceContext } from '../services/runs/TracedRunEngine.js';
 import { RunRecoveryProjectionService } from '../../domain/services/runs/RunRecoveryProjectionService.js';
 import { RunRecoveryService } from '../../domain/services/runs/RunRecoveryService.js';
@@ -759,6 +767,7 @@ export function registerCore(container: Container) {
   container.bind<AzureFoundryService>(CoreTypes.AzureFoundryService).to(AzureFoundryService).inSingletonScope();
   container.bind(NativeRunEngine).toSelf().inSingletonScope();
   container.bind(CoreTypes.RunTraceContext).to(OpenTelemetryRunTraceContext).inSingletonScope();
+  container.bind(CoreTypes.RunDiagnosticSink).to(RunDiagnosticStore).inSingletonScope();
   container.bind<RunEngine>(CoreTypes.RunEngine).to(TracedRunEngine).inSingletonScope();
   container.bind<RunIntakePolicy>(CoreTypes.RunIntakePolicy).to(ConfigDrivenRunIntakePolicy).inSingletonScope();
   container.bind<EventSourcedRunRecoverySnapshotService>(CoreTypes.EventSourcedRunRecoverySnapshotService).to(EventSourcedRunRecoverySnapshotService).inSingletonScope();
@@ -1359,6 +1368,9 @@ export function registerCore(container: Container) {
   // Repositories
   container.bind<ConversationParticipantStateRepository>(CoreTypes.ConversationParticipantStateRepository).to(ConversationParticipantStateRepositoryImpl).inSingletonScope();
   container.bind<MessageRepository>(CoreTypes.MessageRepository).to(MessageRepositoryImpl).inSingletonScope();
+  container.bind<InteractiveStateRepository>(CoreTypes.InteractiveStateRepository).to(KnexInteractiveStateRepository).inSingletonScope();
+  container.bind(InteractiveStateAppService).toSelf().inSingletonScope();
+  container.bind(InteractiveStateController).toSelf().inTransientScope();
   container.bind<ConversationRepository>(CoreTypes.ConversationRepository).to(ConversationRepositoryImpl).inSingletonScope();
   container.bind<MemoryRepository>(CoreTypes.MemoryRepository).to(MemoryRepositoryImpl).inSingletonScope();
   container.bind<MemorySearchRepository>(CoreTypes.MemorySearchRepository).to(KnexMemorySearchRepository).inSingletonScope();
@@ -1374,6 +1386,8 @@ export function registerCore(container: Container) {
   container.bind<AssistantRepository>(CoreTypes.AssistantRepository).to(AssistantRepositoryImpl).inSingletonScope();
   container.bind<MediaRepository>(CoreTypes.MediaRepository).to(MediaRepositoryImpl).inSingletonScope();
   container.bind<PromptsRepository>(CoreTypes.PromptsRepository).to(PromptRepositoryImpl).inSingletonScope();
+  container.bind<RunInspectionReader>(CoreTypes.RunInspectionReader).to(KnexRunInspectionReader).inSingletonScope();
+  container.bind(RunInspectionService).toSelf().inSingletonScope();
   container.bind<RunWorkReader>(CoreTypes.RunWorkReader).to(KnexRunWorkReader).inSingletonScope();
   container.bind<RunRepository>(CoreTypes.RunRepository).to(RunRepositoryImpl).inSingletonScope();
   container.bind<VoiceRepository>(CoreTypes.VoiceRepository).to(VoiceRepositoryImpl).inSingletonScope();

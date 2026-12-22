@@ -8,6 +8,7 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ComposerDraftProvider, useComposerDraft } from '../../../contexts/ComposerDrafts';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
+import { interactivePreferenceKey } from '../../../hooks/useInteractivePreference';
 
 vi.mock('../Voice/VoiceConversationHistory', () => ({ VoiceConversationHistory: () => null }));
 
@@ -192,6 +193,15 @@ describe('InputArea', () => {
       pendingInstructions: null,
       setPendingInstructions: vi.fn(),
     });
+  });
+
+  it('opens Desk in a separate tab without replacing the current chat', () => {
+    render(<InputArea />);
+    const link = screen.getByRole('link', { name: 'Open Desk in a new tab' });
+
+    expect(link).toHaveAttribute('title', 'Desk');
+    expect(link).toHaveAttribute('href', '/desk');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('removes the previous conversation desktop action when switching chats with voice history', () => {
@@ -755,6 +765,39 @@ describe('InputArea', () => {
     await waitFor(() => expect(services.runChatService.sendMessageWithRunStream).toHaveBeenCalled());
 
     expect(services.runChatService.sendMessageWithRunStream.mock.calls[0][2].tools).toEqual(tools);
+  });
+
+  it('applies Interactive to one submitted message and keeps the request armed if the run cannot start', async () => {
+    localStorage.setItem(interactivePreferenceKey('owner-a')!, 'on-request');
+    const model = useModelsMock().selectedModel;
+    useModelsMock.mockReturnValue({ ...useModelsMock(), modelCatalog: [{ id: model, supportsTools: true }] });
+    const services = useServicesMock();
+    services.toolService = { listTools: vi.fn().mockResolvedValue([{
+      id: 'interactiveAnswers', provider: 'gaia-framework', functions: [{ name: 'present_ui' }],
+    }]) };
+    const send = services.runChatService.sendMessageWithRunStream;
+    send.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ text: 'ok', runId: 'started', finalStatus: 'completed' });
+
+    render(<InputArea />);
+    const toggle = await screen.findByRole('button', { name: 'Interactive answer for this message' });
+    const input = screen.getByPlaceholderText('Type your message');
+    const sendButton = () => screen.getByRole('button', { name: 'Send message' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    fireEvent.change(input, { target: { value: 'Help me budget' } });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(input).toHaveValue('Help me budget');
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));
+    expect(send.mock.calls[1][0]).toBe('Help me budget');
+    expect(send.mock.calls[1][2].tools).toEqual(['present_ui']);
+    fireEvent.change(input, { target: { value: 'Next' } });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send.mock.calls[2][2].tools).toEqual([]);
   });
 
   it('sends native image turns without inherited tools even when image tools are enabled in Settings', async () => {

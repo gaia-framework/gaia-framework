@@ -75,6 +75,8 @@ const CoreTypes = {
   UserConversationEventPublisher: Symbol.for('UserConversationEventPublisher'),
   RunsDao: Symbol.for('RunsDao'),
   RunWorkReader: Symbol.for('RunWorkReader'),
+  RunDiagnosticSink: Symbol.for('RunDiagnosticSink'),
+  RunInspectionReader: Symbol.for('RunInspectionReader'),
   RunRepository: Symbol.for('RunRepository'),
   RunEventRepository: Symbol.for('RunEventRepository'),
   RunAppService: Symbol.for('RunAppService'),
@@ -324,6 +326,7 @@ const CoreTypes = {
   UserDao: Symbol.for('UserDao'),
   // Repositories
   MessageRepository: Symbol.for('MessageRepository'),
+  InteractiveStateRepository: Symbol.for('InteractiveStateRepository'),
   ConversationRepository: Symbol.for('ConversationRepository'),
   ConversationParticipantStateRepository: Symbol.for('ConversationParticipantStateRepository'),
   AssistantRepository: Symbol.for('AssistantRepository'),

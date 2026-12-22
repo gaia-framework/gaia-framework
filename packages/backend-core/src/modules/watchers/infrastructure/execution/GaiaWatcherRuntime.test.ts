@@ -57,6 +57,22 @@ describe("GaiaWatcherRuntime", () => {
     assert.equal(executor.execute.firstCall.args[0].context.userId, "owner");
   });
 
+  it("blocks explicit-only tools on creation and during unattended observations, lookups and actions", async () => {
+    const { runtime, registry, executor, runs } = setup();
+    registry.findToolForFunction.withArgs("related").returns({ id: "panel", requiresExplicitSelection: true });
+    const saved = { ...watcher, observe: { ...source, function: "related", toolId: "panel" } };
+
+    await assert.rejects(runtime.prepare("owner", saved, "chat", ["related"]), WatcherAttentionRequired);
+    await assert.rejects(runtime.observe(saved), WatcherAttentionRequired);
+    await assert.rejects(runtime.evaluate({ ...watcher, lookupTools: ["related"] }, undefined, {}, undefined, "check"),
+      WatcherAttentionRequired);
+    await assert.rejects(runtime.deliver({ ...watcher, onMatch: "run", actionTools: ["related"] }, "check", "Matched."),
+      WatcherAttentionRequired);
+
+    sinon.assert.notCalled(executor.execute);
+    sinon.assert.notCalled(runs.createWatcherRun);
+  });
+
   it("rejects unselected functions and invalid required or extra arguments before calling a handler", async () => {
     const { runtime, executor } = setup();
     await assert.rejects(runtime.prepare("owner", watcher, "chat", []), WatcherAttentionRequired);

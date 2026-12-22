@@ -65,7 +65,7 @@ export class GoogleRealtimeProvider extends BaseRealtimeProvider {
       this.configService, this.toolRegistry,
       this.configService.getOptionalBoolean('objectStorage.enabled') ? contentMediaService : undefined,
     );
-    void this.registry.register();
+    this.registry.register();
   }
 
   private buildTools(

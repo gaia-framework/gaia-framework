@@ -4,6 +4,63 @@ import { ApiClientError } from "../src/clients/AuthClient.js";
 import { RunsClient } from "../src/clients/RunsClient.js";
 import type { Transport } from "../src/transport/index.js";
 
+test('Run inspection uses the public client and preserves incomplete, estimated usage', async () => {
+  const { RunsClient: PublicClient } = await import('../src/index.js');
+  const signal = new AbortController().signal;
+  const inspection = {
+    runId: 'run/1', status: 'completed', createdAt: '2026-11-06T09:00:00.000Z',
+    context: {}, gaps: ['snapshot_unavailable'],
+    usage: { reservations: 1, unpriced: 0, missingTokenReports: 1, estimatedCostMicroUnits: 7 },
+    timeline: [{ kind: 'reservation', at: '2026-11-06T09:00:01.000Z', usage: { estimatedCostMicroUnits: 7 } }],
+  };
+  const client = new PublicClient({ request: async (path, options, token) => {
+    assert.equal(path, '/runs/run%2F1/inspection');
+    assert.equal(options?.method, 'GET');
+    assert.equal(options?.signal, signal);
+    assert.equal(token, 'test-token');
+    return Response.json(inspection);
+  } });
+
+  assert.deepEqual(await client.getRunInspection('run/1', { signal, token: 'test-token' }), inspection);
+  await assert.rejects(createClient(Response.json({ error: 'Run not found' }, { status: 404 })).getRunInspection('absent'), ApiClientError);
+});
+
+test('Run observation endpoints propagate cancellation and only send explicit fields', async () => {
+  const signal = new AbortController().signal;
+  const requests: unknown[] = [];
+  const client = new RunsClient({
+    request: async (path, init, token) => {
+      assert.equal(init?.signal, signal);
+      assert.equal(token, 'session');
+      requests.push([init?.method, path, init?.body && JSON.parse(String(init.body))]);
+      return Response.json({ ok: true });
+    },
+  });
+  const options = { token: 'session', signal };
+  const feedback = { rating: 'negative', reason: 'slow' } as const;
+  const samples = [{ stage: 'first_text' as const, durationMs: 10 }];
+  await client.getRunExperienceConfig(options);
+  await client.getConversationInspection('chat/id', { ...options, before: 'id?hidden' });
+  const coverage = [{ stage: 'first_text' as const, outcome: 'started' as const, count: 1, rawId: 'private' }];
+  await client.recordRunExperience({ platform: 'web', samples: [], coverage }, options);
+  const batch = {
+    platform: 'web' as const, runId: 'private', samples: [{ ...samples[0], prompt: 'private' }],
+  };
+  const rating = { ...feedback, freeText: 'private' };
+  await client.recordRunExperience(batch, options);
+  await client.rateRun('run/1', rating, options);
+  await client.getRunEvaluationSample('run/1', options);
+  assert.deepEqual(requests, [
+    ['GET', '/runs/experience/config', undefined],
+    ['GET', '/runs/conversations/chat%2Fid/inspection?before=id%3Fhidden', undefined],
+    ['POST', '/runs/experience', { platform: 'web', samples: [],
+      coverage: [{ stage: 'first_text', outcome: 'started', count: 1 }] }],
+    ['POST', '/runs/experience', { platform: 'web', samples }],
+    ['POST', '/runs/run%2F1/feedback', feedback],
+    ['GET', '/runs/run%2F1/inspection/sample', undefined],
+  ]);
+});
+
 const createClient = (response: Response) => new RunsClient({
   request: async () => response,
 } satisfies Transport);

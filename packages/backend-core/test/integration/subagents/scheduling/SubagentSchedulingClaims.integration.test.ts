@@ -1,6 +1,7 @@
 import { saveUsagePostgresEvidence } from '../support/diagnostics/SubagentUsagePostgresEvidence.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { up as inspectionUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20261222000100_conversation_inspection.js';
 import { up as usageUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261025000100_add_subagent_usage_ledger.js';
 import { KnexSubagentProgressRepository } from '../../../../src/core/infrastructure/persistence/repositories/subagents/KnexSubagentProgressRepository.js';
 import { up as namesUp, down as namesDown } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261023000100_add_subagent_names.js';
@@ -53,6 +54,7 @@ describe('Shared PostgreSQL subagent capacity claims', function() {
     await progressUp(database);
     await namesUp(database);
     await usageUp(database);
+    await inspectionUp(database);
 
     for (const userId of users) {
       await database('users').insert({ id: userId });

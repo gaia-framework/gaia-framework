@@ -1,4 +1,9 @@
 import { inject, injectable } from "inversify";
+import { RunInspectionService } from '../../../../../application/services/runs/RunInspectionService.js';
+import { evaluationSample } from '../../../../../application/services/runs/evaluationSample.js';
+import { recordTelemetry } from '../../../../../domain/ports/metrics/recordTelemetry.js';
+import type { MetricsService } from '../../../../../domain/ports/metrics/MetricsService.js';
+import { ConversationInspectionId, ConversationInspectionQuery, ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../requests/runs/RunInspectionRequestSchema.js';
 import { RunAppService } from "../../../../../application/services/runs/RunAppService.js";
 import CoreTypes from "../../../../di/types.js";
 import { AuthenticatedRequest } from "../../../../../../shared/types/authTypes.js";
@@ -49,6 +54,8 @@ export class RunsController {
     private readonly runEventTimingTracker: RunEventTimingTracker,
     @inject(CoreTypes.RunStreamObservabilityRecorder)
     private readonly streamObservabilityRecorder: RunStreamObservabilityRecorder = NOOP_RUN_STREAM_OBSERVABILITY_RECORDER,
+    @inject(RunInspectionService) private readonly inspection?: RunInspectionService,
+    @inject(CoreTypes.MetricsService) private readonly runMetrics?: MetricsService,
   ) { }
 
   async createRun(req: AuthenticatedRequest, res: Response) {
@@ -150,6 +157,112 @@ export class RunsController {
     if (!result) return res.status(404).json({ error: 'Tool result not found' });
 
     return res.json(result);
+  }
+
+  private sampleRate() {
+    if (!this.runMetrics || this.runMetrics.isEnabled?.() === false) return 0;
+
+    return this.configService.getOptionalNumber('observability.runDiagnostics.clientSampleRate') ?? 0;
+  }
+
+  getExperienceConfig(req: AuthenticatedRequest, res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const sampleRate = this.sampleRate();
+
+    return res.json({
+      sampleRate,
+      inspectionEnabled: !!this.inspection,
+      conversationInspectionEnabled: !!this.inspection?.supportsConversations,
+      coverageEnabled: sampleRate > 0,
+    });
+  }
+
+  recordExperience(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const input = ExperienceSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Invalid client timings' });
+    if (this.sampleRate() > 0) {
+      const { platform, samples, coverage } = input.data;
+      const count = (stage: string, outcome: string, amount: number) =>
+        recordTelemetry(() => this.runMetrics?.incrementCounter('run_client_measurements_total', amount,
+          { platform, stage, outcome }));
+
+      for (const row of coverage ?? []) count(row.stage, row.outcome, row.count);
+
+      for (const { stage, durationMs } of samples) {
+        // Keep legacy samples out of the coverage denominator and numerator.
+        if (coverage) count(stage, 'received', 1);
+        recordTelemetry(() => this.runMetrics?.recordHistogram('run_client_experience_ms', durationMs, { platform, stage }));
+      }
+    }
+
+    return res.json({ ok: true });
+  }
+
+  private feedbackEnabled() {
+    return this.configService.getOptionalBoolean('observability.runDiagnostics.feedbackEnabled') ?? true;
+  }
+
+  async rateRun(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+    if (!this.feedbackEnabled()) return res.status(403).json({ error: 'Run feedback is disabled' });
+
+    const id = RunInspectionIdSchema.safeParse(req.params.runId);
+    const input = FeedbackSchema.safeParse(req.body);
+    if (!id.success || !input.success) return res.status(400).json({ error: 'Invalid Run feedback' });
+
+    if (!await this.inspection?.saveFeedback(req.userId, id.data, input.data))
+      return res.status(404).json({ error: 'Completed Run not found' });
+
+    const { rating, reason } = input.data;
+    recordTelemetry(() => this.runMetrics?.incrementCounter('run_feedback_submissions_total', 1, {
+      rating, reason: reason ?? 'unspecified',
+    }));
+
+    return res.json({ ok: true });
+  }
+
+  async inspectConversation(req: AuthenticatedRequest, res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const id = ConversationInspectionId.safeParse(req.params.conversationId);
+    const query = ConversationInspectionQuery.safeParse(req.query);
+
+    if (!id.success || !query.success) return res.status(400).json({ error: 'Invalid conversation or cursor' });
+
+    if (!this.inspection?.supportsConversations)
+      return res.status(501).json({ error: 'Conversation inspection is unavailable' });
+
+    const result = await this.inspection.inspectConversation(req.userId, id.data, query.data.before);
+
+    if (!result) return res.status(404).json({ error: 'Conversation or cursor not found' });
+
+    return res.json(result);
+  }
+
+  async getRunInspection(req: AuthenticatedRequest, res: Response, sample = false) {
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const id = RunInspectionIdSchema.safeParse(req.params.runId);
+
+    if (!id.success) return res.status(400).json({ error: 'Invalid Run ID' });
+
+    if (!this.inspection) return res.status(501).json({ error: 'Run inspection is unavailable' });
+
+    const result = await this.inspection.inspect(req.userId, id.data);
+
+    if (!result) return res.status(404).json({ error: 'Run not found' });
+
+    if (sample) return res.json(evaluationSample(result));
+
+    return res.json({ ...result, feedbackEnabled: this.feedbackEnabled() });
   }
 
   async getRunExecutionStatus(req: AuthenticatedRequest, res: Response) {

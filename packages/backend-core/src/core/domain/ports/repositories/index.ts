@@ -3,6 +3,7 @@ export * from './instructions/InstructionRepository.js';
 export * from './conversations/ConversationRepository.js';
 export * from './conversations/ConversationParticipantStateRepository.js';
 export * from './conversations/MessageRepository.js';
+export * from './conversations/InteractiveStateRepository.js';
 export * from './knowledge/EmbeddingRepository.js';
 export * from './knowledge/EmbeddingProjectionGenerationRepository.js';
 export * from './knowledge/MemoryRepository.js';

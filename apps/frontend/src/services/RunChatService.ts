@@ -1,3 +1,4 @@
+import { RunExperience } from '../telemetry/RunExperience';
 import { chatAttachmentKind } from '../utils/chatAttachments';
 import {
   GaiaFrameworkClient,
@@ -21,6 +22,7 @@ import { getSavedMessageMetadata, getRecoverySnapshotMetadata, reconcileSavedMes
 const SSE_MAX_RECOVERY_ATTEMPTS = 3;
 const SSE_RECOVERY_DELAYS_MS = [750, 1500];
 const POLLING_INTERVAL_MS = 2000;
+const INACTIVE_RUN_DETAILS = new Set(['waiting_for_approval', 'waiting_for_budget', 'waiting_for_recovery', 'cancelling']);
 const RESULT_LOOKUP_DELAYS_MS = [200, 400, 800, 1200, 2000];
 
 export type RunChatMessageContent = MessageContentItem;
@@ -122,7 +124,11 @@ export type RunProgress =
   | { runId: string; state: RunPause | 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
 
 export class RunChatService {
-  constructor(private readonly client: GaiaFrameworkClient) {}
+  readonly experience: RunExperience;
+
+  constructor(private readonly client: GaiaFrameworkClient) {
+    this.experience = new RunExperience(client.runs);
+  }
 
   private readonly observers = new Set<(event: RunProgress) => void>();
   // An open Computer stream can park indefinitely, including while the
@@ -148,6 +154,10 @@ export class RunChatService {
   }
 
   private report(event: RunProgress, recipients = this.observers) {
+    if (event.state === 'cancelled' || event.state === 'failed') {
+      this.experience.forget(event.runId);
+      this.experience.forget('resume:' + event.runId);
+    }
     if (event.state === 'waiting_for_budget' || event.state === 'waiting_for_recovery') this.paused.set(event.runId, event.state);
     else this.paused.delete(event.runId);
     for (const listener of recipients) {
@@ -163,6 +173,18 @@ export class RunChatService {
 
   async listConversationRuns(conversationId: string, signal?: AbortSignal): Promise<RunDto[]> {
     return this.client.runs.listRuns(conversationId, { limit: 200, signal });
+  }
+
+  rateRun(runId: string, feedback: import('@gaia-framework/browser-sdk').RunFeedback, signal: AbortSignal) {
+    return this.client.runs.rateRun(runId, feedback, { signal });
+  }
+
+  getConversationInspection(conversationId: string, before: string | undefined, signal: AbortSignal) {
+    return this.client.runs.getConversationInspection(conversationId, { before, signal });
+  }
+
+  getRunInspection(runId: string, signal: AbortSignal) {
+    return this.client.runs.getRunInspection(runId, { signal });
   }
 
   async getConversationRun(runId: string, signal?: AbortSignal): Promise<RunDto> {
@@ -194,22 +216,43 @@ export class RunChatService {
     };
   }
 
+  private async measureDecision(runId: string, approvalId: string, decide: () => Promise<unknown>) {
+    const discard = this.experience.decision(runId, approvalId);
+    try {
+      await decide();
+    } catch (error) {
+      discard();
+      throw error;
+    }
+  }
+
   async approveRunApproval(runId: string, approvalRequestId: string, options: CancelRunOptions = {}): Promise<void> {
-    await this.client.runs.approveRunApproval(runId, approvalRequestId, {
+    await this.measureDecision(runId, approvalRequestId, () => this.client.runs.approveRunApproval(runId, approvalRequestId, {
       ...(options.signal ? { signal: options.signal } : {}),
-    });
+    }));
   }
 
   async rejectRunApproval(runId: string, approvalRequestId: string, options: CancelRunOptions = {}): Promise<void> {
-    await this.client.runs.rejectRunApproval(runId, approvalRequestId, {
+    await this.measureDecision(runId, approvalRequestId, () => this.client.runs.rejectRunApproval(runId, approvalRequestId, {
       ...(options.signal ? { signal: options.signal } : {}),
-    });
+    }));
+  }
+
+  private observeRecovery(snapshot: RunRecoveryResponse) {
+    if (snapshot.status === 'completed') {
+      this.experience.completed(snapshot.runId, snapshot.resultMessageId);
+    } else if (snapshot.pendingApproval) {
+      this.experience.approvalReceived(snapshot.pendingApproval.approvalRequestId, snapshot.runId);
+    } else if (snapshot.status === 'running' && !INACTIVE_RUN_DETAILS.has(snapshot.statusDetail ?? '')) {
+      this.experience.resumed(snapshot.runId);
+    }
   }
 
   async recoverRun(runId: string, options: RecoverRunOptions = {}): Promise<RecoverRunResponse> {
     const snapshot = await this.client.runs.getRunRecovery(runId, {
       ...(options.signal ? { signal: options.signal } : {}),
     });
+    this.observeRecovery(snapshot);
     if (snapshot.status === 'completed' || snapshot.status === 'cancelled' || snapshot.status === 'failed')
       this.report({ runId: snapshot.runId, state: snapshot.status });
     const run: RunDto = {
@@ -280,6 +323,7 @@ export class RunChatService {
   ): Promise<RunChatStreamResponse> {
     // Only a continuous subscription may authorize this turn. A new listener
     // can still display local progress through the normal pending Run state.
+    const sentAt = performance.now();
     const recipients = new Set(this.observers);
     const run = await this.client.runs.createRun({
       conversationId,
@@ -299,6 +343,7 @@ export class RunChatService {
         : {}),
     });
 
+    this.experience.start(run.runId, ['first_activity', 'first_text', 'final_render'], sentAt);
     await handlers.onRunCreated?.(run.runId, conversationId, run.triggerMessageId);
     this.report({ runId: run.runId, conversationId, state: 'started', hasText: !!userMessage.trim(),
       ...(options.companion && { companion: options.companion }) }, recipients);
@@ -312,6 +357,7 @@ export class RunChatService {
     if (stream.terminalEvent === 'run.completed') {
       result = this.getStreamResult(run.runId, stream) ?? await this.getRunResultWithRetry(run.runId);
       finalStatus = 'completed';
+      this.experience.completed(run.runId, result?.message?.id ?? stream.resultMessageId);
     } else if (stream.pendingApproval) {
       finalStatus = 'waiting_for_approval';
     } else if (stream.terminalEvent === 'run.cancelled') {
@@ -379,6 +425,7 @@ export class RunChatService {
     if (stream.terminalEvent === 'run.completed') {
       result = this.getStreamResult(snapshot.runId, stream) ?? await this.getRunResultWithRetry(snapshot.runId, options.signal);
       finalStatus = 'completed';
+      this.experience.completed(snapshot.runId, result?.message?.id ?? stream.resultMessageId);
     } else if (stream.pendingApproval) {
       finalStatus = 'waiting_for_approval';
     } else if (stream.terminalEvent === 'run.cancelled') {
@@ -506,6 +553,7 @@ export class RunChatService {
             ...(options.signal ? { signal: options.signal } : {}),
           });
 
+          this.observeRecovery(recovery);
           this.reconcilePause(runId, recovery);
           this.mergeRecoveryContent(accumulator, recovery);
 
@@ -589,6 +637,8 @@ export class RunChatService {
     };
     return {
       onEvent: async (event, data, sequence) => {
+        if (event === 'message.delta' || event === 'run.completed' || event === 'tool_call' || event === 'message.completed')
+          this.experience.resumed(runId);
         if (event === 'run.waiting_for_budget' || event === 'run.recovery_required') {
           this.report({ runId, state: event === 'run.waiting_for_budget' ? 'waiting_for_budget' : 'waiting_for_recovery' });
         } else if (this.paused.has(runId) && (event.startsWith('message.') || event === 'tool_call' || event === 'approval.required')) {
@@ -677,6 +727,7 @@ export class RunChatService {
       },
       onApprovalRequired: async (approval, data, sequence) => {
         accumulator.lastSequence = sequence ?? accumulator.lastSequence;
+        this.experience.approvalReceived(approval.approvalRequestId, runId);
         accumulator.pendingApproval = approval;
 
         await handlers.onApprovalRequired?.(approval, data, sequence);
@@ -708,6 +759,7 @@ export class RunChatService {
           accumulator.assistantText = this.extractTextContent(data.message.content);
         }
 
+        this.experience.completed(runId, accumulator.resultMessageId);
         accumulator.terminalEvent = 'run.completed';
         accumulator.terminalPayload = data;
 
@@ -790,6 +842,7 @@ export class RunChatService {
       if (signal?.aborted)
         throw new DOMException('The operation was aborted.', 'AbortError');
 
+      this.observeRecovery(recovery);
       this.reconcilePause(runId, recovery);
       for (const item of recovery.partialMessage?.contentItems ?? []) {
         if (item.type === 'tool_invocation') {

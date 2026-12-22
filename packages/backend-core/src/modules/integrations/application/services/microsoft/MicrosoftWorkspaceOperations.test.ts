@@ -27,6 +27,7 @@ describe('MicrosoftWorkspaceOperations', () => {
         'secret',
         { providerAccountId: 'tenant:a' } as MicrosoftAccount,
         async () => undefined,
+        async () => undefined,
       ),
     );
     graph.request.resolves({});

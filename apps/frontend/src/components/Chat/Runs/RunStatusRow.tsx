@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RunDto } from '@gaia-framework/browser-sdk';
 import type { PendingConversationRun } from '../../../contexts/RunActivityContext';
+import { useRunInspection } from './RunInspectionHost';
 import './RunStatusRow.css';
 
 const terminal = (run: RunDto) => ['completed', 'failed', 'cancelled'].includes(run.status);
@@ -48,7 +49,19 @@ function formatElapsed(seconds: number): string {
   return `${Math.floor(seconds / 3600)}h ${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}m`;
 }
 
-export function RunStatusRow({ run, pending }: { run: RunDto; pending?: PendingConversationRun }) {
+export function InspectRunButton({ runId }: Readonly<{ runId: string }>) {
+  const { inspect, dialog, trigger } = useRunInspection(runId);
+
+  return <>
+    <button ref={trigger} className="run-status-row__inspect" type="button"
+      onClick={() => inspect(runId)}>Inspect run</button>
+    {dialog}
+  </>;
+}
+
+export function RunStatusRow({ run, pending, showInspect = !run.resultMessageId }: {
+  run: RunDto; pending?: PendingConversationRun; showInspect?: boolean;
+}) {
   const [now, setNow] = useState(Date.now);
   const active = !terminal(run) && Number.isFinite(timestamp(run.createdAt));
 
@@ -80,6 +93,7 @@ export function RunStatusRow({ run, pending }: { run: RunDto; pending?: PendingC
           ? 'Duration unavailable'
           : <time dateTime={`PT${elapsed}S`}>{formatElapsed(elapsed)}</time>}
       </span>
+      {showInspect && <InspectRunButton runId={run.id} />}
     </div>
   );
 }

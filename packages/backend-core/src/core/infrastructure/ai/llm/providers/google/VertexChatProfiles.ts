@@ -5,7 +5,7 @@ const multiRegion = ['global', 'us', 'eu'];
 
 // Vertex publishes its own capability matrix, independently of AI Studio.
 const agenticVideo = new Set([
-  'gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen',
+  'gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-helium',
   'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite',
 ]);
 
@@ -31,6 +31,7 @@ const locations: Readonly<Record<string, readonly string[]>> = {
   'gemini-4-carbon': multiRegion,
   'gemini-4-hydrogen': multiRegion,
   'gemini-4-neon': multiRegion,
+  'gemini-helium': ['global', 'us'],
   'gemini-3.1-flash-lite-image': ['global'],
   'gemini-3.1-flash-image': multiRegion,
   'gemini-nano-banana-2.1': ['global'],

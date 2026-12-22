@@ -96,7 +96,7 @@ export class GoogleRealtimeEventHandlerRegistry {
   /**
    * Registers all event handlers with the dispatcher.
    */
-  public async register(): Promise<void> {
+  public register(): void {
     this.dispatcher.on("setupComplete", this.handleSessionCreated.bind(this));
     this.dispatcher.on("serverContent", this.handleServerContent.bind(this));
     this.dispatcher.on("toolCall", this.handleToolCall.bind(this));
@@ -218,6 +218,8 @@ export class GoogleRealtimeEventHandlerRegistry {
 
       const context = createToolExecutionContext({
         userId: this.connectionContextService.getUserId(connectionId),
+        // The connection's offered contracts already admitted this exact function above.
+        selectedFunctionNames: this.tools.findToolForFunction(call.name)?.requiresExplicitSelection ? [call.name] : undefined,
         conversationId: workingContext.conversationId,
         workingContext: workingContext.state === 'known' ? { messageIds: workingContext.messageIds } : undefined,
       });

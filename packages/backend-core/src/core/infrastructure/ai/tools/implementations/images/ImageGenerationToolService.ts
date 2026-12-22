@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../../shared/utils/diagnostics/MediaStages.js';
 import { ImageSourceGenerationService } from '../../../../../application/services/media/ImageSourceGenerationService.js';
 import type { ImageEditScope } from '../../../../../application/services/media/ImageEditingAppService.js';
 import { inject, injectable } from "inversify";
@@ -32,22 +33,24 @@ export class ImageGenerationToolService {
       validateGenerationOutputOptions(params, provider.getModels()?.find(model => model.id === selectedModel)?.capabilities);
       if ((params.operation || params.sourceMediaId) && !scope) throw new Error('A saved image requires a scoped GAIA run.');
       if ((params.operation || params.sourceMediaId) && !this.sourceGeneration) throw new Error('Source image generation is unavailable.');
-      const generated = this.sourceGeneration && (params.operation || params.sourceMediaId)
-        ? await this.sourceGeneration.generate(userId, params, scope)
-        : await provider.generateImages({ ...params, model: selectedModel }, userId);
+      const generated = await mediaStage('image', 'provider', () => this.sourceGeneration && (params.operation || params.sourceMediaId)
+        ? this.sourceGeneration.generate(userId, params, scope)
+        : provider.generateImages({ ...params, model: selectedModel }, userId), params.abortSignal);
       params.abortSignal?.throwIfAborted();
-      const stored = await this.contentMediaService.storeContentMedia(
-        generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),
-        { userId, scope: "tool-generated-images", origin: "generated", listed: true, abortSignal: params.abortSignal },
-      );
-      const images = await Promise.all(stored.map(async item => {
-        if (item.type !== "image") throw new Error("Generated image was not registered");
-        await this.mediaRepository.updateGenerationDetails(item.mediaId, {
-          prompt: params.prompt,
-          generationModel: selectedModel,
-        });
-        return { type: "image" as const, mediaId: item.mediaId };
-      }));
+      const images = await mediaStage('image', 'save', async () => {
+        const stored = await this.contentMediaService.storeContentMedia(
+          generated.map(url => ({ type: "image", url }) satisfies ResolvedImageContentItem),
+          { userId, scope: "tool-generated-images", origin: "generated", listed: true, abortSignal: params.abortSignal },
+        );
+        return Promise.all(stored.map(async item => {
+          if (item.type !== "image") throw new Error("Generated image was not registered");
+          await this.mediaRepository.updateGenerationDetails(item.mediaId, {
+            prompt: params.prompt,
+            generationModel: selectedModel,
+          });
+          return { type: "image" as const, mediaId: item.mediaId };
+        }));
+      }, params.abortSignal);
       return { images };
     } catch (error) {
       if (params.abortSignal?.aborted) throw new AIExecutionFailure({ code: 'operation_cancelled', category: 'cancelled',

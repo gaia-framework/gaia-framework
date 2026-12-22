@@ -1,3 +1,37 @@
+export interface ScheduleMailBriefing {
+  provider: 'google' | 'microsoft';
+  providerAccountId: string;
+  timeZone: string;
+  localTime: string;
+  lookbackHours: 12 | 24;
+  weekdaysOnly: boolean;
+}
+
+export interface MailBriefing extends ScheduleMailBriefing {
+  id: string;
+  status: 'scheduled' | 'available' | 'unavailable';
+  checkedAt?: string;
+  /** At most 100 unread Inbox messages. When partial is true this is a lower bound. */
+  unread?: number;
+  partial?: boolean;
+}
+
+export interface FollowMailRequest {
+  provider: 'google' | 'microsoft';
+  providerAccountId: string;
+  messageId: string;
+  version: string;
+  expectedEmail: string;
+  dueAt: string;
+  timeZone: string;
+}
+
+export interface MailFollowUp extends Omit<FollowMailRequest, 'version'> {
+  id: string;
+  status: 'waiting' | 'due' | 'reply' | 'check' | 'unavailable' | 'expired';
+  checkedAt?: string;
+}
+
 export const InsightCategories = [
   'commitment',
   'dependency',

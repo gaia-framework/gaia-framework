@@ -106,6 +106,26 @@ describe('Watchers page', () => {
     })));
   });
 
+  it('excludes presentation from sources and rejects it in a typed list of lookup tools', async () => {
+    mocks.tools.listTools.mockResolvedValue([
+      { id: 'interactiveAnswers', provider: 'gaia-framework', functions: [{ name: 'present_ui' }] },
+      { id: 'music', provider: 'gaia-framework', functions: [{ name: 'playlist_contents' }] },
+    ]);
+    render(view());
+    const dialog = await newWatcher();
+    change('What should GAIA watch for?', 'Tell me about new tracks.');
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Function' }));
+    expect(await screen.findByRole('option', { name: 'playlist_contents' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'present_ui' })).toBeNull();
+    await chooseFunction('playlist_contents');
+    fireEvent.click(screen.getByText('Evaluation settings'));
+    change('Additional lookup functions (optional)', 'playlists, present_ui');
+    change('Conversation', 'chat');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create watcher' }));
+    expect(await screen.findByText('Interactive answers are only available in personal chats.')).toBeVisible();
+    expect(mocks.service.create).not.toHaveBeenCalled();
+  });
+
   it('inserts missing complex argument keys while preserving explicit values and omitting optional keys', async () => {
     mocks.tools.listTools.mockResolvedValue([{ id: 'example', provider: 'gaia-framework', functions: [{
       name: 'read_records', parameters: { properties: { filter: { type: 'object' }, limit: { type: 'integer' },

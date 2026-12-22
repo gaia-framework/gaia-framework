@@ -499,6 +499,17 @@ const LoggingSchema = z.object({
 }).passthrough();
 
 const ObservabilitySchema = z.object({
+  mediaGenerationEstimates: z.array(z.object({
+    operation: z.enum(['image', 'image_edit', 'music', 'video']),
+    model: z.string().trim().min(1).max(256),
+    microUnitsPerOperation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  }).strict()).max(256).refine(rows => new Set(rows.map(row => row.operation + ':' + row.model)).size === rows.length,
+    'Only one media estimate per operation and model is allowed.').optional(),
+  runDiagnostics: z.object({
+    enabled: zBool.default(true),
+    feedbackEnabled: zBool.default(true),
+    clientSampleRate: zNum.pipe(z.number().min(0).max(1)).default(0),
+  }).optional(),
   streamTracing: z.object({
     mode: z.enum(["off", "aggregate", "sampled"]).default("aggregate"),
     intervalMs: zNum.pipe(z.number().int().min(250).max(60_000)).default(1_000),
@@ -1634,6 +1645,14 @@ const GithubApp = z.object({
 }).passthrough();
 
 const IntegrationsSchema = z.object({
+  desk: z.object({
+    contactWrites: zBool.default(false),
+    mailDrafts: zBool.default(false),
+    mailOrganization: zBool.default(false),
+    mailSend: zBool.default(false),
+    fileCreation: zBool.default(false),
+    fileChanges: zBool.default(false),
+  }).optional(),
   oauthTokenEncryptionKey: z.string().optional(),
 
   x: Integration.optional(),
@@ -2138,6 +2157,7 @@ const AiSchema = z.object({
   llm: z.object({
     options: z.object({
       maxToolCallIterations: zNum.default(10),
+      fallbackOutputTokens: zNum.pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)).optional(),
       execution: z.object({
         // Deprecated compatibility fields. New task admission always uses checkpointed execution.
         enabled: zBool.optional(),

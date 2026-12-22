@@ -9,7 +9,7 @@ const options = {
   provider: 'google' as const,
   label: 'Google',
   storageKey: googleTransactionKey,
-  services: ['gmail', 'drive', 'calendar'] as const
+  services: ['gmail', 'drive', 'calendar', 'contacts'] as const
 };
 
 export function useGoogleIntegrations(

@@ -56,6 +56,16 @@ describe('ApprovedExternalOperationService dispatch outcomes', () => {
     sinon.assert.notCalled(repository.reconcile);
   });
 
+  it('reports early cancellation only to callers that require a definitive receipt', async () => {
+    const write = sandbox.spy(dispatch);
+    controller.abort();
+    expect(await failure(() => service.execute(identity, context(), validate, write))).to.equal(controller.signal.reason);
+    const outcome = await failure(() => service.execute(identity, context(), validate, write, { reportCancellation: true }));
+    expect(outcome).to.be.instanceOf(ApprovedExternalOperationFailure).and.include({ outcome: 'not_executed' });
+    sinon.assert.notCalled(repository.claim);
+    sinon.assert.notCalled(write);
+  });
+
   it('records cancellation while storage is awaited without dispatching', async () => {
     repository.claim.callsFake(async value => {
       controller.abort();

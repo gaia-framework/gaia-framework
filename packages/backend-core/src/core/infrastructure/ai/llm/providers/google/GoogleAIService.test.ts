@@ -18,6 +18,7 @@ describe("GoogleAIService", () => {
     const service = createService(generate);
     const model = 'google/gemini-nano-banana-3';
     const toolExecutionContext = { userId: 'owner', subagentBudget: true as const };
+    await rejects(service.getModelResponse([], model, { toolExecutionContext }));
     await rejects(service.getModelResponse([], model, { settings: { maxTokens: 1024 }, toolExecutionContext }));
     sinon.assert.notCalled(generate);
     await service.getModelResponse([], model, { settings: { maxTokens: 65536, temperature: 0.7, topP: 0.9 }, toolExecutionContext });
@@ -27,7 +28,29 @@ describe("GoogleAIService", () => {
     expect(config.topP).to.equal(undefined);
   });
 
+  it('uses the same default output budget as the context adapter for direct calls', async () => {
+    const generate = sinon.stub().resolves({ candidates: [] });
+    const service = createService(generate);
+
+    await service.getModelResponse([], 'google/gemini-3.8-flash', { tools: [] });
+    await service.getModelResponse([], 'google/gemini-3.1-flash-image', { tools: [] });
+
+    expect(generate.firstCall.args[0].config.maxOutputTokens).to.equal(65_536);
+    expect(generate.secondCall.args[0].config.maxOutputTokens).to.equal(8_192);
+  });
+
   for (const streaming of [false, true]) {
+    it(`keeps the delegated Gemini 4 ceiling on ${streaming ? 'streaming' : 'buffered'} calls without settings`, async () => {
+      const generate = sinon.stub().resolves(streaming ? emptyResponseStream() : { candidates: [] });
+      const service = createService(generate, sinon.stub(), generate);
+      const options = { toolExecutionContext: { userId: 'owner', subagentBudget: true as const }, tools: [] };
+
+      if (streaming) await service.getModelResponseStream([], 'google/gemini-4-carbon', options);
+      else await service.getModelResponse([], 'google/gemini-4-carbon', options);
+
+      expect(generate.firstCall.args[0].config).to.include({ maxOutputTokens: 8_192, automaticContinuation: true });
+    });
+
     it(`maps an explicit schema without tools in ${streaming ? 'streaming' : 'buffered'} requests`, async () => {
       const generate = sinon.stub().resolves(streaming ? emptyResponseStream() : { candidates: [] });
       const service = createService(streaming ? sinon.stub() : generate, sinon.stub(), streaming ? generate : sinon.stub());
@@ -133,9 +156,13 @@ describe("GoogleAIService", () => {
     expect(config.thinkingConfig).to.deep.equal({ includeThoughts: true, thinkingLevel: "HIGH" });
   });
 
-  for (const model of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"] as const) {
+  for (const model of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"] as const) {
     describe(`${model} generation policy`, () => {
-      for (const effort of [undefined, "low", "medium", "high"] as const) {
+      const efforts = model === "gemini-helium"
+        ? [undefined, "minimal", "low", "medium", "high", "xhigh"] as const
+        : [undefined, "low", "medium", "high"] as const;
+
+      for (const effort of efforts) {
         it(`uses ${effort ?? "provider default"} thinking without legacy sampling or penalties`, async () => {
           const generateContent = sinon.stub().resolves({ candidates: [] });
           const service = createService(generateContent);
@@ -161,7 +188,7 @@ describe("GoogleAIService", () => {
 
           expect(request.model).to.equal(model);
           expect(request.config).to.include({
-            maxOutputTokens: 32_768,
+            maxOutputTokens: 65_536,
             systemInstruction: "Be concise.",
             responseMimeType: "application/json",
             automaticContinuation: true,
@@ -183,12 +210,10 @@ describe("GoogleAIService", () => {
         });
       }
 
-      for (const reasoningEffort of [
-        "none",
-        "minimal",
-        "max",
-      ] as const) {
-        it(`rejects ${reasoningEffort} before a Gemini 4 request`, async () => {
+      const unsupported = model === "gemini-helium" ? ["none", "max"] as const : ["none", "minimal", "max"] as const;
+
+      for (const reasoningEffort of unsupported) {
+        it(`rejects ${reasoningEffort} before a request`, async () => {
           const generateContent = sinon.stub();
 
           await rejects(

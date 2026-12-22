@@ -18,6 +18,37 @@
   --tool-accent-soft: rgba(113, 199, 255, 0.1);
 }
 
+.interactive-preference {
+  padding-block: .25rem 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--tool-divider-color);
+}
+
+.interactive-preference-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.interactive-preference-heading .form-select {
+  width: auto;
+  min-width: min(10rem, 100%);
+}
+
+.interactive-preference label {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.interactive-preference small {
+  display: block;
+  color: var(--tool-muted-color);
+  margin-top: .25rem;
+  max-width: 70ch;
+}
+
 .tool-list {
   display: flex;
   flex-direction: column;

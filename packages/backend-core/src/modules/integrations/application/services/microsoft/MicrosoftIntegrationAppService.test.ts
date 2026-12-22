@@ -183,6 +183,44 @@ describe('MicrosoftIntegrationAppService', () => {
     expect(action.firstCall.args[0]).to.equal('secret access');
     expect(repository.releaseCacheLease.calledOnce).to.equal(true);
   });
+  it('requires all requested permissions in both account policy and the issued token', async () => {
+    const action = sandbox.stub().resolves();
+    const request = () => service.withAccess(
+      'owner', record.providerAccountId, 'outlook.send', action, undefined, ['outlook.read'],
+    );
+    const sender: MicrosoftAccount = {
+      ...record, enabledCapabilities: ['outlook.send'], grantedScopes: ['Mail.Send', 'Mail.Read'],
+    };
+    repository.getAccount.resolves(sender);
+    await failure(request, 'microsoft_capability_disabled');
+    sinon.assert.notCalled(identity.acquire);
+
+    repository.getAccount.resolves({ ...sender, enabledCapabilities: ['outlook.send', 'outlook.read'] });
+    identity.acquire.resolves({ accessToken: 'access', serializedCache: 'cache', scopes: ['Mail.Send'] });
+    await failure(request, 'microsoft_reconnect_required');
+    expect(identity.acquire.firstCall.args[2]).to.deep.equal(['User.Read', 'Mail.Send', 'Mail.Read']);
+    sinon.assert.notCalled(action);
+    sinon.assert.notCalled(repository.persistCache);
+    sinon.assert.calledOnce(repository.releaseCacheLease);
+  });
+  it('rechecks secondary permissions after issuing the access token and before sending', async () => {
+    const sender: MicrosoftAccount = {
+      ...record, enabledCapabilities: ['outlook.send', 'outlook.read'], grantedScopes: ['Mail.Send', 'Mail.Read'],
+    };
+    repository.getAccount.resolves(sender);
+    identity.acquire.resolves({ accessToken: 'access', serializedCache: 'cache', scopes: sender.grantedScopes });
+    const request = () => service.withAccess(
+      'owner', record.providerAccountId, 'outlook.send',
+      async (_token, _account, verify) => {
+        repository.getAccount.resolves({ ...sender, enabledCapabilities: ['outlook.send'] });
+        await verify();
+      },
+      undefined, ['outlook.read'],
+    );
+    await failure(request, 'microsoft_capability_disabled');
+    sinon.assert.calledOnce(repository.releaseCacheLease);
+    sinon.assert.notCalled(repository.markReconnect);
+  });
   it('fails closed when competing, expired or revoked cache authority cannot persist', async () => {
     const action = sandbox.stub().resolves();
     repository.persistCache.resolves(false);

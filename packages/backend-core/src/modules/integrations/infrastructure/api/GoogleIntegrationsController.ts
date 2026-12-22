@@ -1,3 +1,4 @@
+import { workspaceAccount, workspaceAccounts } from './WorkspaceAccountResponse.js';
 import { inject, injectable, optional } from 'inversify';
 import type { Request, Response, RequestHandler, Router } from 'express';
 import { z } from 'zod';
@@ -49,12 +50,17 @@ export class GoogleIntegrationsController {
     router.get(
       '/google/accounts',
       authenticate,
-      authenticated(async (userId, _req, res) => res.json(await this.service.listAccounts(userId)))
+      authenticated(async (userId, _req, res) => res.json(workspaceAccounts(await this.service.listAccounts(userId))))
     );
     router.patch('/google/accounts/:id', authenticate, mutationLimiter, authenticated(async (userId, req, res) => {
       const input = googleCapabilitiesUpdateSchema.parse(req.body);
 
-      return res.json(await this.service.setCapabilities(userId, parameter(req.params.id), input.enabledCapabilities));
+      const result = await this.service.setCapabilities(
+        userId, parameter(req.params.id), input.enabledCapabilities,
+        ...(input.capabilityVersion ? [input.capabilityVersion] as const : []),
+      );
+
+      return res.json({ ...result, account: workspaceAccount(result.account) });
     }));
     router.put('/google/defaults/:service', authenticate, mutationLimiter, authenticated(async (userId, req, res) => {
       const service = googleServiceSchema.parse(req.params.service);

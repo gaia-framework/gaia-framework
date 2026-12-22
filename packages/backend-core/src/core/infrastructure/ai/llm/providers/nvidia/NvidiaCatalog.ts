@@ -45,7 +45,7 @@ function modelInfo(providerModel: string, displayName: string): LLMInfo {
   return {
     id: "nvidia/" + providerModel, providerModel, displayName, provider: "Nvidia", type: "llm",
     maxContextLength: modelWindows.get(providerModel),
-    supportsTools: true, defaultSettings: { maxTokens: 1024, temperature: 0.2 },
+    supportsTools: true, defaultSettings: { temperature: 0.2 },
   };
 }
 

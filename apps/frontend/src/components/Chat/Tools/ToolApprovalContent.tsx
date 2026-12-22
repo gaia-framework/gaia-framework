@@ -1,11 +1,15 @@
+import { useContext } from 'react';
+import { ServicesContext } from '../../../contexts/ServicesContext';
 import type { PendingRunApproval } from '@gaia-framework/browser-sdk';
 import CompletedToolCallCard from './CompletedToolCallCard';
 import GatedToolCallCard from './GatedToolCallCard';
 import { reviewableTools } from './toolApprovalPolicy';
+import { useMailScheduleReview, type MailScheduleReview } from './useMailScheduleReview';
 
 type ToolApprovalContentProps = {
   pendingApproval: PendingRunApproval;
   compactHeading?: boolean;
+  scheduleReview?: MailScheduleReview;
   decisionInFlight?: 'approve' | 'reject' | null;
   onApprovalDecision?: (decision: 'approve' | 'reject') => void;
 };
@@ -13,10 +17,14 @@ type ToolApprovalContentProps = {
 const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
   pendingApproval,
   compactHeading = false,
+  scheduleReview,
   decisionInFlight = null,
   onApprovalDecision,
 }) => {
+  const experience = useContext(ServicesContext)?.runChatService?.experience;
   const { gatedToolCalls, incompleteEnvelope, canApprove } = reviewableTools(pendingApproval);
+  const chatReview = useMailScheduleReview(scheduleReview ? undefined : pendingApproval);
+  const schedules = scheduleReview ?? chatReview;
   const hasMultipleGatedCalls = gatedToolCalls.length > 1;
 
   return (
@@ -27,11 +35,14 @@ const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
         <div className="approval-message__section-label">Action needed</div>
       </>}
       {incompleteEnvelope && <div role="alert">The action details are incomplete. Reject this request and ask GAIA to prepare it again.</div>}
-      <div className="approval-message__tools">
+      <div className="approval-message__tools" ref={element => {
+        if (element) experience?.visible(element, 'approval:' + pendingApproval.approvalRequestId, 'approval_visible');
+      }}>
         {gatedToolCalls.map((toolCall) => (
           <GatedToolCallCard
             key={toolCall.providerCallId}
             toolCall={toolCall}
+            scheduleReview={schedules}
             compactArguments={hasMultipleGatedCalls}
             openByDefault={!hasMultipleGatedCalls}
           />
@@ -52,11 +63,11 @@ const ToolApprovalContent: React.FC<ToolApprovalContentProps> = ({
         </details>
       )}
       {onApprovalDecision && (
-        <div className="approval-message__actions">
+        <div key={pendingApproval.approvalRequestId} className="approval-message__actions">
           <button type="button" disabled={decisionInFlight !== null} onClick={() => onApprovalDecision('reject')}>
             {decisionInFlight === 'reject' ? 'Rejecting...' : 'Reject'}
           </button>
-          <button type="button" disabled={decisionInFlight !== null || !canApprove} onClick={() => onApprovalDecision('approve')}>
+          <button type="button" disabled={decisionInFlight !== null || !canApprove || !schedules.ready} onClick={() => onApprovalDecision('approve')}>
             {decisionInFlight === 'approve' ? 'Approving...' : 'Approve'}
           </button>
         </div>

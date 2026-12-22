@@ -1,3 +1,6 @@
+import { observeInference } from '../../../../services/telemetry/InferenceTelemetry.js';
+import { observeStream } from '../../../../services/chat/InferenceObservation.js';
+import { googleResult, observeGoogleChunk } from './GoogleInference.js';
 import { hasMediaRetrievalTools } from '../../context/MediaRetrievalAvailability.js';
 import {
   Content,
@@ -22,7 +25,6 @@ import CoreTypes from "../../../../di/types.js";
 import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import {
   getGoogleModelProfile,
-  GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS,
   GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS,
   googleModelProfiles,
   GoogleModelProfile,
@@ -37,10 +39,10 @@ import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMP
 import { googleStructuredOutputConfig } from './GoogleStructuredOutputPolicy.js';
 import { buildGoogleTokenCountRequest } from "./GoogleTokenCountRequest.js";
 import { googleRequestRetryOptions } from "./GoogleRequestRetry.js";
-import { markGooglePhysicalUsage, observeGooglePhysicalResponse } from './GooglePhysicalRequestUsage.js';
+import { fetchGoogleGeneration, markGooglePhysicalUsage } from './GooglePhysicalRequestUsage.js';
 import type { ModelRequestUsage } from '../../../../../domain/models/runs/ModelRequestUsage.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
-import { delegatedOutputCap, isAccountedModelRequest } from '../../execution/ModelRequestPolicy.js';
+import { isAccountedModelRequest, providerOutputTokens } from '../../execution/ModelRequestPolicy.js';
 
 const GEMINI4_GENERATION_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -91,8 +93,13 @@ export class GoogleAIService {
     const profile = this.requireProfile(model);
 
     try {
-      const response = await this.videos.dispatch(messages, profile, options.abortSignal, contents =>
-        this.client.models.generateContent({ model: profile.info.providerModel, contents, config: this.buildGenerationConfig(profile, options) }));
+      const response = await this.videos.dispatch(messages, profile, options.abortSignal, contents => {
+        const config = this.buildGenerationConfig(profile, options, false);
+        const send = () => this.client.models.generateContent({ model: profile.info.providerModel, contents, config });
+
+        return this.tracksPhysicalUsage(options) ? send()
+          : observeInference(model, send, googleResult, options.abortSignal, 'generate_content');
+      });
 
       return this.tracksPhysicalUsage(options) ? markGooglePhysicalUsage(response) : response;
     } catch (error) {
@@ -116,8 +123,13 @@ export class GoogleAIService {
     }
 
     try {
-      const stream = await this.videos.dispatch(messages, profile, options.abortSignal, contents =>
-        this.client.models.generateContentStream({ model: profile.info.providerModel, contents, config: this.buildGenerationConfig(profile, options) }));
+      const stream = await this.videos.dispatch(messages, profile, options.abortSignal, contents => {
+        const config = this.buildGenerationConfig(profile, options, true);
+        const send = () => this.client.models.generateContentStream({ model: profile.info.providerModel, contents, config });
+
+        return this.tracksPhysicalUsage(options) ? send()
+          : observeStream(model, send, observeGoogleChunk, options.abortSignal, 'generate_content');
+      });
 
       return this.tracksPhysicalUsage(options) ? this.markPhysicalStream(stream) : stream;
     } catch (error) {
@@ -199,6 +211,7 @@ export class GoogleAIService {
   private buildGenerationConfig(
     profile: GoogleModelProfile,
     options: GoogleGenerationOptions,
+    streaming: boolean,
   ): GenerateContentConfig {
     const tools = profile.supportsFunctionCalling
       ? buildGoogleFunctionTools(this.toolProcessor, options.tools)
@@ -226,13 +239,15 @@ export class GoogleAIService {
         httpOptions: options.disableRetries || isAccountedModelRequest(options.toolExecutionContext) ? { retryOptions: { attempts: 1 } } : googleRequestRetryOptions()
       } : config;
 
-    const result = this.withPhysicalRequestReservations(generation, options);
+    const result = this.withPhysicalRequestReservations(generation, options, profile.info.id, streaming);
     if (this.route.provider === 'vertex') result.httpOptions = vertexChatHttpOptions(result.httpOptions);
 
     return result;
   }
 
-  private withPhysicalRequestReservations(config: GenerateContentConfig, options: GoogleGenerationOptions): GenerateContentConfig {
+  private withPhysicalRequestReservations(
+    config: GenerateContentConfig, options: GoogleGenerationOptions, model: string, streaming: boolean,
+  ): GenerateContentConfig {
     const reserve = options.reserveAdditionalModelRequest;
 
     if (!reserve) return config;
@@ -252,11 +267,9 @@ export class GoogleAIService {
           const settle = dispatched ? await reserve(config.maxOutputTokens ?? options.settings?.maxTokens ?? 8192) : options.onPhysicalModelUsage;
 
           dispatched = true;
-          const response = await globalThis.fetch(input, init);
+          if (!this.tracksPhysicalUsage(options) || !settle) return globalThis.fetch(input, init);
 
-          if (!this.tracksPhysicalUsage(options) || !settle) return response;
-
-          return observeGooglePhysicalResponse(response, async usage => {
+          return fetchGoogleGeneration(model, streaming, input, init, async usage => {
             try {
               await settle(usage);
             }
@@ -319,9 +332,9 @@ function buildOutputConfig(
   | "responseModalities"
   | "thinkingConfig"
 > {
-  const outputCap = delegatedOutputCap(options.settings?.maxTokens, options.toolExecutionContext);
+  const outputCap = providerOutputTokens(profile.info, options.settings?.maxTokens, options.toolExecutionContext);
   if (profile.supportsOutputTokenLimit === false && isAccountedModelRequest(options.toolExecutionContext)
-      && (outputCap ?? 0) < (profile.info.maxOutputTokens ?? Infinity)) {
+      && outputCap < (profile.info.maxOutputTokens ?? Infinity)) {
     throw createAIExecutionFailure('provider_request_rejected');
   }
 
@@ -344,10 +357,10 @@ function configureGemini4Generation(
   config: GenerateContentConfig,
   options: GoogleGenerationOptions,
 ): GenerateContentConfig {
-  const maxOutputTokens =
-    options.settings?.maxTokens ?? GOOGLE_GEMINI4_DEFAULT_OUTPUT_TOKENS;
+  const { maxOutputTokens } = config;
 
   if (
+    maxOutputTokens === undefined ||
     !Number.isSafeInteger(maxOutputTokens) ||
     maxOutputTokens < 1 ||
     maxOutputTokens > GOOGLE_GEMINI4_MAX_OUTPUT_TOKENS
@@ -366,7 +379,6 @@ function configureGemini4Generation(
 
   return {
     ...config,
-    maxOutputTokens,
     abortSignal,
     automaticContinuation: true,
     httpOptions: {

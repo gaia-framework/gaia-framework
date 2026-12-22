@@ -100,6 +100,151 @@ export interface RunDto {
   completedAt?: string | null;
 }
 
+export type RunExperienceStage = 'first_text' | 'first_activity' | 'approval_visible' | 'approval_resume'
+  | 'caught_up' | 'final_render' | 'voice_playback';
+
+export interface RunExperience {
+  platform: 'web' | 'android' | 'ios' | 'windows';
+  coverage?: Array<{ stage: RunExperienceStage; outcome: 'started' | 'discarded' | 'dropped'; count: number }>;
+  samples: Array<{ stage: RunExperienceStage; durationMs: number }>;
+}
+
+export interface RunOperation {
+  kind: string;
+  at: string;
+  status: string;
+  name?: string;
+  provider?: string;
+  model?: string;
+  durationMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  reason?: string;
+  httpStatus?: number;
+  waitMs?: number;
+  retries?: number;
+}
+
+export interface RunEvaluationSample {
+  version: 1;
+  status: string;
+  partial: boolean;
+  durationMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  reportedCostMicroUnits?: number;
+  compactions?: number;
+  tools: Array<{ tool: string; status: string }>;
+  approvals: string[];
+  children: string[];
+}
+
+export type RunFeedback =
+  | { rating: 'positive'; reason?: never }
+  | { rating: 'negative'; reason?: 'incorrect' | 'wrong_tool' | 'incomplete' | 'slow' | 'instructions' | 'other' };
+
+export interface RunDiagnostics {
+  operations: RunOperation[];
+  context?: Record<string, number>;
+  warnings: string[];
+  truncated: boolean;
+}
+
+export interface RunInspectionUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
+  reasoningOutputTokens?: number;
+  reportedCostMicroUnits?: number;
+  estimatedCostMicroUnits?: number;
+}
+
+export type RunInspectionEvent = { at: string } & (
+  | { kind: 'state'; state: string }
+  | { kind: 'reservation'; usage: RunInspectionUsage; reservedCostMicroUnits?: number }
+  | { kind: 'tool'; name: string; status: string }
+  | { kind: 'approval'; status: string; decidedAt?: string }
+  | { kind: 'subagent'; runId: string; status: RunStatus; completedAt?: string }
+);
+
+/** Owner-scoped configuration markers from admission, when diagnostics are enabled. */
+export interface RunVersions {
+  instructions?: string;
+  tools?: string;
+  settings?: string;
+  agent?: string;
+  release?: string;
+}
+
+/** Turn totals include its owned descendants. Context counts refer to the top-level run. */
+export interface ConversationTurn extends Pick<RunInspection,
+  'runId' | 'status' | 'createdAt' | 'completedAt' | 'model' | 'versions' | 'usage'
+> {
+  historyMessages?: number;
+  inputContextTokens?: number;
+  toolCalls: number;
+  childRuns: number;
+}
+
+/** Newest first. Totals cover this page, including each owned descendant exactly once. */
+export interface ConversationInspection {
+  conversationId: string;
+  turns: ConversationTurn[];
+  usage: RunInspection['usage'];
+  childUsage: RunInspection['usage'];
+  models: Array<{ model?: string; usage: RunInspection['usage'] }>;
+  toolCalls: number;
+  childRuns: number;
+  modelSwitches: number;
+  partial: boolean;
+  nextBefore?: string;
+}
+
+/** Single-run usage excludes child reservations. The tree reports aggregate usage separately. */
+export interface RunInspection {
+  versions?: RunVersions;
+  diagnostics?: RunDiagnostics;
+  feedback?: RunFeedback;
+  feedbackEnabled?: boolean;
+  tree?: {
+    nodes: Array<{
+      runId: string;
+      parentRunId?: string;
+      model?: string;
+      status: string;
+      createdAt: string;
+      completedAt?: string;
+      usage: RunInspection['usage'];
+    }>;
+    partial: boolean;
+    usage: RunInspection['usage'];
+  };
+
+  runId: string;
+  status: RunStatus;
+  statusDetail?: RunStatusDetail;
+  origin?: string;
+  createdAt: string;
+  completedAt?: string;
+  model?: string;
+  admissionTraceId?: string;
+  context: {
+    historyMessages?: number;
+    availableTools?: number;
+    scope?: 'default' | 'project-only';
+    memoryClaims?: number;
+    compactions?: number;
+    contextCountingSkips?: number;
+  };
+  usage: RunInspectionUsage & {
+    reservations: number;
+    missingTokenReports: number;
+    unpriced: number;
+  };
+  timeline: RunInspectionEvent[];
+  gaps: Array<'snapshot_unavailable' | 'events_unavailable' | 'records_limited'>;
+}
+
 export interface CreateRunParams {
   audioUnderstanding?: import('../models/llms/LLMInfo').AudioUnderstandingOptions;
   fastMode?: boolean;
@@ -564,6 +709,79 @@ export class RunsClient {
     }, options?.token);
 
     if (!response.ok) throw await createApiClientError(response, 'Failed to load Run tool result');
+
+    return response.json();
+  }
+
+  async getRunExperienceConfig(options?: RunsRequestOptions): Promise<{
+    sampleRate: number;
+    inspectionEnabled: boolean;
+    conversationInspectionEnabled?: boolean;
+    coverageEnabled?: boolean;
+  }> {
+    const response = await this.transport.request('/runs/experience/config', {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Failed to load timing settings');
+
+    return response.json();
+  }
+
+  async recordRunExperience(batch: RunExperience, options?: RunsRequestOptions): Promise<void> {
+    await this.submitObservation('/runs/experience', {
+      platform: batch.platform,
+      coverage: batch.coverage?.map(({ stage, outcome, count }) => ({ stage, outcome, count })),
+      samples: batch.samples.map(({ stage, durationMs }) => ({ stage, durationMs })),
+    }, options);
+  }
+
+  async rateRun(runId: string, feedback: RunFeedback, options?: RunsRequestOptions): Promise<void> {
+    const value: RunFeedback = feedback.rating === 'positive'
+      ? { rating: feedback.rating }
+      : { rating: feedback.rating, reason: feedback.reason };
+    await this.submitObservation('/runs/' + encodeURIComponent(runId) + '/feedback', value, options);
+  }
+
+  private async submitObservation(path: string, data: RunFeedback | RunExperience, options?: RunsRequestOptions) {
+    const response = await this.transport.request(path, {
+      method: 'POST', signal: options?.signal,
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(data),
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Failed to submit observation');
+  }
+
+  async getRunEvaluationSample(runId: string, options?: RunsRequestOptions): Promise<RunEvaluationSample> {
+    const response = await this.transport.request('/runs/' + encodeURIComponent(runId) + '/inspection/sample', {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Failed to export the evaluation sample');
+
+    return response.json();
+  }
+
+  async getConversationInspection(
+    conversationId: string,
+    options?: RunsRequestOptions & { before?: string },
+  ): Promise<ConversationInspection> {
+    const path = '/runs/conversations/' + encodeURIComponent(conversationId) + '/inspection';
+    const query = options?.before ? '?before=' + encodeURIComponent(options.before) : '';
+    const response = await this.transport.request(path + query, {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Failed to inspect conversation');
+
+    return response.json();
+  }
+
+  async getRunInspection(runId: string, options?: RunsRequestOptions): Promise<RunInspection> {
+    const response = await this.transport.request(`/runs/${encodeURIComponent(runId)}/inspection`, {
+      method: 'GET', headers: options?.headers, signal: options?.signal,
+    }, options?.token);
+
+    if (!response.ok) throw await createApiClientError(response, 'Failed to inspect Run');
 
     return response.json();
   }

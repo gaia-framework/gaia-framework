@@ -15,3 +15,12 @@ export class ExternalProviderRejection extends AppError {
     this.retryAfterSeconds = boundedRetry;
   }
 }
+
+/** The provider accepted a write but rejected a later confirmation read.
+ * Reconnect the account without classifying the write as rejected or retrying it.
+ */
+export class ConfirmationAuthorizationError extends AppError {
+  constructor(cause: ExternalProviderRejection) {
+    super(502, 'Reconnect and check the destination before requesting another copy.', { cause });
+  }
+}

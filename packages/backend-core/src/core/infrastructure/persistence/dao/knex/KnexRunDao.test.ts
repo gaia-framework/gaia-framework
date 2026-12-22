@@ -52,6 +52,7 @@ describe('KnexRunDao', () => {
       table.string('runId').notNullable();
     });
     await knex.schema.createTable('run_execution_snapshots', table => {
+      table.json('inspectionVersions');
       table.string('runId').primary();
       table.text('payload').notNullable();
     });

@@ -18,8 +18,9 @@ import { useTheme } from '../../../hooks/useTheme';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ToolInvocationContent from '../Tools/ToolInvocationContent';
+import { completedAnswer, messageAnswers } from '../InteractiveAnswer/appendAnswers';
 import { MediaDeliveryRecoveryGate } from '../../../utils/MediaDeliveryRecoveryGate';
-import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+import { deskReviewId, hasRenderableToolContent } from '../../../utils/toolPresentation';
 import { useVoiceRecordingPlayback } from '../../../hooks/audio/useVoiceRecordingPlayback';
 import { getMessagePlaybackLabel, MessageActions } from '../MessageActions';
 import { isTaskProgressContent } from '../../../utils/runMessageUtils';
@@ -33,6 +34,8 @@ export type MessageContentAnnotation = { before?: React.ReactNode; after?: React
 
 interface MessageProps {
   message: ChatMessage;
+  inspectionConversationId?: string;
+  inspectionRunId?: string;
   showReasoningText?: boolean;
   showToolInvocations?: boolean;
   onToolApprovalDecision?: (approvalRequestId: string, decision: 'approve' | 'reject') => void | Promise<void>;
@@ -75,10 +78,14 @@ function getRenderableContentItems(
   message: ChatMessage,
   showReasoningText: boolean,
   includeImages: boolean,
+  limitedAt?: ToolInvocationContentItem,
 ): RenderableContentItem[] {
   const items: RenderableContentItem[] = [];
+  let pastLimit = false;
 
   for (const item of message.content) {
+    if (pastLimit && completedAnswer(item)) continue;
+    if (item === limitedAt) pastLimit = true;
     if (includeImages && isNativeImageContentItem(item)) {
       const previous = items.at(-1);
       if (previous?.type === 'image_group') {
@@ -279,6 +286,8 @@ const COPIED_FEEDBACK_MS = 2000;
 
 const Message: React.FC<MessageProps> = ({
   message,
+  inspectionConversationId,
+  inspectionRunId,
   showReasoningText = true,
   showToolInvocations = true,
   onToolApprovalDecision,
@@ -313,13 +322,16 @@ const Message: React.FC<MessageProps> = ({
 
   const { theme } = useTheme();
   const textContentItems = getTextContentItems(message);
+  const answers = React.useMemo(() => messageAnswers(message), [message]);
   const renderableContentItems = getRenderableContentItems(
     message,
     showReasoningText,
     message.role === 'assistant' && Boolean(renderImages),
+    answers?.limitedAt,
   );
 
-  const hasTaskProgress = renderableContentItems.some(isTaskProgressContent);
+  const hasVisibleTaskResult = renderableContentItems.some(item =>
+    isTaskProgressContent(item) || (isToolInvocationContentItem(item) && deskReviewId(item)));
 
   const handleReadAloud = () => {
     if (isLiveCaption && !recordedAudio)
@@ -510,10 +522,15 @@ const Message: React.FC<MessageProps> = ({
 
     if (isToolInvocationContentItem(item)) {
       if (!hasRenderableToolContent(item, showToolInvocations)) return null;
+      if (item === answers?.limitedAt) {
+        return <p className="answer-limit">This reply reached its interactive limit. Ask for the rest in a separate message.</p>;
+      }
+      if (completedAnswer(item) && !answers?.documents.get(item)) return <small>This interactive answer is unavailable.</small>;
       return (
         <ToolInvocationContent
           key={String(item.toolInvocationId ?? `${item.type}-${index}`)}
           item={item}
+          appended={answers?.groups.get(item)}
           fallbackId={`${item.type}-${index}`}
           parentRunId={message.runId}
           showDetails={showToolInvocations}
@@ -525,7 +542,7 @@ const Message: React.FC<MessageProps> = ({
     return renderTextContent(item, index);
   };
 
-  const collapseDetails = collapseContent && !hasTaskProgress;
+  const collapseDetails = collapseContent && !hasVisibleTaskResult;
   const actions = (
     <>
       {hasReplaySource && !hasAssistantTextContent && (
@@ -533,7 +550,9 @@ const Message: React.FC<MessageProps> = ({
           {recordedAudio ? 'No transcript is available for this recording.' : 'No transcript is available for this message.'}
         </small>
       )}
-      <MessageActions playbackDescription={transcriptIds} message={message} showOriginalActions={showOriginalActions} hasAssistantTextContent={hasAssistantTextContent}
+      <MessageActions
+        inspectionConversationId={inspectionConversationId}
+        inspectionRunId={inspectionRunId ?? message.runId} playbackDescription={transcriptIds} message={message} showOriginalActions={showOriginalActions} hasAssistantTextContent={hasAssistantTextContent}
         hasRecordedAudio={Boolean(recordedAudio)} isVoiceTaskResult={isVoiceTaskResult} sessionId={sessionId}
         playbackLabel={playbackLabel} playbackActive={playbackActive} playbackLoading={callReplay.loading}
         copied={copied} onReadAloud={handleReadAloud} onCopy={handleCopy} />

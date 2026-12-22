@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InspectConversation } from '../Runs/ConversationInspectionHost';
 import Message, { type MessageContentAnnotation } from './Message';
 import type { ChatMessage } from '../../../types';
 import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinator';
@@ -53,6 +54,21 @@ vi.mock('./CodeBlock', () => ({
 }));
 
 describe('Message', () => {
+  it('allows inspection of a streamed reply before the saved conversation ID arrives', async () => {
+    const inspect = vi.fn();
+    const message: ChatMessage = { role: 'assistant', content: [{ type: 'text', text: 'Answer' }] };
+
+    render(
+      <InspectConversation.Provider value={inspect}>
+        <Message message={message} inspectionRunId="new-run" inspectionConversationId="active-chat" />
+      </InspectConversation.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Inspect conversation' }));
+    expect(inspect).toHaveBeenCalledWith('active-chat');
+  });
+
   it.each(['google', 'microsoft'] as const)('keeps one authenticated %s receipt action alive when prose becomes Markdown', async provider => {
     const id = 'c'.repeat(32);
     const path = `/integrations/${provider}/downloads/${id}`;
@@ -286,6 +302,21 @@ describe('Message', () => {
     expect(screen.getByText('Private reasoning about the files.')).not.toBeVisible();
     expect(screen.getByRole('button', { name: 'Subagents · 1 completed' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+  });
+
+  it('keeps the Desk review visible on saved voice tasks with diagnostics hidden', () => {
+    const reviewId = 'f9c698a1-8272-4c3f-bbdb-2d73d13293e3';
+    render(<Message collapseContent showToolInvocations={false} message={{
+      role: 'assistant', voice: { sessionId: 'call', kind: 'task_result' },
+      content: [{
+        type: 'tool_invocation', toolInvocationId: 'prepare', toolId: 'integrations',
+        functionName: 'prepare_desk_mail', status: 'completed',
+        displayResult: { value: { status: 'pending', deskReviewId: reviewId, deskRevision: 1 }, redactions: [], collapsed: [] },
+      }],
+    }} />);
+    expect(screen.getByRole('link', { name: 'Review in Desk' })).toBeVisible();
+    expect(screen.queryByText('Task details')).toBeNull();
+    expect(screen.queryByText('prepare_desk_mail')).toBeNull();
   });
 
   it('keeps task activity with its answer before the message actions', () => {

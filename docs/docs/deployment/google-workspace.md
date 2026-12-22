@@ -48,8 +48,19 @@ scopes are derived from those capabilities; do not add a static `oauth.scopes` l
 | Read availability | `https://www.googleapis.com/auth/calendar.events.freebusy` | Non-sensitive |
 | Manage calendar events | `https://www.googleapis.com/auth/calendar.events` | Sensitive |
 
-These permissions implement mailbox search/read/send and broad accessible Drive search/read. No
-mailbox delete, Drive write, draft-editing or calendar administration permission is requested.
+For [Desk](../core-concepts/integrations.md#desk), enable the People API for contacts and the Docs API for Google Docs. Configure these additional scopes only for the corresponding actions. Review the current Google consent and verification requirements for your deployment.
+
+| Capability | Scope under `https://www.googleapis.com/auth/` |
+| --- | --- |
+| Read or manage contacts | `contacts.readonly` or `contacts` |
+| Create Gmail drafts | `gmail.compose` |
+| Organize Gmail | `gmail.modify` |
+| Create or change authorized Drive files | `drive.file` |
+
+If Desk returns `desk_google_people_disabled` or `desk_google_docs_disabled`, check the project that owns GAIA’s OAuth client in the [API Library](https://console.cloud.google.com/apis/library). Enable the corresponding API in that project and retry after activation. Drive can create a document even while the Docs API is disabled, so verify access by comparing two test documents. Reconnecting with the same scopes cannot activate a disabled API.
+
+Some provider grants cover more than the selected action. GAIA checks each enabled capability separately. For example, saving a Gmail draft never enables GAIA sending.
+
 Calendar reading requests the calendar-list, event-read and availability scopes. Calendar writing
 requests calendar-list and event-write; selecting both replaces event-read with event-write.
 Event-write permission satisfies event reading when the remaining read scopes are present, but GAIA's

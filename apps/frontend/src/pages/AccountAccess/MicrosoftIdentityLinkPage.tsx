@@ -78,7 +78,7 @@ export default function MicrosoftIdentityLinkPage() {
   return (
     <AccountAccessPanel title="Add Microsoft sign-in" message={message}>
       {request && error && (
-        <button type="button" className="btn login-button login-button--provider" onClick={retry}>
+        <button type="button" className="btn btn-primary login-button" onClick={retry}>
           <img src={`${import.meta.env.BASE_URL}microsoft_logo.svg`} alt="" />
           <span>Try again</span>
         </button>

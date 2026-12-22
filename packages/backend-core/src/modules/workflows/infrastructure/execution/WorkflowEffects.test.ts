@@ -11,6 +11,7 @@ import { PERSONAL_CONTEXT_SCOPE } from '../../../../core/domain/models/projects/
 import { FunctionToolExecutor } from '../../../../core/infrastructure/ai/tools/executors/FunctionToolExecutor.js';
 import { ToolExecutionFailure } from '../../../../core/infrastructure/ai/tools/executors/ToolExecutionFailure.js';
 import { ToolRegistry } from '../../../../core/infrastructure/ai/tools/registry/ToolRegistry.js';
+import { SpecTool } from '../../../../core/infrastructure/ai/tools/base/SpecTool.js';
 import type { Tool } from '../../../../core/infrastructure/ai/tools/base/Tool.js';
 import type { WorkflowEffectCommand } from '../../application/WorkflowEffects.js';
 import { up } from '../persistence/db/knex/migrations/workflows/20261206000400_workflow_effect_journal.js';
@@ -112,6 +113,20 @@ describe('Workflow fixed effects with migrated SQLite', () => {
   afterEach(async () => {
     sinon.restore();
     await db.destroy();
+  });
+
+  it('excludes per-request functions from workflow actions and agent tools', async () => {
+    const policy = new WorkflowCapabilityAccess({ ...access.services, registry });
+    registry.resolveForUser.resolves([{ name: 'present_ui' }, { name }]);
+    registry.findToolForFunction.withArgs('present_ui').returns(
+      new SpecTool({ id: 'interactiveAnswers', description: 'Interactive answers', requiresExplicitSelection: true, functions: [] }),
+    );
+
+    await policy.assertFunctions('owner', PERSONAL_CONTEXT_SCOPE, [name]);
+    await assert.rejects(policy.assertFunctions('owner', PERSONAL_CONTEXT_SCOPE, [name, 'present_ui']), {
+      statusCode: 403,
+      code: 'workflow_function_unavailable',
+    });
   });
 
   async function approve() {

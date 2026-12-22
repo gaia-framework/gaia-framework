@@ -28,7 +28,38 @@ describe("AnthropicLLMProvider instruction support", () => {
   const outputSchema = { name: 'private_review', schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } };
 
   for (const streaming of [false, true]) {
-    it(`propagates schema without tools in ${streaming ? 'streaming' : 'buffered'} private responses`, async () => {
+    const mode = streaming ? 'streaming' : 'buffered';
+    const providerModel = streaming ? 'claude-opus-5-6' : 'claude-sonnet-5-6';
+    const model = `anthropic/${providerModel}`;
+
+    it(`exposes only the last Claude 5.6 JSON text block in a ${mode} response`, async () => {
+      const answer = '{"answer":"complete"}';
+      const { provider } = createProviderWithSdk(async () => textStreamResponse(providerModel, 'end_turn', ['{"answer":"draft', answer]));
+
+      const input = { messages, model, userId: 'user', outputSchema };
+      const events = [];
+      for await (const event of streaming ? provider.getResponseStream(input) : provider.getResponseEvents(input)) events.push(event);
+
+      expect(events.map(event => event.type)).to.deep.equal(['message.completed']);
+      expect(events[0]).to.have.nested.property('message.content').deep.equal([{ type: 'text', text: answer, contentItemId: 'gaia_text_1' }]);
+    });
+
+    for (const reason of ['schema_enforcement_failed', 'stop_sequence', 'max_tokens', 'end_turn'] as const) {
+      const expected = reason === 'end_turn' ? 'anthropic_missing_schema_text' : `anthropic_${reason}`;
+      it(`discards Claude 5.6 ${mode} schema output on ${expected} without retrying`, async () => {
+        const texts = reason === 'end_turn' ? ['{"answer":"draft"}', ' '] : ['invalid'];
+        const transport = sandbox.stub().callsFake(async () => textStreamResponse(providerModel, reason, texts));
+        const { provider } = createProviderWithSdk(transport);
+
+        const input = { messages, model, userId: 'user', outputSchema };
+        await rejects(async () => {
+          for await (const event of streaming ? provider.getResponseStream(input) : provider.getResponseEvents(input)) expect.fail(event.type);
+        }, { name: 'LLMResponseIncompleteError', reason: expected });
+        sinon.assert.calledOnce(transport);
+      });
+    }
+
+    it(`propagates schema without tools in ${mode} private responses`, async () => {
       const { anthropicService, provider } = createProvider();
       const native = anthropicMessage('response', 'end_turn', [{ type: 'text', text: '{"answer":"complete"}', citations: null }]);
 
@@ -50,7 +81,7 @@ describe("AnthropicLLMProvider instruction support", () => {
       expect(events.at(-1)?.type).to.equal('message.completed');
     });
 
-    it(`rejects schema with tools before ${streaming ? 'streaming' : 'buffered'} requests`, async () => {
+    it(`rejects schema with tools before ${mode} requests`, async () => {
       const { anthropicService, toolExecutor, provider } = createProvider();
       let failure: unknown;
       const input = { messages, model: 'anthropic/claude-sonnet-4-6', userId: 'user', tools: [{ name: 'lookup' }], outputSchema };
@@ -65,15 +96,84 @@ describe("AnthropicLLMProvider instruction support", () => {
     });
   }
 
+  function createProviderWithSdk(transport: typeof fetch) {
+    const { provider, configService, loggerService, toolExecutor } = createProvider();
+    const toolProcessor = sandbox.createStubInstance(ToolProcessor);
+
+    toolProcessor.getSchemasForTools.returns([]);
+    configService.getString.withArgs('ai.llm.providers.anthropic.apiKey').returns('fixture-key');
+
+    const service = new AnthropicService(loggerService, toolProcessor, configService);
+    Reflect.set(service, 'anthropic', new Anthropic({ apiKey: 'fixture-key', maxRetries: 0, fetch: transport }));
+    Reflect.set(provider, 'anthropicService', service);
+    return { provider, toolExecutor };
+  }
+
+  describe('Claude 5.6 SDK tool streams', () => {
+    const start = { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call', name: 'write_file', input: {} } };
+    const partial = { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file":"partial","body":"unfinished' } };
+    const complete = { ...partial, delta: { type: 'input_json_delta', partial_json: '{"file":"complete","body":"text"}' } };
+    const close = { type: 'content_block_stop', index: 0 };
+    const stop = { type: 'message_stop' };
+    const terminal = [messageDelta('tool_use', 49), stop];
+    const invalid = { name: 'LLMResponseIncompleteError', reason: 'anthropic_stream_invalid_tool_input' };
+
+    for (const mode of ['buffered', 'streaming']) {
+      for (const scenario of [
+        { name: 'truncated tool JSON with a block stop', events: [start, partial, close, ...terminal], expected: invalid },
+        {
+          name: 'truncated tool JSON without a block stop',
+          events: [start, partial, ...terminal],
+          expected: { name: 'LLMResponseIncompleteError', reason: 'anthropic_stream_unfinished_tool_block' },
+        },
+        {
+          name: 'a duplicate tool block index',
+          events: [start, partial, { ...start, content_block: { ...start.content_block, id: 'second' } }, close, ...terminal],
+          expected: invalid,
+        },
+        {
+          name: 'a skipped tool block index',
+          events: [{ ...start, index: 1 }, { ...complete, index: 1 }, { ...close, index: 1 }, ...terminal],
+          expected: invalid,
+        },
+        { name: 'a tool input delta after the block closed', events: [start, close, partial, ...terminal], expected: invalid },
+        {
+          name: 'a refusal midway through a tool call',
+          events: [start, partial, close, messageDelta('refusal', 49), stop],
+          expected: { code: 'provider_request_rejected', retryable: false },
+        },
+        { name: 'a missing message_stop after final usage', events: [start, complete, close, messageDelta('tool_use', 49)], expected: Error },
+      ]) {
+        it(`rejects ${scenario.name} and reports usage once in ${mode} mode`, async () => {
+          const native = anthropicMessage('partial-call', 'tool_use', []);
+          native.usage.input_tokens = 125;
+          native.usage.output_tokens = 0;
+          const transport = sandbox.stub().callsFake(async () => eventStreamResponse([
+            { type: 'message_start', message: { ...native, model: 'claude-sonnet-5-6', stop_reason: null } },
+            ...scenario.events,
+          ]));
+          const { provider, toolExecutor } = createProviderWithSdk(transport);
+          const onModelUsage = sandbox.stub().resolves();
+          const input = { messages, model: 'anthropic/claude-sonnet-5-6', userId: 'user', toolExecutionContext: { userId: 'user', onModelUsage } };
+          const events: (string | undefined)[] = [];
+
+          await rejects(async () => {
+            if (mode === 'buffered') await provider.getResponse(input);
+            else for await (const event of provider.getResponseStream(input)) events.push(event.type);
+          }, scenario.expected);
+
+          expect(events).not.to.include('message.completed');
+          sinon.assert.calledOnce(transport);
+          sinon.assert.calledOnce(onModelUsage);
+          expect(onModelUsage.firstCall.args[0]).to.include({ inputTokens: 125, outputTokens: 49 });
+          sinon.assert.notCalled(toolExecutor.execute);
+        });
+      }
+    }
+  });
+
   for (const mode of ['response', 'events', 'stream'] as const) {
     it(`rejects BA thinking-only private audit truncation through real SDK ${mode} without repair or a completed answer`, async () => {
-      const { provider, configService, loggerService, toolExecutor } = createProvider();
-      const toolProcessor = sandbox.createStubInstance(ToolProcessor);
-
-      toolProcessor.getSchemasForTools.returns([]);
-      configService.getString.withArgs('ai.llm.providers.anthropic.apiKey').returns('fixture-key');
-
-      const service = new AnthropicService(loggerService, toolProcessor, configService);
       const native = anthropicMessage('thinking-only-audit', 'max_tokens', [
         { type: 'thinking', thinking: 'Private bounded audit reasoning.', signature: 'private-signature' },
       ]);
@@ -92,8 +192,7 @@ describe("AnthropicLLMProvider instruction support", () => {
         return thinkingOnlyTransportResponse(native, body.stream === true);
       });
 
-      Reflect.set(service, 'anthropic', new Anthropic({ apiKey: 'fixture-key', maxRetries: 0, fetch: transport }));
-      Reflect.set(provider, 'anthropicService', service);
+      const { provider, toolExecutor } = createProviderWithSdk(transport);
 
       const repair = sandbox.stub().rejects(new Error('An incomplete private response must not reach parsing or repair.'));
       const options = { messages, model: 'anthropic/claude-haiku-5-5', userId: 'user', tools: [], outputSchema,
@@ -156,7 +255,7 @@ describe("AnthropicLLMProvider instruction support", () => {
             : supportsTools ? anthropicService.createToolMessage : anthropicService.createMessage;
 
           sinon.assert.calledOnce(request);
-          expect(request.firstCall.args[supportsTools ? 4 : 3]).to.equal(maxTokens ?? 2000);
+          expect(request.firstCall.args[supportsTools ? 4 : 3]).to.equal(maxTokens ?? 128_000);
           expect(request.firstCall.args[supportsTools ? 5 : 4]).to.equal(controller.signal);
           expect(request.firstCall.args[supportsTools ? 6 : 5]).to.equal('low');
 
@@ -242,7 +341,7 @@ describe("AnthropicLLMProvider instruction support", () => {
   it('resolves the manual-thinking allowance before reservation and retains a supported explicit cap', () => {
     const { provider, anthropicService } = createProvider();
 
-    expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5').maxTokens).to.equal(10001);
+    expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5').maxTokens).to.equal(64_000);
     expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5', { maxTokens: 12000 }).maxTokens).to.equal(12000);
     expect(provider.resolveRequestSettings('anthropic/claude-haiku-4-5', { maxTokens: 8192 }).maxTokens).to.equal(8192);
     sinon.assert.notCalled(anthropicService.createToolMessage);
@@ -515,24 +614,33 @@ describe("AnthropicLLMProvider instruction support", () => {
 
       expect(anthropicService[scenario.method].firstCall.args[scenario.maxIndex]).to.equal(4096);
 
-      if (scenario.streaming || scenario.tools) expect(reservation).to.equal(4096);
+      expect(reservation).to.equal(4096);
     });
   }
 
-  it('retains the model default when no output setting is supplied', async () => {
-    const { anthropicService, provider } = createProvider();
+  it('reserves each Claude model maximum when no output setting is supplied', () => {
+    const { provider } = createProvider();
 
-    await provider.getResponse({ messages, model: 'anthropic/claude-sonnet-4-6', userId: 'user-1' });
-
-    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(2000);
+    for (const model of anthropicModelInfo) {
+      expect(provider.resolveRequestSettings(model.id).maxTokens, model.id).to.equal(model.maxOutputTokens);
+    }
   });
 
-  it('retains the manual thinking minimum when an ordinary output setting is smaller', async () => {
+  it('forwards the full output allowance for a Sonnet 5.5 tool call', async () => {
     const { anthropicService, provider } = createProvider();
 
-    await provider.getResponse({ messages, model: 'anthropic/claude-haiku-4-5', userId: 'user-1', settings: { maxTokens: 128 } });
+    await provider.getResponse({ messages, model: 'anthropic/claude-sonnet-5-5', userId: 'user-1' });
 
-    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(10_001);
+    expect(anthropicService.createToolMessage.firstCall.args[4]).to.equal(128_000);
+  });
+
+  it('rejects an impossible manual thinking budget without increasing the requested allowance', async () => {
+    const { anthropicService, provider } = createProvider();
+    const options = { messages, model: 'anthropic/claude-haiku-4-5', userId: 'user-1', settings: { maxTokens: 128 } };
+
+    await rejects(provider.getResponse(options), { code: 'provider_request_rejected' });
+
+    sinon.assert.notCalled(anthropicService.createToolMessage);
   });
 
   it('rejects invalid or above-capability output settings before calling the provider', async () => {
@@ -1073,6 +1181,22 @@ function thinkingOnlyTransportResponse(native: Anthropic.Messages.Message, strea
     { type: 'message_stop' },
   ];
 
+  return eventStreamResponse(events);
+}
+
+function textStreamResponse(model: string, reason: Anthropic.Messages.StopReason, texts: string[]): Response {
+  return eventStreamResponse([
+    { type: 'message_start', message: { ...anthropicMessage('response', reason, []), model, stop_reason: null } },
+    ...texts.flatMap((text, index) => [
+      { type: 'content_block_start', index, content_block: { type: 'text', text: '', citations: null } },
+      { type: 'content_block_delta', index, delta: { type: 'text_delta', text } },
+      { type: 'content_block_stop', index },
+    ]),
+    messageDelta(reason), { type: 'message_stop' },
+  ]);
+}
+
+function eventStreamResponse<T extends { type: string }>(events: readonly T[]): Response {
   return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
     { headers: { 'content-type': 'text/event-stream' } });
 }
@@ -1095,6 +1219,7 @@ function streamFixture(
 
 function messageDelta(
   stopReason: Anthropic.Messages.StopReason,
+  outputTokens = 1,
 ): Anthropic.Messages.MessageStreamEvent {
   return {
     type: "message_delta",
@@ -1108,7 +1233,7 @@ function messageDelta(
       cache_creation_input_tokens: null,
       cache_read_input_tokens: null,
       input_tokens: null,
-      output_tokens: 1,
+      output_tokens: outputTokens,
       output_tokens_details: null,
       server_tool_use: null,
     },

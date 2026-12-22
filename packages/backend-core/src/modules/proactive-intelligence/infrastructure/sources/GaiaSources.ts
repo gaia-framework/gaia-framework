@@ -36,17 +36,20 @@ import {
 import type { Account, Sources, SourceDiagnostic } from '../../application/Ports.js';
 import { contextualize } from '../../domain/ContextualEvidence.js';
 import { MemoryReader } from './MemoryReader.js';
+import { FollowedMail } from '../connected/workspace/FollowedMail.js';
 import { ConnectedSources } from '../connected/ConnectedSources.js';
 import { InitiativeService } from '../initiative/InitiativeService.js';
 
 export class GaiaSources implements Sources {
   readonly initiative: InitiativeService;
+  readonly followedMail: FollowedMail;
   private readonly connected: ConnectedSources;
   constructor(
     private readonly services: Container,
     private readonly config: InsightSettings,
   ) {
     this.connected = new ConnectedSources(services);
+    this.followedMail = new FollowedMail(services);
     this.initiative = new InitiativeService(services);
   }
   private get reader() {

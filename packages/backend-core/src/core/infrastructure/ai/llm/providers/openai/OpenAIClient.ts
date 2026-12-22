@@ -1,7 +1,48 @@
-import OpenAI, { APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
+import { recordOperation } from '../../../../../../shared/utils/diagnostics/RunOperations.js';
+import OpenAI, { type CallFinishedEvent, type RetryEvent, APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
+
+// withOptions passes the callbacks back to the subclass constructor.
+const wrapped = new WeakSet<object>();
+
+function observe<E>(existing: ((event: E) => void) | undefined, record: (event: E) => void) {
+  if (existing && wrapped.has(existing)) return existing;
+
+  const callback = (event: E) => {
+    record(event);
+    existing?.(event);
+  };
+  wrapped.add(callback);
+
+  return callback;
+}
+
+function retry(event: RetryEvent) {
+  recordOperation({
+    kind: 'retry', name: 'sdk_retry', at: new Date().toISOString(), status: 'scheduled',
+    reason: event.reason, httpStatus: event.status ?? undefined,
+  });
+}
+
+function finished(event: CallFinishedEvent) {
+  if (!event.retriesSent && !event.totalWaitMs) return;
+
+  // The SDK reports cumulative wait, not individual wait start times.
+  recordOperation({
+    kind: 'retry', name: 'sdk_backoff_total', at: new Date().toISOString(), status: event.outcome,
+    waitMs: Math.round(event.totalWaitMs), retries: event.retriesSent,
+  });
+}
 
 /** Extends the SDK's per-attempt timeout to terminal HTTP error-body reads. */
 export class OpenAIClient extends OpenAI {
+  constructor(options: ConstructorParameters<typeof OpenAI>[0] = {}) {
+    super({
+      ...options,
+      onRetry: observe(options.onRetry, retry),
+      onCallFinished: observe(options.onCallFinished, finished),
+    });
+  }
+
   private readonly interruptedErrorBodies = new WeakMap<Headers, APIError>();
 
   override async fetchWithTimeout(

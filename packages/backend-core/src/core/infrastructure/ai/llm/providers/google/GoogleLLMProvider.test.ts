@@ -1,7 +1,9 @@
 import type { RunExecutionSession } from "../../../../../domain/services/runs/RunExecutionSession.js";
 import { ToolRoundBudget } from "../../../../../domain/services/runs/ToolRoundBudget.js";
+import { RunContextManager } from "../../../../../application/services/runs/RunContextManager.js";
 import { CONTEXT_SUMMARY_INSTRUCTIONS, CONTEXT_SUMMARY_JSON_SCHEMA } from "../../context/PortableContextAdapter.js";
 import { expect } from "chai";
+import { rejects } from "node:assert/strict";
 import sinon from "sinon";
 import { AIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
 import { LLMResponseIncompleteError } from "../../../../../domain/errors/LLMResponseIncompleteError.js";
@@ -311,7 +313,10 @@ describe("GoogleLLMProvider", () => {
   it('advertises schemas only for configured documented text profiles', () => {
     const provider = createProvider({});
 
-    for (const model of ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview']) {
+    for (const model of [
+      'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-helium',
+      'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview',
+    ]) {
       expect(provider.supportsStructuredOutput(`google/${model}`), model).to.equal(true);
     }
 
@@ -479,6 +484,52 @@ describe("GoogleLLMProvider", () => {
 
     expect(failure).to.be.instanceOf(LLMResponseIncompleteError);
     sinon.assert.calledOnce(getModelResponse);
+  });
+
+  it("keeps admitted Nano Banana 3 history when the model cannot honor a smaller summary budget", async () => {
+    const profile = getGoogleModelProfile('google/gemini-nano-banana-3')!;
+    let measuredInputTokens = 65_537;
+    const reserve = sinon.stub();
+    const getModelResponse = sinon.stub().resolves({
+      candidates: [{ content: { role: 'model', parts: [{ text: 'done' }] }, finishReason: 'STOP' }],
+    });
+    const provider = createProvider({
+      getProfile: sinon.stub().returns(profile),
+      getModelResponse,
+      countTokens: sinon.stub().resolves(50),
+    });
+    const executionSession: RunExecutionSession = {
+      prepareExternalTurn: async <T>(_binding: unknown, messages: T[]) => messages,
+      getPreparedInput: () => [],
+      authority: { runId: 'run', ownerId: 'user-1' },
+      toolRoundBudget: new ToolRoundBudget(5),
+      prepareRequest: async (_binding, input, adapter) => {
+        const prepared = await new RunContextManager().prepareDefault(input, { mode: 'auto' }, adapter, undefined, measuredInputTokens);
+
+        expect(prepared.compacted).to.equal(false);
+        expect(prepared.items).to.deep.equal(input);
+
+        return prepared.items;
+      },
+    };
+
+    const run = () => provider.getResponse({
+      ...options(),
+      model: profile.info.id,
+      settings: provider.resolveRequestSettings(profile.info.id),
+      messages: Array.from({ length: 8 }, () => options().messages[0]),
+      toolExecutionContext: { userId: 'user-1', subagentBudget: true, reserveAdditionalModelRequest: reserve, executionSession },
+    });
+
+    await rejects(run(), { code: 'context_management_failed', reason: 'input_too_large' });
+    sinon.assert.notCalled(getModelResponse);
+
+    measuredInputTokens = 50_000;
+    await run();
+
+    sinon.assert.notCalled(reserve);
+    sinon.assert.calledOnce(getModelResponse);
+    expect(getModelResponse.firstCall.args[2].settings.maxTokens).to.equal(65_536);
   });
 
   it("uses the catalog summary ceiling even when ordinary replies reserve only 128 tokens", async () => {

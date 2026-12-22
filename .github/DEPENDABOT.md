@@ -37,7 +37,7 @@ chart are maintained with the application rather than upgraded from a registry.
 - **Sinon** and its types stay at the verified **22.0.0** baseline until the upstream
   fix is qualified without a local patch.
 - Yarn supplies **node-gyp** to packages with native build scripts. The root
-  resolution pins that build tool to 12.4.0. When updating it, download fresh
+  resolution pins that build tool to 13.2.0. When updating it, download fresh
   Node headers and compile and load a native addon. Keep `tar` within
   `node-gyp`'s supported range so header extraction works on a clean install.
 - Docs pins **tinypool** for Docusaurus 3.10.2's static renderer. Remove that

@@ -2,6 +2,10 @@ import type { Transport } from '../transport';
 import type { RequestOptions } from '../types';
 import type {
   Insight,
+  MailFollowUp,
+  MailBriefing,
+  ScheduleMailBriefing,
+  FollowMailRequest,
   InsightCatchUp,
   ForecastComparison,
   NextAction,
@@ -46,6 +50,31 @@ function segment(id: string) {
 
 export class InsightsClient {
   constructor(private readonly transport: Transport) {}
+
+  mailBriefings(options?: RequestOptions) {
+    return this.request<{ items: MailBriefing[] }>('/me/insights/mail-briefings', 'GET', options);
+  }
+
+  scheduleMailBriefing(input: ScheduleMailBriefing, options?: RequestOptions) {
+    return this.request<MailBriefing>('/me/insights/mail-briefings', 'POST', options, input);
+  }
+
+  cancelMailBriefing(id: string, options?: RequestOptions) {
+    return this.request<{ cancelled: true }>('/me/insights/mail-briefings/items/' + segment(id), 'DELETE', options);
+  }
+
+  mailFollowUps(options?: RequestOptions) {
+    return this.request<{ items: MailFollowUp[] }>('/me/insights/mail-follow-ups', 'GET', options);
+  }
+
+  followMail(input: FollowMailRequest, options?: RequestOptions) {
+    return this.request<MailFollowUp>('/me/insights/mail-follow-ups', 'POST', options, input);
+  }
+
+  cancelMailFollowUp(id: string, options?: RequestOptions) {
+    return this.request<{ cancelled: true }>('/me/insights/mail-follow-ups/items/' + segment(id), 'DELETE', options);
+  }
+
   continuity(scope: InsightDestination = {}, options?: RequestOptions) {
     return this.request<InsightContinuity>('/me/insights/continuity' + params(scope), 'GET', options);
   }

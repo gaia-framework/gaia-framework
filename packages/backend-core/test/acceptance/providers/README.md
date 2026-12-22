@@ -226,16 +226,20 @@ belongs in the deterministic unit/integration suites.
 
 The Claude suite exercises the production direct Anthropic and Azure Foundry services and tool
 loops against real endpoints. Each selected model runs completed text, streamed text and both
-forms of tool continuation, each supported `xhigh` or `max` effort, and one compaction case around a
-signed tool exchange. The only tool returns a synthetic marker; it has no external effects.
+forms of tool continuation, each supported `xhigh` or `max` effort, and one compaction case around
+a tool exchange. The test checks that compaction retains the entire assistant turn, including
+any signed thinking blocks, and its matching tool result. The only tool returns a synthetic
+marker and has no external effects.
 Requests must use API version `2026-10-21` and omit sampling parameters.
 
 Set `GAIA_CLAUDE_ACCEPTANCE_TARGETS=anthropic,azure`, or select just one target. Direct calls need
 `ANTHROPIC_API_KEY` and comma-separated catalog identifiers in `GAIA_ANTHROPIC_ACCEPTANCE_MODELS`
-(for example, `claude-opus-5-5,claude-sonnet-5-5`). Foundry calls need `AZURE_FOUNDRY_PROJECT_ENDPOINT`,
+(for example, `claude-opus-5-6,claude-sonnet-5-6`). Foundry calls need `AZURE_FOUNDRY_PROJECT_ENDPOINT`,
 `AZURE_FOUNDRY_PROJECT_API_KEY` and comma-separated built-in template identifiers in
-`GAIA_AZURE_CLAUDE_ACCEPTANCE_MODELS` (for example, `claude-opus-5-5,claude-fable-5-2,claude-fable-5-1`). These cases assume the
-Foundry deployment name matches its template identifier.
+`GAIA_AZURE_CLAUDE_ACCEPTANCE_MODELS` (for example, `claude-opus-5-6,claude-sonnet-5-6`). These cases assume
+the Foundry deployment name matches its template identifier. Check the
+[hosting and retention requirements](../../../../../docs/docs/core-concepts/llms.md#claude-opus-56-and-sonnet-56)
+before running Opus 5.6.
 
 Set `GAIA_CLAUDE_PROVIDER_OUTPUT_DIRECTORY` to an absolute private directory, then run
 `yarn test:provider-acceptance --grep "Claude Messages"` with the opt-in flag enabled. SDK retries
@@ -247,8 +251,9 @@ is stored when the ledger is created, and raising the variable later does not en
 the ledger between reruns. The suite does not read `.env` files or persist credentials or replies.
 For a larger model matrix, plan separate provider/model cohorts with their own evidence directories
 before running them; retain every ledger and do not reset one to retry an exhausted cohort.
-The text cases verify a marker supplied only through system instructions. Current 5.5/Fable 5.1
-requests must also use adaptive thinking with summarized display and no forced tool choice.
+The text cases verify a marker supplied only through system instructions. For models with
+summarized thinking, including Opus and Sonnet 5.6, the suite checks for adaptive thinking
+and summarized display on chat requests. It also checks that requests never force tool choice.
 It qualifies the provider adapters and tool loops; HTTP authentication, durable approvals and
 conversation recovery have separate deterministic integration coverage.
 

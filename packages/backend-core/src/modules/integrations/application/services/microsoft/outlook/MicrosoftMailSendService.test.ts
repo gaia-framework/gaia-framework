@@ -32,6 +32,7 @@ describe('MicrosoftMailSendService', () => {
         'access',
         { providerAccountId: args.providerAccountId } as MicrosoftAccount,
         async () => undefined,
+        async () => undefined,
       ),
     );
     graph.request.callsFake(async (_token, method) =>

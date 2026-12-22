@@ -77,7 +77,7 @@ export default function PersonalMcpAccounts({ visible, onCatalog, onCallback }: 
   return <section className="mcp-section gaia-themed-actions" aria-labelledby="mcp-supported-heading">
     <h2 id="mcp-supported-heading">Supported servers</h2>
     {error && <Alert variant="warning" role="alert">{error}</Alert>}
-    {servers.map(server => <div className="provider-card mcp-row" key={server.id}>
+    {servers.map(server => <div className="mcp-row" key={server.id}>
       <div><h3>{server.id}</h3><span className="provider-chip">{server.connected ? 'Connected to your account' : 'Not connected'}</span></div>
       <Button disabled={busy} variant={server.connected ? 'outline-secondary' : 'primary'} onClick={() => void update(server.id, server.connected)}>
         {server.connected ? 'Disconnect' : 'Connect account'}

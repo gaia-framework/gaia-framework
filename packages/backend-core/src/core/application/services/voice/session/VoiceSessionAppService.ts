@@ -140,7 +140,7 @@ export class VoiceSessionAppService {
         const entries = await measureLatency(this.logger, 'dependency.repository.entries', {}, () => this.repository.entries(record!.sessionId, userId));
         controller.signal.throwIfAborted();
         const hosted = record.delegationMode === 'responses' ? await this.toolSelection.hostedCatalog(
-          userId, record.conversationId, record.tools ?? conversation.tools ?? assistant?.tools,
+          userId, record.conversationId, record.tools,
           record.supportsSubagents === true, conversation, assistant, controller.signal) : undefined;
         const responsesPlan = hosted ? {
           model: selection.provider.responsesModel?.() ?? this.config.getString('voiceMedia.responsesModel'),

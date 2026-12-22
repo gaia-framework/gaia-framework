@@ -1,3 +1,4 @@
+import { observeChatCompletion } from './InferenceObservation.js';
 import { inject, injectable } from "inversify";
 import { chatCompletionUsage } from './ProviderRequestUsage.js';
 import { settleToolBatch } from '../../ai/tools/executors/SettleToolBatch.js';
@@ -12,6 +13,7 @@ import CoreTypes from "../../di/types.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
 import { LLMSettings } from "../../../domain/models/llms/LLMSettings.js";
+import { LLMResponseIncompleteError } from "../../../domain/errors/LLMResponseIncompleteError.js";
 import {
   isOperationCancelledError,
   OperationCancelledError,
@@ -76,11 +78,13 @@ export class ChatCompletionService {
     settings?: LLMSettings | null,
     abortSignal?: AbortSignal | null,
     context?: ToolExecutionContext,
+    telemetryModel = model,
   ): Promise<ChatCompletion> {
-    this.loggerService.info(`Initiating chat completion for model ${model}`);
+    this.loggerService.info('Initiating chat completion.');
     this.throwIfAborted(abortSignal);
 
-    const completion = await completionRequest([...messages], model, tools, settings, abortSignal);
+    const completion = await observeChatCompletion(telemetryModel,
+      () => completionRequest([...messages], model, tools, settings, abortSignal), abortSignal);
 
     await context?.onModelUsage?.(chatCompletionUsage(completion.usage));
 
@@ -138,10 +142,16 @@ export class ChatCompletionService {
       conversationId,
       abortSignal,
     });
-    const responseMessage = chatCompletion.choices[0]?.message;
+    const choice = chatCompletion.choices[0];
+    const responseMessage = choice?.message;
 
     if (!responseMessage?.tool_calls?.length) {
       throw new Error("Chat completion did not contain tool calls");
+    }
+
+    // Valid JSON in one call does not mean the provider finished the tool batch.
+    if (choice.finish_reason === "length") {
+      throw new LLMResponseIncompleteError("length");
     }
 
     if (runId) {

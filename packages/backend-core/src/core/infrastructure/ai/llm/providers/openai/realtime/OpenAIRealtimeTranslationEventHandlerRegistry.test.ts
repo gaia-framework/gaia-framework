@@ -131,5 +131,6 @@ describe("OpenAIRealtimeTranslationEventHandlerRegistry", () => {
       connectionId: "conn-1",
       error,
     }]);
+    sinon.assert.calledOnceWithExactly(loggerService.error, "OpenAI realtime translation error");
   });
 });

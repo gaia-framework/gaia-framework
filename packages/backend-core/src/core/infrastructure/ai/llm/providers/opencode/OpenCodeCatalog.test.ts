@@ -62,6 +62,7 @@ describe("OpenCodeCatalog", () => {
     const logger: LoggerService = sinon.createStubInstance(WinstonLoggerService);
     const service = new ModelServiceImpl([provider], logger, config);
     assert.equal(await service.getMaxTokensForModel(models[0].id, 4000), 76_000);
+    assert.equal(await service.getMaxTokensForModel(models[0].id, undefined, undefined, {}), 65_000);
     sinon.assert.calledOnce(fetch);
   });
 

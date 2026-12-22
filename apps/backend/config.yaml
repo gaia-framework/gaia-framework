@@ -72,6 +72,12 @@ logging:
       logEndpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://localhost:4318/v1/logs}
 
 observability:
+  # Optional flat rates per completed provider operation. No prices are assumed.
+  mediaGenerationEstimates: []
+  runDiagnostics:
+    enabled: ${RUN_DIAGNOSTICS_ENABLED:-true}
+    feedbackEnabled: ${RUN_FEEDBACK_ENABLED:-true}
+    clientSampleRate: ${RUN_CLIENT_SAMPLE_RATE:-0}
   streamTracing:
     mode: ${STREAM_TRACING_MODE:-aggregate}
     intervalMs: ${STREAM_TRACING_INTERVAL_MS:-1000}
@@ -884,6 +890,13 @@ mcp:
     githubPat: ${MCP_GITHUB_PERSONAL_ACCESS_TOKEN:-""}
 
 integrations:
+  desk:
+    contactWrites: ${DESK_CONTACT_WRITES_ENABLED:-false}
+    mailDrafts: ${DESK_MAIL_DRAFTS_ENABLED:-false}
+    mailOrganization: ${DESK_MAIL_ORGANIZATION_ENABLED:-false}
+    mailSend: ${DESK_MAIL_SEND_ENABLED:-false}
+    fileCreation: ${DESK_FILE_CREATION_ENABLED:-false}
+    fileChanges: ${DESK_FILE_CHANGES_ENABLED:-false}
   oauthTokenEncryptionKey: ${INTEGRATION_OAUTH_TOKEN_ENCRYPTION_KEY:-""}
 
   x:
@@ -1061,6 +1074,8 @@ tools:
   defaults:
     enabled: ${TOOLS_DEFAULTS_ENABLED:-false}
   capabilities:
+    interactiveAnswers:
+      enabled: ${GAIA_A2UI_PREVIEW:-true}
     workflows:
       enabled: ${WORKFLOWS_TOOL_ENABLED:-true}
     delegation:
@@ -1317,6 +1332,8 @@ ai:
   llm:
     options:
       maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
+      # Used when a chat model has no known output limit or its maximum leaves no room for input.
+      fallbackOutputTokens: ${GAIA_FALLBACK_OUTPUT_TOKENS:-8192}
       execution:
         # Task Runs always use checkpointed execution. null leaves the optional policy unlimited.
         maxToolCallRounds: null

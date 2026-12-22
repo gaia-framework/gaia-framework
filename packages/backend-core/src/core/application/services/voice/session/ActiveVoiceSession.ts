@@ -1,3 +1,4 @@
+import { VoiceTurnTelemetry } from './VoiceTurnTelemetry.js';
 import { VideoStreamBudget } from './VideoStreamBudget.js';
 import { InterruptedExplanation } from './InterruptedExplanation.js';
 import { monitorLiveMemory } from '../../../../domain/ports/services/RunMemoryContext.js';
@@ -38,6 +39,7 @@ export interface ActiveVoiceSessionDependencies {
 /** One accepting instance owns audio. Durable work runs independently of this connection. */
 export class ActiveVoiceSession implements VoiceDelegationSession {
   readonly identity: VoiceSessionRecord;
+  private turnTelemetry?: VoiceTurnTelemetry;
   private readonly receiptTelemetry: VoiceReceiptTelemetry;
   private readonly provider: VoiceProviderConnection;
   private readonly observeConnection?: VoiceConnectionObserver;
@@ -100,6 +102,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     private readonly ended: () => void
   ) {
     this.identity = record;
+    if (dependencies.metrics && dependencies.metrics.isEnabled?.() !== false)
+      this.turnTelemetry = new VoiceTurnTelemetry(dependencies.metrics);
     this.observeConnection = voiceConnectionObserver(dependencies.logger, record, dependencies.metrics);
     if (record.epoch === 1 && model.capabilities.delegatedWork)
       this.initialSpokenHandoff = {};
@@ -185,7 +189,8 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     delegationId: string | null,
     commandId: string,
     presentation?: 'task_result',
-    announcement?: VoiceTaskAnnouncement
+    announcement?: VoiceTaskAnnouncement,
+    observer?: import('./VoiceTurnTelemetry.js').VoiceDeliveryObserver,
   ): void {
     if (this.identity.status !== 'active' || this.closing)
       return;
@@ -197,6 +202,11 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (kind === 'reply' || kind === 'receipt' || kind === 'commentary' || delegationId !== null)
       this.initialSpokenHandoff = undefined;
     this.provider.appendContext(kind, content, delegationId, commandId, announcement);
+    if (presentation === 'task_result') {
+      if (observer) this.turnTelemetry ??= new VoiceTurnTelemetry(undefined);
+      this.turnTelemetry?.start('submission', commandId, observer);
+    }
+
     observeLatency(this.dependencies.logger, 'voice.context.submitted', {
       sessionId: this.identity.sessionId,
       epoch: this.identity.epoch,
@@ -317,6 +327,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
           throw new Error('Obsolete RTC playback report');
 
         this.identity.rtcPlayback = { ...command.payload, epoch: this.identity.epoch, reportedAt: Date.now() };
+        this.turnTelemetry?.playback('rtc', command.payload.audioEnergy ?? 0, command.payload.playing && !this.outputMuted);
         this.receiptTelemetry.playback('rtc', command.payload.audioEnergy ?? 0, command.payload.playing
           && !this.outputMuted);
         break;
@@ -372,6 +383,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
           reportedAt: Date.now(),
           provenance: 'client_reported'
         };
+        this.turnTelemetry?.playback('pcm', command.payload.playedSamples, !this.outputMuted);
         this.receiptTelemetry.playback('pcm', command.payload.playedSamples, !this.outputMuted);
         break;
       case 'voice.session.close':
@@ -429,6 +441,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         this.emit('voice.recording.coverage', { status: event.status, reason: event.reason });
         break;
       case 'interrupted':
+        this.turnTelemetry?.interrupt();
         this.emit('voice.playback.clear', { reason: 'interrupted' });
         break;
       case 'audio_discarded':
@@ -441,6 +454,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         if (this.receiptTelemetry.observing && event.pcm.some(byte => byte !== 0))
           this.receiptTelemetry.activity('first_audio', { provenance: 'provider_pcm' });
 
+        this.turnTelemetry?.audio(event.pcm);
         this.outputAudio(event.pcm);
         break;
       case 'receipt_audio':
@@ -462,6 +476,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
         break;
       case 'delegation':
         {
+          this.turnTelemetry?.activity('delegation');
           this.explanation.taskBoundary(performance.now());
           this.initialSpokenHandoff = undefined;
           const queuedAt = performance.now();
@@ -487,6 +502,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
           break;
         }
       case 'ack':
+        this.turnTelemetry?.activity('acknowledgement', event.commandId);
         this.receiptTelemetry.acknowledged(event.commandId);
         this.emit('voice.provider.accepted', { commandType: event.commandType }, event.commandId);
         this.persist(64, () => this.dependencies.delegations.acknowledged(this, event.commandId));
@@ -705,6 +721,9 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
     if (event.speaker === 'assistant')
       this.receiptTelemetry.activity('first_caption', { provenance: 'provider_transcript', providerEventId: event.id });
 
+    if (event.speaker === 'user') this.turnTelemetry?.start('transcript');
+    else this.turnTelemetry?.activity('caption');
+
     const fragment: VoiceTranscriptFragment = {
       id: event.id,
       sessionId: this.identity.sessionId,
@@ -865,6 +884,7 @@ export class ActiveVoiceSession implements VoiceDelegationSession {
       lastInputAgeMs: this.identity.clientTransport === 'webrtc' ? undefined : closeStarted - this.lastInputAt
     });
     this.identity.status = 'closing';
+    this.turnTelemetry?.close();
     this.receiptTelemetry.close(reason);
     this.stopMemoryMonitor?.();
     clearInterval(this.heartbeat);

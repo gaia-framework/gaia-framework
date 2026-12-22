@@ -1,0 +1,375 @@
+{
+  "title": "GAIA Agents / Voice, Media and Automation",
+  "uid": "gaia-agent-channels",
+  "tags": [
+    "gaia",
+    "observability",
+    "voice",
+    "media",
+    "workflows"
+  ],
+  "links": [
+    { "type": "link", "title": "Agent operations", "url": "/d/gaia-agent-operations", "keepTime": true },
+    { "type": "link", "title": "Run scheduling", "url": "/d/gaia-runs-scheduling-overview", "keepTime": true },
+    {
+      "type": "link",
+      "title": "Explore traces",
+      "url": "/explore?schemaVersion=1&panes=%7B%22gaia%22%3A%7B%22datasource%22%3A%22jaeger%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22uid%22%3A%22jaeger%22%2C%22type%22%3A%22jaeger%22%7D%2C%22queryType%22%3A%22search%22%2C%22service%22%3A%22gaia-framework-backend%22%2C%22limit%22%3A20%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22${__from}%22%2C%22to%22%3A%22${__to}%22%7D%7D%7D",
+      "targetBlank": true
+    },
+    {
+      "type": "link",
+      "title": "Explore logs",
+      "url": "/explore?schemaVersion=1&panes=%7B%22gaia%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22uid%22%3A%22loki%22%2C%22type%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22gaia-framework-backend%5C%22%7D%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22${__from}%22%2C%22to%22%3A%22${__to}%22%7D%7D%7D",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Voice · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
+    },
+    {
+      "id": 2,
+      "title": "Turn latency · p95",
+      "description": "From a transcript or result submission until the first observed event. Audio and playback signals cannot confirm the content of a spoken reply.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 1, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(voice_turn_latency_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "{{stage}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Observed turn events and interruptions",
+      "description": "Independent stage observations per interval, including interruptions. Several events can occur within one turn.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 1, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (stage) (increase(voice_turn_latency_ms_milliseconds_count[15m]))",
+          "legendFormat": "{{stage}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum (increase(voice_interruptions_total[15m]))",
+          "legendFormat": "interruptions"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Connection readiness and recovery · p95",
+      "description": "Time to establish a voice connection and duration of transient provider RTC disconnections.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(voice_connection_ready_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "connection ready"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(voice_rtc_recovery_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "RTC recovery"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Provider and worker timing · p95",
+      "description": "Compare transport, jitter at either end and sampling timer delay on the voice worker.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(voice_rtc_round_trip_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "round trip"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, receiver) (rate(voice_rtc_jitter_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "jitter · {{receiver}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(voice_worker_timer_lag_ms_milliseconds_bucket[15m])))",
+          "legendFormat": "worker timer lag"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Media · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 17, "w": 24, "h": 1 }
+    },
+    {
+      "id": 7,
+      "title": "Media tool calls",
+      "description": "Fresh media invocations by outcome. Tool completion can precede completion of an asynchronous render.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 18, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(run_tool_invocations_total{category=\"media\"}[15m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Media uploads",
+      "description": "Upload attempts and separate storage registration issues.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 18, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(media_upload_attempt_total[15m]))",
+          "legendFormat": "{{outcome}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum (increase(media_pending_registration_total[15m]))",
+          "legendFormat": "pending registration"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Workflows and delivery · rolling 15 minutes",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": { "x": 0, "y": 26, "w": 24, "h": 1 }
+    },
+    {
+      "id": 10,
+      "title": "Workflow time · p95",
+      "description": "Admission to first step and execution age at settlement, broken down by runtime profile.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 27, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, profile) (rate(workflow_admission_to_start_ms_bucket[15m])))",
+          "legendFormat": "{{profile}} · start"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, profile, outcome) (rate(workflow_completion_ms_bucket[15m])))",
+          "legendFormat": "{{profile}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Workflow settlement and admission anomalies",
+      "description": "A stale settlement was rejected. An ambiguous outcome needs attention.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 27, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (profile) (increase(workflow_stale_settlements_total[15m]))",
+          "legendFormat": "{{profile}} · stale"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (profile) (increase(workflow_ambiguous_outcomes_total[15m]))",
+          "legendFormat": "{{profile}} · ambiguous"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (profile) (increase(workflow_duplicate_admissions_total[15m]))",
+          "legendFormat": "{{profile}} · duplicate"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Scheduled delivery attempts",
+      "description": "Channel delivery attempts by outcome. Repeated attempts can refer to the same task.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 35, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (channel, outcome) (increase(scheduled_task_delivery_attempts_total[15m]))",
+          "legendFormat": "{{channel}} · {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Delivery conflicts and uncertain outcomes",
+      "description": "A claim conflict differs from an attempt with unknown delivery status. An uncertain outcome can also appear in the delivery attempts panel.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 35, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (channel) (increase(scheduled_task_delivery_claim_conflicts_total[15m]))",
+          "legendFormat": "{{channel}} · claim conflict"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (channel) (increase(scheduled_task_delivery_outcome_unknown_total[15m]))",
+          "legendFormat": "{{channel}} · unknown"
+        }
+      ]
+    }
+  ],
+  "version": 1,
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "",
+  "editable": true,
+  "graphTooltip": 1
+}

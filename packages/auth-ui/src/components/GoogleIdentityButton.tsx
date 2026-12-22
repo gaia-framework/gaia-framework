@@ -15,6 +15,7 @@ export interface GoogleIdentityButtonProps {
   disabled?: boolean;
   focusOnLoad?: boolean;
   theme?: 'light' | 'dark';
+  preloadBothThemes?: boolean;
   appearance?: 'standard' | 'admin';
   uxMode?: 'popup' | 'redirect';
   loginUri?: string;
@@ -176,6 +177,7 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
   disabled = false,
   focusOnLoad = false,
   theme = 'light',
+  preloadBothThemes = false,
   appearance = 'standard',
   uxMode = 'popup',
   loginUri,
@@ -189,6 +191,10 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
   const onClickRef = useRef(onClick);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+
+  // GIS fixes the theme at render time. A page with a theme switch can share
+  // one challenge and callback across both buttons without replacing either.
+  const renderTheme = preloadBothThemes ? 'both' : theme;
 
   completeRef.current = complete;
   onErrorRef.current = onError;
@@ -255,10 +261,17 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
           identityApi.initialize(initializeOptions);
           identityRuntime.activeInitializationKey = initializationKey;
         }
+
+        const targets = renderTheme === 'both'
+          ? Array.from(host.querySelectorAll<HTMLElement>('[data-button-theme]'))
+          : [host];
+
         const focusControl = () => {
-          const control = host.querySelector<HTMLElement>('iframe, button, [role="button"][tabindex]');
+          const active = targets.find(target => !target.hidden);
+          const control = active?.querySelector<HTMLElement>('iframe, button, [role="button"][tabindex]');
           (control ?? host).focus({ preventScroll: true });
         };
+
         let renderedWidth = 0;
         const renderButton = () => {
           if (cancelled) return;
@@ -266,10 +279,8 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
           if (width === renderedWidth) return;
           const hadFocus = host.contains(host.ownerDocument.activeElement);
           renderedWidth = width;
-          host.replaceChildren();
-          identityApi.renderButton(host, {
+          const options = {
             type: 'standard',
-            theme: theme === 'dark' ? 'filled_black' : 'outline',
             size: 'large',
             text: 'continue_with',
             shape: 'rectangular',
@@ -279,7 +290,17 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
               state: `${challenge.challengeToken}.${challenge.nonce}`,
               click_listener: () => onClickRef.current?.(),
             } : {}),
-          });
+          };
+
+          for (const target of targets) {
+            const variant = target.dataset.buttonTheme ?? renderTheme;
+            target.replaceChildren();
+            identityApi.renderButton(target, {
+              ...options,
+              theme: variant === 'dark' ? 'filled_black' : 'outline',
+            });
+          }
+
           if (hadFocus) focusControl();
         };
         renderButton();
@@ -320,7 +341,7 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
       if (renewalTimer) clearTimeout(renewalTimer);
       if (activeChallenge) releaseChallenge(activeChallenge.cacheKey, activeChallenge.promise);
     };
-  }, [attempt, challengeScope, clientId, createChallenge, disabled, focusOnLoad, loginUri, stateCookieDomain, theme, uxMode]);
+  }, [attempt, challengeScope, clientId, createChallenge, disabled, focusOnLoad, loginUri, stateCookieDomain, renderTheme, uxMode]);
 
   return (
     <div
@@ -328,7 +349,19 @@ export const GoogleIdentityButton: React.FC<GoogleIdentityButtonProps> = ({
       data-theme={theme}
       aria-busy={busy}
     >
-      <div ref={buttonRef} className="gaia-google-identity-button__host" tabIndex={-1} />
+      <div
+        ref={buttonRef}
+        key={preloadBothThemes ? 'dual' : 'single'}
+        className="gaia-google-identity-button__host"
+        tabIndex={-1}
+      >
+        {preloadBothThemes && (
+          <>
+            <div data-button-theme="light" hidden={theme !== 'light'} />
+            <div data-button-theme="dark" hidden={theme !== 'dark'} />
+          </>
+        )}
+      </div>
     </div>
   );
 };

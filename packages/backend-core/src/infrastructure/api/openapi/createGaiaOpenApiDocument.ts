@@ -8,6 +8,7 @@ import { documentationHttpContract } from './documentation.openapi.js';
 import { readBackendPackageVersion } from './packageMetadata.js';
 import { addRequestParserResponses } from './requestParserResponses.js';
 import { addRateLimitResponses } from './rateLimitResponses.js';
+import { gaiaRouterMounts } from '../v1/gaiaRouterMounts.js';
 
 export interface GaiaOpenApiOptions {
   apiBasePath?: string;
@@ -16,55 +17,7 @@ export interface GaiaOpenApiOptions {
   extensions?: readonly GaiaOpenApiExtension[];
 }
 
-/** Mirrors the composition root; the source-inventory check verifies every mount independently. */
-export const gaiaRouterMounts: Readonly<Record<string, string>> = {
-  IntegrationsRouter: '/integrations',
-  AuthRouter: '/auth',
-  OAuthRouter: '/oauth',
-  AdminRouter: '/admin',
-  ConversationRouter: '/conversations',
-  ImagesRouter: '/images',
-  ModelsRouter: '/models',
-  AssistantsRouter: '/assistants',
-  IdentityRouter: '/me/identity',
-  NamedIdentityRouter: '/assistants/:assistantId/identity',
-  MemoriesRouter: '/memories',
-  UsersRouter: '/users',
-  NotificationsRouter: '/notifications',
-  EmbeddingsRouter: '/embeddings',
-  MediaContentRouter: '/media/content',
-  MediaRouter: '/media',
-  SessionsRouter: '/sessions',
-  ToolsRouter: '/tools',
-  RealtimeRouter: '/realtime',
-  VoiceSessionRouter: '/voice',
-  AudioRouter: '/audio',
-  PromptsRouter: '/prompts',
-  ProjectsRouter: '/projects',
-  VideosRouter: '/videos',
-  MusicRouter: '/music',
-  SpeechRouter: '/speech',
-  VoiceRouter: '/voices',
-  ExecutionRunRouter: '/executions',
-  WorkspacesRouter: '/workspaces',
-  ComputersRouter: '/computers',
-  MachineAdministrationRouter: '/workspace-machines',
-  ConnectedDevicesRouter: '/connected-devices',
-  RealtimeMediaRouter: '/realtime-media',
-  RunsRouter: '/runs',
-  SubagentsRouter: '/subagents',
-  TaskDefinitionsRouter: '/tasks',
-  DelegationRouter: '/me',
-  InsightsRouter: '/me/insights',
-  WatchersRouter: '/watchers',
-  WorkflowsRouter: '/workflows',
-  WorkflowExecutionsRouter: '/workflow-executions',
-  WorkflowCapabilitiesRouter: '/workflow-capabilities',
-  ToolOperationsRouter: '/tool-operations',
-  CodeReviewRouter: '/code-reviews',
-  WebhookRouter: '/webhooks',
-  CodeReviewWebhookRouter: '/code-reviews/webhooks',
-};
+export { gaiaRouterMounts };
 
 export function getGaiaHttpContracts() {
   return [...coreHttpContracts, ...moduleHttpContracts, ...deviceMediaHttpContracts];
@@ -72,6 +25,7 @@ export function getGaiaHttpContracts() {
 
 /** These adapters register directly on IntegrationsRouter through mount(router, ...). */
 const integrationAdapterMounts: Readonly<Record<string, string>> = {
+  DeskController: gaiaRouterMounts.IntegrationsRouter,
   GoogleIntegrationsController: gaiaRouterMounts.IntegrationsRouter,
   MicrosoftIntegrationsController: gaiaRouterMounts.IntegrationsRouter,
 };

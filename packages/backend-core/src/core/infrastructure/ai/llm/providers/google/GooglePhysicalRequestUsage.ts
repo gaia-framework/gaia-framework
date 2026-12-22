@@ -1,3 +1,6 @@
+import type { GenerateContentResponse } from '@google/genai';
+import { startInference, type InferenceResult, type InferenceTelemetry } from '../../../../services/telemetry/InferenceTelemetry.js';
+import { googleResult, observeGoogleChunk } from './GoogleInference.js';
 import type { ModelRequestUsage } from '../../../../../domain/models/runs/ModelRequestUsage.js';
 import { googleUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 
@@ -14,19 +17,44 @@ export function hasGooglePhysicalUsage(response: object): boolean {
   return physicallyAccounted.has(response);
 }
 
+export async function fetchGoogleGeneration(
+  model: string, streaming: boolean, input: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1],
+  settle: (usage: ModelRequestUsage) => Promise<void>,
+) {
+  const attempt = startInference(model, 'generate_content', streaming);
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+
+  try {
+    const send = () => globalThis.fetch(input, init);
+    const response = await (attempt ? attempt.run(send) : send());
+
+    if (!response.ok || !response.body) attempt?.fail({ status: response.status }, signal);
+
+    return observeGooglePhysicalResponse(response, settle, attempt, signal);
+  } catch (error) {
+    attempt?.fail(error, signal);
+    throw error;
+  }
+}
+
 /** Observe the original response bytes before the SDK merges continuation usage. */
 export function observeGooglePhysicalResponse(
   response: Response,
   settle: (usage: ModelRequestUsage) => Promise<void>,
+  attempt?: InferenceTelemetry,
+  signal?: AbortSignal | null,
 ): Response {
   if (!response.body) return response;
 
-  const capture = new GoogleUsageCapture(response.headers.get('content-type')?.includes('text/event-stream') === true);
+  const capture = new GoogleUsageCapture(response.headers.get('content-type')?.includes('text/event-stream') === true, attempt);
   const decoder = new TextDecoder();
   const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       capture.append(decoder.decode(chunk, { stream: true }));
       controller.enqueue(chunk);
+    },
+    cancel(reason) {
+      capture.interrupt(reason, signal);
     },
     async flush() {
       capture.append(decoder.decode());
@@ -42,7 +70,15 @@ class GoogleUsageCapture {
   private eventData: string[] = [];
   private usage: unknown;
 
-  constructor(private readonly eventStream: boolean) { }
+  private readonly result: InferenceResult = {};
+
+  constructor(private readonly eventStream: boolean, private readonly attempt?: InferenceTelemetry) { }
+
+  interrupt(reason: unknown, signal?: AbortSignal | null): void {
+    // Preserve telemetry from complete frames. Only a flushed response can settle the reservation.
+    if (reason) this.attempt?.fail(reason, signal, this.result.usage);
+    else this.attempt?.finish({ outcome: 'cancelled', usage: this.result.usage });
+  }
 
   append(text: string): void {
     this.pending += text;
@@ -64,6 +100,8 @@ class GoogleUsageCapture {
     } else {
       this.capture(this.pending);
     }
+
+    this.attempt?.finish({ ...this.result, outcome: this.result.outcome ?? 'incomplete' });
 
     return this.usage;
   }
@@ -87,6 +125,11 @@ class GoogleUsageCapture {
         // Stream usage snapshots are cumulative within one hop. Keep the last
         // snapshot, rather than summing repeated frames or merged SDK totals.
         this.usage = value.usageMetadata;
+      }
+
+      if (this.attempt && value && typeof value === 'object') {
+        if (this.eventStream) observeGoogleChunk(value as GenerateContentResponse, this.result, this.attempt);
+        else this.attempt.finish(googleResult(value as GenerateContentResponse));
       }
     } catch {
       // Preserve the original bytes and SDK error behavior. Unknown usage keeps

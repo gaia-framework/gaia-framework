@@ -1,3 +1,4 @@
+import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -68,7 +69,8 @@ export class TogetherVideoGenerationProvider implements VideoGenerationProvider 
         throw new VideoGenerationFailure('video_provider_failed', 502, 'Together AI did not complete the video job.');
       }
 
-      return this.download(result.outputs.video_url, signal);
+      const videoSource = result.outputs.video_url;
+      return mediaStage('video', 'download', () => this.download(videoSource, signal));
     }, signal, 'completion');
   }
 

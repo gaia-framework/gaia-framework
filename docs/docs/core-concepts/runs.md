@@ -37,6 +37,109 @@ In the current architecture, runs are also the preferred execution primitive for
 
 ---
 
+## Run inspector
+
+Open the actions menu on an assistant reply and choose **Inspect run** on the web,
+Android, Windows or Apple clients. For work without a saved reply, use the Run status
+action, including failed or cancelled Runs. Availability depends on server support. **Refresh** updates the snapshot while keeping expanded sections open. In a long
+timeline, **Show all events** reveals the middle entries. The last entry stays visible in
+the shorter view. **Inspect subagent** opens a child Run with its own usage and history.
+
+The inspector reads saved execution metadata on demand. It works when OpenTelemetry is off.
+The timeline orders records by creation time and shows each record’s current state. Elapsed
+time includes queueing, pauses and approvals. An approval row shows the time from request to
+decision when both timestamps exist. A tool row shows the recorded status. Its timestamp is
+the first record of that invocation, so it cannot establish tool duration. Expand the
+execution timings for measured intervals. When captured, the admission trace ID
+under **Context and identifiers** identifies the initial request. To find the individual
+worker attempts, choose **Copy Loki query** and [follow the Run in Grafana](../using-gaia/metrics.md#follow-a-run-in-grafana).
+
+### Inspect a conversation
+
+Choose **Inspect conversation** in the chat actions to compare retained turns. Select a turn to
+inspect its timeline, then go back to compare it with its neighbors. On the web, **History**
+compares the number of messages retained at admission. **Elapsed** compares completed turns,
+including queueing and approval waits. Context tokens show the first retained prepared input
+measurement where available. Later tool rounds can use different inputs. A missing count is
+unknown, even if the provider reported a total for the entire run.
+
+Each page covers up to 100 top-level runs, newest first. Page totals count owned descendants
+once. Subagent usage is a subset. Tool requests include declines. Model switches compare
+adjacent known top-level models within the page. The usage breakdown follows the model
+on each reservation, including separate review models. Legacy reservations without attribution
+stay in an unknown group. Page totals can change while a run is active. The API flags partial
+results when a snapshot is missing or a page exceeds 700 descendants or 5,000 reservations.
+Older pages cover additional top-level runs, not omitted descendants.
+
+Expand **Configuration versions** inside a run to compare the admitted system instructions,
+selected tool names, model settings and agent configuration for that account. These short
+change markers exclude the transcript, tool arguments and results. They are comparison aids
+within one account. They cannot reproduce a prompt, track changes inside a tool implementation
+or identify a particular deployed build unless the reported release changes. Existing snapshots
+keep their original markers through retries and have no backfilled markers after upgrade.
+
+Clients discover support through `conversationInspectionEnabled` on
+`GET /api/v1/runs/experience/config`. Use
+`client.runs.getConversationInspection(conversationId, { before, signal })` or
+`GET /api/v1/runs/conversations/{conversationId}/inspection`. Omit `before` on the first
+request and pass the returned `nextBefore` to read older turns. Inaccessible chats and
+unavailable cursors both return HTTP 404. Start again at the newest page if retention
+removed a cursor.
+
+### Reading the numbers
+
+- **Approval wait** combines recorded request-to-decision intervals. Overlapping intervals
+  count once. **Other time** includes everything outside those intervals, including queueing
+  and retries. Work can continue in parallel during an approval. The breakdown appears only
+  for finished Runs with measurable waits, valid timestamps and no record limit.
+- The displayed model and counts of messages, tools and memory claims describe the saved
+  input snapshot. Providers can subsequently adjust context. Auxiliary requests can use other models.
+- The timeline shows model **reservations**. An entry establishes a budget hold, which can
+  exist even if a provider request never completed.
+- Token totals sum the available provider reports. Cached input and reasoning output are
+  subsets. Missing counts remain unknown. A dash indicates that a value is unavailable.
+- **Usage and cost** separates reported cost, estimated cost for other requests and
+  reservations without pricing. Values use the deployment’s micro-units. Budget holds never
+  increase displayed spending. Estimates use the captured rates when token pricing covers
+  all usage. Consult your provider for final charges.
+- The main timeline covers one Run and the latest 100 records per category. Tree totals
+  add available descendant reservations once, separately from the selected Run's figures.
+  The tree follows up to eight levels with at most 63 descendants and 500 descendant
+  reservations. A partial tree is a lower bound on recorded usage. Parallel work overlaps.
+- Execution timings show measured attempts, model calls, tool executions, preparation,
+  context, memory, retries and delivery where available. Durations can nest. A media
+  download inside a provider request is already included in its parent's duration.
+  Do not sum the bars to derive elapsed time. A repeated-tool warning means at least
+  four consecutive calls to the same tool in an attempt. Intentional batches can trigger it.
+- Workers submit a bounded batch asynchronously. Refresh after completion to include late
+  measurements. Inspection reads the latest ten batches, up to 200 operation intervals,
+  plus the retained approval windows. Truncation, shutdown, storage outages and retention
+  can all leave gaps. Missing evidence does not prove an action never occurred.
+- Memory diagnostics show candidate counts and selection limits. Lexical and semantic
+  results can overlap. A candidate count is not a count of distinct memories used by the
+  model. Context utilization compares input tokens before preparation with available input
+  budget. A value above 100% can precede successful compaction.
+
+### Access and export
+
+Authenticated owners can read `GET /api/v1/runs/{runId}/inspection` or use
+`client.runs.getRunInspection(runId, { signal })` in the browser and Node SDKs.
+The endpoint returns HTTP 404 for both missing and inaccessible Runs and keeps responses
+out of browser caches. It omits prompts, transcripts, private reasoning, event payloads,
+tool arguments and results. Copy identifiers and the Loki query only for authorized
+operators. They identify an individual Run.
+
+The owner can rate a finished Run. A later submission replaces that Run's rating.
+A negative rating can include one fixed reason. Free-form comments are not accepted.
+The API uses `POST /api/v1/runs/{runId}/feedback` and
+`GET /api/v1/runs/{runId}/inspection/sample`. The Node and browser SDKs expose
+`rateRun` and `getRunEvaluationSample`. See [turning ratings into regression cases](../using-gaia/agent-evaluations.md#review-a-rated-run).
+
+**Export evaluation sample** downloads a local JSON file containing outcomes and available
+measurements. The file omits identifiers and content, and assigns aliases to custom tools.
+Review the sample for sensitive workflow patterns before adding it to a dataset. Exporting
+does not execute tools, send the file to another service or replay the Run.
+
 ## Database Model
 
 ### `runs` Table

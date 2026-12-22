@@ -15,7 +15,7 @@ import { completePasskeyStepUpFlow, persistCurrentRouteAsPostLoginRedirect } fro
 import type { CurrentUser, UserAuthenticatorSummary, UserIdentitySummary } from '../../../../services/UserService';
 import { ApiClientError } from '../../../../services/AuthService';
 import type { StartTotpEnrollmentResponse, TotpStatusResponse } from '../../../../services/AuthService';
-import '../integrations/IntegrationsSettings.css';
+import '../integrations/styles/provider-card.css';
 import './LinkedAccountsSettings.css';
 import AddEmailSignInMethodModal from './AddEmailSignInMethodModal';
 import AddPasskeyModal from './AddPasskeyModal';
@@ -446,7 +446,7 @@ const EmailSignInActions: React.FC<{
 }> = ({ identity, pendingVerification, disabled, onAddEmail, onChangePassword }) => {
   if (!identity) {
     return (
-      <Button className="provider-connect-btn" size="sm" disabled={disabled} onClick={onAddEmail}>
+      <Button variant="primary" size="sm" disabled={disabled} onClick={onAddEmail}>
         Add Email Password
       </Button>
     );
@@ -454,7 +454,7 @@ const EmailSignInActions: React.FC<{
   return (
     <>
       <Button
-        className="provider-connect-btn provider-connect-btn--secondary"
+        variant="outline-secondary"
         size="sm"
         disabled={pendingVerification}
         onClick={onChangePassword}
@@ -462,7 +462,7 @@ const EmailSignInActions: React.FC<{
         {pendingVerification ? 'Verify email to enable sign-in' : 'Change password'}
       </Button>
       {!pendingVerification ? (
-        <Button className="provider-connect-btn provider-connect-btn--secondary" size="sm" disabled>
+        <Button variant="outline-secondary" size="sm" disabled>
           Password sign-in enabled
         </Button>
       ) : null}
@@ -500,7 +500,7 @@ const SignInMethodActions: React.FC<SignInMethodCardProps & { linked: boolean; p
     ? `Add another ${SIGN_IN_METHOD_METADATA[provider].label}`
     : `Add ${SIGN_IN_METHOD_METADATA[provider].label}`;
   return (
-    <Button className="provider-connect-btn" size="sm" disabled={actionDisabled} onClick={() => props.onLink(provider)}>
+    <Button variant="primary" size="sm" disabled={actionDisabled} onClick={() => props.onLink(provider)}>
       {props.identityAction === provider ? (
         <><Spinner size="sm" animation="border" className="me-2" />Connecting...</>
       ) : label}
@@ -561,7 +561,7 @@ const SignInMethodBody: React.FC<Pick<SignInMethodCardProps,
       {provider !== 'email' ? (
         <div className="linked-account-identity-actions">
           <Button
-            className="provider-connect-btn provider-connect-btn--secondary linked-account-unlink-btn"
+            variant="outline-danger"
             size="sm"
             disabled={unlinkLoading || identityAction !== null}
             onClick={() => onUnlink(identity)}
@@ -582,7 +582,7 @@ const SignInMethodCard: React.FC<SignInMethodCardProps> = (props) => {
   const linked = props.identities.length > 0;
   const verified = linked && verifiedIdentityCount === props.identities.length;
   const pendingVerification = linked && !verified;
-  const brandStyle = { '--brand': metadata.color, '--brand-chip': metadata.color } as React.CSSProperties;
+  const brandStyle = { '--brand': metadata.color } as React.CSSProperties;
   return (
     <section className="provider-card linked-account-card" style={brandStyle}>
       <header className="provider-card__header linked-account-card__header">
@@ -599,7 +599,7 @@ const SignInMethodCard: React.FC<SignInMethodCardProps> = (props) => {
               </span>
             </div>
             <p className="provider-description">{metadata.description}</p>
-            {props.provider === 'msentra' ? <p className="provider-helper-copy">You can link multiple Microsoft accounts separately.</p> : null}
+            {props.provider === 'msentra' ? <p className="linked-account-helper-copy">You can link multiple Microsoft accounts separately.</p> : null}
           </div>
         </div>
         <div className="provider-actions linked-account-provider-actions">
@@ -1335,11 +1335,11 @@ const LinkedAccountsSettings: React.FC = () => {
   };
 
   return (
-    <div className={`integrations-settings-root linked-accounts-root ${theme}`}>
-      <div className="integrations-header linked-accounts-header">
-        <div className="integrations-header__text">
+    <div className="linked-accounts-root" data-bs-theme={theme}>
+      <div className="linked-accounts-header">
+        <div className="linked-accounts-intro">
           <h2 className="settings-panel-title">Account Access</h2>
-          <p className="integrations-subtitle">
+          <p className="linked-accounts-subtitle">
             Manage your signed-in sessions, sign-in methods, and connected external accounts.
           </p>
         </div>
@@ -1364,13 +1364,13 @@ const LinkedAccountsSettings: React.FC = () => {
       {identityCallbackError || identityError ? <Alert variant="danger">{identityCallbackError ?? identityError}</Alert> : null}
       {changePasswordSuccess ? <Alert variant="success">{changePasswordSuccess}</Alert> : null}
       {pendingIdentityStepUpAction ? (
-        <Alert variant="warning" className="linked-accounts-step-up-alert linked-accounts-step-up-alert--warning">
+        <Alert variant="warning" className="linked-accounts-step-up-alert">
           <div className="linked-accounts-step-up-alert__body">
             <strong>Fresh sign-in required</strong>
             <span>{getIdentityLinkingStepUpMessage(pendingIdentityStepUpAction)}</span>
           </div>
           <Button
-            className="provider-connect-btn provider-connect-btn--secondary"
+            variant="outline-secondary"
             size="sm"
             disabled={identityPasskeyVerificationInProgress || identityAction !== null || unlinkLoading}
             onClick={() => void handleVerifyIdentityLinkingWithPasskey()}
@@ -1386,14 +1386,14 @@ const LinkedAccountsSettings: React.FC = () => {
       ) : null}
 
       {pendingExternalUnlink ? (
-        <Alert variant="warning" className="linked-accounts-step-up-alert linked-accounts-step-up-alert--warning linked-accounts-confirm-alert">
+        <Alert variant="warning" className="linked-accounts-step-up-alert">
           <div className="linked-accounts-step-up-alert__body">
             <strong>Confirm external unlink</strong>
             <span>{`Unlink ${getIdentityLinkProviderLabel(pendingExternalUnlink.provider)} from this GAIA account?`}</span>
           </div>
           <div className="linked-accounts-confirm-alert__actions">
             <Button
-              className="provider-connect-btn provider-connect-btn--secondary"
+              variant="outline-secondary"
               size="sm"
               disabled={externalUnlinkLoading || identityPasskeyVerificationInProgress || unlinkLoading}
               onClick={cancelPendingExternalUnlink}
@@ -1401,7 +1401,7 @@ const LinkedAccountsSettings: React.FC = () => {
               Cancel
             </Button>
             <Button
-              className="provider-connect-btn linked-account-unlink-btn"
+              variant="danger"
               size="sm"
               disabled={externalUnlinkLoading || identityPasskeyVerificationInProgress || unlinkLoading}
               onClick={() => void completePendingExternalUnlink()}
@@ -1420,7 +1420,7 @@ const LinkedAccountsSettings: React.FC = () => {
       <AuthorizationSessionsSection />
 
       {identityLoading ? (
-        <div className="integrations-loading">
+        <div className="linked-accounts-loading" role="status" aria-label="Loading linked accounts">
           <Spinner animation="border" />
         </div>
       ) : (
@@ -1435,8 +1435,8 @@ const LinkedAccountsSettings: React.FC = () => {
               </div>
             </div>
 
-            <div className="integrations-grid linked-accounts-grid">
-              <section className="provider-card linked-account-card" style={{ '--brand': '#0f766e', '--brand-chip': '#0f766e' } as React.CSSProperties}>
+            <div className="linked-accounts-grid">
+              <section className="provider-card linked-account-card" style={{ '--brand': '#0f766e' } as React.CSSProperties}>
                 <header className="provider-card__header linked-account-card__header">
                   <div className="provider-identity">
                     <div className="provider-logo linked-account-provider-logo" aria-hidden="true">
@@ -1459,7 +1459,7 @@ const LinkedAccountsSettings: React.FC = () => {
 
                   <div className="provider-actions linked-account-provider-actions">
                     <Button
-                      className="provider-connect-btn"
+                      variant="primary"
                       size="sm"
                       disabled={identityAction !== null || unlinkLoading || passkeyLoading}
                       onClick={() => {
@@ -1496,7 +1496,7 @@ const LinkedAccountsSettings: React.FC = () => {
               </section>
 
               {passkeys.map((authenticator) => (
-                <section key={authenticator.id} className="provider-card linked-account-card" style={{ '--brand': '#155e75', '--brand-chip': '#155e75' } as React.CSSProperties}>
+                <section key={authenticator.id} className="provider-card linked-account-card" style={{ '--brand': '#155e75' } as React.CSSProperties}>
                   <header className="provider-card__header linked-account-card__header">
                     <div className="provider-identity">
                       <div className="provider-logo linked-account-provider-logo" aria-hidden="true">
@@ -1523,7 +1523,7 @@ const LinkedAccountsSettings: React.FC = () => {
 
                     <div className="provider-actions linked-account-provider-actions">
                       <Button
-                        className="provider-connect-btn provider-connect-btn--secondary"
+                        variant="outline-secondary"
                         size="sm"
                         disabled={unlinkLoading || passkeyLoading || passkeyNicknameLoading}
                         onClick={() => {
@@ -1534,7 +1534,7 @@ const LinkedAccountsSettings: React.FC = () => {
                         Edit nickname
                       </Button>
                       <Button
-                        className="provider-connect-btn provider-connect-btn--secondary linked-account-unlink-btn"
+                        variant="outline-danger"
                         size="sm"
                         disabled={unlinkLoading || passkeyLoading || passkeyNicknameLoading}
                         onClick={() => setPendingAuthenticatorRemoval(authenticator)}
@@ -1587,8 +1587,8 @@ const LinkedAccountsSettings: React.FC = () => {
                 </div>
               </div>
 
-              <div className="integrations-grid linked-accounts-grid">
-                <section className="provider-card linked-account-card" style={{ '--brand': '#b45309', '--brand-chip': '#b45309' } as React.CSSProperties}>
+              <div className="linked-accounts-grid">
+                <section className="provider-card linked-account-card" style={{ '--brand': '#b45309' } as React.CSSProperties}>
                   <header className="provider-card__header linked-account-card__header">
                     <div className="provider-identity">
                       <div className="provider-logo linked-account-provider-logo" aria-hidden="true">
@@ -1612,15 +1612,15 @@ const LinkedAccountsSettings: React.FC = () => {
                     <div className="provider-actions linked-account-provider-actions">
                       {totpStatus?.enrolled ? (
                         <>
-                          <Button className="provider-connect-btn provider-connect-btn--secondary" size="sm" disabled={totpLoading} onClick={() => void handleRegenerateTotpRecoveryCodes()}>
+                          <Button variant="outline-secondary" size="sm" disabled={totpLoading} onClick={() => void handleRegenerateTotpRecoveryCodes()}>
                             Regenerate Recovery Codes
                           </Button>
-                          <Button className="provider-connect-btn provider-connect-btn--secondary linked-account-unlink-btn" size="sm" disabled={totpLoading} onClick={() => void handleDisableTotp()}>
+                          <Button variant="outline-danger" size="sm" disabled={totpLoading} onClick={() => void handleDisableTotp()}>
                             Disable
                           </Button>
                         </>
                       ) : (
-                        <Button className="provider-connect-btn" size="sm" disabled={totpLoading} onClick={() => void handleStartTotpEnrollment()}>
+                        <Button variant="primary" size="sm" disabled={totpLoading} onClick={() => void handleStartTotpEnrollment()}>
                           {totpLoading ? <><Spinner size="sm" animation="border" className="me-2" />Starting...</> : 'Set up authenticator app'}
                         </Button>
                       )}
@@ -1643,14 +1643,14 @@ const LinkedAccountsSettings: React.FC = () => {
                       <span className="linked-account-metric-secondary">{totpAuthenticators.length > 0 ? `${totpAuthenticators.length} active authenticator app` : 'None yet'}</span>
                     </div>
                     {pendingTotpManagementAction ? (
-                      <Alert variant="warning" className="linked-accounts-step-up-alert linked-accounts-step-up-alert--warning mb-0">
+                      <Alert variant="warning" className="linked-accounts-step-up-alert mb-0">
                         <div className="linked-accounts-step-up-alert__body">
                           <strong>Fresh sign-in required</strong>
                           <span>{getTotpManagementAssuranceMessage(pendingTotpManagementAction, passkeys.length > 0)}</span>
                         </div>
                         {passkeys.length > 0 ? (
                           <Button
-                            className="provider-connect-btn provider-connect-btn--secondary"
+                            variant="outline-secondary"
                             size="sm"
                             disabled={totpPasskeyVerificationInProgress || totpLoading}
                             onClick={() => void handleVerifyTotpManagementWithPasskey()}
@@ -1681,7 +1681,7 @@ const LinkedAccountsSettings: React.FC = () => {
               </div>
             </div>
 
-            <div className="integrations-grid linked-accounts-grid">
+            <div className="linked-accounts-grid">
               {availableSignInMethodProviders.map(provider => (
                 <SignInMethodCard
                   key={provider}
@@ -1720,7 +1720,7 @@ const LinkedAccountsSettings: React.FC = () => {
               </div>
             </div>
 
-            <div className="integrations-grid linked-accounts-grid">
+            <div className="linked-accounts-grid">
               {(Object.keys(EXTERNAL_ACCOUNT_METADATA) as ExternalAccountProvider[]).map((provider) => {
                 const metadata = EXTERNAL_ACCOUNT_METADATA[provider];
               const identity = currentUser?.identities.find((candidate) => candidate.provider === provider);
@@ -1728,7 +1728,6 @@ const LinkedAccountsSettings: React.FC = () => {
               const isVerified = Boolean(identity?.verifiedAt);
               const brandStyle = {
                 '--brand': metadata.color,
-                '--brand-chip': metadata.color,
               } as React.CSSProperties;
 
               return (
@@ -1755,14 +1754,14 @@ const LinkedAccountsSettings: React.FC = () => {
                       {isLinked ? (
                         <>
                           <Button
-                            className="provider-connect-btn provider-connect-btn--secondary"
+                            variant="outline-secondary"
                             size="sm"
                             disabled
                           >
                             {`${metadata.label} linked`}
                           </Button>
                           <Button
-                            className="provider-connect-btn provider-connect-btn--secondary linked-account-unlink-btn"
+                            variant="outline-danger"
                             size="sm"
                             disabled={unlinkLoading || identityAction !== null}
                             onClick={() => setIdentityPendingUnlink(identity ?? null)}
@@ -1779,7 +1778,7 @@ const LinkedAccountsSettings: React.FC = () => {
                         </>
                       ) : (
                         <Button
-                          className="provider-connect-btn"
+                          variant="primary"
                           size="sm"
                           disabled={identityAction !== null || unlinkLoading}
                           onClick={() => handleLinkIdentity(provider)}
@@ -1835,24 +1834,22 @@ const LinkedAccountsSettings: React.FC = () => {
 
               <div className="provider-card__body linked-account-secondary-list">
                 {auditOnlyIdentities.map((identity) => (
-                  <div key={identity.id} className="account-tile linked-account-secondary-item">
-                    <div className="account-left">
-                      <div className="account-avatar linked-account-secondary-avatar" aria-hidden="true">
+                  <div key={identity.id} className="linked-account-secondary-item">
+                    <div className="provider-identity">
+                      <div className="linked-account-secondary-avatar" aria-hidden="true">
                         {formatProviderName(identity.provider).slice(0, 2).toUpperCase()}
                       </div>
-                      <div className="account-details">
-                        <div className="account-topline">
-                          <div className="account-username">
-                            <span className="account-username__text">{formatProviderName(identity.provider)}</span>
-                          </div>
+                      <div className="provider-identity__text">
+                        <div className="provider-name-row">
+                          <span className="provider-name">{formatProviderName(identity.provider)}</span>
                           <span className={`provider-chip ${identity.verifiedAt ? 'provider-chip--primary' : ''}`}>
                             {identity.verifiedAt ? <FaCheckCircle aria-hidden="true" /> : <FaClock aria-hidden="true" />}
                             {identity.verifiedAt ? 'Verified' : 'Pending'}
                           </span>
                         </div>
-                        <div className="account-meta">
-                          <span className="account-meta__item">{getAccountDisplayValue(identity)}</span>
-                          <span className="account-meta__item">{getSecondaryIdentityValue(identity)}</span>
+                        <div className="linked-account-secondary-meta">
+                          <span>{getAccountDisplayValue(identity)}</span>
+                          <span>{getSecondaryIdentityValue(identity)}</span>
                         </div>
                       </div>
                     </div>
@@ -1864,7 +1861,7 @@ const LinkedAccountsSettings: React.FC = () => {
         </>
       )}
 
-      <Modal aria-labelledby="linkedaccountssettings-unlink-account" show={Boolean(identityPendingUnlink)} onHide={() => !unlinkLoading && setIdentityPendingUnlink(null)} centered className={`settings-nested-modal ${theme}`}>
+      <Modal aria-labelledby="linkedaccountssettings-unlink-account" show={Boolean(identityPendingUnlink)} onHide={() => !unlinkLoading && setIdentityPendingUnlink(null)} centered className={`settings-nested-modal ${theme}`} data-bs-theme={theme}>
         <Modal.Header closeButton={!unlinkLoading}>
           <Modal.Title id="linkedaccountssettings-unlink-account">Unlink account</Modal.Title>
         </Modal.Header>
@@ -1879,13 +1876,13 @@ const LinkedAccountsSettings: React.FC = () => {
               : 'This removes the selected external account from your GAIA profile without changing the canonical GAIA user.'}
           </p>
           {pendingIdentityStepUpAction?.kind === 'unlink' && identityPendingUnlink?.id === pendingIdentityStepUpAction.identity.id ? (
-            <Alert variant="warning" className="linked-accounts-step-up-alert linked-accounts-step-up-alert--warning mt-3 mb-0">
+            <Alert variant="warning" className="linked-accounts-step-up-alert mt-3 mb-0">
               <div className="linked-accounts-step-up-alert__body">
                 <strong>Fresh sign-in required</strong>
                 <span>{getIdentityLinkingStepUpMessage(pendingIdentityStepUpAction)}</span>
               </div>
               <Button
-                className="provider-connect-btn provider-connect-btn--secondary"
+                variant="outline-secondary"
                 size="sm"
                 disabled={identityPasskeyVerificationInProgress || unlinkLoading}
                 onClick={() => void handleVerifyIdentityLinkingWithPasskey()}
@@ -1917,7 +1914,7 @@ const LinkedAccountsSettings: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      <Modal aria-labelledby="linkedaccountssettings-remove-passkey" show={Boolean(pendingAuthenticatorRemoval)} onHide={() => !unlinkLoading && setPendingAuthenticatorRemoval(null)} centered className={`settings-nested-modal ${theme}`}>
+      <Modal aria-labelledby="linkedaccountssettings-remove-passkey" show={Boolean(pendingAuthenticatorRemoval)} onHide={() => !unlinkLoading && setPendingAuthenticatorRemoval(null)} centered className={`settings-nested-modal ${theme}`} data-bs-theme={theme}>
         <Modal.Header closeButton={!unlinkLoading}>
           <Modal.Title id="linkedaccountssettings-remove-passkey">Remove passkey</Modal.Title>
         </Modal.Header>
@@ -1972,7 +1969,7 @@ const LinkedAccountsSettings: React.FC = () => {
         onSubmit={handleAddEmailSignInMethod}
       />
 
-      <Modal aria-labelledby="linkedaccountssettings-change-password" show={showChangePasswordModal} onHide={() => !changePasswordLoading && resetChangePasswordModal()} centered className={`settings-nested-modal ${theme}`}>
+      <Modal aria-labelledby="linkedaccountssettings-change-password" show={showChangePasswordModal} onHide={() => !changePasswordLoading && resetChangePasswordModal()} centered className={`settings-nested-modal ${theme}`} data-bs-theme={theme}>
         <Modal.Header closeButton={!changePasswordLoading}>
           <Modal.Title id="linkedaccountssettings-change-password">Change password</Modal.Title>
         </Modal.Header>
@@ -2025,7 +2022,7 @@ const LinkedAccountsSettings: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      <Modal aria-labelledby="linkedaccountssettings-authenticator-app-setup" show={showTotpModal} onHide={() => !totpLoading && setShowTotpModal(false)} centered className={`settings-nested-modal ${theme}`}>
+      <Modal aria-labelledby="linkedaccountssettings-authenticator-app-setup" show={showTotpModal} onHide={() => !totpLoading && setShowTotpModal(false)} centered className={`settings-nested-modal ${theme}`} data-bs-theme={theme}>
         <Modal.Header closeButton={!totpLoading}>
           <Modal.Title id="linkedaccountssettings-authenticator-app-setup">Authenticator App Setup</Modal.Title>
         </Modal.Header>
@@ -2037,11 +2034,7 @@ const LinkedAccountsSettings: React.FC = () => {
               </Alert>
               <div className="linked-account-secondary-list">
                 {recoveryCodes.map((code) => (
-                  <div key={code} className="account-tile linked-account-secondary-item">
-                    <div className="account-details">
-                      <div className="account-username__text">{code}</div>
-                    </div>
-                  </div>
+                  <div key={code} className="linked-account-secondary-item font-monospace">{code}</div>
                 ))}
               </div>
             </>

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { ConversationInspectionId, ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../../requests/runs/RunInspectionRequestSchema.js';
+import { ConversationInspectionSchema, RunInspectionSchema, inspectionExample } from './RunInspection.openapi.js';
 import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRequestSchema.js';
 import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from '../../../requests/runs/ListRunsRequestSchema.js';
@@ -193,6 +195,7 @@ export const runsContract: HttpApiContract = {
   components: {
     schemas: {
       CoreRun: RunSchema,
+      CoreRunInspection: RunInspectionSchema,
       CoreRunRecovery: RunRecoverySchema,
       CoreRunResult: RunResultSchema,
       CoreRunCreationFailure: RunFailureSchema,
@@ -306,6 +309,109 @@ export const runsContract: HttpApiContract = {
           ...errorResponses(401, 403, 429, 500),
           404: jsonResponse(HttpErrorSchema, 'Tool result missing or inaccessible', { error: 'Tool result not found' }),
           501: jsonResponse(HttpErrorSchema, 'The configured Run service does not support tool result retrieval', { error: 'Tool result retrieval is unavailable' }),
+        },
+      },
+    },
+    '/conversations/{conversationId}/inspection': {
+      parameters: [pathParameter('conversationId', ConversationInspectionId)],
+      get: {
+        operationId: 'getConversationInspection', tags: ['Runs'], security: readSecurity,
+        summary: 'Inspect one page of an owned conversation',
+        description: 'Newest first. Totals include the returned turns and owned descendants once. Partial pages have missing or bounded records. Unknown query parameters are rejected.',
+        parameters: [queryParameter('before', RunInspectionIdSchema, 'Exclusive cursor from nextBefore on the preceding page.')],
+        responses: {
+          200: {
+            ...jsonResponse(ConversationInspectionSchema, 'Conversation page', {
+              conversationId: 'example', turns: [], models: [], toolCalls: 0, childRuns: 0, modelSwitches: 0, partial: false,
+              usage: { reservations: 0, unpriced: 0, missingTokenReports: 0 },
+              childUsage: { reservations: 0, unpriced: 0, missingTokenReports: 0 },
+            }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(400, 401, 403, 404, 429, 500, 501),
+        },
+      },
+    },
+    '/experience/config': {
+      get: {
+        operationId: 'getRunExperienceConfig', tags: ['Runs'], security: readSecurity,
+        summary: 'Discover inspection availability and client sampling policy',
+        responses: {
+          200: {
+            ...jsonResponse(z.object({
+              sampleRate: z.number().min(0).max(1), inspectionEnabled: z.boolean(),
+              conversationInspectionEnabled: z.boolean().optional(), coverageEnabled: z.boolean().optional(),
+            }),
+              'Sampling policy', { sampleRate: 0, inspectionEnabled: true }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(401, 403, 429, 500),
+        },
+      },
+    },
+    '/experience': {
+      post: {
+        operationId: 'recordRunExperience', tags: ['Runs'], security: writeSecurity,
+        summary: 'Submit an opt-in batch of content-free client timings',
+        description: 'If sampling is disabled, valid batches are acknowledged and discarded.',
+        requestBody: jsonBody(ExperienceSchema, { platform: 'web', samples: [{ stage: 'first_text', durationMs: 650 }] }),
+        responses: {
+          200: jsonResponse(z.object({ ok: z.boolean() }), 'Accepted', { ok: true }),
+          ...errorResponses(400, 401, 403, 429, 500),
+        },
+      },
+    },
+    '/{runId}/feedback': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      post: {
+        operationId: 'rateRun', tags: ['Runs'], security: writeSecurity,
+        summary: 'Set or replace feedback on an owned terminal Run',
+        requestBody: jsonBody(FeedbackSchema, { rating: 'negative', reason: 'incomplete' }),
+        responses: {
+          200: jsonResponse(z.object({ ok: z.boolean() }), 'Saved', { ok: true }),
+          ...errorResponses(400, 401, 403, 404, 429, 500),
+        },
+      },
+    },
+    '/{runId}/inspection/sample': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      get: {
+        operationId: 'getRunEvaluationSample', tags: ['Runs'], security: readSecurity,
+        summary: 'Export allowlisted evaluation evidence without content or identifiers',
+        responses: {
+          200: {
+            ...jsonResponse(z.object({
+              version: z.literal(1), status: z.string(), partial: z.boolean(),
+              durationMs: z.number().optional(), inputTokens: z.number().optional(), outputTokens: z.number().optional(),
+              reportedCostMicroUnits: z.number().optional(), compactions: z.number().optional(),
+              tools: z.array(z.object({ tool: z.string(), status: z.string() })),
+              approvals: z.array(z.string()), children: z.array(z.string()),
+            }), 'Evaluation sample', { version: 1, status: 'completed', partial: false, tools: [], approvals: [], children: [] }),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          501: jsonResponse(HttpErrorSchema, 'Inspection service unavailable', { error: 'Run inspection is unavailable' }),
+          ...errorResponses(400, 401, 403, 404, 429, 500),
+        },
+      },
+    },
+    '/{runId}/inspection': {
+      parameters: [pathParameter('runId', RunInspectionIdSchema)],
+      get: {
+        operationId: 'getRunInspection',
+        summary: 'Inspect retained execution metadata for an owned Run',
+        description:
+          'A private, non-cacheable snapshot. Includes up to the latest 100 records per category, ordered by creation time with current status. Usage sums only the reservations shown for this Run. Child Runs have separate usage. Omitted counters are unknown. A reservation does not prove a provider call completed. Missing and unowned Runs share the same 404. No OpenTelemetry deployment required.',
+        tags: ['Runs'],
+        security: readSecurity,
+        responses: {
+          200: {
+            ...jsonResponse(RunInspectionSchema, 'Run metadata, activity timeline and usage', inspectionExample),
+            headers: { 'Cache-Control': { schema: { type: 'string', const: 'private, no-store' } } },
+          },
+          ...errorResponses(401, 403, 429, 500),
+          400: jsonResponse(HttpErrorSchema, 'Malformed Run identifier', { error: 'Invalid Run ID' }),
+          404: jsonResponse(HttpErrorSchema, 'Run missing or inaccessible', { error: 'Run not found' }),
+          501: jsonResponse(HttpErrorSchema, 'Inspection service unavailable', { error: 'Run inspection is unavailable' }),
         },
       },
     },

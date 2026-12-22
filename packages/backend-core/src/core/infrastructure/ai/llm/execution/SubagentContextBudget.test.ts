@@ -74,7 +74,7 @@ describe('delegated context request budget', () => {
           };
           const adapter = service instanceof GroqService
             ? service.createContextAdapter('groq/openai/gpt-oss-120b', [], context, { maxTokens: 2048 })
-            : service.createContextAdapter('openai/gpt-4o-audio-preview', [], { maxTokens: 2048 }, context);
+            : service.createContextAdapter('openai/gpt-5', [], { maxTokens: 2048 }, context);
           const input = Array.from({ length: 8 }, () => ({ role: 'user' as const, content: 'History' }));
 
           if (rejected) {

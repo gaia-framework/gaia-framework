@@ -1,0 +1,550 @@
+.run-inspector.MuiPaper-root {
+  --run-success: #146942;
+  --run-failure: #ad2531;
+  --run-wait: #90570c;
+  --run-bar: #ca821f;
+  --run-accent-text: #fff;
+  overflow-wrap: anywhere;
+  font-size: 0.91rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.run-inspector.dark {
+  --run-success: #83dbaf;
+  --run-failure: #ffa5ad;
+  --run-wait: #f3c57c;
+  --run-bar: #e6b667;
+  --run-accent-text: #112133;
+}
+
+.run-inspector__header,
+.run-inspector__section-heading,
+.run-inspector__event-heading,
+.run-inspector summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.run-inspector__header {
+  padding: 8px 12px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.run-inspector .MuiDialogTitle-root {
+  flex: 1;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.run-inspector .MuiDialogContent-root {
+  padding: 20px 24px 6px;
+  overscroll-behavior: contain;
+  border-color: var(--source-border);
+}
+
+.run-inspector .MuiDialogActions-root {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 12px 20px;
+  gap: 6px;
+}
+
+.run-inspector .MuiButton-root,
+.run-inspector .MuiIconButton-root {
+  min-height: 40px;
+  font-family: inherit;
+  text-transform: none;
+  color: var(--source-text);
+}
+
+.run-inspector .MuiButton-root {
+  border-radius: 9px;
+  font-weight: 550;
+}
+
+.run-inspector .MuiButton-root:hover,
+.run-inspector .MuiIconButton-root:hover {
+  background-color: var(--source-hover);
+}
+
+.run-inspector .MuiButton-contained {
+  padding-inline: 22px;
+  background: var(--source-accent);
+  color: var(--run-accent-text);
+}
+
+.run-inspector .MuiButton-contained:hover {
+  background: color-mix(in srgb, var(--source-accent) 88%, var(--source-text));
+}
+
+.run-inspector .Mui-disabled {
+  color: var(--source-muted);
+  opacity: 0.7;
+}
+
+.run-inspector :focus-visible {
+  outline: 2px solid var(--source-accent);
+  outline-offset: -2px;
+}
+
+.run-inspector .MuiButton-contained:focus-visible {
+  outline-color: var(--run-accent-text);
+  outline-offset: -4px;
+}
+
+.run-inspector__section-heading,
+.run-inspector__event-heading,
+.run-inspector summary {
+  justify-content: space-between;
+}
+
+.run-inspector__overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.run-inspector__overview strong {
+  font-size: 1rem;
+}
+
+.run-inspector__overview small {
+  grid-column: 1 / -1;
+}
+
+.run-inspector__state,
+.run-inspector__outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--source-accent);
+  font-size: 0.78rem;
+  font-weight: 550;
+}
+
+.run-inspector__state {
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.run-inspector [data-status]::before,
+.run-inspector__legend span::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.run-inspector :is([data-status="completed"], [data-status="approved"]),
+.run-inspector__timeline [data-tone="completed"] > svg {
+  color: var(--run-success);
+}
+
+.run-inspector :is([data-status="failed"], [data-status="rejected"], [data-status="denied"]),
+.run-inspector__timeline [data-tone="failed"] > svg {
+  color: var(--run-failure);
+}
+
+.run-inspector [data-status="requires_approval"],
+.run-inspector__timeline [data-tone="approval"] > svg {
+  color: var(--run-wait);
+}
+
+.run-inspector small,
+.run-inspector dt,
+.run-inspector time,
+.run-inspector p,
+.run-inspector__legend {
+  color: var(--source-muted);
+  font-size: 0.81rem;
+}
+
+.run-inspector__summary {
+  padding: 14px 0;
+  margin-top: 16px;
+  background: color-mix(in srgb, var(--source-text) 3%, transparent);
+  border: 1px solid var(--source-border);
+  border-radius: 12px;
+}
+
+.run-inspector__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.run-inspector__stats > div {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  padding-inline: 8px;
+  text-align: center;
+}
+
+.run-inspector__stats dt {
+  align-self: center;
+}
+
+.run-inspector__stats > div + div {
+  border-left: 1px solid var(--source-border);
+}
+
+.run-inspector__stats dd {
+  margin: 3px 0 0;
+  font-size: 1.23rem;
+  font-weight: 600;
+}
+
+.run-inspector__timing {
+  padding: 14px 16px 0;
+}
+
+.run-inspector__bar {
+  display: flex;
+  overflow: hidden;
+  height: 6px;
+  border-radius: 4px;
+}
+
+.run-inspector__bar div,
+.run-inspector__legend span:first-child::before {
+  background: var(--run-bar);
+}
+
+.run-inspector__bar,
+.run-inspector__legend span:last-child::before {
+  background: var(--source-accent);
+}
+
+.run-inspector__legend,
+.run-inspector__legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.run-inspector__legend {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.run-inspector__legend strong {
+  color: var(--source-text);
+  font-weight: 550;
+}
+
+.run-inspector summary {
+  min-height: 48px;
+  cursor: pointer;
+  font-weight: 550;
+  list-style: none;
+}
+
+.run-inspector summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-inspector summary > svg {
+  color: var(--source-muted);
+  width: 20px;
+}
+
+.run-inspector summary:hover {
+  color: var(--source-accent);
+}
+
+.run-inspector details[open] {
+  padding-bottom: 14px;
+}
+
+.run-inspector details[open] > summary > svg {
+  transform: rotate(180deg);
+}
+
+.run-inspector__notice,
+.run-inspector__error {
+  border-left: 3px solid var(--run-bar);
+  padding: 4px 10px;
+}
+
+.run-inspector__error {
+  border-color: var(--run-failure);
+  margin: 12px;
+}
+
+.run-inspector__fields {
+  margin: 0 0 12px;
+}
+
+.run-inspector__fields > div {
+  display: flex;
+  gap: 2px 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+
+.run-inspector__fields dd {
+  margin: 0;
+  user-select: all;
+}
+
+.run-inspector__identifier {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--source-text) 4%, transparent);
+}
+
+.run-inspector__identifier code {
+  display: block;
+  color: var(--source-text);
+  user-select: all;
+  font-size: 0.8rem;
+}
+
+.run-inspector__identifier [role="status"] {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+}
+
+.run-inspector__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.run-inspector section {
+  border-block: 1px solid var(--source-border);
+  padding-block: 16px;
+}
+
+.run-inspector h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.run-inspector__timeline {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+
+.run-inspector__timeline li {
+  display: grid;
+  grid-template-columns: 4.7rem 1.65rem minmax(0, 1fr);
+  gap: 10px;
+  position: relative;
+  padding-bottom: 14px;
+}
+
+.run-inspector__timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.run-inspector__timeline li:not(:last-child)::before {
+  position: absolute;
+  content: "";
+  top: 1.65rem;
+  bottom: 0;
+  left: calc(5.525rem + 10px);
+  width: 1px;
+  background: var(--source-border);
+}
+
+.run-inspector__timeline li > svg {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--source-muted);
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 5px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.run-inspector__timeline [data-tone="model"] > svg,
+.run-inspector .MuiDialogContent-root .MuiButton-root {
+  color: var(--source-accent);
+}
+
+.run-inspector__timeline time {
+  text-align: right;
+  padding-top: 4px;
+}
+
+.run-inspector__event {
+  padding-top: 2px;
+}
+
+.run-inspector__event-heading {
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+
+.run-inspector__event-heading strong {
+  font-weight: 550;
+}
+
+.run-inspector__timeline small {
+  display: block;
+  margin-top: 2px;
+}
+
+.run-inspector__timeline .run-inspector__more button {
+  grid-column: 3;
+  justify-self: start;
+}
+
+.run-inspector__timeline .run-inspector__more::before {
+  top: 0;
+}
+
+@media (max-width: 560px), (max-height: 480px) {
+  .run-inspector.MuiPaper-root {
+    margin: 8px;
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .run-inspector .MuiDialogContent-root {
+    padding: 14px 16px 4px;
+  }
+
+  .run-inspector__header {
+    padding: 6px;
+  }
+
+  .run-inspector .MuiDialogActions-root {
+    padding: 8px 12px;
+  }
+
+  .run-inspector__stats > div {
+    padding-inline: 4px;
+  }
+
+  .run-inspector__stats dd {
+    font-size: 1rem;
+  }
+
+  .run-inspector__timeline li {
+    grid-template-columns: 1.65rem minmax(0, 1fr) auto;
+    gap: 2px 10px;
+  }
+
+  .run-inspector__timeline li:not(:last-child)::before {
+    left: 0.825rem;
+  }
+
+  .run-inspector__timeline li > svg {
+    grid-row: 1 / 3;
+  }
+
+  .run-inspector__timeline time {
+    grid-column: 2;
+    padding: 0;
+    text-align: left;
+  }
+
+  .run-inspector__event,
+  .run-inspector__event-heading {
+    display: contents;
+  }
+
+  .run-inspector__outcome {
+    grid-area: 1 / 3;
+  }
+
+  .run-inspector__event-heading strong,
+  .run-inspector__event > small,
+  .run-inspector__event > button,
+  .run-inspector__timeline .run-inspector__more button {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .run-inspector__timing {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 390px) {
+  .run-inspector__stats dt {
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .run-inspector .MuiDialogActions-root .MuiButton-root {
+    font-size: 0.8rem;
+    padding-inline: 8px;
+  }
+
+  .run-inspector .MuiDialogActions-root .MuiButton-startIcon {
+    margin-right: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .run-inspector__refreshing {
+    animation: inspector-refresh 1s linear infinite;
+  }
+}
+
+@keyframes inspector-refresh {
+  to { transform: rotate(1turn); }
+}
+
+.run-inspector .operation-row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(36px, 1.3fr) minmax(58px, auto) 16px;
+  padding: 9px 0;
+  gap: 8px;
+  font-weight: 500;
+  font-size: .86rem;
+}
+.operation-row strong { text-align: end; }
+.operation-row small, .operation-tree small { display: block; }
+.operation-ticks, .run-rating > div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.operation-ticks { justify-content: space-between; color: var(--source-muted); font-size: .78rem; margin-top: 12px; }
+.operation-track {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--source-text) 8%, transparent);
+}
+.operation-track span {
+  position: absolute;
+  height: 100%;
+  min-width: 3px;
+  border-radius: inherit;
+  background: var(--source-accent);
+}
+.operation-track [data-status=failed], .operation-track [data-status=error] { background: var(--run-failure); }
+.operation-track [data-status=returned] { background: var(--source-muted); }
+.operation-note {
+  padding: 9px 12px;
+  background: color-mix(in srgb, var(--source-text) 5%, transparent);
+  border-radius: 8px;
+}
+.operation-tree ul { list-style: none; margin: 10px 0; padding-left: clamp(6px, 2vw, 16px); border-left: 1px solid var(--source-border); }
+.operation-tree li + li { margin-top: 8px; }
+.run-rating { border-top: 1px solid var(--source-border); padding: 14px 0; }
+.run-rating .MuiButton-root, .operation-tree .MuiButton-root { text-transform: none; color: var(--source-accent); }
+.run-rating [aria-pressed=true] { background: color-mix(in srgb, var(--source-accent) 15%, transparent); }

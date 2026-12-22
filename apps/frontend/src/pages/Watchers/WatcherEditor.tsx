@@ -3,6 +3,7 @@ import { Alert, Button, Form, Modal } from 'react-bootstrap';
 import type { CreateWatcherParams, UpdateWatcherParams, Watcher, WatcherComparison, WatcherSchedule } from '@gaia-framework/browser-sdk';
 import { useTheme } from '../../hooks/useTheme';
 import { useConversation } from '../../hooks/useConversation';
+import { isPresentationName } from '../../utils/toolPresentation';
 import WatcherSourceFields, { type SourceFields } from './WatcherSourceFields';
 
 interface EditorProps {
@@ -46,7 +47,7 @@ function observation(source: SourceFields): CreateWatcherParams['observe'] {
     throw new Error('Function arguments must be a JSON object.');
   }
 
-  if (!source.functionName.trim()) throw new Error('Choose a function from the list.');
+  if (!source.functionName.trim() || isPresentationName(source.functionName)) throw new Error('Choose a function from the list.');
   return { kind: 'tool', function: source.functionName.trim(), arguments: args as Record<string, unknown> };
 }
 
@@ -136,7 +137,8 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
       };
 
       if (editing && watcher) {
-        const originalSource = observation(initialSource(watcher));
+        const originalSource = watcher.observe.kind === 'tool' && isPresentationName(watcher.observe.function)
+          ? undefined : observation(initialSource(watcher));
         const changed = Object.entries(input).filter(([key, value]) =>
           JSON.stringify(value) !== JSON.stringify(key === 'observe' ? originalSource : watcher[key as keyof CreateWatcherParams]));
         const patch: UpdateWatcherParams = Object.fromEntries(changed);
@@ -333,5 +335,7 @@ export default function WatcherEditor({ watcher, watchAgain, onCreate, onUpdate,
 }
 
 function functionNames(value: string): string[] {
-  return [...new Set(value.split(',').map(part => part.trim()).filter(Boolean))];
+  const names = [...new Set(value.split(',').map(part => part.trim()).filter(Boolean))];
+  if (names.some(isPresentationName)) throw new Error('Interactive answers are only available in personal chats.');
+  return names;
 }

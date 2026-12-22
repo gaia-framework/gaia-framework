@@ -20,6 +20,13 @@ export class RunsRouter {
   }
 
   private initializeRoutes() {
+    this.router.get('/conversations/:conversationId/inspection',
+      (req, res) => this.runsController.inspectConversation(req, res));
+    this.router.get('/experience/config', (req, res) => this.runsController.getExperienceConfig(req, res));
+    this.router.post('/experience', (req, res) => this.runsController.recordExperience(req, res));
+    this.router.post('/:runId/feedback', (req, res) => this.runsController.rateRun(req, res));
+    this.router.get('/:runId/inspection/sample', (req, res) => this.runsController.getRunInspection(req, res, true));
+
     this.router.post('/:runId/companion/decisions', (req, res) => {
       void respondWithDirection(req, res, RunCompanionRequestSchema, 'run',
         (userId, input, signal) => this.companion.decide(req.params.runId, userId, input, signal));
@@ -46,6 +53,10 @@ export class RunsRouter {
     this.router.get(
       '/:runId/tool-results/:checkpointId/:providerCallId',
       (req, res) => this.runsController.getRunToolResult(req, res)
+    );
+    this.router.get(
+      '/:runId/inspection',
+      (req, res) => this.runsController.getRunInspection(req, res)
     );
     this.router.get(
       '/:runId/execution',

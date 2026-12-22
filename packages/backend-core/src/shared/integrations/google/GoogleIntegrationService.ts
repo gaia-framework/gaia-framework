@@ -1,6 +1,6 @@
-export const GOOGLE_CAPABILITIES = ['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write'] as const;
+export const GOOGLE_CAPABILITIES = ['gmail.read', 'gmail.send', 'drive.read', 'calendar.read', 'calendar.write', 'contacts.read', 'contacts.write', 'gmail.drafts', 'gmail.organize', 'drive.create', 'drive.write'] as const;
 export type GoogleCapability = typeof GOOGLE_CAPABILITIES[number];
-export type GoogleService = 'gmail' | 'drive' | 'calendar';
+export type GoogleService = 'gmail' | 'drive' | 'calendar' | 'contacts';
 export type GoogleOperation = 'gmail.search' | 'gmail.message' | 'gmail.thread' | 'gmail.attachment' | 'gmail.send'
   | 'drive.search' | 'drive.metadata' | 'drive.read' | 'drive.download';
 

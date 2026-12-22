@@ -1,3 +1,5 @@
+import { ServicesContext } from '../../../contexts/ServicesContext';
+import { AnswerHistoryProvider } from '../InteractiveAnswer/AnswerHistory';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import Message, { type MessageContentAnnotation } from './Message';
 import { SubagentsPanel, type SubagentPanelNavigation } from '../Subagents/SubagentsPanel';
@@ -21,14 +23,15 @@ import { normalizeImageUrl } from '../../../utils/imageUtils';
 import './MessageList.css';
 import RunFailureNotice from '../Runs/RunFailureNotice';
 import { MediaDeliveryRecoveryGate } from '../../../utils/MediaDeliveryRecoveryGate';
-import { hasRenderableToolContent } from '../../../utils/toolPresentation';
+import { hasRenderableToolContent, isInteractiveAnswer } from '../../../utils/toolPresentation';
 import { createRunFailureNotice } from '../../../utils/runMessageUtils';
 import { voiceTaskPresentation } from '../../../services/voice/VoiceTaskPresentation';
 import type { PresentedVoiceRequest } from '../../../services/voice/VoiceRequestPresentation';
 import { VoicePendingRequestCard } from '../Voice/VoicePendingRequests';
 import type { PendingConversationRun } from '../../../contexts/RunActivityContext';
 import { runStatusAnchors } from '../../../utils/runStatusAnchors';
-import { RunStatusRow } from '../Runs/RunStatusRow';
+import { InspectRunButton, RunStatusRow } from '../Runs/RunStatusRow';
+import { RunInspectionHost } from '../Runs/RunInspectionHost';
 import { RunExecutionRecoveryNotice } from '../Runs/RunExecutionRecoveryNotice';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 type MessageListProps = {
@@ -164,6 +167,18 @@ const getImageKey = (
 };
 
 const getMessageKey = (message: ChatMessage, localMessageOccurrences: Map<string, number>) => {
+  // An answer may be usable before the final transcript replaces the
+  // streaming message. Its invocation survives that change of message id.
+  if (message.role === 'assistant') {
+    const answer = message.content.find(isInteractiveAnswer);
+    if (answer?.type === 'tool_invocation' && answer.toolInvocationId) {
+      const key = 'interactive:' + answer.toolInvocationId;
+      const occurrence = localMessageOccurrences.get(key) ?? 0;
+      localMessageOccurrences.set(key, occurrence + 1);
+      return key + ':' + occurrence;
+    }
+  }
+
   if (message.renderKey) return `render:${message.renderKey}`;
 
   if (message.id) {
@@ -243,6 +258,7 @@ function messageContainerProps(
 }
 
 const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, beforeMessage, messageHeader, messageContentAnnotations, focusedMessageId, highlightFocusedMessage = true, runs = [], pendingRun, showSubagents = false, collapseLongUserMessages = false, activeRunId, subagentParentRuns = [], voiceRequests = [], onVoiceRequestsChanged, runFailures = [], onRetryRun, pendingApproval, showTypingIndicator = false, showReasoningText = true, showToolInvocations = true, showRunStatusAndDuration = true, onApprovalDecision, realtimeApprovalSession, onRefreshMediaUrl }) => {
+  const experience = React.useContext(ServicesContext)?.runChatService?.experience;
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const appliedMessageFocus = useRef<string | undefined>(undefined);
 
@@ -276,6 +292,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
       [runId]: navigation,
     }))} /></div>;
 
+  const inspectedByResult = useMemo(() => new Map(
+    runs.flatMap(run => run.resultMessageId ? [[run.resultMessageId, run.id] as const] : []),
+  ), [runs]);
   const parentByResult = new Map(subagentParentRuns.flatMap(run => run.resultMessageId ? [[run.resultMessageId, run.id] as const] : []));
   const runForMessage = (message: ChatMessage) => message.runId ?? (message.id ? parentByResult.get(message.id) : undefined);
   const lastVisibleMessageByParent = new Map<string, number>();
@@ -481,7 +500,11 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     <div className="run-companion-slot" key={companion.runId} data-closing={companion.closing}
       data-status={showRunStatusAndDuration}
       style={{ '--collapse-time': collapseMs + 'ms' } as React.CSSProperties}>
-      <div className="run-companion-mount" ref={companion.mount} inert={companion.closing} />
+      <div className="run-companion-mount" inert={companion.closing}>
+        <div ref={companion.mount} />
+        {showRunStatusAndDuration && !companion.closing && !anchored?.resultMessageId &&
+          <InspectRunButton runId={companion.runId} />}
+      </div>
       {history && <RunStatusRow run={history} />}
     </div>
   );
@@ -502,6 +525,9 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
     if (message.id) messageById.set(message.id, index);
   });
   const failuresByRun = new Map(runFailures.map(failure => [failure.runId, failure]));
+  statusAnchors.unanswered.forEach((unanswered, index) => {
+    for (const run of unanswered) lastMessageByRun.set(run.id, index);
+  });
   addDeadlineFailures(runs, failuresByRun, lastMessageByRun, messageById);
 
   if (showSubagents) {
@@ -527,7 +553,7 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
   ));
 
   return (
-    <>
+    <AnswerHistoryProvider messages={messages} conversation={conversationId}>
       {messages.map((message, messageIndex) => {
         const messageKey = getMessageKey(message, localMessageOccurrences);
         const parentRunId = runForMessage(message);
@@ -611,6 +637,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         const messageBody = imageOnly ? null : (
           <Message
             message={message}
+            inspectionConversationId={conversationId}
+            inspectionRunId={message.id ? inspectedByResult.get(message.id) : undefined}
             contentAnnotations={messageContentAnnotations?.(message, messageIndex)}
             showReasoningText={showReasoningText}
             showToolInvocations={showToolInvocations}
@@ -630,6 +658,17 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
             {statusRow}
             {prelude}
             <div {...containerProps} ref={element => {
+                if (element && parentRunId && message.role === 'assistant' && experience?.tracking(parentRunId)) {
+                  const text = message.content.some(item => item.type === 'text' && item.text.trim());
+                  if (text || hasVisibleMessageContent(message, showReasoningText, showToolInvocations))
+                    experience.visible(element, parentRunId, 'first_activity');
+                  if (text) experience.visible(element, parentRunId, 'first_text');
+                  // The terminal event can identify the saved message before the Run list refreshes.
+                  if (!message.isStreaming && message.id && (experience.isResult(parentRunId, message.id)
+                    || runs.some(run => run.id === parentRunId && run.status === 'completed' && run.resultMessageId === message.id))) {
+                    experience.visible(element, parentRunId, 'final_render');
+                  }
+                }
                 if (!message.id) return;
                 if (element) messageElements.current.set(message.id, element);
                 else messageElements.current.delete(message.id);
@@ -645,6 +684,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
               </>}
               {renderQuestions(message.id)}
             </div>
+            {showRunStatusAndDuration && statusAnchors.unanswered.get(messageIndex)?.map(run =>
+              run.id !== companion?.runId && <RunStatusRow key={run.id} run={run} showInspect />)}
             {renderFailures(failuresAfterMessage)}
           </React.Fragment>
         );
@@ -672,11 +713,11 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
         <ImageModal show onClose={handleCloseModal} imageSrc={selectedImage.src}
           crossOrigin={selectedImage.crossOrigin} maskUrl={getMaskUrl(selectedImage.selection)} />
       )}
-    </>
+    </AnswerHistoryProvider>
   );
 };
 
 export default React.memo(function ConversationMessageList(props: MessageListProps) {
   // Revoked private media URLs and an open preview belong to the previous conversation.
-  return <MessageList key={props.conversationId} {...props} />;
+  return <RunInspectionHost key={props.conversationId}><MessageList {...props} /></RunInspectionHost>;
 });

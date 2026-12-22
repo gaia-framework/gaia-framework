@@ -1,3 +1,5 @@
+import { briefingRequest, followRequest } from '../../application/mail/FollowContract.js';
+import { mailTrackingTools, removal } from './MailTrackingTools.js';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
 import type { ToolAvailabilityRequest } from '../../../../core/infrastructure/ai/tools/base/Tool.js';
@@ -129,6 +131,9 @@ export class InsightsTool extends BaseTool {
   }
 
   async prepareArguments(name: string, args: unknown, userId: string) {
+    if (name === 'schedule_mail_briefing') return briefingRequest.parse(args);
+    if (name === 'track_mail_reply') return followRequest.parse(args);
+    if (name === 'cancel_mail_tracking') return removal.parse(args);
     if (name === 'track_situation_update') return follow.parse(args);
     if (name === 'start_situation') return startSituation.parse(args);
     if (name !== applyName) return args;
@@ -199,6 +204,10 @@ export class InsightsTool extends BaseTool {
     return [
       list(false),
       list(true),
+      ...mailTrackingTools(this.service, async (owner, id, context) => {
+        const scope = await this.destination(owner, id, context);
+        if (scope.projectId || scope.assistantId) throw unavailable();
+      }),
       {
         schema: schema(
           'review_situations',

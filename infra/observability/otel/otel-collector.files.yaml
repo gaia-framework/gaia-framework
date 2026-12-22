@@ -1,0 +1,23 @@
+# Optional debugging overlay. Keep only two backups per signal.
+exporters:
+  file/logs:
+    path: /out/otel-logs.jsonl
+    rotation: &rotation
+      max_megabytes: 16
+      max_days: 1
+      max_backups: 2
+  file/traces:
+    path: /out/otel-traces.jsonl
+    rotation: *rotation
+  file/metrics:
+    path: /out/otel-metrics.jsonl
+    rotation: *rotation
+
+service:
+  pipelines:
+    traces:
+      exporters: [otlp_grpc/jaeger, zipkin, file/traces]
+    metrics:
+      exporters: [prometheus, file/metrics]
+    logs:
+      exporters: [otlp_http/loki, file/logs]

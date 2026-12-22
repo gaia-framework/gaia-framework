@@ -305,6 +305,7 @@ jobs:
           GAIA_RUN_POSTGRES_BOT_AUTH_TESTS: 'true'
           GAIA_RUN_POSTGRES_BOT_DELIVERY_TESTS: 'true'
           GAIA_RUN_POSTGRES_CODE_REVIEW_TESTS: 'true'
+          GAIA_RUN_POSTGRES_DESK_TESTS: 'true'
           GAIA_RUN_POSTGRES_EMAIL_RESERVATION_TESTS: 'true'
           GAIA_RUN_POSTGRES_EXTERNAL_INTEGRATION_TESTS: 'true'
           GAIA_RUN_POSTGRES_GOOGLE_INTEGRATION_TESTS: 'true'
@@ -321,6 +322,7 @@ jobs:
         run: >-
           node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config
           "test/integration/persistence/*Postgres.integration.test.ts"
+          test/integration/integrations/DeskPersistencePostgres.integration.test.ts
           src/core/infrastructure/persistence/repositories/web/KnexWebRetrievalRepository.test.ts
           --timeout 30000 --exit
 

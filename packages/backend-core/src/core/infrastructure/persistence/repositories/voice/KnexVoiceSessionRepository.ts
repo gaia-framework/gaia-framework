@@ -1,3 +1,4 @@
+import type { RunDiagnosticSink } from '../../../../domain/ports/services/runs/RunDiagnosticSink.js';
 import { mayCaptureIdentity } from '../identity/IdentityCapturePolicy.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
@@ -90,6 +91,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
     @inject(CoreTypes.KnexClient) private readonly db: Knex,
     @inject(CoreTypes.MediaReferenceRecorder) private readonly references: MediaReferenceRecorder,
     @inject(CoreTypes.ConfigService) @optional() private readonly config?: ConfigService,
+    @inject(CoreTypes.RunDiagnosticSink) @optional() private readonly diagnostics?: RunDiagnosticSink,
   ) { }
 
   private get learnSpeech(): boolean {
@@ -529,6 +531,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
   }
 
   async acknowledgeDelegation(identity: VoiceIdentity, commandId: string): Promise<void> {
+    let acceptedRun: string | undefined;
     await this.mutate(identity, async trx => {
       const rows = await trx('voice_delegations').where({ sessionId: identity.sessionId });
 
@@ -570,6 +573,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         }
 
         if (delivery?.commandId === commandId && delivery.epoch === identity.epoch && delivery.state === 'sent') {
+          acceptedRun = record.runId;
           delivery.state = 'accepted';
           record.resultDelivered = true;
 
@@ -579,6 +583,8 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
         }
       }
     });
+
+    if (acceptedRun) this.diagnostics?.voice(acceptedRun, 'accepted');
   }
 
   async advanceDelegationReview(identity: VoiceIdentity, contextRevision: number): Promise<void> {

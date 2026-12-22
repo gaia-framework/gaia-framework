@@ -31,6 +31,13 @@ describe('Voice Run approval proposals', () => {
     assert.match(scoped, /Preserve verified results of separate completed operations/);
   });
 
+  it('uses the Desk name and distinguishes a pending review from a completed action', () => {
+    const scoped = applyVoiceRunScope('', voice);
+
+    assert.match(scoped, /For a Desk request, wait for complete content/);
+    assert.match(scoped, /A pending review never means sent or scheduled/);
+  });
+
   it('keeps correction reconciliation and independent task ownership alongside approval proposals', () => {
     const facts = JSON.stringify({
       priorRuns: [{

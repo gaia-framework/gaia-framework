@@ -1,3 +1,5 @@
+import type { VoiceDeliveryObserver } from '../session/VoiceTurnTelemetry.js';
+import type { RunDiagnosticSink } from '../../../../domain/ports/services/runs/RunDiagnosticSink.js';
 import type { ToolInvocationContentItem } from '../../../../domain/models/messages/Message.js';
 import type { RunEvent } from '../../../../domain/models/runs/RunEvent.js';
 import type { VoiceToolReceipt } from '../../../../domain/models/voice/VoiceToolReceipt.js';
@@ -40,7 +42,8 @@ export class VoiceTaskResultDelivery {
     @inject(CoreTypes.VoiceTextPolicy) private readonly text: VoiceTextPolicy,
     @inject(CoreTypes.LoggerService) private readonly logger: LoggerService,
     @inject(CoreTypes.SubagentRepository) @optional() workers?: SubagentRepository,
-    @inject(CoreTypes.ToolInvocationService) @optional() private readonly invocations?: ToolInvocationService
+    @inject(CoreTypes.ToolInvocationService) @optional() private readonly invocations?: ToolInvocationService,
+    @inject(CoreTypes.RunDiagnosticSink) @optional() private readonly diagnostics?: RunDiagnosticSink,
   ) {
     this.approvalTargets = new VoiceTaskApprovalTargets(repository, runs, workers);
     this.approvals = new VoiceTaskApprovalService(repository, runs, text, logger, this.approvalTargets);
@@ -124,8 +127,10 @@ export class VoiceTaskResultDelivery {
       record.status = status;
 
       // Active delivery commits the terminal state together with its durable claim.
-      if (!canDeliver)
+      if (!canDeliver) {
         await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
+        this.diagnostics?.voice(record.runId, 'session_inactive');
+      }
     }
 
     if (!canDeliver)
@@ -167,6 +172,7 @@ export class VoiceTaskResultDelivery {
       if (!await this.claimCurrentDelivery(session, record))
         return;
 
+      this.diagnostics?.voice(record.runId, 'uncertain');
       session.context(
         'thinking',
         this.text.truncate(
@@ -225,7 +231,7 @@ Verified result: ${this.text.truncate(content, 310)}`;
     if (spokenReceipt && (this.latestReceipts.get(session)?.get(spokenReceipt.resourceId) ?? 0) > spokenReceipt.revision) {
       record.delivery.state = 'superseded';
       record.resultDelivered = true;
-      await this.claimCurrentDelivery(session, record);
+      if (await this.claimCurrentDelivery(session, record)) this.diagnostics?.voice(record.runId, 'superseded');
 
       return;
     }
@@ -233,13 +239,19 @@ Verified result: ${this.text.truncate(content, 310)}`;
     if (currentTaskStatus)
       session.context('thinking', currentTaskStatus.context, null, `task-status:${record.delivery.commandId}`);
 
+    const { id, completedAt } = run;
+    const diagnostics = this.diagnostics;
+    const observer: VoiceDeliveryObserver[] = diagnostics
+      ? [state => diagnostics.voice(id, state, state === 'submitted' ? completedAt : undefined)] : [];
+
     session.context(
       exactReceipt ? 'receipt' : 'commentary',
       exactReceipt ? announcement : this.text.truncate(announcement, 480),
       providerId,
       record.delivery.commandId,
       'task_result',
-      { task: record.id, speech: this.spokenOutcome(content, run.status), ...(rejected && { rejected }) }
+      { task: record.id, speech: this.spokenOutcome(content, run.status), ...(rejected && { rejected }) },
+      ...observer,
     );
     this.logger.info('Voice task result submitted', {
       sessionId: session.identity.sessionId,

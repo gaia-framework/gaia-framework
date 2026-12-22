@@ -1,4 +1,16 @@
+import { rejects } from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import createKnex from 'knex';
 import { expect } from 'chai';
+import { PERSONAL_CONTEXT_SCOPE } from '../../../../../../core/domain/models/projects/ContextScope.js';
+import { DeskService } from '../../desk/DeskService.js';
+import { DeskAccess } from '../../desk/DeskAccess.js';
+import { ConnectedDeskGateway } from '../../../../infrastructure/services/desk/ConnectedDeskGateway.js';
+import { PrivateDocumentRenderer } from '../../../../infrastructure/services/desk/PrivateDocumentRenderer.js';
+import { KnexDeskRepository } from '../../../../infrastructure/persistence/repositories/KnexDeskRepository.js';
+import { up as operations } from '../../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261023000300_create_external_operations.js';
+import { up as createDesk } from '../../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261219000100_create_integration_desk.js';
+import { up as proposals } from '../../../../infrastructure/persistence/db/knex/migrations/google_integrations/20261219000200_desk_proposals.js';
 import sinon from 'sinon';
 import { GoogleCalendarService } from './GoogleCalendarService.js';
 import { GoogleIntegrationAppService } from '../GoogleIntegrationAppService.js';
@@ -99,6 +111,90 @@ describe('GoogleCalendarService', () => {
       abortSignal: new AbortController().signal,
       authorizeDispatch: async () => {}
     };
+  }
+
+  it('rejects a changed Google account during linked guest resolution', async () => {
+    const preview = await service.prepareMutation('owner', 'create', {
+      ...input, changes: { ...input.changes, attendees: [{ email: 'guest@example.test' }] },
+    });
+    const original = await accounts.authorizedCredential('owner', 'calendar.write', input.providerAccountId);
+    const verifyAttendees = sandbox.spy(async () => {
+      accounts.authorizedCredential.resolves({ ...original, providerAccountUsername: 'other@example.test' });
+    });
+
+    await rejects(service.executeMutation('owner', preview, { ...authority(preview), verifyAttendees }));
+    sinon.assert.calledOnce(verifyAttendees);
+    expect(repository.finish.firstCall.args[1]).to.equal('not_dispatched');
+    expect(gateway.calendar.getCalls().every(call => call.args[1] === 'GET')).to.equal(true);
+  });
+
+  for (const scenario of ['calendar read', 'final authorization', 'receipt replay']) {
+    it('honors the approved guest and receipt when an address changes during ' + scenario, async () => {
+      const db = createKnex({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+      try {
+        await db.schema.createTable('users', table => { table.string('id').primary(); });
+        await db('users').insert({ id: 'owner' });
+        for (const migrate of [operations, createDesk, proposals]) await migrate(db);
+        const config = sandbox.createStubInstance(ConfigService);
+        config.getString.returns(randomBytes(32).toString('hex'));
+        const ledger = new KnexExternalOperationRepository(db);
+        const approved = new ApprovedExternalOperationService(ledger);
+        const desk = new DeskService(
+          new KnexDeskRepository(db, config), sandbox.createStubInstance(DeskAccess),
+          sandbox.createStubInstance(ConnectedDeskGateway), sandbox.createStubInstance(PrivateDocumentRenderer),
+          approved, { getOptionalBoolean: () => true },
+        );
+        const save = async (email: string, change?: { resourceId: string; version: string }) => {
+          const item = await desk.prepare('owner', { provider: 'local', kind: 'contact', title: 'Sky', email, ...change });
+
+          return desk.decide('owner', item.id, {
+            digest: item.digest, revision: item.revision, decision: 'approve', reviewVersion: 1,
+          });
+        };
+        const person = await save('old@example.test');
+        const change = () => save('new@example.test', { resourceId: person.id, version: person.digest });
+        const calendar = new GoogleCalendarService(accounts, gateway, ledger, approved);
+        const getById = sandbox.stub().resolves({ id: 'run', userId: 'owner', conversationId: 'conversation', origin: 'interactive' });
+        const privateChat = sandbox.stub().resolves(true);
+        const tool = new GoogleCalendarTool(calendar, config, desk, { getById }, { privateChat });
+        const name = 'google_calendar_create';
+        const prepared = await tool.prepareArguments(name,
+          { ...input, privateAttendees: ['Sky'] }, 'owner', PERSONAL_CONTEXT_SCOPE, 'run') as Record<string, unknown>;
+        const spec = tool.getFunctions().find(entry => entry.schema.name === name)!;
+        const verified = sandbox.spy(desk, 'verifyAttendees');
+        const context = {
+          runId: 'run', userId: 'owner', invocation: { providerToolCallId: 'call' }, contextScope: PERSONAL_CONTEXT_SCOPE,
+          abortSignal: new AbortController().signal,
+          authorizeDispatch: async () => {
+            if (scenario === 'final authorization' && verified.called) await change();
+          },
+        };
+        const execute = () => spec.handler(prepared, 'owner', 'conversation', context as Parameters<typeof spec.handler>[3]);
+        const replay = scenario === 'receipt replay';
+        if (replay) {
+          await execute();
+          await change();
+          privateChat.resolves(false);
+          expect(await execute()).to.include({ eventId: 'created', deduplicated: true });
+        } else {
+          if (scenario === 'calendar read') {
+            gateway.calendar.onCall(gateway.calendar.callCount).callsFake(async (_token, method) => {
+              expect(method).to.equal('GET');
+              await change();
+
+              return { summary: 'Team calendar', accessRole: 'owner' };
+            });
+          }
+          await rejects(execute());
+          const result = await db('integration_external_operations').first();
+          expect(result.status).to.equal('not_dispatched');
+        }
+        expect((await desk.resolveAttendees('owner', ['Sky']))[0].email).to.equal('new@example.test');
+        expect(gateway.calendar.getCalls().filter(call => call.args[1] === 'POST')).to.have.length(replay ? 1 : 0);
+      } finally {
+        await db.destroy();
+      }
+    });
   }
 
   it('resumes JSON-persisted create and update approvals through mandatory admission with identical hashes', async () => {

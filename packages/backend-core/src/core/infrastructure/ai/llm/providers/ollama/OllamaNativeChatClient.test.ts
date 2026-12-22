@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import assert from "node:assert/strict";
 import sinon from "sinon";
 import { OllamaNativeChatClient } from "./OllamaNativeChatClient.js";
 import { chatCompletionUsage } from "../../../../services/chat/ProviderRequestUsage.js";
@@ -347,18 +348,38 @@ describe("OllamaNativeChatClient", () => {
   });
 
   it("fails closed for required output exhausted by the model", async () => {
-    sinon.stub(globalThis, "fetch").resolves(json({
+    const partial = {
       model: "gemma4:12b",
       message: { role: "assistant", content: "partial" },
       done: true,
       done_reason: "length",
+    };
+    const fetch = sinon.stub(globalThis, "fetch");
+    fetch.onFirstCall().resolves(json(partial));
+    fetch.onSecondCall().resolves(ndjson([partial]));
+
+    const request = {
+      providerModel: "gemma4:12b",
+      messages: [{ role: "user" as const, content: "inspect" }],
+      requireCompleteOutput: true,
+    };
+
+    await assert.rejects(createClient().complete(request), { outputLimitReached: true });
+    await assert.rejects(consume(await createClient().stream(request)), { outputLimitReached: true });
+  });
+
+  it("never treats a truncated tool call as a completed tool request", async () => {
+    sinon.stub(globalThis, "fetch").resolves(json({
+      model: "gemma4:12b",
+      message: { role: "assistant", content: "", tool_calls: [{ function: { name: "lookup", arguments: {} } }] },
+      done: true,
+      done_reason: "length",
     }));
 
-    await expectRejected(createClient().complete({
+    await assert.rejects(createClient().complete({
       providerModel: "gemma4:12b",
       messages: [{ role: "user", content: "inspect" }],
-      requireCompleteOutput: true,
-    }), "output token budget");
+    }), { outputLimitReached: true });
   });
 });
 

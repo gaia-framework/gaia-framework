@@ -1,10 +1,27 @@
 @import '../SettingsNestedModal.css';
-@import './styles/tokens.css';
 @import './styles/provider-card.css';
-@import './styles/discovery.css';
 @import './styles/accounts.css';
 @import './styles/modals.css';
 @import './styles/responsive.css';
+
+.integrations-settings-root {
+  color: var(--shell-text);
+}
+
+.integrations-header__text {
+  min-width: 0;
+}
+
+.integrations-loading {
+  min-height: 140px;
+  display: grid;
+  place-items: center;
+}
+
+.integrations-grid {
+  display: grid;
+  gap: 1rem;
+}
 
 .integrations-page .integrations-title[tabindex="-1"]:focus {
   outline: none;
@@ -21,7 +38,6 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 1.25rem clamp(1rem, 2.2vw, 2rem) 2rem;
 }
 
 .integrations-page .integration-catalog {
@@ -30,7 +46,30 @@
 
 .integrations-page .integration-detail {
   display: block;
-  max-width: 60rem;
+  container-type: inline-size;
+  color: var(--shell-text);
+  overflow-wrap: anywhere;
+}
+
+.integration-catalog .provider-card {
+  border-radius: 1rem;
+}
+
+.integration-catalog .provider-card::before {
+  content: none;
+}
+
+.integration-catalog .provider-identity {
+  align-items: center;
+}
+
+.integration-catalog .provider-logo {
+  box-shadow: none;
+}
+
+.integration-catalog .provider-description {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .integration-catalog .workspace-provider-header {
@@ -44,12 +83,24 @@
 .integration-catalog .catalog-open {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 1.25rem;
+  height: 2.75rem;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--gaia-dialog-muted);
+}
+
+.integration-catalog .catalog-open:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.integration-catalog .catalog-open:enabled:is(:hover, :focus-visible) {
+  color: var(--shell-text);
+  outline: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .integration-catalog .catalog-open::after {
@@ -58,7 +109,7 @@
   content: "";
 }
 
-.integration-catalog .provider-card:has(.catalog-open:hover) {
+.integration-catalog .provider-card:has(.catalog-open:enabled:hover) {
   background: var(--gaia-dialog-hover);
 }
 
@@ -87,15 +138,9 @@
   box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--gaia-dialog-primary) 25%, transparent);
 }
 
-.integrations-page .integrations-title {
-  color: var(--text);
-}
-
 .mcp-section {
-  --brand: var(--gaia-dialog-primary);
   display: grid;
   gap: .875rem;
-  max-width: 48rem;
   margin-bottom: 2rem;
 }
 
@@ -117,7 +162,15 @@
 .mcp-section h2 { font-size: 1.125rem; }
 .mcp-section h3 { font-size: 1rem; margin-bottom: .35rem; overflow-wrap: anywhere; }
 .mcp-row > div { min-width: 0; overflow-wrap: anywhere; }
-.mcp-form, .mcp-row { padding: 1rem 1.25rem; }
+.mcp-form, .mcp-row {
+  border-top: 1px solid var(--shell-border);
+  padding-block: 1rem;
+}
+
+.mcp-form > .mb-2,
+.mcp-form > .mb-3 {
+  max-width: 46rem;
+}
 .mcp-muted, .mcp-form .form-text { color: var(--gaia-dialog-muted); }
 .mcp-muted { margin: 0; }
 .mcp-form .form-label { font-weight: 600; }

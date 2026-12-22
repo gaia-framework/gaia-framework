@@ -6,7 +6,7 @@ import { supportsVertexStructuredOutput } from './VertexChatProfiles.js';
 
 // Configured text profiles explicitly listed in Google's structured-output model table.
 const STRUCTURED_MODELS = new Set([
-  'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
+  'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-helium',
   'gemini-3.8-flash', 'gemini-3.6-flash',
   'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview',
 ]);

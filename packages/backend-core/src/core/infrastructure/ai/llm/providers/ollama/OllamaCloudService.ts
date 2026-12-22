@@ -12,7 +12,7 @@ import CoreTypes from "../../../../di/types.js";
 import { normalizeProviderImageUrl } from "../../../../mappers/chat/normalizeProviderImageUrl.js";
 import type { OpenAICompatibleChatCompletionChunk } from "../../../../models/chat/completions/OpenAICompatibleChatCompletionProtocol.js";
 import type { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
-import { delegatedOutputCap, modelRequestOptions } from "../../execution/ModelRequestPolicy.js";
+import { modelRequestOptions, providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
 import type { LocalLLMChatAdapter } from "../local/LocalLLMChatProviderService.js";
 import { OpenAIClient } from "../openai/OpenAIClient.js";
 
@@ -121,7 +121,9 @@ export class OllamaCloudService implements LocalLLMChatAdapter {
       const choice = response.choices[0];
       if (!choice || (!choice.message.content && !choice.message.tool_calls?.length)
         || (options.requireCompleteOutput && choice.finish_reason !== "stop" && choice.finish_reason !== "tool_calls")) {
-        throw new LLMResponseIncompleteError("Ollama Cloud returned an incomplete chat response");
+        throw new LLMResponseIncompleteError(
+          choice?.finish_reason === "length" ? "length" : "Ollama Cloud returned an incomplete chat response",
+        );
       }
       return response;
     } catch (error) {
@@ -157,7 +159,7 @@ export class OllamaCloudService implements LocalLLMChatAdapter {
       model: model.providerModel,
       messages: [...messages],
       tools: tools.length ? tools as OpenAI.Chat.ChatCompletionTool[] : undefined,
-      max_tokens: delegatedOutputCap(settings.maxTokens, options.toolExecutionContext),
+      max_tokens: providerOutputTokens(model, options.settings?.maxTokens, options.toolExecutionContext),
       temperature: settings.temperature,
       top_p: settings.topP,
       frequency_penalty: settings.frequencyPenalty,
@@ -244,7 +246,6 @@ export class OllamaCloudService implements LocalLLMChatAdapter {
       ...(supported && { supportedReasoningEfforts: supported }),
       inputModalities: tag.capabilities?.includes("vision") ? ["text", "image"] : ["text"],
       outputModalities: ["text"], maxContextLength,
-      defaultSettings: { maxTokens: Math.min(2048, Math.max(1, Math.floor(maxContextLength / 2))) },
     };
   }
 }

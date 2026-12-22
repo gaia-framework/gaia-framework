@@ -1,3 +1,4 @@
+import { observeSettlement } from '../../../../../shared/utils/diagnostics/CostObservations.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Knex } from 'knex';
@@ -121,6 +122,7 @@ export class KnexSubagentUsageLedger {
         rootRunId,
         userId,
         requestId,
+        requestModel: budget.requestModel,
         reservedInputTokens: budget.inputTokens ?? null,
         reservedOutputTokens: budget.outputTokens,
         reservedCostMicroUnits: budget.costMicroUnits ?? null,
@@ -134,7 +136,7 @@ export class KnexSubagentUsageLedger {
 
   async settle(userId: string, runId: string, reservationId: string, usage: SubagentModelUsage = {}): Promise<void> {
     this.validateUsage(usage);
-    await this.db.transaction(async trx => {
+    const observation = await this.db.transaction(async trx => {
       const row = await trx('subagent_usage_reservations').where({ id: reservationId, runId, userId }).first();
 
       if (!row) throw new SubagentStateError('not_found');
@@ -193,7 +195,19 @@ export class KnexSubagentUsageLedger {
         estimatedCostMicroUnits: estimatedCost ?? null,
         settledAt: merged.inputTokens != null && merged.outputTokens != null && (merged.costMicroUnits != null || estimatedCost != null) ? new Date() : null,
       });
+
+      return {
+        model: current.requestModel ?? undefined,
+        role: current.rootRunId === runId ? 'root' as const : 'subagent' as const,
+        first: current.actualUsage == null,
+        tokensComplete: merged.inputTokens != null && merged.outputTokens != null,
+        reported: previous.costMicroUnits == null ? merged.costMicroUnits : undefined,
+        estimated: previousEstimatedCost !== estimatedCost ? estimatedCost : undefined,
+        replaced: previousEstimatedCost !== estimatedCost ? previousEstimatedCost : undefined,
+      };
     });
+
+    observeSettlement(observation);
   }
 
   async get(userId: string, runId: string): Promise<SubagentExecutionBudget | undefined> {
@@ -357,6 +371,7 @@ export class KnexSubagentUsageLedger {
   }
 
   private assertReplay(row: Row, budget: SubagentModelRequestBudget): void {
+    // Model attribution is diagnostic. A replay keeps its original attribution and budget checks.
     if (Number(row.reservedOutputTokens) !== budget.outputTokens
       || row.reservedInputTokens != (budget.inputTokens ?? null)
       || row.reservedCostMicroUnits != (budget.costMicroUnits ?? null)

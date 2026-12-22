@@ -72,7 +72,8 @@ describe("AzureConfig", () => {
       provider: "Azure",
       type: "llm",
     });
-    expect(modelInfo[0].defaultSettings).to.deep.include({ maxTokens: 2000, temperature: 0.7 });
+    expect(modelInfo[0].maxOutputTokens).to.equal(16_384);
+    expect(modelInfo[0].defaultSettings).to.deep.include({ maxTokens: 4_096, temperature: 0.7 });
     expect(modelInfo[0].supportedApis).to.include("responses");
   });
 
@@ -104,6 +105,17 @@ describe("AzureConfig", () => {
     });
 
   }
+
+  it("includes Foundry output limits for GPT, Phi and Grok deployments", () => {
+    const templates = [
+      'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.2', 'gpt-5.4', 'gpt-5.4-pro',
+      'Phi-4-mini-reasoning', 'grok-4-1-fast-reasoning',
+    ];
+
+    for (const template of templates) {
+      expect(azureModelTemplates[template].maxOutputTokens, template).to.equal(128_000);
+    }
+  });
 
   it("uses Foundry windows while preserving deployment-specific limits", () => {
     (configService.getOptional as sinon.SinonStub).returns({
@@ -261,6 +273,32 @@ describe("AzureConfig", () => {
       expect(resolveAzureModelApi(models[0])).to.equal("responses");
     });
   }
+
+  it("resolves the default Claude 5.6 deployment names alongside existing Claude deployments", () => {
+    (configService.getOptional as sinon.SinonStub).returns({
+      "claude-opus-5-6": {},
+      "claude-sonnet-5-6": {},
+      "claude-opus-5-5": {},
+      "claude-sonnet-5-5": { enabled: false },
+    });
+
+    const models = getAzureModelInfo(configService);
+
+    expect(models.map(model => model.id)).to.have.members([
+      "azure/claude-opus-5-6",
+      "azure/claude-sonnet-5-6",
+      "azure/claude-opus-5-5",
+    ]);
+
+    for (const model of models) {
+      expect(model.id).to.equal(`azure/${model.providerModel}`);
+      expect(model.baseModel).to.equal(model.providerModel);
+      expect(model.supportedApis).to.deep.equal(["messages"]);
+      expect(model.supportsTools).to.equal(true);
+      expect(model.outputModalities).to.deep.equal(["text"]);
+      expect(model.defaultSettings).to.be.undefined;
+    }
+  });
 
   it("exposes a Claude 5 template only through an actual configured deployment", () => {
     (configService.getOptional as sinon.SinonStub).returns({

@@ -2,25 +2,24 @@ import { Request, Response, NextFunction } from 'express';
 
 import { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import { onResponseLifecycleComplete } from './responseLifecycle.js';
-import { sanitizeRequestPathForObservability } from '../../../../../shared/http/sanitizeRequestPathForObservability.js';
 
-export const loggerMiddleware = (logger: LoggerService) => {
+export const loggerMiddleware = (logger: LoggerService, routeTemplate: (req: Request) => string) => {
   return (req: Request, res: Response, next: NextFunction) => {
-    const { method, ip } = req;
-    const path = sanitizeRequestPathForObservability(req.path);
+    const { method } = req;
     const start = Date.now();
 
-    logger.info(`Incoming request: ${method} ${path} from ${ip}`);
+    logger.info(`Incoming request: ${method}`);
 
     onResponseLifecycleComplete(res, ({ reason, statusCode }) => {
       const duration = Date.now() - start;
+      const path = routeTemplate(req);
 
       if (reason === 'finish') {
-        logger.info(`Request completed: ${method} ${path} ${statusCode} ${duration}ms for ${ip}`);
+        logger.info(`Request completed: ${method} ${path} ${statusCode} ${duration}ms`);
         return;
       }
 
-      logger.warn(`Request closed before completion: ${method} ${path} ${statusCode} ${duration}ms for ${ip}`);
+      logger.warn(`Request closed before completion: ${method} ${path} ${statusCode} ${duration}ms`);
     });
 
     next();

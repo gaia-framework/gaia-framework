@@ -1,3 +1,5 @@
+import type { RunTraceContext } from '../../ports/services/runs/RunTraceContext.js';
+import { recordTelemetry } from '../../ports/metrics/recordTelemetry.js';
 import type { ContextScopeResolver } from '../../ports/services/ContextScopeResolver.js';
 import { restoreMemoryRange, type RunMemoryContext } from '../../ports/services/RunMemoryContext.js';
 import { scheduleRunDeadline } from './RunDeadline.js';
@@ -136,7 +138,21 @@ export class NativeRunEngine implements RunEngine {
     @inject(CoreTypes.WebRetrievalService) @optional() private readonly webRetrieval?: WebRetrievalService,
     @inject(CoreTypes.MemoryContextAppService) @optional() private readonly memory?:RunMemoryContext,
     @inject(CoreTypes.ContextScopeResolver) @optional() private readonly scopes?: ContextScopeResolver,
+    @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
   ) {}
+
+  private observeLeaseLoss(runId: string): void {
+    recordTelemetry(() => this.traces?.observeSkippedAttempt?.(runId, 'lease_lost'));
+  }
+
+  private checkExecutionStop(input: StartRunInput): string | undefined {
+    if (!input.executionControl || input.executionControl.shouldContinue()) return;
+
+    const reason = input.executionControl.getStopReason() || 'lease_lost';
+    if (reason === 'lease_lost') this.observeLeaseLoss(input.runId);
+
+    return reason;
+  }
 
   async startRun(input: StartRunInput): Promise<void> {
     const executionStartedAt = Date.now();
@@ -154,6 +170,7 @@ export class NativeRunEngine implements RunEngine {
     if (input.execution?.durable && !authority) throw new RunExecutionLeaseLostError();
 
     if (["completed", "failed", "cancelled"].includes(run.status)) {
+      recordTelemetry(() => this.traces?.observeSkippedAttempt?.(run.id, 'already_terminal'));
       this.loggerService.info("[NativeRunEngine] Ignoring start for terminal run", {
         runId: input.runId,
         status: run.status,
@@ -162,8 +179,10 @@ export class NativeRunEngine implements RunEngine {
       return;
     }
 
+    recordTelemetry(() => this.traces?.observeRun?.(run));
+
     if (input.execution?.durable) {
-      if (input.executionControl && !input.executionControl.shouldContinue()) return;
+      if (this.checkExecutionStop(input)) return;
 
       await this.restoreRunEventSequence(run.id);
     }
@@ -205,7 +224,7 @@ export class NativeRunEngine implements RunEngine {
     const persistedDeadline = input.execution?.durable && input.execution.deadlineAt;
 
     if (persistedDeadline && new Date(persistedDeadline).getTime() <= Date.now()) {
-      if (input.executionControl && !input.executionControl.shouldContinue()) return;
+      if (this.checkExecutionStop(input)) return;
 
       await this.finalizeExecutionTimeout(run, 0, Date.now(), true, authority);
       await this.stopTerminalWorkspaceCompute(run);
@@ -299,6 +318,7 @@ export class NativeRunEngine implements RunEngine {
     const abortForLeaseLoss = () => abortController.abort('lease_lost');
 
     if (leaseSignal?.aborted) {
+      this.observeLeaseLoss(run.id);
       return;
     }
 
@@ -343,9 +363,9 @@ export class NativeRunEngine implements RunEngine {
         return { continue: false, reason: "execution_timeout" };
       }
 
-      if (input.executionControl && !input.executionControl.shouldContinue()) {
-        const reason = input.executionControl?.getStopReason() || "lease_lost";
+      const reason = this.checkExecutionStop(input);
 
+      if (reason) {
         this.loggerService.warn("[NativeRunEngine] Stopping run because execution control requested stop", {
           runId: input.runId,
           reason,
@@ -399,7 +419,7 @@ export class NativeRunEngine implements RunEngine {
 
     let executionSession: RunExecutionSession | undefined;
     try {
-      if (input.executionControl && !input.executionControl.shouldContinue()) return;
+      if (this.checkExecutionStop(input)) return;
 
       if (executionTimedOut) throw new Error('Execution deadline reached');
 
@@ -411,6 +431,7 @@ export class NativeRunEngine implements RunEngine {
 
         const continuation = await shouldContinueExecution(true);
 
+        if (continuation.reason === 'lease_lost') return;
         if (!continuation.continue) throw new Error('Run stopped during workspace attachment');
       }
 
@@ -927,8 +948,8 @@ export class NativeRunEngine implements RunEngine {
     } catch (cause: any) {
       const error = executionSession?.workspaceAdmissionError ?? cause;
       // Lease loss also takes precedence over a concurrent deadline or cancellation.
-      if (cause instanceof RunExecutionLeaseLostError) return;
-      if (input.executionControl && !input.executionControl.shouldContinue()) return;
+      if (cause instanceof RunExecutionLeaseLostError) return this.observeLeaseLoss(run.id);
+      if (this.checkExecutionStop(input)) return;
 
       const currentRun = await this.runRepository.getById(run.id);
 
@@ -974,9 +995,7 @@ export class NativeRunEngine implements RunEngine {
         return;
       }
 
-      if (input.executionControl && !input.executionControl.shouldContinue()) {
-        return;
-      }
+      if (this.checkExecutionStop(input)) return;
 
       if (input.execution?.durable && error instanceof WorkspaceLifecycleBusyError) {
         // Preserve the attachment intent or completed start checkpoint for the next worker.
@@ -1051,7 +1070,7 @@ export class NativeRunEngine implements RunEngine {
 
           return;
         } catch (suspensionError) {
-          if (suspensionError instanceof RunExecutionLeaseLostError) return;
+          if (suspensionError instanceof RunExecutionLeaseLostError) return this.observeLeaseLoss(run.id);
           // A failed wait handoff must settle the Run, rather than escaping with status running.
           failureCause = suspensionError;
         }
@@ -1929,14 +1948,17 @@ export class NativeRunEngine implements RunEngine {
       throw classifyStoredAIExecutionFailure('voice_operation_recovery_required');
   }
 
-  private updateExecutionRun(run: Run, authority?: RunExecutionAuthority): Promise<Run> {
-    return authority ? this.runRepository.update(run, authority) : this.runRepository.update(run);
+  private async updateExecutionRun(run: Run, authority?: RunExecutionAuthority): Promise<Run> {
+    const saved = await (authority ? this.runRepository.update(run, authority) : this.runRepository.update(run));
+    recordTelemetry(() => this.traces?.observeRun?.(saved));
+    return saved;
   }
 
   private async stopTerminalWorkspaceCompute(run: Run): Promise<void> {
     try {
       const current = await this.runRepository.getById(run.id);
 
+      if (current) recordTelemetry(() => this.traces?.observeRun?.(current));
       if (current && this.isTerminalStatus(current.status)) {
         await this.workspaces?.onRunTerminal?.(run.id, run.userId);
       }
