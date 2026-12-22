@@ -18,21 +18,19 @@ const executionRun = z
     attempts: z.number(),
     triggerKind: z.string().nullish(),
     triggerId: z.string().nullish(),
-    queueProvider: z.string().nullish(),
-    queueName: z.string().nullish(),
-    queueJobId: z.string().nullish(),
-    idempotencyKey: z.string().nullish(),
-    lastError: z.string().nullish(),
-    metadata: z.unknown().optional().describe('Execution-provider-defined metadata.'),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     startedAt: z.iso.datetime().optional(),
     finishedAt: z.iso.datetime().optional(),
-    processingToken: z.string().optional(),
-    processingOwnerId: z.string().optional(),
-    processingLeaseExpiresAt: z.iso.datetime().optional(),
   })
   .meta({ id: 'ExecutionsExecutionRun' });
+
+const statusHeaders = {
+  'Cache-Control': {
+    schema: { type: 'string' as const, const: 'no-store' },
+    description: 'Execution status must not be cached.',
+  },
+};
 
 export const executionRunHttpContract: HttpApiContract = withOperationExamples(
   {
@@ -40,8 +38,7 @@ export const executionRunHttpContract: HttpApiContract = withOperationExamples(
     tags: [
       {
         name: 'Executions',
-        description:
-          'Execution run status and trigger-based history, including attempts, queue metadata and processing timestamps.',
+        description: 'Deployment-wide execution status and trigger history for administrators and owners.',
       },
     ],
     paths: {
@@ -49,11 +46,12 @@ export const executionRunHttpContract: HttpApiContract = withOperationExamples(
         get: {
           operationId: 'executionsGetRun',
           summary: 'Get an execution run',
+          description: 'Requires the admin or owner role. Returns status, attempts, trigger and timing information.',
           tags: ['Executions'],
           security: readSecurity,
           parameters: [pathParameter('runId')],
           responses: {
-            200: jsonResponse(z.object({ run: executionRun }), 'Execution run'),
+            200: { ...jsonResponse(z.object({ run: executionRun }), 'Execution run'), headers: statusHeaders },
             ...errorResponses(400, 401, 403, 404),
           },
         },
@@ -62,6 +60,7 @@ export const executionRunHttpContract: HttpApiContract = withOperationExamples(
         get: {
           operationId: 'executionsListRunsByTrigger',
           summary: 'List execution runs for a trigger',
+          description: 'Requires the admin or owner role. Returns status, attempts, trigger and timing information.',
           tags: ['Executions'],
           security: readSecurity,
           parameters: [
@@ -69,7 +68,7 @@ export const executionRunHttpContract: HttpApiContract = withOperationExamples(
             queryParameter('triggerId', z.string(), undefined, true),
           ],
           responses: {
-            200: jsonResponse(z.object({ runs: z.array(executionRun) }), 'Matching execution runs'),
+            200: { ...jsonResponse(z.object({ runs: z.array(executionRun) }), 'Matching execution runs'), headers: statusHeaders },
             ...errorResponses(400, 401, 403),
           },
         },
