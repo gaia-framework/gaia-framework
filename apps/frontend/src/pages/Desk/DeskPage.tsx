@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FiInbox, FiRefreshCw } from 'react-icons/fi';
 import type { DeskInput, DeskItem, DeskEntry } from '@gaia-framework/core-sdk';
+import { useAuth } from '../../hooks/useAuth';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
@@ -11,6 +12,7 @@ import DeskForm, { type Account, hasReviewAccess, permitted } from './DeskForm';
 import InboxBriefings from './InboxBriefings';
 import MailFollowUps from './MailFollowUps';
 import DeskReview, { canReview } from './DeskReview';
+import DeskSession from './DeskSession';
 import { matchesAttachment, verifiedDownload } from './documentEvidence';
 import { providerSetupIssue } from './deskErrors';
 import './Desk.css';
@@ -33,6 +35,17 @@ function failureMessage(error: unknown) {
 }
 
 export default function DeskPage() {
+  const owner = useAuth().currentUser?.id;
+  if (!owner) return <output>Checking your session…</output>;
+
+  return <DeskSession key={owner} owner={owner}>{(hidden, verifyOwner) =>
+    <DeskWorkspace owner={owner} hidden={hidden} verifyOwner={verifyOwner} />
+  }</DeskSession>;
+}
+
+function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
+  owner: string; hidden: boolean; verifyOwner: () => Promise<boolean>;
+}>) {
   const { theme } = useTheme();
   const { integrationsService } = useServices();
   const desk = integrationsService.desk;
@@ -149,6 +162,8 @@ export default function DeskPage() {
     setBusy(true);
     report('');
     try {
+      // Check before sending private content. The server checks the same owner at write time.
+      if (editing && (!await verifyOwner() || current !== generation.current)) return;
       const response = await work();
       if (current !== generation.current) return;
       setEditing(undefined);
@@ -205,7 +220,7 @@ export default function DeskPage() {
     }
   }
 
-  return <main ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
+  return <main hidden={hidden} ref={root} className={'desk-page workspace-page-scroll ' + theme} data-bs-theme={theme}>
     <div className="workspace-page-body">
       <WorkspacePageHeader title="Personal desk" icon={<FiInbox />}
         description="Review what GAIA prepared, track replies and manage contacts and files.">
@@ -230,7 +245,9 @@ export default function DeskPage() {
             refresh(count => count + 1);
           }
         }}
-        submit={input => void perform(() => desk.prepareDesk({ ...input, id: editing.id, revision: editing.revision }))} />}
+        submit={input => void perform(() => desk.prepareDesk({
+          ...input, id: editing.id, revision: editing.revision, expectedOwnerId: owner,
+        }))} />}
       {!editing && item && item.id === id && <DeskReview item={item} busy={busy} close={home} download={() => void download(item)}
         mailbox={accounts.find(account => account.id === item.input.providerAccountId && account.provider === item.input.provider)?.label}
         check={() => desk.checkDeskDraft(item.id)}

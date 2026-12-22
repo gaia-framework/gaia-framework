@@ -131,6 +131,7 @@ export class IntegrationsClient {
     return this.workspaceRequest('microsoft', `/oauth/transactions/${encodeURIComponent(txnId)}`);
   }
 
+  /** Pass 2 and the complete enabled list to change Desk access. Omit it to preserve existing Desk grants. */
   async setMicrosoftCapabilities(
     providerAccountId: string,
     enabledCapabilities: MicrosoftCapability[],
@@ -200,6 +201,7 @@ export class IntegrationsClient {
     return this.googleRequest(`/oauth/transactions/${encodeURIComponent(txnId)}`);
   }
 
+  /** Pass 2 and the complete enabled list to change Desk access. Omit it to preserve existing Desk grants. */
   async setGoogleCapabilities(
     providerAccountId: string,
     enabledCapabilities: GoogleCapability[],
@@ -255,7 +257,7 @@ export class IntegrationsClient {
     return this.workspaceRequest('desk', '/message-link', 'POST', input);
   }
 
-  prepareDesk(input: DeskInput & { id?: string; revision?: number }): Promise<DeskItem> {
+  prepareDesk(input: DeskInput & { id?: string; revision?: number; expectedOwnerId?: string }): Promise<DeskItem> {
     return this.workspaceRequest('desk', '/prepare', 'POST', input);
   }
 

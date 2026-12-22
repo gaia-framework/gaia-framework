@@ -150,6 +150,8 @@ For example, set only `DESK_MAIL_DRAFTS_ENABLED=true` to try saving a connected 
 
 The API uses the owner's session and standard cookie CSRF protection. Requests are under `/api/v1/integrations/desk`.
 
+Browser editors should capture the current user's ID when opening the form and send it as `expectedOwnerId` on `POST /prepare`. If another tab changes accounts, the server returns HTTP 409 without saving the form. The session alone identifies the owner. The precondition stays out of the stored review.
+
 | Request | Behavior |
 | --- | --- |
 | `GET /` | Recent reviews, private contacts and receipts |
@@ -185,7 +187,9 @@ Calendar create tools accept `privateAttendees` instead of `changes.attendees` i
 
 Use `sourceDocumentId` with the original private document ID for a revision or an unchanged cloud copy. A private proposal can include `replySubject` and `replyBody` together. These fields are kept out of document bytes. A saved mailbox draft can be checked with `client.integrations.checkDeskDraft(id)`. The check reads revision metadata only. It neither synchronizes remote edits into a private draft nor authorizes sending.
 
-The original account arrays retain the previous permission vocabulary. Clients that understand Desk also read the optional `deskPermissions` object with `granted`, `enabled`, `missing` and `isDefaultFor`. The SDK combines these for callers. Use `capabilityVersion: 2` only when saving a complete set of enabled capabilities. Older clients preserve the permissions they cannot display. An OAuth grant and an enabled GAIA capability are both required.
+The original account arrays retain the previous permission vocabulary. Clients that understand Desk also read the optional `deskPermissions` object with `granted`, `enabled`, `missing` and `isDefaultFor`. The SDK combines these for callers. An OAuth grant and an enabled GAIA capability are both required.
+
+To add or remove Desk permissions, send the complete list of enabled capabilities with `capabilityVersion: 2`. In TypeScript, pass `2` as the third argument to `setGoogleCapabilities` or `setMicrosoftCapabilities`, including when removing the last Desk permission. Without this version, older clients preserve existing Desk permissions. Attempts to add a new Desk permission without the version return HTTP 400 before changing any settings.
 
 `DeskController` validates the closed request schema. `DeskService` resolves account access and previews through `DeskAccess` and `ConnectedDeskGateway`. `KnexDeskRepository` encrypts the payload, scopes reads to the owner and uses conditional updates to claim an exact revision. `ApprovedExternalOperationService` records a distinct operation for each batch member. Contact evidence and selected document content are checked again before dispatch. The owner can inspect excerpts in Desk. The tool display receipt omits excerpts, including when the assistant receives them to answer the request.
 

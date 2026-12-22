@@ -13,6 +13,7 @@ import { receiptExpiry, retainedDeskExpiry, type DeskDecision, type DeskDocument
 import { AppError } from '../../../../../shared/types/errorTypes.js';
 import { ApprovedExternalOperationFailure } from '../../../../../shared/integrations/ApprovedExternalOperationFailure.js';
 import { ExternalProviderRejection } from '../../../../../shared/integrations/ExternalProviderRejection.js';
+import { sameMailbox } from '../../../../../shared/integrations/MailAddress.js';
 import { ApprovedExternalOperationService } from '../ApprovedExternalOperationService.js';
 import { operationKey as keyFor, recoverDeskItem } from './DeskRecovery.js';
 import { type ContactAccounts, DeskAccess, withDeskDispatch } from './DeskAccess.js';
@@ -208,9 +209,17 @@ export class DeskService {
   }
 
   search(userId: string, query: DeskSearch) {
-    return observeDesk(this.meters, 'lookup', () => this.access.use(
-      userId, query, [readPermission(query)], ({ token, verify }) => verifiedRead(this.gateway.search(token, query), verify),
-    ));
+    return observeDesk(this.meters, 'lookup', () => this.access.use(userId, query, [readPermission(query)], async access => {
+      const result = await verifiedRead(this.gateway.search(access.token, query), access.verify);
+      if (query.source !== 'mail') return result;
+
+      // A sent alias can be read, but reply tracking binds to the connected mailbox.
+      const entries = result.entries.map(entry => entry.followUpEmail && !sameMailbox(entry.email, access.sender)
+        ? { ...entry, followUpEmail: undefined }
+        : entry);
+
+      return { ...result, entries };
+    }));
   }
 
   private async artifact(userId: string, input: DeskInput) {

@@ -90,6 +90,13 @@ describe('Desk boundary and durable decisions', () => {
       },
       search: async (_token, query) => {
         if (revokeDuringRead) authorized = false;
+        if (query.source === 'mail' && query.query === 'in:sent') {
+          const entries = ['owner@EXAMPLE.com', 'alias@example.com'].map((email, index) => ({
+            email, id: 'sent-' + index, title: 'Release', detail: 'Sent', kind: 'mail', followUpEmail: 'ada@example.com',
+          }));
+
+          return { entries, partial: true };
+        }
         return {
           entries: query.source === 'mail'
             ? [{ id: 'mail-1', title: 'Release', detail: 'Draft', kind: 'mail', mailState: 'draft', canReply: false }]
@@ -129,6 +136,28 @@ describe('Desk boundary and durable decisions', () => {
   const prepare = async (input: object) => (await request(app).post('/desk/prepare').send(input).expect(200)).body as DeskItem;
   const decision = (item: DeskItem, overrides: object = {}) => request(app).post('/desk/items/' + item.id + '/decision')
     .send({ digest: item.digest, revision: item.revision, decision: 'approve', reviewVersion: 1, ...overrides });
+
+  it('rejects an editor submitted under a different cookie owner and never stores the precondition', async () => {
+    const editor = { ...contact, expectedOwnerId: 'owner' };
+    await request(app).post('/desk/prepare').set('owner', 'other').send(editor).expect(409);
+    expect(await db('integration_desk').select('id')).to.be.empty;
+
+    const saved = await prepare(editor);
+    expect(saved.input).to.deep.equal(contact);
+    expect((await service.get('owner', saved.id)).input).to.deep.equal(contact);
+  });
+
+  it('keeps sent aliases visible without offering a follow-up the connected mailbox cannot verify', async () => {
+    for (const provider of ['google', 'microsoft']) {
+      const search = { provider, providerAccountId: 'work', source: 'mail', query: 'in:sent' };
+      const { body } = await request(app).post('/desk/search').send(search).expect(200);
+      expect(body.partial).to.be.true;
+      expect(body.entries).to.have.length(2);
+      expect(body.entries[0].followUpEmail).to.equal('ada@example.com');
+      expect(body.entries[1].email).to.equal('alias@example.com');
+      expect(body.entries[1]).not.to.have.property('followUpEmail');
+    }
+  });
 
   it('serializes mailbox state only for authorized searches and refuses client-supplied reply hints', async () => {
     const search = { provider: 'google', providerAccountId: 'work', source: 'mail', query: 'Release' };
@@ -854,6 +883,11 @@ describe('Desk boundary and durable decisions', () => {
 
   it('keeps new permissions stable for old clients and fails closed on unknown tool operations', () => {
     expect(preserveDeskPermissions(['gmail.read'], ['gmail.drafts'])).to.deep.equal(['gmail.read', 'gmail.drafts']);
+    expect(preserveDeskPermissions(['gmail.read', 'contacts.read'], ['contacts.read', 'gmail.drafts']))
+      .to.deep.equal(['gmail.read', 'contacts.read', 'gmail.drafts']);
+    expect(() => preserveDeskPermissions(['contacts.read'], ['gmail.read'])).to.throw(/capabilityVersion/);
+    expect(() => preserveDeskPermissions(['outlook.drafts'], ['outlook.read'])).to.throw(/capabilityVersion/);
+    expect(preserveDeskPermissions(['contacts.read'], ['gmail.read'], 2)).to.deep.equal(['contacts.read']);
     expect(preserveDeskPermissions(['gmail.read'], ['gmail.drafts'], 2)).to.deep.equal(['gmail.read']);
     expect(() => requireWorkspaceRead('gmail.send')).to.throw();
     expect(() => requireWorkspaceRead('drive.delete' as never)).to.throw();

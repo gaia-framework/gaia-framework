@@ -31,8 +31,10 @@ const integrationsService = vi.hoisted(() => ({
   listMicrosoftAccounts: async () => ({ accounts: [] }),
 }));
 vi.mock('../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ currentUser: { id: 'owner' } }) }));
+const userService = vi.hoisted(() => ({ getMe: async () => ({ id: 'owner' }) }));
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
-  insightsService: api, integrationsService,
+  insightsService: api, integrationsService, userService,
 }) }));
 
 const account = { provider: 'google' as const, id: 'account', label: 'Work', permissions: ['gmail.read'] };

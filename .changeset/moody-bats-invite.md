@@ -16,3 +16,5 @@ Preserve sent-mail filters and the fields needed to revise a pending Desk action
 Resume scheduled Gmail checks after temporary quota limits. Stop follow-ups and briefings if the connected mailbox disappears during a check, even if the same account later reconnects.
 
 Recheck linked address book permissions before dispatching email or calendar invitations. Offer reply tracking only for sent messages with a usable recipient and thread.
+
+Protect private Desk editors when another browser tab switches accounts. Clients can send `expectedOwnerId` during preparation to reject a changed session before storing a proposal.

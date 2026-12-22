@@ -144,6 +144,7 @@ function workspaceContract(config: ProviderContract): HttpApiContract {
         ...operation('SetCapabilities', 'Change locally enabled capabilities without granting new provider permissions', z.object({ account: config.account }),
           { account: sampleAccount }, true),
         parameters: [accountId],
+        description: 'Use capabilityVersion 2 with the full enabled list to add or remove Desk permissions. Omitting it preserves existing Desk permissions and rejects new ones.',
         requestBody: jsonBody(config.update, { enabledCapabilities: [config.readCapability] }),
       },
       delete: {

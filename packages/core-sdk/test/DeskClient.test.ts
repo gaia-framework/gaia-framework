@@ -46,12 +46,13 @@ test('a decision sends the owner review proof without resending edited provider 
   const client = new IntegrationsClient({
     async request(path, options) {
       operations.push(path);
+      if (path.endsWith('/prepare')) assert.equal(JSON.parse(String(options.body)).expectedOwnerId, 'original');
       if (path.endsWith('/decision')) assert.deepEqual(JSON.parse(String(options.body)), decision);
 
       return Response.json({ id: 'review' });
     },
   });
-  await client.prepareDesk({ kind: 'draft', provider: 'local', title: 'Draft' });
+  await client.prepareDesk({ kind: 'draft', provider: 'local', title: 'Draft', expectedOwnerId: 'original' });
   await client.getDeskItem('review');
   await client.decideDesk('review', decision);
   assert.deepEqual(operations, [

@@ -78,7 +78,7 @@ export const deskPaths: ZodOpenApiPathsObject = {
   '/desk/prepare': {
     post: {
       operationId: 'prepareDesk', summary: 'Prepare an exact screen review or compare selected sources', tags, security: write,
-      description: 'Supply both id and revision to replace a pending review. Connected actions need a providerAccountId. Existing resources need resourceId and version. Reads return completed items. Mutations require a separate decision.',
+      description: 'Supply both id and revision to replace a pending review. In shared browser sessions, send expectedOwnerId from the editor to reject a changed account with HTTP 409. Connected actions need a providerAccountId. Existing resources need resourceId and version. Reads return completed items. Mutations require a separate decision.',
       requestBody: jsonBody(deskPrepare, sample.input),
       responses: { 200: jsonResponse(item, 'Review or read result', sample), ...errors },
     },

@@ -28,8 +28,13 @@ export class DeskController {
       res.json(await this.desk.search(owner, deskSearch.parse(req.body)))));
     router.post('/desk/message-link', authenticate, limit, handle(async (owner, req, res) =>
       res.json(await this.desk.messageLink(owner, deskMessageLink.parse(req.body)))));
-    router.post('/desk/prepare', authenticate, limit, handle(async (owner, req, res) =>
-      res.json(await this.desk.prepare(owner, deskPrepare.parse(req.body)))));
+    router.post('/desk/prepare', authenticate, limit, handle(async (owner, req, res) => {
+      const { expectedOwnerId, ...input } = deskPrepare.parse(req.body);
+      if (expectedOwnerId !== undefined && expectedOwnerId !== owner)
+        throw new AppError(409, 'Your sign-in changed. Open Personal desk again.', { code: 'desk_owner_changed' });
+
+      return res.json(await this.desk.prepare(owner, input));
+    }));
     router.get('/desk/items/:id', authenticate, handle(async (owner, req, res) =>
       res.json(await this.desk.get(owner, deskId.parse(req.params.id)))));
     router.post('/desk/items/:id/check-draft', authenticate, limit, handle(async (owner, req, res) => {
