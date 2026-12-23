@@ -55,6 +55,11 @@
   box-sizing: border-box;
 }
 
+/* Sticky navigation needs a containing block as tall as the transcript. */
+.main-wrapper:not(.chat-start) .chat-content {
+  flex-shrink: 0;
+}
+
 .chat-source-notice {
   position: sticky;
   top: .5rem;
