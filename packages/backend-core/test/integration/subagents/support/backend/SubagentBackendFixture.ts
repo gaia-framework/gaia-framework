@@ -737,7 +737,7 @@ function configureFixtureFaults(options: SubagentBackendFixtureOptions, env: Rec
   }
 
   if (options.pauseActiveForStartupRecovery) {
-    assert(!options.liveProvider && options.profile !== 'distributed', 'Startup cleanup fault injection is synthetic standalone only');
+    assert(!options.liveProvider && !options.liveVoice, 'Startup recovery barriers are synthetic only');
     env.GAIA_SUBAGENT_STARTUP_RECOVERY_BARRIER = directory;
   }
 }
