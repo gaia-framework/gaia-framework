@@ -3,6 +3,7 @@ import type { RoutedWorkspaceExpectation } from '../../../../../../shared/applic
 import type { WorkspaceRun } from '../../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import { randomBytes } from 'node:crypto';
 import { workspaceCommandId } from '../../../../../../shared/utils/workspaceCommandIdentity.js';
+import { workspaceClonePayload } from '../../../../../../shared/utils/workspaceToolCommand.js';
 import { RunRecoveryRequiredError } from '../../../../../domain/errors/RunRecoveryRequiredError.js';
 import { inject, injectable } from "inversify";
 import { WorkspaceRunAppService } from "../../../../../../shared/application/services/workspaces/WorkspaceRunAppService.js";
@@ -160,10 +161,7 @@ export class WorkspaceToolService {
 
   async gitClone(runId: string, repoUrl: string, userId: string, context?: ToolExecutionContext, branch?: string, directory?: string, cwd?: string) {
     const run = await this.requireAuthority(runId, userId, context);
-    const payload: { repoUrl: string; branch?: string; directory?: string } = { repoUrl };
-    if (branch) payload.branch = branch;
-    const destination = directory || cwd;
-    if (destination) payload.directory = destination;
+    const payload = workspaceClonePayload({ repoUrl, branch, directory, cwd });
 
     this.loggerService.info(`workspace_git_clone: runId=${runId}`);
 

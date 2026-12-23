@@ -5,7 +5,7 @@ import type { Computer } from '../../../../../shared/domain/models/workspaces/Co
 import type { WorkspaceExecutionPlacement, WorkspaceExecutionProfile } from '../../../../../shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import type { WorkspaceRunnerProvider } from '../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import type { WorkspaceExecutionProfiles } from '../../../domain/ports/providers/WorkspaceExecutionProfiles.js';
-import { localDockerGuiRequested, matchesRequestedProfile } from '../../../domain/policies/LocalDockerProfile.js';
+import { matchesRequestedProfile } from '../../../domain/policies/LocalDockerProfile.js';
 import { WorkspaceCapabilityUnavailableError } from '../../../../../shared/domain/errors/WorkspaceCapabilityUnavailableError.js';
 
 type Admission = Parameters<WorkspaceRunAppService['startRun']>[0];
@@ -61,7 +61,9 @@ function assertProfile(args: Admission, profile?: WorkspaceExecutionProfile): vo
 function requiresGui(args: Admission, profile: WorkspaceExecutionProfile): boolean {
   if (profile.kubernetes) return args.requiresGui === true;
   if (profile.machine) return args.requiresGui ?? args.runnerImage.includes('gui');
-  return localDockerGuiRequested(args);
+  // Keep the legacy capability check conservative even when an older caller
+  // supplies conflicting intent. The launcher verifies the actual image label.
+  return args.requiresGui === true || args.runnerImage.includes('gui');
 }
 
 function assertProvider(args: Admission, computer: Computer | undefined, computerId: string | undefined,

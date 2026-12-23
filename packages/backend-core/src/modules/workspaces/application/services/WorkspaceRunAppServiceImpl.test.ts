@@ -158,6 +158,17 @@ describe("WorkspaceRunAppServiceImpl", () => {
       assert(!('RUN_GENERATION' in env));
     });
 
+    it('respects explicit headless intent even when the registry path contains gui', async () => {
+      configService.getOptionalString.withArgs('workspace-executor.jwtSecret').returns('fixture-secret');
+      jwtService.sign.returns('local-token');
+      runnerProviderService.startWorkspace.resolves({ runnerId: 'local', status: 'running', startedAt: new Date() });
+      await service.startRun({ userId: 'owner', runnerProvider: 'docker', runnerImage: 'registry.example/guide/headless', requiresGui: false });
+      const { env, ports } = runnerProviderService.startWorkspace.firstCall.args[0];
+      assert.equal(ports, undefined);
+      assert.equal(env.VNC_PASSWORD, undefined);
+      sinon.assert.notCalled(vncPasswordCache.set);
+    });
+
     it('uses the owner-checked Computer saved by the controlling Run and refuses overrides', async () => {
       const profiles = new WorkspaceExecutionProfileRegistry([{ id: 'saved', revision: 'one', provider: 'docker', enabled: true,
         capabilities: { gui: true, durableStorage: true, symbolicLinks: true, storageKind: 'docker-volume', isolation: 'host-container' } }], 'saved');
@@ -502,7 +513,8 @@ describe("WorkspaceRunAppServiceImpl", () => {
 
       sinon.assert.calledWith(repo.transitionStatus, runId, ["running"], "completed", sinon.match({ finishedAt: sinon.match.date }));
       sinon.assert.calledWith(vncPasswordCache.delete, runId);
-      sinon.assert.calledWith(runnerProviderService.stopWorkspace, "container-id4");
+      sinon.assert.calledOnceWithExactly(runnerProviderService.stopWorkspace, "container-id4", { provider: 'docker' },
+        undefined, `gaia-workspace-${runId}-1`);
     });
 
     it("should throw if run not found on finishRun", async () => {

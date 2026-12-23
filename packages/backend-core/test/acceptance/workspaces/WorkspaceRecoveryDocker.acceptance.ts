@@ -319,6 +319,28 @@ suite('Durable workspace backend Docker acceptance', function () {
     await checkRemoved(name);
   });
 
+  for (const durable of [true, false]) {
+    it(`finishes a ${durable ? 'durable' : 'temporary'} pair after both containers were removed`, async () => {
+      const { run } = await app.startRun({ userId: 'acceptance-owner', parentRunId: 'lost-pair-parent',
+        conversationId: 'acceptance-conversation', runnerImage: process.env.WORKSPACE_EXECUTOR_TEST_IMAGE!,
+        runnerProvider: 'docker', durable });
+      assert(run.runnerId);
+      const name = await checkLocalPair(run.runnerId);
+      const docker = new Docker();
+      await docker.getContainer(run.runnerId).remove({ force: true });
+      await docker.getContainer(name + '-workload').remove({ force: true });
+      await docker.getVolume(name + '-action').inspect();
+      await app.finishRun(run.id);
+      await checkRemoved(name);
+      if (durable) {
+        assert(run.storageId && run.stateStorageId);
+        await docker.getVolume(run.storageId).inspect();
+        await docker.getVolume(run.stateStorageId).inspect();
+        await app.deleteRetainedRun(run.id, run.userId);
+      }
+    });
+  }
+
   it('serves the desktop from the supervisor and rotates the VNC password on reattach', async function () {
     const image = process.env.WORKSPACE_EXECUTOR_GUI_TEST_IMAGE;
     if (!image) this.skip();
@@ -481,6 +503,15 @@ async function checkLocalPair(id: string, gui = false) {
   assert.equal(workload.Mounts.find(m => m.Destination === '/workspace')?.RW, true);
   assert.equal(supervisor.Mounts.find(m => m.Destination === '/workspace')?.RW, false);
   if (gui) {
+    const display = name + '-display';
+    for (const [container, writable] of [[workload, true], [supervisor, false]] as const) {
+      const socket = container.Mounts.find(m => m.Destination === '/tmp/.X11-unix');
+      assert.equal(socket?.Type, 'volume');
+      assert.equal(socket?.Name, display);
+      assert.equal(socket?.RW, writable);
+      assert(!container.Mounts.some(m => m.Destination === '/tmp'));
+    }
+    assert.equal((await docker.getVolume(display).inspect()).Labels?.['org.gaia.workspace.pair'], name);
     assert.equal(supervisor.NetworkSettings.Ports['5900/tcp']?.[0]?.HostIp, '127.0.0.1');
     assert(!workload.NetworkSettings.Ports['5900/tcp']);
   }

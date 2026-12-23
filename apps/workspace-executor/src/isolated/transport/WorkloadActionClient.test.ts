@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect, createServer } from 'node:net';
@@ -9,7 +9,7 @@ import type { ActionEnvironment, ActionRequest, ActionResponse } from '@gaia-fra
 import { WorkloadActionClient } from './WorkloadActionClient.js';
 import { WorkloadActionServer } from '../workload/WorkloadActionServer.js';
 import { createWorkloadActions } from '../workload/createWorkloadActions.js';
-import { actionDigest, encodeFrame, ActionFrameDecoder } from '../protocol/ActionFrames.js';
+import { actionDigest, encodeFrame, ActionFrameDecoder, MAX_ACTION_FRAME_BYTES } from '../protocol/ActionFrames.js';
 import { boundShellResult, shellOutputLimit } from '../protocol/ShellOutputLimit.js';
 import { ManagedGitCommitTransport } from '../supervisor/git/ManagedGitCommitTransport.js';
 import { ISOLATED_GIT_COMMIT_ACTION, ISOLATED_GIT_COMMIT_UNKNOWN } from '../protocol/ManagedGitCommit.js';
@@ -18,11 +18,12 @@ import { CommandJournal } from '../../runtime/CommandJournal.js';
 
 const binding = { workspaceId: 'isolated-workspace', generation: 1 };
 const linux = { skip: process.platform !== 'linux' };
-async function fixture(maximumOutputBytes?: number) {
+async function fixture(maximumOutputBytes?: number, localDocker = false) {
   const root = await mkdtemp(join(tmpdir(), 'gaia-isolated-action-')), socket = join(root, 'action.sock');
-  const core = createWorkloadActions(false), server = new WorkloadActionServer(socket, binding, root, core, false, maximumOutputBytes);
+  const core = createWorkloadActions(localDocker ? 'local-docker' : false);
+  const server = new WorkloadActionServer(socket, binding, root, core, false, maximumOutputBytes, localDocker);
   await server.start();
-  const client = new WorkloadActionClient(socket, binding, maximumOutputBytes);
+  const client = new WorkloadActionClient(socket, binding, maximumOutputBytes, localDocker);
   const env: ActionEnvironment = { rootDir: root, runToken: 'SUPERVISOR_SECRET', backendHttpUrl: 'https://control.private', shell: { timeoutMs: null } };
   const invoke = async (request: ActionRequest, environment = env) => {
     let result: ActionResponse | undefined;
@@ -58,6 +59,68 @@ test('uses actual Unix action transport for files, working directory and shell w
     assert.equal(f.env.workingDirectory, join(f.root, 'child'));
     assert.equal((await f.invoke({ id: 'blocked', action: 'publish_artifacts', payload: {} })).success, false);
   } finally { await f.close(); }
+});
+
+test('Local Docker recovers a renamed current directory without closing the runner or changing it implicitly', linux, async t => {
+  const f = await fixture(undefined, true);
+  t.after(() => f.close());
+  const original = join(f.root, 'original'), moved = join(f.root, 'moved');
+  await mkdir(original);
+  await writeFile(join(original, 'test.txt'), 'contents');
+  const journal = new CommandJournal(join(f.root, 'commands'));
+  const dispatcher = new WorkspaceCommandDispatcher(f.client, f.env, journal);
+  assert((await dispatcher.execute({ id: 'enter', action: 'cd', payload: { dirPath: original } })).success);
+  assert((await dispatcher.execute({ id: 'rename', action: 'move_file', payload: { sourcePath: original, destinationPath: moved } })).success);
+  const relative = await dispatcher.execute({ id: 'relative', action: 'read_file', payload: { filePath: 'test.txt' } });
+  assert.equal(relative.success, false);
+  assert.match(relative.error ?? '', /absolute workspace path/);
+  assert.equal((await journal.inspect('relative')).status, 'completed');
+  const absolute = await dispatcher.execute({ id: 'absolute', action: 'read_file', payload: { path: join(moved, 'test.txt') } });
+  assert.deepEqual(absolute.payload, { content: 'contents' });
+  assert.equal((await dispatcher.execute({ id: 'escape', action: 'cd', payload: { path: '/' } })).success, false);
+  assert.equal(await journal.loadWorkingDirectory(), original);
+  assert((await dispatcher.execute({ id: 'reset', action: 'cd', payload: { path: f.root } })).success);
+  assert.equal(await journal.loadWorkingDirectory(), f.root);
+  const pwd = await dispatcher.execute({ id: 'pwd', action: 'exec', payload: { command: 'pwd' } });
+  assert.equal((pwd.payload as { stdout: string }).stdout.trim(), f.root);
+});
+
+test('Local Docker returns correlated size failures for file requests and read-only results', linux, async t => {
+  const f = await fixture(undefined, true);
+  t.after(() => f.close());
+  const journal = new CommandJournal(join(f.root, 'commands'));
+  const dispatcher = new WorkspaceCommandDispatcher(f.client, f.env, journal);
+  const content = 'a'.repeat(MAX_ACTION_FRAME_BYTES);
+  const write = await dispatcher.execute({ id: 'big-write', action: 'write_file', payload: { filePath: 'missing', content } });
+  assert.equal(write.success, false);
+  assert.match(write.error ?? '', /request exceeds/);
+  assert.equal((await journal.inspect(write.id)).status, 'completed');
+  await assert.rejects(readFile(join(f.root, 'missing')), { code: 'ENOENT' });
+  await writeFile(join(f.root, 'large.txt'), content);
+  for (const action of ['read_file', 'tree', 'list_files']) {
+    if (action !== 'read_file') f.core.registerAction(action, async (_payload, context) => {
+      context.sendResp({ id: context.messageId, action, success: true, payload: { content } });
+    });
+    const result = await dispatcher.execute({ id: action, action, payload: { path: 'large.txt' } });
+    assert.equal(result.id, action);
+    assert.equal(result.action, action);
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /result exceeds/);
+    assert.deepEqual((await journal.inspect(result.id)).response, result);
+  }
+  assert((await f.invoke({ id: 'still-connected', action: 'get_operating_system' })).success);
+});
+
+test('Machine workloads retain their existing missing-directory and oversized request handling', linux, async t => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await mkdir(join(f.root, 'original'));
+  assert((await f.invoke({ id: 'enter', action: 'cd', payload: { path: 'original' } })).success);
+  await rename(join(f.root, 'original'), join(f.root, 'moved'));
+  await assert.rejects(f.invoke({ id: 'reset', action: 'cd', payload: { path: f.root } }), /unknown/);
+  await assert.rejects(f.invoke({ id: 'big-write', action: 'write_file', payload: {
+    path: 'missing', content: 'a'.repeat(MAX_ACTION_FRAME_BYTES)
+  } }), /Invalid isolated action frame/);
 });
 
 test('returns complete UTF-8 prefixes across the workload socket while bounding raw shell output', linux, async () => {

@@ -18,8 +18,9 @@ export class ProfiledWorkspaceRunnerProviderService implements WorkspaceRunnerPr
     return this.adapter(provider, profile).startWorkspace(request);
   }
 
-  stopWorkspace(id: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext) {
-    return this.resolve(placement).stopWorkspace(id, placement, lifecycle);
+  stopWorkspace(id: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext, candidateName?: string) {
+    const adapter = this.resolve(placement);
+    return adapter.stopWorkspace(id, placement, lifecycle, candidateName);
   }
 
   poolPodLimit(placement: WorkspaceExecutionPlacement): Promise<number> {
@@ -38,10 +39,10 @@ export class ProfiledWorkspaceRunnerProviderService implements WorkspaceRunnerPr
     return adapter.prepareLocalUpgrade(upgrade, placement, signal);
   }
 
-  resolveImage(image: string, placement?: WorkspaceProviderSelection) {
+  resolveImage(image: string, placement?: WorkspaceProviderSelection, gui?: boolean) {
     const adapter = this.resolve(placement);
     if (!adapter.resolveImage) throw new Error('Workspace adapter cannot resolve images');
-    return adapter.resolveImage(image, placement);
+    return adapter.resolveImage(image, placement, gui);
   }
 
   prepareStorage(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext) {

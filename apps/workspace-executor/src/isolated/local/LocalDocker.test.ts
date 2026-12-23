@@ -11,7 +11,7 @@ import { gitDeliveryCheck, LocalGitDelivery, receiveBundle } from './LocalGitFil
 
 import { cloneIntent } from '../protocol/ManagedGitClone.js';
 import { localGitBundle, MAX_LOCAL_BUNDLE_BYTES } from '../protocol/LocalGitBundle.js';
-import { bundleBytes, fetchDelivery } from '../protocol/ManagedGitRemote.js';
+import { bundleBytes, fetchDelivery, pushBaselines } from '../protocol/ManagedGitRemote.js';
 import { workloadConfiguration } from '../workload/WorkloadConfiguration.js';
 import { parseConfiguration } from '../supervisor/SupervisorConfiguration.js';
 
@@ -106,6 +106,14 @@ test('local clone destinations support nested paths without changing managed Mac
   }
 });
 
+test('only a bounded list of advertised Git object IDs can supplement a local push', () => {
+  const oid = 'a'.repeat(40);
+  assert.equal(pushBaselines(Array(256).fill(oid)).length, 256);
+  for (const invalid of [[], Array(257).fill(oid), 'main', ['--all'], ['HEAD'], [oid, 'topic'], [123]]) {
+    assert.throws(() => pushBaselines(invalid));
+  }
+});
+
 test('local Git snapshots stay private until delivery and cannot be confused with an inline bundle', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gaia-git-snapshot-')), shared = join(root, 'shared');
   const delivery = new LocalGitDelivery(shared);
@@ -127,6 +135,8 @@ test('local Git snapshots stay private until delivery and cannot be confused wit
   const transfer = { preparation, branch: 'main', oid: 'a'.repeat(40), contents: descriptor };
   assert.throws(() => fetchDelivery(transfer));
   assert.deepEqual(fetchDelivery(transfer, true), transfer);
+  assert.equal(fetchDelivery({ ...transfer, fetchedHeads: 2 }, true).fetchedHeads, 2);
+  for (const fetchedHeads of [0, 1.5, 257]) assert.throws(() => fetchDelivery({ ...transfer, fetchedHeads }, true));
   await delivery.publish(() => {});
   const target = join(root, 'workspace');
   await receiveBundle(descriptor, target, 'supervisor', shared);

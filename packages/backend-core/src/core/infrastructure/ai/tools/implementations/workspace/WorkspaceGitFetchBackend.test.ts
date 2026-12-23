@@ -53,6 +53,28 @@ describe('Managed fetch backend registration and durable recovery', () => {
 
   afterEach(() => sandbox.restore());
 
+  for (const directory of [undefined, 'explicit']) {
+    it(`uses the clone ${directory ? 'directory' : 'cwd alias'} for dispatch and journal recovery`, async () => {
+      const toolName = 'workspace_git_clone';
+      const args = { runId: 'workspace', repoUrl, branch: 'release/a+b', cwd: 'nested/repo', directory };
+      const invocation = { providerToolCallId: 'clone-call', functionName: toolName };
+      await tool.handle(toolName, args, 'owner', 'conversation', { ...context, invocation });
+      const dispatch = router.invoke.firstCall.args[0];
+      const id = workspaceCommandId('parent', invocation.providerToolCallId, 'git_clone');
+      assert.equal(dispatch.idempotencyKey, id);
+      assert.deepEqual(dispatch.payload, { repoUrl, branch: args.branch, directory: directory ?? args.cwd });
+      const requestHash = workspaceCommandHash('git_clone', dispatch.payload);
+      const payload = { stdout: 'Cloned repository', stderr: '', exitCode: 0, success: true };
+      router.invoke.reset();
+      router.invoke.resolves({ status: 'completed', requestHash,
+        response: { id, action: 'git_clone', success: true, payload } });
+      assert.deepEqual(await recovery.reconcile({ ...recoveryInput(args), toolName, providerToolCallId: invocation.providerToolCallId }),
+        { status: 'completed', executionStatus: 'succeeded', output: payload });
+      sinon.assert.calledOnce(router.invoke);
+      assert.deepEqual(router.invoke.firstCall.args[0].payload, { commandId: id, requestHash });
+    });
+  }
+
   it('issues a new single-use command identity for each ephemeral Git invocation without enabling replay', async () => {
     run.durable = false;
     for (const name of ['workspace_git_clone', 'workspace_git_fetch', 'workspace_git_push']) {

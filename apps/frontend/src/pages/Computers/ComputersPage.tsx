@@ -38,6 +38,14 @@ function computerProfileLabel(computer: Computer) {
   return provider === 'docker' && !computer.resources ? profileLabel(profileId) : profileId;
 }
 
+function profileOptionLabel(id: string, { computers, workspacePoolIds }: ReturnType<typeof useComputers>) {
+  if (id !== 'local-docker') return profileLabel(id);
+  // The advertised ID alone can also refer to a machine or a Kubernetes pool.
+  const known = computers.filter(row => row.placement.profileId === id && row.defaultProfileId !== 'legacy-docker');
+  if (workspacePoolIds.includes(id) || !known.length || known.some(row => computerProfileLabel(row) === id)) return id;
+  return profileLabel(id);
+}
+
 function computerSummary(computer: Computer, offerName?: string) {
   if (computer.hosted) {
     return [offerName !== computer.name ? offerName : undefined, 'Azure', computer.hosted.location].filter(Boolean).join(' · ');
@@ -164,8 +172,8 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
         <label>Execution profile
           <select value={profileId} onChange={event => setProfileId(event.target.value)}>
             <option value="">Installation default</option>
-            {!profileAvailable && <option value={profileId} disabled>{profileLabel(profileId)} (unavailable)</option>}
-            {state.executionProfiles.map(id => <option key={id} value={id}>{profileLabel(id)}</option>)}
+            {!profileAvailable && <option value={profileId} disabled>{profileOptionLabel(profileId, state)} (unavailable)</option>}
+            {state.executionProfiles.map(id => <option key={id} value={id}>{profileOptionLabel(id, state)}</option>)}
           </select>
         </label>
         <button type="submit" disabled={!canOperate || !!busy || !name.trim() || !profileAvailable}>Create Computer</button>

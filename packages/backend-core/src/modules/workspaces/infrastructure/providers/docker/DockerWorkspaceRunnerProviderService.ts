@@ -57,18 +57,18 @@ export class DockerWorkspaceRunnerProviderService implements WorkspaceRunnerProv
     }
   }
 
-  stopWorkspace(runnerId: string, _placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void> {
+  stopWorkspace(runnerId: string, _placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext, candidateName?: string): Promise<void> {
     const lease = lifecycle?.lease;
-    return stopLocalRunner(this.docker, runnerId, lease && `gaia-workspace-${lease.workspaceId}-${lease.generation}`);
+    return stopLocalRunner(this.docker, runnerId, candidateName ?? (lease && `gaia-workspace-${lease.workspaceId}-${lease.generation}`));
   }
 
   inspectWorkspace(runnerId: string) {
     return this.docker.getContainer(runnerId).inspect();
   }
 
-  async resolveImage(image: string): Promise<string> {
+  async resolveImage(image: string, _placement?: WorkspaceProviderSelection, gui?: boolean): Promise<string> {
     const inspected = await this.docker.getImage(image).inspect();
-    assertIsolatedImage(inspected);
+    assertIsolatedImage(inspected, gui);
     return inspected.Id;
   }
 

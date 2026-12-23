@@ -53,7 +53,7 @@ describe('isolated clone HTTP authorization', () => {
     const requestSchema = ajv.getSchema(`${pointer}/requestBody/content/application~1json/schema`);
     assert(requestSchema);
     const nested = { ...body, intent: { ...body.intent, directory: '/workspace/' + 'subdir/'.repeat(40) + 'repo' } };
-    for (const input of [body, nested, { ...body, phase: 'deliver', parentRunId: 'parent', generation: 3 }]) {
+    for (const input of [body, nested].flatMap(value => [value, { ...value, phase: 'deliver', parentRunId: 'parent', generation: 3 }])) {
       assert.equal(requestSchema(input), true, ajv.errorsText(requestSchema.errors));
       const response = await request(app).post('/workspaces/github/isolated-clone').auth('runner', { type: 'bearer' }).send(input).expect(200);
       matches(response);
@@ -62,6 +62,21 @@ describe('isolated clone HTTP authorization', () => {
       assert.equal('token' in response.body, input.phase === 'acquire');
       assert.equal(response.body.phase, undefined);
       assert.deepEqual(authorize.lastCall.args, ['runner', input]);
+    }
+  });
+
+  it('keeps short destinations and accepts nested destinations in exactly one request variant per phase', () => {
+    const schema = ajv.getSchema(`${pointer}/requestBody/content/application~1json/schema`);
+    assert(schema);
+    for (const directory of ['x'.repeat(255), 'a/' + 'x'.repeat(254), 'part/'.repeat(819) + 'x']) {
+      const input = { ...body, intent: { ...body.intent, directory } };
+      assert(WorkspaceGitCloneRequestSchema.safeParse(input).success);
+      assert(schema(input), ajv.errorsText(schema.errors));
+    }
+    for (const directory of ['x'.repeat(256), 'nested/' + 'x'.repeat(256), 'part/'.repeat(819) + 'xx']) {
+      const input = { ...body, intent: { ...body.intent, directory } };
+      assert(!WorkspaceGitCloneRequestSchema.safeParse(input).success);
+      assert(!schema(input));
     }
   });
 

@@ -12,6 +12,8 @@ interface Credential { token: string; expiresAt?: string }
 interface Result { stdout: string; stderr: string; exitCode: number }
 export interface ManagedFetchInput {
   localDocker?: boolean;
+  /** Preserve the authenticated all-head bundle for an isolated Local Docker delivery. */
+  stageBundle?: (bundle: string) => Promise<void>;
   root: string;
   cwd: string;
   repoUrl: string;
@@ -49,7 +51,7 @@ export async function observeManagedFetch(input: ManagedFetchInput): Promise<Man
 
 /** Objects are imported without credentials; only one original tracking ref is published by CAS. */
 export async function importManagedFetch(input: ManagedFetchInput, original: ManagedFetchObservation,
-  branch: string, oid: string, bundle: string, beforeMutation: () => void): Promise<Result> {
+  branch: string, oid: string, bundle: string, beforeMutation: () => void, fetchedHeads = 1): Promise<Result> {
   assertBranch(branch);
   if (!OID.test(oid)) throw refusal('invalid selected commit');
   const current = await observeManagedFetch(input);
@@ -68,7 +70,7 @@ export async function importManagedFetch(input: ManagedFetchInput, original: Man
   if (await revalidateSource(input, binding, target) !== layout) throw refusal('source metadata identity changed');
   await command(input, binding.cwd, [...binding.gitArguments, '-c', 'core.logAllRefUpdates=false', 'update-ref', '--no-deref', target, oid, previous]);
 
-  return success(1, target, oid);
+  return success(fetchedHeads, target, oid);
 }
 
 /** Acquire in a fresh credential context, import without credentials, then CAS one tracking ref. */
@@ -115,6 +117,7 @@ async function fetchInto(input: ManagedFetchInput, binding: ManagedGitRepository
   await command(input, binding.cwd, [...binding.gitArguments, '-c', 'core.logAllRefUpdates=false',
     'update-ref', '--no-deref', target, tip, previous]);
 
+  await input.stageBundle?.(bundle);
   return success(advertisement.heads.size, target, tip);
 }
 

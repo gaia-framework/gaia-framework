@@ -13,6 +13,13 @@ import { receiveBundle, type LocalGitDelivery } from './LocalGitFiles.js';
 const run = promisify(execFile);
 const options = ['-c', 'protocol.allow=never', '-c', 'core.hooksPath=/dev/null', '-c', 'gc.auto=0'];
 
+/** --short can add "heads/" when a tag has the same name as the checked-out branch. */
+export function localBranchName(ref: string): string {
+  const prefix = 'refs/heads/';
+  if (!ref.startsWith(prefix) || ref.length === prefix.length) throw new Error('Local branch required');
+  return ref.slice(prefix.length);
+}
+
 /** Acquire all advertised branches and tags privately. Only a Git bundle leaves this directory. */
 export async function acquireLocalClone(intent: CloneIntent, permit: { repoUrl: string; token?: string }, signal: AbortSignal, delivery: LocalGitDelivery) {
   const scratch = await mkdtemp(join(tmpdir(), 'gaia-source-'));
@@ -25,12 +32,12 @@ export async function acquireLocalClone(intent: CloneIntent, permit: { repoUrl: 
     await command([...managedGitArguments(permit.repoUrl), 'clone', '--bare', '--no-local', '--template=' + templates,
       ...(intent.branch ? ['--branch', intent.branch] : []), '--', permit.repoUrl, repository], true);
     const git = ['--git-dir=' + repository];
+    const checkout = intent.branch ?? localBranchName(await command([...git, 'symbolic-ref', 'HEAD']));
     if (!await command([...git, 'for-each-ref', '--count=1', '--format=%(objectname)'])) {
-      return { intent, oid: 'empty', contents: null };
+      return { intent, oid: 'empty', checkout, contents: null };
     }
     const oid = await command([...git, 'rev-parse', '--verify', 'HEAD^{commit}']);
     if (!/^[a-f0-9]{40}$/.test(oid)) throw new Error('Unexpected clone commit');
-    const checkout = intent.branch ?? await command([...git, 'symbolic-ref', '--short', 'HEAD']);
     await command([...git, 'bundle', 'create', bundle, '--all']);
     return { intent, oid, checkout, contents: await delivery.stage(bundle) };
   } finally { await rm(scratch, { recursive: true, force: true }); }
@@ -52,11 +59,13 @@ export const localGitCloneAction: ActionHandler = async (payload, context) => {
     const command = async (args: string[]) => (await run('/usr/bin/git', [...options, ...args],
       { cwd: scratch, env: managedGitEnvironment(undefined), signal: context.env.abortSignal })).stdout.trim();
     const url = normalizeGitHubRepository(intent.repoUrl);
+    if (!checkout || (intent.branch && intent.branch !== checkout)) throw new Error('Invalid clone checkout');
     if (contents === null && oid === 'empty') {
-      await command(['init', '--template=' + template, destination]);
+      await command(['init', '--initial-branch=' + checkout, '--template=' + template, destination]);
       await command(['-C', destination, 'remote', 'add', 'origin', url]);
+      await command(['-C', destination, 'config', '--local', '--', `branch.${checkout}.remote`, 'origin']);
+      await command(['-C', destination, 'config', '--local', '--', `branch.${checkout}.merge`, `refs/heads/${checkout}`]);
     } else {
-      if (!checkout || (intent.branch && intent.branch !== checkout)) throw new Error('Invalid clone checkout');
       await receiveBundle(contents, bundle, 'supervisor');
       await command(['-c', 'protocol.file.allow=always', 'clone', '--template=' + template,
         '--branch', checkout, '--', bundle, destination]);

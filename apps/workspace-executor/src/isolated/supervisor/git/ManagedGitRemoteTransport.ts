@@ -14,7 +14,7 @@ import { executeManagedPush } from '../../../utils/ManagedGitPush.js';
 import { resolveGithubCommitPolicy, type GitExecFile } from '../../../utils/index.js';
 import {
   bundleBytes, fetchDelivery, fields, gitBundle, GIT_FETCH_APPLY, GIT_REMOTE_PREPARE, GIT_REMOTE_UNKNOWN,
-  MAX_GIT_BUNDLE_BYTES, remoteGitIntent, remotePreparation, type FetchDelivery, type RemoteGitAction,
+  MAX_GIT_BUNDLE_BYTES, pushBaselines, remoteGitIntent, remotePreparation, type FetchDelivery, type GitBundle, type RemoteGitAction,
   type RemoteGitIntent, type RemoteGitPreparation
 } from '../../protocol/ManagedGitRemote.js';
 
@@ -34,10 +34,12 @@ interface GitAuthorization {
   signal: AbortSignal;
 }
 type Authorize = (request: GitAuthorization, phase: Permit['phase'], previous?: Permit) => Promise<Permit>;
+type RequestBaselines = (missing: readonly string[]) => Promise<GitBundle>;
+class MissingPushBaselines extends Error {}
 export interface IsolatedRemoteOperations {
-  fetch(preparation: RemoteGitPreparation, read: () => Promise<{ token: string; expiresAt: string }>, signal: AbortSignal, files?: LocalGitDelivery): Promise<FetchDelivery>;
+  fetch(preparation: RemoteGitPreparation, read: () => Promise<{ token: string; expiresAt: string }>, signal: AbortSignal, files?: LocalGitDelivery): Promise<FetchDelivery | null>;
   push(preparation: RemoteGitPreparation, read: () => Promise<{ token: string; expiresAt: string }>, write: () => Promise<{ token: string; expiresAt: string }>,
-    policy: Awaited<ReturnType<typeof resolveGithubCommitPolicy>>, signal: AbortSignal, beforePush: () => void, localDocker?: boolean): Promise<Result>;
+    policy: Awaited<ReturnType<typeof resolveGithubCommitPolicy>>, signal: AbortSignal, beforePush: () => void, requestBaselines?: RequestBaselines): Promise<Result>;
 }
 
 const authorizeRemote: Authorize = async ({ base, bearer, runId, commandId, action, intent, signal }, phase, previous) => {
@@ -87,15 +89,21 @@ export class ManagedGitRemoteTransport implements WorkspaceActionTransport {
         if (context.env.runToken !== runToken) throw new Error('Run credential replaced');
       };
       current();
-      let preparation: RemoteGitPreparation | undefined;
-      await this.workload.handleMessage({ id: request.id, action: GIT_REMOTE_PREPARE, payload: { action, intent } },
-        {
+      const prepare = async (baselines?: readonly string[], approval?: () => Promise<() => void>) => {
+        let prepared: RemoteGitPreparation | undefined;
+        const payload = { action, intent, ...(baselines && { baselines: pushBaselines(baselines) }) };
+        await this.workload.handleMessage({ id: request.id, action: GIT_REMOTE_PREPARE, payload }, {
           env: context.env, sendResp: response => {
-            if (response.id !== request.id || response.action !== GIT_REMOTE_PREPARE || !response.success) throw new Error('Local Git preparation refused');
-            preparation = remotePreparation(response.payload, this.localDocker);
+            if (response.id !== request.id || response.action !== GIT_REMOTE_PREPARE) throw new Error('Local Git preparation differs');
+            if (!response.success) return;
+            prepared = remotePreparation(response.payload, this.localDocker);
           }
-        });
-      if (!preparation || preparation.action !== action || JSON.stringify(preparation.intent) !== JSON.stringify(intent)) throw new Error('Original Git preparation differs');
+        }, approval);
+        if (!prepared && baselines) throw new MissingPushBaselines();
+        if (!prepared || prepared.action !== action || JSON.stringify(prepared.intent) !== JSON.stringify(intent)) throw new Error('Original Git preparation differs');
+        return prepared;
+      };
+      const preparation = await prepare();
       current();
       const authorization: GitAuthorization = { base: backendHttpUrl, bearer: runToken, runId, commandId: request.id, action, intent, signal };
       const original = await this.authorize(authorization, 'read');
@@ -112,19 +120,31 @@ export class ManagedGitRemoteTransport implements WorkspaceActionTransport {
         }
         return { token: value.token, expiresAt: value.expiresAt };
       };
-      if (action === 'git_fetch') {
-        const delivery = fetchDelivery(await this.operations.fetch(preparation, () => grant('read'), signal, files), this.localDocker);
+      const approveDelivery = async () => {
         current();
+        const value = await this.authorize(authorization, 'deliver', original);
+        return () => {
+          current();
+          if (Date.now() >= Math.min(Date.parse(original.expiresAt), Date.parse(value.expiresAt))) {
+            throw new Error('Git delivery grant expired');
+          }
+        };
+      };
+      if (action === 'git_fetch') {
+        const acquired = await this.operations.fetch(preparation, () => grant('read'), signal, files);
+        current();
+        if (acquired === null && files && intent.branch === undefined) {
+          (await approveDelivery())();
+          context.sendResp({ id: request.id, action, success: true,
+            payload: { stdout: JSON.stringify({ fetchedHeads: 0 }), stderr: '', exitCode: 0, success: true } });
+          return;
+        }
+        const delivery = fetchDelivery(acquired, this.localDocker);
         if (JSON.stringify(delivery.preparation) !== JSON.stringify(preparation)) throw new Error('Original fetch preparation changed');
         const beforeDelivery = await gitDeliveryCheck(files, async () => {
-          current();
-          const value = await this.authorize(authorization, 'deliver', original);
-          current();
+          const assertApproved = await approveDelivery();
           const check = () => {
-            current();
-            if (Date.now() >= Math.min(Date.parse(original.expiresAt), Date.parse(value.expiresAt))) {
-              throw new Error('Fetch delivery grant expired');
-            }
+            assertApproved();
             effectEntered = true;
           };
           await files?.publish(check);
@@ -139,18 +159,30 @@ export class ManagedGitRemoteTransport implements WorkspaceActionTransport {
       } else {
         const policy = await this.policy(backendHttpUrl, runToken, runId, intent.repoUrl, signal);
         current();
+        const requestBaselines: RequestBaselines = async missing => {
+          // Advertised tip IDs are private remote data. Recheck delivery before disclosing them.
+          const check = await approveDelivery();
+          const next = await prepare(missing, async () => check);
+          current();
+          const binding = (value: RemoteGitPreparation) => JSON.stringify({ ...value, contents: undefined });
+          if (!next.contents || binding(next) !== binding(preparation)) throw new Error('Push source changed');
+          return next.contents;
+        };
         const result = await this.operations.push(preparation, () => grant('read'), () => grant('write'), policy, signal, () => {
           current();
           if (Date.now() >= writeExpiresAt) {
             throw new Error('Original push grant expired before dispatch');
           }
           effectEntered = true;
-        }, this.localDocker);
+        }, this.localDocker ? requestBaselines : undefined);
         context.sendResp(copyResult(request, { id: request.id, action, success: true, payload: { ...result, success: true } }));
       }
-    } catch {
+    } catch (error) {
       if (effectEntered) throw new Error('Isolated remote Git outcome is unknown');
-      context.sendResp({ id: request.id, action, success: false, error: 'Isolated remote Git refused before effects' });
+      const message = error instanceof MissingPushBaselines && !context.env.abortSignal?.aborted
+        ? 'Remote branch objects unavailable. Run workspace_git_fetch before retrying the push.'
+        : 'Isolated remote Git refused before effects';
+      context.sendResp({ id: request.id, action, success: false, error: message });
     } finally { await files?.dispose(); }
   }
 }
@@ -170,7 +202,8 @@ function copyResult(request: ActionRequest, response: ActionResponse): ActionRes
 
 /** No workload path, config, hooks, helpers or borrowed-object environment enters these repositories. */
 export async function withIsolatedRemoteRepository<T>(preparation: RemoteGitPreparation, signal: AbortSignal,
-  perform: (cwd: string, execute: GitExecFile) => Promise<T>, beforePush: () => void = () => { }, localDocker = false): Promise<T> {
+  perform: (cwd: string, execute: GitExecFile, importBaselines: (bundle: GitBundle) => Promise<void>) => Promise<T>,
+  beforePush: () => void = () => { }, localDocker = false): Promise<T> {
   const temporary = await mkdtemp(path.join(tmpdir(), 'gaia-supervisor-git-'));
   try {
     const cwd = path.join(temporary, 'repository'), templates = path.join(temporary, 'templates');
@@ -185,7 +218,9 @@ export async function withIsolatedRemoteRepository<T>(preparation: RemoteGitPrep
       ['--no-replace-objects', '-c', 'protocol.allow=never', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', ...args],
       { cwd, env: managedGitEnvironment(undefined) }, (error, stdout) => error ? reject(error) : resolve(stdout)));
     await local(['init', '--template=' + templates, '--initial-branch=' + (preparation.branch ?? 'main'), '.']);
-    await local(['remote', 'add', preparation.remote, normalizeGitHubRepository(preparation.intent.repoUrl)]);
+    if (!(localDocker && preparation.action === 'git_push')) {
+      await local(['remote', 'add', preparation.remote, normalizeGitHubRepository(preparation.intent.repoUrl)]);
+    }
     if (preparation.action === 'git_push') {
       const file = path.join(temporary, 'source.bundle');
       if (localDocker) await receiveBundle(preparation.contents, file, 'workload');
@@ -196,7 +231,14 @@ export async function withIsolatedRemoteRepository<T>(preparation: RemoteGitPrep
       await local(['update-ref', `refs/heads/${preparation.branch}`, preparation.oid!, '0'.repeat(40)]);
     }
     await objectBudget(local, localDocker);
-    return await perform(cwd, execute);
+    return await perform(cwd, execute, async bundle => {
+      if (!localDocker || preparation.action !== 'git_push') throw new Error('Local push required');
+      const file = path.join(temporary, 'baselines.bundle');
+      await receiveBundle(bundle, file, 'workload');
+      await local(['bundle', 'verify', file]);
+      await local(['bundle', 'unbundle', file]);
+      await objectBudget(local, true);
+    });
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 
@@ -208,24 +250,33 @@ async function objectBudget(local: (args: readonly string[]) => Promise<string>,
 }
 const remoteOperations: IsolatedRemoteOperations = {
   fetch: (preparation, read, signal, files) => withIsolatedRemoteRepository(preparation, signal, async (cwd, execute) => {
+    let staged: GitBundle | undefined;
     const result = await executeManagedFetch({
       root: cwd, cwd, repoUrl: files ? normalizeGitHubRepository(preparation.intent.repoUrl) : preparation.intent.repoUrl, remote: preparation.remote,
-      branch: preparation.intent.branch, executeGit: execute, readCredential: read
+      branch: preparation.intent.branch, executeGit: execute, readCredential: read,
+      stageBundle: files && (async bundle => { staged = await files.stage(bundle); })
     });
-    const selected = JSON.parse(result.stdout) as { updatedRef?: string; objectId?: string };
+    const selected = JSON.parse(result.stdout) as { fetchedHeads: number; updatedRef?: string; objectId?: string };
+    if (files && selected.fetchedHeads === 0 && preparation.intent.branch === undefined) return null;
     const prefix = `refs/remotes/${preparation.remote}/`;
     if (!selected.updatedRef?.startsWith(prefix) || !selected.objectId || !/^[a-f0-9]{40}$/.test(selected.objectId)) throw new Error('Selected remote branch unavailable');
     const local = (args: readonly string[]) => new Promise<string>((resolve, reject) => execute('git', args, { cwd, env: managedGitEnvironment(undefined) },
       (error, stdout) => error ? reject(error) : resolve(stdout)));
     await objectBudget(local, Boolean(files));
+    const branch = selected.updatedRef.slice(prefix.length), oid = selected.objectId;
+    if (files) {
+      if (!staged) throw new Error('Local fetch bundle missing');
+      return { preparation, branch, oid, contents: staged, fetchedHeads: selected.fetchedHeads };
+    }
     const file = path.join(cwd, 'remote.bundle');
     await local(['-c', 'protocol.allow=never', '-c', 'core.hooksPath=/dev/null', 'bundle', 'create', file, selected.updatedRef]);
     const metadata = await stat(file);
-    if (!files && metadata.size > MAX_GIT_BUNDLE_BYTES) throw new Error('Fetch bundle exceeds transfer limit');
-    return { preparation, branch: selected.updatedRef.slice(prefix.length), oid: selected.objectId, contents: files ? await files.stage(file) : gitBundle(await readFile(file)) };
+    if (metadata.size > MAX_GIT_BUNDLE_BYTES) throw new Error('Fetch bundle exceeds transfer limit');
+    return { preparation, branch, oid, contents: gitBundle(await readFile(file)) };
   }, undefined, Boolean(files)),
-  push: (preparation, read, write, policy, signal, beforePush, localDocker) => withIsolatedRemoteRepository(preparation, signal, (cwd, execute) => executeManagedPush({
-    cwd, repoUrl: localDocker ? normalizeGitHubRepository(preparation.intent.repoUrl) : preparation.intent.repoUrl, branch: preparation.branch, executeGit: execute, readCredential: read, writeCredential: write,
+  push: (preparation, read, write, policy, signal, beforePush, requestBaselines) => withIsolatedRemoteRepository(preparation, signal, (cwd, execute, importBaselines) => executeManagedPush({
+    cwd, repoUrl: requestBaselines ? normalizeGitHubRepository(preparation.intent.repoUrl) : preparation.intent.repoUrl, branch: preparation.branch, executeGit: execute, readCredential: read, writeCredential: write,
+    supplyBaselines: requestBaselines && (async missing => importBaselines(await requestBaselines(missing))),
     validateMetadata: value => validateCommitMetadata(value, policy)
-  }), beforePush, localDocker),
+  }), beforePush, Boolean(requestBaselines)),
 };

@@ -1,4 +1,5 @@
 import { receiveBundle, stagePushBundle } from '../../local/LocalGitFiles.js';
+import { localBranchName } from '../../local/LocalGitClone.js';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import { assertBranch } from '../../../utils/ManagedGitPush.js';
 import { managedGitEnvironment } from '../../../utils/ManagedGitCommand.js';
 import {
   bundleBytes, fetchDelivery, fields, gitBundle, GIT_REMOTE_UNKNOWN, MAX_GIT_BUNDLE_BYTES,
-  remoteGitAction, remoteGitIntent, type RemoteGitPreparation
+  pushBaselines, remoteGitAction, remoteGitIntent, type RemoteGitPreparation
 } from '../../protocol/ManagedGitRemote.js';
 
 /** Local Git and bundle bytes only. Backend and provider credentials never enter this process. */
@@ -37,19 +38,29 @@ export function managedGitRemoteActions(executeGit: GitExecFile = executeGitFile
   };
   return {
     prepare: async (input, context) => {
-      const row = fields(input, ['action', 'intent']), action = remoteGitAction(row.action), intent = remoteGitIntent(row.intent);
+      const row = fields(input, ['action', 'intent', ...(localDocker ? ['baselines'] : [])]);
+      const action = remoteGitAction(row.action), intent = remoteGitIntent(row.intent);
+      if (row.baselines !== undefined && action !== 'git_push') throw new Error('Push preparation required');
+      const baselines = row.baselines === undefined ? undefined : pushBaselines(row.baselines);
       const source = await inputs(context.env.rootDir, intent, context.env.abortSignal);
       const observation = await observeManagedFetch(source.input);
       const preparation: RemoteGitPreparation = { action, intent, remote: source.input.remote, ...observation };
       if (action === 'git_push') {
-        const branch = intent.branch ?? (await command(source.execute, source.cwd, [...source.binding.gitArguments, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+        const symbolicHead = async () => {
+          const args = [...source.binding.gitArguments, 'symbolic-ref', '--quiet', ...(localDocker ? [] : ['--short']), 'HEAD'];
+          const ref = (await command(source.execute, source.cwd, args)).trim();
+          return localDocker ? localBranchName(ref) : ref;
+        };
+        const branch = intent.branch ?? await symbolicHead();
         assertBranch(branch);
         const oid = (await command(source.execute, source.cwd, [...source.binding.gitArguments, 'rev-parse', '--verify', '--end-of-options', `refs/heads/${branch}^{commit}`])).trim();
         if (!/^[a-f0-9]{40}$/.test(oid)) throw new Error('Selected branch is unavailable');
         const scratch = await mkdtemp(path.join(tmpdir(), 'gaia-local-git-bundle-'));
         try {
           const file = path.join(scratch, 'source.bundle');
-          await command(source.execute, source.cwd, [...source.binding.gitArguments, 'bundle', 'create', file, '--all']);
+          // A named ref anchors the bundle. Raw OIDs include the missing graphs without writing refs.
+          const revisions = baselines ? [`refs/heads/${branch}`, ...baselines] : ['--all'];
+          await command(source.execute, source.cwd, [...source.binding.gitArguments, 'bundle', 'create', file, ...revisions]);
           const metadata = await stat(file);
           if (!metadata.isFile() || (!localDocker && metadata.size > MAX_GIT_BUNDLE_BYTES)) throw new Error('Push bundle exceeds limit');
           const contents = localDocker ? await stagePushBundle(file) : gitBundle(await readFile(file));
@@ -72,7 +83,7 @@ export function managedGitRemoteActions(executeGit: GitExecFile = executeGitFile
         const result = await importManagedFetch(source.input, delivery.preparation, delivery.branch, delivery.oid, file, () => {
           context.env.abortSignal?.throwIfAborted();
           mutationEntered = true;
-        });
+        }, delivery.fetchedHeads);
         context.sendResp({ id: context.messageId, action: context.action, success: true, payload: { ...result, success: true } });
       } catch {
         // Git diagnostics can contain private paths. The caller needs to know whether a write may have started.

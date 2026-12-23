@@ -166,6 +166,19 @@ describe('Computer observations and original lifecycle requests', () => {
     expect(JSON.parse(String(postCalls(request)[0][1]?.body))).toEqual({ name: 'New Computer', profileId });
   });
 
+  it.each(['unknown', 'pool', 'machine'])('keeps an %s local-docker option distinct from the standalone label', async kind => {
+    const id = 'local-docker';
+    const resources = { workspaceCpuMillis: 1000, workspaceMemoryBytes: 536870912 };
+    const saved = { ...computer(), placement: { ...computer().placement, profileId: id } };
+    const computers = kind === 'unknown' ? [] : [kind === 'machine' ? { ...saved, resources } : saved];
+    wire(async () => Response.json({ computers, executionProfiles: [id],
+      ...(kind === 'pool' && { workspacePools: [{ id, resources: { ...resources, workspaceStorageGiB: 20 } }] }) }));
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Computer' }));
+    expect(await screen.findByRole('option', { name: id })).toHaveValue(id);
+    expect(screen.queryByRole('option', { name: 'Local Docker' })).not.toBeInTheDocument();
+  });
+
   it('refreshes a second hosted Computer while the first waits for capacity', async () => {
     const hosted = { provider: 'azure-vm', location: 'eastus2' };
     const waiting = { ...computer(), hosted, status: 'starting', hostedCapacityLimit: 'active_vms' };

@@ -93,6 +93,32 @@ describe('Local Docker container ownership', () => {
     assert(stopped);
   });
 
+  it('removes only retiring scratch volumes after both containers vanish, including on retries', async () => {
+    const name = workspace + '-4', next = workspace + '-5';
+    const volumes = new Map([[workspace, name], [journal, name], [next + '-action', next], [name + '-display', 'unrelated'],
+      [name + '-action', name], [name + '-git', name]]);
+    const missing = () => { throw Object.assign(new Error('not found'), { statusCode: 404 }); };
+    let busy = true;
+    const docker = {
+      listContainers: async () => [],
+      getContainer: () => ({ inspect: async () => missing() }),
+      getVolume: (id: string) => ({
+        inspect: async () => ({ Labels: { 'org.gaia.workspace.pair': volumes.get(id) ?? missing() } }),
+        remove: async () => {
+          if (busy && id === name + '-git') throw new Error('Docker volume busy');
+          volumes.delete(id);
+        },
+      }),
+    } as unknown as WorkspaceDockerClient;
+    const provider = new DockerWorkspaceRunnerProviderService(docker);
+    const lease = { workspaceId: runId, generation: 5, owner: 'fixture' };
+    await assert.rejects(provider.stopWorkspace('vanished', undefined, { lease }, name), /Docker volume busy/);
+    busy = false;
+    await provider.stopWorkspace(name, undefined, { lease });
+    await provider.stopWorkspace(name, undefined, { lease });
+    assert.deepEqual([...volumes.keys()], [workspace, journal, next + '-action', name + '-display']);
+  });
+
   it('only deletes a verified staged or archived journal, including after interrupted upgrades', async () => {
     const labels = { 'org.gaia.workspace.upgrade': 'someone-else', 'org.gaia.workspace.previous-state': state };
     const removed: string[] = [];

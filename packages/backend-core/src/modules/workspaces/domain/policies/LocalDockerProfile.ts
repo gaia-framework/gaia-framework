@@ -19,7 +19,7 @@ export const legacyDockerPlacement: WorkspaceExecutionPlacement = Object.freeze(
 
 /** Older clients indicate GUI capability through the image alias. Newer callers can pass a digest. */
 export function localDockerGuiRequested(args: { requiresGui?: boolean; runnerImage: string }): boolean {
-  return args.requiresGui === true || args.runnerImage.includes('gui');
+  return args.requiresGui ?? args.runnerImage.includes('gui');
 }
 
 export function isBuiltInDocker(placement: WorkspaceExecutionPlacement): boolean {

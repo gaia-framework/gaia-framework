@@ -260,7 +260,7 @@ export const workspaceToolSchemas = defineFunctionToolSchemas({
         "repoUrl": { "type": "string" },
         "branch": { "type": "string" },
         "directory": { "type": "string" },
-        "cwd": { "type": "string", "description": "Working directory to perform the clone in (optional)" }
+        "cwd": { "type": "string", "description": "Clone destination when directory is omitted." }
       },
       "required": ["runId", "repoUrl"]
     }

@@ -4,6 +4,12 @@ function definedFields(args: Record<string, unknown>, keys: string[]): Record<st
   return Object.fromEntries(keys.filter(key => args[key] !== undefined).map(key => [key, args[key]]));
 }
 
+/** Both dispatch and recovery must hash a clone destination under the same field. */
+export function workspaceClonePayload({ repoUrl, branch, directory, cwd }: Record<string, unknown>) {
+  const destination = directory || cwd;
+  return { repoUrl, ...(branch ? { branch } : {}), ...(destination ? { directory: destination } : {}) };
+}
+
 export function workspaceToolCommand(name: string, args: Record<string, unknown>): WorkspaceToolCommand | undefined {
   // A guest delay receipt cannot prove that a human returned controller authority.
   if (name === 'workspace_gui_wait' && args.until !== undefined) return undefined;
@@ -20,7 +26,7 @@ export function workspaceToolCommand(name: string, args: Record<string, unknown>
     workspace_cd: { action: 'cd', payload: { dirPath: args.path } },
     workspace_delete_file: { action: 'delete_file', payload: { filePath: args.path } },
     workspace_move_file: { action: 'move_file', payload: { sourcePath: args.sourcePath, destinationPath: args.destinationPath } },
-    workspace_git_clone: { action: 'git_clone', payload: { repoUrl: args.repoUrl, ...truthyFields(args, ['branch', 'directory']) } },
+    workspace_git_clone: { action: 'git_clone', payload: workspaceClonePayload(args) },
     workspace_git_fetch: { action: 'git_fetch', payload: { repoUrl: args.repoUrl, ...definedFields(args, ['branch', 'cwd']) } },
     workspace_git_push: { action: 'git_push', payload: { repoUrl: args.repoUrl, ...truthyFields(args, ['branch', 'cwd']) } },
     workspace_git_commit: { action: 'git_commit', payload: { repoUrl: args.repoUrl, message: args.message, ...truthyFields(args, ['cwd']) } },

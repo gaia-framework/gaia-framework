@@ -46,6 +46,8 @@ export function pairOptions(args: WorkspaceRunnerStartRequest, image: string) {
   const files = args.storage?.workspace ?? name + '-files';
   const mounts = [volume(files, '/workspace'), volume(name + '-action', '/run/gaia-action'),
     volume(name + '-git', '/run/gaia-git', true)];
+  // Xvfb requires its standard Unix socket directory. Mount a private per-generation
+  // Docker volume there. Only the workload writes it. Neither container shares host /tmp.
   if (gui) mounts.push(volume(name + '-display', '/tmp/.X11-unix'));
   const supervisorMounts: Docker.MountSettings[] = mounts.map(mount => ({ ...mount, ReadOnly: !mount.ReadOnly }));
   if (args.storage) supervisorMounts.push(volume(args.storage.state, '/workspace-state'));
@@ -93,7 +95,7 @@ async function stopContainer(docker: WorkspaceDockerClient, state: Docker.Contai
 
 // The deterministic supervisor name is persisted before launch. It also locates a
 // surviving workload after a daemon restart, partial start or missing supervisor.
-export async function stopLocalRunner(docker: WorkspaceDockerClient, id: string, leasedName?: string): Promise<void> {
+export async function stopLocalRunner(docker: WorkspaceDockerClient, id: string, candidateName?: string): Promise<void> {
   const supervisor = await inspectContainer(docker, id);
   let name = isPairName(id) ? id : supervisor?.Config.Labels?.[pairLabel];
   if (!supervisor && !name) {
@@ -101,9 +103,8 @@ export async function stopLocalRunner(docker: WorkspaceDockerClient, id: string,
     const survivors = await docker.listContainers({ all: true, filters: { label: [supervisorLabel + '=' + id] } });
     if (survivors.length > 1) throw new Error('Ambiguous local workspace ownership');
     name = survivors[0]?.Labels?.[pairLabel];
-    // If both containers disappeared we can still locate this generation's
-    // labelled scratch space under the current durable lifecycle lease.
-    if (!name && leasedName && isPairName(leasedName) && !await inspectContainer(docker, leasedName)) name = leasedName;
+    // The recorded container ID can disappear before its labelled volumes do.
+    if (!name && candidateName && isPairName(candidateName) && !await inspectContainer(docker, candidateName)) name = candidateName;
   }
   if (!name) {
     // Original local executors had a single Docker container ID.
@@ -126,7 +127,8 @@ export async function stopLocalRunner(docker: WorkspaceDockerClient, id: string,
     }
   }
   const workload = await inspectContainer(docker, name + '-workload');
-  if (workload && !isPairName(id) && workload.Config.Labels?.[supervisorLabel] !== id) {
+  const expectedSupervisor = isPairName(id) ? supervisor?.Id : id;
+  if (workload && expectedSupervisor && workload.Config.Labels?.[supervisorLabel] !== expectedSupervisor) {
     throw new Error('Workspace workload belongs to a different supervisor');
   }
   for (const [state, role] of [[supervisor, 'supervisor'], [workload, 'workload']] as const) {

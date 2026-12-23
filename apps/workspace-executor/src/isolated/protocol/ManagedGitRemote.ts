@@ -15,7 +15,7 @@ export interface RemoteGitPreparation extends ManagedFetchObservation {
   action: RemoteGitAction; intent: RemoteGitIntent; remote: string;
   branch?: string; oid?: string; contents?: GitBundle;
 }
-export interface FetchDelivery { preparation: RemoteGitPreparation; branch: string; oid: string; contents: GitBundle }
+export interface FetchDelivery { preparation: RemoteGitPreparation; branch: string; oid: string; contents: GitBundle; fetchedHeads?: number }
 
 export function remoteGitIntent(input: unknown): RemoteGitIntent {
   const value = fields(input, ['repoUrl', 'branch', 'cwd']);
@@ -85,13 +85,24 @@ export function remotePreparation(input: unknown, localDocker = false): RemoteGi
 }
 
 export function fetchDelivery(input: unknown, localDocker = false): FetchDelivery {
-  const value = fields(input, ['preparation', 'branch', 'oid', 'contents']), preparation = remotePreparation(value.preparation, localDocker);
+  const value = fields(input, ['preparation', 'branch', 'oid', 'contents', ...(localDocker ? ['fetchedHeads'] : [])]);
+  const preparation = remotePreparation(value.preparation, localDocker);
   if (preparation.action !== 'git_fetch' || typeof value.branch !== 'string' || typeof value.oid !== 'string' || !/^[a-f0-9]{40}$/.test(value.oid)) invalid();
   assertBranch(value.branch);
   if (preparation.intent.branch !== undefined && preparation.intent.branch !== value.branch) invalid();
   if (localDocker) localGitBundle(value.contents);
   else bundleBytes(value.contents);
-  return { preparation, branch: value.branch, oid: value.oid, contents: value.contents as GitBundle };
+  const fetchedHeads = value.fetchedHeads;
+  if (fetchedHeads !== undefined && (typeof fetchedHeads !== 'number' || !Number.isInteger(fetchedHeads)
+    || fetchedHeads < 1 || fetchedHeads > 256)) invalid();
+  return { preparation, branch: value.branch, oid: value.oid, contents: value.contents as GitBundle,
+    ...(fetchedHeads !== undefined ? { fetchedHeads } : {}) };
+}
+
+export function pushBaselines(input: unknown): readonly string[] {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 256
+    || input.some(oid => typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid))) invalid();
+  return input;
 }
 
 export function fields(input: unknown, keys: readonly string[]): Record<string, unknown> {

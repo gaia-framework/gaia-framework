@@ -116,7 +116,7 @@ export class DurableWorkspaceService {
 
     args.abortSignal?.throwIfAborted();
     const id = randomUUID();
-    const runnerImage = await this.provider.resolveImage(args.runnerImage, placement ?? { provider: args.runnerProvider });
+    const runnerImage = await this.provider.resolveImage(args.runnerImage, placement ?? { provider: args.runnerProvider }, gui);
     const metadata = { ...args.metadata };
     delete metadata.guiActivityVersion;
     const run = await this.runs.create({
@@ -191,18 +191,22 @@ export class DurableWorkspaceService {
   }
 
   private async retainUnderLease(run: WorkspaceRun, owner: string, signal: AbortSignal, error?: string): Promise<void> {
+    // The lease advances to fence the writer. Persist the retiring pair's name
+    // so a retry can find its volumes even after both containers disappeared.
+    const candidateName = run.runnerId && run.runnerProvider === 'docker' && run.stateStorageId === privateJournal(run.id)
+      && run.generation ? `gaia-workspace-${run.id}-${run.generation}` : undefined;
     // Revoke credentials before stopping compute. A failed stop is retried by reconciliation.
     await this.durable.update(run.id, owner, {
       renewalTokenHash: null,
       generation: (run.generation ?? 0) + 1,
-      runnerId: run.runnerId ?? null,
+      runnerId: candidateName ?? run.runnerId ?? null,
       status: 'retained',
       lastError: error ?? null,
       finishedAt: new Date(),
     });
     signal.throwIfAborted();
     if (run.runnerId) await this.provider.stopWorkspace(run.runnerId, run.placement ?? { provider: run.runnerProvider },
-      this.context(run, owner, signal, (run.generation ?? 0) + 1));
+      this.context(run, owner, signal, (run.generation ?? 0) + 1), candidateName);
     await this.assertLease(run.id, owner, signal);
     if (run.gui) await this.vnc?.delete(run.id);
     await this.durable.update(run.id, owner, { runnerId: null });
@@ -654,13 +658,15 @@ export class DurableWorkspaceService {
     // can revoke or stop a candidate that a replacement owner may already have adopted.
     if (!await this.durable.renew(run.id, owner, LEASE_MS)) return;
     const current = await this.runs.findById(run.id);
+    // Retention during startup may already have recorded the retiring pair.
+    const pendingRunner = current?.status === 'retained' ? current.runnerId ?? runnerId : runnerId;
     await this.durable.update(run.id, owner, {
       status: current?.status === 'retained' ? 'retained' : failureStatus,
-      runnerId, renewalTokenHash: null, lastError: 'Workspace executor startup requires recovery',
+      runnerId: pendingRunner, renewalTokenHash: null, lastError: 'Workspace executor startup requires recovery',
     });
     if (!await this.durable.renew(run.id, owner, LEASE_MS)) return;
     if (!current) return;
-    await this.provider.stopWorkspace(runnerId, run.placement ?? { provider: run.runnerProvider }, this.context(current, owner))
+    await this.provider.stopWorkspace(pendingRunner, run.placement ?? { provider: run.runnerProvider }, this.context(current, owner))
       .then(() => this.durable.update(run.id, owner, { runnerId: null }))
       .catch(() => undefined);
     if (!await this.durable.renew(run.id, owner, LEASE_MS)) return;

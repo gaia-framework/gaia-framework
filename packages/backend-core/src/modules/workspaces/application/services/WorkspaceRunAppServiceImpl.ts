@@ -240,7 +240,8 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     // Stop/remove container if still running
     if (run.runnerId) {
       try {
-        await this.runnerProviderService.stopWorkspace(run.runnerId, run.placement ?? { provider: run.runnerProvider });
+        const candidateName = run.runnerProvider === 'docker' ? `gaia-workspace-${run.id}-1` : undefined;
+        await this.runnerProviderService.stopWorkspace(run.runnerId, run.placement ?? { provider: run.runnerProvider }, undefined, candidateName);
       } catch {
         console.log(`Container ${run.runnerId} already stopped or not found, skipping stop command`);
       }

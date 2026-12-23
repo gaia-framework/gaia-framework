@@ -527,6 +527,40 @@ describe('Durable workspace lifecycle with persisted state', () => {
     assert.equal((await service.renewCredentials(run.id, token, 1)).generation, 1);
   });
 
+  it('retries partial cleanup using the retiring pair while retaining the advanced SQL lease', async () => {
+    const run = await start();
+    const name = `gaia-workspace-${run.id}-1`;
+    provider.stopWorkspace.onFirstCall().rejects(new Error('scratch volume busy'));
+    await assert.rejects(service.finish(run), /scratch volume busy/);
+    const pending = await service.requireOwned(run.id, 'owner');
+    assert.equal(pending.generation, 2);
+    assert.equal(pending.runnerId, name);
+    assert.equal(pending.status, 'retained');
+    const [runner, , context, candidate] = provider.stopWorkspace.firstCall.args;
+    assert.equal(runner, run.runnerId);
+    assert.equal(context?.lease.generation, 2);
+    assert.equal(candidate, name);
+    await service.reconcile();
+    await service.reconcile();
+    sinon.assert.calledTwice(provider.stopWorkspace);
+    assert.equal(provider.stopWorkspace.secondCall.args[0], name);
+    assert.equal(provider.stopWorkspace.secondCall.args[2]?.lease.generation, 2);
+    const retained = await service.requireOwned(run.id, 'owner');
+    assert.equal(retained.runnerId, null);
+    assert.deepEqual([retained.storageId, retained.stateStorageId], [run.storageId, run.stateStorageId]);
+    sinon.assert.notCalled(provider.deleteStorage);
+  });
+
+  it('checks the explicit headless image mode before allocating storage or persisting a pin', async () => {
+    provider.resolveImage.rejects(new Error('Wrong image mode'));
+    const runnerImage = 'registry.example/guide/headless:latest';
+    await assert.rejects(service.start({ userId: 'owner', parentRunId: 'run-one', conversationId: 'conversation',
+      runnerProvider: 'docker', runnerImage, requiresGui: false, durable: true }), /Wrong image mode/);
+    sinon.assert.calledOnceWithExactly(provider.resolveImage, runnerImage, { provider: 'docker' }, false);
+    sinon.assert.notCalled(provider.prepareStorage);
+    assert.equal((await knex('workspace_runs').select('id')).length, 0);
+  });
+
   it('fences a pre-isolation runner, rejects its credential and never restarts it during reconciliation', async () => {
     const run = await start();
     const originalToken = provider.startWorkspace.firstCall.args[0].env.RUN_REFRESH_TOKEN;

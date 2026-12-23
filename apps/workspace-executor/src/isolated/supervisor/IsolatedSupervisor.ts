@@ -25,10 +25,10 @@ export class IsolatedSupervisor {
   constructor(config: SupervisorConfiguration | LocalSupervisorConfiguration, paths: { workspace: string; state: string; socket: string }, onFatal?: () => void) {
     const env: ActionEnvironment = { rootDir: paths.workspace, runId: config.workspaceId,
       runToken: config.token, backendHttpUrl: config.httpUrl };
-    this.#client = new WorkloadActionClient(paths.socket, { workspaceId: config.workspaceId, generation: config.generation });
+    const localDocker = 'localDocker' in config;
+    this.#client = new WorkloadActionClient(paths.socket, { workspaceId: config.workspaceId, generation: config.generation }, undefined, localDocker);
     const trusted = new ActionExecutorCore();
     const commits = new ManagedGitCommitTransport(this.#client);
-    const localDocker = 'localDocker' in config;
     const authorize = (request: ActionRequest) => this.#connection.captureCloneConnection(request);
     const remotes = new ManagedGitRemoteTransport(commits, this.#client, config.generation, authorize,
       undefined, undefined, undefined, localDocker);
