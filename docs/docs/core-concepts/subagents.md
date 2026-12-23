@@ -78,6 +78,23 @@ conversation history without reopening or speaking into the ended call.
 
 Server policy remains authoritative. `runs.subagents.enabled` gates new delegation, and the deployment's `SUBAGENTS_ENABLED` mapping can disable it. It does not erase existing history or prevent owned reads and cleanup. Defaults are three concurrent child assignments, eight active workers per root task, and depth one. Parent and child model requests share the root task's usage ledger, described below. Ordinary and delegated task Runs use the same checkpointed execution foundation without a durability flag.
 
+### Try two independent checks
+
+With **Allow subagents** enabled in a new chat, ask:
+
+> Delegate these two checks to separate workers. First, can 10 tables of 8
+> seat 72 guests and 4 crew? Second, do 76 meals at $12 plus one $52 fee
+> fit a $1,000 budget? Show the arithmetic in the final answer.
+
+Open the subagents list on the reply and inspect each worker conversation.
+A progress report can arrive while a worker is still running. Check the final
+results for four spare seats and $36 remaining. If the model answered directly,
+check the Run for delegation tool calls before looking for a missing worker.
+If only one worker started, check the other assignment's queue and capacity.
+
+For a repeatable plan where a reviewer must wait for both results to be
+accepted, try the [same checks with Agent Teams](./agent-teams.md#try-a-workshop-decision-from-start-to-finish).
+
 ### Coordinating parallel work
 
 Parents receive guidance to assign clear scopes, dependencies and expected

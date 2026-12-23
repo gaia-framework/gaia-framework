@@ -172,6 +172,13 @@ join still requires every outstanding child. In-process admission and completion
 hints request a dispatch pass immediately. A two-second repair sweep remains
 responsible for missed notifications and cross-process progress.
 
+The built-in Knex event store uses `appendOnce` for worker progress. Live
+publication and recovery can race to publish the same event. Within one
+transaction the store locks the Run's sequence allocator, checks the event
+identity and allocates a sequence only for a new event. The losing publisher
+gets the existing record. This prevents a duplicate retry from consuming a
+sequence and leaving a gap in the parent's replay stream.
+
 ### Agent Teams
 
 [Agent Teams](../core-concepts/agent-teams.md) adds a bounded plan per root
