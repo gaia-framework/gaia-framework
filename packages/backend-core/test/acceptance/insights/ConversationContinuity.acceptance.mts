@@ -14,17 +14,27 @@ const model = 'openai/gpt-5.4-mini';
 const tools = ['search_conversations', 'get_recent_conversations', 'get_conversation_history'].map(name => ({ name }));
 const marker = /harbou?r lantern/i;
 const prompt = 'Could you check our earlier chats and tell me the final code name we chose for the Orchid rehearsal?';
-const chat = async (title: string, fresh = false): Promise<string> => (await api('/conversations', { title, model, fresh })).id;
+
+function pathId(value: unknown): string {
+  assert(typeof value === 'string', 'Expected a fixture identifier');
+  assert.match(value, /^[a-zA-Z0-9_-]{1,128}$/, 'Invalid fixture identifier');
+  return encodeURIComponent(value);
+}
+
+async function chat(title: string, fresh = false): Promise<string> {
+  const conversation = await api('/conversations', { title, model, fresh });
+  return conversation.id;
+}
 
 async function text(conversationId: string, text: string) {
   const { runId } = await api('/runs', { conversationId, model, tools, content: [{ type: 'text', text }] });
   await waitFor(async () => {
-    const response = await api('/runs/' + runId);
+    const response = await api('/runs/' + pathId(runId));
     const status = (response.run ?? response).status;
     assert(!['failed', 'cancelled', 'waiting_for_approval'].includes(status), status);
     return status === 'completed' || undefined;
   }, 'a completed answer');
-  const page = await api('/conversations/' + conversationId + '/messages/page');
+  const page = await api('/conversations/' + pathId(conversationId) + '/messages/page');
   return page.messages.at(-1);
 }
 
@@ -47,7 +57,7 @@ async function speak(fresh: boolean) {
     await peer.wait(() => peer.audioBytes > 12000, 'audible reply', 45000);
     await peer.waitForOutputQuiet(start);
     await waitFor(async () => {
-      const state: VoiceSessionRecovery = await api('/voice/sessions/' + session);
+      const state: VoiceSessionRecovery = await api('/voice/sessions/' + pathId(session));
       const answer = state.entries.filter(row => row.speaker === 'assistant').map(row => row.text).join(' ');
       const settled = state.tasks.every(task => ['completed', 'cancelled', 'failed', 'superseded'].includes(task.status));
       return settled && answer.trim() && (fresh || marker.test(answer)) ? true : undefined;
@@ -81,10 +91,16 @@ if (!process.argv.includes('--voice-only')) {
   const question = await chat('New conversation');
   const answer = await text(question, prompt);
   assert.match(JSON.stringify(answer.content), marker);
-  assert(answer.conversationSources?.length, 'Expected an earlier message as evidence');
-  const source = answer.conversationSources[0];
-  const query = new URLSearchParams({ sourceConversationId: question, answerMessageId: answer.id, aroundMessageId: source.messageId });
-  const preview = await api('/conversations/' + source.conversationId + '/messages/page?' + query);
+  const sources: { conversationId: string; messageId: string }[] = answer.conversationSources ?? [];
+  const source = sources.find(item => item.conversationId === origin);
+  assert(source, 'Expected the rehearsal conversation as evidence');
+
+  const query = new URLSearchParams({
+    sourceConversationId: question,
+    answerMessageId: answer.id,
+    aroundMessageId: source.messageId,
+  });
+  const preview = await api('/conversations/' + pathId(origin) + '/messages/page?' + query);
   assert(preview.messages.some((item: { id: string }) => item.id === source.messageId));
   const isolated = await text(await chat('New conversation', true), prompt);
   assert.doesNotMatch(JSON.stringify(isolated.content), marker);
