@@ -80,6 +80,22 @@ describe('Team settings', () => {
     expect(JSON.stringify(teams.savePreset.mock.calls[0])).toContain('"dependsOn":["research"]');
   });
 
+  it('shows only teams allowed by the current project and fresh chat settings', async () => {
+    teams.client.capabilities.mockResolvedValue({ ...capabilities, presets: [
+      { id: 'first', name: 'Global', roles: [] },
+      { id: 'second', name: 'Private', roles: [], projectId: 'current', shareKnowledge: true },
+      { id: 'third', name: 'Outside', roles: [], projectId: 'other' },
+    ] });
+    const props = { value: { enabled: true, mode: 'team' as const }, onChange: vi.fn(), projectId: 'current' };
+    const view = render(<TeamSettings {...props} />);
+    expect(await screen.findByText('Private')).toBeVisible();
+    expect(screen.queryByText('Outside')).toBeNull();
+    view.rerender(<TeamSettings {...props} fresh />);
+    expect(screen.queryByText('Private')).toBeNull();
+    expect(screen.getByText('Global')).toBeVisible();
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
   it('keeps the task editor open while typing and captures a structured result and call limit', async () => {
     teams.client.capabilities.mockResolvedValue({ ...capabilities, coordinationVersion: 1 });
     teams.savePreset.mockResolvedValue({ id: 'new' });

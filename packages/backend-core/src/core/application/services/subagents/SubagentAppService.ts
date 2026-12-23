@@ -33,6 +33,22 @@ export interface SpawnSubagentRequest {
   assistantId?: string;
 }
 
+function applyAssignmentSettings(configuration: SubagentConfiguration, teamOperation: TeamOperation | undefined,
+  messaging: boolean, teamRequestLimit?: number, reserve?: number) {
+  if (messaging) configuration.teamMessaging = true;
+  if (teamRequestLimit) configuration.teamRequestLimit = teamRequestLimit;
+  if (!teamOperation) return;
+
+  configuration.teamWorkspace = true;
+  const policy = teamOperation.assignmentPolicy;
+  if (policy?.claimCount) configuration.teamClaimCount = policy.claimCount;
+  if (policy?.model) {
+    configuration.model = policy.model;
+    configuration.settings = undefined;
+  }
+  if (reserve) configuration.teamLeadRequestReserve = reserve;
+}
+
 export function isTerminalRun(run: Run): boolean {
   return ['completed', 'failed', 'cancelled'].includes(run.status);
 }
@@ -129,19 +145,9 @@ export class SubagentAppService {
     }
 
     const configuration = await this.resolveConfiguration(userId, snapshot.input, request.assistantId);
-    if (messaging) configuration.teamMessaging = true;
-    if (teamOperation) {
-      configuration.teamWorkspace = true;
-      const policy = teamOperation.assignmentPolicy;
-      if (policy?.claimCount) configuration.teamClaimCount = policy.claimCount;
-      if (policy?.model) {
-        configuration.model = policy.model;
-        configuration.settings = undefined;
-      }
-      const reserve = snapshot.input.agentTeam?.limits.leadRequestReserve;
-      if (reserve) configuration.teamLeadRequestReserve = reserve;
+    if (teamOperation || messaging || teamRequestLimit) {
+      applyAssignmentSettings(configuration, teamOperation, messaging, teamRequestLimit, snapshot.input.agentTeam?.limits.leadRequestReserve);
     }
-    if (teamRequestLimit) configuration.teamRequestLimit = teamRequestLimit;
     const now = new Date();
     const id = randomUUID();
     const accepted = await this.admitBudgetedAssignment(() => this.workers.create({
@@ -211,19 +217,9 @@ export class SubagentAppService {
     }
 
     const configuration = await this.resolveConfiguration(userId, snapshot.input, worker.assistantId);
-    if (messaging) configuration.teamMessaging = true;
-    if (teamOperation) {
-      configuration.teamWorkspace = true;
-      const policy = teamOperation.assignmentPolicy;
-      if (policy?.claimCount) configuration.teamClaimCount = policy.claimCount;
-      if (policy?.model) {
-        configuration.model = policy.model;
-        configuration.settings = undefined;
-      }
-      const reserve = snapshot.input.agentTeam?.limits.leadRequestReserve;
-      if (reserve) configuration.teamLeadRequestReserve = reserve;
+    if (teamOperation || messaging || teamRequestLimit) {
+      applyAssignmentSettings(configuration, teamOperation, messaging, teamRequestLimit, snapshot.input.agentTeam?.limits.leadRequestReserve);
     }
-    if (teamRequestLimit) configuration.teamRequestLimit = teamRequestLimit;
 
     if (!sameContextScope(worker.configuration.contextScope ?? PERSONAL_CONTEXT_SCOPE, configuration.contextScope!)) {
       throw new AppError(409, 'This worker belongs to a different context scope. Create a new worker.');

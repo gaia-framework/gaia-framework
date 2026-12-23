@@ -15,8 +15,10 @@ const Read = z.strictObject({
   key: Key.optional(),
   after: z.number().int().min(0).optional(),
 }).refine(input => input.key === undefined || input.after === undefined);
-const ArtifactRead = z.strictObject({ key: Key, version: z.number().int().positive().optional() });
-const Compare = ArtifactRead.extend({ previousVersion: z.number().int().positive() });
+// The portable tool catalog supports an inclusive minimum for integer versions.
+const ArtifactVersion = z.number().int().min(1);
+const ArtifactRead = z.strictObject({ key: Key, version: ArtifactVersion.optional() });
+const Compare = ArtifactRead.extend({ previousVersion: ArtifactVersion });
 const Inbox = z.strictObject({ includeUnacknowledged: z.boolean().optional() });
 const Ack = z.strictObject({ noteId: z.uuid() });
 const Assignment = Assign.extend({ key: Key });

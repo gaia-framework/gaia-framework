@@ -1,10 +1,9 @@
-import { ServicesContext } from '../../contexts/ServicesContext';
-import { useEffect, useContext, useMemo, useState } from 'react';
+import { WorkflowTeam } from './WorkflowTeam';
+import { useContext, useMemo, useState } from 'react';
 import type {
   ConnectedDevice,
   Workflow,
   WorkflowCapabilities,
-  TeamPreset,
   WorkflowDefinition,
   WorkflowExpression,
   WorkflowNode,
@@ -165,7 +164,7 @@ export function WorkflowInspector({
         <ValueFields node={node} others={others} update={update} />
         <ConditionFields node={node} others={others} update={update} />
         <ToolFields node={node} caps={caps} update={update} />
-        <AgentFields node={node} others={others} models={models} caps={caps} update={update} />
+        <AgentFields projectId={parent.projectId} node={node} others={others} models={models} caps={caps} update={update} />
         <BoundResourceFields
           node={node}
           devices={devices}
@@ -483,12 +482,13 @@ function ToolFields({ node, caps, update }: Pick<StepFields, 'node' | 'caps' | '
 }
 
 function AgentFields({
+  projectId,
   node,
   others,
   models,
   caps,
   update,
-}: Pick<StepFields, 'node' | 'others' | 'models' | 'caps' | 'update'>) {
+}: Pick<StepFields, 'node' | 'others' | 'models' | 'caps' | 'update'> & Pick<Workflow, 'projectId'>) {
   const assistants = useContext(AssistantContext)?.assistants ?? [];
   return (
     <>
@@ -500,7 +500,7 @@ function AgentFields({
             nodes={others}
             change={(prompt) => update({ ...node, prompt })}
           />
-          <WorkflowTeam node={node} update={update} />
+          <WorkflowTeam projectId={projectId} node={node} update={update} />
           <Field label="Model">
             <input
               list="wf-models"
@@ -708,31 +708,4 @@ function BoundResourceFields({
       }}
     />
   );
-}
-
-function WorkflowTeam({ node, update }: {
-  node: Extract<WorkflowNode, { kind: 'agent' }>;
-  update: (node: WorkflowNode) => void;
-}) {
-  const client = useContext(ServicesContext)?.subagentsService?.teams?.client;
-  const [teams, setTeams] = useState<TeamPreset[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void client?.capabilities({ signal: controller.signal }).then(response => {
-      if (response.enabled && response.coordinationVersion && !controller.signal.aborted) setTeams(response.presets);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [client]);
-  if (!teams.length && !node.teamId) return null;
-  const stale = node.teamId && !teams.some(team => team.id === node.teamId && team.revision === node.teamRevision);
-  return <Field label="Agent team">
-    <select value={stale ? 'stale' : node.teamId ?? ''} onChange={event => {
-      const team = teams.find(item => item.id === event.target.value);
-      update({ ...node, teamId: team?.id, teamRevision: team?.revision });
-    }}>
-      <option value="">No delegation</option>
-      {stale && <option disabled value="stale">Saved revision unavailable</option>}
-      {teams.map(team => <option key={team.id} value={team.id}>{team.name} · v{team.revision}</option>)}
-    </select>
-  </Field>;
 }

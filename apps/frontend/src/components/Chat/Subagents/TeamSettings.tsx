@@ -16,10 +16,12 @@ type Props = {
   onChange: (value: DelegationSettings) => void;
   compact?: boolean;
   management?: boolean;
+  projectId?: string;
+  fresh?: boolean;
   renderStart?: (team: TeamPreset) => ReactNode;
 };
 
-export function TeamSettings({ value, onChange, compact, management, renderStart, children }: Props) {
+export function TeamSettings({ value, onChange, compact, management, projectId, fresh, renderStart, children }: Props) {
   const { subagentsService } = useServices();
   const service = subagentsService?.teams;
   const id = useId();
@@ -29,7 +31,9 @@ export function TeamSettings({ value, onChange, compact, management, renderStart
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<TeamPreset | 'new'>();
   const [deleting, setDeleting] = useState<TeamPreset>();
-  const preset = capabilities?.presets.find(item => item.id === value.teamId);
+  const choicesForScope = capabilities?.presets.filter(team => management ||
+    (!team.projectId || team.projectId === projectId) && !(fresh && team.shareKnowledge)) ?? [];
+  const preset = choicesForScope.find(item => item.id === value.teamId);
   const pending = service?.pending();
 
   useEffect(() => {
@@ -110,7 +114,7 @@ export function TeamSettings({ value, onChange, compact, management, renderStart
         <Form.Select value={value.teamId ?? ''} onChange={event => setTeam(event.target.value || undefined)}>
           <option value="">{management ? 'Select a saved team' : 'Let GAIA choose roles for each request'}</option>
           {value.teamId && !preset && <option value={value.teamId} disabled>Saved team unavailable</option>}
-          {capabilities.presets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {choicesForScope.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </Form.Select>
       </Form.Group>
       {!compact && !deleting && <div className="team-commands">
@@ -118,6 +122,9 @@ export function TeamSettings({ value, onChange, compact, management, renderStart
         {preset && <Button size="sm" variant="outline-secondary" onClick={() => setDraft(preset)}>{management ? 'Edit team' : 'Edit roles'}</Button>}
       </div>}
       </div>
+      {!management && choicesForScope.length < capabilities.presets.length && <small className="team-hint d-block mt-2">
+        Only teams available in this chat are shown. Start a project team from Agent Teams.
+      </small>}
       {management && !preset && !value.teamId && <p className="team-hint mt-3">{capabilities.presets.length
         ? 'Choose a team to preview its plan or start a chat.'
         : 'Create your first team with a role for each specialist. You can add tasks now or let the lead plan each request.'}</p>}
@@ -128,7 +135,7 @@ export function TeamSettings({ value, onChange, compact, management, renderStart
       {!compact && <p className="team-hint mt-2 mb-0">{capabilities.messaging
         ? 'Workers can exchange notes when both tasks allow it. Find peer messages in Activity.'
         : 'Peer messaging is disabled on this server.'}</p>}
-      {draft && <PresetEditor limits={capabilities.limits} messaging={capabilities.messaging} continuity={(capabilities.coordinationVersion ?? 0) >= 2} advanced={!!capabilities.coordinationVersion} preset={draft === 'new' ? undefined : draft}
+      {draft && <PresetEditor management={management} projectId={projectId} fresh={fresh} limits={capabilities.limits} messaging={capabilities.messaging} continuity={(capabilities.coordinationVersion ?? 0) >= 2} advanced={!!capabilities.coordinationVersion} preset={draft === 'new' ? undefined : draft}
         limit={Math.min(capabilities.limits?.maxTasks ?? 64, 64)}
         error={error} saving={saving} pending={!!pending} recover={() => void save()}
         onClose={() => { setDraft(undefined); setError(''); }}
@@ -188,7 +195,7 @@ const keyFor = (roles: TeamRoleSpec[]) => {
   return 'role' + index;
 };
 
-function PresetEditor({ limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: {
+function PresetEditor({ management, projectId, fresh, limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: {
   continuity: boolean;
   advanced: boolean;
   limit: number;
@@ -196,6 +203,9 @@ function PresetEditor({ limits, messaging, continuity, advanced, preset, onSave,
   pending: boolean;
   error: string;
   recover: () => void;
+  management?: boolean;
+  projectId?: string;
+  fresh?: boolean;
   limits?: AgentTeamsCapabilities['limits'];
   messaging: boolean;
   preset?: TeamPreset;
@@ -211,7 +221,7 @@ function PresetEditor({ limits, messaging, continuity, advanced, preset, onSave,
     const { id: _id, revision: _revision, name: _name, roles: _roles, ...settings } = preset;
     return settings;
   });
-  const projects = useContext(ProjectsContext)?.projects ?? [];
+  const projects = useContext(ProjectsContext)?.projects.filter(item => management || item.id === projectId) ?? [];
   const [name, setName] = useState(preset?.name ?? '');
   const [roles, setRoles] = useState<TeamRoleSpec[]>(preset?.roles ?? [{ key: 'role1', name: '' }]);
   const [assistants, setAssistants] = useState<Array<{ id: string; name: string }>>([]);
@@ -278,7 +288,7 @@ function PresetEditor({ limits, messaging, continuity, advanced, preset, onSave,
             {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
           </Form.Select>
         </Form.Group>}
-        {continuity && options.projectId && <div className="mt-3">
+        {continuity && !fresh && options.projectId && <div className="mt-3">
           <Form.Check id={id + '-remember'} checked={!!options.shareKnowledge}
             label="Reuse accepted project findings"
             onChange={e => setOptions({ ...options, shareKnowledge: e.target.checked || undefined })} />
