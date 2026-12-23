@@ -20,7 +20,7 @@ function fixture(enabled = true) {
   const prefix = "ai.llm.providers.zai";
   config.getOptionalBoolean.withArgs(prefix + ".enabled").returns(enabled);
   config.getOptionalString.withArgs(prefix + ".apiKey").returns("provider-test-key");
-  config.getString.withArgs(prefix + ".apiUrl").returns("https://example.org/api/paas/v4/");
+  config.getString.withArgs(prefix + ".apiUrl").returns("https://EXAMPLE.org:443/api/paas/v4//");
   config.getNumber.withArgs(prefix + ".requestTimeoutMs").returns(5000);
   config.getNumber.withArgs(prefix + ".maximumRetries").returns(0);
   const toTools = sinon.stub().returns([]);

@@ -109,11 +109,17 @@ export class ZaiService implements LocalLLMChatAdapter {
     const apiKey = this.config.getOptionalString(`${CONFIG}.apiKey`)?.trim();
     if (!apiKey || !this.config.getOptionalBoolean(`${CONFIG}.enabled`))
       throw createAIExecutionFailure("provider_authentication_failed");
-    return this.client ??= new CompatibleChatClient({
-      apiKey, baseURL: this.config.getString(`${CONFIG}.apiUrl`).replace(/\/$/, ""),
+    if (this.client) return this.client;
+
+    // Match the SDK's URL normalization before the transport checks the exact destination.
+    let baseURL = new URL(this.config.getString(`${CONFIG}.apiUrl`)).href;
+    while (baseURL.endsWith("/")) baseURL = baseURL.slice(0, -1);
+    this.client = new CompatibleChatClient({
+      apiKey, baseURL,
       timeout: this.config.getNumber(`${CONFIG}.requestTimeoutMs`),
       maxRetries: this.config.getNumber(`${CONFIG}.maximumRetries`),
       streaming: { tool_stream: true },
     });
+    return this.client;
   }
 }
