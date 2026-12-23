@@ -16,6 +16,7 @@ interface ComputerView {
   cursor?: string;
   offers?: PersonalComputerOffer[];
   executionProfiles?: string[];
+  workspacePoolIds?: string[];
   defaultComputerId?: string;
   loading: boolean;
   error: string;
@@ -72,6 +73,7 @@ export function useComputers() {
           ? [...new Map([...previous.computers, ...page.computers].map(computer => [computer.id, computer])).values()] : page.computers,
         cursor: page.nextCursor, offers: page.personalProfiles ?? (page.personalProfile ? [{ ...page.personalProfile, name: 'My Computer', primary: true }] : []),
         executionProfiles: page.executionProfiles ?? page.workspacePools?.map(pool => pool.id),
+        workspacePoolIds: page.workspacePools?.map(pool => pool.id),
         defaultComputerId: page.defaultComputerId, loading: false, error: ''
       }));
     } catch {
@@ -169,6 +171,7 @@ export function useComputers() {
     offers: visible.offers ?? [],
     defaultComputerId: visible.defaultComputerId,
     executionProfiles: visible.executionProfiles ?? [],
+    workspacePoolIds: visible.workspacePoolIds ?? [],
     loading: visible.loading,
     error: visible.error,
     refresh,

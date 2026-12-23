@@ -16,6 +16,8 @@ interface PushInput {
   readCredential: () => Promise<Credential>;
   writeCredential: () => Promise<Credential>;
   validateMetadata: (value: string) => void;
+  /** Only Local Docker can request unreferenced, previously fetched commits from its workload. */
+  supplyBaselines?: (missing: readonly string[]) => Promise<void>;
 }
 interface Advertisement { heads: Map<string, string>; defaultRef?: string }
 interface Selection { source: string; destination: string }
@@ -34,6 +36,12 @@ export async function executeManagedPush(input: PushInput): Promise<Result> {
     const advertised = parseAdvertisement((await command(input, snapshot,
       ['ls-remote', '--symref', '--', input.repoUrl, 'HEAD', 'refs/heads/*'], credential)).stdout);
     const baselines = baselinesFor(advertised, selection.destination);
+    if (input.supplyBaselines && baselines.length) {
+      const known = await command(input, sourceGit, ['rev-list', '--no-walk=unsorted', '--ignore-missing', ...baselines]);
+      const present = new Set(known.stdout.trim().split(/\r?\n/));
+      const missing = baselines.filter(oid => !present.has(oid));
+      if (missing.length) await input.supplyBaselines(missing);
+    }
     await materializeBaselines(input, sourceGit, snapshot, baselines);
     await validateHistory(input, snapshot, selection, baselines, advertised.heads.has(selection.destination));
     const writeCredential = await input.writeCredential();

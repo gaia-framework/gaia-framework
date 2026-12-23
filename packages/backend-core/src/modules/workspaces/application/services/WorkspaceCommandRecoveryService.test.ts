@@ -80,6 +80,26 @@ describe('Workspace command recovery', () => {
     }
   });
 
+  it('preserves fetch guidance for an exact push refusal after restart, without replaying the push', async () => {
+    const action = 'git_push', toolName = 'workspace_git_push';
+    const payload = { repoUrl: 'https://github.com/example/repo', branch: 'main', cwd: 'repo' };
+    const argumentsJson = JSON.stringify({ ...payload, runId: 'workspace' });
+    const id = workspaceCommandId(input.parentRunId, input.providerToolCallId, action);
+    const requestHash = workspaceCommandHash(action, payload);
+    const error = 'Remote branch objects unavailable. Run workspace_git_fetch before retrying the push.';
+    const response = { id, action, success: false, error };
+    router.invoke.resolves({ status: 'completed', requestHash, response });
+    assert.deepEqual(await recovery.reconcile({ ...input, toolName, argumentsJson }), {
+      status: 'completed', executionStatus: 'failed', output: { error, code: 'managed_git_remote_refused' },
+    });
+    sinon.assert.calledOnce(router.invoke);
+    assert.equal(router.invoke.firstCall.args[0].action, 'command_status');
+    router.invoke.resolves({ status: 'completed', requestHash, response: { ...response, payload: null } });
+    assert.deepEqual(await recovery.reconcile({ ...input, toolName, argumentsJson }), {
+      status: 'completed', executionStatus: 'failed', output: { error: 'Workspace command failed', code: 'workspace_command_failed' },
+    });
+  });
+
   it('imports a proven failed outcome without replaying it or exposing raw executor errors', async () => {
     const commandId = workspaceCommandId('parent', 'provider-call', 'exec');
     const requestHash = workspaceCommandHash('exec', { command: 'echo recorded' });

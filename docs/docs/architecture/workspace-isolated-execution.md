@@ -1,6 +1,6 @@
 # Protected workspace execution boundary
 
-The opt-in machine provider separates a trusted supervisor, private command receipts and the workload container. Local Docker retains its own executor configuration. Select placement and capability independently. [Computer management](./computers-management.md).
+Local Docker and the opt-in Machine provider separate the trusted supervisor from the container that runs commands. Select placement and capability independently in [Computer management](./computers-management.md).
 
 ## Responsibilities
 
@@ -17,21 +17,30 @@ flowchart LR
 
 The trusted supervisor reuses `CommandJournal`, `WorkspaceCommandDispatcher` and
 `RunnerConnection`. It owns Run credentials, renewal and command claims. It does
-not execute shell commands. Its private connection file requires the process's
+not execute shell commands. The Machine provider's private connection file requires the process's
 ownership, private POSIX permissions, a regular file and authenticated callback URLs.
 An explicit Linux durability adapter commits journal directory entries and their parent
 after claims and atomic result replacement. Failed claim barriers prevent execution;
-failed result barriers cannot authorize duplicate effects. Existing local Docker does
-not select this optional adapter. Process/filesystem checks alone are not power-loss
-qualification.
+failed result barriers cannot authorize duplicate effects. Process and filesystem checks alone do not establish power-loss resilience.
 
 The workload uses existing action-executor primitives for file, shell and optional
 GUI actions. Its launcher supplies only workspace identity, generation and declared
 features. Management, Run and cloud credentials are refused in its environment.
 Neither the protected journal nor a Docker socket is mounted into the workload.
-The workload has a separate PID namespace, drops capabilities and uses a read-only
-container root. The Computer's VM remains the intended boundary between unrelated
+The workload has a separate PID namespace. Machine workloads additionally drop capabilities and use a read-only container root. The Computer's VM remains the intended boundary between unrelated
 hosted public users; these container controls alone do not qualify public isolation.
+
+## Local Docker
+
+The backend starts two containers from the same inspected executor image for each active workspace.
+It creates and removes them together. No separate service or second image is required.
+
+- The workload runs commands with normal local networking and writes to `/workspace`.
+- The supervisor mounts those files read-only. It owns the backend connection, renewal credentials and command journal. It authenticates managed Git operations for the current command and exchanges Git data with the workload. A shell command still uses its own Git configuration.
+- For desktop sessions, the workload hosts the X display. The supervisor connects over the shared display socket and serves VNC with the password for this generation.
+- Replacing either container retires the pair. A new generation gets fresh communication volumes. Durable files and the private journal survive.
+
+Allow capacity for both containers. The action socket carries JSON frames up to 16 MiB and limits shell output to 1 MiB per stream. Publish larger outputs as artifacts. Local Docker uses the configured `workspace-executor.artifacts.maxTotalBytes` budget (250 MiB by default) for each batch of snapshots, and the backend enforces its per-file and total quotas. Managed Git bundles have a 512 MiB limit each. Fetch and push allow up to 500,000 objects and 2 GiB expanded. The remote can advertise up to 256 branches. Local Docker can keep up to 4,096 remote-tracking refs per remote in an existing checkout, including branches that have since been deleted upstream. See [upgrading existing workspaces](../core-concepts/durable-workspaces.md#upgrade-local-docker) before changing an existing installation.
 
 ## Protected capacity admission prerequisite
 

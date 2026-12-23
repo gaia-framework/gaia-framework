@@ -9,6 +9,8 @@ import type { ComputerComputeProvider } from '../../../domain/ports/providers/co
 import type { WorkspaceExecutionProfiles } from '../../../domain/ports/providers/WorkspaceExecutionProfiles.js';
 import type { WorkspaceRunRepository } from '../../../domain/ports/repositories/WorkspaceRunRepository.js';
 import { ComputerLifecycleError } from '../../../domain/errors/ComputerLifecycleError.js';
+import { WorkspaceProfileError } from '../../../domain/errors/WorkspaceProfileError.js';
+import { isBuiltInDocker, legacyDockerPlacement, matchesRequestedProfile } from '../../../domain/policies/LocalDockerProfile.js';
 import { WorkspaceTypes } from '../../../infrastructure/di/types.js';
 import { computerRequestDigest, hostedStartId, HostedComputerPending } from '../../../domain/models/HostedComputerAllocation.js';
 
@@ -112,11 +114,13 @@ export class ComputerAppServiceImpl implements ComputerAppService {
     let computer: Computer;
     if (id) {
       computer = await this.inspect(userId, id);
-      if (profileId && profileId !== computer.placement.profileId) {
+      if (profileId && !matchesRequestedProfile(computer.placement, profileId)) {
         throw new ComputerLifecycleError('computer_conflict', 'Computer placement cannot be overridden');
       }
       this.profiles.resolveAdmission(computer.placement.profileId);
-      this.profiles.resolvePlacement(computer.placement);
+      if (!this.profiles.resolvePlacement(computer.placement).enabled) {
+        throw new WorkspaceProfileError('workspace_profile_disabled', 'Workspace profile is disabled for new execution');
+      }
     } else {
       const profile = this.profiles.resolveAdmission(profileId);
       const defaultComputer = await this.repository.ensureDefault(this.newComputer(userId, profile.id, profile, true));
@@ -192,13 +196,18 @@ export class ComputerAppServiceImpl implements ComputerAppService {
 
   private newComputer(userId: string, name: string, profile: WorkspaceExecutionProfile, isDefault: boolean): Computer {
     const now = new Date();
-    return { id: randomUUID(), userId, name, placement: { profileId: profile.id, profileRevision: profile.revision, provider: profile.provider },
+    const placement = { profileId: profile.id, profileRevision: profile.revision, provider: profile.provider };
+    return { id: randomUUID(), userId, name: isDefault && isBuiltInDocker(placement) ? 'Local Docker' : name, placement,
       status: isDefault && !profile.machine ? 'ready' : 'stopped', revision: 0, assignmentGeneration: 0,
       ...(isDefault ? { defaultProfileId: profile.id } : {}), createdAt: now, updatedAt: now };
   }
 
   private withHosting(computer: Computer): Computer {
     const profile = this.profiles.list().find(item => item.id === computer.placement.profileId && item.revision === computer.placement.profileRevision);
+    // A retained built-in default must not hide a hosted offer using the same public ID.
+    if (!profile && computer.defaultProfileId && isBuiltInDocker(computer.placement)) {
+      return { ...computer, defaultProfileId: legacyDockerPlacement.profileId };
+    }
     if (profile?.kubernetes) return { ...computer, resources: this.poolResources(profile.kubernetes) };
     if (!profile?.machine) return computer;
     const resources = profile.personalOffer?.resources ?? {
@@ -217,12 +226,13 @@ export class ComputerAppServiceImpl implements ComputerAppService {
     while (rows.length) {
       const batches = new Map<string, { profile: WorkspaceExecutionProfile; ids: string[] }>();
       for (const row of rows) {
-        const profile = row.placement ? this.profiles.resolvePlacement(row.placement)
-          : this.profiles.list().find(value => value.id === `legacy-${row.runnerProvider}` && value.provider === row.runnerProvider);
-        if (!profile) throw new ComputerLifecycleError('computer_conflict', 'Legacy workspace provider configuration is unavailable');
-        const batch = batches.get(profile.id) ?? { profile, ids: [] };
+        const placement = row.placement ?? legacyDockerPlacement;
+        if (row.runnerProvider !== placement.provider) throw new ComputerLifecycleError('computer_conflict', 'Stored workspace provider differs from its placement');
+        const profile = this.profiles.resolvePlacement(placement);
+        const key = `${profile.id}:${profile.revision}`;
+        const batch = batches.get(key) ?? { profile, ids: [] };
         batch.ids.push(row.id);
-        batches.set(profile.id, batch);
+        batches.set(key, batch);
       }
       for (const { profile, ids } of batches.values()) {
         const computer = await this.repository.ensureDefault(this.newComputer(userId, profile.id, profile, true));

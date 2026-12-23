@@ -115,7 +115,7 @@ describe('Workspace contracts match real HTTP outputs', () => {
     const validate = validator(path, 'post/requestBody/content/application~1json/schema');
     const authorize = sandbox.stub().resolves({});
     const api = app(new WorkspacesController({ authorizeIsolatedRemote: authorize } as never,
-      unused(), unused(), unused(), unused()));
+      { error: sandbox.stub() } as never, unused(), unused(), unused()));
     const intent = { repoUrl: 'https://github.com/example/project', branch: 'feature/review' };
     const base = { runId: workspaceId, commandId: 'b'.repeat(64), intent, action: 'git_fetch', phase: 'read' };
     const binding = { parentRunId: 'parent', generation: 2 };

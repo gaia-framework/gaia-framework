@@ -1,7 +1,8 @@
+import { localGitBundle, type LocalGitBundle } from './LocalGitBundle.js';
 import { createHash } from 'node:crypto';
 import { normalizeGitHubRepository } from '../../actions/index.js';
 import { assertBranch } from '../../utils/ManagedGitPush.js';
-import type { ManagedFetchObservation } from '../../utils/ManagedGitFetch.js';
+import { trackingRefLimit, type ManagedFetchObservation } from '../../utils/ManagedGitFetch.js';
 
 export const GIT_REMOTE_PREPARE = 'managed_git_remote_prepare';
 export const GIT_FETCH_APPLY = 'managed_git_fetch_apply';
@@ -9,12 +10,12 @@ export const GIT_REMOTE_UNKNOWN = 'workspace_git_remote_outcome_unknown';
 export const MAX_GIT_BUNDLE_BYTES = 8 * 1024 * 1024;
 export type RemoteGitAction = 'git_fetch' | 'git_push';
 export interface RemoteGitIntent { repoUrl: string; branch?: string; cwd?: string }
-export interface GitBundle { bytes: number; sha256: string; bundle: string }
+export type GitBundle = LocalGitBundle | { bytes: number; sha256: string; bundle: string };
 export interface RemoteGitPreparation extends ManagedFetchObservation {
   action: RemoteGitAction; intent: RemoteGitIntent; remote: string;
   branch?: string; oid?: string; contents?: GitBundle;
 }
-export interface FetchDelivery { preparation: RemoteGitPreparation; branch: string; oid: string; contents: GitBundle }
+export interface FetchDelivery { preparation: RemoteGitPreparation; branch: string; oid: string; contents: GitBundle; fetchedHeads?: number }
 
 export function remoteGitIntent(input: unknown): RemoteGitIntent {
   const value = fields(input, ['repoUrl', 'branch', 'cwd']);
@@ -58,37 +59,61 @@ export function bundleBytes(input: unknown): Buffer {
   return data;
 }
 
-export function remotePreparation(input: unknown): RemoteGitPreparation {
+function trackingSnapshot(input: unknown, remote: string, localDocker: boolean): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) invalid();
+  const refs = Object.keys(input), prefix = `refs/remotes/${remote}/`;
+  if (refs.length > trackingRefLimit(localDocker)) invalid();
+  const tracking = input as Record<string, unknown>;
+  for (const ref of refs) {
+    const oid = tracking[ref];
+    if (!ref.startsWith(prefix) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid)) invalid();
+    // Retained names are compared as data. Only separately validated branch names can select a ref to update.
+    if (localDocker) {
+      if (ref.length === prefix.length || ref.length > 4096 || /[\x00-\x20\x7f]/.test(ref)) invalid();
+    } else assertBranch(ref.slice(prefix.length));
+  }
+  return tracking as Record<string, string>;
+}
+
+export function remotePreparation(input: unknown, localDocker = false): RemoteGitPreparation {
   const value = fields(input, ['action', 'intent', 'remote', 'repositorySha256', 'tracking', 'branch', 'oid', 'contents']);
   const action = remoteGitAction(value.action), intent = remoteGitIntent(value.intent);
   if (typeof value.remote !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value.remote)
     || typeof value.repositorySha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.repositorySha256)) invalid();
-  const tracking = fields(value.tracking, Object.keys(value.tracking && typeof value.tracking === 'object' ? value.tracking : {}));
-  if (Object.keys(tracking).length > 256) invalid();
-  for (const [ref, oid] of Object.entries(tracking)) {
-    if (!ref.startsWith(`refs/remotes/${value.remote}/`) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid)) invalid();
-    assertBranch(ref.slice(`refs/remotes/${value.remote}/`.length));
-  }
+  const tracking = trackingSnapshot(value.tracking, value.remote, localDocker);
   if (action === 'git_push') {
     if (typeof value.branch !== 'string' || typeof value.oid !== 'string' || !/^[a-f0-9]{40}$/.test(value.oid)) invalid();
     assertBranch(value.branch);
     if (intent.branch !== undefined && intent.branch !== value.branch) invalid();
-    bundleBytes(value.contents);
+    if (localDocker) localGitBundle(value.contents);
+    else bundleBytes(value.contents);
   } else if (value.branch !== undefined || value.oid !== undefined || value.contents !== undefined) invalid();
 
   return {
-    action, intent, remote: value.remote, repositorySha256: value.repositorySha256, tracking: tracking as Record<string, string>,
+    action, intent, remote: value.remote, repositorySha256: value.repositorySha256, tracking,
     ...(action === 'git_push' ? { branch: value.branch as string, oid: value.oid as string, contents: value.contents as GitBundle } : {})
   };
 }
 
-export function fetchDelivery(input: unknown): FetchDelivery {
-  const value = fields(input, ['preparation', 'branch', 'oid', 'contents']), preparation = remotePreparation(value.preparation);
+export function fetchDelivery(input: unknown, localDocker = false): FetchDelivery {
+  const value = fields(input, ['preparation', 'branch', 'oid', 'contents', ...(localDocker ? ['fetchedHeads'] : [])]);
+  const preparation = remotePreparation(value.preparation, localDocker);
   if (preparation.action !== 'git_fetch' || typeof value.branch !== 'string' || typeof value.oid !== 'string' || !/^[a-f0-9]{40}$/.test(value.oid)) invalid();
   assertBranch(value.branch);
   if (preparation.intent.branch !== undefined && preparation.intent.branch !== value.branch) invalid();
-  bundleBytes(value.contents);
-  return { preparation, branch: value.branch, oid: value.oid, contents: value.contents as GitBundle };
+  if (localDocker) localGitBundle(value.contents);
+  else bundleBytes(value.contents);
+  const fetchedHeads = value.fetchedHeads;
+  if (fetchedHeads !== undefined && (typeof fetchedHeads !== 'number' || !Number.isInteger(fetchedHeads)
+    || fetchedHeads < 1 || fetchedHeads > 256)) invalid();
+  return { preparation, branch: value.branch, oid: value.oid, contents: value.contents as GitBundle,
+    ...(fetchedHeads !== undefined ? { fetchedHeads } : {}) };
+}
+
+export function pushBaselines(input: unknown): readonly string[] {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 256
+    || input.some(oid => typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid))) invalid();
+  return input;
 }
 
 export function fields(input: unknown, keys: readonly string[]): Record<string, unknown> {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { launchRunner } from './RunnerFixture.js';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -97,7 +98,9 @@ async function startActive(fixture: Awaited<ReturnType<typeof createFixture>>, s
 }
 
 async function createFixture(context: TestContext) {
-  const name = `gaia-runner-fault-${randomUUID()}`;
+  const runId = randomUUID();
+  const name = `gaia-runner-fault-${runId}`;
+  let stop = async () => {};
   const volumes = [`${name}-files`, `${name}-state`];
   const docker = async (...args: string[]) => (await execute('docker', args, { timeout: 15_000, windowsHide: true })).stdout;
   const server = createServer((_request, response) => response.writeHead(404).end());
@@ -105,8 +108,7 @@ async function createFixture(context: TestContext) {
   const createdVolumes: string[] = [];
   context.after(async () => {
     try {
-      const owned = (await docker('ps', '-aq', '--filter', `label=gaia.runner-fault=${name}`)).trim();
-      if (owned) await docker('rm', '--force', name);
+      await stop();
     } finally {
       for (const socket of sockets.clients) socket.terminate();
       await new Promise<void>(resolve => sockets.close(() => resolve()));
@@ -124,7 +126,7 @@ async function createFixture(context: TestContext) {
     createdVolumes.push(volume);
   }
   const connection = async (): Promise<WebSocket> => {
-    const [socket] = await once(sockets, 'connection', { signal: AbortSignal.timeout(10_000) });
+    const [socket] = await once(sockets, 'connection', { signal: AbortSignal.timeout(15_000) });
     return socket;
   };
   const read = (filename: string) => docker('exec', name, 'cat', filename);
@@ -139,21 +141,15 @@ async function createFixture(context: TestContext) {
     async start(): Promise<WebSocket> {
       const connected = connection();
       void connected.catch(() => undefined);
-      await docker('run', '--detach', '--name', name, '--label', `gaia.runner-fault=${name}`,
-        '--add-host', 'host.docker.internal:host-gateway',
-        '--mount', `type=volume,source=${volumes[0]},target=/workspace`,
-        '--mount', `type=volume,source=${volumes[1]},target=/workspace-state`,
-        ...Object.entries({ WORKSPACE_DIR: '/workspace', WORKSPACE_STATE_DIR: '/workspace-state',
-          BACKEND_WS_URL: `ws://host.docker.internal:${port}/runner`, BACKEND_HTTP_URL: `http://host.docker.internal:${port}/api`,
-          RUN_ID: name, RUN_TOKEN: 'fixture-access', RUN_REFRESH_TOKEN: 'fixture-refresh', RUN_GENERATION: '1',
-          RUN_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
-        }).flatMap(([key, value]) => ['--env', `${key}=${value}`]), image!);
+      stop = await launchRunner({ image, name, runId, token: 'fixture-access',
+        workspace: volumes[0]!, state: volumes[1]!,
+        websocketUrl: `ws://host.docker.internal:${port}/runner`, httpUrl: `http://host.docker.internal:${port}/api` });
       return connected;
     },
     async kill(): Promise<void> {
       await docker('kill', '--signal', 'KILL', name);
       assert.equal((await docker('inspect', '--format', '{{.State.ExitCode}}', name)).trim(), '137');
-      await docker('rm', name);
+      await stop();
     },
     async disconnect(socket: WebSocket): Promise<WebSocket> {
       const connected = connection();
@@ -173,7 +169,7 @@ async function createFixture(context: TestContext) {
       });
       return record(id);
     },
-    async release(): Promise<void> { await docker('exec', name, 'touch', '/workspace/release'); },
+    async release(): Promise<void> { await docker('exec', name + '-workload', 'touch', '/workspace/release'); },
   };
 }
 

@@ -8,6 +8,7 @@ import { inject, injectable, optional } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import {
   parseWorkspaceRunnerProvider,
+  sameWorkspaceRunnerBinding,
   hasWorkspaceExecutionExpired,
   WorkspaceRun,
   WorkspaceRunnerProvider,
@@ -21,6 +22,7 @@ import { JwtService } from "../../../../shared/interfaces/JwtService.js";
 import CoreTypes from "../../../../core/infrastructure/di/types.js";
 import { ConfigService } from "@gaia-framework/config";
 import crypto from "node:crypto";
+import { localDockerGuiRequested } from '../../domain/policies/LocalDockerProfile.js';
 import { workspaceVncPorts } from "./workspaceVncPorts.js";
 import { VncPasswordCache } from "../../../../core/infrastructure/ai/tools/implementations/workspace-gui/cache/VncPasswordCache.js";
 import { WorkspaceRunnerProviderService } from "../../domain/ports/providers/WorkspaceRunnerProviderService.js";
@@ -85,14 +87,19 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
 
     if (args.durable) return this.requireDurableService().start(args, placement);
 
+    // Tool callers may omit the conversation. Bind it once to the owner-checked parent at admission.
+    const conversationId = args.conversationId ?? (provider === 'docker' && args.parentRunId
+      ? (await this.lifecycle?.getRunState(args.parentRunId, args.userId))?.conversationId : undefined);
     const runId = uuidv4();
     const maxDurationMs = args.maxDurationMs ?? 3_600_000;
     const tokenGraceSeconds = this.configService.getOptionalNumber('workspace-executor.tokenGraceSeconds') ?? 300;
-    const runToken = this.getRunToken(runId, args.userId, Math.ceil(maxDurationMs / 1000) + tokenGraceSeconds);
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const ttl = Math.ceil(maxDurationMs / 1000) + tokenGraceSeconds;
+    const runToken = this.getRunToken(runId, args.userId, ttl, issuedAt, provider);
 
     let vncPassword: string | undefined;
 
-    if (args.runnerImage.includes("gui")) {
+    if (provider === 'docker' ? localDockerGuiRequested(args) : args.runnerImage.includes("gui")) {
       vncPassword = crypto.randomBytes(12).toString("base64").replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
       await this.vncPasswordCache.set(runId, vncPassword, 28800); // Stores in cache for 8 hours
     }
@@ -101,11 +108,12 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
       id: runId,
       userId: args.userId,
       parentRunId: args.parentRunId,
-      conversationId: args.conversationId,
+      conversationId,
       status: "starting",
       runnerImage: args.runnerImage,
       runnerProvider: args.runnerProvider,
       ...(placement ? { placement } : {}),
+      ...(vncPassword && provider === 'docker' ? { gui: true } : {}),
       ...(computer ? { computerId: computer.id } : {}),
       metadata: args.metadata,
       expiresAt: args.expiresAt,
@@ -117,11 +125,15 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     const envVars: Record<string, string> = {
       RUN_ID: runId,
       RUN_TOKEN: runToken,
+      RUN_TOKEN_EXPIRES_AT: new Date((issuedAt + ttl) * 1000).toISOString(),
       RUNNING_IN_DOCKER: "true",
       WORKSPACE_DIR: '/workspace',
       BACKEND_HTTP_URL: this.configService.getString('workspace-executor.callbackHttpUrl'),
       BACKEND_WS_URL: this.configService.getString('workspace-executor.callbackWebSocketUrl'),
     };
+    if (provider === 'docker') {
+      envVars.GAIA_LOCAL_ARTIFACT_TOTAL_BYTES = String(this.configService.getOptionalNumber('workspace-executor.artifacts.maxTotalBytes') ?? 262_144_000);
+    }
     if (vncPassword) envVars["VNC_PASSWORD"] = vncPassword;
 
     let result: Awaited<ReturnType<WorkspaceRunnerProviderService["startWorkspace"]>>;
@@ -171,10 +183,16 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
   }
 
   usesIsolatedGit(run: WorkspaceRun): boolean {
-    if (!run.durable || !run.computerId) return false;
-    if (run.gui) return this.usesGuiActivities(run);
-    if (!this.profiles || !run.placement) throw new WorkspaceRunAuthenticationError('Current Computer placement required');
-    return Boolean(this.profiles.resolvePlacement(run.placement).machine);
+    if (this.isLocalDocker(run)) return true;
+    if (run.runnerProvider !== 'docker' || !run.durable || !run.computerId) return false;
+    return !run.gui || this.usesGuiActivities(run);
+  }
+
+  private isLocalDocker(run: WorkspaceRun): boolean {
+    if (run.runnerProvider !== 'docker') return false;
+    if (!run.placement && !run.computerId) return true;
+    if (!this.profiles || run.placement?.provider !== 'docker') throw new WorkspaceRunAuthenticationError('Current Computer placement required');
+    return !this.profiles.resolvePlacement(run.placement).machine;
   }
 
   async withPrivateGuiActivity<T>(run: WorkspaceRun, action: string, perform: () => Promise<T>): Promise<T> {
@@ -215,14 +233,15 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
       throw new Error("Workspace run has already reached a different terminal state");
     }
 
-    if (run.runnerImage && run.runnerImage.includes("gui")) {
+    if (run.gui || run.runnerImage?.includes("gui")) {
       await this.vncPasswordCache.delete(runId);
     }
 
     // Stop/remove container if still running
     if (run.runnerId) {
       try {
-        await this.runnerProviderService.stopWorkspace(run.runnerId, run.placement ?? { provider: run.runnerProvider });
+        const candidateName = run.runnerProvider === 'docker' ? `gaia-workspace-${run.id}-1` : undefined;
+        await this.runnerProviderService.stopWorkspace(run.runnerId, run.placement ?? { provider: run.runnerProvider }, undefined, candidateName);
       } catch {
         console.log(`Container ${run.runnerId} already stopped or not found, skipping stop command`);
       }
@@ -274,10 +293,13 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
   }
 
   async verifyRunTokenAndGetRun(runToken: string, transport?: 'standard-socket'): Promise<WorkspaceRun> {
-    const { run } = await this.verifyRunnerCredential(runToken);
+    const { run, localSupervisor } = await this.verifyRunnerCredential(runToken);
     if (transport === 'standard-socket' && run.durable && run.gui && run.placement
       && this.requireDurableService().requiresPrivateGuiTransport(run)) {
       throw new WorkspaceRunAuthenticationError('Private GUI transport is required for this machine workspace');
+    }
+    if (transport === 'standard-socket' && localSupervisor !== this.isLocalDocker(run)) {
+      throw new WorkspaceRunAuthenticationError('Current supervisor credential required');
     }
     return run;
   }
@@ -286,12 +308,21 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     return this.verifyRunningMachineCredential(runToken, 'gui');
   }
 
-  async verifyIsolatedGitRunnerCredential(runToken: string): Promise<{ readonly run: WorkspaceRun; readonly expiresAt: string }> {
-    return this.verifyRunningMachineCredential(runToken, 'git');
+  async verifyIsolatedGitRunnerCredential(runToken: string) {
+    const credential = await this.verifyRunnerCredential(runToken);
+    const { run, expiresAt, localSupervisor } = credential;
+    if (!this.isLocalDocker(run)) return this.verifyRunningMachineCredential(runToken, 'git', credential);
+    // An earlier single-container credential must never authorize a new supervisor command.
+    if (!localSupervisor || !expiresAt || run.status !== 'running' || !run.parentRunId) {
+      throw new WorkspaceRunAuthenticationError('Current local supervisor credential required');
+    }
+    await this.requireGuiParentAuthority(run);
+    return Object.freeze({ run: Object.freeze({ ...run }), expiresAt, localSupervisor: true });
   }
 
-  private async verifyRunningMachineCredential(runToken: string, purpose: 'gui' | 'git') {
-    const original = await this.verifyRunnerCredential(runToken), run = { ...original.run };
+  private async verifyRunningMachineCredential(runToken: string, purpose: 'gui' | 'git',
+    verified?: { run: WorkspaceRun; expiresAt?: string }) {
+    const original = verified ?? await this.verifyRunnerCredential(runToken), run = { ...original.run };
     const eligible = purpose === 'gui' ? run.gui === true : this.usesIsolatedGit(run);
     if (!run.durable || !eligible || run.status !== 'running' || !run.parentRunId
       || !Number.isSafeInteger(run.generation) || Number(run.generation) < 1 || !original.expiresAt) {
@@ -304,7 +335,7 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     }
     catch { throw new WorkspaceRunAuthenticationError('Current private GUI machine authority required'); }
     const current = await this.verifyRunnerCredential(runToken);
-    if (current.expiresAt !== original.expiresAt || current.run.status !== 'running' || !sameGuiRunnerBinding(run, current.run)) {
+    if (current.expiresAt !== original.expiresAt || current.run.status !== 'running' || !sameWorkspaceRunnerBinding(run, current.run)) {
       throw new WorkspaceRunAuthenticationError('GUI machine authority changed');
     }
     await this.requireGuiParentAuthority(current.run);
@@ -344,7 +375,7 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     return Object.freeze({ run: Object.freeze({ ...current.run }), expiresAt: original.expiresAt });
   }
 
-  private async verifyRunnerCredential(runToken: string): Promise<{ run: WorkspaceRun; expiresAt?: string }> {
+  private async verifyRunnerCredential(runToken: string): Promise<{ run: WorkspaceRun; expiresAt?: string; localSupervisor: boolean }> {
     const secret = this.configService.getOptionalString('workspace-executor.jwtSecret');
     if (!secret) throw new Error("workspace-executor.jwtSecret is not set");
 
@@ -382,7 +413,7 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     const expiresAt = typeof exp === 'number' && Number.isSafeInteger(exp) && exp > 0
       && exp * 1000 > Date.now() && Number.isSafeInteger(exp * 1000) && exp * 1000 <= 8_640_000_000_000_000
       ? new Date(exp * 1000).toISOString() : undefined;
-    return { run, ...(expiresAt ? { expiresAt } : {}) };
+    return { run, localSupervisor: payload.localSupervisor === true, ...(expiresAt ? { expiresAt } : {}) };
   }
 
   async getVncPassword(runId: string, userId: string): Promise<string | undefined> {
@@ -434,12 +465,12 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
     return this.durableWorkspaces;
   }
 
-  private getRunToken(runId: string, userId: string, ttlSeconds: number = 3600): string {
+  private getRunToken(runId: string, userId: string, ttlSeconds: number, issuedAt: number, provider: WorkspaceRunnerProvider): string {
     const secret = this.configService.getOptionalString('workspace-executor.jwtSecret');
     if (!secret) throw new Error("workspace-executor.jwtSecret is not set");
 
     return this.jwtService.sign(
-      { scope: "runner", ownerId: userId },
+      { scope: "runner", ownerId: userId, iat: issuedAt, ...(provider === 'docker' && { localSupervisor: true }) },
       secret,
       {
         algorithm: "HS256",
@@ -467,10 +498,3 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
 }
 
 const TERMINAL_WORKSPACE_RUN_STATUSES = new Set(["completed", "failed", "cancelled", "timeout", "retained", "deleting", "deleted"]);
-
-function sameGuiRunnerBinding(one: WorkspaceRun, two: WorkspaceRun): boolean {
-  const tuple = (run: WorkspaceRun) => [run.id, run.userId, run.parentRunId, run.conversationId, run.computerId,
-    run.generation, run.runnerId, run.runnerProvider, run.durable, run.gui, run.placement?.provider,
-    run.placement?.profileId, run.placement?.profileRevision];
-  return JSON.stringify(tuple(one)) === JSON.stringify(tuple(two));
-}

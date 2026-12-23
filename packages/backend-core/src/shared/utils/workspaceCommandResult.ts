@@ -6,6 +6,20 @@ export interface WorkspaceCommandResponse {
   error?: string;
 }
 
+/** Only call after matching the completed journal's command ID, action and request hash.
+ * Never forward free-form runner errors or infer that a push is safe to replay. */
+export function managedGitRefusalMessage(response: WorkspaceCommandResponse): string | undefined {
+  if ((response.action !== 'git_fetch' && response.action !== 'git_push') || response.success !== false
+    || Object.keys(response).length !== 4
+    || !['id', 'action', 'success', 'error'].every(field => Object.hasOwn(response, field))) return undefined;
+  if (response.error === 'Isolated remote Git refused before effects') {
+    return 'Managed Git remote operation was refused before effects.';
+  }
+  const fetchRequired = 'Remote branch objects unavailable. Run workspace_git_fetch before retrying the push.';
+  if (response.action === 'git_push' && response.error === fetchRequired) return fetchRequired;
+  return undefined;
+}
+
 export interface CompletedWorkspaceShellResponse extends WorkspaceCommandResponse {
   action: 'exec';
   payload: {

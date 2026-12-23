@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { launchRunner } from './RunnerFixture.js';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -8,8 +8,6 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ActionResponse } from '@gaia-framework/action-executor-core';
 
@@ -23,8 +21,6 @@ interface Upload {
 interface RunnerReply extends ActionResponse<Record<string, unknown>> {
   runId: string;
 }
-
-const run = promisify(execFile);
 
 async function startRunner(context: TestContext) {
   const tempRoot = await realpath(tmpdir());
@@ -48,7 +44,7 @@ async function startRunner(context: TestContext) {
   const containerName = `gaia-workspace-test-${randomBytes(8).toString('hex')}`;
   const runnerRoot = image ? '/workspace' : workspace;
   const runnerPaths = image ? path.posix : path;
-  const runId = 'transport-test-run';
+  const runId = randomUUID();
   const uploads: Upload[] = [];
   const server = createServer(async (request, response) => {
     if (request.url !== `/api/v1/workspaces/runs/${runId}/artifacts`) {
@@ -89,45 +85,12 @@ async function startRunner(context: TestContext) {
   const address = server.address() as AddressInfo;
   const connection = once(sockets, 'connection', { signal: AbortSignal.timeout(15_000) });
   const callbackHost = image ? 'host.docker.internal' : '127.0.0.1';
-  const args = image ? [
-    'run', '--rm', '--name', containerName,
-    '--mount', `type=bind,source=${workspace},target=/workspace`,
-    '--env', 'RUN_ID', '--env', 'RUN_TOKEN', '--env', 'WORKSPACE_DIR',
-    '--env', 'BACKEND_WS_URL', '--env', 'BACKEND_HTTP_URL', image,
-  ] : [fileURLToPath(new URL('../index.js', import.meta.url))];
-  const child = spawn(image ? 'docker' : process.execPath, args, {
-    env: {
-      ...process.env,
-      WORKSPACE_DIR: runnerRoot,
-      BACKEND_WS_URL: `ws://${callbackHost}:${address.port}/runner`,
-      BACKEND_HTTP_URL: `http://${callbackHost}:${address.port}/api/v1`,
-      RUN_ID: runId,
-      RUN_TOKEN: token,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  child.stdout.on('data', chunk => { output = (output + String(chunk)).slice(-4000); });
-  child.stderr.on('data', chunk => { output = (output + String(chunk)).slice(-4000); });
-  stopChild = async () => {
-    if (image && child.pid) {
-      assert.ok(containerName.startsWith('gaia-workspace-test-'));
-      await run('docker', ['rm', '--force', containerName]).catch(error => {
-        if (!String(error.stderr).includes('No such container')) throw error;
-      });
-    }
-    if (child.pid && child.exitCode === null && child.signalCode === null) {
-      const stopped = once(child, 'exit');
-      child.kill();
-      await stopped;
-    }
-  };
-
-  const [socket, request] = await Promise.race([
-    connection,
-    once(child, 'exit').then(() => { throw new Error(`Runner exited before connecting: ${output}`); }),
-  ]);
-  assert.equal(request.headers.authorization, `Bearer ${token}`, output);
+  void connection.catch(() => undefined);
+  stopChild = await launchRunner({ image, workspace, name: containerName, runId, token,
+    websocketUrl: `ws://${callbackHost}:${address.port}/runner`, httpUrl: `http://${callbackHost}:${address.port}/api/v1` });
+  const [socket, request] = await connection;
+  assert.equal(request.headers.authorization, `Bearer ${token}`);
+  assert.equal(request.headers['x-gaia-workspace-generation'], undefined);
 
   return {
     socket: socket as WebSocket,
@@ -176,6 +139,11 @@ test('compiled runner preserves working directory across file and shell commands
   const shell = await invoke(runner.socket, 'exec', { command: runner.shellPwd });
   assert.equal(shell.success, true, shell.error);
   assert.equal(String(shell.payload?.stdout).trim(), nested);
+
+  // The ephemeral Git receipt journal must not enable durable-only shell commands.
+  const asynchronous = await invoke(runner.socket, 'exec', { command: runner.shellPwd, async: true });
+  assert.equal(asynchronous.success, false);
+  assert.match(asynchronous.error ?? '', /Durable workspace required/);
 
   const outside = await invoke(runner.socket, 'read_file', { path: runner.outside });
   assert.equal(outside.success, false);

@@ -169,7 +169,7 @@ async function saveSql(fixture: FaultJourney, runId: string, name: string) {
 
 interface CommandReceipt { id: string; status: string; [key: string]: unknown }
 async function readJournal(workspace: WorkspaceRun, image: string): Promise<CommandReceipt[]> {
-  assert.equal(workspace.stateStorageId, `gaia-workspace-state-${workspace.id}`);
+  assert.equal(workspace.stateStorageId, `gaia-workspace-private-${workspace.id}`);
   const name = `gaia-fault-journal-${randomUUID()}`;
   try {
     const output = await dockerCommand(['run', '--name', name, '--network', 'none', '--read-only',
@@ -190,7 +190,7 @@ export async function preserveFaultWorkspaces(directory: string, infrastructure?
   const preserved: string[] = [];
   for (const container of await docker.listContainers({ all: true })) {
     if (!workspaceIds.some(id => /^[a-f0-9-]{36}$/.test(id)
-      && container.Names.some(name => new RegExp(`^/gaia-workspace-${id}-[0-9]+$`).test(name)))) continue;
+      && container.Names.some(name => new RegExp(`^/gaia-workspace-${id}-[0-9]+(?:-workload)?$`).test(name)))) continue;
     if (container.State === 'running') await docker.getContainer(container.Id).stop({ t: 5 });
     preserved.push(container.Id);
   }

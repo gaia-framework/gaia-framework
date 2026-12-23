@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionEnvironment, ActionRequest, ActionResponse } from '@gaia-framework/action-executor-core';
-import { ActionFrameDecoder, directory, encodeFrame, parseCancel, parseExecute, type ActionBinding, type WorkloadFrame } from '../protocol/ActionFrames.js';
+import { ActionFrameDecoder, ActionFrameTooLargeError, directory, encodeFrame, parseCancel, parseExecute, type ActionBinding, type WorkloadFrame } from '../protocol/ActionFrames.js';
 import { shellOutputLimit } from '../protocol/ShellOutputLimit.js';
 
 interface ActionHandler { handleMessage(request: ActionRequest, context: { env: ActionEnvironment; sendResp: (response: ActionResponse) => void }): Promise<void> }
@@ -18,7 +18,7 @@ export class WorkloadActionServer {
 
   constructor(private readonly socketPath: string, private readonly binding: ActionBinding,
     private readonly rootDir: string, private readonly handler: ActionHandler, private readonly gui = false,
-    private readonly maximumOutputBytes = shellOutputLimit()) { }
+    private readonly maximumOutputBytes = shellOutputLimit(), private readonly localDocker = false) { }
 
   async start(): Promise<void> {
     if (this.server) throw new Error('Workload server already started');
@@ -83,7 +83,15 @@ export class WorkloadActionServer {
   }
 
   private async execute(socket: Socket, request: ActionRequest, relativeDirectory: string, unlimited: boolean, controller: AbortController): Promise<void> {
-    const root = await realpath(this.rootDir), current = await realpath(path.resolve(root, relativeDirectory));
+    const root = await realpath(this.rootDir);
+    const current = await this.workingDirectory(root, relativeDirectory, request);
+    if (!current) {
+      this.send(socket, { version: 1, kind: 'result', workingDirectory: relativeDirectory,
+        response: { id: request.id, action: request.action, success: false,
+          error: 'Workspace directory is unavailable. Use cd with an absolute workspace path.' } });
+      socket.end();
+      return;
+    }
     const relative = path.relative(root, current).split(path.sep).join('/') || '.';
     if (!directory(relative)) throw new Error('Workload directory escapes root');
     if (controller.signal.aborted) {
@@ -126,12 +134,42 @@ export class WorkloadActionServer {
     if (!replied) throw new Error('Workload returned no action result');
   }
 
+  private async workingDirectory(root: string, relative: string, request: ActionRequest): Promise<string | undefined> {
+    // A shell command may have renamed the previous directory. Absolute paths still
+    // go through the core action's workspace checks and only a successful cd changes cwd.
+    if (this.localDocker && independentOfDirectory(request)) return root;
+    try { return await realpath(path.resolve(root, relative)); }
+    catch (error) {
+      if (!this.localDocker || !['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      return undefined;
+    }
+  }
+
   private send(socket: Socket, frame: WorkloadFrame): void {
     if (socket.destroyed || socket.writableEnded) return;
     if (socket.writableLength > 2 * 1024 * 1024) {
       socket.destroy();
       return;
     }
-    socket.write(encodeFrame(frame));
+    try { socket.write(encodeFrame(frame)); }
+    catch (error) {
+      if (!this.localDocker || !(error instanceof ActionFrameTooLargeError) || frame.kind !== 'result'
+        || !['read_file', 'list_files', 'tree'].includes(frame.response.action)) throw error;
+      const { id, action } = frame.response;
+      socket.write(encodeFrame({ ...frame, response: { id, action, success: false,
+        error: 'Workspace result exceeds the 16 MiB action limit. Request a smaller file or directory.' } }));
+    }
+  }
+}
+
+function independentOfDirectory(request: ActionRequest): boolean {
+  const payload = request.payload as Record<string, unknown> | undefined;
+  const absolute = (value: unknown) => typeof value === 'string' && path.isAbsolute(value);
+  switch (request.action) {
+    case 'cd': case 'list_files': case 'tree': return absolute(payload?.dirPath ?? payload?.path);
+    case 'read_file': case 'write_file': case 'delete_file': return absolute(payload?.filePath ?? payload?.path);
+    case 'move_file': return absolute(payload?.sourcePath) && absolute(payload?.destinationPath);
+    case 'exec': return absolute(payload?.cwd);
+    default: return request.action.startsWith('gui_') || request.action === 'get_operating_system';
   }
 }

@@ -9,12 +9,18 @@ Use Node 24 and the repository's installed Yarn dependencies.
 The `WorkspaceRecoveryDocker.acceptance.ts` suite can exercise the new profile router
 with `GAIA_WORKSPACE_EXECUTION_PROFILE_ACCEPTANCE=true` and persisted Computer admission
 with `GAIA_WORKSPACE_COMPUTER_ACCEPTANCE=true`. Leave the profile flag false to verify
-the unchanged legacy provider configuration with Computer bindings. The Computer mode
+the built-in Local Docker profile with Computer bindings. The Computer mode
 also exercises simultaneous workspaces with separate storage on the same logical Computer.
 Each invocation uses a fresh SQLite database and generated workspace/storage identities;
 receipts include those identities and retain failed state. These are local Docker gates,
 not VM or hostile-public-user isolation qualification.
 
+
+To exercise desktop reconnection and journal migration, set `WORKSPACE_EXECUTOR_GUI_TEST_IMAGE`
+to the matching GUI image. Point `WORKSPACE_EXECUTOR_PREVIOUS_TEST_IMAGE` and
+`WORKSPACE_EXECUTOR_PREVIOUS_GUI_TEST_IMAGE` at previous headless and desktop images
+available on the local daemon. The suite creates a disposable checkout
+and state volume. It never needs an existing user workspace.
 
 ## Full Task Run and workspace retention
 

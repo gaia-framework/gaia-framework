@@ -1,7 +1,9 @@
 import { WorkspaceGuiControlNotAdmittedError } from '../../../../../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import type { RoutedWorkspaceExpectation } from '../../../../../../shared/application/services/routing/RoutedSocketInvocationRouter.js';
 import type { WorkspaceRun } from '../../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
+import { randomBytes } from 'node:crypto';
 import { workspaceCommandId } from '../../../../../../shared/utils/workspaceCommandIdentity.js';
+import { workspaceClonePayload } from '../../../../../../shared/utils/workspaceToolCommand.js';
 import { RunRecoveryRequiredError } from '../../../../../domain/errors/RunRecoveryRequiredError.js';
 import { inject, injectable } from "inversify";
 import { WorkspaceRunAppService } from "../../../../../../shared/application/services/workspaces/WorkspaceRunAppService.js";
@@ -16,7 +18,7 @@ import { parseWorkspaceRunnerProvider } from "../../../../../../shared/domain/mo
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { waitForRoutedSocket } from '../../../../../../shared/runtime/waitForRoutedSocket.js';
 import { recoverWorkspaceCommandResponse } from '../../../../../../shared/runtime/workspaces/readWorkspaceCommandJournal.js';
-import { isCompletedWorkspaceShellResponse, isWorkspaceShellCommandResult, workspaceCommandOutput } from '../../../../../../shared/utils/workspaceCommandResult.js';
+import { isCompletedWorkspaceShellResponse, isWorkspaceShellCommandResult, managedGitRefusalMessage, workspaceCommandOutput } from '../../../../../../shared/utils/workspaceCommandResult.js';
 
 @injectable()
 export class WorkspaceToolService {
@@ -159,10 +161,7 @@ export class WorkspaceToolService {
 
   async gitClone(runId: string, repoUrl: string, userId: string, context?: ToolExecutionContext, branch?: string, directory?: string, cwd?: string) {
     const run = await this.requireAuthority(runId, userId, context);
-    const payload: any = { repoUrl };
-    if (branch) payload.branch = branch;
-    if (cwd) payload.cwd = cwd;
-    if (directory) payload.directory = directory;
+    const payload = workspaceClonePayload({ repoUrl, branch, directory, cwd });
 
     this.loggerService.info(`workspace_git_clone: runId=${runId}`);
 
@@ -250,6 +249,8 @@ export class WorkspaceToolService {
     workspaceExpectation?: RoutedWorkspaceExpectation,
   ): Promise<T> {
     const idempotencyKey = invocationIdempotencyKey(context, action);
+    // Git permits bind to a journal ID even for a single-use, non-replayable invocation.
+    const commandId = idempotencyKey ?? (action.startsWith('git_') ? randomBytes(32).toString('hex') : undefined);
     if (idempotencyKey) {
       const started = Date.now();
       await waitForRoutedSocket(this.invocationRouter, runId, timeoutMs, context?.abortSignal);
@@ -259,7 +260,7 @@ export class WorkspaceToolService {
     try {
       const result = await this.invocationRouter.invoke<T>({
         targetId: runId, action, payload, timeoutMs,
-        abortSignal: context?.abortSignal, idempotencyKey,
+        abortSignal: context?.abortSignal, idempotencyKey: commandId,
         ...(idempotencyKey ? { replayOnReconnect: true } : {}),
         ...(workspaceExpectation ? { workspaceExpectation, workspaceGuiFreshClaim: context?.workspaceGuiFreshClaim } : {}),
       });
@@ -269,13 +270,13 @@ export class WorkspaceToolService {
         throw new ToolExecutionFailure('workspace_gui_control_held', false, 'not_executed',
           'Workspace command was refused before execution because GUI control belongs to the human controller.');
       }
-      if (!idempotencyKey) throw error;
-      if (isInvocationAborted(context)) {
+      if (commandId && isInvocationAborted(context)) {
         await this.invocationRouter.invoke({
-          targetId: runId, action: 'exec_cancel', payload: { commandId: idempotencyKey }, timeoutMs: 3_000,
+          targetId: runId, action: 'exec_cancel', payload: { commandId }, timeoutMs: 3_000,
         }).catch(() => undefined);
         throw error;
       }
+      if (!idempotencyKey) throw error;
       return this.recoverCommand<T>(runId, idempotencyKey, action, payload, error, context?.abortSignal, workspaceExpectation);
     }
   }
@@ -287,15 +288,8 @@ export class WorkspaceToolService {
     const response = await recoverWorkspaceCommandResponse(this.invocationRouter, runId, commandId, action, payload, signal, workspaceExpectation);
     if (!response) throw new RunRecoveryRequiredError('workspace_command_unresolved', { cause: originalError });
     if (!response.success && !isCompletedWorkspaceShellResponse(response)) {
-      // The matching completed journal authenticates id/action/requestHash above.
-      // Only this closed supervisor response proves that remote Git effects never began.
-      if ((action === 'git_fetch' || action === 'git_push') && response.success === false
-        && response.error === 'Isolated remote Git refused before effects'
-        && Object.keys(response).length === 4
-        && ['id', 'action', 'success', 'error'].every(field => Object.hasOwn(response, field))) {
-        throw new ToolExecutionFailure('managed_git_remote_refused', false, 'not_executed',
-          'Managed Git remote operation was refused before effects.');
-      }
+      const refusal = managedGitRefusalMessage(response);
+      if (refusal) throw new ToolExecutionFailure('managed_git_remote_refused', false, 'not_executed', refusal);
       throw new Error('Workspace command failed');
     }
     return workspaceCommandOutput(payload, response) as T;
