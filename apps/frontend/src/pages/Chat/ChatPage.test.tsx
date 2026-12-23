@@ -202,8 +202,12 @@ vi.mock('../../components/Chat/ChatWorkspaceDesktop', () => ({
   },
 }));
 
+const composerProps = vi.fn();
 vi.mock('../../components/Chat/InputArea/InputArea', () => ({
-  default: ({ desktopActions }: { desktopActions?: React.ReactNode }) => <div data-testid="input-area">{desktopActions}</div>,
+  default: (props: { desktopActions?: React.ReactNode; onMessageAccepted?: () => void }) => {
+    composerProps(props);
+    return <div data-testid="input-area">{props.desktopActions}</div>;
+  },
 }));
 
 describe('ChatPage', () => {
@@ -278,6 +282,29 @@ describe('ChatPage', () => {
 
     return { runChatService, pendingApproval, pendingRuns, record, conversation, messageActions, recovery, setPendingRunApproval, clearPendingRun };
   };
+
+  it('leaves only the source being viewed when a local send is accepted', async () => {
+    const { conversation } = setupApproval();
+    const onExitSource = vi.fn();
+    const getPage = vi.fn().mockResolvedValue({ messages: [], atLatest: false });
+    useServicesMock.mockReturnValue({ messageService: { getPage } });
+    useConversationMock.mockReturnValue({
+      ...conversation, currentConversation: { id: 'conversation-1', messagePagingSupported: true },
+    });
+    useRunActivityMock.mockReturnValue({ pendingRuns: new Map(), isConversationWaiting: () => false });
+    const page = (id: string) => <MemoryRouter>
+      <ChatPage search={'?messageId=' + id} onExitSource={onExitSource} />
+    </MemoryRouter>;
+    const view = render(page('first'));
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(1));
+    const earlier = composerProps.mock.lastCall![0].onMessageAccepted;
+    view.rerender(page('second'));
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(2));
+    earlier();
+    expect(onExitSource).not.toHaveBeenCalled();
+    composerProps.mock.lastCall![0].onMessageAccepted();
+    expect(onExitSource).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps the composer mounted and removes the welcome shortcuts when a chat opens', () => {
     const scenario = setupApproval();

@@ -568,7 +568,7 @@ const needsPersistedRefresh = (
   return latestConversationSequence > latestPersistedSequence;
 };
 
-const Chat: React.FC<{ search?: string }> = ({ search }) => {
+const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search, onExitSource }) => {
   const { conversationId } = useParams();
   const reviewRunId = React.useContext(ReviewCompanionRun);
   const [desktopMount, setDesktopMount] = useState<HTMLDivElement | null>(null);
@@ -673,6 +673,20 @@ const Chat: React.FC<{ search?: string }> = ({ search }) => {
       if (current?.hasUnread) void markConversationRead(current.id, through);
     },
   });
+  // Only an accepted local send should take a reader out of a historical window.
+  // A background response or an admission for a page already left must not move them.
+  const viewedRoute = useRef<string | undefined>(undefined);
+  const routeKey = JSON.stringify([activeConversationId, search]);
+  React.useLayoutEffect(() => {
+    viewedRoute.current = routeKey;
+    return () => { viewedRoute.current = undefined; };
+  }, [routeKey]);
+  const followAcceptedMessage = () => {
+    if (viewedRoute.current !== routeKey) return;
+    if (sourceId) onExitSource?.();
+    else if (paged && !viewport.following) viewport.latest();
+  };
+
   const activeMessages = useMemo(() => {
     if (!activeConversationId) return [];
     const tail = messages.get(activeConversationId) ?? [];
@@ -1522,7 +1536,8 @@ const Chat: React.FC<{ search?: string }> = ({ search }) => {
           </div>
         </div>
 
-        <InputArea routeConversationId={conversationId ?? null} onVoiceCallRequest={voice?.requestCall} voiceCallActive={voice?.active}
+        <InputArea routeConversationId={conversationId ?? null} onMessageAccepted={followAcceptedMessage}
+          onVoiceCallRequest={voice?.requestCall} voiceCallActive={voice?.active}
           desktopActions={activeConversationId && <ChatWorkspaceDesktop key={activeConversationId} conversationId={activeConversationId}
             messages={activeMessages} runs={conversationRuns} mount={desktopMount} />} />
         {showWelcome && (

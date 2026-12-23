@@ -268,6 +268,21 @@ describe('InputArea', () => {
     }
   });
 
+  it('returns to the live window once the current chat accepts a message', async () => {
+    const onMessageAccepted = vi.fn();
+    useServicesMock().runChatService.sendMessageWithRunStream.mockImplementation(
+      async (_text: string, _id: string, _opts: unknown, handlers: RunChatStreamHandlers) => {
+        expect(onMessageAccepted).not.toHaveBeenCalled();
+        await handlers.onRunCreated?.('run', 'conversation-1', 'trigger');
+        return { runId: 'run', finalStatus: 'completed', text: 'Done' };
+      },
+    );
+    render(<InputArea onMessageAccepted={onMessageAccepted} />);
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'Continue' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+    expect(onMessageAccepted).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a later draft when a send is accepted after switching chats', async () => {
     let accept!: () => Promise<void>;
     let finish!: (response: object) => void;
@@ -276,7 +291,8 @@ describe('InputArea', () => {
       accept = async () => { await handlers.onRunCreated?.('run', 'conversation-1', 'trigger'); };
       return new Promise(resolve => { finish = resolve; });
     });
-    const view = render(<InputArea />);
+    const onMessageAccepted = vi.fn();
+    const view = render(<InputArea onMessageAccepted={onMessageAccepted} />);
     const field = screen.getByPlaceholderText('Type your message');
     fireEvent.change(field, { target: { value: 'First draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
@@ -291,6 +307,7 @@ describe('InputArea', () => {
     await act(accept);
     await act(async () => { finish({ runId: 'run', finalStatus: 'completed', text: 'Done' }); });
     expect(field).toHaveValue('Other project');
+    expect(onMessageAccepted).not.toHaveBeenCalled();
     useConversationMock.mockReturnValue(original);
     view.rerender(<InputArea />);
     expect(field).toHaveValue('First draft');

@@ -52,6 +52,7 @@ import { blockedComputerStates } from '../../../hooks/computers/computerAvailabi
 
 interface InputAreaProps {
   routeConversationId?: string | null;
+  onMessageAccepted?: () => void;
   onVoiceCallRequest?: () => void;
   voiceCallActive?: boolean;
   desktopActions?: React.ReactNode;
@@ -66,7 +67,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions }) => {
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions, onMessageAccepted }) => {
   const {
     activeConversationId,
     addConversation,
@@ -556,6 +557,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         accepted = true;
         target.removeSubmitted(targetSubmission);
         target.update({ submitting: false });
+        if (visibleDraft.current === entry) onMessageAccepted?.();
       }, companion, images, mediaIds, painted?.selection);
     } catch (error) {
       if (!store.active) return;
