@@ -20,7 +20,7 @@ function containsMedia(value: unknown): boolean {
   const record = value as Record<string, unknown>;
   const type = record.type;
 
-  return type === 'image_url' || type === 'input_audio' || type === 'file'
+  return type === 'image_url' || type === 'video_url' || type === 'input_audio' || type === 'file'
     || type === 'image' || type === 'document'
     || Object.values(record).some(containsMedia);
 }

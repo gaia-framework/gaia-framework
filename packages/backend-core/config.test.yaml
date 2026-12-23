@@ -664,6 +664,12 @@ ai:
         enabled: ${BEDROCK_PROVIDER_ENABLED:-false}
         region: ${BEDROCK_REGION:-us-east-2}
         apiKey: ${AWS_BEARER_TOKEN_BEDROCK:-""}
+      zai:
+        enabled: ${Z_AI_LLM_PROVIDER_ENABLED:-false}
+        apiKey: ${Z_AI_API_KEY:-""}
+        apiUrl: ${Z_AI_API_URL:-https://api.z.ai/api/paas/v4}
+        requestTimeoutMs: ${Z_AI_REQUEST_TIMEOUT_MS:-180000}
+        maximumRetries: ${Z_AI_MAXIMUM_RETRIES:-1}
       opencode:
         enabled: ${OPENCODE_LLM_PROVIDER_ENABLED:-false}
         apiKey: ${OPENCODE_API_KEY:-""}

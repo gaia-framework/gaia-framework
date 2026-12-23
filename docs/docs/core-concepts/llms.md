@@ -18,6 +18,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Perplexity](#perplexity)
 - [Together AI](#together-ai)
 - [OpenCode](#opencode)
+- [Z.ai](#zai)
 - [Tool calling on Cohere and Cloudflare](#tool-calling-on-cohere-and-cloudflare)
 - [Retired GitHub Models service](#retired-github-models-service)
 - [OpenAI GPT-6 models and reasoning settings](#openai-gpt-6-models-and-reasoning-settings)
@@ -61,6 +62,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Ollama Cloud](#ollama-cloud)
 - [OpenAI](#openai-gpt-6-models-and-reasoning-settings)
 - [OpenCode](#opencode)
+- [Z.ai](#zai)
 - OpenRouter
 - [Perplexity](#perplexity)
 - [Requesty](#requesty)
@@ -92,6 +94,7 @@ The following routes are available in the bundled catalog.
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Z.ai | `Z_AI_API_KEY` | [GLM 5.4](#zai) through Z.ai Chat Completions |
 | Perplexity | `PERPLEXITY_API_KEY` | Agent API models discovered through the Responses-compatible endpoint, with optional cited web search |
 | Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
@@ -263,6 +266,28 @@ To test tool calling with your own key, run the following from the repository ro
 
 ```sh
 yarn workspace @gaia-framework/backend-core test:local-llm-providers --opencode
+```
+
+## Z.ai {#zai}
+
+To use [GLM 5.4](https://docs.z.ai/guides/llm/glm-5.4), set these variables on the backend and restart it.
+
+```dotenv
+Z_AI_LLM_PROVIDER_ENABLED=true
+Z_AI_API_KEY=your-zai-key
+Z_AI_API_URL=https://api.z.ai/api/paas/v4
+```
+
+Select **GLM 5.4 (Z.ai)** in the model picker or use `zai/glm-5.4` in a run. The URL is optional and defaults to the public API base shown above. GAIA appends `/chat/completions`. The provider is disabled by default and has its own credentials, timeout (`Z_AI_REQUEST_TIMEOUT_MS`, default 180000) and retry limit (`Z_AI_MAXIMUM_RETRIES`, default 1).
+
+- Reasoning is always on. Set effort to `low`, `high` or `max` (default). GLM 5.4 has a 1M context window and up to 128K output tokens.
+- GAIA supports streaming, function calls with approvals and JSON object output. Strict JSON Schema output is unavailable. GAIA preserves reasoning during tool continuations.
+- Attach JPEG or PNG images under 5 MiB each and up to 6000 pixels per side, or MP4 clips within GAIA's inline upload budget. GAIA sends the uploaded media inline to Z.ai. For documents, use GAIA's page selection. Standalone audio is unavailable.
+
+To verify your setup, run the following from the repository root. This makes billed requests with a test function, a green square and a JSON prompt. Optionally set `Z_AI_LIVE_TEST_VIDEO` to the absolute path of a synthetic MP4 showing a red screen followed by a blue screen to include video. The test sends that clip to Z.ai.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --zai
 ```
 
 ## Tool calling on Cohere and Cloudflare

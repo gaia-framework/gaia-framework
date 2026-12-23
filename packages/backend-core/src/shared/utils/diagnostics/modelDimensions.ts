@@ -3,12 +3,12 @@ const providers = new Set([
   'bfl', 'ideogram', 'sand-ai', 'vidu',
   'deepseek', 'empero', 'fireworks', 'foundry-local', 'google', 'groq', 'huggingface', 'lmstudio',
   'meta', 'minimax', 'mistral', 'nvidia', 'ollama', 'ollama-cloud', 'openai', 'opencode',
-  'openrouter', 'perplexity', 'requesty', 'togetherai', 'vertex', 'xai',
+  'openrouter', 'perplexity', 'requesty', 'togetherai', 'vertex', 'xai', 'zai',
 ]);
 const providerNames = new Map([
   ['amazon', 'aws.bedrock'], ['google', 'gcp.gen_ai'], ['vertex', 'gcp.vertex_ai'], ['azure', 'azure.ai.inference'],
 ]);
-const modelFamilies = /(?:^|[/.])(?:meta-)?(gpt|claude|gemini|llama|mistral|qwen|grok|gemma|deepseek|minimax|command|muse|lyria|veo|sora|flux|magi|seedance|viduq|imagen|wan|happywan|ideogram)(?:[-.\d]|$)/i;
+const modelFamilies = /(?:^|[/.])(?:meta-)?(gpt|claude|gemini|glm|llama|mistral|qwen|grok|gemma|deepseek|minimax|command|muse|lyria|veo|sora|flux|magi|seedance|viduq|imagen|wan|happywan|ideogram)(?:[-.\d]|$)/i;
 
 /** Reduce aliases, arbitrary deployment names and model IDs to bounded metric dimensions. */
 export function modelDimensions(model: string) {

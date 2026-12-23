@@ -15,7 +15,7 @@ const builtInApprovalAwareProviderIds = new Set([
   "deepseek", "cohere", "cloudflare",
   "meta", "minimax", "alibaba", "huggingface", "empero", "abliteration",
   "cerebras", "foundry-local", "mistral",
-  "nvidia", "opencode", "openrouter", "xai", "lmstudio", "ollama", "ollama-cloud",
+  "nvidia", "opencode", "zai", "openrouter", "xai", "lmstudio", "ollama", "ollama-cloud",
 ]);
 
 export function markFactoryProviderApprovalAware(provider: LLMProvider, codecVersion = 1): LLMProvider {

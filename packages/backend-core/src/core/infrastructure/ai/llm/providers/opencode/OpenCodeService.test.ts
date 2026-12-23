@@ -17,6 +17,8 @@ import { ToolProcessor } from "../../../tools/processing/ToolProcessor.js";
 import { LocalLLMChatProviderService } from "../local/LocalLLMChatProviderService.js";
 import { OpenCodeCatalog, type OpenCodeModelInfo } from "./OpenCodeCatalog.js";
 import { OpenCodeLLMProvider } from "./OpenCodeLLMProvider.js";
+import { ZaiLLMProvider } from "../zai/ZaiLLMProvider.js";
+import { ZaiService } from "../zai/ZaiService.js";
 import { OpenCodeService } from "./OpenCodeService.js";
 
 const namespace = "ai.llm.providers.opencode";
@@ -63,7 +65,8 @@ function fixture(approvals?: RunApprovalService) {
     new DefaultChatMessageTransformer(), new OpenAIChatMessageMapper(), config);
   const service = new OpenCodeService(config, catalog, tools);
   const provider = new OpenCodeLLMProvider(catalog, service, chat);
-  return { service, provider, execute, catalog, config };
+  const forApproval = (id: string) => id === "zai/glm-5.4" ? zaiProvider(config, tools, chat) : provider;
+  return { service, provider, forApproval, execute, catalog, config };
 }
 
 function choice(detail: object, finish_reason: string | null, streamed: boolean) {
@@ -81,7 +84,17 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   return values;
 }
 
-function durableSession(consumed: number): RunExecutionSession {
+function zaiProvider(config: sinon.SinonStubbedInstance<ConfigService>, tools: ToolProcessor, chat: LocalLLMChatProviderService) {
+  const prefix = "ai.llm.providers.zai";
+  config.getOptionalBoolean.withArgs(prefix + ".enabled").returns(true);
+  config.getOptionalString.withArgs(prefix + ".apiKey").returns(key);
+  config.getString.withArgs(prefix + ".apiUrl").returns("https://example.org/api");
+  config.getNumber.withArgs(prefix + ".requestTimeoutMs").returns(5000);
+  config.getNumber.withArgs(prefix + ".maximumRetries").returns(0);
+  return new ZaiLLMProvider(new ZaiService(config, tools), chat);
+}
+
+function durableSession(consumed: number, modelId: string): RunExecutionSession {
   let prepared: readonly unknown[] = [];
   return {
     authority: { runId: "run", ownerId: "worker" },
@@ -89,7 +102,7 @@ function durableSession(consumed: number): RunExecutionSession {
     toolRoundBudget: new ToolRoundBudget(3, consumed),
     prepareExternalTurn: async (_binding, messages) => messages,
     prepareRequest: async (binding, input) => {
-      assert.deepEqual(binding, { provider: "chat_completions", model: model.id, codecVersion: 1 });
+      assert.deepEqual(binding, { provider: "chat_completions", model: modelId, codecVersion: 1 });
       prepared = input;
       return [...input];
     },
@@ -196,7 +209,7 @@ describe("OpenCode inference", () => {
       assert.equal(fetch.callCount, 4);
     });
 
-    it(`restores a durable ${streamed ? "streaming" : "buffered"} approval with reasoning after a worker restart`, async () => {
+    const checkApprovalResume = async (modelId: string) => {
       const checkpoint: RunApprovalCheckpoint = {
         id: "checkpoint", runId: "run", approvalRequestId: "approval", provider: "chat_completions",
         status: "waiting", durableExecution: true, baseSnapshotRunId: "run", baseMessageCount: 0,
@@ -214,13 +227,14 @@ describe("OpenCode inference", () => {
         buildCompletedToolCalls: () => [],
       } as unknown as RunApprovalService);
       const context = { runId: "run", userId: "user", execution: { version: 1 as const, durable: true, maxToolCallRounds: 3 } };
-      const request = { ...options, runId: "run", toolExecutionContext: { ...context, executionSession: durableSession(0) } };
+      const request = { ...options, model: modelId, runId: "run", toolExecutionContext: { ...context, executionSession: durableSession(0, modelId) } };
       const fetch = sinon.stub(globalThis, "fetch").callsFake(async () => {
         const call = { ...toolCall, ...(streamed && { index: 0 }) };
         const reply = choice({ role: "assistant", content: null, reasoning_content: "Check the fact.", tool_calls: [call] }, "tool_calls", streamed);
         return streamed ? sse(reply) : Response.json(reply);
       });
-      const pause = await collect(streamed ? first.provider.getResponseStream(request) : first.provider.getResponseEvents(request));
+      const firstProvider = first.forApproval(modelId);
+      const pause = await collect(streamed ? firstProvider.getResponseStream(request) : firstProvider.getResponseEvents(request));
       assert(pause.some(event => event.type === "approval.required"));
       assert.equal(first.execute.callCount, 0);
       assert.equal(fetch.callCount, 1);
@@ -252,13 +266,18 @@ describe("OpenCode inference", () => {
         const reply = choice({ role: "assistant", content: "42" }, "stop", streamed);
         return streamed ? sse(reply) : Response.json(reply);
       });
-      const resume = { ...request, approvalResumeCheckpoint: saved, toolExecutionContext: { ...context, executionSession: durableSession(1) } };
-      const finish = await collect(streamed ? resumed.provider.getResponseStream(resume) : resumed.provider.getResponseEvents(resume));
+      const resume = { ...request, approvalResumeCheckpoint: saved, toolExecutionContext: { ...context, executionSession: durableSession(1, modelId) } };
+      const resumedProvider = resumed.forApproval(modelId);
+      const finish = await collect(streamed ? resumedProvider.getResponseStream(resume) : resumedProvider.getResponseEvents(resume));
       assert(finish.some(event => event.type === "message.completed"));
       assert.equal(fetch.callCount, 2);
       assert.equal(resumed.execute.callCount, 1);
       assert.equal(consumed.callCount, 1);
-    });
+    };
+    for (const modelId of [model.id, "zai/glm-5.4"]) {
+      it(`restores a durable ${streamed ? "streaming" : "buffered"} approval with reasoning after a worker restart for ${modelId}`,
+        () => checkApprovalResume(modelId));
+    }
   }
 
   it("uses the route output maximum when neither caller nor profile chooses a smaller amount", async () => {

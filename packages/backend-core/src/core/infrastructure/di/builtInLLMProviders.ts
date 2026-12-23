@@ -22,6 +22,7 @@ import { MistralLLMProvider } from '../ai/llm/providers/mistral/MistralLLMProvid
 import { NvidiaLLMProvider } from '../ai/llm/providers/nvidia/NvidiaLLMProvider.js';
 import { OllamaCloudLLMProvider, OllamaLLMProvider } from '../ai/llm/providers/ollama/OllamaLLMProvider.js';
 import { OpenAILLMProvider } from '../ai/llm/providers/openai/OpenAILLMProvider.js';
+import { ZaiLLMProvider } from '../ai/llm/providers/zai/ZaiLLMProvider.js';
 import { OpenCodeLLMProvider } from '../ai/llm/providers/opencode/OpenCodeLLMProvider.js';
 import { OpenRouterLLMProvider } from '../ai/llm/providers/openrouter/OpenRouterLLMProvider.js';
 import { PerplexityLLMProvider } from '../ai/llm/providers/perplexity/PerplexityLLMProvider.js';
@@ -42,6 +43,7 @@ const builtInProviders = {
   lmstudio: LMStudioLLMProvider,
   ollama: OllamaLLMProvider,
   'ollama-cloud': OllamaCloudLLMProvider,
+  zai: ZaiLLMProvider,
   opencode: OpenCodeLLMProvider,
   groq: GroqLLMProvider,
   nvidia: NvidiaLLMProvider,
