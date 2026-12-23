@@ -4,7 +4,11 @@ import type { ChatMessage } from '../../../types';
 import MessageList from './MessageList';
 import ToolInvocationContent from '../Tools/ToolInvocationContent';
 
-vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia: vi.fn() } }) }));
+const mediaService = vi.hoisted(() => ({
+  getMedia: vi.fn(),
+  listImageModels: vi.fn().mockResolvedValue({ models: [] }),
+}));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
 vi.mock('../../Modals/ImageModal', () => ({ default: () => null }));
 vi.mock('./Message', () => ({ default: ({ message }: { message: ChatMessage }) => <>
   {message.content.map((item, index) => item.type === 'tool_invocation'

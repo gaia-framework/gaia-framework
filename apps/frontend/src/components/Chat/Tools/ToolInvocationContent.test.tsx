@@ -7,7 +7,11 @@ import { retainToolContent } from '../../../utils/toolPresentation';
 import { reviewableTools } from './toolApprovalPolicy';
 import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService: { getMedia: vi.fn() } }) }));
+const mediaService = vi.hoisted(() => ({
+  getMedia: vi.fn(),
+  listImageModels: vi.fn().mockResolvedValue({ models: [] }),
+}));
+vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ mediaService }) }));
 
 const approval: PendingRunApproval = {
   approvalRequestId: 'approval-1',
