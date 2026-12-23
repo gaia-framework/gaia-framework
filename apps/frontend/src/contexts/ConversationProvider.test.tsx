@@ -372,6 +372,67 @@ describe('ConversationProvider', () => {
     });
   });
 
+  it('keeps a deleted chat out of the sidebar when delayed pin events and list responses arrive', async () => {
+    const chat = { id: 'conversation-1', userId: 'user-1', title: 'Pinned chat', pinRevision: 1,
+      pinnedAt: '2026-12-22T12:00:00Z', summaryVersion: 3, messagePagingSupported: true };
+    let resolveList!: (response: { conversations: typeof chat[] }) => void;
+    getConversations.mockReturnValueOnce(new Promise(resolve => { resolveList = resolve; }));
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+
+    const latePin = {
+      type: 'conversation.metadata.updated',
+      payload: { conversationId: chat.id, reason: 'updated', summary: chat },
+    };
+    await act(async () => {
+      await userEventHandler!({ type: 'conversation.deleted', payload: { conversationId: chat.id, reason: 'deleted' } });
+      await userEventHandler!(latePin);
+    });
+    expect(screen.getByTestId('conversation-count')).toHaveTextContent('0');
+    await act(async () => resolveList({ conversations: [chat] }));
+    expect(screen.getByTestId('conversation-count')).toHaveTextContent('0');
+  });
+
+  it.each([true, false])('preserves newer Fresh and pin events during hydration (chat in snapshot: %s)', async included => {
+    const chat = { id: 'conversation-1', userId: 'user-1', title: 'Chat', pinRevision: 0,
+      fresh: false, summaryVersion: 2, messagePagingSupported: true };
+    const next = { ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z', fresh: true, summaryVersion: 3 };
+    const State = () => {
+      const row = React.useContext(ConversationContext)!.conversations[0];
+      return <div data-testid="summary">{[row?.summaryVersion, row?.fresh, row?.pinRevision].join('/')}</div>;
+    };
+    let resolveList!: (response: { conversations: typeof chat[] }) => void;
+    getConversations.mockReturnValueOnce(new Promise(resolve => { resolveList = resolve; }));
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    await act(async () => {
+      await userEventHandler!({ type: 'conversation.metadata.updated',
+        payload: { conversationId: chat.id, reason: 'updated', summary: next } });
+      resolveList({ conversations: included ? [chat] : [] });
+    });
+    expect(screen.getByTestId('summary')).toHaveTextContent('3/true/1');
+  });
+
+  it('withdraws cached navigation features on a full refresh from a legacy server', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, userId: 'user-1' };
+    const pinned = { ...chat, messagePagingSupported: true, pinRevision: 2, pinnedAt: '2026-12-22T12:00:00Z' };
+    const State = () => {
+      const { conversations, currentConversation } = React.useContext(ConversationContext)!;
+      return <div data-testid="features">{[conversations[0], currentConversation].map(row =>
+        [row?.pinRevision, row?.messagePagingSupported, !!row?.pinnedAt].join('/')).join(',')}</div>;
+    };
+    getConversationById.mockResolvedValue(pinned);
+    getConversations.mockResolvedValueOnce({ conversations: [pinned] }).mockResolvedValueOnce({ conversations: [chat] });
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><State /></ConversationProvider>
+    </MemoryRouter>);
+    const features = screen.getByTestId('features');
+    await waitFor(() => expect(features).toHaveTextContent('2/true/true,2/true/true'));
+    const event = { type: 'conversation.metadata.updated', payload: { conversationId: chat.id, reason: 'updated' } };
+    await act(async () => userEventHandler!({ ...event, payload: { ...event.payload, summary: chat } }));
+    expect(features).toHaveTextContent('2/true/true,2/true/true');
+    await act(async () => userEventHandler!(event));
+    await waitFor(() => expect(features).toHaveTextContent('//false,//false'));
+  });
+
   it('applies projection updates from user events without refreshing conversations', async () => {
     render(
       <MemoryRouter>
