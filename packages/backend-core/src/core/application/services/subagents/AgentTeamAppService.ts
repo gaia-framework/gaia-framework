@@ -32,7 +32,9 @@ function hash(value: unknown) {
   // Preserve legacy receipt keys. Only property maps are unordered in our parsed command shapes.
   const serialized = JSON.stringify(value, (key, item: unknown) => {
     if (key !== 'properties' || !item || typeof item !== 'object' || Array.isArray(item)) return item;
-    return Object.fromEntries(Object.keys(item).sort().map(name => [name, (item as Record<string, unknown>)[name]]));
+    // Ordinal order keeps the receipt identical across locales and existing deployments.
+    const keys = Object.keys(item).sort((left, right) => Number(left > right) - Number(left < right));
+    return Object.fromEntries(keys.map(name => [name, (item as Record<string, unknown>)[name]]));
   });
   return createHash('sha256').update(serialized).digest('hex');
 }
@@ -139,8 +141,8 @@ export class AgentTeamAppService {
 
   async read(userId: string, root: string, lead = false, key?: string) {
     const board = await this.boards.get(userId, root, lead) ?? teamMissing();
-    if (lead && !key) return board;
-    await Promise.all(board.tasks.filter(task => task.state === 'review' && (!key || key === task.key)).map(async task => {
+    const reviews = lead && !key ? [] : board.tasks.filter(task => task.state === 'review' && (!key || key === task.key));
+    await Promise.all(reviews.map(async task => {
       const attempt = task.attempts.at(-1)!;
       const child = await this.runs.getById(attempt.childRunId);
       if (!child?.resultMessageId || child.parentRunId !== root || child.userId !== userId) return;

@@ -8,7 +8,12 @@ export function publishArtifact(board: AgentTeam, command: Extract<TeamCommand, 
   const files = board.artifacts ??= [];
   const latest = files.slice().reverse().find(item => item.key === command.key);
   if (latest && latest.taskKey !== task.key) teamConflict('This artifact belongs to another task.');
-  if ((latest?.version ?? 0) !== command.expectedVersion) teamConflict('Read the latest artifact before updating.');
+  if ((latest?.version ?? 0) !== command.expectedVersion) {
+    // A replacement worker may update this task's keys but cannot read the previous attempt.
+    if (latest && latest.childRunId !== command.runId)
+      teamConflict('A prior attempt published this key. Use team_artifact_update with expectedVersion ' + latest.version + '.');
+    teamConflict(latest ? 'Read the latest artifact before updating.' : 'Use team_artifact_publish with expectedVersion 0 for a new key.');
+  }
   if (files.length >= Math.min(128, board.limits.maxTasks * 8)) teamInvalid('Workspace version limit reached.');
   const artifact: TeamArtifact = {
     key: command.key, title: command.title, text: command.text, mediaIds: [...new Set(command.mediaIds)],

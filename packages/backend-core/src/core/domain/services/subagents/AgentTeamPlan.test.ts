@@ -1,3 +1,4 @@
+import { publishArtifact, visibleArtifacts } from './TeamWorkspace.js';
 import { matchesContract } from './TeamEvidence.js';
 import assert from 'node:assert/strict';
 import { planTeam, decide, recordAttempt, selectAssignment } from './AgentTeamPlan.js';
@@ -26,6 +27,25 @@ describe('Agent Team coordination', () => {
     assert.ok(matchesContract(contract, '{"count":3}'));
     for (const value of ['{}', '[]', '{"count":"3"}', '{"count":1.3}', 'broken', '{"count":1e400}'])
       assert.equal(matchesContract(contract, value), false);
+  });
+
+  it('lets a replacement worker revise its task artifact without exposing a prior attempt', () => {
+    const board = plan();
+    const now = new Date();
+    recordAttempt(board, 'A', assignment, 'worker', 'previous');
+    const publish = { kind: 'publish' as const, key: 'proof', title: 'Proof', text: 'Old work',
+      mediaIds: [], expectedVersion: 0, runId: 'previous' };
+    publishArtifact(board, publish, now);
+    const task = board.tasks[0];
+    task.attempts.push({ ...task.attempts[0], attempt: 2, childRunId: 'replacement' });
+    const replacement = { ...publish, runId: 'replacement', text: 'New work' };
+    assert.deepEqual(visibleArtifacts(board, 'replacement'), []);
+    assert.throws(() => publishArtifact(board, replacement, now), /expectedVersion 1/);
+    const next = publishArtifact(board, { ...replacement, expectedVersion: 1 }, now);
+    assert.equal(next.version, 2);
+    assert.deepEqual(visibleArtifacts(board, 'replacement'), [next]);
+    recordAttempt(board, 'B', assignment, 'other', 'unrelated');
+    assert.throws(() => publishArtifact(board, { ...publish, runId: 'unrelated' }, now), /another task/);
   });
 
   it('delivers a broadcast only to active opted-in peers with independent receipts', () => {

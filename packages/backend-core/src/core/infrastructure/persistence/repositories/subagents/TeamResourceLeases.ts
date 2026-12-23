@@ -8,7 +8,7 @@ const lost = () => new TeamError('team_resource_lost', 'The resource lease expir
 export async function acquireClaims(trx: Knex.Transaction, owner: { userId: string; rootRunId: string },
   childRunId: string, task: TeamTaskSpec, now = Date.now()) {
   const writes = task.resources ?? [];
-  const keys = [...writes, ...task.readResources ?? []].sort();
+  const keys = [...writes, ...task.readResources ?? []];
   if (!keys.length) return;
   // The owner row serializes even the first writer for a previously unseen key.
   // Child inserts already hold PostgreSQL KEY SHARE on this row. NO KEY UPDATE

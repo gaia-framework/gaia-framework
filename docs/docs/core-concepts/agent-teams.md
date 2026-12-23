@@ -201,7 +201,9 @@ Workers publish text and optional ready media references with
 `team_artifact_update` with the current version. Workers can list, read or
 compare authorized versions with `team_artifact_list`, `team_artifact_read`
 and `team_artifact_compare`. A finding references artifacts by `artifactKeys`.
-Acceptance pins the specific versions published by that attempt. Workers see
+Acceptance pins the specific versions published by that attempt. If a new
+attempt publishes a key from an earlier attempt of the same task, the conflict
+reports the version to use for an update. Prior content stays private. Workers see
 their own output and selected inputs. Media is checked again at handoff and
 uses normal model input support and limits. Use **Workspace** to inspect versions.
 The board holds up to eight versions per configured task slot, capped at 128

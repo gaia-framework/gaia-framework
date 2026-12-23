@@ -11,13 +11,17 @@ export interface TeamArtifact {
   createdAt: string;
 }
 
+/** The bounded, flat subset of JSON Schema accepted by team verification. */
+interface TeamResultSchema {
+  type: 'object';
+  properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean' }>;
+  required: string[];
+}
+
 export interface TeamRequirements {
+  /** Maximum physical model requests across continuations of one attempt. */
   maxRequests?: number;
-  resultSchema?: {
-    type: 'object';
-    properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean' }>;
-    required: string[];
-  };
+  resultSchema?: TeamResultSchema;
   expectedResult?: string;
   requiredFindings?: string[];
   requiredArtifacts?: string[];
@@ -101,6 +105,10 @@ export interface TeamAttempt {
   subagentId: string;
   childRunId: string;
   status: string;
+  /** Unix times in milliseconds, when recorded by the server. */
+  admittedAt?: number;
+  completedAt?: number;
+  decidedAt?: number;
   revision?: number;
   instructions?: string;
   prerequisites?: { key: string; revision: number }[];
@@ -111,6 +119,9 @@ export interface TeamAttempt {
 }
 
 export interface TeamTask extends TeamTaskSpec {
+  pendingFallback?: string;
+  waitingSince?: number;
+  readyAt?: number;
   revision: number;
   state: 'waiting' | 'ready' | 'assigned' | 'review' | 'blocked' | 'accepted' | 'abandoned' | 'cancelled';
   reason?: string;

@@ -1,11 +1,14 @@
 export type TeamStrategy = 'lead' | 'hybrid' | 'automatic' | 'supervised';
 
-export interface TeamArtifact {
+interface ArtifactContent {
   key: string;
-  version: number;
   title: string;
   text: string;
   mediaIds: string[];
+}
+
+export interface TeamArtifact extends ArtifactContent {
+  version: number;
   taskKey: string;
   childRunId: string;
   createdAt: string;
@@ -74,11 +77,9 @@ export interface TeamInput {
   findingKey: string;
 }
 
-export interface TeamAttempt {
+export interface TeamAttempt extends Partial<Pick<TeamTaskSpec, 'role' | 'acceptance'>> {
   model?: string;
   fallbackReason?: string;
-  role?: string;
-  acceptance?: string;
   requirements?: TeamRequirements;
   resultRef?: string;
   resultTruncated?: boolean;
@@ -180,7 +181,7 @@ export type TeamCommand =
   | { kind: 'assign'; key: string; assignment: TeamAssignment }
   | { kind: 'send'; noteKind?: TeamNoteKind; replyTo?: string; runId: string; to: string; text: string }
   | { kind: 'ack'; runId: string; noteId: string }
-  | { kind: 'publish'; runId: string; key: string; title: string; text: string; mediaIds: string[]; expectedVersion: number }
+  | (ArtifactContent & { kind: 'publish'; runId: string; expectedVersion: number })
   | { kind: 'inbox'; runId: string; includeUnacknowledged?: boolean };
 
 export interface TeamOperation {

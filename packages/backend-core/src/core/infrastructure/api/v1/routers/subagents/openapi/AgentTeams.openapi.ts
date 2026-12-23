@@ -33,7 +33,7 @@ const attempt = z.object({
   result: z.string().optional(), decision: z.string().optional(), reason: z.string().optional(),
 });
 const task = TaskSpec.extend({
-  waitingSince: z.number().optional(), readyAt: z.number().optional(),
+  pendingFallback: z.string().optional(), waitingSince: z.number().optional(), readyAt: z.number().optional(),
   revision, attempts: z.array(attempt), findings: z.array(Finding.extend({
     artifactVersions: z.array(z.object({ key: Key, version: revision })).optional(),
   })).optional(), reason: z.string().optional(),
