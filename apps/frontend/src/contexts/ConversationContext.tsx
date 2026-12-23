@@ -8,6 +8,7 @@ interface ConversationContextValue {
   conversationRecallEnabled?: boolean;
   setConversationRecallEnabled?: (enabled: boolean) => void;
   activeConversationId: string | null;
+  retryConversationLoad?: () => void;
   setActiveConversation: (id: string | null) => Promise<void>;
   addConversation: (
     title: string,

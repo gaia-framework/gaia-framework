@@ -41,11 +41,11 @@ const mapConversationSummary = (item: Conversation, existing?: Conversation | nu
   // Activity and private pins have independent revision clocks. A delayed pin
   // response can have the latest pin while its activity snapshot is stale.
   if (existing && Number(existing.summaryVersion ?? 0) > Number(item.summaryVersion ?? 0)) {
-    return (item.pinRevision ?? -1) > (existing.pinRevision ?? -1)
+    return Number(item.pinRevision ?? -1) > Number(existing.pinRevision ?? -1)
       ? { ...existing, pinRevision: item.pinRevision, pinnedAt: item.pinnedAt } : existing;
   }
   const pin = item.pinRevision == null && item.messagePagingSupported != null
-    ? undefined : (item.pinRevision ?? -1) >= (existing?.pinRevision ?? 0) ? item : existing;
+    ? undefined : Number(item.pinRevision ?? -1) >= Number(existing?.pinRevision ?? 0) ? item : existing;
   return {
     pinRevision: pin?.pinRevision,
     pinnedAt: pin?.pinnedAt,
@@ -95,6 +95,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const navigate = useNavigate();
   const routeMatch = matchPath('/conversations/:conversationId', location.pathname);
   const routeConversationId = routeMatch?.params.conversationId ?? null;
+  const [failedRouteId, setFailedRouteId] = useState<string | null>(null);
+  const routeLoadFailed = routeConversationId !== null && failedRouteId === routeConversationId;
   const routedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === routeConversationId) ?? null,
     [conversations, routeConversationId]
@@ -168,8 +170,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       && existingSummaryVersion !== undefined
       && incomingSummaryVersion !== null
       && incomingSummaryVersion !== undefined
-      && existingSummaryVersion > incomingSummaryVersion
-      && (item.pinRevision ?? -1) <= (existingConversation?.pinRevision ?? -1)
+      && Number(existingSummaryVersion) > Number(incomingSummaryVersion)
+      && Number(item.pinRevision ?? -1) <= Number(existingConversation?.pinRevision ?? -1)
     ) {
       logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} ignoring stale projection`, {
         conversationId: item.id,
@@ -347,6 +349,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     let isCancelled = false;
 
     const syncConversationFromRoute = async () => {
+      if (!routeLoadFailed) setFailedRouteId(null);
       if (!routeConversationId) {
         setActiveConversationId(null);
         setCurrentConversation(null);
@@ -360,12 +363,16 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       }
 
       if (routedConversation) {
+        setFailedRouteId(null);
         setCurrentConversation(routedConversation);
         return;
       }
 
+      if (routeLoadFailed) return;
+
       try {
         const conversation = await conversationService.getConversationById(routeConversationId);
+        if (conversation?.id !== routeConversationId) throw new Error('Conversation unavailable.');
 
         if (!isCancelled) {
           logConversationRefresh(`Setting current conversation from route: ${JSON.stringify(conversation)}`);
@@ -374,6 +381,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       } catch (error) {
         if (!isCancelled) {
           logger.error(`Error finding conversation ${routeConversationId}: ${error}`);
+          setFailedRouteId(routeConversationId);
           setCurrentConversation(null);
         }
       }
@@ -384,7 +392,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     return () => {
       isCancelled = true;
     };
-  }, [routeConversationId, conversationService, currentConversation?.id, routedConversation]);
+  }, [routeConversationId, conversationService, currentConversation?.id, routedConversation, routeLoadFailed]);
 
   const setActiveConversation = async (id: string | null) => {
     logger.log(`Setting active conversation id in context: ${id}`);
@@ -560,14 +568,12 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       conversationSnapshot?.hasUnread === false
       && snapshotReadSequence !== null
       && snapshotReadSequence !== undefined
-      && snapshotReadSequence >= resolvedReadThroughSequence
+      && Number(snapshotReadSequence) >= Number(resolvedReadThroughSequence)
     ) {
       return;
     }
 
     inflightReadSequencesRef.current.set(id, resolvedReadThroughSequence);
-
-    applyConversationReadState(id, resolvedReadThroughSequence);
 
     try {
       const result = await conversationService.markConversationRead(id, resolvedReadThroughSequence);
@@ -725,6 +731,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       conversationRecallEnabled,
       setConversationRecallEnabled,
       activeConversationId,
+      retryConversationLoad: routeLoadFailed ? () => setFailedRouteId(null) : undefined,
       setActiveConversation,
       addConversation,
       setConversationProject: (id, projectId) => {

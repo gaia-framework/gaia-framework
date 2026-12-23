@@ -251,6 +251,13 @@ describe('Conversation window and personal pin invariants', function () {
     const links = async () => (await readConversationSources(db, { ...origin, defaultEnabled: true })).get('run') ?? [];
     await db('messages').where({ id: 'answer' }).update({ content: content('Cedar.') });
     assert.deepEqual((await links()).map(source => source.messageId), ['decision']);
+    await db('conversations').where({ id: 'atlas' }).update({ title: 'Launch' });
+    await db('messages').where({ id: 'answer' }).update({ content: content('Cedar was the material chosen.') });
+    assert.deepEqual((await links()).map(source => source.messageId), ['decision']);
+    await db('messages').where({ id: 'answer' }).update({ content: content('Do you mean cedar or the other topic?') });
+    assert.equal((await links()).length, 2);
+    await db('messages').where({ id: 'answer' }).update({ content: content('Hablamos de madera.') });
+    assert.equal((await links()).length, 2);
     await db('messages').where({ id: 'answer' }).update({ content: content('The panel check.') });
     assert.equal((await links())[0].messageId, 'other-turn');
     await db('conversations').where({ id: conversationId }).update({ fresh: true });

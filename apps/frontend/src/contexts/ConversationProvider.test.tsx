@@ -74,6 +74,7 @@ const Probe = () => {
       </button>
       <div data-testid="active-conversation">{context.activeConversationId ?? ''}</div>
       <div data-testid="loaded-conversation">{context.currentConversation?.id ?? ''}</div>
+      {context.retryConversationLoad && <button onClick={context.retryConversationLoad}>retry-load</button>}
       <div data-testid="path">{location.pathname}</div>
       <div data-testid="location-key">{location.key}</div>
       <button onClick={context.startNewChat}>new-chat</button>
@@ -301,6 +302,53 @@ describe('ConversationProvider', () => {
     model: 'openai/gpt-5.5',
     userId: 'user-1',
     ...overrides,
+  });
+
+  it('allows retrying a route lookup that failed outside the conversation list', async () => {
+    getConversations.mockResolvedValue({ conversations: [] });
+    getConversationById.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(buildProjection());
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><Probe /></ConversationProvider>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByText('retry-load'));
+    await waitFor(() => expect(screen.getByTestId('loaded-conversation')).toHaveTextContent('conversation-1'));
+    expect(getConversationById).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('retry-load')).toBeNull();
+  });
+
+  it('accepts the latest activity when legacy summary versions cross a decimal boundary', async () => {
+    getConversations.mockResolvedValue({ conversations: [buildProjection({ summaryVersion: '9' })] });
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('latest-sequence')).toHaveTextContent('1'));
+    await act(async () => {
+      await userEventHandler?.({
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-1', reason: 'activity',
+          summary: buildProjection({ summaryVersion: '10', latestMessageSequence: 2, hasUnread: true }),
+        },
+      });
+    });
+    expect(screen.getByTestId('latest-sequence')).toHaveTextContent('2');
+    expect(screen.getByTestId('has-unread')).toHaveTextContent('true');
+  });
+
+  it('leaves a failed page receipt unread so the viewer can retry the same sequence', async () => {
+    const unread = buildProjection({ messagePagingSupported: true, hasUnread: true, lastReadMessageSequence: 0 });
+    getConversations.mockResolvedValue({ conversations: [unread] });
+    getConversationById.mockResolvedValue(unread);
+    markConversationRead.mockRejectedValueOnce(new Error('Offline'));
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><Probe /></ConversationProvider>
+    </MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('has-unread')).toHaveTextContent('true'));
+    const read = screen.getByText('mark-read-with-stale-sequence');
+    await act(async () => { fireEvent.click(read); });
+    expect(screen.getByTestId('has-unread')).toHaveTextContent('true');
+    expect(screen.getByTestId('last-read-sequence')).toHaveTextContent('0');
+    fireEvent.click(read);
+    await waitFor(() => expect(screen.getByTestId('has-unread')).toHaveTextContent('false'));
+    expect(markConversationRead).toHaveBeenCalledTimes(2);
   });
 
   it('marks a background conversation unread when a later assistant message completes locally', async () => {

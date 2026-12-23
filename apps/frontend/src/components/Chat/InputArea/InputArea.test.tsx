@@ -608,6 +608,27 @@ describe('InputArea', () => {
     );
   });
 
+  it('leaves history only after a typed voice message is accepted', async () => {
+    const owner = {};
+    const sendText = vi.fn().mockRejectedValueOnce(new Error('Call interrupted')).mockResolvedValueOnce(undefined);
+    const onMessageAccepted = vi.fn();
+    voiceCallCoordinator.acquire(owner, vi.fn());
+    voiceCallCoordinator.setInput(owner, { sessionId: 'call', conversationId: 'conversation-1', ready: true, sendText });
+    const view = render(<MemoryRouter><InputArea onMessageAccepted={onMessageAccepted} /></MemoryRouter>);
+
+    try {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Continue this call' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send to call' }));
+      await screen.findByText('Call interrupted');
+      expect(onMessageAccepted).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox')).toHaveValue('Continue this call');
+      fireEvent.click(screen.getByRole('button', { name: 'Send to call' }));
+      await waitFor(() => expect(onMessageAccepted).toHaveBeenCalledTimes(1));
+      expect(sendText).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('textbox')).toHaveValue('');
+    } finally { view.unmount(); voiceCallCoordinator.release(owner); }
+  });
+
   it('uses the main composer for image-only Live input even while another task is running', async () => {
     const owner = {};
     const sendText = vi.fn().mockResolvedValue(undefined);

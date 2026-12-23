@@ -7,6 +7,17 @@ import { LoggerService } from "../../../../domain/ports/services/LoggerService.j
 import CoreTypes from "../../../di/types.js";
 import { ConversationParticipantStateDao } from "../ConversationParticipantStateDao.js";
 
+// PostgreSQL returns bigint columns as strings. Keep reads, pin changes and
+// realtime projections on the same numeric contract as SQLite.
+function participantState(row: ConversationParticipantState): ConversationParticipantState {
+  return {
+    ...row,
+    summaryVersion: Number(row.summaryVersion ?? 0),
+    lastReadMessageSequence: row.lastReadMessageSequence == null ? null : Number(row.lastReadMessageSequence),
+    ...(row.pinRevision != null && { pinRevision: Number(row.pinRevision) }),
+  };
+}
+
 @injectable()
 export class KnexConversationParticipantStateDao implements ConversationParticipantStateDao {
   private readonly knexClient: Knex;
@@ -23,7 +34,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
       .where({ conversationId, userId })
       .first();
 
-    return row ?? null;
+    return row ? participantState(row) : null;
   }
 
   async getStates(conversationIds: string[], userId: string): Promise<Map<string, ConversationParticipantState>> {
@@ -35,7 +46,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
       .where({ userId })
       .whereIn('conversationId', conversationIds);
 
-    return new Map(rows.map((row) => [row.conversationId, row]));
+    return new Map(rows.map((row) => [row.conversationId, participantState(row)]));
   }
 
   setConversationPin(change: ConversationPinChange): Promise<PinOutcome> {
@@ -92,7 +103,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
       })
       .returning('*');
 
-    return updatedRows[0];
+    return participantState(updatedRows[0]);
   }
 
   async markConversationRead(
@@ -119,7 +130,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
           .first();
         return {
           latestPersistedSequence: null,
-          state: existing ?? null,
+          state: existing ? participantState(existing) : null,
           didAdvance: false,
         };
       }
@@ -138,7 +149,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         .returning('*');
 
       if (inserted) {
-        return { latestPersistedSequence, state: inserted, didAdvance: true };
+        return { latestPersistedSequence, state: participantState(inserted), didAdvance: true };
       }
 
       const updatedRows = await trx('conversation_participant_state')
@@ -168,7 +179,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
 
       return {
         latestPersistedSequence,
-        state,
+        state: state ? participantState(state) : null,
         didAdvance,
       };
     });
@@ -192,7 +203,7 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         .ignore()
         .returning('*');
 
-      if (inserted) return inserted;
+      if (inserted) return participantState(inserted);
 
       const updatedRows = await trx('conversation_participant_state')
         .where({ conversationId, userId })
@@ -210,11 +221,12 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
           updatedAt: now,
         })
         .returning('*');
-      if (updatedRows[0]) return updatedRows[0];
+      if (updatedRows[0]) return participantState(updatedRows[0]);
 
-      return await trx('conversation_participant_state')
+      const current = await trx('conversation_participant_state')
         .where({ conversationId, userId })
         .first();
+      return participantState(current);
     });
   }
 }

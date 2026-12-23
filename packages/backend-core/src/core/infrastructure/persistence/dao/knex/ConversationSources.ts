@@ -159,12 +159,22 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
   return [...new Set(filterIncidentalSources(anchors, answers).map(row => preceding(row) ?? row))];
 }
 
+// When two chats have the same name, the title alone cannot justify a
+// second link. Keep both for a clarification or when the answer translates
+// the earlier discussion and neither has direct textual support.
+function supportedTopic(row: ObservedRow, answer: string | undefined, text: string) {
+  if (!answer || row.role !== 'user' || /[?？؟]/u.test(answer) || /[?？؟]/u.test(text)) return false;
+  const title = sanitizeConversationRecallTitle(row.title);
+  return answerEvidenceScore(answer.toLowerCase().replaceAll(title.toLowerCase(), " "), text) >= 1;
+}
+
 // Drop incidental sources when two conversations strongly support the
 // reply, or a single-word or numeric answer has exact support in one.
 // Keep ties and translated answers that have no literal support.
 function filterIncidentalSources<T extends ObservedRow>(anchors: T[], answers: Map<string, string>) {
   const strong = new Map<string, Set<string>>();
   const literalAnswers = new Set<string>();
+  const supportedTopics = new Set<string>();
   const scored = anchors.map(row => {
     const answer = answers.get(row.resultMessageId);
     const text = canonical(row.content);
@@ -175,10 +185,12 @@ function filterIncidentalSources<T extends ObservedRow>(anchors: T[], answers: M
       ids.add(row.conversationId);
       strong.set(row.runId, ids);
     }
-    return { row, score, question: /[?？]/u.test(text) };
+    const topic = JSON.stringify([row.runId, row.title]);
+    if (score && row.title && supportedTopic(row, answer, text)) supportedTopics.add(topic);
+    return { row, score, topic, question: /[?？؟]/u.test(text) };
   });
-  return scored.filter(({ row, score }) => score || (
-    !literalAnswers.has(row.runId) && (strong.get(row.runId)?.size ?? 0) < 2
+  return scored.filter(({ row, score, topic }) => score || (
+    !supportedTopics.has(topic) && !literalAnswers.has(row.runId) && (strong.get(row.runId)?.size ?? 0) < 2
   ))
     .sort((a, b) => Number(a.question) - Number(b.question) || b.score - a.score)
     .map(item => item.row);

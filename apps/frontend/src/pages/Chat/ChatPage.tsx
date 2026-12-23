@@ -585,7 +585,7 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
   const [sourceUnavailable, setSourceUnavailable] = useState<string>();
   const {
     activeConversationId, currentConversation, markConversationActivity, markConversationRead,
-    conversations, deletedConversationIds, conversationRecallEnabled,
+    conversations, deletedConversationIds, conversationRecallEnabled, retryConversationLoad,
   } = useConversation();
   const {
     messages,
@@ -643,8 +643,10 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
   const voice = useVoiceCallDock();
   const current = currentConversation?.id === activeConversationId && (!conversationId || conversationId === activeConversationId)
     ? currentConversation : undefined;
-  const paged = !!current?.messagePagingSupported && typeof messageService.getPage === 'function';
-  const waitingForSummary = !!conversationId && !current && typeof messageService.getPage === 'function';
+  const deleted = !!conversationId && !!deletedConversationIds?.has(conversationId);
+  const paged = !deleted && !!current?.messagePagingSupported && typeof messageService.getPage === 'function';
+  const needsSummary = !!conversationId && !current && typeof messageService.getPage === 'function';
+  const historyBlocked = deleted || needsSummary;
   const sourceAccess = useMemo(() => conversationSourceAccess(
     conversations, deletedConversationIds, conversationRecallEnabled, activeConversationId, current?.fresh,
   ), [conversations, deletedConversationIds, conversationRecallEnabled, activeConversationId, current?.fresh]);
@@ -658,6 +660,14 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
     hasUnread: current?.hasUnread,
     service: messageService,
     container: chatContainerRef,
+    discardLatest: id => {
+      setMessages(previous => {
+        if (!previous.has(id)) return previous;
+        const next = new Map(previous);
+        next.delete(id);
+        return next;
+      });
+    },
     updateLatest: (page, through) => {
       if (!activeConversationId) return;
       setMessages(previous => {
@@ -688,12 +698,11 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
   };
 
   const activeMessages = useMemo(() => {
-    if (!activeConversationId) return [];
+    if (!activeConversationId || historyBlocked || blockedSource) return [];
     const tail = messages.get(activeConversationId) ?? [];
-    if (blockedSource) return [];
     const rows = viewport.history ?? (viewport.prefix.length ? [...viewport.prefix, ...tail] : tail);
     return filterDisplayContent(sourceAccess.visibleMessages(rows), settings);
-  }, [activeConversationId, messages, settings, viewport.history, viewport.prefix, sourceAccess, blockedSource]);
+  }, [activeConversationId, messages, settings, viewport.history, viewport.prefix, sourceAccess, historyBlocked, blockedSource]);
   const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
   const [subagentInspectorOpen, setSubagentInspectorOpen] = useState(false);
   const subagentHistory = useSubagentParentRuns(activeConversationId, activePendingRun?.runId,
@@ -1287,7 +1296,7 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
     };
 
     const fetchMessages = async () => {
-      if (paged || waitingForSummary || origin || answer) return;
+      if (paged || historyBlocked || origin || answer) return;
       try {
         if (!activeConversationId) {
           return;
@@ -1404,7 +1413,7 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
     void fetchMessages();
   }, [
     paged,
-    waitingForSummary,
+    historyBlocked,
     origin,
     answer,
     conversationId,
@@ -1481,6 +1490,12 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
             {subagentHistory.error && !subagentHistory.authenticationRequired && <div role="status" className="alert alert-warning">
               Unable to recover subagent activity. <button type="button" className="btn btn-link btn-sm" onClick={subagentHistory.retry}>Retry</button>
             </div>}
+            {historyBlocked && <div className="history-actions">
+              {deleted ? <span role="alert">This conversation is no longer available.</span>
+                : retryConversationLoad ? <div role="alert">Could not load this conversation.{' '}
+                  <button onClick={retryConversationLoad} type="button">Retry</button>
+                </div> : <span role="status">Checking access…</span>}
+            </div>}
             {paged && <div className="history-actions">
               {viewport.error ? <div role="alert">{viewport.error}{' '}
                 <button onClick={viewport.latest} type="button">Reload</button>
@@ -1489,9 +1504,8 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
               {viewport.busy && <span role="status">Loading messages…</span>}
             </div>}
             {sourceId && activeConversationId && <div className="chat-source-notice">
-              <span role="status">{waitingForSummary ? 'Checking access…'
-                : viewport.error || blockedSource || sourceUnavailable === activeConversationId + '/' + sourceId
-                ? 'The cited message is no longer available in this conversation.' : 'Viewing a cited source message.'}</span>
+              {!historyBlocked && <span role="status">{viewport.error || blockedSource || sourceUnavailable === activeConversationId + '/' + sourceId
+                ? 'The cited message is no longer available in this conversation.' : 'Viewing a cited source message.'}</span>}
               {origin && answer
                 ? <Link to={'/conversations/' + encodeURIComponent(origin) + '?messageId=' + encodeURIComponent(answer)} replace>Back to answer</Link>
                 : <Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>}
@@ -1520,7 +1534,7 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
                 onRefreshMediaUrl={handleRefreshMediaUrl}
               />
             )}
-            {paged && !sourceId && !viewport.following && <div className="history-actions history-jump">
+            {paged && !sourceId && !viewport.error && !viewport.following && <div className="history-actions history-jump">
               <button type="button" onClick={viewport.latest}>Jump to latest ↓</button>
             </div>}
             {paged && viewport.after && <div className="history-actions">

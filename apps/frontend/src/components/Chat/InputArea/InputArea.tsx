@@ -504,7 +504,10 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         if (controller.signal.aborted || visibleDraft.current !== entry || !canSendFromSelection()) return;
       }
       if (voiceInput.active) {
-        if (await voiceInput.send(input, selectedFiles, mediaIds)) entry.removeSubmitted(submitted);
+        if (await voiceInput.send(input, selectedFiles, mediaIds)) {
+          entry.removeSubmitted(submitted);
+          if (visibleDraft.current === entry) onMessageAccepted?.();
+        }
         return;
       }
 

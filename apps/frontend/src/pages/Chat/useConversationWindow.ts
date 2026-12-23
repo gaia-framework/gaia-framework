@@ -15,6 +15,7 @@ interface WindowOptions {
   service: MessageService;
   container: RefObject<HTMLDivElement | null>;
   updateLatest: (messages: ChatMessage[], through?: number) => void;
+  discardLatest?: (id: string) => void;
   acknowledge: (through: number) => void;
 }
 
@@ -121,7 +122,10 @@ export function useConversationWindow(options: WindowOptions) {
     } catch (reason) {
       if (ticket.current !== request) return;
       const status = (reason as { status?: number })?.status;
-      if (origin || status === 401 || status === 403 || status === 404 || status === 409) {
+      const denied = status === 401 || status === 403 || status === 404;
+      // A revoked citation does not imply loss of access to the chat itself.
+      if (denied && !target) options.discardLatest?.(id);
+      if (origin || denied || status === 409) {
         setUnavailable(true);
         setResult(undefined);
       }
