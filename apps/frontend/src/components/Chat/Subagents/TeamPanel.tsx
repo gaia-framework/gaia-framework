@@ -29,10 +29,22 @@ const eventLabels: Record<string, string> = {
 };
 
 export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspect }: Props) {
+  const anchor = useId();
   const team = useTeamBoard(group.run.id, group.team?.revision, paused);
   const [view, setView] = useState<View>('Plan');
   const board = team.history?.board;
   const inspection = useRunInspection(group.run.id);
+  const openReview = (runId: string) => {
+    setView('Plan');
+    // The plan stays mounted across tabs to keep edits. Wait for it to become visible before focusing.
+    requestAnimationFrame(() => {
+      const target = document.getElementById(anchor + '-review-' + runId);
+      if (!(target instanceof HTMLDetailsElement)) return;
+      target.open = true;
+      target.querySelector('summary')?.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    });
+  };
   const canPlan = !group.team && !board && group.teamMode && !team.permissionLost;
   return <section className="team-panel" aria-label="Agent team">
     <nav className="subagent-history__navigation" aria-label="Team views">
@@ -41,7 +53,7 @@ export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspe
     </nav>
     {board?.status === 'active' && <PendingWork board={board} workers={workers} inspect={onInspect} />}
     <TeamNotices team={team} conversationId={group.run.conversationId} />
-    {board && <TeamSummary board={board}>
+    {board && <TeamSummary board={board} onReview={openReview}>
       <div className="team-line">
         {board.notes.length > 0 && view !== 'Activity' && <button type="button" className="team-open" onClick={() => setView('Activity')}>
           {board.notes.length} peer message{board.notes.length === 1 ? '' : 's'} →
@@ -53,7 +65,7 @@ export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspe
     {view === 'Agents' && (board ? <TeamAgents board={board} workers={workers} inspect={onInspect} /> : agents)}
     {view === 'Activity' && team.history && <TeamActivity history={team.history} inspect={onInspect} />}
     {canPlan && <p className="team-muted">This Run can use a team. The lead may answer directly.</p>}
-    {(canPlan || board) && <div hidden={view !== 'Plan'}><TeamPlan key={board?.rootRunId ?? 'new'} team={team} workers={workers}
+    {(canPlan || board) && <div hidden={view !== 'Plan'}><TeamPlan anchor={anchor} key={board?.rootRunId ?? 'new'} team={team} workers={workers}
       followUpFor={followUpFor} inspect={onInspect} /></div>}
   </section>;
 }
@@ -95,7 +107,7 @@ function TeamAgents({ board, workers, inspect }: { board: TeamBoard; workers: Su
           const approval = current && worker.currentRunStatusDetail === 'waiting_for_approval';
           const latest = task.attempts.at(-1) === attempt;
           const state = latest ? task.state : attempt.status;
-          const label = current && worker.currentRunStatus || state;
+          const label = latest && task.state === 'review' ? 'Needs review' : (current && worker.currentRunStatus) || state;
           return <button type="button" key={attempt.childRunId} className="subagent-activity__row"
             onClick={() => inspect(id, attempt.childRunId)}>
             <span className="subagent-activity__content">
@@ -133,30 +145,37 @@ function TeamNotices({ team, conversationId }: { team: TeamState; conversationId
   </>;
 }
 
-function TeamSummary({ board, children }: { board: TeamBoard; children: ReactNode }) {
+function TeamSummary({ board, children, onReview }: { board: TeamBoard; children: ReactNode; onReview: (runId: string) => void }) {
   const accepted = board.tasks.filter(task => task.state === 'accepted').length;
   const omitted = board.tasks.filter(task => task.state === 'abandoned');
-  const review = board.tasks.filter(task => task.state === 'review').length;
+  const review = board.tasks.filter(task => task.state === 'review');
   return <header className="team-summary">
     <div className="team-line">
-      <span className="team-tag" data-state={board.status}>{board.status}</span>
+      <span className="team-tag" data-state={board.status}>{board.status === 'sealed' ? 'Finalizing' : board.status}</span>
       <span className="team-muted">Revision {board.revision}</span>
     </div>
     <h3>{board.objective}</h3>
     <progress value={accepted} max={Math.max(board.tasks.length, 1)} aria-label="Tasks accepted" />
     <div className="team-line" role="status">
       <span>{accepted} of {board.tasks.length} accepted</span>
-      {review > 0 && <strong>{review} awaiting review</strong>}
+      {review.length > 0 && <strong>{review.length} awaiting review</strong>}
     </div>
+    {review.map(task => {
+      const attempt = task.attempts.at(-1);
+      return attempt && <button key={attempt.childRunId} type="button" className="team-review-link"
+        onClick={() => onReview(attempt.childRunId)}>
+        <span>Open result · {task.key}</span>
+        <span aria-hidden="true">→</span>
+      </button>;
+    })}
     {children}
     {omitted.length > 0 && <p className="team-needs">Omitted work · {omitted.map(item => item.key + ' — ' + item.reason).join(' · ')}</p>}
   </header>;
 }
 
-function TeamPlan({ team, workers, followUpFor, inspect }: {
-  team: TeamState; workers: SubagentDto[]; followUpFor?: string; inspect: OpenAssignment;
+function TeamPlan({ team, workers, followUpFor, inspect, anchor }: {
+  anchor: string; team: TeamState; workers: SubagentDto[]; followUpFor?: string; inspect: OpenAssignment;
 }) {
-  const anchor = useId();
   const [adding, setAdding] = useState<true | string | undefined>(followUpFor);
   const board = team.history?.board;
   const worker = workers.find(item => item.id === adding);
@@ -169,7 +188,7 @@ function TeamPlan({ team, workers, followUpFor, inspect }: {
       : <Button size="sm" variant="outline-secondary" onClick={() => setAdding(true)}>{board ? 'Add task' : 'Start a plan'}</Button>)}
     {board && !board.tasks.length && <p>No tasks planned yet.</p>}
     <ol className="team-list">
-      {board?.tasks.map(task => <TeamTaskCard key={task.key} anchorId={anchor + task.key} board={board} task={task} workers={workers}
+      {board?.tasks.map(task => <TeamTaskCard key={task.key} anchor={anchor} board={board} task={task} workers={workers}
         submit={team.submit} inspect={inspect} />)}
     </ol>
   </fieldset>;

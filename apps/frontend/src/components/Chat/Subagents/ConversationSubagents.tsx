@@ -159,8 +159,8 @@ export const ConversationSubagents = ({
             value={plan?.run.id ?? ''} onChange={event => setNavigation({ conversationId, parentId: event.target.value, expanded: true })}>
             <option value="">All conversation agents</option>
             {plans.map((group, index) => <option key={group.run.id} value={group.run.id}>
-              {group.team?.objective ? group.team.objective.slice(0, 64) + ' · ' : ''}
-              {group.run.createdAt ? new Date(group.run.createdAt).toLocaleString() : 'Plan ' + (index + 1)} · {group.team?.status ?? 'No plan yet'}
+              {plans.length > 1 && group.team?.objective ? group.team.objective.slice(0, 64) + ' · ' : 'Team plan · '}
+              {group.run.createdAt ? new Date(group.run.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '#' + (index + 1)}
             </option>)}
           </select>}
           {plan && current.expanded ? <TeamPanel key={plan.run.id + (current.followUpFor ?? '')} group={plan} agents={agents} workers={selectedWorkers}

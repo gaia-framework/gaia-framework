@@ -206,7 +206,7 @@ const GenerationSettingsMenu = ({
             : undefined,
           modelLocked ? 'model controlled by assistant' : undefined,
           selectionUnavailable ? 'model unavailable' : undefined,
-          delegation?.enabled ? 'subagents enabled' : undefined,
+          delegation?.enabled && (delegation.preference?.mode === 'team' ? 'agent teams enabled' : 'subagents enabled'),
         ].filter(Boolean).join(', ')}
         disabled={triggerDisabled}
         title="Chat settings"

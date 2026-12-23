@@ -44,6 +44,23 @@ describe('Team inspector', () => {
     expect(screen.getByText('Open attempt 1')).toBeVisible();
   });
 
+  it('opens the pending result directly from Activity without recording a decision or losing other drafts', async () => {
+    render(panel());
+    fireEvent.click(await screen.findByText('Add task'));
+    fireEvent.change(screen.getByLabelText('Role name'), { target: { value: 'New role' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
+    const target = screen.getByText('Review result');
+    const review = target.closest('details')!;
+    review.scrollIntoView = vi.fn();
+    fireEvent.click(screen.getByRole('button', { name: 'Open result · A' }));
+    await waitFor(() => expect(target).toHaveFocus());
+    expect(review).toHaveAttribute('open');
+    expect(review.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    expect(screen.getByText('Sample found', { selector: 'details[open] > p' })).toBeVisible();
+    expect(screen.getByLabelText('Role name')).toHaveValue('New role');
+    expect(teams.submit).not.toHaveBeenCalled();
+  });
+
   it('binds acceptance to the reviewed attempt and refreshes on conflict without repeating the decision', async () => {
     teams.submit.mockRejectedValueOnce(new ApiClientError('Changed.', { status: 409, code: 'team_revision_conflict' }));
     render(panel());

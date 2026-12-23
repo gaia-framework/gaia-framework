@@ -13,7 +13,7 @@ type TaskProps = {
   workers: SubagentDto[];
   submit: SubmitTeamCommand;
   inspect: OpenAssignment;
-  anchorId: string;
+  anchor: string;
 };
 
 const stateText = {
@@ -21,7 +21,7 @@ const stateText = {
   blocked: 'Blocked', accepted: 'Accepted', abandoned: 'Abandoned', cancelled: 'Cancelled',
 };
 
-export function TeamTaskCard({ board, task, workers, submit, inspect, anchorId }: TaskProps) {
+export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: TaskProps) {
   const [editing, setEditing] = useState(false);
   const role = board.roles.find(item => item.key === task.role);
   const attempt = task.attempts.at(-1);
@@ -37,7 +37,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchorId }
   const liveStatus = current ? worker.currentRunStatus : undefined;
   const state = task.state === 'assigned' ? (liveStatus || attempt?.status || 'assigned').replaceAll('_', ' ') : stateText[task.state];
   const inspection = useRunInspection();
-  return <li className="team-card" tabIndex={-1} id={anchorId}>
+  return <li className="team-card" tabIndex={-1} id={anchor + task.key}>
     <div className="team-line">
       <strong>{task.key} · {role?.name ?? task.role}</strong>
       <span className="team-tag" data-state={task.state}>{needsApproval ? 'Needs approval' : state}</span>
@@ -77,7 +77,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchorId }
     {mutable && task.state === 'ready' && role && (canAssign
       ? <Assignment key={task.revision + '-' + role.bindingRevision} task={task} board={board} submit={submit} />
       : <p role="status">Attempt limit reached.</p>)}
-    {reviewable && <Decision key={task.revision} task={task} canRetry={canAssign} submit={submit} />}
+    {reviewable && <Decision anchor={anchor} key={task.revision} task={task} canRetry={canAssign} submit={submit} />}
     {editable && (editing
       ? <TeamTaskEditor board={board} task={task} messaging={!!board.limits?.messaging} submit={submit} onClose={() => setEditing(false)} />
       : <button className="team-open" type="button" onClick={() => setEditing(true)}>Edit task</button>)}
@@ -113,7 +113,7 @@ function Assignment({ board, task, submit }: Pick<TaskProps, 'board' | 'task' | 
   </details>;
 }
 
-function Decision({ task, submit, canRetry }: Pick<TaskProps, 'task' | 'submit'> & { canRetry: boolean }) {
+function Decision({ task, submit, canRetry, anchor }: Pick<TaskProps, 'task' | 'submit' | 'anchor'> & { canRetry: boolean }) {
   const id = useId();
   const attempt = task.attempts.at(-1);
   const [decision, setDecision] = useState<TeamDecision['decision']>();
@@ -133,8 +133,8 @@ function Decision({ task, submit, canRetry }: Pick<TaskProps, 'task' | 'submit'>
     const body: TeamDecision = attempt ? { ...fields, childRunId: attempt.childRunId, attempt: attempt.attempt } : fields;
     return submit({ kind: 'decide', task: task.key, body });
   };
-  return <details>
-    <summary>{accept ? 'Review result' : 'Block or abandon'}</summary>
+  return <details id={accept && attempt ? anchor + '-review-' + attempt.childRunId : undefined}>
+    <summary>{accept ? 'Review result' : 'Task options'}</summary>
     {accept && <p>{attempt?.result || 'Open the assignment to verify the result against the criteria.'}</p>}
     <div className="team-fields">
       <Form.Select size="sm" value={decision ?? ''} aria-label={'Decision for ' + task.key}

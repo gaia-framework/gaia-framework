@@ -105,6 +105,24 @@
   padding: .4rem 0;
   font-weight: 500;
 }
+.team-review-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: .5rem;
+  min-height: 2.75rem;
+  margin-top: .5rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--subagent-border);
+  border-radius: .6rem;
+  background: var(--subagent-info-fill);
+  color: var(--subagent-info-text);
+  font-weight: 600;
+  text-align: start;
+}
+.team-review-link:hover { border-color: currentColor; }
+.team-panel details[id] { scroll-margin-block-start: .75rem; }
 .team-open:disabled { opacity: .6; }
 .team-open:hover { text-decoration: underline; }
 .team-fields {
@@ -146,6 +164,7 @@
   --bs-btn-border-color: var(--subagent-border);
 }
 .team-panel .form-control::placeholder { color: var(--subagent-muted); }
+.team-panel .team-card:focus,
 .team-panel button:focus-visible,
 .team-panel summary:focus-visible {
   outline: 2px solid var(--subagent-info-text);
@@ -163,6 +182,9 @@
 .team-panel .team-edge small { text-transform: capitalize; }
 .team-panel .form-check-label { cursor: pointer; margin-bottom: .35rem; }
 .team-panel .team-open, .team-panel summary { min-height: 2.25rem; }
+@media (pointer: coarse) {
+  .team-panel :is(.team-open, summary, .team-edge button, .btn, .subagent-history__navigation button) { min-height: 2.75rem; }
+}
 .team-panel .team-fields :is(.form-select, input.form-control) { min-height: 2.5rem; }
 .team-panel .team-card { scroll-margin-block: 1rem; }
 .team-panel .team-line > * { min-width: 0; }
