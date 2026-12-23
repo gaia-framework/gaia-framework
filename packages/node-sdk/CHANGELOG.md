@@ -1,5 +1,35 @@
 # @gaia-framework/node-sdk
 
+## 2.14.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams to the TypeScript SDKs. Use `client.agentTeams` to manage presets, inspect a Run's plan, assign tasks, review findings and follow board events. Clients can read deployment limits, navigate to the exact child attempt and evaluate team outcomes with inclusive usage summaries.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+
+### Patch Changes
+
+- Updated dependencies [b013916]
+- Updated dependencies [636c4a5]
+- Updated dependencies [51a85f3]
+- Updated dependencies [5f1c51a]
+  - @gaia-framework/core-sdk@2.27.0
+
+## 2.14.0-rc.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams to the TypeScript SDKs. Use `client.agentTeams` to manage presets, inspect a Run's plan, assign tasks, review findings and follow board events. Clients can read deployment limits, navigate to the exact child attempt and evaluate team outcomes with inclusive usage summaries.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+
+### Patch Changes
+
+- Updated dependencies [b013916]
+- Updated dependencies [636c4a5]
+- Updated dependencies [51a85f3]
+- Updated dependencies [5f1c51a]
+  - @gaia-framework/core-sdk@2.27.0-rc.0
+
 ## 2.13.4
 
 ### Patch Changes

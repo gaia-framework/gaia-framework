@@ -31,8 +31,21 @@ async function isolatedFixture() {
 
 export const fixture = await isolatedFixture();
 
+function fixtureUrl(path: string): URL {
+  // Route data must never select the origin that receives the fixture token.
+  const target = new URL(fixture.GAIA_INSIGHTS_FIXTURE_API);
+  const separator = path.indexOf('?');
+  const route = separator < 0 ? path : path.slice(0, separator);
+  assert(route.startsWith('/') && !route.startsWith('//'), 'Expected a fixture API path');
+
+  target.pathname += route;
+  target.search = separator < 0 ? '' : path.slice(separator);
+  assert(target.pathname.startsWith('/api/v1/'), 'Expected a route within the fixture API');
+  return target;
+}
+
 export async function api(path: string, body?: object, method = body ? 'POST' : 'GET', expected?: number) {
-  const result = await fetch(fixture.GAIA_INSIGHTS_FIXTURE_API + path, {
+  const result = await fetch(fixtureUrl(path), {
     method,
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
