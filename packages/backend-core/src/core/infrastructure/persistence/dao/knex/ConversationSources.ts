@@ -39,7 +39,10 @@ export async function recordConversationSources(db: Knex, origin: RecallOrigin, 
   // Keep room for both the direct sample and its verified originals.
   // The final response still exposes at most three distinct conversations.
   const candidates = observations.filter(item => item.conversationId !== conversationId).slice(0, 6)
-    .flatMap(item => item.following ? [item, { conversationId: item.conversationId, ...item.following }] : [item]);
+    .flatMap(item => {
+      const alternatives = item.following ? [item.following] : item.earlier?.slice(0, 5) ?? [];
+      return [item, ...alternatives.map(row => ({ ...row, conversationId: item.conversationId }))];
+    });
   if (!candidates.length) return;
   await db.transaction(async trx => {
     const run = await trx('runs').where({ id: runId, userId, conversationId, origin: 'interactive' })
@@ -48,16 +51,21 @@ export async function recordConversationSources(db: Knex, origin: RecallOrigin, 
     const rows = await trx('messages').whereIn('id', candidates.map(item => item.messageId))
       .select('id', 'conversationId', 'content');
     const observedAt = new Date();
+    const bindings = new Map<string, { scopeHash: string; lastMessageId: string }>();
     for (const row of rows) {
       const text = canonical(row.content);
       const match = candidates.find(item => item.messageId === row.id && item.conversationId === row.conversationId);
       if (!match?.text || !text.includes(match.text) || containsSensitiveConversationRecallText(text)) continue;
-      const scope = await scopeHash(trx, userId, conversationId, row.conversationId);
-      const last = await lastMessage(trx, row.conversationId);
-      if (!scope || !last) continue;
+      let binding = bindings.get(row.conversationId);
+      if (!binding) {
+        const scope = await scopeHash(trx, userId, conversationId, row.conversationId);
+        const last = await lastMessage(trx, row.conversationId);
+        if (!scope || !last) continue;
+        binding = { scopeHash: scope, lastMessageId: last.id };
+        bindings.set(row.conversationId, binding);
+      }
       await trx(table).insert({
-        runId, messageId: row.id, contentHash: hashConversationRecallText(text), scopeHash: scope,
-        lastMessageId: last.id, observedAt,
+        runId, messageId: row.id, contentHash: hashConversationRecallText(text), ...binding, observedAt,
       })
         .onConflict(['runId', 'messageId']).ignore();
     }
@@ -83,7 +91,7 @@ interface ObservedRow {
 }
 
 // The answer did not exist when search ran. Use it only to distinguish
-// two observed owner messages from one lookup. Never fetch unseen context.
+// observed statements from one lookup. Never fetch unseen context.
 async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: string, rows: T[]) {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
@@ -111,8 +119,8 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
     if (group.some(row => hashConversationRecallText(canonical(row.content)) !== row.contentHash)) return [];
     const answer = answers.get(group[0].resultMessageId);
     if (!answer || group.length === 1) return [group[0]];
-    // A group contains at most the owner statement and its subsequent
-    // correction. Resolve literal ties in favor of the later statement,
+    // A group contains a search hit and correction, or a recent-turn sample.
+    // Resolve literal ties in favor of the later statement,
     // including responses that translate rather than quote the source.
     // A translated answer can give the title verbatim while translating
     // the actual choice. Do not award the first statement title credit.
@@ -128,7 +136,7 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
 }
 
 // Drop incidental sources when two conversations strongly support the
-// reply, or the entire answer is a number that an observed source states.
+// reply, or a single-word or numeric answer has exact support in one.
 // Keep ties and translated answers that have no literal support.
 function filterIncidentalSources<T extends ObservedRow>(anchors: T[], answers: Map<string, string>) {
   const strong = new Map<string, Set<string>>();
@@ -137,7 +145,7 @@ function filterIncidentalSources<T extends ObservedRow>(anchors: T[], answers: M
     const answer = answers.get(row.resultMessageId);
     const text = canonical(row.content);
     const score = answer ? answerEvidenceScore(answer, text) : 0;
-    if (score && answer && /^\s*\p{N}+\s*$/u.test(answer)) literalAnswers.add(row.runId);
+    if (score === 1 && answer && /^\s*[\p{L}\p{M}\p{N}]+[.!。！]?\s*$/u.test(answer)) literalAnswers.add(row.runId);
     if (score >= 2) {
       const ids = strong.get(row.runId) ?? new Set<string>();
       ids.add(row.conversationId);

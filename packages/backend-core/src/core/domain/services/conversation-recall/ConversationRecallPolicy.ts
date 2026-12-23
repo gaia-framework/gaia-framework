@@ -232,13 +232,26 @@ export function answerEvidenceScore(answer: string, evidence: string) {
   return exact || (inflection ? 0.5 : 0);
 }
 
+// A recent-topic request has no lexical query. Keep earlier owner statements
+// from the same six-message sample until we can compare them with the reply.
+// The latest substantive turn still wins ties and unquoted translations.
+function earlierStatements(hit: ObservedConversation, selected: ObservedMessage) {
+  if (hit.topic === undefined) return [];
+  return hit.messages
+    .filter(row => row.role === "user" && row.sequence < selected.sequence && row.text.trim())
+    .sort((a, b) => b.sequence - a.sequence)
+    .slice(0, 5)
+    .map(({ messageId, text }) => ({ messageId, text }));
+}
+
 // Point to one of the exact messages returned by the tool. Several search
 // results may describe the same chat, so group before applying the link limit.
 export function selectConversationEvidence(evidence: readonly ObservedConversation[], query = "") {
   const terms = distinctTerms(query);
-  type Match = { message: ObservedMessage; score: number; following?: ReturnType<typeof followingStatement> };
+  type Match = { message: ObservedMessage; score: number; hit: ObservedConversation };
   const best = new Map<string, Match>();
-  for (const { conversationId, messages, topic } of evidence) {
+  for (const hit of evidence) {
+    const { conversationId, messages, topic } = hit;
     for (const message of messages) {
       if (!message.text.trim()) continue;
       const words = distinctTerms(message.text);
@@ -250,13 +263,18 @@ export function selectConversationEvidence(evidence: readonly ObservedConversati
       const score = !overlap && (shortReceipt || echo) ? -1 : overlap;
       const current = best.get(conversationId);
       if (!current || score > current.score || (score === current.score && message.sequence > current.message.sequence)) {
-        best.set(conversationId, { message, score, following: terms.size ? followingStatement(messages, message) : undefined });
+        best.set(conversationId, { message, score, hit });
       }
     }
   }
-  return Array.from(best, ([conversationId, { message, following }]) => ({
-    conversationId, messageId: message.messageId, text: message.text, ...(following && { following }),
-  }));
+  return Array.from(best, ([conversationId, { message, hit }]) => {
+    const following = terms.size ? followingStatement(hit.messages, message) : undefined;
+    const earlier = terms.size ? [] : earlierStatements(hit, message);
+    return {
+      conversationId, messageId: message.messageId, text: message.text,
+      ...(following && { following }), ...(earlier.length && { earlier }),
+    };
+  });
 }
 
 export function normalizeConversationRecallQuery(query: string, maximumCharacters = CONVERSATION_RECALL_MAX_QUERY_CHARACTERS): string {

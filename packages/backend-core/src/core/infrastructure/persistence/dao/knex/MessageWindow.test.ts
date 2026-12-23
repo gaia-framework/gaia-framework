@@ -1,6 +1,7 @@
 import { KnexConversationRecallCanonicalRepository } from '../../repositories/conversation-recall/KnexConversationRecallCanonicalRepository.js';
 import assert from 'node:assert/strict';
 import knex, { type Knex } from 'knex';
+import { selectConversationEvidence } from '../../../../domain/services/conversation-recall/ConversationRecallPolicy.js';
 import { readMessageWindow } from './MessageWindow.js';
 import { KnexConversationParticipantStateDao } from './KnexConversationParticipantStateDao.js';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
@@ -228,6 +229,32 @@ describe('Conversation window and personal pin invariants', function () {
     }
     await db('messages').insert({ id: 'later', sequence: 2, role: 'user', conversationId: 'atlas', content: '[]' });
     assert.deepEqual((await repository.getOriginalEvidence(lookup)).statements, []);
+  });
+
+  it('links a short answer to the earlier observed decision instead of unrelated recent turns', async () => {
+    const { origin } = await seedAnswer();
+    const content = (text: string) => JSON.stringify([{ type: 'text', text }]);
+    const conversationId = 'launch';
+    await db('conversations').insert({ id: conversationId, userId: 'owner', purpose: 'chat', title: 'Launch' });
+    await db('conversation_participants').insert({ conversationId, userId: 'owner', participantType: 'user' });
+    const messages = [
+      { role: 'user', messageId: 'decision', sequence: 1, text: 'We chose cedar for the practice launch.' },
+      { role: 'assistant', messageId: 'echo', sequence: 2, text: 'Cedar was the original choice.' },
+      { role: 'user', messageId: 'other-turn', sequence: 3, text: 'Run the panel check.' },
+      { role: 'assistant', messageId: 'receipt', sequence: 4, text: 'Complete.' },
+    ];
+    await db('messages').insert(messages.map(row => ({
+      conversationId, id: row.messageId, content: content(row.text), role: row.role, sequence: row.sequence,
+    })));
+    const observed = selectConversationEvidence([{ conversationId, topic: 'Launch', messages }]);
+    await recordConversationSources(db, origin, observed);
+    const links = async () => (await readConversationSources(db, { ...origin, defaultEnabled: true })).get('run') ?? [];
+    await db('messages').where({ id: 'answer' }).update({ content: content('Cedar.') });
+    assert.deepEqual((await links()).map(source => source.messageId), ['decision']);
+    await db('messages').where({ id: 'answer' }).update({ content: content('The panel check.') });
+    assert.equal((await links())[0].messageId, 'other-turn');
+    await db('conversations').where({ id: conversationId }).update({ fresh: true });
+    assert.ok(!(await links()).some(link => link.conversationId === conversationId));
   });
 
   it('drops an unrelated third source only when two original chats clearly support the answer', async () => {

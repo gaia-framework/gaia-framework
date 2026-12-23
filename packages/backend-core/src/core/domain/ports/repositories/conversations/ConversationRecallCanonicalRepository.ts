@@ -21,6 +21,7 @@ export interface RecallObservation {
   messageId: string;
   text: string;
   following?: { messageId: string; text: string };
+  earlier?: readonly { messageId: string; text: string }[];
 }
 
 export interface OriginalEvidenceLookup extends RecallOrigin {
