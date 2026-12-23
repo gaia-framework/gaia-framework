@@ -1,8 +1,13 @@
 import type { AgentTeam, TeamAttempt, TeamNote, TeamTask } from '../../../domain/models/subagents/AgentTeam.js';
-import type { TeamInspection } from '../../dtos/runs/RunInspectionDto.js';
+import type {
+  TeamAssignmentInspection,
+  TeamAttemptInspection,
+  TeamInspection,
+  TeamMessageInspection,
+  TeamReviewInspection,
+} from '../../dtos/runs/RunInspectionDto.js';
 import type { InspectionRecords } from './RunInspectionReader.js';
 
-type Attempt = TeamInspection['assignments'][number]['attempts'][number];
 interface Approval {
   runId: string;
   status: string;
@@ -19,7 +24,7 @@ export interface AdmissionMetadata {
 
 interface TeamContext {
   admissions?: AdmissionMetadata[];
-  reviews: Array<{ taskKey: string; decision: string; actor: string; attempt?: number; decidedAt: string }>;
+  reviews: Array<TeamReviewInspection & { taskKey: string }>;
   approvals: Approval[];
   allowances: TeamInspection['allowances'];
   partial: boolean;
@@ -53,7 +58,7 @@ function approvalsFor(rows: Approval[]) {
   return { approvalWaitMs: total, pendingApproval: rows.some(row => row.status === 'pending') };
 }
 
-function assignment(task: TeamTask, context: TeamContext) {
+function assignment(task: TeamTask, context: TeamContext): TeamAssignmentInspection {
   const history = task.attempts.map(attempt => context.admissions?.find(entry => entry.childRunId === attempt.childRunId));
   const waits = history.flatMap(entry => entry?.dependencyWaitMs == null ? [] : [entry.dependencyWaitMs]);
   const reviews = context.reviews.filter(review => review.taskKey === task.key)
@@ -63,7 +68,7 @@ function assignment(task: TeamTask, context: TeamContext) {
     return review ? Date.parse(review.decidedAt) : attempt.decidedAt;
   };
 
-  const attempts = task.attempts.map((attempt, index): Attempt => ({
+  const attempts = task.attempts.map((attempt, index): TeamAttemptInspection => ({
     attempt: attempt.attempt,
     childRunId: attempt.childRunId,
     worker: history[index]?.worker,
@@ -89,7 +94,7 @@ function assignment(task: TeamTask, context: TeamContext) {
   };
 }
 
-function delivery(note: TeamNote, recipient?: TeamAttempt): TeamInspection['messages'][number]['status'] {
+function delivery(note: TeamNote, recipient?: TeamAttempt): TeamMessageInspection['status'] {
   if (note.deliveredAt) return 'retrieved';
   if (!recipient) return 'unknown';
   if (recipient.completedAt != null || ['completed', 'failed', 'cancelled'].includes(recipient.status)) return 'unretrieved';

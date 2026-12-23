@@ -80,7 +80,7 @@ function UsageRows({ data, team, rows }: Readonly<{ data: RunInspection; team: T
   const lead = tree?.nodes.find(node => node.runId === data.runId);
 
   return (
-    <details>
+    <details data-team-section="usage">
       <summary>Usage and allowances <ExpandMoreIcon /></summary>
       <small>Tokens in and out · Costs in micro-units. Estimates cover requests without a reported cost.</small>
       <dl className="team-detail__usage">
@@ -169,7 +169,12 @@ function AttemptDetails({ row, inspect }: Readonly<{ row: Row; inspect: Inspect 
       {node ? (
         <>
           <small>{node.model ?? 'Model unavailable'} · {usageLabel(node.usage)}</small>
-          <Button aria-description={row.task} onClick={() => inspect(node.runId)} endIcon={<ArrowForwardIcon />}>
+          <Button
+            data-team-link={'task/' + row.label}
+            aria-description={row.task}
+            onClick={() => inspect(node.runId)}
+            endIcon={<ArrowForwardIcon />}
+          >
             Inspect attempt {attempt.attempt}
           </Button>
         </>
@@ -184,7 +189,7 @@ function PeerHistory({ team, rows }: Readonly<{ team: Team; rows: Row[] }>) {
   const name = (id: string) => participants.get(id)?.label ?? 'Unknown attempt';
 
   return (
-    <details>
+    <details data-team-section="messages">
       <summary>Peer messages · {team.messages.length} <ExpandMoreIcon /></summary>
       <small>Retrieval confirms a worker fetched the note from its inbox. It may not have acted on it.</small>
       <ol className="team-detail__list">
@@ -241,7 +246,7 @@ function Timeline({ team, rows, inspect }: Readonly<{ team: Team; rows: Row[]; i
   const span = Math.max(1, ...intervals.map(row => row.length == null ? 0 : row.start + row.length - begin));
 
   return (
-    <details>
+    <details data-team-section="timeline">
       <summary>Worker timeline <ExpandMoreIcon /></summary>
       <small>
         Start times are relative to {begin === plan ? 'the plan' : 'the first known assignment'}.
@@ -256,6 +261,7 @@ function Timeline({ team, rows, inspect }: Readonly<{ team: Team; rows: Row[]; i
               {row.open ? (
                 <Button
                   className="team-detail__timeline-link"
+                  data-team-link={'timeline/' + row.label}
                   aria-label={'Inspect ' + row.label}
                   onClick={row.open}
                   endIcon={<ArrowForwardIcon />}
@@ -294,7 +300,7 @@ export function TeamDetails({ team, data, inspectChild }: Props) {
   const total = team.startedAt && elapsed(team.startedAt, team.finishedAt);
 
   return (
-    <details open className="team-detail">
+    <details open className="team-detail" data-team-section="overview">
       <summary>Agent team · {team.status} <ExpandMoreIcon /></summary>
       <small>
         {team.accepted} of {team.tasks} {team.tasks === 1 ? 'task' : 'tasks'} accepted · {team.attempts} {team.attempts === 1 ? 'attempt' : 'attempts'}
@@ -304,7 +310,7 @@ export function TeamDetails({ team, data, inspectChild }: Props) {
       {['active', 'sealed'].includes(team.status) && <small>Team in progress. Refresh for the latest usage.</small>}
       <div className="team-detail__tasks">
         {tasks.map(task => (
-          <details key={task.key}>
+          <details key={task.key} data-team-section={'task/' + task.key}>
             <TaskHeading task={task} />
             {task.dependsOn.length > 0 && <small>Depends on {task.dependsOn.join(', ')}</small>}
             {task.dependencyWaitMs != null && <small>Prerequisites · {duration(task.dependencyWaitMs)}</small>}

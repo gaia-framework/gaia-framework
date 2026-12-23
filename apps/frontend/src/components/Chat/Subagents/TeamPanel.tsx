@@ -24,7 +24,7 @@ type View = 'Plan' | 'Agents' | 'Activity';
 const eventLabels: Record<string, string> = {
   plan: 'Plan created', edit: 'Plan updated', assigned: 'Assigned', review: 'Ready for review',
   accept: 'Accepted', revise: 'Changes requested', block: 'Blocked', blocked: 'Blocked',
-  abandon: 'Abandoned', send: 'Note sent', inbox: 'Notes received', sealed: 'Plan closed',
+  abandon: 'Abandoned', send: 'Note sent', inbox: 'Notes retrieved', sealed: 'Plan closed',
   complete: 'Completed', partial: 'Partial result', failed: 'Failed', cancelled: 'Cancelled',
 };
 
@@ -257,6 +257,19 @@ function TeamActivity({ history, inspect }: { history: BoardHistory; inspect: Op
   </>;
 }
 
+function retrievalLabel(
+  status: TeamBoard['status'],
+  note: TeamBoard['notes'][number],
+  target?: TeamBoard['tasks'][number]['attempts'][number],
+) {
+  if (note.deliveredAt) return 'Retrieved';
+  if (['complete', 'partial', 'failed', 'cancelled'].includes(status)) return 'Not retrieved';
+  if (!target) return 'Retrieval unknown';
+  if (['completed', 'failed', 'cancelled'].includes(target.status)) return 'Not retrieved';
+
+  return 'Pending retrieval';
+}
+
 function PeerMessages({ board, inspect }: { board: TeamBoard; inspect: OpenAssignment }) {
   const participants = board.tasks.filter(task => task.allowMessages);
   return <section aria-label="Peer messages">
@@ -269,17 +282,16 @@ function PeerMessages({ board, inspect }: { board: TeamBoard; inspect: OpenAssig
       const receiver = board.tasks.find(task => task.key === note.to);
       const sender = board.tasks.find(task => task.key === note.from)?.attempts.find(item => item.childRunId === note.senderRunId);
       const target = receiver?.attempts.find(item => item.childRunId === note.recipientRunId);
-      const pending = board.status === 'active' && receiver?.state === 'assigned' && receiver.attempts.at(-1) === target;
       return <article key={note.id} className="team-card">
         <div className="team-line">
           <strong>{note.from} → {note.to}</strong>
           <span className="team-tag" data-state={note.deliveredAt ? 'complete' : 'waiting'}>
-            {note.deliveredAt ? 'Delivered' : pending ? 'Pending delivery' : 'Undelivered'}
+            {retrievalLabel(board.status, note, target)}
           </span>
         </div>
         <p>{note.text}</p>
         <time dateTime={note.createdAt}>Sent {new Date(note.createdAt).toLocaleString()}</time>
-        {note.deliveredAt && <time className="d-block" dateTime={note.deliveredAt}>Delivered {new Date(note.deliveredAt).toLocaleString()}</time>}
+        {note.deliveredAt && <time className="d-block" dateTime={note.deliveredAt}>Retrieved {new Date(note.deliveredAt).toLocaleString()}</time>}
         <div className="team-actions">
           {sender && <button className="team-open" type="button" onClick={() => inspect(sender.subagentId, sender.childRunId)}>Open sender</button>}
           {target && <button className="team-open" type="button" onClick={() => inspect(target.subagentId, target.childRunId)}>Open recipient</button>}

@@ -82,6 +82,47 @@ export interface TeamTurnSummary {
   attempts: number;
 }
 
+export interface TeamAttemptInspection {
+  attempt: number;
+  childRunId: string;
+  worker?: number;
+  role?: string;
+  status: string;
+  admittedAt?: string;
+  completedAt?: string;
+  decision?: string;
+  decidedAt?: string;
+  reviewWaitMs?: number;
+  approvalWaitMs?: number;
+  pendingApproval?: boolean;
+  revisionRequested: boolean;
+}
+
+export interface TeamReviewInspection {
+  decision: string;
+  actor: string;
+  attempt?: number;
+  decidedAt: string;
+}
+
+export interface TeamAssignmentInspection {
+  key: string;
+  role: string;
+  state: string;
+  dependsOn: string[];
+  dependencyWaitMs?: number;
+  reviews?: TeamReviewInspection[];
+  attempts: TeamAttemptInspection[];
+}
+
+export interface TeamMessageInspection {
+  senderRunId: string;
+  recipientRunId: string;
+  queuedAt: string;
+  retrievedAt?: string;
+  status: 'pending' | 'retrieved' | 'unretrieved' | 'unknown';
+}
+
 export interface TeamInspection extends TeamTurnSummary {
   partial: boolean;
   startedAt?: string;
@@ -93,41 +134,8 @@ export interface TeamInspection extends TeamTurnSummary {
     used: number;
     remaining: number;
   }>;
-  assignments: Array<{
-    key: string;
-    role: string;
-    state: string;
-    dependsOn: string[];
-    dependencyWaitMs?: number;
-    reviews?: Array<{
-      decision: string;
-      actor: string;
-      attempt?: number;
-      decidedAt: string;
-    }>;
-    attempts: Array<{
-      attempt: number;
-      childRunId: string;
-      worker?: number;
-      role?: string;
-      status: string;
-      admittedAt?: string;
-      completedAt?: string;
-      decision?: string;
-      decidedAt?: string;
-      reviewWaitMs?: number;
-      approvalWaitMs?: number;
-      pendingApproval?: boolean;
-      revisionRequested: boolean;
-    }>;
-  }>;
-  messages: Array<{
-    senderRunId: string;
-    recipientRunId: string;
-    queuedAt: string;
-    retrievedAt?: string;
-    status: 'pending' | 'retrieved' | 'unretrieved' | 'unknown';
-  }>;
+  assignments: TeamAssignmentInspection[];
+  messages: TeamMessageInspection[];
 }
 
 export interface RunInspectionUsage {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CloseIcon from '@mui/icons-material/Close';
@@ -67,6 +67,40 @@ function useInspection(runId: string) {
   };
 }
 
+// Restore disclosure and keyboard position after fetching a fresh parent snapshot.
+function useTeamNavigation(runId: string, loaded: boolean) {
+  const content = useRef<HTMLDivElement>(null);
+  const history = useRef(new Map<string, { sections: Set<string>; link: string; top: number }>());
+
+  function remember({ currentTarget: panel, target }: MouseEvent<HTMLDivElement>) {
+    if (!(target instanceof Element)) return;
+    const link = target.closest<HTMLElement>('[data-team-link]')?.dataset.teamLink;
+    if (!link) return;
+
+    const sections = new Set<string>();
+    panel.querySelectorAll<HTMLDetailsElement>('[data-team-section][open]').forEach(element => {
+      if (element.dataset.teamSection) sections.add(element.dataset.teamSection);
+    });
+    history.current.set(runId, { sections, link, top: panel.scrollTop });
+  }
+
+  useLayoutEffect(() => {
+    const panel = content.current;
+    const saved = history.current.get(runId);
+    if (!loaded || !panel || !saved) return;
+
+    history.current.delete(runId);
+    panel.querySelectorAll<HTMLDetailsElement>('[data-team-section]').forEach(element => {
+      element.open = saved.sections.has(element.dataset.teamSection ?? '');
+    });
+    panel.scrollTop = saved.top;
+    const links = Array.from(panel.querySelectorAll<HTMLElement>('[data-team-link]'));
+    links.find(element => element.dataset.teamLink === saved.link)?.focus({ preventScroll: true });
+  }, [loaded, runId]);
+
+  return { content, remember };
+}
+
 export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
   const { theme } = useTheme();
   const id = useId();
@@ -74,6 +108,7 @@ export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
   const [path, setPath] = useState([runId]);
   const current = path.at(-1) ?? runId;
   const { data, error, loading, refresh } = useInspection(current);
+  const { content, remember } = useTeamNavigation(current, !!data);
   const { runChatService } = useServices();
   const pending = useRef<AbortController | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -140,7 +175,7 @@ export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
           <CloseIcon fontSize="small" />
         </IconButton>
       </div>
-      <DialogContent key={current} dividers aria-busy={loading}>
+      <DialogContent key={current} ref={content} onClickCapture={remember} dividers aria-busy={loading}>
         {error && (
           <p className="run-inspector__error" role="alert">
             {error} <Button disabled={loading} onClick={refresh}>Retry</Button>
