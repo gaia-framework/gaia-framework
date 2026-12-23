@@ -32,8 +32,16 @@ export async function dockerCommand(args: string[], stdin?: string): Promise<str
   });
 }
 
+export async function writableWorkload(runnerId: string): Promise<string> {
+  const name = (await dockerCommand(['inspect', '--format', '{{.Name}}', runnerId])).trim().slice(1);
+  assert(/^gaia-workspace-[a-f0-9-]{36}-[1-9]\d*$/.test(name));
+  const writer = name + '-workload';
+  assert.equal((await dockerCommand(['inspect', '--format', '{{index .Config.Labels "org.gaia.workspace.supervisor"}}', writer])).trim(), runnerId);
+  return writer;
+}
+
 export async function seedAutonomousProject(runnerId: string): Promise<void> {
-  await dockerCommand(['exec', '-i', runnerId, 'node', '--input-type=module', '-'], `
+  await dockerCommand(['exec', '-i', await writableWorkload(runnerId), 'node', '--input-type=module', '-'], `
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 const files = ${JSON.stringify(AUTONOMOUS_TASK_FILES)};

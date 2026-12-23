@@ -11,6 +11,9 @@ import { observeManagedGitRepository, revalidateManagedGitRepository, type Manag
 interface Credential { token: string; expiresAt?: string }
 interface Result { stdout: string; stderr: string; exitCode: number }
 export interface ManagedFetchInput {
+  localDocker?: boolean;
+  /** Preserve the authenticated all-head bundle for an isolated Local Docker delivery. */
+  stageBundle?: (bundle: string) => Promise<void>;
   root: string;
   cwd: string;
   repoUrl: string;
@@ -27,6 +30,11 @@ const LOCAL = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', '
 
 export interface ManagedFetchObservation { repositorySha256: string; tracking: Record<string, string> }
 
+/** Local Docker retains deleted branches across fetches. The live advertisement still has its own 256-head limit. */
+export function trackingRefLimit(localDocker = false): number {
+  return localDocker ? 4096 : 256;
+}
+
 /** Credential-free observation for a later isolated bundle delivery. */
 export async function observeManagedFetch(input: ManagedFetchInput): Promise<ManagedFetchObservation> {
   const binding = await observeManagedGitRepository(input.root, input.cwd, (args, cwd) => command(input, cwd, args));
@@ -34,10 +42,14 @@ export async function observeManagedFetch(input: ManagedFetchInput): Promise<Man
   const refs = await command(input, binding.cwd, [...binding.gitArguments, 'for-each-ref',
     '--format=%(refname)%00%(objectname)%00%(symref)', '--', `refs/remotes/${input.remote}/`]);
   const tracking: Record<string, string> = {};
+  const limit = trackingRefLimit(input.localDocker);
+  let count = 0;
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
     const [ref, oid, symbolic] = line.split('\0');
+    // A normal local clone has an origin/HEAD alias. Never select this alias as a writable tracking ref.
+    if (input.localDocker && ref === `refs/remotes/${input.remote}/HEAD` && symbolic?.startsWith(`refs/remotes/${input.remote}/`)) continue;
     if (!ref?.startsWith(`refs/remotes/${input.remote}/`) || !oid || !OID.test(oid) || symbolic) throw refusal('aliased tracking ref');
-    if (Object.keys(tracking).length >= 256) throw refusal('tracking ref limit');
+    if (++count > limit) throw refusal('tracking ref limit');
     tracking[ref] = oid;
   }
 
@@ -46,7 +58,7 @@ export async function observeManagedFetch(input: ManagedFetchInput): Promise<Man
 
 /** Objects are imported without credentials; only one original tracking ref is published by CAS. */
 export async function importManagedFetch(input: ManagedFetchInput, original: ManagedFetchObservation,
-  branch: string, oid: string, bundle: string, beforeMutation: () => void): Promise<Result> {
+  branch: string, oid: string, bundle: string, beforeMutation: () => void, fetchedHeads = 1): Promise<Result> {
   assertBranch(branch);
   if (!OID.test(oid)) throw refusal('invalid selected commit');
   const current = await observeManagedFetch(input);
@@ -65,7 +77,7 @@ export async function importManagedFetch(input: ManagedFetchInput, original: Man
   if (await revalidateSource(input, binding, target) !== layout) throw refusal('source metadata identity changed');
   await command(input, binding.cwd, [...binding.gitArguments, '-c', 'core.logAllRefUpdates=false', 'update-ref', '--no-deref', target, oid, previous]);
 
-  return success(1, target, oid);
+  return success(fetchedHeads, target, oid);
 }
 
 /** Acquire in a fresh credential context, import without credentials, then CAS one tracking ref. */
@@ -112,6 +124,7 @@ async function fetchInto(input: ManagedFetchInput, binding: ManagedGitRepository
   await command(input, binding.cwd, [...binding.gitArguments, '-c', 'core.logAllRefUpdates=false',
     'update-ref', '--no-deref', target, tip, previous]);
 
+  await input.stageBundle?.(bundle);
   return success(advertisement.heads.size, target, tip);
 }
 

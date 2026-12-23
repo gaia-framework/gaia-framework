@@ -26,7 +26,9 @@ export interface WorkspaceRunAppService {
     durable?: boolean;
   }): Promise<{ run: WorkspaceRun, vncPassword?: string, vncHostPort?: string }>;
   usesIsolatedGit?(run: WorkspaceRun): boolean;
-  verifyIsolatedGitRunnerCredential?(runToken: string): Promise<{ readonly run: WorkspaceRun; readonly expiresAt: string }>;
+  verifyIsolatedGitRunnerCredential?(runToken: string): Promise<{
+    readonly run: WorkspaceRun; readonly expiresAt: string; readonly localSupervisor?: boolean;
+  }>;
   usesGuiActivities?(run: WorkspaceRun): boolean;
   withPrivateGuiActivity?<T>(run: WorkspaceRun, action: string, perform: () => Promise<T>): Promise<T>;
   finishRun(runId: string, error?: string, signal?: AbortSignal): Promise<void>;

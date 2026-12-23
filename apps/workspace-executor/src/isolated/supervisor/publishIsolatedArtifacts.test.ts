@@ -84,3 +84,43 @@ test('fails and cleans up a staged artifact when a descriptor write stops making
       await rm(root, { recursive: true, force: true });
     }
   });
+
+test('Local Docker snapshots honor the entire batch budget and validate normalized paths before upload',
+  { skip: process.platform !== 'linux' }, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'gaia-local-artifact-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = join(root, 'workspace'), state = join(root, 'state');
+    await mkdir(join(workspace, 'artifacts', 'nested'), { recursive: true });
+    await mkdir(state);
+    await writeFile(join(workspace, 'artifacts', 'a.txt'), 'abc');
+    await writeFile(join(workspace, 'artifacts', 'nested', 'b.txt'), 'def');
+    await symlink(state, join(workspace, 'artifacts', 'private'));
+    await writeFile(join(state, 'private.txt'), 'x');
+    const uploads: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      const name = decodeURIComponent(new Headers(init.headers).get('X-GAIA-Artifact-Path')!);
+      uploads.push(name + '=' + await new Response(init.body).text());
+      return Response.json({ path: name });
+    });
+    const publish = async (paths: string[], maximumBytes: number, localDocker = true) => {
+      const responses: ActionResponse[] = [];
+      await publishIsolatedArtifacts({ artifacts: paths.map(path => ({ path })) }, {
+        messageId: 'local', action: 'publish_artifacts',
+        env: { rootDir: workspace, backendHttpUrl: 'https://example.test', runId: 'local', runToken: 'fixture' },
+        sendResp: result => { responses.push(result); }
+      }, { stateDirectory: state, maximumBytes, localDocker });
+      assert.equal(responses.length, 1);
+      assert.deepEqual(await readdir(state), ['private.txt']);
+      return responses[0]!.success;
+    };
+
+    const paths = ['artifacts/a.txt', 'artifacts\\nested\\b.txt'];
+    assert.equal(await publish(paths, 5), false);
+    assert.equal(await publish(paths, 6, false), false);
+    assert.equal(await publish(['artifacts/a.txt', 'artifacts\\a.txt'], 6), false);
+    assert.equal(await publish(['artifacts\\nested\\..\\a.txt'], 6), false);
+    assert.equal(await publish(['artifacts\\private\\private.txt'], 6), false);
+    assert.deepEqual(uploads, []);
+    assert.equal(await publish(paths, 6), true);
+    assert.deepEqual(uploads, ['artifacts/a.txt=abc', 'artifacts/nested/b.txt=def']);
+  });

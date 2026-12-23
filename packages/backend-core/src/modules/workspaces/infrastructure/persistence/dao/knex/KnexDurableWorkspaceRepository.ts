@@ -78,6 +78,24 @@ export class KnexDurableWorkspaceRepository implements DurableWorkspaceRepositor
     });
   }
 
+  async upgradeLocalStorage(run: WorkspaceRun, owner: string, image: string, privateState: string): Promise<void> {
+    await this.knex.transaction(async transaction => {
+      const count = await this.owned(run.id, owner, transaction)
+        .where({ status: 'retained', runnerProvider: 'docker', userId: run.userId, generation: run.generation,
+          storageId: run.storageId, stateStorageId: run.stateStorageId, runnerImage: run.runnerImage })
+        .whereNull('runnerId').whereNull('renewalTokenHash')
+        .modify(query => run.computerId ? query.where('computerId', run.computerId) : query.whereNull('computerId'))
+        .update({ runnerImage: image, stateStorageId: privateState });
+      if (count !== 1) throw new Error('Workspace changed during local storage upgrade');
+      if (!run.computerId) return;
+      const updated = await transaction('workspace_storage_bindings').where({
+        computerId: run.computerId, userId: run.userId, workspaceId: run.id, status: 'allocated',
+        workspaceStorageRef: run.storageId, stateStorageRef: run.stateStorageId,
+      }).update({ stateStorageRef: privateState, updatedAt: new Date() });
+      if (updated !== 1) throw new Error('Workspace storage binding changed during local upgrade');
+    });
+  }
+
   async verifyCredential(runId: string, generation: number, tokenHash: string): Promise<boolean> {
     const row = await this.knex('workspace_runs')
       .where({ id: runId, durable: true, generation, renewalTokenHash: tokenHash })

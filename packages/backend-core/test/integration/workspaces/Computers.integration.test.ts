@@ -22,6 +22,10 @@ import { KnexMediaReferenceRecorder } from '../../../src/core/infrastructure/per
 import type { ComputerComputeProvider } from '../../../src/modules/workspaces/domain/ports/providers/computers/ComputerComputeProvider.js';
 import { createConfigService } from '../../../src/config/config.js';
 import { createWorkspaceExecutionProfiles } from '../../../src/modules/workspaces/infrastructure/providers/WorkspaceExecutionProfileConfig.js';
+import { WorkspaceAdmissionPlacementResolver } from '../../../src/modules/workspaces/application/services/computers/WorkspaceAdmissionPlacementResolver.js';
+
+const originalDocker = { provider: 'docker' as const, profileId: 'legacy-docker',
+  profileRevision: 'fc16336df70899bb114e5420361fc1b6302ea8b2a7ce0e5eff9beb60c29f28a0' };
 
 class ComputeFixture implements ComputerComputeProvider {
   readonly prepared = new Set<string>();
@@ -49,7 +53,7 @@ describe('Owned Computers with persisted lifecycle and admission', () => {
     capabilities: { gui: true, durableStorage: true, symbolicLinks: true, storageKind: 'docker-volume', isolation: 'host-container' }
   },
   {
-    id: 'legacy-docker', revision: 'legacy', provider: 'docker', enabled: false,
+    id: 'legacy-docker', revision: originalDocker.profileRevision, provider: 'docker', enabled: false,
     capabilities: { gui: true, durableStorage: true, symbolicLinks: true, storageKind: 'docker-volume', isolation: 'host-container' }
   }], 'local');
 
@@ -104,6 +108,64 @@ describe('Owned Computers with persisted lifecycle and admission', () => {
     assert.equal(first.id, second.id);
     assert.equal(first.status, 'ready');
     assert.equal(Number((await knex('workspace_computers').count({ count: '*' }).first())?.count), 1);
+  });
+
+  it('reuses the original default Computer and preserves its binding, preferences and durable workspace after the rename', async () => {
+    const id = randomUUID(), now = new Date();
+    await knex('workspace_computers').insert({ id, userId: 'owner', defaultProfileId: 'legacy-docker',
+      name: 'legacy-docker', placement: JSON.stringify(originalDocker), status: 'ready', createdAt: now, updatedAt: now });
+    const saved = await runs.create({ id: randomUUID(), userId: 'owner', computerId: id, placement: originalDocker,
+      runnerProvider: 'docker', runnerImage: 'pinned', status: 'retained', durable: true, storageId: 'files', stateStorageId: 'journal' });
+    await repository.setPreference('owner', id);
+    const registry = createWorkspaceExecutionProfiles(createConfigService({ nodeEnv: 'test' }));
+    const service = new ComputerAppServiceImpl(repository, registry, compute, runs);
+    const resolver = new WorkspaceAdmissionPlacementResolver(registry, service);
+    for (const profileId of [undefined, 'legacy-docker', 'local-docker']) {
+      assert.equal((await service.resolveForAdmission('owner', undefined, profileId)).id, id);
+      const result = await resolver.resolve({ userId: 'owner', computerId: id, profileId, runnerProvider: 'docker', runnerImage: 'fixture' }, 'docker');
+      assert.deepEqual(result.placement, originalDocker);
+    }
+    const page = await service.list('owner');
+    assert.deepEqual(page.executionProfiles, ['local-docker']);
+    assert.equal(page.defaultComputerId, id);
+    assert.deepEqual(page.computers.map(item => item.name), ['Local Docker']);
+    assert.deepEqual((await runs.findById(saved.id))?.placement, originalDocker);
+    const binding = await knex('workspace_storage_bindings').where({ workspaceId: saved.id }).first();
+    assert.deepEqual([binding.computerId, binding.workspaceStorageRef, binding.stateStorageRef], [id, 'files', 'journal']);
+    await assert.rejects(service.resolveForAdmission('owner', id, 'other'), /overridden/);
+  });
+
+  it('keeps built-in and custom local-docker defaults distinct across configuration changes and binds unplaced rows once', async () => {
+    const builtin = new ComputerAppServiceImpl(repository, createWorkspaceExecutionProfiles(createConfigService({ nodeEnv: 'test' })), compute, runs);
+    const configured = createWorkspaceExecutionProfiles(createConfigService({ nodeEnv: 'test',
+      'workspace-execution': { defaultProfile: 'local-docker', profiles: { 'local-docker': { provider: 'docker' } } },
+    }));
+    const custom = new ComputerAppServiceImpl(repository, configured, compute, runs);
+    const first = await custom.resolveForAdmission('owner');
+    const local = await builtin.resolveForAdmission('owner');
+    assert.equal(first.placement.profileId, 'local-docker');
+    assert.equal(first.placement.profileRevision, originalDocker.profileRevision);
+    assert.equal(local.placement.profileId, 'local-docker');
+    assert.equal(local.defaultProfileId, 'local-docker');
+    assert.notEqual(local.placement.profileRevision, first.placement.profileRevision);
+    assert.notEqual(local.id, first.id);
+    assert.equal((await custom.resolveForAdmission('owner')).id, first.id);
+    assert.equal((await builtin.resolveForAdmission('owner')).id, local.id);
+    const inventory = await custom.list('owner');
+    assert.deepEqual(inventory.computers.filter(item => item.defaultProfileId === 'local-docker').map(item => item.id), [first.id]);
+    await assert.rejects(custom.resolveForAdmission('owner', local.id), { code: 'workspace_profile_disabled' });
+    await assert.rejects(builtin.resolveForAdmission('owner', first.id), { code: 'workspace_profile_changed' });
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [index, placement] of [undefined, originalDocker, first.placement].entries()) {
+      await runs.create({ id: ids[index], placement, userId: 'owner', runnerProvider: 'docker', runnerImage: 'pinned',
+        status: 'retained', durable: true, storageId: `files-${index}`, stateStorageId: `journal-${index}` });
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await custom.list('owner')).computers.length, 2);
+      assert.equal((await builtin.list('owner')).computers.length, 2);
+      assert.deepEqual(await Promise.all(ids.map(async id => (await runs.findById(id))?.computerId)), [local.id, local.id, first.id]);
+      assert.equal(Number((await knex('workspace_storage_bindings').count({ count: '*' }).first())?.count), 3);
+    }
   });
 
   it('reads a complete owner-scoped workspace page without a lookup per item', async () => {

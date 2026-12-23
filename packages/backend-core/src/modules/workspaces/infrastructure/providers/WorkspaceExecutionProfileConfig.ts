@@ -3,6 +3,7 @@ import type { ConfigService } from '@gaia-framework/config';
 import type { WorkspaceExecutionProfile, WorkspaceKubernetesProfile, WorkspaceMachineProfile, WorkspaceProviderCapabilities } from '../../../../shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import { parseWorkspaceRunnerProvider, type WorkspaceRunnerProvider } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import { WorkspaceExecutionProfileRegistry } from '../../domain/policies/WorkspaceExecutionProfileRegistry.js';
+import { localDockerCapabilities, localDockerProfile } from '../../domain/policies/LocalDockerProfile.js';
 import { WorkspaceMachineProfileSchema } from '../../../../config/WorkspaceMachinesConfig.js';
 import { WorkspaceKubernetesProfileSchema } from '../../../../config/WorkspaceKubernetesConfig.js';
 import { AzureHostedComputersSchema, hostedSizePolicies, type AzureHostedComputersConfig } from '../../../../config/AzureHostedComputersConfig.js';
@@ -15,22 +16,19 @@ export interface WorkspaceProfileConfiguration {
 }
 
 export function createWorkspaceExecutionProfiles(config: ConfigService): WorkspaceExecutionProfileRegistry {
-  const legacy = parseWorkspaceRunnerProvider(config.getOptionalString('workspace-executor.provider') ?? 'docker');
+  const provider = parseWorkspaceRunnerProvider(config.getOptionalString('workspace-executor.provider') ?? 'docker');
   const configured = config.getOptional<Record<string, WorkspaceProfileConfiguration>>('workspace-execution.profiles');
   if (configured && Object.keys(configured).some(id => id.startsWith('legacy-'))) throw new Error('Legacy workspace profile identities are reserved');
-  const definitions: Record<string, WorkspaceProfileConfiguration> = {
-    'legacy-docker': { provider: 'docker', enabled: !configured && legacy === 'docker' },
-    ...configured,
-  };
+  const useLocalDocker = !configured && provider === 'docker';
   const hosted = AzureHostedComputersSchema.optional().parse(config.getOptional('workspace-execution.hostedAzure'));
   const sizes = new Map((hosted ? hostedSizePolicies(hosted) : []).map(size => [size.profileId, size]));
-  const profiles = Object.entries(definitions).map(([id, definition]) => createProfile(id, definition, sizes.get(id), id === hosted?.profileId));
-  const defaultId = config.getOptionalString('workspace-execution.defaultProfile') ?? `legacy-${legacy}`;
+  const profiles = Object.entries(configured ?? {}).map(([id, definition]) => createProfile(id, definition, sizes.get(id), id === hosted?.profileId));
+  const defaultId = config.getOptionalString('workspace-execution.defaultProfile') ?? localDockerProfile.id;
   if ([...sizes.keys()].some(id => defaultId === id || !profiles.some(profile => profile.id === id && profile.enabled && profile.machine?.architecture === 'linux/amd64'))) {
     throw new Error('Hosted Computers require a separate enabled amd64 machine execution profile');
   }
 
-  return new WorkspaceExecutionProfileRegistry(profiles, defaultId);
+  return new WorkspaceExecutionProfileRegistry(profiles, defaultId, useLocalDocker ? 'active' : 'recovery');
 }
 
 function createProfile(id: string, definition: WorkspaceProfileConfiguration, hosted?: AzureHostedComputersConfig, primary = false): WorkspaceExecutionProfile {
@@ -65,7 +63,5 @@ function profileCapabilities(machine?: WorkspaceMachineProfile, kubernetes?: Wor
     architecture: kubernetes.architecture };
   if (machine) return { gui: machine.guiProfile === 'gui-v1', durableStorage: true, symbolicLinks: true, storageKind: 'machine-ext4',
     isolation: 'dedicated-machine', architecture: machine.architecture };
-  return { gui: true, durableStorage: true, symbolicLinks: true,
-    storageKind: 'docker-volume',
-    isolation: 'host-container' };
+  return localDockerCapabilities;
 }

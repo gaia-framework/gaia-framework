@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { LocalSupervisorConfiguration } from '../local/LocalSupervisorConfiguration.js';
 import { ActionExecutorCore, type ActionEnvironment, type ActionRequest, type ActionResponse } from '@gaia-framework/action-executor-core';
 import { publishIsolatedArtifacts } from './publishIsolatedArtifacts.js';
 import { CommandJournal } from '../../runtime/CommandJournal.js';
@@ -21,25 +22,31 @@ export class IsolatedSupervisor {
   private stopped?: Promise<void>;
   readonly #broker?: GuiEgressBroker;
 
-  constructor(config: SupervisorConfiguration, paths: { workspace: string; state: string; socket: string }) {
+  constructor(config: SupervisorConfiguration | LocalSupervisorConfiguration, paths: { workspace: string; state: string; socket: string }, onFatal?: () => void) {
     const env: ActionEnvironment = { rootDir: paths.workspace, runId: config.workspaceId,
       runToken: config.token, backendHttpUrl: config.httpUrl };
-    this.#client = new WorkloadActionClient(paths.socket, { workspaceId: config.workspaceId, generation: config.generation });
+    const localDocker = 'localDocker' in config;
+    this.#client = new WorkloadActionClient(paths.socket, { workspaceId: config.workspaceId, generation: config.generation }, undefined, localDocker);
     const trusted = new ActionExecutorCore();
     const commits = new ManagedGitCommitTransport(this.#client);
-    const remotes = new ManagedGitRemoteTransport(commits,this.#client,config.generation,request=>this.#connection.captureCloneConnection(request));
-    const workload = new ManagedGitCloneTransport(remotes, this.#client, config.generation, request => this.#connection.captureCloneConnection(request));
+    const authorize = (request: ActionRequest) => this.#connection.captureCloneConnection(request);
+    const remotes = new ManagedGitRemoteTransport(commits, this.#client, config.generation, authorize,
+      undefined, undefined, undefined, localDocker);
+    const workload = new ManagedGitCloneTransport(remotes, this.#client, config.generation, authorize, undefined, localDocker);
     trusted.registerAction('publish_artifacts', (payload, context) => publishIsolatedArtifacts(payload, context,
-      { stateDirectory: paths.state, maximumBytes: 128 * 1024 * 1024 }));
+      { stateDirectory: paths.state, localDocker, maximumBytes: localDocker ? config.artifactTotalBytes : 128 * 1024 * 1024 }));
     const transport = { handleMessage: (request: ActionRequest, context: { env: ActionEnvironment; sendResp: (response: ActionResponse) => void }) =>
       request.action === 'publish_artifacts' ? trusted.handleMessage(request, context) : workload.handleMessage(request, context) };
+    // Ephemeral local runs use a private, container-scoped journal for command-bound Git grants.
     const journal = new CommandJournal(path.join(paths.state, 'commands'), new LinuxJournalDurability());
-    this.#dispatcher = new WorkspaceCommandDispatcher(transport, env, journal);
+    this.#dispatcher = config.refreshToken
+      ? new WorkspaceCommandDispatcher(transport, env, journal)
+      : new WorkspaceCommandDispatcher(transport, env, undefined, journal);
     this.#connection = new RunnerConnection({ websocketUrl: config.websocketUrl, httpUrl: config.httpUrl,
-      runId: config.workspaceId, token: config.token, generation: config.generation, refreshToken: config.refreshToken,
+      runId: config.workspaceId, token: config.token, generation: config.refreshToken ? config.generation : undefined, refreshToken: config.refreshToken,
       expiresAt: config.expiresAt, environment: env, wheelJournal: journal, execute: request => this.#dispatcher.execute(request), gui: Boolean(config.guiDelivery),
       videoSocket: config.guiDelivery ? path.join(path.dirname(paths.socket), 'desktop-video.sock') : undefined, onGuiUnavailable: () => this.#broker?.revoke(),
-      onFatal: () => { void this.stop().catch(() => { process.exitCode = 1; }); } });
+      onFatal: () => { onFatal?.(); void this.stop().catch(() => { process.exitCode = 1; }); } });
     if (config.guiDelivery) this.#broker = new GuiEgressBroker({ workspaceId: config.workspaceId, generation: config.generation },
       config.guiDelivery, hostname => this.#connection.authorizeGui(hostname),
       [new URL(config.httpUrl).hostname.toLowerCase(), new URL(config.websocketUrl).hostname.toLowerCase()]);

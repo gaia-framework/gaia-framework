@@ -582,7 +582,7 @@ An interrupted command or provisioning operation remains uncertain until explici
 reconciliation; restarting the service is not permission to replay it. Keep failed
 attempts, stopped resources, SQL and workspace data. A new attempt uses new operation
 identities and its own evidence. Do not manually remove old ownership bindings or
-redirect an unsupported placement to legacy Docker.
+redirect an unsupported placement to Local Docker.
 
 Managed Git and authenticated GUI delivery are not available in this checkpoint.
 Workloads have no network, management credentials, journal mount or Docker socket.

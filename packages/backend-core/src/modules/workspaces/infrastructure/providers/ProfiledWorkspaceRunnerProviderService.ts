@@ -1,7 +1,7 @@
 import type { WorkspaceRunnerProvider } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import type { WorkspaceProviderSelection, WorkspaceExecutionProfile, WorkspaceExecutionPlacement } from '../../../../shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import type { WorkspaceExecutionProfiles } from '../../domain/ports/providers/WorkspaceExecutionProfiles.js';
-import type { WorkspaceRunnerProviderService, WorkspaceRunnerStartRequest, WorkspaceStorageBinding, WorkspaceLifecycleContext } from '../../domain/ports/providers/WorkspaceRunnerProviderService.js';
+import type { LocalWorkspaceUpgrade, WorkspaceRunnerProviderService, WorkspaceRunnerStartRequest, WorkspaceStorageBinding, WorkspaceLifecycleContext } from '../../domain/ports/providers/WorkspaceRunnerProviderService.js';
 
 /** Legacy rows stay on their original installation adapter; placed rows never use a default. */
 export class ProfiledWorkspaceRunnerProviderService implements WorkspaceRunnerProviderService {
@@ -18,8 +18,9 @@ export class ProfiledWorkspaceRunnerProviderService implements WorkspaceRunnerPr
     return this.adapter(provider, profile).startWorkspace(request);
   }
 
-  stopWorkspace(id: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext) {
-    return this.resolve(placement).stopWorkspace(id, placement, lifecycle);
+  stopWorkspace(id: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext, candidateName?: string) {
+    const adapter = this.resolve(placement);
+    return adapter.stopWorkspace(id, placement, lifecycle, candidateName);
   }
 
   poolPodLimit(placement: WorkspaceExecutionPlacement): Promise<number> {
@@ -32,10 +33,16 @@ export class ProfiledWorkspaceRunnerProviderService implements WorkspaceRunnerPr
     return this.resolve(placement).inspectWorkspace(id, placement, lifecycle);
   }
 
-  resolveImage(image: string, placement?: WorkspaceProviderSelection) {
+  prepareLocalUpgrade(upgrade: LocalWorkspaceUpgrade, placement: WorkspaceProviderSelection, signal: AbortSignal) {
+    const adapter = this.resolve(placement);
+    if (!adapter.prepareLocalUpgrade) throw new Error('Workspace adapter cannot migrate local storage');
+    return adapter.prepareLocalUpgrade(upgrade, placement, signal);
+  }
+
+  resolveImage(image: string, placement?: WorkspaceProviderSelection, gui?: boolean) {
     const adapter = this.resolve(placement);
     if (!adapter.resolveImage) throw new Error('Workspace adapter cannot resolve images');
-    return adapter.resolveImage(image, placement);
+    return adapter.resolveImage(image, placement, gui);
   }
 
   prepareStorage(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext) {

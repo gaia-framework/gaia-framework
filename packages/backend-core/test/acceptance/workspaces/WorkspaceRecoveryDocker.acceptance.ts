@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { VncPasswordCacheInMemory } from '../../../src/core/infrastructure/ai/tools/implementations/workspace-gui/cache/VncPasswordCacheInMemory.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,6 +81,8 @@ suite('Durable workspace backend Docker acceptance', function () {
     await new Promise<void>(resolve => server.listen(0, '0.0.0.0', resolve));
     const port = (server.address() as AddressInfo).port;
     const values: Record<string, unknown> = {
+      'workspace-executor.image': image,
+      'workspace-executor.guiImage': process.env.WORKSPACE_EXECUTOR_GUI_TEST_IMAGE,
       'workspace-executor.enabled': true,
       'workspace-executor.provider': 'docker',
       'workspace-executor.durable.enabled': true,
@@ -106,12 +109,11 @@ suite('Durable workspace backend Docker acceptance', function () {
     const adapters = new WorkspaceProviderAdapterResolver({ docker: () => provider });
     const adapter = profiles ? new ProfiledWorkspaceRunnerProviderService(profiles, 'docker',
       (engine, profile) => adapters.resolve(engine, profile)) : provider;
+    const vnc = new VncPasswordCacheInMemory();
     durable = new DurableWorkspaceService(runs, store, adapter, config, jwt, {
       getRunState() { return Promise.resolve({ conversationId: 'acceptance-conversation', status: 'running' }); },
-    });
-    app = new WorkspaceRunAppServiceImpl(runs, jwt, config, {
-      async set() {}, async get() { return undefined; }, async delete() {},
-    }, adapter, durable, undefined, profiles, computers);
+    }, vnc, undefined, undefined, profiles);
+    app = new WorkspaceRunAppServiceImpl(runs, jwt, config, vnc, adapter, durable, undefined, profiles, computers);
     const lifecycle = new WorkspaceLifecycleController(app);
     const http = express();
     http.use(express.json());
@@ -123,9 +125,9 @@ suite('Durable workspace backend Docker acceptance', function () {
     sockets.on('connection', (socket, request) => {
       void (async () => {
         const token = request.headers.authorization?.slice('Bearer '.length) ?? '';
-        const run = await app.verifyRunTokenAndGetRun(token);
-        assert.equal(request.headers['x-gaia-workspace-protocol'], '2');
-        assert.equal(request.headers['x-gaia-workspace-generation'], String(run.generation));
+        const run = await app.verifyRunTokenAndGetRun(token, 'standard-socket');
+        assert.equal(request.headers['x-gaia-workspace-protocol'], run.durable ? '2' : undefined);
+        assert.equal(request.headers['x-gaia-workspace-generation'], run.durable ? String(run.generation) : undefined);
         const wrapper = {
           connectionId: randomUUID(), userId: run.userId, route: 'runner', runId: run.id,
           send: (message: string) => socket.send(message),
@@ -149,7 +151,7 @@ suite('Durable workspace backend Docker acceptance', function () {
       runnerImage: image, runnerProvider: 'docker', durable: true,
     });
     ownedId = result.run.id;
-    assert.equal(result.run.placement?.profileId, profileRouting ? 'acceptance-docker' : computerRouting ? 'legacy-docker' : undefined);
+    assert.equal(result.run.placement?.profileId, profileRouting ? 'acceptance-docker' : computerRouting ? 'local-docker' : undefined);
     assert.equal(Boolean(result.run.computerId), computerRouting);
     if (computers && result.run.computerId) {
       assert.equal((await computers.inspect('acceptance-owner', result.run.computerId)).status, 'ready');
@@ -167,7 +169,9 @@ suite('Durable workspace backend Docker acceptance', function () {
     const ownedRows: Array<{ id: string }> = await knex?.('workspace_runs').select('id') ?? [];
     for (const { id } of ownedRows) {
       const run = await runs.findById(id);
-      if (run && run.status !== 'deleted') {
+      if (run && !run.durable) {
+        if (run.status === 'running') await app.finishRun(run.id);
+      } else if (run && run.status !== 'deleted') {
         await durable.retain(run);
         if (!failed) await durable.delete(id, 'acceptance-owner');
       }
@@ -265,6 +269,29 @@ suite('Durable workspace backend Docker acceptance', function () {
     await captureHostEvidence('replacement', { commandId: interrupted, status: state.status });
   });
 
+  for (const lost of ['supervisor', 'workload', 'both']) {
+    it(`replaces missing containers (${lost}) and releases only the old scratch volumes`, async () => {
+      assert(ownedId);
+      const original = await runs.findById(ownedId);
+      assert(original?.runnerId);
+      const name = await checkLocalPair(original.runnerId);
+      const docker = new Docker();
+      if (lost !== 'workload') await docker.getContainer(original.runnerId).remove({ force: true });
+      if (lost !== 'supervisor') await docker.getContainer(name + '-workload').remove({ force: true });
+      await durable.reconcile();
+      const replacement = await runs.findById(ownedId);
+      assert(replacement?.runnerId);
+      assert.equal(replacement.generation, (original.generation ?? 0) + 1);
+      assert.equal(replacement.storageId, original.storageId);
+      assert.equal(replacement.stateStorageId, original.stateStorageId);
+      await waitFor(async () => await router.isConnected(ownedId!) && lastSocketGeneration === replacement.generation);
+      await checkRemoved(name);
+      await checkLocalPair(replacement.runnerId);
+      const result = await router.invoke({ targetId: ownedId, action: 'read_file', payload: { filePath: 'retained.txt' }, timeoutMs: 10_000 });
+      assert(JSON.stringify(result).includes('retained bytes'));
+    });
+  }
+
   it('reattaches retained files to a later Run and deletes storage only explicitly', async () => {
     assert(ownedId);
     await app.onRunTerminal('acceptance-run-one', 'acceptance-owner');
@@ -278,6 +305,155 @@ suite('Durable workspace backend Docker acceptance', function () {
     await app.onRunTerminal('acceptance-run-two', 'acceptance-owner');
     await app.deleteRetainedRun(ownedId, 'acceptance-owner');
     assert.equal((await runs.findById(ownedId))?.status, 'deleted');
+  });
+
+  it('separates temporary runner authority and removes both containers and scratch volumes on finish', async () => {
+    const { run } = await app.startRun({ userId: 'acceptance-owner', parentRunId: 'temporary-parent',
+      conversationId: 'acceptance-conversation', runnerImage: process.env.WORKSPACE_EXECUTOR_TEST_IMAGE!, runnerProvider: 'docker' });
+    await waitFor(() => router.isConnected(run.id));
+    assert(run.runnerId);
+    const name = await checkLocalPair(run.runnerId);
+    const result = await router.invoke({ targetId: run.id, action: 'exec', payload: { command: 'echo local-pair-ready' }, timeoutMs: 10_000 });
+    assert(JSON.stringify(result).includes('local-pair-ready'));
+    await app.finishRun(run.id);
+    await checkRemoved(name);
+  });
+
+  for (const durable of [true, false]) {
+    it(`finishes a ${durable ? 'durable' : 'temporary'} pair after both containers were removed`, async () => {
+      const { run } = await app.startRun({ userId: 'acceptance-owner', parentRunId: 'lost-pair-parent',
+        conversationId: 'acceptance-conversation', runnerImage: process.env.WORKSPACE_EXECUTOR_TEST_IMAGE!,
+        runnerProvider: 'docker', durable });
+      assert(run.runnerId);
+      const name = await checkLocalPair(run.runnerId);
+      const docker = new Docker();
+      await docker.getContainer(run.runnerId).remove({ force: true });
+      await docker.getContainer(name + '-workload').remove({ force: true });
+      await docker.getVolume(name + '-action').inspect();
+      await app.finishRun(run.id);
+      await checkRemoved(name);
+      if (durable) {
+        assert(run.storageId && run.stateStorageId);
+        await docker.getVolume(run.storageId).inspect();
+        await docker.getVolume(run.stateStorageId).inspect();
+        await app.deleteRetainedRun(run.id, run.userId);
+      }
+    });
+  }
+
+  it('serves the desktop from the supervisor and rotates the VNC password on reattach', async function () {
+    const image = process.env.WORKSPACE_EXECUTOR_GUI_TEST_IMAGE;
+    if (!image) this.skip();
+    const { run, vncPassword, vncHostPort } = await app.startRun({ userId: 'acceptance-owner', parentRunId: 'desktop-parent',
+      conversationId: 'acceptance-conversation', runnerImage: (await new Docker().getImage(image).inspect()).Id,
+      runnerProvider: 'docker', durable: true, requiresGui: true });
+    await waitFor(() => router.isConnected(run.id));
+    assert(run.runnerId && vncHostPort && vncPassword);
+    const name = await checkLocalPair(run.runnerId, true);
+    assert.equal(await app.getVncPassword(run.id, 'other-owner'), undefined);
+    assert.equal(await app.getVncPassword(run.id, run.userId), vncPassword);
+    const invoke = (action: string, payload: object) => router.invoke({ targetId: run.id, action, payload, timeoutMs: 15_000 });
+    assert(JSON.stringify(await invoke('gui_display_info', {})).includes('1280'));
+    await invoke('gui_move', { x: 300, y: 245 });
+    const screenshot = await invoke('gui_screenshot', {});
+    assert(JSON.stringify(screenshot).includes('iVBOR'), 'Expected a PNG from the running desktop');
+    await app.finishRun(run.id);
+    await checkRemoved(name);
+    await app.attachRunWorkspaces(run.userId, 'acceptance-conversation', 'desktop-parent-two', [run.id]);
+    await waitFor(() => router.isConnected(run.id));
+    const newPassword = await app.getVncPassword(run.id, run.userId);
+    assert(newPassword && newPassword !== vncPassword);
+    assert(JSON.stringify(await invoke('gui_screenshot', {})).includes('iVBOR'));
+    await app.finishRun(run.id);
+    await app.deleteRetainedRun(run.id, run.userId);
+  });
+
+  it('can delete a workspace after upgrade preparation was interrupted before the database switch', async () => {
+    const runId = randomUUID();
+    const storage = { workspace: 'gaia-workspace-' + runId, state: 'gaia-workspace-state-' + runId };
+    const privateState = 'gaia-workspace-private-' + runId;
+    const docker = new Docker();
+    await provider.prepareStorage(storage);
+    try {
+      const upgrade = { runId, storage, privateState, image: process.env.WORKSPACE_EXECUTOR_TEST_IMAGE!, gui: false };
+      await provider.prepareLocalUpgrade(upgrade, { provider: 'docker' }, new AbortController().signal);
+      await docker.getVolume(storage.state).inspect();
+      await docker.getVolume(privateState).inspect();
+    } finally {
+      await provider.deleteStorage(storage);
+    }
+    for (const name of [storage.workspace, storage.state, privateState]) {
+      await assert.rejects(docker.getVolume(name).inspect(), { statusCode: 404 });
+    }
+  });
+
+  for (const gui of [false, true]) it(`upgrades an older ${gui ? 'desktop' : 'headless'} checkout without trusting old results`, async function () {
+    const previous = gui ? process.env.WORKSPACE_EXECUTOR_PREVIOUS_GUI_TEST_IMAGE : process.env.WORKSPACE_EXECUTOR_PREVIOUS_TEST_IMAGE;
+    const next = gui ? process.env.WORKSPACE_EXECUTOR_GUI_TEST_IMAGE : process.env.WORKSPACE_EXECUTOR_TEST_IMAGE;
+    if (!previous || !next || !ownedId) this.skip();
+    const docker = new Docker();
+    const id = randomUUID(), commandId = randomUUID();
+    const userId = 'acceptance-owner', conversationId = 'acceptance-conversation';
+    const oldImage = (await docker.getImage(previous).inspect()).Id;
+    const original = await runs.findById(ownedId);
+    const storage = { workspace: 'gaia-workspace-' + id, state: 'gaia-workspace-state-' + id };
+    await provider.prepareStorage(storage);
+    await runs.create({ id, userId, conversationId, parentRunId: 'prior-parent', runnerProvider: 'docker',
+      runnerImage: oldImage, durable: true, gui, generation: 2, status: 'retained', storageId: storage.workspace,
+      stateStorageId: storage.state, placement: original?.placement, computerId: original?.computerId });
+    const hash = createHash('sha256').update(commandId).digest('hex');
+    const seed = await docker.createContainer({ Image: oldImage, WorkingDir: '/workspace',
+      Cmd: ['sh', '-ec', [
+        'mkdir project; cd project; git init -q; echo initial > example; git add example',
+        'git -c user.name=Fixture -c user.email=test@example.invalid commit -qm initial',
+        'echo unsaved >> example; ln -s example link; mkdir -p /workspace-state/commands',
+        'echo \'"/workspace/project"\' > /workspace-state/commands/working-directory.json',
+        'echo prior-record > /workspace-state/commands/' + hash + '.json',
+      ].join('; ')],
+      HostConfig: { NetworkMode: 'none', Mounts: [
+        { Type: 'volume', Source: storage.workspace, Target: '/workspace' },
+        { Type: 'volume', Source: storage.state, Target: '/workspace-state' },
+      ] } });
+    try {
+      await seed.start();
+      assert.equal((await seed.wait()).StatusCode, 0);
+    } finally { await seed.remove({ force: true }); }
+    await app.attachRunWorkspaces(userId, conversationId, 'upgrade-parent', [id]);
+    await waitFor(() => router.isConnected(id));
+    const migrated = await runs.findById(id);
+    assert(migrated?.runnerId && migrated.stateStorageId);
+    assert.equal(migrated.storageId, storage.workspace);
+    assert.notEqual(migrated.stateStorageId, storage.state);
+    assert.equal(migrated.runnerImage, (await docker.getImage(next).inspect()).Id);
+    if (original?.computerId) {
+      const binding = await knex('workspace_storage_bindings').where({ workspaceId: id }).first();
+      assert.equal(binding.stateStorageRef, migrated.stateStorageId);
+      assert.equal(binding.workspaceStorageRef, storage.workspace);
+    }
+    await docker.getVolume(storage.state).inspect();
+    await checkLocalPair(migrated.runnerId, gui);
+    if (gui) {
+      assert(migrated.vncHostPort && await app.getVncPassword(id, userId));
+      const screenshot = await router.invoke({ targetId: id, action: 'gui_screenshot', payload: {}, timeoutMs: 15_000 });
+      assert(JSON.stringify(screenshot).includes('iVBOR'));
+    }
+    const output = await router.invoke({ targetId: id, action: 'exec', payload: {
+      command: 'pwd && git status --porcelain && cat link && git log -1 --format=%s',
+    }, timeoutMs: 10_000 });
+    for (const expected of ['/workspace/project', ' M example', 'unsaved', 'initial']) assert(JSON.stringify(output).includes(expected), expected);
+    const prior = await router.invoke<{ status: string }>({ targetId: id, action: 'command_status', payload: { commandId }, timeoutMs: 10_000 });
+    assert.equal(prior.status, 'outcome_unknown');
+    await app.finishRun(id);
+    await app.attachRunWorkspaces(userId, conversationId, 'another-parent', [id]);
+    assert.equal((await runs.findById(id))?.stateStorageId, migrated.stateStorageId);
+    await waitFor(() => router.isConnected(id));
+    const reopened = await router.invoke({ targetId: id, action: 'exec', payload: { command: 'pwd && git status --porcelain && cat link' }, timeoutMs: 10_000 });
+    for (const expected of ['/workspace/project', ' M example', 'unsaved']) assert(JSON.stringify(reopened).includes(expected), expected);
+    await app.finishRun(id);
+    await app.deleteRetainedRun(id, userId);
+    for (const name of [storage.workspace, storage.state, migrated.stateStorageId]) {
+      await assert.rejects(docker.getVolume(name).inspect(), { statusCode: 404 });
+    }
   });
 
   async function captureHostEvidence(checkpoint: string, uncertainCommand?: { commandId: string; status: string }): Promise<void> {
@@ -313,6 +489,40 @@ async function synchronizeHostClock(): Promise<void> {
     process.on('message', ready);
     process.send!({ kind: 'workspace-host-clock-request' });
   });
+}
+
+async function checkLocalPair(id: string, gui = false) {
+  const docker = new Docker();
+  const supervisor = await docker.getContainer(id).inspect();
+  const name = supervisor.Name.slice(1);
+  assert.equal(supervisor.Id, id);
+  const workload = await docker.getContainer(name + '-workload').inspect();
+  assert.notEqual(supervisor.Id, workload.Id);
+  assert.equal(workload.Config.Env.some(entry => /^(RUN_|BACKEND_|VNC_PASSWORD=)/.test(entry)), false);
+  assert.equal(workload.Mounts.some(m => ['/workspace-state', '/var/run/docker.sock'].includes(m.Destination)), false);
+  assert.equal(workload.Mounts.find(m => m.Destination === '/workspace')?.RW, true);
+  assert.equal(supervisor.Mounts.find(m => m.Destination === '/workspace')?.RW, false);
+  if (gui) {
+    const display = name + '-display';
+    for (const [container, writable] of [[workload, true], [supervisor, false]] as const) {
+      const socket = container.Mounts.find(m => m.Destination === '/tmp/.X11-unix');
+      assert.equal(socket?.Type, 'volume');
+      assert.equal(socket?.Name, display);
+      assert.equal(socket?.RW, writable);
+      assert(!container.Mounts.some(m => m.Destination === '/tmp'));
+    }
+    assert.equal((await docker.getVolume(display).inspect()).Labels?.['org.gaia.workspace.pair'], name);
+    assert.equal(supervisor.NetworkSettings.Ports['5900/tcp']?.[0]?.HostIp, '127.0.0.1');
+    assert(!workload.NetworkSettings.Ports['5900/tcp']);
+  }
+  return name;
+}
+
+async function checkRemoved(name: string) {
+  const docker = new Docker();
+  const filters = { label: ['org.gaia.workspace.pair=' + name] };
+  assert.equal((await docker.listContainers({ all: true, filters })).length, 0);
+  assert.equal((await docker.listVolumes({ filters })).Volumes?.length ?? 0, 0);
 }
 
 async function waitFor(check: () => Promise<boolean>, timeoutMs = 30_000): Promise<void> {

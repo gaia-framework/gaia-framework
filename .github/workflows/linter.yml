@@ -28,6 +28,5 @@ jobs:
 
       - name: Run Backend-Core Linter
         env:
-          # Type-aware ESLint loads both the application and test TypeScript projects.
           NODE_OPTIONS: --max-old-space-size=8192
         run: yarn workspace @gaia-framework/backend-core lint

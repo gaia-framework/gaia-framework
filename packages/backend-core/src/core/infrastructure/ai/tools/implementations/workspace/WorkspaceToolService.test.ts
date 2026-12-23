@@ -70,8 +70,10 @@ describe('WorkspaceToolService durable commands', () => {
   });
 
   for (const action of ['git_fetch', 'git_push'] as const) {
-    for (const knownRefusal of [true, false]) {
-      it(`settles only an exact pre-effect ${action} refusal through the actual router and durable executor (${knownRefusal})`, async () => {
+    const fetchRequired = 'Remote branch objects unavailable. Run workspace_git_fetch before retrying the push.';
+    for (const reason of ['Isolated remote Git refused before effects', fetchRequired, 'Isolated remote Git outcome is unknown']) {
+      const knownRefusal = reason === 'Isolated remote Git refused before effects' || (action === 'git_push' && reason === fetchRequired);
+      it(`settles only an exact pre-effect ${action} refusal through the actual router and durable executor (${reason})`, async () => {
         const coordinator = new ToolInvocationCoordinator();
         const routing = new LocalSocketInvocationRouter(coordinator, 'workspace-runner');
         Object.assign(service, { invocationRouter: routing });
@@ -79,8 +81,7 @@ describe('WorkspaceToolService durable commands', () => {
         const toolName = `workspace_${action}`, callId = 'git-refusal-call';
         const payload = { repoUrl: 'https://github.com/owner/private.git', branch: 'main', cwd: 'repo' };
         const commandId = workspaceCommandId('parent', callId, action);
-        const response = { id: commandId, action, success: false, error: knownRefusal
-          ? 'Isolated remote Git refused before effects' : 'Isolated remote Git outcome is unknown' };
+        const response = { id: commandId, action, success: false, error: reason };
         const sends: string[] = [];
         await routing.register('workspace', {
           connectionId: 'git-generation', userId: 'owner', route: 'runner', on() {}, close() {},
@@ -124,7 +125,8 @@ describe('WorkspaceToolService durable commands', () => {
             const saved = continuations.recordCheckpointToolCallResults.firstCall.args[1][0];
             assert.equal(saved.executionStatus, 'failed');
             assert.deepEqual(saved.output.error, { code: 'managed_git_remote_refused',
-              message: 'Managed Git remote operation was refused before effects.', retryable: false, outcome: 'not_executed' });
+              message: reason === fetchRequired ? fetchRequired : 'Managed Git remote operation was refused before effects.',
+              retryable: false, outcome: 'not_executed' });
           }
         } finally { await routing.stop(); }
       });
@@ -314,6 +316,32 @@ describe('WorkspaceToolService durable commands', () => {
     router.invoke.resolves(expected);
     assert.deepEqual(await service.exec('workspace', payload.command, 'owner', context, undefined, true), expected);
     sinon.assert.calledOnce(router.invoke);
+  });
+
+  it('binds the requested clone destination alias to a single journal intent', async () => {
+    const repoUrl = 'https://github.com/example/repo';
+    await service.gitClone('workspace', repoUrl, 'owner', undefined, undefined, undefined, 'project/work');
+    assert.deepEqual(router.invoke.firstCall.args[0].payload, { repoUrl, directory: 'project/work' });
+    await service.gitClone('workspace', repoUrl, 'owner', undefined, 'main', 'explicit', 'other');
+    assert.deepEqual(router.invoke.secondCall.args[0].payload, { repoUrl, branch: 'main', directory: 'explicit' });
+  });
+
+  it('cancels ephemeral Git by its single-use command ID without enabling retries', async () => {
+    const controller = new AbortController();
+    router.invoke.onFirstCall().callsFake(async () => {
+      controller.abort(new Error('Cancelled by user'));
+      throw controller.signal.reason;
+    });
+    router.invoke.onSecondCall().resolves({ status: 'completed' });
+    await assert.rejects(service.gitFetch('workspace', 'https://github.com/example/repo', 'owner', {
+      ...context, execution: undefined, abortSignal: controller.signal,
+    }), /Cancelled by user/);
+    const id = router.invoke.firstCall.args[0].idempotencyKey;
+    assert.match(id!, /^[a-f0-9]{64}$/);
+    sinon.assert.calledTwice(router.invoke);
+    assert.deepEqual(router.invoke.secondCall.args[0], {
+      targetId: 'workspace', action: 'exec_cancel', payload: { commandId: id }, timeoutMs: 3000,
+    });
   });
 
   it('requests process cancellation when the caller aborts', async () => {

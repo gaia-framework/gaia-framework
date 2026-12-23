@@ -58,6 +58,22 @@ describe('WSAdapter credential-verified workspace binding', () => {
     sinon.assert.calledTwice(workspaces.verifyRunTokenAndGetRun);
   });
 
+  it('binds the ephemeral Docker socket to its single lifetime, independently of client generation headers', async () => {
+    run.durable = false;
+    run.generation = undefined;
+    let connected!: (socket: SocketWrapper) => void;
+    const received = new Promise<SocketWrapper>(resolve => { connected = resolve; });
+    adapter.onConnection(socket => connected(socket));
+    (Reflect.get(adapter, 'wss') as EventEmitter).emit('connection', websocket, request('99'), 'runner');
+    const socket = await received;
+    assert.equal(socket.workspaceGeneration, 1);
+    assert.equal(socket.workspaceParentRunId, 'run');
+    await socket.assertAuthorized!();
+    run.durable = true;
+    run.generation = 1;
+    await assert.rejects(socket.assertAuthorized!(), SocketAuthorizationError);
+  });
+
   it('refuses a generation header that differs from the credential-verified workspace record', async () => {
     const connected = sinon.spy();
     adapter.onConnection(connected);

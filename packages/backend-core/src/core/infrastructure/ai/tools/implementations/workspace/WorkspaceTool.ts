@@ -101,7 +101,8 @@ export class WorkspaceTool extends BaseTool {
       },
       {
         schema: workspaceToolSchemas.workspace_git_clone,
-        handler: (args: any, userId: string, _conversationId?: string, context?: ToolExecutionContext) => this.workspaceToolService.gitClone(args.runId, args.repoUrl, userId, context, args.branch, args.directory),
+        handler: (args: any, userId: string, _conversationId?: string, context?: ToolExecutionContext) =>
+          this.workspaceToolService.gitClone(args.runId, args.repoUrl, userId, context, args.branch, args.directory, args.cwd),
       },
       {
         schema: workspaceToolSchemas.workspace_git_fetch,

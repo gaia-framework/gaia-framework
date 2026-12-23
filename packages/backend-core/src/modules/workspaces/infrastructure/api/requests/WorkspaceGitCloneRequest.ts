@@ -12,9 +12,16 @@ const request = z.object({
   }).strict(),
 });
 
-export const WorkspaceGitCloneRequestSchema = z.discriminatedUnion('phase', [
-  request.extend({ phase: z.literal('acquire') }).strict(),
-  request.extend({ phase: z.literal('deliver'), parentRunId: z.string(), generation: z.number() }).strict(),
+// Keep the two published request forms intact. Only longer, nested Local Docker
+// destinations need the additional forms. The application verifies the runner type.
+const longIntent = request.shape.intent.extend({
+  directory: z.string().min(256).max(4096).regex(/^(?![\s\S]*[^/]{256})/),
+});
+const acquire = request.extend({ phase: z.literal('acquire') }).strict();
+const deliver = request.extend({ phase: z.literal('deliver'), parentRunId: z.string(), generation: z.number() }).strict();
+
+export const WorkspaceGitCloneRequestSchema = z.xor([
+  acquire, deliver, acquire.extend({ intent: longIntent }), deliver.extend({ intent: longIntent }),
 ]);
 
 const approval = z.object({

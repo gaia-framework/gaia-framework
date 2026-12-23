@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import type { ActionRequest, ActionResponse } from '@gaia-framework/action-executor-core';
 
 export const MAX_ACTION_FRAME_BYTES = 16 * 1024 * 1024;
+export class ActionFrameTooLargeError extends Error {
+  constructor() { super('Invalid isolated action frame: size limit exceeded'); }
+}
 export interface ActionBinding { workspaceId: string; generation: number }
 export interface ExecuteFrame {
   version: 1; kind: 'execute'; binding: ActionBinding; request: ActionRequest;
@@ -64,7 +67,7 @@ function parseResult(value: unknown): Extract<WorkloadFrame, { kind: 'result' }>
 
 export function encodeFrame(frame: ExecuteFrame | CancelFrame | WorkloadFrame): Buffer {
   const bytes = Buffer.from(JSON.stringify(frame) + '\n');
-  assert(bytes.length <= MAX_ACTION_FRAME_BYTES);
+  if (bytes.length > MAX_ACTION_FRAME_BYTES) throw new ActionFrameTooLargeError();
   return bytes;
 }
 

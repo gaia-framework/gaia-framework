@@ -24,7 +24,7 @@ import { LoggerService } from '../../../../core/domain/ports/services/LoggerServ
 import { WebSocketMessage } from '../../types/types.js';
 import { WorkspaceTypes } from '../../../../modules/workspaces/infrastructure/di/types.js';
 import { WorkspaceRunAppService } from '../../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
-import { WorkspaceRun } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
+import { type WorkspaceRun, workspaceRunnerGeneration } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import { getWebSocketQueryParam, parseWebSocketRequestUrl } from './WebSocketRequestUrl.js';
 import { isWebSocketBotPlatform } from '../../routing/WebSocketBotPlatformResolver.js';
 import { LiveTranscriptionAppService } from '../../../../core/application/services/media/LiveTranscriptionAppService.js';
@@ -416,8 +416,10 @@ export class WSAdapter implements WebSocketAdapter {
           return;
         }
 
-        const workspaceBinding = run.durable ? Object.freeze({ workspaceId: run.id, userId: run.userId,
-          generation: run.generation, parentRunId: run.parentRunId }) : undefined;
+        const workspaceBinding = run.durable || run.runnerProvider === 'docker' ? Object.freeze({
+          workspaceId: run.id, userId: run.userId, durable: Boolean(run.durable),
+          generation: workspaceRunnerGeneration(run), parentRunId: run.parentRunId,
+        }) : undefined;
         let gui: WorkspaceGuiSocketAuthorization | undefined;
         // Auth succeeded, construct SocketWrapper with userId from run
         const customSocket: SocketWrapper = {

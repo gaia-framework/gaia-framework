@@ -12,6 +12,14 @@ export interface WorkspaceStorageBinding {
   state: string;
 }
 
+export interface LocalWorkspaceUpgrade {
+  runId: string;
+  storage: WorkspaceStorageBinding;
+  privateState: string;
+  image: string;
+  gui: boolean;
+}
+
 export interface WorkspaceRunnerStartRequest {
   runId: string;
   runnerImage: string;
@@ -36,9 +44,11 @@ export interface WorkspaceRunnerStartResult {
 export interface WorkspaceRunnerProviderService {
   poolPodLimit?(placement: WorkspaceExecutionPlacement): Promise<number>;
   startWorkspace(args: WorkspaceRunnerStartRequest): Promise<WorkspaceRunnerStartResult>;
-  stopWorkspace(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;
+  stopWorkspace(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext,
+    candidateName?: string): Promise<void>;
   inspectWorkspace(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<unknown>;
-  resolveImage?(image: string, placement?: WorkspaceProviderSelection): Promise<string>;
+  prepareLocalUpgrade?(upgrade: LocalWorkspaceUpgrade, placement: WorkspaceProviderSelection, signal: AbortSignal): Promise<string>;
+  resolveImage?(image: string, placement?: WorkspaceProviderSelection, gui?: boolean): Promise<string>;
   prepareStorage?(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;
   deleteStorage?(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;
   isWorkspaceRunning?(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<boolean>;

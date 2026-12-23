@@ -1,5 +1,6 @@
 import { inject, injectable, optional } from "inversify";
 import type { WorkspaceRunnerInvocationRouter } from "../../../../shared/application/services/routing/RoutedSocketInvocationRouter.js";
+import { type WorkspaceRun, sameWorkspaceRunnerBinding, workspaceRunnerGeneration } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import { workspaceCommandHash } from "../../../../shared/utils/workspaceCommandIdentity.js";
 import type { WorkspaceRunAppService } from "../../../../shared/application/services/workspaces/WorkspaceRunAppService.js";
 import { SharedTypes } from "../../../../shared/di/types.js";
@@ -41,7 +42,7 @@ export class WorkspaceGitCredentialAppServiceImpl implements WorkspaceGitCredent
     }
 
     // Isolated supervisors use the command-bound routes for every authenticated Git transfer.
-    if (run.durable && run.computerId && this.workspaceRuns.usesIsolatedGit?.(run) !== false) throw deniedClone();
+    this.requireGenericCredentialSupport(run);
     const repository = this.validateRepository(input.repoUrl);
     const perform = async () => {
       let credential: WorkspaceGitCredential;
@@ -64,7 +65,8 @@ export class WorkspaceGitCredentialAppServiceImpl implements WorkspaceGitCredent
       }
       // Resolution can outlive a stop, expiry or replacement; authenticate the same token before publication.
       const current = await this.verifyRun(runToken);
-      if (current.durable && current.computerId && this.workspaceRuns.usesIsolatedGit?.(current) !== false) throw deniedClone();
+      this.requireGenericCredentialSupport(current);
+      if (current.id !== run.id || current.userId !== run.userId || current.runnerProvider !== run.runnerProvider) throw deniedClone();
       return Object.freeze({ token: credential.token, expiresAt: credential.expiresAt });
     };
     if (!run.gui || !run.durable || !run.computerId) return perform();
@@ -81,33 +83,22 @@ export class WorkspaceGitCredentialAppServiceImpl implements WorkspaceGitCredent
     const { runId, commandId, phase } = row;
     const intent = row.intent as Record<string, unknown>;
     if (Object.keys(intent).some(key => !['repoUrl', 'branch', 'directory'].includes(key)) || typeof intent.repoUrl !== 'string'
-      || [intent.branch, intent.directory].some(value => value !== undefined && (typeof value !== 'string' || !value || value.length > 255))) throw invalidClone();
+      || intent.branch !== undefined && (typeof intent.branch !== 'string' || !intent.branch || intent.branch.length > 255)
+      || intent.directory !== undefined && (typeof intent.directory !== 'string' || !intent.directory || intent.directory.length > 4096
+        || intent.directory.split('/').some(segment => segment.length > 255))) throw invalidClone();
     if (phase === 'acquire' && ('parentRunId' in row || 'generation' in row)
       || phase === 'deliver' && (typeof row.parentRunId !== 'string' || typeof row.generation !== 'number')) throw invalidClone();
     const repo = this.validateRepository(intent.repoUrl), repoUrl = 'https://github.com/' + repo.owner + '/' + repo.name + '.git';
     const requestHash = workspaceCommandHash('git_clone', intent as unknown as IsolatedCloneIntent);
-    const verify = async () => {
-      if (!this.workspaceRuns.verifyIsolatedGitRunnerCredential || !this.runner) throw deniedClone();
-      const { run, expiresAt } = await this.workspaceRuns.verifyIsolatedGitRunnerCredential(runToken);
-      if (!this.workspaceRuns.usesIsolatedGit?.(run) || run.id !== runId || !run.computerId || !run.parentRunId || !run.generation || !run.durable
-        || (phase === 'deliver' && (run.parentRunId !== row.parentRunId || run.generation !== row.generation))) throw deniedClone();
-      const binding = { workspaceId: run.id, parentRunId: run.parentRunId, generation: run.generation, userId: run.userId };
-      const original = await this.runner.invoke<{ commandId: string; status: string; requestHash?: string }>({
-        targetId: runId, action: 'command_status', payload: { commandId, requestHash }, timeoutMs: 3000, workspaceExpectation: binding
-      });
-      if (original?.status !== 'running' || original.commandId !== commandId || original.requestHash !== requestHash) throw deniedClone();
-      return { run, binding, expiresAt };
-    };
+    const verify = () => this.verifyCommand(runToken, runId, commandId, requestHash, row,
+      typeof intent.directory === 'string' && intent.directory.length > 255);
     const before = await verify();
     if (!this.workspaceRuns.withPrivateGuiActivity) throw deniedClone();
 
     return this.workspaceRuns.withPrivateGuiActivity(before.run, 'github_credential', async () => {
       const credential = await this.githubCredentials.resolve({ userId: before.run.userId, repository: repo, operation: 'read' });
       const after = await verify();
-      if (after.binding.parentRunId !== before.binding.parentRunId || after.binding.generation !== before.binding.generation ||
-        after.run.computerId !== before.run.computerId || after.run.userId !== before.run.userId ||
-        after.run.placement?.profileId !== before.run.placement?.profileId ||
-        after.run.placement?.profileRevision !== before.run.placement?.profileRevision) throw deniedClone();
+      if (!sameWorkspaceRunnerBinding(before.run, after.run)) throw deniedClone();
       const end = Math.min(Date.parse(before.expiresAt), Date.parse(after.expiresAt), credential.expiresAt?.getTime() ?? Infinity);
       if (!Number.isFinite(end) || end <= Date.now() || !credential.token) throw deniedClone();
       return { runId, parentRunId: after.binding.parentRunId, generation: after.binding.generation, commandId, requestHash, repoUrl,
@@ -136,31 +127,42 @@ export class WorkspaceGitCredentialAppServiceImpl implements WorkspaceGitCredent
       || phase !== 'read' && row.parentRunId === undefined) throw invalidClone();
     const repository = this.validateRepository(intent.repoUrl), repoUrl = `https://github.com/${repository.owner}/${repository.name}.git`;
     const requestHash = workspaceCommandHash(action, intent);
-    const verify = async () => {
-      if (!this.workspaceRuns.verifyIsolatedGitRunnerCredential || !this.runner) throw deniedClone();
-      const { run, expiresAt } = await this.workspaceRuns.verifyIsolatedGitRunnerCredential(runToken);
-      if (!this.workspaceRuns.usesIsolatedGit?.(run) || run.id !== runId || !run.durable || !run.computerId
-        || !run.parentRunId || !run.generation || row.parentRunId !== undefined && (row.parentRunId !== run.parentRunId || row.generation !== run.generation)) throw deniedClone();
-      const binding = { workspaceId:run.id,parentRunId:run.parentRunId,generation:run.generation,userId:run.userId };
-      const original = await this.runner.invoke<{commandId:string;status:string;requestHash?:string}>({
-        targetId:runId,action:'command_status',payload:{commandId,requestHash},timeoutMs:3000,workspaceExpectation:binding });
-      if (original?.status !== 'running' || original.commandId !== commandId || original.requestHash !== requestHash) throw deniedClone();
-      return {run,binding,expiresAt};
-    };
+    const verify = () => this.verifyCommand(runToken, runId, commandId, requestHash, row);
     const before = await verify();
     if (!this.workspaceRuns.withPrivateGuiActivity) throw deniedClone();
 
     return this.workspaceRuns.withPrivateGuiActivity(before.run,'github_credential',async()=>{
       const credential = await this.githubCredentials.resolve({userId:before.run.userId,repository,operation:phase === 'write' ? 'write':'read'});
       const after = await verify();
-      if (after.binding.parentRunId !== before.binding.parentRunId || after.binding.generation !== before.binding.generation
-        || after.run.userId !== before.run.userId || after.run.computerId !== before.run.computerId
-        || after.run.placement?.profileId !== before.run.placement?.profileId || after.run.placement?.profileRevision !== before.run.placement?.profileRevision) throw deniedClone();
+      if (!sameWorkspaceRunnerBinding(before.run, after.run)) throw deniedClone();
       const expires = Math.min(Date.parse(before.expiresAt),Date.parse(after.expiresAt),credential.expiresAt?.getTime() ?? Infinity);
       if (!Number.isFinite(expires) || expires <= Date.now() || !credential.token) throw deniedClone();
       return {runId,parentRunId:after.binding.parentRunId,generation:after.binding.generation,commandId,requestHash,
         action,phase,repoUrl,expiresAt:new Date(expires).toISOString(),...(phase === 'deliver' ? {}:{token:credential.token})};
     });
+  }
+
+  private requireGenericCredentialSupport(run: WorkspaceRun): void {
+    // Only existing Kubernetes or earlier explicitly supported machine placements use this route.
+    if (run.runnerProvider === 'kubernetes') return;
+    if (!run.durable || !run.computerId || !run.gui || this.workspaceRuns.usesIsolatedGit?.(run) !== false) throw deniedClone();
+  }
+
+  private async verifyCommand(runToken: string, runId: string, commandId: string, requestHash: string,
+    expected: Record<string, unknown>, requiresLocal = false) {
+    if (!this.workspaceRuns.verifyIsolatedGitRunnerCredential || !this.runner) throw deniedClone();
+    const { run, expiresAt, localSupervisor } = await this.workspaceRuns.verifyIsolatedGitRunnerCredential(runToken);
+    if (requiresLocal && !localSupervisor) throw invalidClone();
+    if (!localSupervisor && (!run.durable || !run.computerId)) throw deniedClone();
+    const generation = workspaceRunnerGeneration(run);
+    if (!this.workspaceRuns.usesIsolatedGit?.(run) || run.id !== runId || !run.parentRunId || !generation
+      || expected.parentRunId !== undefined && (expected.parentRunId !== run.parentRunId || expected.generation !== generation)) throw deniedClone();
+    const binding = { workspaceId: run.id, parentRunId: run.parentRunId, generation, userId: run.userId };
+    const original = await this.runner.invoke<{ commandId: string; status: string; requestHash?: string }>({
+      targetId: runId, action: 'command_status', payload: { commandId, requestHash }, timeoutMs: 3000, workspaceExpectation: binding,
+    });
+    if (original?.status !== 'running' || original.commandId !== commandId || original.requestHash !== requestHash) throw deniedClone();
+    return { run, binding, expiresAt };
   }
 
   private async verifyRun(runToken: string) {
