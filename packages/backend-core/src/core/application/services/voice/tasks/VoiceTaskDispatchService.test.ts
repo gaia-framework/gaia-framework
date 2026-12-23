@@ -68,6 +68,7 @@ describe('Durable voice Run dispatch', () => {
       runId: 'reserved-run',
       userId: 'owner',
       supportsSubagents: false,
+      supportsAgentTeams: false,
       acceptedInput: undefined,
       requestMediaIds: undefined,
       conversationId: 'conversation',
@@ -117,6 +118,17 @@ describe('Durable voice Run dispatch', () => {
     s.lease.identity.supportsSubagents = true;
     await s.service.dispatch({ ...s.lease.identity, supportsSubagents: false }, 'delegation');
     assert.equal(s.admission.createVoiceRun.lastCall.args[0].supportsSubagents, true);
+  });
+
+  it('preserves the negotiated team capability during a recovered voice dispatch', async () => {
+    const s = fixture();
+    s.lease.identity.supportsSubagents = true;
+    await s.service.dispatch({ ...s.lease.identity, supportsAgentTeams: true }, 'delegation');
+    assert.equal(s.admission.createVoiceRun.lastCall.args[0].supportsAgentTeams, false);
+
+    s.lease.identity.supportsAgentTeams = true;
+    await s.service.dispatch({ ...s.lease.identity, supportsAgentTeams: false }, 'delegation');
+    assert.equal(s.admission.createVoiceRun.lastCall.args[0].supportsAgentTeams, true);
   });
 
   it('does no work when another dispatcher owns the durable claim', async () => {
