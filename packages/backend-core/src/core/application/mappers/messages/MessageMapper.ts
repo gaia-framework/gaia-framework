@@ -46,6 +46,7 @@ export class MessageMapper {
       conversationId: message.conversationId,
       realtime: message.realtime,
       voice: message.voice,
+      ...(message.conversationSources ? { conversationSources: message.conversationSources } : {}),
       ...(message.webSources ? { webSources: message.webSources } : {}),
     };
   }

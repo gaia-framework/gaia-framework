@@ -10,7 +10,38 @@ import type {
   ConversationRecapSourcePage,
 } from "../../../models/conversation-recall/ConversationRecap.js";
 
+export interface RecallOrigin {
+  userId: string;
+  conversationId: string;
+  runId: string;
+}
+
+export interface RecallObservation {
+  conversationId: string;
+  messageId: string;
+  text: string;
+  following?: { messageId: string; text: string };
+}
+
+export interface OriginalEvidenceLookup extends RecallOrigin {
+  defaultEnabled: boolean;
+  contextScope?: ContextScope;
+  dateFrom?: Date;
+  dateTo?: Date;
+  replies: readonly { conversationId: string; answerIds: readonly string[]; promptIds?: readonly string[] }[];
+}
+
+export interface OriginalEvidence {
+  statements: ConversationRecallResult[];
+  recapIds: ReadonlySet<string>;
+}
+
 export interface ConversationRecallCanonicalRepository {
+  getRecallTopic?(origin: RecallOrigin): Promise<string | undefined>;
+  getOriginalEvidence?(input: OriginalEvidenceLookup): Promise<OriginalEvidence>;
+  checkChoice?(input: RecallOrigin, target: string, defaultEnabled: boolean): Promise<boolean>;
+  recordSources?(input: RecallOrigin, evidence: RecallObservation[]): Promise<void>;
+  getRunSources?(input: RecallOrigin, defaultEnabled: boolean): Promise<import('../../../models/messages/Message.js').Message['conversationSources']>;
   hydrateCandidate(input: {
     /** Internal identity binding; absent for ordinary conversation recall. */
     readonly identityAssistantId?: string | null;
@@ -24,6 +55,8 @@ export interface ConversationRecallCanonicalRepository {
     maximumTokens: number;
   }): Promise<ConversationRecallResult | null>;
   getRecentConversations(input: {
+    continuationFrom?: string;
+    continuationRun?: string;
     contextScope?: ContextScope;
     userId: string;
     defaultEnabled: boolean;

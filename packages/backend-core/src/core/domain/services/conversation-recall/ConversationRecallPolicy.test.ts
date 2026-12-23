@@ -3,6 +3,7 @@ import type { Conversation } from "../../models/conversation/Conversation.js";
 import type { Message } from "../../models/messages/Message.js";
 import {
   buildConversationRecallChunks,
+  createConversationRecallChunkBuilder,
   combineConversationRecallEmbeddingChunks,
   containsSensitiveConversationRecallText,
   extractConversationRecallMessages,
@@ -12,6 +13,8 @@ import {
   parseConversationRecallInstant,
   renderConversationRecallSourceSpans,
   resolveConversationRecallRebuildSequence,
+  answerEvidenceScore,
+  selectConversationEvidence,
   sanitizeConversationRecallTitle,
 } from "./ConversationRecallPolicy.js";
 
@@ -33,6 +36,105 @@ function message(id: string, sequence: number, role: Message["role"], text: stri
 }
 
 describe("ConversationRecallPolicy", () => {
+  it("anchors repeated search hits to the closest returned evidence, breaking ties by sequence", () => {
+    const message = (sequence: number, text: string) => ({ sequence, text, messageId: String(sequence) });
+    const hits = [
+      { conversationId: "atlas", messages: [message(4, "The freeze and next step were postponed.")] },
+      { conversationId: "atlas", messages: [
+        message(99999, "Where did we leave Atlas?"),
+        message(100000, "Thursday freeze. The next step is review."),
+        message(100001, "Thanks!"),
+      ] },
+      { conversationId: "other", messages: [message(2, "Révision"), message(3, "Other")] },
+    ];
+    expect(selectConversationEvidence(hits, "Atlas freeze next step RÉVISION").map(item => item.messageId))
+      .to.deep.equal(["100000", "2"]);
+    expect(selectConversationEvidence(hits).map(item => item.messageId)).to.deep.equal(["100001", "3"]);
+  });
+
+  it("uses a plural as a weak citation match and never extends a numeric identifier", () => {
+    const exact = answerEvidenceScore("album", "We selected the album.");
+    const partial = answerEvidenceScore("album", "We selected the albums.");
+    expect(partial).to.be.greaterThan(0).and.lessThan(exact);
+    expect(answerEvidenceScore("A400", "A400s")).to.equal(0);
+    expect(answerEvidenceScore("125", "1250")).to.equal(0);
+  });
+
+  it("considers only an adjacent owner statement in the actual search excerpt", () => {
+    const start = { messageId: "a", sequence: 4, role: "user", text: "Meet at Juniper Lodge" };
+    const next = { messageId: "b", sequence: 5, role: "user", text: "Switch to Harbor Inn" };
+    const find = (message: typeof next) => selectConversationEvidence([
+      { conversationId: "trip", messages: [message, start] },
+    ], "Juniper Lodge")[0];
+    expect(find(next).following).to.deep.equal({ messageId: "b", text: next.text });
+    expect(find({ ...next, sequence: 6 }).following).to.equal(undefined);
+    expect(find({ ...next, role: "assistant" }).following).to.equal(undefined);
+    expect(find({ ...next, text: "Where?" }).following).to.equal(undefined);
+  });
+
+  it("anchors an unqueried recent topic to the decision when the answer echoes it", () => {
+    const source = "For the launch the next step is checking the signing certificate.";
+    const repeated = "Acknowledged, next is checking the signing certificate.";
+    function select(reply: string, text = source, query = "") {
+      const messages = [
+        { role: "assistant", sequence: 50_000, messageId: "reply", text: reply },
+        { role: "user", sequence: 49_999, messageId: "source", text },
+      ];
+      return selectConversationEvidence([{ conversationId: "one", topic: "Launch", messages }], query)[0].messageId;
+    }
+    expect(select(repeated)).to.equal("source");
+    expect(select("Acknowledged — next is checking the signing certificate.",
+      "For yesterday’s launch, the installer passed. We agreed the next step was checking the signing certificate."))
+      .to.equal("source");
+    expect(select("Confirm, the archive passed and the next step is to verify the invitation.",
+      "For the iOS launch, the archive passed. We agreed the next step was to verify the invitation. Please confirm."))
+      .to.equal("source");
+    expect(select("Acknowledged. We will verify the TestFlight invitation.",
+      "For the iOS launch, the archive passed. The next step is to verify the TestFlight invitation. Acknowledge briefly."))
+      .to.equal("source");
+    expect(select(repeated, source, "acknowledged")).to.equal("reply");
+    expect(select(repeated, source + "?")).to.equal("reply");
+    expect(select("The next step is not checking the signing certificate.")).to.equal("reply");
+    expect(select("The next step is checking the expired certificate.")).to.equal("reply");
+    expect(select("42 is the signing certificate.")).to.equal("reply");
+  });
+
+  it("points to the preceding decision instead of a short acknowledgement", () => {
+    const messages = [
+      { role: "assistant", sequence: 50_000, messageId: "reply", text: "Acknowledged." },
+      { role: "user", sequence: 49_999, messageId: "decision", text: "Our next step is an emulator smoke test." },
+    ];
+    for (const order of [messages, [...messages].reverse()]) {
+      expect(selectConversationEvidence([{ conversationId: "a", messages: order }])[0].messageId).to.equal("decision");
+      expect(selectConversationEvidence([{ conversationId: "a", messages: order }], "acknowledged")[0].messageId)
+        .to.equal("reply");
+    }
+  });
+
+  it("keeps complete turns and exact overlapping spans across every page split", () => {
+    const messages = [
+      message("first", 1, "assistant", "Introduction"),
+      message("ask", 2, "user", "Can you explain?"),
+      message("hidden", 3, "user", "hidden", "reasoning_text"),
+      message("long", 4, "assistant", Array.from({ length: 80 }, (_, i) => "item🌍" + i).join(" ")),
+      message("followup", 5, "assistant", "Final remarks"),
+      message("ask2", 7, "user", "Follow up"),
+      message("answer2", 8, "assistant", "Understood"),
+      message("ask3", 9, "user", "Next"),
+    ];
+    const policy = { maximumTurns: 3, maximumTokens: 32, overlapTokens: 4, targetTokens: 22 };
+    const options = { conversation, tokens, policy };
+    const expected = buildConversationRecallChunks({ ...options, messages });
+    expect(expected.length).to.be.greaterThan(3);
+    for (let size = 1; size <= messages.length; size++) {
+      const append = createConversationRecallChunkBuilder(options);
+      const chunks = [];
+      for (let i = 0; i < messages.length; i += size) chunks.push(...append(messages.slice(i, i + size)));
+      chunks.push(...append([], true));
+      expect(chunks.map(chunk => ({ ...chunk, id: "" }))).to.deep.equal(expected.map(chunk => ({ ...chunk, id: "" })));
+    }
+  });
+
   it("normalizes inclusive timezone-aware date ranges", () => {
     const dateFrom = parseConversationRecallInstant("2026-07-15T00:00:00-04:00", "dateFrom");
     const dateTo = parseConversationRecallInstant("2026-07-15T23:59:59.999-04:00", "dateTo");

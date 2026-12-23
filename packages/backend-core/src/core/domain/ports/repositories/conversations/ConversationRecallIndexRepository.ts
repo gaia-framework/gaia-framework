@@ -26,10 +26,20 @@ export interface ConversationRecallIndexRepository {
   }): Promise<boolean>;
   getCanonicalConversation(conversationId: string): Promise<ConversationRecallCanonicalConversation | null>;
   getActiveChunks(conversationId: string): Promise<readonly ConversationRecallChunk[]>;
+  openRebuild?(lease: ConversationRecallIndexLease): Promise<{
+    conversation: ConversationRecallCanonicalConversation["conversation"];
+    pages: AsyncIterable<ConversationRecallCanonicalConversation["messages"]>;
+    prefixLength: number;
+  } | null>;
   publishLexicalRevision(input: {
     lease: ConversationRecallIndexLease;
     chunks: readonly ConversationRecallChunkDraft[];
     reusedChunkIds: readonly string[];
+    rebuild?: {
+      prefixLength: number;
+      chunks: AsyncIterable<readonly ConversationRecallChunkDraft[]>;
+      signal: AbortSignal;
+    };
     publishedAt: Date;
     generationId?: string;
     embeddingKey?: string;
@@ -52,6 +62,7 @@ export interface ConversationRecallIndexRepository {
     now: Date;
   }): Promise<number>;
   claimPendingEmbeddings(input: {
+    defaultEnabled: boolean;
     generationId?: string;
     embeddingKey?: string;
     model: string;
@@ -59,6 +70,7 @@ export interface ConversationRecallIndexRepository {
     leaseDurationMs: number;
     now: Date;
   }): Promise<readonly ConversationRecallEmbeddingLease[]>;
+  canProcessEmbedding(lease: ConversationRecallEmbeddingLease, defaultEnabled: boolean): Promise<boolean>;
   renewEmbeddingLease(input: {
     lease: ConversationRecallEmbeddingLease;
     now: Date;

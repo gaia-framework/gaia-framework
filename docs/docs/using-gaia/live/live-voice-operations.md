@@ -11,6 +11,10 @@ and task coordination apply together when it is enabled; there are no rollout-po
 
 ## Checking previous work during a call
 
+The default live instructions treat “continue” after an interruption as a request to finish the interrupted answer. For an earlier chat, the assistant can use an available history tool or delegate the lookup. If two topics fit, the assistant should ask which one. If the route has no lookup, supply the missing context. A Fresh call stays within the current chat and call. [Choosing an earlier topic](../conversation-recall.mdx#continuing-an-earlier-chat) gives no permission to perform an action.
+
+To recover a question outside the visible transcript, request `GET /voice/sessions` with `conversationId` and `pendingOnly=true`. This selects sessions with a delegation in `awaiting_clarification` or `needs_attention`. Follow the session cursor and read each matching session's `pendingRequests`. The web app also refreshes questions already on screen so a response on another device can clear them.
+
 Offer [work lookup](../../core-concepts/work-lookup.md) through the normal function catalog in an
 eligible private chat. GPT-Live client and hosted Responses delegations can request `find_work`
 after a new connection. Realtime uses its existing tool and approval support. A new session
@@ -206,7 +210,7 @@ The realtime model hands off the spoken request. The backend intent model review
 
 To keep single-decision selection available, use the same model for `voiceMedia.backendModels.intent` and `voiceMedia.backendModels.run`. If you set `intentReasoningEffort`, match it to `runReasoningEffort`. Different settings preserve separate intent and Run decisions and can increase latency. The hosted Responses planner can still use a different model.
 
-Single-decision selection requires the same OpenAI or Azure Responses model for intent and Run execution, a text-only request, and a catalog of registered functions. The model sees every authorized function in that catalog. Selections that include provider-native tools use ordinary planning. The Run checks tool availability and records approvals and results as usual. Pending approvals, corrections to earlier work, and recovered sessions use ordinary review. If the caption changes before the Run starts, GAIA withdraws the proposal and reviews the updated caption while the call is active. If the proposal times out, ordinary review can use the remaining review time.
+Single-decision selection requires the same OpenAI or Azure Responses model for intent and Run execution, a text-only request, and a catalog of registered functions. The model sees every authorized function in that catalog. Selections that include provider-native tools use ordinary planning. The Run checks tool availability and records approvals and results as usual. Pending approvals, corrections to earlier work and recovered tasks use ordinary review. If a call reconnects before the first utterance and has no prior work, the first new request remains eligible for single-decision selection. Reconnecting never resubmits an earlier request. If the caption changes before the Run starts, GAIA withdraws the proposal and reviews the updated caption while the call is active. If the proposal times out, ordinary review can use the remaining review time.
 
 If a caller corrects a result during readback and the voice model misses the handoff, GAIA can review the first new spoken turn against that completed Run. An explicit change starts a follow-up with its own tool and approval checks. A late handoff for the same accepted correction cannot repeat it. Concurrent work, ambiguous results, and a reconnected call use ordinary handoff and review.
 

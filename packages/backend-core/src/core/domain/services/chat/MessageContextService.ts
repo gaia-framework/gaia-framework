@@ -45,18 +45,47 @@ export class MessageContextService {
     model: string,
     budgetOptions: MessageContextBudgetOptions = {},
   ): Promise<Message[]> {
+    const budget = await this.historyBudget(instructions, model, budgetOptions);
+    const contextMessages = messageHistory
+      .map((message) => ({
+        ...message,
+        content: budget.includeEditReferences ? imageEditContextContent(message.content)
+          : message.content.filter((item) => item.type !== 'reasoning_text' && item.type !== 'intermediate_text' && item.type !== 'tool_invocation'),
+      }))
+      .filter((message) => message.content.length > 0);
+    let start = contextMessages.length;
+    while (start > 0 && budget.accept(contextMessages[start - 1])) start--;
+    budget.log(userId);
+    if (budgetOptions.preserveProjection && !budget.includeEditReferences && start === 0) return messageHistory;
+    return contextMessages.slice(start);
+  }
+
+  /** Use the same admission policy without retaining or tokenizing the unaffordable prefix. */
+  async trimPlainTextHistory(
+    userId: string,
+    trigger: Message,
+    instructions: string,
+    model: string,
+    options: MessageContextBudgetOptions,
+    read: (accept: (message: Message) => boolean) => Promise<Message[] | undefined>,
+    excludeTrigger = false,
+  ): Promise<Message[] | undefined> {
+    if (!trigger.content.length || trigger.content.some(item => item.type !== 'text')
+      || options.tools?.some(tool => isImageEditingToolName(tool.name))) return undefined;
+    const budget = await this.historyBudget(instructions, model, options);
+    budget.accept(trigger);
+    const skip = (message: Message) => excludeTrigger && message.id === trigger.id;
+    const history = await read(message => skip(message) || budget.accept(message));
+    if (!history) return undefined;
+    budget.log(userId);
+    return [...(excludeTrigger ? history.filter(message => !skip(message)) : history), trigger];
+  }
+
+  private async historyBudget(instructions: string, model: string, budgetOptions: MessageContextBudgetOptions) {
     const editToolSelected = budgetOptions.tools?.some(tool => isImageEditingToolName(tool.name)) === true;
     const selected = budgetOptions.preserveProjection || editToolSelected ? await this.modelService.getModelInfo?.(model) : undefined;
     const info = !selected && editToolSelected ? (await this.modelService.getModels()).find(candidate => candidate.id === model) : selected;
     const includeEditReferences = editToolSelected && info?.supportsConversationalImageEditing !== true && info?.supportsTools !== false;
-    const contextMessages = messageHistory
-      .map((message) => ({
-        ...message,
-        content: includeEditReferences ? imageEditContextContent(message.content)
-          : message.content.filter((item) => item.type !== 'reasoning_text' && item.type !== 'intermediate_text' && item.type !== 'tool_invocation'),
-      }))
-      .filter((message) => message.content.length > 0);
-
     const toolTokens = this.toolInputTokenCounter.countInputTokens(budgetedTools(budgetOptions, info));
     const maxTokens = await this.modelService.getMaxTokensForModel(
       model,
@@ -64,40 +93,37 @@ export class MessageContextService {
       budgetOptions.contextWindowTokens,
       budgetOptions.preserveProjection ? budgetOptions.settings ?? { maxTokens: budgetOptions.maxOutputTokens } : undefined,
     );
-    const { start, totalTokens } = this.selectHistory(
-      contextMessages, instructions, toolTokens, maxTokens, budgetOptions.preserveProjection === true,
-    );
-    this.loggerService.debug(`User ${userId} has used ${totalTokens} input tokens`, { toolTokens });
-    if (budgetOptions.preserveProjection && !includeEditReferences && start === 0) return messageHistory;
-    return contextMessages.slice(start);
-  }
-
-  private selectHistory(
-    messages: Message[], instructions: string, toolTokens: number, maxTokens: number, automatic: boolean,
-  ) {
+    const automatic = budgetOptions.preserveProjection === true;
     const count = (text: string) => this.encoder.encode_ordinary(text).length;
     const fixedCost = count(instructions) + toolTokens;
-    const latest = messages.at(-1);
-    const minimum = fixedCost + (latest ? count(inputText(latest)) : 0);
-    if (minimum > maxTokens) throw new LLMContextWindowExceededError();
+    if (fixedCost > maxTokens) throw new LLMContextWindowExceededError();
 
     // Keep the trigger intact. When adding older messages, allow for the
     // serialized request that automatic adapters count before compaction.
     let tokens = automatic ? toolTokens + count(JSON.stringify({ instructions, messages: [] })) : fixedCost;
-    let start = messages.length;
-    while (start > 0) {
-      const message = messages[start - 1];
+    let newest = true;
+    const accept = (message: Message) => {
       const text = inputText(message);
+      const plainCost = newest || !automatic ? count(text) : 0;
+      if (newest && fixedCost + plainCost > maxTokens) throw new LLMContextWindowExceededError();
       const cost = automatic
         ? count(JSON.stringify({ role: message.role, content: [{ type: "text", text }] })) + 1
-        : count(text);
+        : plainCost;
       const next = tokens + cost;
       const estimate = automatic ? withTextRequestOverhead(next) : next;
-      if (start < messages.length && estimate > maxTokens) break;
+      if (!newest && estimate > maxTokens) return false;
       tokens = next;
-      start--;
-    }
-    return { start, totalTokens: automatic ? withTextRequestOverhead(tokens) : tokens };
+      newest = false;
+      return true;
+    };
+    return {
+      includeEditReferences,
+      accept,
+      log: (userId: string) => {
+        const totalTokens = automatic ? withTextRequestOverhead(tokens) : tokens;
+        this.loggerService.debug(`User ${userId} has used ${totalTokens} input tokens`, { toolTokens });
+      },
+    };
   }
 }
 

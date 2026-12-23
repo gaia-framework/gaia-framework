@@ -1,3 +1,4 @@
+import { conversationTitleNumbers } from '../utils/conversationTitleNumbers';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
@@ -36,32 +37,48 @@ const createClientMutationId = () => {
     : undefined;
 };
 
-const mapConversationSummary = (item: any, existing?: Conversation | null): Conversation => ({
-  id: item.id,
-  title: item.title,
-  createdAt: item.createdAt,
-  lastActivityAt: item.lastActivityAt,
-  lastActivityType: item.lastActivityType,
-  summaryVersion: item.summaryVersion ?? existing?.summaryVersion ?? null,
-  lastReadMessageSequence: item.lastReadMessageSequence,
-  latestMessageSequence: item.latestMessageSequence,
-  hasUnread: item.hasUnread,
-  model: item.model,
-  userId: item.userId,
-  settings: item.settings,
-  instructions: item.instructions,
-  assistantId: item.assistantId,
-  projectId: item.projectId,
-  fresh: item.fresh,
-  workUpdates: item.workUpdates,
-  delegation: item.delegation,
-  tools: item.tools,
-  source: item.source,
-  sourceConversationId: item.sourceConversationId,
-});
+const mapConversationSummary = (item: Conversation, existing?: Conversation | null): Conversation => {
+  // Activity and private pins have independent revision clocks. A delayed pin
+  // response can have the latest pin while its activity snapshot is stale.
+  if (existing && Number(existing.summaryVersion ?? 0) > Number(item.summaryVersion ?? 0)) {
+    return (item.pinRevision ?? -1) > (existing.pinRevision ?? -1)
+      ? { ...existing, pinRevision: item.pinRevision, pinnedAt: item.pinnedAt } : existing;
+  }
+  const pin = item.pinRevision == null && item.messagePagingSupported != null
+    ? undefined : (item.pinRevision ?? -1) >= (existing?.pinRevision ?? 0) ? item : existing;
+  return {
+    pinRevision: pin?.pinRevision,
+    pinnedAt: pin?.pinnedAt,
+    messagePagingSupported: item.messagePagingSupported ?? existing?.messagePagingSupported,
+    id: item.id,
+    title: item.title,
+    createdAt: item.createdAt,
+    lastActivityAt: item.lastActivityAt,
+    lastActivityType: item.lastActivityType,
+    summaryVersion: item.summaryVersion ?? existing?.summaryVersion ?? null,
+    lastReadMessageSequence: item.lastReadMessageSequence,
+    latestMessageSequence: item.latestMessageSequence,
+    hasUnread: item.hasUnread,
+    model: item.model,
+    userId: item.userId,
+    settings: item.settings,
+    instructions: item.instructions,
+    assistantId: item.assistantId,
+    projectId: item.projectId,
+    fresh: item.fresh ?? existing?.fresh,
+    workUpdates: item.workUpdates,
+    delegation: item.delegation,
+    tools: item.tools,
+    source: item.source,
+    sourceConversationId: item.sourceConversationId,
+  };
+};
 
 export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const titleNumbers = useMemo(() => conversationTitleNumbers(conversations), [conversations]);
+  const [conversationRecallEnabled, setConversationRecallEnabled] = useState<boolean>();
+  const [deletedConversationIds, setDeletedConversationIds] = useState<ReadonlySet<string>>(() => new Set());
   const { accessToken, useCookies } = useAuth();
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -152,6 +169,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       && incomingSummaryVersion !== null
       && incomingSummaryVersion !== undefined
       && existingSummaryVersion > incomingSummaryVersion
+      && (item.pinRevision ?? -1) <= (existingConversation?.pinRevision ?? -1)
     ) {
       logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} ignoring stale projection`, {
         conversationId: item.id,
@@ -204,7 +222,12 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     });
   };
 
+  const recordDeletion = (id: string) => {
+    setDeletedConversationIds(previous => previous.has(id) ? previous : new Set(previous).add(id));
+  };
+
   const removeConversationFromState = (conversationId: string, reason = 'unknown') => {
+    recordDeletion(conversationId);
     voiceCallCoordinator.conversationDeleted(conversationId);
     setConversations((prevConversations) => prevConversations.filter((conversation) => conversation.id !== conversationId));
 
@@ -511,7 +534,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       return readThroughSequence;
     }
 
-    return Math.max(readThroughSequence, latestKnownSequence);
+    return conversationSnapshot?.messagePagingSupported ? readThroughSequence : Math.max(readThroughSequence, latestKnownSequence);
   };
 
   const markConversationRead = async (id: string, readThroughSequence?: number) => {
@@ -579,6 +602,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
 
     if (
       currentConversation?.id !== routeConversationId
+      || currentConversation.messagePagingSupported
+      || new URLSearchParams(location.search).has('messageId')
       || acknowledgedRouteActivationRef.current === routeConversationId
     ) {
       return;
@@ -592,9 +617,31 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   }, [
     routeConversationId,
     currentConversation?.id,
+    location.search,
+    currentConversation?.messagePagingSupported,
     currentConversation?.hasUnread,
     currentConversation?.latestMessageSequence,
   ]);
+
+  const setConversationPin = async (chat: Conversation) => {
+    if (!chat.id || chat.pinRevision == null) return;
+    const id = chat.id;
+    const apply = (next: Conversation) => {
+      const change = (item: Conversation) => item.id === id && item.userId === next.userId
+        ? mapConversationSummary(next, item) : item;
+      setConversations(items => items.map(change));
+      setCurrentConversation(item => item && change(item));
+    };
+    try {
+      apply(await conversationService.setPin(id, !chat.pinnedAt, chat.pinRevision, createClientMutationId()));
+    } catch (error) {
+      // A timeout can arrive after the write committed on another device.
+      const current = await conversationService.getConversations();
+      const server = current.conversations.find(item => item.id === id);
+      if (server) apply(server);
+      if (!server || Boolean(server.pinnedAt) === Boolean(chat.pinnedAt)) throw error;
+    }
+  };
 
   const isConversationActive = (id: string) => activeConversationIdRef.current === id;
 
@@ -639,6 +686,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const removeConversation = async (id: string) => {
     try {
       await conversationService.deleteConversation(id);
+      recordDeletion(id);
       voiceCallCoordinator.conversationDeleted(id);
 
       if (id === activeConversationId) {
@@ -672,6 +720,10 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   return (
     <ConversationContext.Provider value={{
       conversations,
+      titleNumbers,
+      deletedConversationIds,
+      conversationRecallEnabled,
+      setConversationRecallEnabled,
       activeConversationId,
       setActiveConversation,
       addConversation,
@@ -681,6 +733,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       },
       removeConversation,
       updateConversation,
+      setConversationPin,
       markConversationActivity,
       markConversationRead,
       isConversationActive,

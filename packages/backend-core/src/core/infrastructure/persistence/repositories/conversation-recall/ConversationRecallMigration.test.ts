@@ -3,11 +3,18 @@ import * as chai from "chai";
 import chaiAsPromised from "chai-as-promised";
 import createKnex, { type Knex } from "knex";
 import { up } from "../../db/knex/migrations/conversations/20260715000100_create_conversation_recall_tables.js";
+import * as searchKeys from "../../db/knex/migrations/conversations/20261222004000_index_conversation_fts_deletes.js";
 import { up as createMessagesTable } from "../../db/knex/migrations/messages/20250623010752_create_messages_table.js";
 import { KnexConversationRecallCanonicalRepository } from "./KnexConversationRecallCanonicalRepository.js";
 import { KnexConversationRecallIndexRepository } from "./KnexConversationRecallIndexRepository.js";
 import { KnexConversationRecallMutationRecorder } from "./KnexConversationRecallMutationRecorder.js";
-import { hashConversationRecallText } from "../../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
+import { buildConversationRecallChunks, hashConversationRecallText } from "../../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
+import { ConversationRecallIndexingWorkerImpl } from "../../../../application/services/conversation-recall/ConversationRecallIndexingWorkerImpl.js";
+import { EmbeddingServiceImpl } from "../../../../domain/services/memory/EmbeddingServiceImpl.js";
+import { WinstonLoggerService } from "../../../services/logging/WinstonLoggerService.js";
+import { TelemetryMetricsService } from "../../../services/telemetry/TelemetryMetricsService.js";
+import { ConfigService } from "@gaia-framework/config";
+import sinon from "sinon";
 import { ConversationRecallValidationError } from "../../../../domain/models/conversation-recall/ConversationRecall.js";
 import {
   buildPostgresConversationRecallWebsearchQuery,
@@ -363,6 +370,61 @@ describe("conversation recall SQLite persistence", () => {
     }
   });
 
+  it("maps existing and future FTS rows across upgrade, vacuum, cascade and rollback", async () => {
+    const first = "20000000-0000-0000-0000-000000000002";
+    const second = "20000000-0000-0000-0000-000000000003";
+    await insertChunk(first, "User: old topic", [1, 0]);
+    await searchKeys.up(knex);
+    expect(await knex("conversation_recall_fts_keys").pluck("chunkId")).to.deep.equal([first]);
+    await insertChunk(second, "User: new topic", [1, 0]);
+    await knex.raw("VACUUM");
+    await knex("conversation_recall_chunks").where({ id: first }).del();
+    expect(await knex("conversation_recall_fts").pluck("chunkId")).to.deep.equal([second]);
+    expect(await knex("conversation_recall_fts_keys").pluck("chunkId")).to.deep.equal([second]);
+    await searchKeys.down(knex);
+    await searchKeys.up(knex);
+    await knex("conversations").where({ id: "10000000-0000-0000-0000-000000000001" }).del();
+    expect(await knex("conversation_recall_fts")).to.deep.equal([]);
+    expect(await knex("conversation_recall_fts_keys")).to.deep.equal([]);
+    await searchKeys.down(knex);
+  });
+
+  it("excludes opted-out conversations before cleanup and before embedding dispatch", async () => {
+    await insertChunk("20000000-0000-0000-0000-000000000002", "User: example", [1, 0]);
+    await knex("conversation_recall_embeddings").update({ status: "pending", nextAttemptAt: new Date(0) });
+    const repo = new KnexConversationRecallIndexRepository(knex, new KnexConversationRecallMutationRecorder());
+    const batch = { generationId: GENERATION_ID, model: "model", limit: 1, leaseDurationMs: 60000, now: new Date() };
+    expect(await repo.claimPendingEmbeddings({ ...batch, defaultEnabled: false })).to.deep.equal([]);
+    const [lease] = await repo.claimPendingEmbeddings({ ...batch, defaultEnabled: true });
+    expect(lease.embeddingSpaceKey).to.equal(SPACE_KEY);
+    expect(await repo.canProcessEmbedding(lease, true)).to.equal(true);
+    await knex("conversation_recall_preferences").insert({ userId: "user-1", enabled: false });
+    expect(await repo.canProcessEmbedding(lease, true)).to.equal(false);
+  });
+
+  it("resumes bounded SQLite cleanup after restart and respects a new opt-in between batches", async () => {
+    await searchKeys.up(knex);
+    const id = "20000000-0000-0000-0000-000000000002";
+    await insertChunk(id, "User: projected text", [1, 0]);
+    const template = await knex("conversation_recall_chunks").first();
+    for (let i = 1; i <= 260; i += 20) {
+      await knex("conversation_recall_chunks").insert(Array.from({ length: 20 }, (_, n) => ({
+        ...template, id: "extra-" + (i + n), startSequence: i + n + 2, endSequence: i + n + 2,
+      })));
+    }
+    const repository = () => new KnexConversationRecallIndexRepository(knex, new KnexConversationRecallMutationRecorder());
+    expect(await repository().deleteUnneededProjections(false, 1)).to.equal(0);
+    expect((await knex("conversation_recall_chunks")).length).to.equal(5);
+    expect(await knex("conversation_recall_index_state").first()).to.include({
+      activeLexicalRevision: null, activeSemanticRevision: null, fullRebuildRequired: 1,
+    });
+    expect(await repository().deleteUnneededProjections(true, 1)).to.equal(0);
+    expect((await knex("conversation_recall_chunks")).length).to.equal(5);
+    expect(await repository().deleteUnneededProjections(false, 1)).to.equal(1);
+    expect(await knex("conversation_recall_fts_keys")).to.deep.equal([]);
+    expect(await knex("conversation_recall_index_state")).to.deep.equal([]);
+  });
+
   it("removes FTS and projections when the canonical conversation is deleted", async () => {
     const id = "20000000-0000-0000-0000-000000000002";
     await insertChunk(id, "User: exact_identifier_42", [1, 0]);
@@ -371,6 +433,127 @@ describe("conversation recall SQLite persistence", () => {
     expect(await knex("conversation_recall_chunks")).to.deep.equal([]);
     expect(await knex("conversation_recall_embeddings")).to.deep.equal([]);
     expect(await knex("conversation_recall_fts")).to.deep.equal([]);
+  });
+
+  it("streams rebuilds, then reuses exactly the unchanged prefix through appends, edits and voice insertions", async () => {
+    const conversationId = "10000000-0000-0000-0000-000000000001";
+    const recorder = new KnexConversationRecallMutationRecorder();
+    const repository = new KnexConversationRecallIndexRepository(knex, recorder);
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptional.withArgs("conversationRecall.search.semantic.mode").returns("disabled");
+    const worker = new ConversationRecallIndexingWorkerImpl(repository, tokens,
+      sinon.createStubInstance(EmbeddingServiceImpl), config, sinon.createStubInstance(WinstonLoggerService),
+      sinon.createStubInstance(TelemetryMetricsService));
+    const loaded: number[] = [];
+    let servedDuringRebuild = false;
+    knex.on("query-response", (rows: unknown, query: { sql: string }) => {
+      if (!query.sql.includes("from `messages`") || !Array.isArray(rows)) return;
+      loaded.push(rows.length);
+      if (loaded.length === 1) setImmediate(() => { servedDuringRebuild = true; });
+    });
+    const verify = async (maximumRead: number) => {
+      loaded.length = 0;
+      const cycle = await worker.runCycle(new Date(Date.now() + 1_000));
+      expect(cycle).to.include({ lexicalPublished: 1, failed: 0, staleCompletions: 0 });
+      expect(Math.max(...loaded)).to.be.at.most(128);
+      expect(loaded.reduce((sum, size) => sum + size, 0)).to.be.at.most(maximumRead);
+      const canonical = await repository.getCanonicalConversation(conversationId);
+      const expected = buildConversationRecallChunks({ ...canonical!, tokens });
+      const actual = await repository.getActiveChunks(conversationId);
+      expect(actual.map(chunk => chunk.contentHash)).to.deep.equal(expected.map(chunk => chunk.contentHash));
+      const state = await knex("conversation_recall_index_state").where({ conversationId }).first();
+      const sources = await knex("conversation_recall_revision_chunks as r")
+        .join("conversation_recall_chunk_sources as s", "s.chunkId", "r.chunkId")
+        .where({ "r.conversationId": conversationId, "r.revision": state.activeLexicalRevision })
+        .orderBy("r.ordinal").orderBy("s.ordinal").select("s.messageId", "s.contentHash", "s.startOffset", "s.endOffset");
+      expect(sources).to.deep.equal(expected.flatMap(chunk => chunk.sources.map(({ messageId, contentHash, startOffset, endOffset }) =>
+        ({ messageId, contentHash, startOffset, endOffset }))));
+      return actual;
+    };
+    const content = (text: string) => JSON.stringify([{ type: "text", text }]);
+    const row = (sequence: number) => ({ id: "m-" + sequence, conversationId, sequence,
+      role: sequence % 2 ? "user" : "assistant", content: content("Message " + sequence) });
+    await knex.batchInsert("messages", Array.from({ length: 1_000 }, (_, i) => row(i + 1)), 100);
+    const initial = await verify(1_000);
+    expect(servedDuringRebuild).to.equal(true);
+    await knex.transaction(async trx => {
+      await trx("messages").insert(row(1_001));
+      await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 1_001 });
+    });
+    const appended = await verify(64);
+    expect(appended[0].id).to.equal(initial[0].id);
+    // Keep the first excerpt byte-identical while changing the full source hash.
+    const prefix = Array.from({ length: 900 }, (_, i) => "value" + i).join(" ");
+    for (const ending of ["initial", "changed"]) {
+      await knex.transaction(async trx => {
+        await trx("messages").where({ sequence: 1001 }).update({ content: content(prefix + " " + ending) });
+        await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 1001 });
+      });
+      await verify(80);
+    }
+    await knex.transaction(async trx => {
+      await trx("messages").where({ sequence: 1001 }).update({ content: content("Message 1001") });
+      await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 1001 });
+    });
+    await verify(80);
+    await knex.transaction(async trx => {
+      await trx("messages").where({ sequence: 997 }).update({ content: content("Changed correction") });
+      await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 997 });
+      await trx("messages").where({ sequence: 951 }).update({ content: "[]" });
+      await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 951 });
+    });
+    await verify(110);
+    await knex.transaction(async trx => {
+      await trx("messages").where("sequence", ">=", 980).increment("sequence", 2000);
+      await trx("messages").where("sequence", ">=", 2980).decrement("sequence", 1999);
+      await trx("messages").insert({ ...row(980), id: "voice", role: "user", content: content("Inserted before speech") });
+      await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 980 });
+    });
+    await verify(90);
+    await knex.transaction(async trx => {
+      await trx("conversations").where({ id: conversationId }).update({ title: "New title" });
+      await recorder.markDirty(trx, { conversationId, fullRebuildRequired: true });
+    });
+    await verify(1_002);
+    await knex.transaction(async trx => {
+      await trx("messages").where({ conversationId }).del();
+      await recorder.markDirty(trx, { conversationId, fullRebuildRequired: true });
+    });
+    expect(await verify(0)).to.be.empty;
+  });
+
+  it("keeps a staged batch invisible when a newer edit invalidates the worker", async () => {
+    const conversationId = "10000000-0000-0000-0000-000000000001";
+    const recorder = new KnexConversationRecallMutationRecorder();
+    const repository = new KnexConversationRecallIndexRepository(knex, recorder);
+    await knex("messages").insert({ id: "m", conversationId, role: "user", sequence: 1,
+      content: JSON.stringify([{ type: "text", text: "Original" }]) });
+    const claim = (offset: number) => repository.claimDirtyConversations({
+      defaultEnabled: true, limit: 1, leaseDurationMs: 60_000, now: new Date(Date.now() + offset),
+      chunkerVersion: 2, projectionSchemaVersion: 2, extractionPolicyVersion: 1,
+    });
+    const [lease] = await claim(1000);
+    const drafts = buildConversationRecallChunks({ ...(await repository.getCanonicalConversation(conversationId))!, tokens });
+    async function* interrupted() {
+      yield drafts;
+      expect(await repository.getActiveChunks(conversationId)).to.be.empty;
+      await knex.transaction(async trx => {
+        await trx("messages").where({ id: "m" }).update({ content: JSON.stringify([{ type: "text", text: "Replacement" }]) });
+        await recorder.markDirty(trx, { conversationId, dirtyFromSequence: 1 });
+      });
+    }
+    const publication = { lease, chunks: [], reusedChunkIds: [], publishedAt: new Date(),
+      generationId: GENERATION_ID, embeddingSpaceKey: SPACE_KEY, embeddingModel: "model" };
+    expect(await repository.publishLexicalRevision({ ...publication,
+      rebuild: { prefixLength: 0, chunks: interrupted(), signal: new AbortController().signal },
+    })).to.equal(false);
+    expect(await repository.getActiveChunks(conversationId)).to.be.empty;
+    expect(await knex("conversation_recall_embeddings")).to.be.empty;
+    const [retry] = await claim(65_000);
+    const replacement = buildConversationRecallChunks({ ...(await repository.getCanonicalConversation(conversationId))!, tokens });
+    expect(await repository.publishLexicalRevision({ ...publication, lease: retry, chunks: replacement })).to.equal(true);
+    expect((await repository.getActiveChunks(conversationId))[0].body).to.equal("User: Replacement");
+    expect(await knex("conversation_recall_embeddings")).to.have.length(1);
   });
 
   it("claims clean projections when a production policy version changes", async () => {

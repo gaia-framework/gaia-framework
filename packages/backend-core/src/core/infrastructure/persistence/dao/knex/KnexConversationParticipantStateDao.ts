@@ -1,3 +1,4 @@
+import type { ConversationPinChange, PinOutcome } from '../../../../domain/services/conversations/ConversationPins.js';
 import { inject, injectable } from "inversify";
 import type { Knex } from "knex";
 import { ConversationParticipantState } from "../../../../domain/models/conversation/ConversationParticipantState.js";
@@ -37,7 +38,41 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
     return new Map(rows.map((row) => [row.conversationId, row]));
   }
 
+  setConversationPin(change: ConversationPinChange): Promise<PinOutcome> {
+    const { userId, conversationId, pinned, pinRevision } = change;
+    const key = { conversationId, userId };
+    return this.knexClient.transaction(async trx => {
+      // Serialize changes without overwriting a concurrent read cursor.
+      const owner = await trx('conversations as c')
+        .join('conversation_participants as p', 'p.conversationId', 'c.id')
+        .where({ 'c.id': conversationId, 'c.userId': userId, 'p.userId': userId, 'p.participantType': 'user', 'c.purpose': 'chat' })
+        .forUpdate().first('c.id');
+      if (!owner) return 'missing';
+
+      const table = 'conversation_participant_state';
+      await trx(table).insert(key).onConflict(['conversationId', 'userId']).ignore();
+      const now = new Date();
+      const update = trx(table).where({ ...key, pinRevision });
+      if (pinned) update.whereNull('pinnedAt');
+      else update.whereNotNull('pinnedAt');
+      const changed = await update.update({
+        pinnedAt: pinned ? now : null,
+        updatedAt: now,
+        pinRevision: trx.raw('?? + 1', ['pinRevision']),
+        summaryVersion: trx.raw('?? + 1', ['summaryVersion']),
+      });
+      if (changed) return 'changed';
+
+      const state = await trx(table).where(key).first('pinnedAt');
+      return (state.pinnedAt != null) === pinned ? 'unchanged' : 'conflict';
+    });
+  }
+
   async bumpSummaryVersion(conversationId: string, userId: string): Promise<number> {
+    return Number((await this.bumpSummaryState(conversationId, userId)).summaryVersion ?? 1);
+  }
+
+  async bumpSummaryState(conversationId: string, userId: string): Promise<ConversationParticipantState> {
     const now = new Date();
 
     const updatedRows = await this.knexClient('conversation_participant_state')
@@ -55,9 +90,9 @@ export class KnexConversationParticipantStateDao implements ConversationParticip
         summaryVersion: this.knexClient.raw('COALESCE("conversation_participant_state"."summaryVersion", 0) + 1'),
         updatedAt: now,
       })
-      .returning('summaryVersion');
+      .returning('*');
 
-    return Number(updatedRows[0].summaryVersion ?? 1);
+    return updatedRows[0];
   }
 
   async markConversationRead(

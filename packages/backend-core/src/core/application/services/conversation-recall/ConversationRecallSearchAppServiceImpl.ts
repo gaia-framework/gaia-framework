@@ -21,6 +21,7 @@ import {
   normalizeConversationRecallQuery,
   type ConversationRecallTokenCounter,
 } from "../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
+import { prioritizeNamedTopics } from "../../../domain/services/conversation-recall/ConversationSearchGuidance.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import type { ConversationRecallPreferenceAppService } from "./ConversationRecallPreferenceAppService.js";
 import type { ConversationRecallSearchAppService } from "./ConversationRecallSearchAppService.js";
@@ -60,7 +61,10 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
     };
 
     const semanticMode = input.lexicalOnly ? "disabled" : this.semanticMode();
-    const lexicalPromise = this.searchRepository.searchLexical({ ...common, query, limit: this.positiveInteger("conversationRecall.search.lexicalCandidates", 24) });
+    // When an exact identifier is mandatory, use that literal for lexical
+    // retrieval. Keep the original query for semantic retrieval and relevance.
+    const lexicalQuery = input.lexicalIdentifier ?? query;
+    const lexicalPromise = this.searchRepository.searchLexical({ ...common, query: lexicalQuery, limit: this.positiveInteger("conversationRecall.search.lexicalCandidates", 24) });
     const semanticPromise = semanticMode === "disabled" ? Promise.resolve<readonly RankedConversationRecallChunk[]>([]) : this.searchSemantic(common, query);
     const [lexicalResult, semanticResult] = await Promise.allSettled([lexicalPromise, semanticPromise]);
     if (semanticMode === "required" && semanticResult.status === "rejected") throw semanticResult.reason;
@@ -78,7 +82,10 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
       this.number("conversationRecall.search.semanticWeight", 1),
       this.positiveInteger("conversationRecall.search.rrfK", 60),
     );
-    const results = await this.hydrate(ranked, input.userId, maxResults, input.contextScope, input.identityAssistantId);
+    const candidates = input.lexicalIdentifier
+      ? prioritizeNamedTopics(ranked, query, input.lexicalIdentifier)
+      : ranked;
+    const results = await this.hydrate(candidates, input.userId, maxResults, input.contextScope, input.identityAssistantId);
     this.recordMetrics(mode, lexical.length, semantic.length, results.length, startedAt);
     return { results, resultCount: results.length, mode };
   }

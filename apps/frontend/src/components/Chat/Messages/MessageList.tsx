@@ -1,3 +1,4 @@
+import { ConversationSources } from './ConversationSources';
 import { ServicesContext } from '../../../contexts/ServicesContext';
 import { AnswerHistoryProvider } from '../InteractiveAnswer/AnswerHistory';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
@@ -682,6 +683,8 @@ const MessageList: React.FC<MessageListProps> = ({ conversationId, messages, bef
                 {attachments}
                 {messageBody}
               </>}
+              {!!message.conversationSources?.length &&
+                <ConversationSources message={message} origin={conversationId} />}
               {renderQuestions(message.id)}
             </div>
             {showRunStatusAndDuration && statusAnchors.unanswered.get(messageIndex)?.map(run =>

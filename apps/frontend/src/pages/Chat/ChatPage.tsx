@@ -18,6 +18,8 @@ import { useConversation } from '../../hooks/useConversation';
 import { useRunActivity } from '../../hooks/useRunActivity';
 import { useConversationRuns } from '../../hooks/useConversationRuns';
 import { useSettings } from '../../hooks/useSettings';
+import { useConversationWindow } from './useConversationWindow';
+import { conversationSourceAccess } from '../../contexts/conversationSourceAccess';
 import './ChatPage.css';
 import InputArea from '../../components/Chat/InputArea/InputArea';
 import { useVoiceCallDock } from '../../components/Chat/Voice/VoiceCallShell';
@@ -566,7 +568,7 @@ const needsPersistedRefresh = (
   return latestConversationSequence > latestPersistedSequence;
 };
 
-const Chat: React.FC = () => {
+const Chat: React.FC<{ search?: string }> = ({ search }) => {
   const { conversationId } = useParams();
   const reviewRunId = React.useContext(ReviewCompanionRun);
   const [desktopMount, setDesktopMount] = useState<HTMLDivElement | null>(null);
@@ -575,10 +577,16 @@ const Chat: React.FC = () => {
   const loadedConversationHistoryModesRef = useRef<Map<string, boolean>>(new Map());
   const appliedConversationMessageLoadsRef = useRef<Set<Promise<ChatMessage[]> | ChatMessage[]>>(new Set());
   const recoveredApprovalLinksRef = useRef<Set<string>>(new Set());
-  const approvalLinkSearch = typeof window !== 'undefined' ? window.location.search : '';
-  const sourceId = new URLSearchParams(approvalLinkSearch).get('messageId') || undefined;
+  const approvalLinkSearch = search ?? '';
+  const params = new URLSearchParams(approvalLinkSearch);
+  const sourceId = params.get('messageId') || undefined;
+  const origin = sourceId && params.get('fromChat') || undefined;
+  const answer = sourceId && params.get('fromAnswer') || undefined;
   const [sourceUnavailable, setSourceUnavailable] = useState<string>();
-  const { activeConversationId, currentConversation, markConversationActivity, markConversationRead } = useConversation();
+  const {
+    activeConversationId, currentConversation, markConversationActivity, markConversationRead,
+    conversations, deletedConversationIds, conversationRecallEnabled,
+  } = useConversation();
   const {
     messages,
     setMessages,
@@ -633,11 +641,45 @@ const Chat: React.FC = () => {
   }, [activeConversationId, runChatService]);
 
   const voice = useVoiceCallDock();
-  const activeMessages = useMemo(() => (
-    activeConversationId
-      ? filterDisplayContent(messages.get(activeConversationId) || [], settings)
-      : []
-  ), [activeConversationId, messages, settings]);
+  const current = currentConversation?.id === activeConversationId && (!conversationId || conversationId === activeConversationId)
+    ? currentConversation : undefined;
+  const paged = !!current?.messagePagingSupported && typeof messageService.getPage === 'function';
+  const waitingForSummary = !!conversationId && !current && typeof messageService.getPage === 'function';
+  const sourceAccess = useMemo(() => conversationSourceAccess(
+    conversations, deletedConversationIds, conversationRecallEnabled, activeConversationId, current?.fresh,
+  ), [conversations, deletedConversationIds, conversationRecallEnabled, activeConversationId, current?.fresh]);
+  const blockedSource = !!(origin || answer) && (!origin || !answer || !paged || !sourceAccess.allows(origin));
+  const viewport = useConversationWindow({
+    id: paged && !blockedSource ? current?.id : undefined,
+    target: sourceId,
+    origin,
+    answer,
+    revision: current?.latestMessageSequence,
+    hasUnread: current?.hasUnread,
+    service: messageService,
+    container: chatContainerRef,
+    updateLatest: (page, through) => {
+      if (!activeConversationId) return;
+      setMessages(previous => {
+        const next = new Map(previous);
+        const ids = new Set(page.map(row => row.id));
+        const local = (previous.get(activeConversationId) ?? []).filter(row =>
+          !row.sequence || ids.has(row.id) || row.sequence > (through ?? 0));
+        next.set(activeConversationId, mergeFetchedMessages(page, local, through));
+        return next;
+      });
+    },
+    acknowledge: through => {
+      if (current?.hasUnread) void markConversationRead(current.id, through);
+    },
+  });
+  const activeMessages = useMemo(() => {
+    if (!activeConversationId) return [];
+    const tail = messages.get(activeConversationId) ?? [];
+    if (blockedSource) return [];
+    const rows = viewport.history ?? (viewport.prefix.length ? [...viewport.prefix, ...tail] : tail);
+    return filterDisplayContent(sourceAccess.visibleMessages(rows), settings);
+  }, [activeConversationId, messages, settings, viewport.history, viewport.prefix, sourceAccess, blockedSource]);
   const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
   const [subagentInspectorOpen, setSubagentInspectorOpen] = useState(false);
   const subagentHistory = useSubagentParentRuns(activeConversationId, activePendingRun?.runId,
@@ -1204,14 +1246,14 @@ const Chat: React.FC = () => {
   useEffect(() => {
     const container = chatContainerRef.current;
 
-    if (!container || sourceId) {
+    if (!container || sourceId || (paged && !viewport.following)) {
       return;
     }
 
     if (container.scrollHeight - container.clientHeight > 1) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, sourceId]);
+  }, [messages, sourceId, paged, viewport.following]);
 
   useEffect(() => {
     const resolveReadThroughSequence = (latestPersistedSequence?: number) => {
@@ -1231,6 +1273,7 @@ const Chat: React.FC = () => {
     };
 
     const fetchMessages = async () => {
+      if (paged || waitingForSummary || origin || answer) return;
       try {
         if (!activeConversationId) {
           return;
@@ -1260,7 +1303,7 @@ const Chat: React.FC = () => {
 
           const readThroughSequence = resolveReadThroughSequence(getLatestPersistedSequence(existingMessages));
 
-          if (currentConversation?.id === activeConversationId && currentConversation.hasUnread && readThroughSequence !== undefined) {
+          if (!sourceId && currentConversation?.id === activeConversationId && currentConversation.hasUnread && readThroughSequence !== undefined) {
             void markConversationRead(activeConversationId, readThroughSequence);
           }
 
@@ -1332,7 +1375,7 @@ const Chat: React.FC = () => {
 
         const readThroughSequence = resolveReadThroughSequence(getLatestPersistedSequence(newMessages || []));
 
-        if (currentConversation?.id === activeConversationId && currentConversation.hasUnread && readThroughSequence !== undefined) {
+        if (!sourceId && currentConversation?.id === activeConversationId && currentConversation.hasUnread && readThroughSequence !== undefined) {
           void markConversationRead(activeConversationId, readThroughSequence);
         }
       } catch (error) {
@@ -1346,6 +1389,11 @@ const Chat: React.FC = () => {
 
     void fetchMessages();
   }, [
+    paged,
+    waitingForSummary,
+    origin,
+    answer,
+    conversationId,
     sourceId,
     activeConversationId,
     currentConversation?.id,
@@ -1407,7 +1455,7 @@ const Chat: React.FC = () => {
     <div className="chat-desktop-layout">
       <div className={showWelcome ? 'main-wrapper chat-start' : 'main-wrapper'}>
         {voice && <div style={{ display: 'contents' }} ref={voice.setSlot} />}
-        <div className="chat-container" ref={chatContainerRef}>
+        <div className="chat-container" ref={chatContainerRef} onScroll={viewport.onScroll}>
           <div className="chat-content">
             {showWelcome && (
               <div className="chat-welcome">
@@ -1419,10 +1467,20 @@ const Chat: React.FC = () => {
             {subagentHistory.error && !subagentHistory.authenticationRequired && <div role="status" className="alert alert-warning">
               Unable to recover subagent activity. <button type="button" className="btn btn-link btn-sm" onClick={subagentHistory.retry}>Retry</button>
             </div>}
+            {paged && <div className="history-actions">
+              {viewport.error ? <div role="alert">{viewport.error}{' '}
+                <button onClick={viewport.latest} type="button">Reload</button>
+              </div> : viewport.before && <button type="button" disabled={viewport.busy}
+                onClick={() => void viewport.load('before')}>Load earlier messages</button>}
+              {viewport.busy && <span role="status">Loading messages…</span>}
+            </div>}
             {sourceId && activeConversationId && <div className="chat-source-notice">
-              <span role="status">{sourceUnavailable === activeConversationId + '/' + sourceId
+              <span role="status">{waitingForSummary ? 'Checking access…'
+                : viewport.error || blockedSource || sourceUnavailable === activeConversationId + '/' + sourceId
                 ? 'The cited message is no longer available in this conversation.' : 'Viewing a cited source message.'}</span>
-              <Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>
+              {origin && answer
+                ? <Link to={'/conversations/' + encodeURIComponent(origin) + '?messageId=' + encodeURIComponent(answer)} replace>Back to answer</Link>
+                : <Link to={'/conversations/' + encodeURIComponent(activeConversationId)} replace>Return to latest</Link>}
             </div>}
             {activeConversationId && (
               <MessageList
@@ -1448,6 +1506,13 @@ const Chat: React.FC = () => {
                 onRefreshMediaUrl={handleRefreshMediaUrl}
               />
             )}
+            {paged && !sourceId && !viewport.following && <div className="history-actions history-jump">
+              <button type="button" onClick={viewport.latest}>Jump to latest ↓</button>
+            </div>}
+            {paged && viewport.after && <div className="history-actions">
+              <button type="button" disabled={viewport.busy}
+                onClick={() => void viewport.load('after')}>Load newer messages</button>
+            </div>}
             {voice?.showing && conversationId && activeConversationId === conversationId && !sourceId &&
               <div style={{ display: 'contents' }} ref={voice.setCaptionSlot} />}
             {activeConversationId && activePendingRun?.recoveryState === 'detached' && recoverPendingRun && (

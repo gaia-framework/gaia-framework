@@ -208,6 +208,7 @@ async function hold(file: string, token: string) {
     file,
     JSON.stringify({
       GAIA_INSIGHTS_FIXTURE_API: base + '/api/v1',
+      web: env.FRONTEND_BASE_URL,
       GAIA_INSIGHTS_FIXTURE_TOKEN: token,
       email,
       password,

@@ -1,3 +1,4 @@
+import { ChatHistory } from './ChatHistory';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import ProjectsSection from './ProjectsSection';
 import MoveConversationDialog from '../../pages/Projects/MoveConversationDialog';
@@ -70,7 +71,6 @@ export const Sidebar: React.FC = () => {
   }, [isDesktop, isSidebarOpen]);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [assistantsOpen, setAssistantsOpen] = useState(false); // Collapsed by default
-  const [chatsOpen, setChatsOpen] = useState(true); // Expanded by default
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingAssistantId, setEditingAssistantId] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -340,47 +340,25 @@ export const Sidebar: React.FC = () => {
 
         <ProjectsSection onNavigate={finishNavigation} />
 
-        <Section
-          title="Chats"
-          icon={<ChatIcon className="section-icon" />}
-          addButtonLabel="New chat"
-          onAddButtonClick={() => {
+        <ChatHistory
+          onNewChat={() => {
             setShowModal(true);
             finishNavigation();
           }}
-          isOpen={chatsOpen}
-          setIsOpen={setChatsOpen}
-        >
-          <ItemList
-            items={conversations}
-            activeItemId={activeConversationId}
-            onSelect={handleConversationSelect}
-            onRemove={handleRemoveConversation}
-            onEdit={handleEditChat}
-            onInspect={inspectConversation}
-            onOpenIdentity={id => {
-              const chat = conversations.find(item => item.id === id);
-              if (!chat) return;
-              void navigate(identityPath(chat.assistantId, chat.projectId ?? undefined, chat.fresh), { state: { identityReturn: '/conversations/' + encodeURIComponent(id) } });
-              finishNavigation();
-            }}
-            onMove={id => setMovingConversation(conversations.find(chat => chat.id === id) ?? null)}
-            generateClassNames={generateClassNames}
-            initialShowCount={5}
-            renderDetail={(item) => {
-              const assistant = item.assistantId
-                ? assistants.find(a => a.id === item.assistantId)
-                : null;
-
-              return (
-                <div className="sidebar-item-detail">
-                  <span>{item.model}</span>
-                  {assistant && <span>{assistant.name}</span>}
-                </div>
-              );
-            }}
-          />
-        </Section>
+          activeItemId={activeConversationId}
+          onSelect={handleConversationSelect}
+          onRemove={handleRemoveConversation}
+          onEdit={handleEditChat}
+          onInspect={inspectConversation}
+          onOpenIdentity={id => {
+            const chat = conversations.find(item => item.id === id);
+            if (!chat) return;
+            void navigate(identityPath(chat.assistantId, chat.projectId ?? undefined, chat.fresh), { state: { identityReturn: '/conversations/' + encodeURIComponent(id) } });
+            finishNavigation();
+          }}
+          onMove={id => setMovingConversation(conversations.find(chat => chat.id === id) ?? null)}
+          generateClassNames={generateClassNames}
+        />
       </div>
     </nav>
   );

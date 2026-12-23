@@ -2516,6 +2516,12 @@ export const BackendConfigSchema = z.object({
     shadow: zBool.default(false),
   }).strict().optional(),
   memory: MemorySchema.optional(),
+  conversationNavigation: z.object({
+    pins: zBool.default(true),
+    paging: zBool.default(true),
+    budgetedHistory: zBool.default(true),
+    continuation: zBool.default(true),
+  }).strict().optional(),
   conversationRecall: ConversationRecallSchema.optional(),
   codeReview: CodeReviewSchema.optional(),
   toolApprovals: ToolApprovalsSchema.optional(),

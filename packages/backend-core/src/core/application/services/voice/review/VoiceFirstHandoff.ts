@@ -75,12 +75,31 @@ export function siblingHandoffsWithinCaption(review: VoicePreparedReview): strin
     .map(other => other.id);
 }
 
+// A reconnect before anyone spoke is still the first turn. Inspect the whole live
+// session, since the prepared span alone can omit earlier entries and completed work.
+function firstTurnAfterReconnect(review: VoicePreparedReview): boolean {
+  const { identity } = review.session;
+  const { liveSession, record, records, taskRecords, tasks } = review;
+  if (identity.epoch <= 1 || identity.delegationMode === 'responses'
+    || liveSession.identity.sessionId !== identity.sessionId || record.sessionId !== identity.sessionId
+    || liveSession.identity.epoch !== identity.epoch || liveSession.identity.generation !== identity.generation
+    || liveSession.contextRevision !== review.revision || tasks.length || taskRecords.length
+    || records.length !== 1 || records[0].id !== record.id || record.status !== 'awaiting_context'
+    || record.runAdmitted || record.requestContext || record.resultDelivered || record.resolvedInput
+    || record.consumedForIntake || record.continuation) return false;
+
+  const entries = liveSession.entries();
+  return entries[0]?.id === record.inputSpan?.entryId && entries[0]?.speaker === 'user'
+    && entries.every(entry => entry.sessionId === identity.sessionId && entry.epoch === identity.epoch);
+}
+
 /** Only fresh provider delegations can propose the first tool. */
 export function firstVoiceHandoff(review: VoicePreparedReview): CreateVoiceRunRequest | undefined {
   const { record, session, trigger, tasks } = review;
   const identity = session.identity;
   const span = record.inputSpan;
-  if (identity.epoch !== 1 || record.epoch !== identity.epoch || record.reviewScope !== 'delegated_request'
+  if ((identity.epoch !== 1 && !firstTurnAfterReconnect(review))
+    || record.epoch !== identity.epoch || record.reviewScope !== 'delegated_request'
     || record.changedCaptionMessageId || record.providerDelegationId.startsWith('gaia-') || record.tentative || record.requestReviewPending
     || record.clarificationTarget || record.requestAnswerTarget || record.sourceProviderDelegationId
     || tasks.some(task => task.run?.status !== 'completed' || task.hold || task.holds?.length || task.pendingApproval

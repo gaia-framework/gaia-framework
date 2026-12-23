@@ -1,5 +1,7 @@
+import type { ConfigService } from '@gaia-framework/config';
+import { conversationFeatures } from '../../../domain/services/conversations/ConversationPins.js';
 import { chatPreferences } from '../../../domain/params/conversations/ChatPreferences.js';
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import { ConversationFactory } from "../../../domain/factories/conversations/ConversationFactory.js";
 import { MessageRepository } from "../../../domain/ports/repositories/conversations/MessageRepository.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
@@ -40,6 +42,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
     private readonly userConversationEventPublisher: UserConversationEventPublisher,
     @inject(CoreTypes.SubagentAppService) private readonly subagents: SubagentAppService,
     @inject(CoreTypes.ProjectRepository) private readonly projects: ProjectRepository,
+    @inject(CoreTypes.ConfigService) @optional() private readonly navigationConfig?: ConfigService,
   ) { }
 
   async createConversation(
@@ -212,7 +215,8 @@ export class ConversationAppServiceImpl implements ConversationAppService {
 
       return {
         ...conversationDto,
-        summaryVersion: readState?.summaryVersion ?? 0,
+        ...conversationFeatures(readState, this.navigationConfig),
+        summaryVersion: Number(readState?.summaryVersion ?? 0),
         lastReadMessageSequence: normalizedLastReadMessageSequence,
         latestMessageSequence,
         hasUnread: this.hasUnread(latestMessageSequence, normalizedLastReadMessageSequence),
@@ -221,6 +225,27 @@ export class ConversationAppServiceImpl implements ConversationAppService {
     } catch (err) {
       throw new Error(`Error getting conversation by ID: ${err}`, { cause: err });
     }
+  }
+
+  async setPin(id: string, userId: string, pinned: boolean, revision: number, mutationId?: string) {
+    if (this.navigationConfig?.getOptionalBoolean('conversationNavigation.pins') === false) {
+      throw new AppError(404, 'Chat pinning unavailable');
+    }
+    const outcome = await this.conversationReadStateService.setConversationPin({
+      conversationId: id, userId, pinned, pinRevision: revision,
+    });
+    if (outcome === 'missing') throw new AppError(404, 'Conversation unavailable');
+    if (outcome === 'conflict') throw new AppError(409, 'Pin changed on another device. Refresh chats.');
+
+    const dto = await this.getConversationById(id, userId);
+    if (dto.userId !== userId) throw new AppError(404, 'Conversation unavailable');
+    if (outcome === 'changed') {
+      await this.userConversationEventPublisher.publishConversationUpdated(
+        id, 'updated', userId, { originatorUserId: userId, clientMutationId: mutationId ?? null },
+        { ...dto, id },
+      );
+    }
+    return dto;
   }
 
   async markConversationRead(conversationId: string, userId: string, readThroughSequence?: number) {
@@ -358,7 +383,8 @@ export class ConversationAppServiceImpl implements ConversationAppService {
 
       return {
         ...conversation,
-        summaryVersion: readState?.summaryVersion ?? 0,
+        ...conversationFeatures(readState, this.navigationConfig),
+        summaryVersion: Number(readState?.summaryVersion ?? 0),
         lastReadMessageSequence: normalizedLastReadMessageSequence,
         latestMessageSequence,
         hasUnread: this.hasUnread(latestMessageSequence, normalizedLastReadMessageSequence),
@@ -399,6 +425,7 @@ export class ConversationAppServiceImpl implements ConversationAppService {
   ): ConversationDto {
     return {
       ...ConversationFactory.toDto(conversation),
+      ...conversationFeatures(undefined, this.navigationConfig),
       summaryVersion: 0,
       lastReadMessageSequence: null,
       latestMessageSequence: null,

@@ -4,6 +4,8 @@ import { voiceTiming } from '../../utils/voice/voiceTiming';
 
 const BATCH_DURATION_SEC = 0.1;
 const TARGET_SAMPLE_RATE = 24000;
+// 200 ms of 24 kHz PCM16. Leave room below the transport's 500 ms hard limit.
+const CAPTURE_HIGH_WATER_BYTES = TARGET_SAMPLE_RATE * 2 * 0.2;
 
 function takeAudioBatch(chunks: Float32Array[], samples: number): Float32Array {
   const batch = new Float32Array(samples);
@@ -27,11 +29,14 @@ function takeAudioBatch(chunks: Float32Array[], samples: number): Float32Array {
 interface UseAudioProcessorParams {
   onProcessedChunk: (pcm16Array: Uint8Array) => void;
   getInputSampleRate: () => number | undefined;
+  getBufferedAmount?: () => number;
   onError?: (error: Error) => void;
   batchDurationSec?: number;
 }
 
-export function useAudioProcessor({ onProcessedChunk, getInputSampleRate, onError, batchDurationSec = BATCH_DURATION_SEC }: UseAudioProcessorParams) {
+export function useAudioProcessor({
+  onProcessedChunk, getInputSampleRate, getBufferedAmount, onError, batchDurationSec = BATCH_DURATION_SEC
+}: UseAudioProcessorParams) {
   const pendingChunksRef = useRef<Float32Array[]>([]);
   const pendingSamplesRef = useRef(0);
   const processingRef = useRef<Promise<void>>(Promise.resolve());
@@ -68,6 +73,13 @@ export function useAudioProcessor({ onProcessedChunk, getInputSampleRate, onErro
       if (generation !== generationRef.current)
         return;
 
+      // Worklet callbacks can arrive in one burst after a busy render. Yield to
+      // socket I/O before converting more audio. Never resend or reorder frames.
+      if (getBufferedAmount && getBufferedAmount() > CAPTURE_HIGH_WATER_BYTES) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (generation !== generationRef.current) return;
+      }
+
       const startedAt = performance.now();
 
       const resampledFloat32 = await resampleBuffer(combined, inputSampleRate, TARGET_SAMPLE_RATE);
@@ -94,7 +106,7 @@ export function useAudioProcessor({ onProcessedChunk, getInputSampleRate, onErro
       reset();
       onError?.(new Error('Microphone audio processing failed.'));
     });
-  }, [onProcessedChunk, reset, onError]);
+  }, [onProcessedChunk, getBufferedAmount, reset, onError]);
 
   const maybeProcessBatch = useCallback(() => {
     const inputSampleRate = getInputSampleRate();

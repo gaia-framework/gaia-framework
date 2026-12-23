@@ -1,3 +1,4 @@
+import type { MessagePage, PageQuery } from '../../../../domain/models/messages/MessagePage.js';
 import { inject, injectable } from "inversify";
 import { MessageDao } from "../../dao/MessageDao.js";
 import { Message } from "../../../../domain/models/messages/Message.js";
@@ -24,8 +25,16 @@ export class MessageRepositoryImpl implements MessageRepository {
     await this.messageDao.deleteMessages(conversationId);
   }
 
+  getPage(conversationId: string, userId: string, input: PageQuery): Promise<MessagePage> {
+    return this.messageDao.getPage(conversationId, userId, input);
+  }
+
   async getMessages(conversationId: string, filters?: any): Promise<Message[]> {
     return await this.messageDao.getMessages(conversationId, filters);
+  }
+
+  async getPlainTextHistory(conversationId: string, accept: (message: Message) => boolean): Promise<Message[] | undefined> {
+    return this.messageDao.getPlainTextHistory?.(conversationId, accept);
   }
 
   async getLatestSequence(conversationId: string): Promise<number | null> {

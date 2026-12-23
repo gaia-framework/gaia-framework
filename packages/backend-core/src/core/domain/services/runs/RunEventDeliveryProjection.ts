@@ -26,8 +26,11 @@ export function projectRunRecoveryForDelivery(snapshot: RunRecoverySnapshot): Ru
 }
 
 function projectMessage(value: unknown): unknown {
-  if (!isRecord(value) || !Array.isArray(value.content)) return value;
-  return { ...value, content: value.content.map(projectToolInvocationForDelivery) };
+  if (!isRecord(value)) return value;
+  const message = { ...value };
+  delete message.conversationSources;
+  if (Array.isArray(message.content)) message.content = message.content.map(projectToolInvocationForDelivery);
+  return message;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

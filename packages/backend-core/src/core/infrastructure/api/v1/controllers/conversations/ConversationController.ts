@@ -1,3 +1,4 @@
+import { ConversationPinRequest } from '../../requests/conversations/ConversationNavigation.js';
 import { chatPreferences } from '../../../../../domain/params/conversations/ChatPreferences.js';
 import { inject, injectable } from "inversify";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
@@ -259,6 +260,22 @@ export class ConversationController {
     } catch (error) {
       this.loggerService.error('Error getting conversation:', error);
       res.status(500).json({ error: `An error occurred while getting the conversation: ${error}` });
+    }
+  }
+
+  async setPin(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const input = ConversationPinRequest.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Invalid pin update' });
+    const { pinned, pinRevision, clientMutationId } = input.data;
+    try {
+      const dto = await this.conversationAppService.setPin(
+        String(req.params.conversationId), req.userId, pinned, pinRevision, clientMutationId,
+      );
+      return res.json(dto);
+    } catch (error) {
+      if (error instanceof AppError) return res.status(error.statusCode).json(error.toJSON());
+      return res.status(500).json({ error: 'Could not update the pin.' });
     }
   }
 

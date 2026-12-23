@@ -1,3 +1,4 @@
+import { MessagePageRequest } from '../../requests/conversations/ConversationNavigation.js';
 import { inject, injectable } from "inversify";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import { MessageAppService } from "../../../../../application/services/messages/MessageAppService.js";
@@ -16,6 +17,20 @@ export class MessagesController {
     @inject(CoreTypes.ConversationService) private readonly conversationService: ConversationService,
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService
   ) {
+  }
+
+  async page(req: AuthenticatedRequest, res: Response) {
+    if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const input = MessagePageRequest.safeParse(req.query);
+    if (!input.success) return res.status(400).json({ error: 'Invalid history request.' });
+    try {
+      const page = await this.messageAppService.getPage(String(req.params.conversationId), req.userId, input.data);
+      return res.set('Cache-Control', 'private, no-store').json(page);
+    } catch (error) {
+      if (error instanceof AppError) return res.status(error.statusCode).json(error.toJSON());
+      this.loggerService.error('Failed to load message window');
+      return res.status(500).json({ error: 'Failed to load messages.' });
+    }
   }
 
   async getMessages(req: AuthenticatedRequest, res: Response) {

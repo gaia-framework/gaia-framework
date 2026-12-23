@@ -72,6 +72,9 @@ export interface UserConversationSummaryProjection {
   createdAt?: string;
   lastActivityAt?: string;
   lastActivityType?: string;
+  pinnedAt?: string | null;
+  pinRevision?: number;
+  messagePagingSupported?: boolean;
   summaryVersion?: number | null;
   lastReadMessageSequence?: number | null;
   latestMessageSequence?: number | null;

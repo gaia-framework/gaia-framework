@@ -50,7 +50,12 @@ describe('Voice HTTP request contracts preserve existing admission boundaries', 
     }
     for (const parameter of document.paths!['/sessions']!.get!.parameters ?? []) {
       assert('schema' in parameter && typeof parameter.schema === 'object' && !('$ref' in parameter.schema));
-      assert.match(parameter.schema.description ?? '', /128 UTF-16 code units/);
+      if (parameter.name === 'pendingOnly') {
+        assert.deepEqual(parameter.schema.enum, ['true', 'false']);
+        assert.match(parameter.description ?? '', /unresolved questions/);
+      } else {
+        assert.match(parameter.schema.description ?? '', /128 UTF-16 code units/);
+      }
     }
   });
 
@@ -119,8 +124,23 @@ describe('Voice HTTP request contracts preserve existing admission boundaries', 
       assert.equal(response.status, accepted ? 200 : 422);
       if (accepted) {
         assert.equal(response.headers['cache-control'], 'no-store');
-        sinon.assert.calledOnceWithExactly(service.list, conversationId, 'owner', before);
+        sinon.assert.calledOnceWithExactly(service.list, conversationId, 'owner', before, false);
       } else sinon.assert.notCalled(service.list);
+    }
+  });
+
+  it('selects unresolved calls only on an explicit request', async () => {
+    const { service, api } = fixture();
+    for (const pendingOnly of ['true', 'false', 'invalid']) {
+      service.list.resetHistory();
+      const response = await request(api).get('/sessions').query({ conversationId: 'conversation', pendingOnly });
+      if (pendingOnly === 'invalid') {
+        assert.equal(response.status, 422);
+        sinon.assert.notCalled(service.list);
+      } else {
+        assert.equal(response.status, 200);
+        sinon.assert.calledOnceWithExactly(service.list, 'conversation', 'owner', undefined, pendingOnly === 'true');
+      }
     }
   });
 

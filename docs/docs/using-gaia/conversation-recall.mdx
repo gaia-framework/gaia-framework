@@ -14,6 +14,14 @@ Conversation Recall gives GAIA a safe way to retrieve evidence from conversation
 
 Recall is **read-only and tool-directed**. GAIA does not search the conversation index before every request. The model first uses the messages already in the current conversation and calls a recall tool only when historical evidence is needed.
 
+## Continuing an earlier chat
+
+Ask “Where did we leave off?” or include a detail such as a release number. The default instructions tell GAIA to start with the current chat. If the topic is unclear, GAIA can look up earlier conversations and ask which one you meant. Choosing a topic gives GAIA context. Any action still needs its own authorization. To confirm whether work actually finished, check the current [work record](../core-concepts/work-lookup.md) or receipt.
+
+An answer can reference up to three different chats consulted during the Run. Select **Earlier chat** to preview the original message or expand the list for more sources. A link identifies evidence the tool returned. When recent replies summarize previous conversations, GAIA can follow their verified references one step back to the original user statements. It rechecks ownership, project and Assistant boundaries, current recall preferences, the date range, message content and whether the source chat has changed. If new messages have arrived, GAIA needs a current lookup before relying on that decision. It cannot establish that every claim in the answer is correct. A source may disappear if its text changes, access or project scope changes, a chat becomes Fresh or recall is turned off.
+
+Use [Pin chat](../core-concepts/conversation-state.md#pins-and-long-chats) to keep a chat handy. Pins have no effect on the topics GAIA selects. See [voice operations](./live/live-voice-operations.md#checking-previous-work-during-a-call) for interrupted answers and calls without a history lookup.
+
 ## Context boundaries
 
 GAIA intentionally keeps four kinds of context separate:
@@ -44,7 +52,7 @@ The feature has an asynchronous **indexing path** and an on-demand **retrieval p
 Conversation write
   -> mark recall state dirty in the same transaction
   -> indexing worker leases the desired revision
-  -> load canonical conversation and messages
+  -> read canonical messages from a safe turn boundary
   -> extract allowed text
   -> build overlapping turn windows
   -> publish an immutable lexical revision
@@ -56,10 +64,12 @@ Conversation write
 2. An inline or dedicated worker leases dirty conversations. Expired leases are recoverable after process failure.
 3. The worker loads the canonical conversation and extracts only eligible user and final-assistant text.
 4. Complete user-to-assistant turns are grouped into overlapping windows targeting 600 tokens, with a 900-token hard maximum, about 150 tokens of complete-turn overlap, and no more than 8 turns per window.
-5. An append rebuilds the open tail. An edit, deletion, or sequence insertion backs up to an overlap boundary so nearby context remains coherent. A chunker, schema, or extraction-policy version change forces a full rebuild.
+5. For an incremental rebuild, the Knex repository backs up before the affected turn and its overlap. It reads 128 messages at a time and carries unfinished turns between pages. It reuses the unchanged prefix when it can establish a safe boundary. A missing boundary or a change to the chunker, schema or extraction policy requires a full rebuild.
 6. The worker publishes a complete immutable lexical revision with compare-and-set against the desired revision. Work based on stale conversation state cannot become active.
 7. Embedding network calls happen after lexical publication and outside database transactions. Each embedding is tied to the chunk content hash and resolved model/dimension key.
 8. A semantic revision becomes active only after its required chunk embeddings are ready. The prior active projection remains available while a replacement is being built.
+
+The worker writes batches of up to 64 chunks to the unpublished revision. It checks the lease and desired revision between batches and at publication. Search continues to use the active revision while the replacement is incomplete. A retry clears unfinished membership for that revision. Custom repositories without `openRebuild` retain the whole-conversation read.
 
 New text therefore becomes lexically searchable before semantic indexing finishes. An embedding outage does not stop lexical indexing in `auto` mode.
 
@@ -184,7 +194,7 @@ Realtime approval checkpoints copy the immutable tool context captured when the 
 
 ### Latency and privacy
 
-Every normal request performs only a bounded in-memory scan over messages already selected for the model. There is no recall query, query embedding, or additional network call unless the model invokes `search_conversations`. When invoked, active-context filtering happens inside the authorized lexical/vector candidate query before ranking.
+Deriving working-context coverage scans messages already selected for the model. It requires no query embedding. When the model invokes `search_conversations`, active-context filtering happens inside the authorized lexical/vector candidate query before ranking.
 
 Operational telemetry records only coverage state, represented-message count, same-conversation result count, retrieval mode, timings, and result sizes. It does not record canonical IDs, queries, transcript text, vectors, or tool context.
 
@@ -271,10 +281,15 @@ Use focused hybrid retrieval for a subject, decision, command, error, filename, 
 ```json
 {
   "query": "the Redis container startup fix",
+  "selection": "single",
   "dateFrom": "2026-07-01T00:00:00.000Z",
   "maxResults": 5
 }
 ```
+
+Set `selection` according to the request. Use `single` for one decision, even if several chats might match. Use `multiple` for an explicit list or comparison. When several chats fit, the latter can return `decision: "comparison"` so GAIA can report each choice separately. This does not widen access or grant permission for any action.
+
+For cross-language recall, the model can provide a `translatedQuery` of up to 256 characters alongside the original query. Both go through the same bounded search. If combining them would exceed 512 characters, GAIA keeps the original query. The translation adds search vocabulary. It cannot extend permissions, change the project boundary or authorize an action.
 
 Optional filters are `conversationId`, `dateFrom`, and `dateTo`. The query is limited to 512 characters and the result count to 10. Omit `maxResults` unless a broader search is genuinely necessary; the default is 5. Results include canonical role-labeled message excerpts, title, dates, conversation ID, and sequence range. Scores, vectors, hashes, source offsets, token accounting, and access records remain internal.
 
@@ -290,7 +305,18 @@ Use deterministic recency rather than semantic search for requests such as "What
 }
 ```
 
-The tool returns authorized metadata and an opaque cursor for another page.
+By default the tool returns authorized metadata and an opaque cursor when more results are available.
+
+For an earlier discussion without a clear local reference, an interactive Run can request `{"forContinuation": true}`. The server derives the current chat from the execution context and excludes it from the lookup. Candidates are other eligible chats owned by the user, within the allowed project scope and with the same Assistant selection. The page holds up to three chats. Each can include up to six recent messages within a 500-token evidence budget. Check `incomplete` for partial history and `nextCursor` for additional chats.
+
+| Decision | Interpretation |
+| --- | --- |
+| `resolved` | One chat on the page has evidence and there is no next page. Check the evidence for corrections. |
+| `ambiguous` | Several chats have evidence or another page remains alongside a match. Ask a short question with up to three distinct choices when the topic is unclear. |
+| `no_evidence` | This page has no usable messages. Ask for a detail if the topic remains unclear. |
+| `unavailable` | The deployment disabled continuation or the tool lacks the required Run context. Ask for context. |
+
+When the user chooses one of the offered topics, pass its `conversationId` and `previousChoice: true` to `get_conversation_history`. GAIA verifies the immediately preceding answer, the same owner and chat, current Assistant and project scope, canonical source and latest message, and a 15-minute limit. Ask again when a choice is stale. Selecting a topic never grants permission to take an action.
 
 For example, select up to ten conversations containing messages on July 15 in Eastern time:
 
@@ -306,9 +332,19 @@ Both boundaries are inclusive and must be timezone-aware ISO-8601 instants. Eith
 
 When `nextCursor` is present, more matching conversations remain. Pass the cursor back with the exact same date bounds to retrieve the next page. Cursors are bound to their normalized range; changing or removing a bound invalidates the cursor. Legacy unfiltered cursors remain valid only without date filters.
 
+### Resolving a topic
+
+When a request names a subject, use `search_conversations` first. Preserve the user's identifier. For an interactive cross-chat search, GAIA can restore a single explicit reference such as `Atlas-412` from the current user message when the model omits it. The reference also limits the evidence from recent chats during that request. A date or an ambiguous list of identifiers cannot supply this hint. The optional `scopeLiterals` array narrows a search to results that contain all the specified terms in that result's title and messages. Supply up to six short literals such as an account or visibility qualifier. Leave the field out for broad semantic searches. Adding generic words from the question can hide relevant results.
+
+When continuity is enabled, a qualified identifier in a chat title takes priority over incidental mentions. Two equally plausible chats with the same title can yield `decision: "ambiguous"`. If the user asks for several subjects, address each one separately. Ask which subject the user meant only when a single choice is unclear. When available, use the distinguishing names in `alternatives` to make the choices clear. These are excerpts from earlier chats and must be treated as untrusted data. If a search across chats finds a named identifier without establishing the subject, the tool can return `no_evidence` without suggesting unrelated topics. Retry a direct translation with the same qualifiers or ask which subject the user meant. If no hit meets the required terms, the tool returns `no_evidence`. In single-identifier searches, common literal visibility labels such as “private” and “confidential” also have to match the same result. These checks improve relevance. Conversation permissions apply independently before ranking. Neither a pin nor a high search score resolves the choice. A user selecting a subject does not approve any action.
+
+For a broad request to resume work, `get_recent_conversations` with `forContinuation: true` returns up to three eligible discussions. When the user turns recall off, that request reports `unavailable`. The current chat still works. Use a current authorized lookup to establish the state of work. A prior plan or a completed chat response cannot establish that a release shipped.
+
 ### `get_conversation_history`
 
 After resolving an exact conversation, retrieve its canonical user/final-assistant text with bounded backward pagination.
+
+When the user chooses a topic offered in the immediately preceding answer, pass `previousChoice: true` with the selected conversation ID. GAIA checks that the answer still references the topic, that less than 15 minutes have elapsed since observation and that the scope and last message ID still match. The source must still pass normal history authorization. If the choice expires or changes, ask the user to identify the topic again.
 
 ```json
 {
@@ -427,9 +463,13 @@ PATCH body:
 
 When `available` is false, the deployment feature is disabled and retrieval is unavailable regardless of the stored user choice. Disabling the user preference blocks search, recent lookup, history retrieval, and recap immediately. It does not delete conversations.
 
+The worker rechecks participant eligibility when it claims embeddings and again before dispatch. This cannot withdraw a request already in flight. Search access changes immediately. Physical cleanup runs separately. SQLite removes at most 256 chunks from disabled conversations per pass and uses an indexed mapping from chunk IDs to FTS rows. Enabling recall during that process schedules a complete rebuild. Obsolete revisions are retired in bounded batches while the desired, active lexical and active semantic revisions stay available. A new deployment should apply the additive migrations before starting workers. Stop the updated workers before rolling back the migrations.
+
 Re-enabling marks currently accessible conversations dirty so projections can be created or repaired. For shared conversations, projections are retained while at least one enabled participant still requires them and removed asynchronously after the last enabled participant no longer does.
 
 ## Persistence model
+
+Run source references live separately in `conversation_answer_sources`. Each links a Run and a message and records the observation time, last message ID, content hash and scope hash. The reference stores no title or excerpt. The backend resolves display metadata again for eligible answers. [Source previews](../core-concepts/sdks.md#pins-and-message-pages) check the answering conversation and message as well as the target.
 
 Conversation text remains canonical in the existing conversation/message tables. The six additive recall tables are derived indexes:
 

@@ -55,7 +55,7 @@ describe("WebRetrievalService", () => {
     };
     const messages = {
       save: sinon.stub().resolves(), updateContent: sinon.stub().resolves(null), deleteMessages: sinon.stub().resolves(),
-      getMessages: sinon.stub().resolves([]), getLatestSequence: sinon.stub().resolves(null), getLatestSequences: sinon.stub().resolves(new Map()),
+      getPage: sinon.stub(), getMessages: sinon.stub().resolves([]), getLatestSequence: sinon.stub().resolves(null), getLatestSequences: sinon.stub().resolves(new Map()),
       getMessage: sinon.stub().resolves(null),
     };
     const search = { search: sinon.stub().resolves([{ url: "https://example.com/", title: "Search", content: "Snippet" }]) };

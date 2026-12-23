@@ -1,3 +1,7 @@
+import { topicReference } from '../../../../domain/services/conversation-recall/ConversationSearchGuidance.js';
+import { readMessageTimes, recordedMessageTime } from '../../dao/knex/MessageTimes.js';
+import { checkConversationChoice, readOriginalStatements, readConversationSources, recordConversationSources } from '../../dao/knex/ConversationSources.js';
+import type { OriginalEvidence, OriginalEvidenceLookup, RecallObservation, RecallOrigin } from '../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
 import { restrictToJournal } from '../identity/IdentityRecallCandidates.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
@@ -6,6 +10,7 @@ import { inject, injectable } from "inversify";
 import type { Knex } from "knex";
 import type {
   ConversationRecallEvidenceMessage,
+  ConversationRecallHistoryMessage,
   ConversationRecallHistoryPage,
   ConversationRecallRecentConversation,
   ConversationRecallResult,
@@ -56,7 +61,7 @@ interface CanonicalMessageRow {
   readonly sequence: number;
   readonly role: string;
   readonly content: string | unknown;
-  readonly timestamp: Date | string;
+  readonly timestamp: Date | string | number | null;
 }
 
 @injectable()
@@ -66,6 +71,97 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     @inject(CoreTypes.ConversationRecallTokenCounter)
     private readonly tokens: ConversationRecallTokenCounter,
   ) {}
+
+  checkChoice(origin: RecallOrigin, target: string, defaultEnabled: boolean) {
+    return checkConversationChoice(this.knexClient, origin, target, defaultEnabled);
+  }
+
+  recordSources(origin: RecallOrigin, evidence: RecallObservation[]) {
+    return recordConversationSources(this.knexClient, origin, evidence);
+  }
+
+  async getRecallTopic({ conversationId, userId, runId }: RecallOrigin) {
+    const row = await this.knexClient('runs as r')
+      .join('messages as m', 'm.id', 'r.triggerMessageId')
+      .join('conversations as c', 'c.id', 'r.conversationId')
+      .where({
+        'r.id': runId, 'r.userId': userId, 'r.conversationId': conversationId, 'r.origin': 'interactive',
+        'm.conversationId': conversationId, 'm.role': 'user', 'c.userId': userId, 'c.fresh': false, 'c.purpose': 'chat',
+      })
+      .whereNull('c.sourceServiceUserId').whereNull('r.subagentId').first('m.content');
+    if (!row) return undefined;
+    const text = this.extractRowText(row.content);
+    return text.length <= 4096 && !containsSensitiveConversationRecallText(text) ? topicReference(text) : undefined;
+  }
+
+  async getOriginalEvidence(input: OriginalEvidenceLookup): Promise<OriginalEvidence> {
+    const empty = { statements: [], recapIds: new Set<string>() };
+    if (input.contextScope?.fresh || !input.replies.length) return empty;
+    const { userId, defaultEnabled, contextScope } = input;
+    const answers = input.replies.flatMap(item => item.answerIds).slice(0, 30);
+    const prompts = input.replies.flatMap(item => item.promptIds ?? []).slice(0, 30);
+    if (!answers.length && !prompts.length) return empty;
+
+    // Resolve only assistant replies that actually appeared in this lookup.
+    // The current Run and the intermediate chat must share an owner and identity.
+    const linked = await this.linkedReplies(input, answers, prompts);
+    const recapIds = new Set(linked.keys());
+    const originals = new Map<string, ConversationRecallResult>();
+    for (const { conversationId, answerIds } of input.replies.slice(0, 3)) {
+      const eligible = answerIds.filter(id => linked.get(id) === conversationId);
+      if (!eligible.length) continue;
+      const rows = await readOriginalStatements(this.knexClient, { userId, defaultEnabled, conversationId, answers: eligible });
+      for (const row of rows) {
+        if (row.conversationId === input.conversationId || originals.has(row.conversationId)) continue;
+        if (!Number.isFinite(row.createdAt.getTime()) || !isWithinConversationRecallDateRange(row.createdAt, input)) continue;
+        const tokenCount = this.tokens.count(row.text);
+        if (!row.text || tokenCount > 500) continue;
+        const allowed = await this.authorizeConversation({ userId, defaultEnabled, contextScope, conversationId: row.conversationId });
+        if (!allowed) continue;
+        const { conversationId: source, title, ...message } = row;
+        originals.set(source, {
+          conversationId: source, title, startSequence: row.sequence, endSequence: row.sequence,
+          startedAt: row.createdAt, endedAt: row.createdAt, tokenCount, messages: [{ ...message, role: 'user' }],
+        });
+        if (originals.size === 3) return { statements: [...originals.values()], recapIds };
+      }
+    }
+    return { statements: [...originals.values()], recapIds };
+  }
+
+  private async linkedReplies(input: OriginalEvidenceLookup, answers: string[], prompts: string[]) {
+    const { userId, conversationId, runId } = input;
+    const query = this.knexClient('runs as r')
+      .join('conversations as c', 'c.id', 'r.conversationId')
+      .join('conversation_answer_sources as s', 's.runId', 'r.id')
+      .join('runs as active', function join() { this.onVal('active.id', '=', runId); })
+      .join('conversations as origin', 'origin.id', 'active.conversationId')
+      .join('conversation_participants as cp', 'cp.conversationId', 'origin.id')
+      .where({ 'r.userId': userId, 'r.status': 'completed', 'r.origin': 'interactive',
+        'c.userId': userId, 'c.fresh': false, 'c.purpose': 'chat', 'origin.id': conversationId,
+        'origin.userId': userId, 'origin.fresh': false, 'origin.purpose': 'chat', 'active.userId': userId,
+        'active.origin': 'interactive', 'cp.userId': userId, 'cp.participantType': 'user' })
+      .whereNull('origin.sourceServiceUserId').whereNull('active.subagentId')
+      .whereNot('c.id', conversationId)
+      .where(lookup => lookup.whereIn('r.resultMessageId', answers).orWhereIn('r.triggerMessageId', prompts))
+      .where(builder => builder.whereRaw('?? = ??', ['c.assistantId', 'origin.assistantId'])
+        .orWhere(match => match.whereNull('c.assistantId').whereNull('origin.assistantId')))
+      .distinct('r.resultMessageId', 'r.triggerMessageId', 'r.conversationId');
+    applyContextScope(query, 'c.projectId', userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE);
+    applyContextScope(query, 'origin.projectId', userId, input.contextScope ?? PERSONAL_CONTEXT_SCOPE);
+    const rows = await query;
+    const linked = new Map<string, string>();
+    for (const row of rows) {
+      if (answers.includes(row.resultMessageId)) linked.set(row.resultMessageId, row.conversationId);
+      if (prompts.includes(row.triggerMessageId)) linked.set(row.triggerMessageId, row.conversationId);
+    }
+    return linked;
+  }
+
+  async getRunSources(origin: RecallOrigin, defaultEnabled: boolean) {
+    const sources = await readConversationSources(this.knexClient, { ...origin, defaultEnabled });
+    return sources.get(origin.runId);
+  }
 
   async hydrateCandidate(input: Parameters<ConversationRecallCanonicalRepository["hydrateCandidate"]>[0]): Promise<ConversationRecallResult | null> {
     const chunk = await this.knexClient("conversation_recall_chunks as c")
@@ -123,7 +219,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
 
   async getRecentConversations(input: Parameters<ConversationRecallCanonicalRepository["getRecentConversations"]>[0]): Promise<{ conversations: readonly ConversationRecallRecentConversation[]; nextCursor?: string }> {
     const dateRange = { dateFrom: input.dateFrom, dateTo: input.dateTo };
-    const filteredByDate = !!input.dateFrom || !!input.dateTo;
+    const filteredByDate = !!input.dateFrom || !!input.dateTo || !!input.continuationFrom;
     const cursor = input.cursor ? this.decodeRecentCursor(input.cursor, dateRange, input.contextScope ?? PERSONAL_CONTEXT_SCOPE) : undefined;
     const query = this.knexClient("conversations as c")
       .join("conversation_participants as cp", function participant() {
@@ -136,6 +232,24 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       .where("cp.participantType", "user")
       .whereRaw('COALESCE(p."enabled", ?) = ?', [input.defaultEnabled, true])
       .limit(input.limit + 1);
+
+    if (input.continuationFrom) {
+      if (!input.continuationRun || input.contextScope?.fresh) return { conversations: [] };
+      const origin = await this.knexClient('conversations as origin')
+        .join('runs as r', 'r.conversationId', 'origin.id')
+        .where({
+          'origin.id': input.continuationFrom, 'origin.userId': input.userId,
+          'origin.purpose': 'chat', 'origin.fresh': false, 'r.id': input.continuationRun,
+          'r.userId': input.userId, 'r.origin': 'interactive',
+        })
+        .whereNull('origin.sourceServiceUserId')
+        .whereNull('r.subagentId')
+        .first('origin.assistantId');
+      if (!origin) return { conversations: [] };
+      query.whereNot('c.id', input.continuationFrom)
+        .whereNull('c.sourceServiceUserId')
+        .where({ 'c.userId': input.userId, 'c.assistantId': origin.assistantId ?? null });
+    }
 
     if (filteredByDate) {
       const matchingActivity = this.knexClient("messages as rm")
@@ -181,7 +295,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     }
     const rows = await query;
     const pageRows = rows.slice(0, input.limit);
-    const page = pageRows.map((row: { id: string; title: string; createdAt: Date | string; lastActivityAt?: Date | string }) => ({
+    const page: ConversationRecallRecentConversation[] = pageRows.map((row: { id: string; title: string; createdAt: Date | string; lastActivityAt?: Date | string }) => ({
       conversationId: row.id,
       title: sanitizeConversationRecallTitle(row.title),
       createdAt: this.toDate(row.createdAt),
@@ -191,7 +305,16 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     const lastRow = pageRows.at(-1);
     const cursorActivityAt = lastRow ? this.resolveRecentCursorActivity(lastRow, filteredByDate) : undefined;
     return {
-      conversations: page,
+      conversations: input.continuationFrom ? await Promise.all(page.map(async item => {
+        const history = this.baseHistoryQuery(item.conversationId).limit(7);
+        if (input.dateFrom) history.where('timestamp', '>=', input.dateFrom);
+        if (input.dateTo) history.where('timestamp', '<=', input.dateTo);
+        const recent = await this.buildHistoryPage(input.userId, await history, undefined, 500, 6, input.contextScope ?? PERSONAL_CONTEXT_SCOPE);
+        if (!await this.authorizeConversation({ ...input, conversationId: item.conversationId })) {
+          throw new ConversationRecallValidationError('Conversation access changed. Retry the lookup.');
+        }
+        return { ...item, evidence: recent.messages, incomplete: !!recent.nextCursor };
+      })) : page,
       nextCursor: rows.length > input.limit && last && cursorActivityAt
         ? this.encodeRecentCursor(cursorActivityAt, last.conversationId, dateRange, input.contextScope ?? PERSONAL_CONTEXT_SCOPE)
         : undefined,
@@ -213,7 +336,7 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       throw new ConversationRecallValidationError("Conversation history cursor is stale");
     }
 
-    const page = this.buildHistoryPage(rows, cursor, input.maximumTokens, input.maxMessages, input.contextScope ?? PERSONAL_CONTEXT_SCOPE);
+    const page = await this.buildHistoryPage(input.userId, rows, cursor, input.maximumTokens, input.maxMessages, input.contextScope ?? PERSONAL_CONTEXT_SCOPE);
     return {
       conversationId: input.conversationId,
       title: sanitizeConversationRecallTitle(conversation.title),
@@ -373,14 +496,15 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
   private toRecapSourceMessage(row: CanonicalMessageRow): ConversationRecapSourceMessage | undefined {
     if ((row.role !== "user" && row.role !== "assistant") || row.sequence === undefined || row.sequence === null) return undefined;
     const text = this.extractRowText(row.content);
-    if (!text || containsSensitiveConversationRecallText(text)) return undefined;
+    const createdAt = recordedMessageTime(row.timestamp);
+    if (!createdAt || !text || containsSensitiveConversationRecallText(text)) return undefined;
     return {
       messageId: row.id,
       conversationId: row.conversationId,
       sequence: Number(row.sequence),
       role: row.role,
       text,
-      createdAt: this.toDate(row.timestamp),
+      createdAt,
       contentHash: hashConversationRecallText(text),
     };
   }
@@ -418,14 +542,16 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
       .orderBy("sequence", "desc");
   }
 
-  private buildHistoryPage(
+  private async buildHistoryPage(
+    userId: string,
     rows: readonly CanonicalMessageRow[],
     cursor: HistoryCursor | undefined,
     maximumTokens: number,
     maxMessages: number,
     contextScope: ContextScope,
-  ): { messages: ConversationRecallEvidenceMessage[]; nextCursor?: string; nextBeforeSequence?: number } {
-    const messages: ConversationRecallEvidenceMessage[] = [];
+  ): Promise<{ messages: ConversationRecallHistoryMessage[]; nextCursor?: string; nextBeforeSequence?: number }> {
+    const times = await readMessageTimes(this.knexClient, userId, rows);
+    const messages: ConversationRecallHistoryMessage[] = [];
     let remaining = maximumTokens;
     let processedRows = 0;
     let nextCursor: string | undefined;
@@ -464,12 +590,13 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
         nextCursor = this.encodeHistoryCursor(row, text, endOffset, contextScope);
         break;
       }
+      const createdAt = times.get(row.id);
       messages.push({
         messageId: row.id,
         sequence: Number(row.sequence),
         role: row.role,
         text: fragmentText,
-        createdAt: new Date(row.timestamp),
+        ...(createdAt && { createdAt }),
         excerpted: span.startOffset > 0 || span.endOffset < text.length,
       });
       remaining -= this.tokens.count(`${row.role}: ${fragmentText}`);

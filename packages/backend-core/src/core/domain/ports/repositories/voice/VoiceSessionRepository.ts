@@ -39,7 +39,7 @@ export interface VoiceSessionRepository {
   ): Promise<void>;
   create(record: VoiceSessionRecord): Promise<void>;
   find(sessionId: string, userId: string): Promise<VoiceSessionRecord | undefined>;
-  listByConversation(conversationId: string, userId: string, before?: string): Promise<VoiceSessionRecord[]>;
+  listByConversation(conversationId: string, userId: string, before?: string, pendingOnly?: boolean): Promise<VoiceSessionRecord[]>;
   wasDeleted(sessionId: string): Promise<boolean>;
   update(record: VoiceSessionRecord): Promise<boolean>;
   replace(sessionId: string, userId: string, ownerId: string, now: number): Promise<VoiceSessionRecord | undefined>;

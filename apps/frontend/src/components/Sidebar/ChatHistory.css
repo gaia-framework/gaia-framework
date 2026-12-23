@@ -1,0 +1,89 @@
+.chat-history {
+  min-width: 0;
+  margin-top: 0.45rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--shell-border);
+}
+
+.chat-history-filter {
+  display: flex;
+  align-items: center;
+  margin: 0 0.4rem 0.35rem;
+  padding: 0 0.55rem;
+  gap: 0.45rem;
+  min-height: 2.25rem;
+  color: var(--shell-muted);
+  border-radius: 0.6rem;
+  border: 1px solid var(--shell-border-strong);
+}
+
+.chat-history-filter:focus-within {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 1px;
+}
+
+.chat-history-filter input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  padding: 0.4rem 0;
+  background: transparent;
+  color: var(--shell-text);
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.chat-history-filter input::placeholder {
+  color: var(--shell-muted);
+}
+
+.chat-history .list-item {
+  padding-block: 0.4rem;
+}
+
+.chat-title-number {
+  flex: none;
+  color: var(--shell-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-history .item-model {
+  width: 100%;
+  margin-top: 0.18rem;
+  font-size: 0.78rem;
+}
+
+.chat-history-detail {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.chat-history-detail span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-history-detail time {
+  white-space: nowrap;
+}
+
+.chat-history-empty {
+  color: var(--shell-muted);
+  font-size: 0.85rem;
+  margin: 0.2rem 0.65rem 0.75rem;
+}
+
+@media (pointer: coarse) {
+  .chat-history .context-menu-button,
+  .chat-history-filter {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .chat-history-filter input {
+    font-size: 1rem;
+  }
+}

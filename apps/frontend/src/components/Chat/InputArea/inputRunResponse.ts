@@ -142,13 +142,14 @@ export function reconcileRunChatResponse(
   }
 
   const displayContent = getDisplayContent(response.content);
-  const hasSources = hasViewableWebSources(getRunResponseMetadata(response));
+  const metadata = getRunResponseMetadata(response);
+  const hasSources = hasViewableWebSources(metadata) || Boolean(metadata.conversationSources?.length);
 
   if (response.finalStatus === 'failed' || response.finalStatus === 'error') {
     reconcileFailedResponse(response, state, actions, displayContent, hasSources);
   } else if (response.finalStatus === 'completed' && (response.content.length > 0 || hasSources)) {
     reconcileCompletedResponse(response, state, actions, displayContent, hasSources);
-  } else if (!state.completedMessageContent?.length || response.result?.message || response.webSources) {
+  } else if (!state.completedMessageContent?.length || response.result?.message || response.webSources || response.conversationSources?.length) {
     reconcileFallbackResponse(response, state, actions, displayContent, hasSources);
   }
 

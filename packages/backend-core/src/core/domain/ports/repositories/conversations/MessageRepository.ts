@@ -1,3 +1,4 @@
+import type { MessagePage, PageQuery } from '../../../models/messages/MessagePage.js';
 import { Message } from "../../../models/messages/Message.js";
 import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
 
@@ -27,7 +28,11 @@ export interface MessageRepository {
    * @param filters - Optional filters to apply to the message retrieval.
    * @returns A promise that resolves to an array of messages.
    */
+  getPage(conversationId: string, userId: string, input: PageQuery): Promise<MessagePage>;
   getMessages(conversationId: string, filters?: any): Promise<Message[]>;
+
+  /** Read newest first in one snapshot until accept returns false. Undefined requests full projection. */
+  getPlainTextHistory?(conversationId: string, accept: (message: Message) => boolean): Promise<Message[] | undefined>;
 
   getLatestSequence(conversationId: string): Promise<number | null>;
 

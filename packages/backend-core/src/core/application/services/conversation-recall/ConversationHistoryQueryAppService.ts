@@ -3,12 +3,14 @@ import type { ConversationRecallHistoryPage, ConversationRecallRecentConversatio
 
 export interface ConversationHistoryQueryAppService {
   getRecent(input: {
+    continuationFrom?: string;
+    continuationRun?: string;
     contextScope?: ContextScope;
     userId: string;
     limit?: number;
     cursor?: string;
     dateFrom?: Date;
     dateTo?: Date;
-  }): Promise<{ conversations: readonly ConversationRecallRecentConversation[]; nextCursor?: string }>;
+  }): Promise<{ recallDisabled?: boolean; conversations: readonly ConversationRecallRecentConversation[]; nextCursor?: string }>;
   getHistory(input: { contextScope?: ContextScope; userId: string; conversationId: string; beforeSequence?: number; cursor?: string; maxMessages?: number }): Promise<ConversationRecallHistoryPage | null>;
 }

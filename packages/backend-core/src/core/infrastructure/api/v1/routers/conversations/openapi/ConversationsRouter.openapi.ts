@@ -1,3 +1,4 @@
+import { ConversationPinRequest } from '../../../requests/conversations/ConversationNavigation.js';
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
 import {
@@ -224,6 +225,54 @@ export const conversationsContract: HttpApiContract = {
               cleanupPending: { value: { error: 'Child tasks are still closing. Retry deletion after they settle.', code: 'subagent_cleanup_pending', status: 409 } },
             } } },
           },
+        },
+      },
+    },
+    '/{conversationId}/pin': {
+      parameters: [pathParameter('conversationId')],
+      put: {
+        operationId: 'setConversationPin',
+        summary: 'Set a private conversation pin without changing activity or read state',
+        tags: ['Conversations'],
+        security: writeSecurity,
+        requestBody: jsonBody(ConversationPinRequest, { pinned: true, pinRevision: 0 }),
+        responses: {
+          200: jsonResponse(ConversationSchema, 'Current conversation', { ...example, pinRevision: 1, pinnedAt: example.createdAt }),
+          ...errors,
+          400: validationResponse,
+          404: mutationOwnershipMiss,
+          409: jsonResponse(AppErrorSchema, 'Conflicting pin revision', { error: 'Pin changed', status: 409 }),
+        },
+      },
+    },
+    '/{conversationId}/messages/page': {
+      parameters: [pathParameter('conversationId')],
+      get: {
+        operationId: 'pageConversationMessages',
+        summary: 'Load a bounded chronological page or locate an exact message',
+        tags: ['Conversations'],
+        security: readSecurity,
+        parameters: [
+          queryParameter('limit', z.coerce.number().int().min(1).max(100), 'Page size, default 50'),
+          queryParameter('before', z.string(), 'Older cursor'),
+          queryParameter('after', z.string(), 'Newer cursor'),
+          queryParameter('aroundMessageId', z.string(), 'Anchor instead of a cursor'),
+          queryParameter('sourceConversationId', z.string(), 'Originating conversation for a cited source'),
+          queryParameter('answerMessageId', z.string(), 'Originating answer for a cited source'),
+          queryParameter('includeIntermediate', z.enum(['true', 'false']), 'Include intermediate text'),
+        ],
+        responses: {
+          200: jsonResponse(z.object({
+            messages: z.array(MessageSchema),
+            olderCursor: z.string().nullable(),
+            newerCursor: z.string().nullable(),
+            latestMessageSequence: z.number().nullable(),
+            atLatest: z.boolean(),
+          }), 'Conversation window', { messages: [], olderCursor: null, newerCursor: null, latestMessageSequence: null, atLatest: true }),
+          ...errors,
+          400: validationResponse,
+          404: mutationOwnershipMiss,
+          409: jsonResponse(AppErrorSchema, 'Stale history cursor', { error: 'History changed', status: 409 }),
         },
       },
     },

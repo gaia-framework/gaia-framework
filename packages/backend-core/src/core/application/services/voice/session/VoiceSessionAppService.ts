@@ -428,10 +428,10 @@ export class VoiceSessionAppService {
     };
   }
 
-  async list(conversationId: string, userId: string, before?: string) {
+  async list(conversationId: string, userId: string, before?: string, pendingOnly?: boolean) {
     await measureLatency(this.logger, 'dependency.context.authorize', {}, () => this.context.authorize(userId, conversationId));
 
-    const records = await measureLatency(this.logger, 'dependency.repository.listByConversation', {}, () => this.repository.listByConversation(conversationId, userId, before));
+    const records = await measureLatency(this.logger, 'dependency.repository.listByConversation', {}, () => this.repository.listByConversation(conversationId, userId, before, pendingOnly));
     const sessions = records.slice(0, 25).map(record => ({
       sessionId: record.sessionId,
       conversationId: record.conversationId,

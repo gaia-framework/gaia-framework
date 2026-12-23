@@ -3,6 +3,7 @@ import type { ChatMessage, Image, RunFailureNotice } from '../types';
 
 interface CompleteAssistantMessageOptions {
   runId?: string;
+  conversationSources?: ChatMessage['conversationSources'];
   webSources?: Exclude<ChatMessage['webSources'], undefined>;
   voice?: Exclude<ChatMessage['voice'], undefined>;
   messageId?: string;
