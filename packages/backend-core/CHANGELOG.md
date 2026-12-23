@@ -1,5 +1,14 @@
 # @gaia-framework/backend-core
 
+## 7.17.0-rc.0
+
+### Minor Changes
+
+- dc074f4: Add an opt-in Z.ai provider for GLM 5.4 with reasoning controls, streaming, function calls, JSON output, images and MP4 input.
+- cdd4cec: Add Arlen-1 to Abliteration AI discovery for eligible Global projects, with text and image input, tool calls, streaming, and model-specific reasoning controls.
+- bb8de13: Add Silk Compute as an opt-in chat provider with live model discovery, reasoning controls, image input on verified models, streaming, and function calls with GAIA approvals.
+- 45db453: Add versioned Agent Team templates, evidence checks, shared deliverables, peer receipts, execution strategies and workflow team selection. Coordinate shared readers and exclusive writers across backend processes with renewable leases. Let owners reuse accepted findings in a project and select ordered backup models for eligible worker failures. Correct readiness for exhausted tasks and expose truncated review previews.
+
 ## 7.16.0
 
 ### Minor Changes

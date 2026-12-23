@@ -1,5 +1,14 @@
 # @gaia-framework/admin-cli
 
+## 1.0.19-rc.0
+
+### Patch Changes
+
+- Updated dependencies [45db453]
+  - @gaia-framework/core-sdk@2.28.0-rc.0
+  - @gaia-framework/node-sdk@2.15.0-rc.0
+  - @gaia-framework/cli-core@1.0.19-rc.0
+
 ## 1.0.18
 
 ### Patch Changes
