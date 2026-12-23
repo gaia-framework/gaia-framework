@@ -41,6 +41,18 @@ describe('ChatHistory', () => {
     expect(screen.getByText('No chats match your search.')).toBeInTheDocument();
   });
 
+  it('reveals search matches inside collapsed groups and restores the collapsed state on clear', () => {
+    state.conversations = [chat('a', true), chat('b')];
+    render(<ChatHistory {...actions} />);
+    const headers = ['Pinned', 'Recent chats'].map(name => screen.getByRole('button', { name }));
+    for (const header of headers) fireEvent.click(header);
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'release' } });
+    for (const header of headers) expect(header).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.change(search, { target: { value: '' } });
+    for (const header of headers) expect(header).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('distinguishes same-time chats across pinning, sorting and search without renaming them', () => {
     state.conversations = [chat('b', true), chat('a')];
     const { rerender } = render(<ChatHistory {...actions} />);

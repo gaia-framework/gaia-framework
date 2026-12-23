@@ -45,7 +45,7 @@ const mapConversationSummary = (
   // Activity and private pins have independent revision clocks. A delayed pin
   // response can have the latest pin while its activity snapshot is stale.
   if (existing && Number(existing.summaryVersion ?? 0) > Number(item.summaryVersion ?? 0)) {
-    return Number(item.pinRevision ?? -1) > Number(existing.pinRevision ?? -1)
+    return existing.pinRevision != null && Number(item.pinRevision ?? -1) > Number(existing.pinRevision)
       ? { ...existing, pinRevision: item.pinRevision, pinnedAt: item.pinnedAt } : existing;
   }
   // Only partial events may omit both capabilities without withdrawing them.
@@ -662,7 +662,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     if (!chat.id || chat.pinRevision == null) return;
     const id = chat.id;
     const apply = (next: Conversation) => {
-      const change = (item: Conversation) => item.id === id && item.userId === next.userId
+      // A pin response cannot restore a capability withdrawn while it was pending.
+      const change = (item: Conversation) => item.id === id && item.userId === next.userId && item.pinRevision != null
         ? mapConversationSummary(next, item, 'snapshot') : item;
       setConversations(items => items.map(change));
       setCurrentConversation(item => item && change(item));
@@ -674,7 +675,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       const current = await conversationService.getConversations();
       const server = current.conversations.find(item => item.id === id);
       if (server) apply(server);
-      if (!server || Boolean(server.pinnedAt) === Boolean(chat.pinnedAt)) throw error;
+      if (server?.pinRevision == null || Boolean(server.pinnedAt) === Boolean(chat.pinnedAt)) throw error;
     }
   };
 

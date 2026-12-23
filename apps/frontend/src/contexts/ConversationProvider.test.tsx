@@ -11,6 +11,7 @@ const markConversationRead = vi.fn();
 const getConversationById = vi.fn();
 const createConversation = vi.fn();
 const deleteConversation = vi.fn();
+const setPin = vi.fn();
 const subscribeMock = vi.fn();
 const setHydrationCursorMock = vi.fn();
 
@@ -22,6 +23,7 @@ const conversationServiceMock = {
   markConversationRead,
   createConversation,
   deleteConversation,
+  setPin,
 };
 
 vi.mock('../hooks/useServices', () => ({
@@ -431,6 +433,26 @@ describe('ConversationProvider', () => {
     expect(features).toHaveTextContent('2/true/true,2/true/true');
     await act(async () => userEventHandler!(event));
     await waitFor(() => expect(features).toHaveTextContent('//false,//false'));
+  });
+
+  it('does not restore pin controls when a pending pin finishes after rollback', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, userId: 'user-1', messagePagingSupported: true };
+    const pinned = { ...chat, pinRevision: 2, pinnedAt: '2026-12-22T12:00:00Z' };
+    const State = () => {
+      const { conversations, setConversationPin } = React.useContext(ConversationContext)!;
+      const row = conversations[0];
+      return row && <button onClick={() => void setConversationPin!(row)}>{row.pinRevision ?? 'disabled'}</button>;
+    };
+    let finish!: (row: typeof pinned) => void;
+    setPin.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    getConversations.mockResolvedValueOnce({ conversations: [pinned] });
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByText('2'));
+    await act(async () => userEventHandler!({ type: 'conversation.metadata.updated',
+      payload: { conversationId: chat.id, reason: 'updated', summary: { ...chat, summaryVersion: 4 } } }));
+    expect(screen.getByText('disabled')).toBeInTheDocument();
+    await act(async () => finish({ ...pinned, pinRevision: 3, pinnedAt: '' }));
+    expect(screen.getByRole('button')).toHaveTextContent('disabled');
   });
 
   it('applies projection updates from user events without refreshing conversations', async () => {

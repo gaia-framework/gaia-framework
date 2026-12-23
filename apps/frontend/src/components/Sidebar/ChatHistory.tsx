@@ -36,8 +36,10 @@ export function ChatHistory({ onNewChat, ...actions }: HistoryProps) {
   const { conversations, setConversationPin, titleNumbers: numbers } = useConversation();
   const { assistants } = useAssistant();
   const { projects } = useProjects();
-  const [pinsOpen, setPinsOpen] = useState(true);
-  const [recentOpen, setRecentOpen] = useState(true);
+  const [pinnedExpanded, setPinnedExpanded] = useState(true);
+  const [recentExpanded, setRecentExpanded] = useState(true);
+  const [matchingPinsOpen, setMatchingPinsOpen] = useState(true);
+  const [matchingRecentOpen, setMatchingRecentOpen] = useState(true);
   const [filter, setFilter] = useState('');
   const [pending, setPending] = useState(new Set<string>());
   const [error, setError] = useState(false);
@@ -45,6 +47,9 @@ export function ChatHistory({ onNewChat, ...actions }: HistoryProps) {
   const [moved, setMoved] = useState<string>();
   const container = useRef<HTMLDivElement>(null);
   const query = filter.trim().toLocaleLowerCase();
+  const setPinsOpen = query ? setMatchingPinsOpen : setPinnedExpanded;
+  const setRecentOpen = query ? setMatchingRecentOpen : setRecentExpanded;
+
   const groups = useMemo(() => {
     const projectNames = new Map(projects.map(project => [project.id, project.name]));
     const assistantNames = new Map(assistants.map(assistant => [assistant.id, assistant.name]));
@@ -117,7 +122,12 @@ export function ChatHistory({ onNewChat, ...actions }: HistoryProps) {
         <label className="chat-history-filter">
           <SearchIcon fontSize="small" />
           <input type="search" aria-label="Search chats" placeholder="Search chats" value={filter}
-            onChange={event => { setMoved(undefined); setFilter(event.target.value); }} />
+            onChange={event => {
+              setMoved(undefined);
+              setMatchingPinsOpen(true);
+              setMatchingRecentOpen(true);
+              setFilter(event.target.value);
+            }} />
         </label>
       )}
       {query && !groups.recent.length && !groups.pinned.length && (
@@ -125,12 +135,12 @@ export function ChatHistory({ onNewChat, ...actions }: HistoryProps) {
       )}
       {groups.pinned.length > 0 && (
         <Section title="Pinned" icon={<PushPinOutlinedIcon className="section-icon" />}
-          isOpen={pinsOpen} setIsOpen={setPinsOpen}>
+          isOpen={query ? matchingPinsOpen : pinnedExpanded} setIsOpen={setPinsOpen}>
           {list('Pinned chats', groups.pinned)}
         </Section>
       )}
       {(!query || groups.recent.length > 0) && <Section title="Recent chats" icon={<HistoryOutlinedIcon className="section-icon" />}
-        addButtonLabel="New chat with settings" onAddButtonClick={onNewChat} isOpen={recentOpen} setIsOpen={setRecentOpen}>
+        addButtonLabel="New chat with settings" onAddButtonClick={onNewChat} isOpen={query ? matchingRecentOpen : recentExpanded} setIsOpen={setRecentOpen}>
         {groups.recent.length ? list('Recent chats', groups.recent) : (
           <p className="chat-history-empty">New chats will appear here.</p>
         )}
