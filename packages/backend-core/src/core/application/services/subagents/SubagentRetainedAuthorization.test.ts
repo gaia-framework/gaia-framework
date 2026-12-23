@@ -159,6 +159,24 @@ describe('Retained subagent application authority', () => {
     sinon.assert.notCalled(f.workers.admit);
   });
 
+  for (const operation of ['stop', 'close'] as const) {
+    it('routes a reused worker ' + operation + ' event to the current assignment', async () => {
+      const active = { ...worker, currentRunId: 'new-child', latestRunId: 'new-child' };
+      const f = fixture(active);
+      f.workers.close.resolves({ ...active, lifecycle: 'closing' });
+      f.workers.listAdmissions.resolves([{
+        runId: 'new-child', subagentId: worker.id, userId: 'owner', parentRunId: parent.id, rootRunId: parent.id,
+        sequence: 2, content: [], idempotencyKey: 'call', requestHash: 'hash', state: 'running', createdAt: now, updatedAt: now,
+      }]);
+      f.runs.getById.withArgs('new-child').resolves({ ...parent, id: 'new-child', parentRunId: parent.id, subagentId: worker.id });
+
+      if (operation === 'stop') await f.service.stopCurrent('owner', worker.id);
+      else await f.service.close('owner', worker.id);
+
+      assert.equal(f.events.append.firstCall.args[0].runId, parent.id);
+    });
+  }
+
   it('cancels only assignments owned by the stopping parent and leaves retained workers open', async () => {
     const f = fixture();
 

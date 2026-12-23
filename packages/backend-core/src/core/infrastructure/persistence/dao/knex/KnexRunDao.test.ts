@@ -1,3 +1,5 @@
+import { up as teamUp } from '../../db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as waitUp } from '../../db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import { expect } from 'chai';
 import createKnex, { type Knex } from 'knex';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
@@ -56,6 +58,8 @@ describe('KnexRunDao', () => {
       table.string('runId').primary();
       table.text('payload').notNullable();
     });
+    await knex.schema.createTable('users', table => table.string('id').primary());
+    await teamUp(knex);
     await knex.schema.createTable('subagents', table => {
       table.string('id').primary();
       table.string('parentRunId').notNullable();
@@ -375,6 +379,11 @@ describe('KnexRunDao', () => {
     await knex.schema.createTable('subagent_waits', table => {
       table.string('parentRunId').primary(); table.string('userId');
     });
+    await knex.schema.alterTable('subagent_waits', table => table.bigInteger('timeoutAt').nullable());
+    await knex.schema.createTable('subagent_observations', table => {
+      table.string('parentRunId'); table.string('childRunId'); table.string('userId');
+    });
+    await waitUp(knex);
     await knex.schema.createTable('subagent_wait_runs', table => {
       table.string('parentRunId'); table.string('childRunId');
     });

@@ -53,8 +53,7 @@ import {
 } from "../../../../../../domain/errors/OperationCancelledError.js";
 import { LLMResponseIncompleteError } from "../../../../../../domain/errors/LLMResponseIncompleteError.js";
 import { createAIExecutionFailure } from "../../../../../../domain/errors/AIExecutionFailure.js";
-import { VoiceContextSuspended } from "../../../../../../domain/errors/VoiceContextSuspended.js";
-import { SubagentWaitSuspended } from "../../../../../../domain/errors/SubagentWaitSuspended.js";
+import { isRunControlSignal } from '../../../execution/RunControlSignal.js';
 import { ApprovalRequiredEvent, LLMExecutionEvent } from "../../../../../../domain/models/messages/MessageEvent.js";
 import { RunApprovalCheckpoint, RunApprovalJsonValue, type RunApprovalProviderContinuationBinding } from "../../../../../../domain/models/runs/RunApproval.js";
 import { RunApprovalService } from "../../../../../../domain/services/runs/RunApprovalService.js";
@@ -649,7 +648,7 @@ export class OpenAIResponsesApiService {
         return;
       }
     } catch (error) {
-      if (error instanceof VoiceContextSuspended || error instanceof SubagentWaitSuspended)
+      if (isRunControlSignal(error))
         throw error;
 
       if (options?.normalizeError)
@@ -1227,7 +1226,7 @@ export class OpenAIResponsesApiService {
         output: response,
       };
     } catch (error) {
-      if (isOperationCancelledError(error, toolExecutionContext.abortSignal)) {
+      if (isRunControlSignal(error) || isOperationCancelledError(error, toolExecutionContext.abortSignal)) {
         throw error;
       }
 

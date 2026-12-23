@@ -143,8 +143,11 @@ export class KnexRunDao implements RunDao {
       const children = this.knexClient('subagent_admissions').select('runId')
         .where('subagent_admissions.parentRunId', this.knexClient.ref('runs.id'))
         .where('subagent_admissions.userId', this.knexClient.ref('runs.userId'));
-      if (hasSubagents) query.whereExists(children);
-      else query.whereNotExists(children);
+      const boards = this.knexClient('subagent_boards').select('rootRunId')
+        .where('subagent_boards.rootRunId', this.knexClient.ref('runs.id'))
+        .where('subagent_boards.userId', this.knexClient.ref('runs.userId'));
+      if (hasSubagents) query.where(builder => builder.whereExists(children).orWhereExists(boards));
+      else query.whereNotExists(children).whereNotExists(boards);
     }
 
     if (activeOnly) query.whereIn('status', ['queued', 'running']);

@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { createContext } from 'react';
 import type { Assistant } from '@gaia-framework/browser-sdk';
 
@@ -12,7 +13,7 @@ interface AssistantContextValue {
     description: string,
     instructions: string,
     tools?: string[],
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     voiceDelegationMode?: Assistant['voiceDelegationMode'],
   ) => Promise<void>;
   removeAssistant: (id: string) => Promise<void>;
@@ -24,7 +25,7 @@ interface AssistantContextValue {
       description: string;
       instructions: string;
       tools?: string[];
-      delegation?: { enabled: boolean };
+      delegation?: DelegationSettings;
       voiceDelegationMode?: Assistant['voiceDelegationMode'] | null;
     },
   ) => Promise<void>;

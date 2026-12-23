@@ -12,6 +12,10 @@ import type { LLMInfo } from '../../../../../domain/models/llms/LLMInfo.js';
 import { portableRequest, portableStream, validatePortableResponse } from './PortableResponses.js';
 
 export abstract class CatalogResponsesProvider extends BaseLLMProvider {
+  supportsBoundedSubagentExecution(model: string): boolean {
+    return model.startsWith(this.id + '/');
+  }
+
   protected constructor(
     readonly id: string,
     private readonly baseURL: string,

@@ -17,6 +17,7 @@ export interface VoicePeerSettings {
     deadline?: number;
     syntheticKeepalive?: boolean;
     supportsSubagents?: boolean;
+    supportsAgentTeams?: boolean;
     tools?: Array<{ name: string }>;
     origin?: string;
     onEvent?: (event: VoiceSessionEvent) => void;
@@ -75,7 +76,11 @@ export class VoiceSocketPeer {
             voice: this.settings.voice, recoverSessionId: this.settings.recoverSessionId,
             delegationMode: this.settings.delegationMode,
             ...(this.settings.tools && { tools: this.settings.tools }),
-            clientCapabilities: { transports: [this.settings.transport], ...(this.settings.supportsSubagents ? { subagents: true } : {}) }
+            clientCapabilities: {
+                transports: [this.settings.transport],
+                ...(this.settings.supportsSubagents && { subagents: true }),
+                ...(this.settings.supportsAgentTeams && { agentTeams: true })
+            }
         });
         await this.wait(() => this.session.ready, 'voice ready', 45000);
         this.session.muteMicrophone(true);

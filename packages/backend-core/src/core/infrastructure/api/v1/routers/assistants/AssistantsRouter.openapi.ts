@@ -31,7 +31,11 @@ export const AssistantSchema = z
     externalId: z.string().nullish(),
     createdBy: z.string(),
     voiceDelegationMode: z.enum(['client', 'responses']).optional(),
-    delegation: z.object({ enabled: z.boolean() }).optional(),
+    delegation: z.object({
+      enabled: z.boolean(),
+      mode: z.enum(['standard', 'team']).optional(),
+      teamId: z.uuid().optional(),
+    }).optional(),
     tools: z.array(ToolReferenceResponseSchema).nullable().optional(),
   })
   .meta({ id: 'CoreAssistant' });

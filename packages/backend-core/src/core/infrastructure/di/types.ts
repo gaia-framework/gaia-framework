@@ -17,6 +17,8 @@ const CoreTypes = {
   SubagentActivityReader: Symbol.for('SubagentActivityReader'),
   ModelServiceFactory: Symbol.for('ModelServiceFactory'),
   ToolSelectionCatalogFactory: Symbol.for('ToolSelectionCatalogFactory'),
+  AgentTeamRepository: Symbol.for('AgentTeamRepository'),
+  AgentTeamAppService: Symbol.for('AgentTeamAppService'),
   SubagentRepository: Symbol.for('SubagentRepository'),
   RunExecutionPolicyRepository: Symbol.for('RunExecutionPolicyRepository'),
   SubagentAppService: Symbol.for('SubagentAppService'),

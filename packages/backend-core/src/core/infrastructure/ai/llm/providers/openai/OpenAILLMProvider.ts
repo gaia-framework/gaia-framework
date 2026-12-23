@@ -506,6 +506,7 @@ export class OpenAILLMProvider extends BaseLLMProvider {
       toolExecutionContext,
       {
         maximumToolCallTurns: this.configService.getNumber('ai.llm.options.maxToolCallIterations'),
+        assistantContentPrefix: options.assistantContentPrefix,
         requireCompleteOutput: options.requireCompleteOutput,
         runId,
         approvalResumeCheckpoint,

@@ -15,8 +15,7 @@ import { OpenAIChatMessageMapper } from "../../../../../mappers/chat/openai/Open
 import { OpenAIResponsesApiMessageMapper } from "../../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js";
 import { DefaultChatMessageTransformer } from "../../../../../transformers/default/DefaultChatMessageTransformer.js";
 import { prepareOpenAIResponsesInput } from "../../openai/responses/OpenAIResponsesInput.js";
-import { VoiceContextSuspended } from "../../../../../../domain/errors/VoiceContextSuspended.js";
-import { SubagentWaitSuspended } from "../../../../../../domain/errors/SubagentWaitSuspended.js";
+import { isRunControlSignal } from '../../../execution/RunControlSignal.js';
 import { LLMResponseIncompleteError } from "../../../../../../domain/errors/LLMResponseIncompleteError.js";
 import { LLMExecutionEvent } from "../../../../../../domain/models/messages/MessageEvent.js";
 import {
@@ -73,7 +72,7 @@ export class AzureOpenAIHandler extends BaseAzureModelHandler {
 
       throw new Error(`Azure OpenAI handler cannot stream API ${api} for model ${options.model}`);
     } catch (error) {
-      if (error instanceof LLMResponseIncompleteError || (error instanceof VoiceContextSuspended || error instanceof SubagentWaitSuspended))
+      if (error instanceof LLMResponseIncompleteError || isRunControlSignal(error))
         throw error;
 
       if (isOperationCancelledError(error, options.abortSignal)) {
@@ -371,6 +370,7 @@ export class AzureOpenAIHandler extends BaseAzureModelHandler {
       options.toolExecutionContext,
       {
         maximumToolCallTurns: this.configService.getNumber("ai.llm.options.maxToolCallIterations"),
+        assistantContentPrefix: options.assistantContentPrefix,
         runId: options.runId,
         approvalResumeCheckpoint: options.approvalResumeCheckpoint,
         contextAdapter: options.toolExecutionContext?.executionSession

@@ -17,6 +17,11 @@ import { HF_ROUTER_URL, HuggingFaceCatalog } from './HuggingFaceCatalog.js';
 @injectable()
 export class HuggingFaceLLMProvider extends BaseLLMProvider {
   readonly id = 'huggingface';
+
+  supportsBoundedSubagentExecution(model: string): boolean {
+    return model.startsWith(this.id + '/');
+  }
+
   private readonly catalog = new HuggingFaceCatalog();
 
   constructor(

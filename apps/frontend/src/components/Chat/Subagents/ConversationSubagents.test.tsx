@@ -290,7 +290,7 @@ describe('Conversation subagent navigation', () => {
     expect(services.subagentsService.listSubagents).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Inspect older task' }));
     expect(await screen.findByRole('button', { name: 'Worker two: Working' })).toBeVisible();
-    expect(services.subagentsService.listSubagents).toHaveBeenCalledExactlyOnceWith(older.id, expect.any(AbortSignal));
+    expect(services.subagentsService.listSubagents).toHaveBeenCalledExactlyOnceWith(older.id, expect.any(AbortSignal), expect.any(Function));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
@@ -338,7 +338,7 @@ describe('Conversation subagent navigation', () => {
       window.dispatchEvent(new Event('gaia:subagent-activity'));
       await vi.advanceTimersByTimeAsync(5_000);
     });
-    expect(services.subagentsService.listSubagents).toHaveBeenCalledExactlyOnceWith('parent-b', expect.any(AbortSignal));
+    expect(services.subagentsService.listSubagents).toHaveBeenCalledExactlyOnceWith('parent-b', expect.any(AbortSignal), expect.any(Function));
   });
 
 });

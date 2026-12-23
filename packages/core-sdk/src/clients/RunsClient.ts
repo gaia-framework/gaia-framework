@@ -126,6 +126,19 @@ export interface RunOperation {
 }
 
 export interface RunEvaluationSample {
+  /** Content-free board counts and aggregate usage, inclusive of the lead. */
+  team?: {
+    status: 'active' | 'sealed' | 'complete' | 'partial' | 'failed' | 'cancelled';
+    tasks: number;
+    accepted: number;
+    abandoned: number;
+    attempts: number;
+    retries: number;
+    dependencies: number;
+    messages: number;
+    delivered: number;
+    tree: { partial: boolean; inputTokens?: number; outputTokens?: number; reportedCostMicroUnits?: number };
+  };
   version: 1;
   status: string;
   partial: boolean;

@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
 import type { Conversation, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 
@@ -32,7 +33,7 @@ export class ConversationService {
     instructions?: string,
     assistantId?: string | null,
     clientMutationId?: string,
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     projectId?: string,
     fresh?: boolean,
     workUpdates?: 'inherit' | 'on_request',

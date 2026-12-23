@@ -30,6 +30,7 @@ export * from "./Desk";
 export * from "./RealtimeMediaClient";
 
 export * from "./SubagentsClient";
+export * from "./AgentTeamsClient";
 
 export * from "./TasksClient";
 export * from "./WatchersClient";

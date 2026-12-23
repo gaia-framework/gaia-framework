@@ -1,3 +1,5 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import { TeamSettings } from '../Chat/Subagents/TeamSettings';
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Button, Modal, Form, Spinner } from 'react-bootstrap';
 import { IdentityPageLink } from './Settings/IdentityPageLink';
@@ -19,7 +21,7 @@ export interface AssistantEditorValues {
   description: string;
   instructions: string;
   tools?: string[];
-  delegation?: { enabled: boolean };
+  delegation?: DelegationSettings;
   voiceDelegationMode?: Assistant['voiceDelegationMode'] | null;
 }
 
@@ -33,7 +35,7 @@ interface AddAssistantModalProps {
     description: string,
     instructions: string,
     tools?: string[],
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     voiceDelegationMode?: Assistant['voiceDelegationMode'],
   ) => void | Promise<void>;
   assistantId?: string;
@@ -67,7 +69,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [voiceMode, setVoiceMode] = useState<Assistant['voiceDelegationMode']>();
   const [originalVoiceMode, setOriginalVoiceMode] = useState<Assistant['voiceDelegationMode']>();
-  const [delegationEnabled, setDelegationEnabled] = useState(false);
+  const [preference, setPreference] = useState<DelegationSettings>({ enabled: false });
   const { assistantService, toolService } = useServices();
   const closeAfterLoadFailure = useEffectEvent(onHide);
   const availableModels = useMemo(() => (
@@ -84,7 +86,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
     setNewAssistantName(assistant.name ?? '');
     setVoiceMode(assistant.voiceDelegationMode);
     setOriginalVoiceMode(assistant.voiceDelegationMode);
-    setDelegationEnabled(assistant.delegation?.enabled === true);
+    setPreference(assistant.delegation ?? { enabled: false });
     setDescription(assistant.description ?? '');
     setInstructions(assistant.instructions ?? '');
     setOriginalModel(assistant.model ?? '');
@@ -102,7 +104,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
       setAssistantToolsExplicit(false);
       setVoiceMode(undefined);
       setOriginalVoiceMode(undefined);
-      setDelegationEnabled(false);
+      setPreference({ enabled: false });
       setToolSearch('');
       return;
     }
@@ -173,7 +175,7 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
       model: selectedAssistantModel || selectedModel,
       description,
       instructions,
-      delegation: { enabled: delegationEnabled },
+      delegation: preference,
       ...(voiceMode !== originalVoiceMode && { voiceDelegationMode: voiceMode ?? null }),
       ...(!isEditing || assistantToolsExplicit ? { tools: selectedTools } : {}),
     };
@@ -324,9 +326,11 @@ const AddAssistantModal: React.FC<AddAssistantModalProps> = ({
               </Form.Select>
               <Form.Text>Applies to new calls with models that support both modes.</Form.Text>
             </Form.Group>
-            <Form.Check className="mt-3" type="switch" id={`${formId}-delegation`} label="Allow subagents"
-              checked={delegationEnabled} onChange={event => setDelegationEnabled(event.target.checked)} />
-            <Form.Text className="d-block mb-3">Allow this assistant to delegate tasks to separate workers.</Form.Text>
+            <TeamSettings value={preference} onChange={setPreference}>
+              <Form.Check className="mt-3" type="switch" id={`${formId}-delegation`} label="Allow subagents"
+                checked={preference.enabled} onChange={event => setPreference({ enabled: event.target.checked })} />
+              <Form.Text className="d-block mb-3">Allow this assistant to delegate tasks to separate workers.</Form.Text>
+            </TeamSettings>
             <Form.Group as="fieldset" className="creation-modal-field">
               <Form.Label as="legend">Tools</Form.Label>
               <Form.Text className="creation-modal-tools-help">

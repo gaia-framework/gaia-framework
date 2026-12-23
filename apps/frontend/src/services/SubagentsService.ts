@@ -1,4 +1,5 @@
-import type { Conversation, GaiaFrameworkClient, MessageContentInput, RunDto, SubagentDto } from '@gaia-framework/browser-sdk';
+import { AgentTeamsService } from './AgentTeamsService';
+import type { TeamSummary, Conversation, GaiaFrameworkClient, MessageContentInput, RunDto, SubagentDto } from '@gaia-framework/browser-sdk';
 import { ApiClientError } from '@gaia-framework/browser-sdk';
 import { PendingSubagentFollowUps, type SubagentFollowUpScope } from './PendingSubagentFollowUps';
 
@@ -26,10 +27,12 @@ export class SubagentFollowUpPendingError extends Error {
 }
 
 export class SubagentsService {
+  readonly teams: AgentTeamsService;
   private readonly pendingFollowUps: PendingSubagentFollowUps;
   private readonly approvalReceipts = new Map<string, SubagentApprovalReceipt>();
 
   constructor(private readonly client: GaiaFrameworkClient, followUpScope?: SubagentFollowUpScope) {
+    this.teams = new AgentTeamsService(client.agentTeams, followUpScope);
     this.pendingFollowUps = new PendingSubagentFollowUps(followUpScope);
   }
 
@@ -62,11 +65,12 @@ export class SubagentsService {
     return this.client.runs.getRun(id, { signal });
   }
 
-  async listSubagents(parentRunId: string, signal?: AbortSignal) {
+  async listSubagents(parentRunId: string, signal?: AbortSignal, onSummary?: (summary: { team?: TeamSummary; teamMode?: boolean }) => void) {
     const subagents: SubagentDto[] = [];
     let cursor: string | undefined;
     do {
       const page = await this.client.subagents.listSubagents(parentRunId, { cursor, limit: 100, signal }); // NOSONAR -- each page needs the cursor returned by the previous request.
+      if (!cursor) onSummary?.({ team: page.team, teamMode: page.teamMode });
       subagents.push(...page.subagents);
       cursor = page.nextCursor;
     } while (cursor);

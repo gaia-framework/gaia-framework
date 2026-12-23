@@ -12,6 +12,7 @@ import type {
 import { LLMResponseIncompleteError } from "../../../../../../domain/errors/LLMResponseIncompleteError.js";
 import { createAIExecutionFailure } from "../../../../../../domain/errors/AIExecutionFailure.js";
 import { isOperationCancelledError } from "../../../../../../domain/errors/OperationCancelledError.js";
+import { isRunControlSignal } from '../../../execution/RunControlSignal.js';
 import type { Message, MessageContentInput, ToolInvocationContentItem } from "../../../../../../domain/models/messages/Message.js";
 import type { LLMFinalCandidateDecision } from "../../../../../../domain/ports/ai/llm/LLMProvider.js";
 import type { ApprovalRequiredEvent } from "../../../../../../domain/models/messages/MessageEvent.js";
@@ -55,6 +56,7 @@ export interface GoogleStreamingToolLoopOptions extends GoogleToolExecutionOptio
   readonly contents: readonly Content[];
   readonly request: (contents: readonly Content[]) => Promise<AsyncGenerator<GenerateContentResponse>>;
   readonly textContentItemId: string;
+  readonly nextReasoningIndex?: number;
 }
 
 export type GoogleToolLoopUpdate =
@@ -166,7 +168,7 @@ export async function* streamGoogleNativeToolLoop(
   options: GoogleStreamingToolLoopOptions,
 ): AsyncGenerator<GoogleToolLoopUpdate> {
   const visibleParts: Part[] = [];
-  let reasoningIndex = 0;
+  let reasoningIndex = options.nextReasoningIndex ?? 1;
 
   const budget = getToolRoundBudget(options.maxIterations, options.toolExecutionContext);
   const initial = yield* startGoogleToolLoop(options, budget);
@@ -183,7 +185,7 @@ export async function* streamGoogleNativeToolLoop(
 
     const stream = await openContextManagedStream(options.toolExecutionContext, () => options.request(context),
       reduced => { context = [...reduced] as Content[]; });
-    const reasoningContentItemId = `gaia_reasoning_${++reasoningIndex}`;
+    const reasoningContentItemId = `gaia_reasoning_${reasoningIndex++}`;
     const response = yield* readGoogleStream(stream, options, reasoningContentItemId);
 
     if (!hasGooglePhysicalUsage(response)) await options.toolExecutionContext.onModelUsage?.(googleUsage(response.usageMetadata));
@@ -580,7 +582,7 @@ async function executeCall(
 
     return { call, status: "completed", result };
   } catch (error) {
-    if (isOperationCancelledError(error, options.toolExecutionContext.abortSignal)) {
+    if (isRunControlSignal(error) || isOperationCancelledError(error, options.toolExecutionContext.abortSignal)) {
       throw error;
     }
 

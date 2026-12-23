@@ -68,6 +68,8 @@ export interface ListSubagentsOptions extends SubagentsRequestOptions {
 }
 
 export interface ListSubagentsResponse {
+  teamMode?: boolean;
+  team?: import('../models/subagents/AgentTeams.js').TeamSummary;
   subagents: SubagentDto[];
   nextCursor?: string;
 }

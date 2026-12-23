@@ -6,6 +6,7 @@ import type { RunApprovalJsonValue } from '../../../../../src/core/domain/models
 import type { ApprovalAwareToolCallCoordinator, ApprovalToolCallEvent, ProviderToolCall, ProviderToolCallOutcome } from '../../../../../src/core/domain/services/runs/ApprovalAwareToolCallCoordinator.js';
 import { pauseSubagentForStartupRecovery } from '../barriers/SubagentStartupRecoveryBarrier.ts';
 import { enterSubagentParallelBarrier } from '../barriers/SubagentParallelBarrier.ts';
+import { teamCalls, advanceTeam } from './SubagentTeamFixture.ts';
 import { streamProgressFixture } from './SubagentProgressFixture.ts';
 import { streamConcurrentProgressFixture } from './SubagentConcurrentProgressFixture.ts';
 import { prepareSubagentFixtureRequest, consumeSubagentFixtureRound } from './SubagentFixtureExecution.ts';
@@ -139,7 +140,7 @@ async function* streamParentFixture(
     throw new Error('The parent fixture requires a Run');
 
   let state: Continuation | undefined = { stage: 0, workerIds: [], observations: [] };
-  const control = options.model.endsWith('/control');
+  const { calls, advanceState, finalStage } = parentScript(options);
 
   if (options.approvalResumeCheckpoint) {
     state = yield* forwardFixtureToolEvents(toolCalls.resume({
@@ -148,7 +149,7 @@ async function* streamParentFixture(
       selectedTools: options.tools ?? [],
       context,
       abortSignal: options.abortSignal,
-    }), state, control);
+    }), state, advanceState);
 
     if (!state) return;
   }
@@ -156,7 +157,7 @@ async function* streamParentFixture(
   for (let turn = 0; turn < 9; turn++) {
     state = await prepareSubagentFixtureRequest(options, state);
 
-    if (parentFixtureCompleted(state, options.model, control)) {
+    if (state.stage >= finalStage) {
       yield* resumedToolJoinProgress(options);
       yield completedParentFixture(options, state);
 
@@ -172,11 +173,11 @@ async function* streamParentFixture(
       model: options.model,
       baseMessageCount: options.messages.length,
       selectedTools: options.tools ?? [],
-      calls: control ? controlCalls(options.runId, state) : nextCalls(options.runId, state, options.model.endsWith('/approval'), parallelWorkerCount(options.model), options.model.endsWith('/multiuser')),
+      calls: calls(options.runId, state),
       continuation,
       context,
       abortSignal: options.abortSignal,
-    }), state, control);
+    }), state, advanceState);
 
     if (!state) return;
 
@@ -238,8 +239,19 @@ async function* streamExternalJoinFixture(options: LLMResponseOptions): AsyncGen
   yield completed(options, 'Fixture external proposed completion without tool calls.');
 }
 
-function parentFixtureCompleted(state: Continuation, model: string, control: boolean): boolean {
-  return state.stage >= (control ? 8 : 4) || ((model.endsWith('/join') || parallelWorkerCount(model) > 0) && state.stage > 0);
+function parentScript({ model, tools }: LLMResponseOptions) {
+  const approval = model.endsWith('/approval');
+  if (approval && tools?.some(tool => tool.name === 'team_plan'))
+    return { calls: teamCalls, advanceState: advanceTeam, finalStage: 5 };
+  if (model.endsWith('/control'))
+    return { calls: controlCalls, advanceState: advanceControl, finalStage: 8 };
+
+  const parallel = parallelWorkerCount(model);
+  return {
+    calls: (runId: string, state: Continuation) => nextCalls(runId, state, approval, parallel, model.endsWith('/multiuser')),
+    advanceState: advance,
+    finalStage: model.endsWith('/join') || parallel > 0 ? 1 : 4,
+  };
 }
 
 function parallelWorkerCount(model: string): number {
@@ -271,11 +283,11 @@ function completedParentFixture(options: LLMResponseOptions, state: Continuation
 }
 
 async function* forwardFixtureToolEvents(
-  events: AsyncIterable<ApprovalToolCallEvent<Continuation>>, state: Continuation, control: boolean,
+  events: AsyncIterable<ApprovalToolCallEvent<Continuation>>, state: Continuation, advanceState: typeof advance,
 ): AsyncGenerator<LLMExecutionEvent, Continuation | undefined> {
   for await (const event of events) {
     if (event.kind === 'completed') {
-      state = control ? advanceControl(event.continuation, event.outcomes) : advance(event.continuation, event.outcomes);
+      state = advanceState(event.continuation, event.outcomes);
     } else if (event.kind === 'tool_invocation') {
       yield invocationEvent(event.toolInvocation);
     } else {

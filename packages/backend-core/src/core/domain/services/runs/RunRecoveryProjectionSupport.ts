@@ -2,6 +2,7 @@ import { Run } from '../../models/runs/Run.js';
 import { RunEvent } from '../../models/runs/RunEvent.js';
 import { RunRecoveryPartialMessage, RunRecoverySnapshot } from '../../models/runs/RunRecoverySnapshot.js';
 import { RunRecoveryProjection } from '../../models/runs/RunRecoveryProjection.js';
+import { restoreReasoningIdentities } from '../../models/messages/ContentItemGuards.js';
 import type { ContentItem } from '../../models/messages/Message.js';
 import { classifyStoredAIExecutionFailure } from '../../errors/AIExecutionFailure.js';
 import { mergeToolInvocationContent } from '../../models/tools/ToolInvocationStatusPolicy.js';
@@ -191,7 +192,7 @@ export function buildRunRecoverySnapshotFromProjection(
     latestSequence: projection.latestSequence,
     partialMessage: buildPartialMessage(
       projection.partialMessageId ?? null,
-      projection.partialContentItems ?? [],
+      restoreReasoningIdentities(projection.partialContentItems ?? []),
     ),
     resultMessageId: projection.resultMessageId ?? null,
     errorMessage: projection.errorMessage ?? null,
@@ -279,7 +280,10 @@ function readToolInvocationContentItem(event: RunEvent): ContentItem | null {
 
 function upsertContentItem(contentItems: ContentItem[], contentItem: ContentItem): ContentItem[] {
   if (contentItem.type === 'reasoning_text') {
-    return [...contentItems, contentItem];
+    // Wait checkpoints replay the visible prefix, including summaries already streamed.
+    if (!contentItem.contentItemId && contentItems.some(item =>
+      item.type === 'reasoning_text' && !item.contentItemId && item.text === contentItem.text)) return contentItems;
+    return upsertCompletedReasoningText(contentItems, contentItem.text, contentItem.contentItemId);
   }
 
   if (contentItem.type !== 'tool_invocation' && contentItem.type !== 'intermediate_text' && contentItem.type !== 'text') {

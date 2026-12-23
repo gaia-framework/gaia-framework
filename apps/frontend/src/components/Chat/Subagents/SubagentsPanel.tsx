@@ -47,12 +47,12 @@ export const SubagentsPanel = (props: SubagentsPanelProps) => {
 
   const group = conversation.groups.find(item => item.run.id === props.parentRunId);
   if (!group) return <StandaloneSubagentsPanel {...props} sharedOpen={() => conversation.open(props.parentRunId)} />;
-  if (!group.workers.length && !group.error) return null;
+  if (!group.workers.length && !group.error && !group.team && !(group.teamMode && props.active)) return null;
 
   return <section className={`subagent-launcher ${theme}`} aria-label="Subagent activity" data-parent-run-id={props.parentRunId}>
     <button type="button" className="subagent-launcher__button" onClick={() => conversation.open(props.parentRunId)} aria-expanded={conversation.expanded}>
-      <span aria-hidden="true">◈</span><span>Subagents</span>
-      <span className="subagent-launcher__summary">{group?.error ? 'Needs refresh' : subagentSummary(group?.workers ?? [])}</span>
+      <span aria-hidden="true">◈</span><span>{group.team || group.teamMode ? 'Agent team' : 'Subagents'}</span>
+      <span className="subagent-launcher__summary">{group.error ? 'Needs refresh' : group.workers.length ? subagentSummary(group.workers) : group.team?.status ?? 'View plan'}</span>
       <span aria-hidden="true">›</span>
     </button>
   </section>;
@@ -201,7 +201,7 @@ export const SubagentWorkerList = ({ workers, onSelect, buttonRefs }: {
   })}</div>;
 };
 
-export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focusedParentRunId, authenticationRequired = false, onHide }: { id: string; initialWorker?: SubagentDto; activeParentRunId?: string; focusedParentRunId?: string; authenticationRequired?: boolean; onHide: () => void }) => {
+export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focusedParentRunId, initialRunId, onTeamFollowUp, fromTeam, authenticationRequired = false, onHide }: { id: string; initialWorker?: SubagentDto; activeParentRunId?: string; focusedParentRunId?: string; initialRunId?: string; onTeamFollowUp?: () => void; fromTeam?: boolean; authenticationRequired?: boolean; onHide: () => void }) => {
   const inspectorId = useId();
   const { subagentsService, messageService } = useServices();
   const [worker, setWorker] = useState<SubagentDto>();
@@ -313,7 +313,7 @@ export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focuse
   const currentRunId = worker?.currentRunId;
   const activity = worker ? subagentInspectionActivity(worker, recovery, acknowledgedApproval) : undefined;
   const sequence = recovery?.latestSequence;
-  const waiting = worker?.state === 'open' && !!currentRunId && currentRunId === recovery?.runId
+  const waiting = (!initialRunId || initialRunId === currentRunId) && worker?.state === 'open' && !!currentRunId && currentRunId === recovery?.runId
     && recovery.status === 'running' && recovery.pendingApproval?.status === 'pending' && !matchesSubagentApproval(recovery, acknowledgedApproval);
   useEffect(() => {
     if (!currentRunId || sequence === undefined || waiting || authenticationRequired) return;
@@ -426,7 +426,7 @@ export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focuse
   });
 
   return <section className="subagent-inspector" aria-labelledby={`${inspectorId}-title`}>
-    <Button variant="link" className="subagent-back" onClick={onHide}>← All subagents</Button>
+    <Button variant="link" className="subagent-back" onClick={onHide}>{fromTeam ? '← Back to team' : '← All subagents'}</Button>
     <h2 className="subagent-inspector__title" id={`${inspectorId}-title`}>{worker ? subagentTaskTitle(worker) : 'Subagent'}</h2>
       {error && !authenticationRequired && <Alert variant="warning">{error}</Alert>}
       {actionNotice && <Alert variant="warning">{actionNotice}</Alert>}
@@ -438,8 +438,10 @@ export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focuse
         <div className="subagent-inspector__actions">
           {error && <Button variant="outline-secondary" onClick={refresh} disabled={busy}>Retry connection</Button>}
           {worker.state === 'open' && <>
-            {worker.currentRunId && <Button size="sm" variant="outline-secondary" disabled={controlsDisabled} onClick={stopCurrentWork}>Stop current work</Button>}
-            <Button size="sm" variant="outline-secondary" disabled={controlsDisabled} onClick={() => void closeWorker()}>Close subagent</Button>
+            {initialRunId && worker.currentRunId && worker.currentRunId !== initialRunId
+              && <p className="small">This worker has a different assignment in progress. Open the current assignment to manage it.</p>}
+            {worker.currentRunId && (!initialRunId || worker.currentRunId === initialRunId) && <Button size="sm" variant="outline-secondary" disabled={controlsDisabled} onClick={stopCurrentWork}>Stop current work</Button>}
+            <Button size="sm" variant="outline-secondary" disabled={controlsDisabled || !!(initialRunId && worker.currentRunId && worker.currentRunId !== initialRunId)} onClick={() => void closeWorker()}>Close subagent</Button>
           </>}
         </div>
         {needsRefresh && <p className="subagent-muted small" role="status">Action accepted. Refresh the activity before sending another action.</p>}
@@ -454,9 +456,11 @@ export const SubagentInspector = ({ id, initialWorker, activeParentRunId, focuse
         </details>
         </div>
         <SubagentActivityTimeline conversationId={worker.conversationId} subagentId={worker.id} runs={runs} messages={transcript} reports={reports}
-          focusedParentRunId={focusedParentRunId} onRefreshMediaUrl={refreshMediaUrl} onAllActivityChange={setShowFollowUp} />
+          initialRunId={initialRunId} focusedParentRunId={focusedParentRunId} onRefreshMediaUrl={refreshMediaUrl} onAllActivityChange={setShowFollowUp} />
         {waiting && !needsRefresh && !authenticationRequired && recovery.pendingApproval && <ToolApprovalMessage pendingApproval={recovery.pendingApproval} decisionInFlight={decision} onApprovalDecision={approve} />}
-        {worker.state === 'open' && showFollowUp ? <Form onSubmit={event => { event.preventDefault(); void followUp(); }} className="mt-3">
+        {worker.state === 'open' && onTeamFollowUp && !operation.current
+          && <Button size="sm" className="mt-2" disabled={controlsDisabled} onClick={onTeamFollowUp}>Add follow-up to plan</Button>}
+        {worker.state === 'open' && showFollowUp && (!onTeamFollowUp || !!operation.current) ? <Form onSubmit={event => { event.preventDefault(); void followUp(); }} className="mt-3">
           <Form.Group controlId={`${inspectorId}-followup`}><Form.Label>Follow up</Form.Label>
             <Form.Control as="textarea" rows={3} value={text} onChange={event => setText(event.target.value)} disabled={followUpDisabled} />
             <Form.Text>{followUpDescription}</Form.Text>

@@ -9,9 +9,32 @@ import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai
 import { DefaultChatMessageTransformer } from '../../../../transformers/default/DefaultChatMessageTransformer.js';
 import { hasToolCoordinator } from "../../../../../domain/services/runs/RunToolApprovalProviderCapability.js";
 import { TogetherLLMProvider, togetherResponsesRequest } from './TogetherLLMProvider.js';
+import { SubagentWaitSuspended } from '../../../../../domain/errors/SubagentWaitSuspended.js';
+import { SubagentBudgetAdmissionSuspended } from '../../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
+import { RunRecoveryRequiredError } from '../../../../../domain/errors/RunRecoveryRequiredError.js';
+import { VoiceContextSuspended } from '../../../../../domain/errors/VoiceContextSuspended.js';
+import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 
 describe('Together AI serverless chat', () => {
   afterEach(() => sinon.restore());
+
+  for (const signal of [
+    new SubagentWaitSuspended(['child'], 'tool_wait', undefined, 'any'),
+    new SubagentBudgetAdmissionSuspended('budget_exhausted'),
+    new RunRecoveryRequiredError(),
+    new VoiceContextSuspended('task', 'hold', 'Continue?'),
+  ]) {
+    it(`preserves ${signal.name} in buffered and streamed calls`, async () => {
+      async function* paused() { yield* []; throw signal; }
+      const provider = new TogetherLLMProvider(null!, null!,
+        { getResponseEvents: paused } as unknown as OpenAIResponsesApiService,
+        { getResponseStream: paused } as unknown as ResponsesApiStreamService, null!, null!);
+      sinon.stub(provider as unknown as { prepare: () => Promise<unknown> }, 'prepare').resolves({ params: {}, transport: {} });
+      const input = {} as LLMResponseOptions;
+      await assert.rejects(provider.getResponse(input), error => error === signal);
+      await assert.rejects(provider.getResponseStream(input).next(), error => error === signal);
+    });
+  }
 
   it('does not call discovery when disabled and limits discovery to documented Responses routes', async () => {
     const config = sinon.createStubInstance(ConfigService);

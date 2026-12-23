@@ -36,6 +36,7 @@ export interface SubagentBackendFixtureOptions {
   workflowReviewQualification?: boolean;
   workflowReviewProfile?: 'native' | 'temporal-self-hosted' | 'temporal-cloud';
   scriptedVoice?: boolean;
+  agentTeams?: boolean;
   /** Include saved facts from this disposable owner's database in live voice context. */
   liveVoiceSavedMemory?: boolean;
   spokenToolEffort?: 'low' | 'high';
@@ -144,6 +145,11 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
     const root = fileURLToPath(new URL('../../../../../../../', import.meta.url));
     const template = await readFile(join(root, 'apps/backend/config.yaml'), 'utf8');
     const env = fixtureEnvironment(template, root, directory, base);
+    if (options.agentTeams) {
+      assert(!options.liveProvider && !options.liveVoice && options.profile !== 'distributed',
+        'Team admission tests require the provider-free standalone fixture');
+      env.AGENT_TEAMS_ENABLED = 'true';
+    }
     if (options.liveVoice && options.liveVoiceSavedMemory) env.MEMORY_CONTEXT_ENABLED = 'true';
 
     if (options.profile === 'distributed') {
@@ -436,7 +442,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
 
         throw startupFailure('No committed subagent join claim observed');
       },
-      admitVoiceRun(conversationId: string, supportsSubagents?: boolean): Promise<SubagentVoiceAdmissionResult> {
+      admitVoiceRun(conversationId: string, supportsSubagents?: boolean, supportsAgentTeams?: boolean): Promise<SubagentVoiceAdmissionResult> {
         assert(!options.liveProvider, 'Voice service boundary fixture uses synthetic inference only');
         const api = apiChild ?? child;
 
@@ -464,7 +470,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
           };
 
           api.on('message', receive);
-          api.send({ type: 'voiceAdmission', requestId, conversationId, supportsSubagents });
+          api.send({ type: 'voiceAdmission', requestId, conversationId, supportsSubagents, supportsAgentTeams });
         });
       },
       async restart() {

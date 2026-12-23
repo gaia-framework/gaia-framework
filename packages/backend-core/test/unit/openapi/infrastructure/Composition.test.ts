@@ -73,10 +73,12 @@ describe('OpenAPI composition', () => {
       'subagent.created': { $ref: '#/components/schemas/CoreSubagentStateEvent' },
       'subagent.updated': { $ref: '#/components/schemas/CoreSubagentStateEvent' },
       'subagent.progress': { $ref: '#/components/schemas/CoreSubagentProgressEvent' },
+      'subagent.team.updated': { $ref: '#/components/schemas/CoreTeamUpdateEvent' },
     });
     assert(document.components?.schemas?.CoreRunRecoveryRequiredEvent);
     assert(document.components?.schemas?.CoreSubagentStateEvent);
     assert(document.components?.schemas?.CoreSubagentProgressEvent);
+    assert(document.components?.schemas?.CoreTeamUpdateEvent);
     assert(document.components?.schemas?.CoreRunCompletedEvent);
   });
 

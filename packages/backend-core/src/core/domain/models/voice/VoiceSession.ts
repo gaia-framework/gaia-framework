@@ -56,6 +56,7 @@ export interface VoiceIdentity {
   delegationMode?: VoiceDelegationMode;
   /** Client can inspect and decide child-owned approvals. Pinned at admission; legacy omission disables delegation. */
   supportsSubagents?: boolean;
+  supportsAgentTeams?: boolean;
   /** Server configuration pinned at admission and retained across recovery. Omission inherits conversation models. */
   backendModels?: { intent?: string; intentReasoningEffort?: ReasoningEffort; run?: string; runReasoningEffort?: ReasoningEffort };
   /** Pinned when the session is created; omission preserves the legacy prompt. */

@@ -1,4 +1,6 @@
 import { ConfigService } from '@gaia-framework/config';
+import type { RunExecutionAuthority } from '../../../domain/models/runs/RunExecutionSettings.js';
+import type { SubagentCompletion, SubagentFinalization } from '../../../domain/models/subagents/Subagent.js';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { SubagentBudgetLimits, SubagentModelUsage, SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
@@ -227,8 +229,13 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
     return Number(cost);
   }
 
-  beginParentFinalization(runId: string, userId: string): Promise<string[]> {
-    return this.workers.beginParentFinalization(userId, runId, new Date());
+  beginParentFinalization(runId: string, userId: string, completion: SubagentCompletion,
+    authority?: RunExecutionAuthority): Promise<SubagentFinalization> {
+    return this.workers.beginParentFinalization(userId, runId, new Date(), completion, authority);
+  }
+
+  recoverFinalization(runId: string, userId: string) {
+    return this.workers.recoverFinalization(userId, runId);
   }
 
   async getOutstandingChildRunIds(runId: string, userId: string): Promise<string[]> {
@@ -237,25 +244,23 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
     return page.items.map(item => item.runId);
   }
 
-  async park(runId: string, userId: string, childRunIds: readonly string[], _mode: 'tool_wait' | 'join'): Promise<void> {
-    await this.workers.parkWait({ userId, parentRunId: runId, childRunIds: [...childRunIds], createdAt: new Date() });
+  async park(runId: string, userId: string, childRunIds: readonly string[], reason: 'tool_wait' | 'join',
+    matchMode: 'any' | 'all', checkpointId: string, authority?: RunExecutionAuthority, decisionRevision?: number): Promise<void> {
+    await this.workers.parkWait({ userId, parentRunId: runId, childRunIds: [...childRunIds], reason,
+      matchMode: reason === 'join' ? 'all' : matchMode, checkpointId, decisionRevision, createdAt: new Date() }, authority);
   }
 
-  async isReadyToResume(runId: string, userId: string): Promise<boolean> {
-    const wait = await this.workers.getWait(userId, runId);
+  isReadyToResume(runId: string, userId: string): Promise<boolean> {
+    return this.workers.isWaitReady(userId, runId, new Date());
+  }
 
-    if (!wait) {
-      return false;
-    }
-
-    const runs = await Promise.all(wait.childRunIds.map(id => this.runs.getById(id)));
-
-    return runs.every(run => run?.userId === userId && isTerminalRun(run))
-      || await this.progress?.hasPending(userId, runId, wait.childRunIds) === true;
+  async notifyWaitRegistered(runId: string, userId: string): Promise<void> {
+    if (await this.isReadyToResume(runId, userId)) this.progress?.requestDispatch?.();
   }
 
   async onRunTerminal(runId: string, userId: string): Promise<void> {
     const worker = await this.workers.settleRun(userId, runId, new Date());
+    if (worker) this.progress?.requestDispatch?.();
     const admission = worker ? await this.workers.getAdmission(userId, runId) : undefined;
 
     if (worker) await this.subagents.publishState(worker, admission?.parentRunId);

@@ -15,6 +15,7 @@ export interface SubagentVoiceAdmissionResult {
 export async function admitSubagentFixtureVoiceRun(
   conversationId: string,
   supportsSubagents: boolean | undefined,
+  supportsAgentTeams: boolean | undefined,
   services: {
     conversations: ConversationRepository;
     messages: MessageRepository;
@@ -38,6 +39,7 @@ export async function admitSubagentFixtureVoiceRun(
     epoch: 1,
     generation: 1,
     ...(supportsSubagents === undefined ? {} : { supportsSubagents }),
+    ...(supportsAgentTeams === undefined ? {} : { supportsAgentTeams }),
     modelId: 'subagent-fixture/voice-boundary',
     voice: 'fixture',
     tools,
@@ -84,6 +86,7 @@ export async function admitSubagentFixtureVoiceRun(
     taskRevision: 1,
     tools,
     supportsSubagents,
+    supportsAgentTeams,
   });
 
   assert.equal(admitted.runId, runId);

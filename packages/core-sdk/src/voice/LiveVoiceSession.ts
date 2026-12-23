@@ -50,7 +50,7 @@ export class LiveVoiceSession {
     tools?: Array<{ name: string }>;
     voiceInstructions?: string;
     delegationMode?: VoiceDelegationMode;
-    clientCapabilities?: { transports: Array<'websocket' | 'webrtc'>; subagents?: boolean }
+    clientCapabilities?: { transports: Array<'websocket' | 'webrtc'>; subagents?: boolean; agentTeams?: boolean }
   }): void {
     if (this.configured || this.closing)
       throw new Error('Voice connection is already configured');

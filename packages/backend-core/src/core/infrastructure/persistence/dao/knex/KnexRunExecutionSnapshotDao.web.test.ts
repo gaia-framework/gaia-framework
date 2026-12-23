@@ -1,3 +1,5 @@
+import { up as teamUp } from '../../db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as waitUp } from '../../db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import assert from 'node:assert/strict';
 import createKnex, { type Knex } from 'knex';
 import sinon from 'sinon';
@@ -36,6 +38,13 @@ describe('KnexRunExecutionSnapshotDao verifier policy persistence', () => {
       table.string('parentRunId').primary();
       table.string('userId').notNullable();
     });
+    await db.schema.alterTable('subagent_waits', table => table.bigInteger('timeoutAt').nullable());
+    await db.schema.createTable('subagent_observations', table => {
+      table.string('parentRunId'); table.string('childRunId'); table.string('userId');
+    });
+    await db.schema.createTable('users', table => table.string('id').primary());
+    await teamUp(db);
+    await waitUp(db);
     await db.schema.createTable('subagent_wait_runs', table => {
       table.string('parentRunId').notNullable();
       table.string('childRunId').notNullable();

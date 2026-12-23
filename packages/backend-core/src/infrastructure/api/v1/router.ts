@@ -1,5 +1,6 @@
 import { IdentityRouter, NamedIdentityRouter } from '../../../core/infrastructure/api/v1/routers/identity/IdentityRouter.js';
 import { ProjectsRouter } from '../../../core/infrastructure/api/v1/routers/projects/ProjectsRouter.js';
+import { AgentTeamsRouter } from '../../../core/infrastructure/api/v1/routers/subagents/AgentTeamsRouter.js';
 import { SubagentsRouter } from '../../../core/infrastructure/api/v1/routers/subagents/SubagentsRouter.js';
 import express from 'express';
 import { MediaRouter } from '../../../core/infrastructure/api/v1/routers/media/library/MediaRouter.js';
@@ -141,6 +142,7 @@ export default () => {
   router.use('/connected-devices', compression(), connectedDevicesRouter.router);
   router.use('/realtime-media', realtimeMediaRouter.router);
   router.use('/runs', authMiddleware.authenticate, runsRouter.router);
+  router.use('/agent-teams', authMiddleware.authenticate, container.get(AgentTeamsRouter).router);
   router.use('/subagents', authMiddleware.authenticate, container.get<SubagentsRouter>(CoreTypes.SubagentsRouter).router);
   router.use('/tasks', compression(), authMiddleware.authenticate, taskDefinitionsRouter.router);
   router.use('/me', container.get(DelegationRouter).router);

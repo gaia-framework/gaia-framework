@@ -1,6 +1,5 @@
 import { inject, injectable } from "inversify";
 import { RunInspectionService } from '../../../../../application/services/runs/RunInspectionService.js';
-import { evaluationSample } from '../../../../../application/services/runs/evaluationSample.js';
 import { recordTelemetry } from '../../../../../domain/ports/metrics/recordTelemetry.js';
 import type { MetricsService } from '../../../../../domain/ports/metrics/MetricsService.js';
 import { ConversationInspectionId, ConversationInspectionQuery, ExperienceSchema, FeedbackSchema, RunInspectionIdSchema } from '../../requests/runs/RunInspectionRequestSchema.js';
@@ -256,11 +255,14 @@ export class RunsController {
 
     if (!this.inspection) return res.status(501).json({ error: 'Run inspection is unavailable' });
 
+    if (sample) {
+      const evidence = await this.inspection.sample(req.userId, id.data);
+      return evidence ? res.json(evidence) : res.status(404).json({ error: 'Run not found' });
+    }
+
     const result = await this.inspection.inspect(req.userId, id.data);
 
     if (!result) return res.status(404).json({ error: 'Run not found' });
-
-    if (sample) return res.json(evaluationSample(result));
 
     return res.json({ ...result, feedbackEnabled: this.feedbackEnabled() });
   }

@@ -2,6 +2,8 @@ import { expect } from "chai";
 import sinon from "sinon";
 import { LLMResponseIncompleteError } from "../../../domain/errors/LLMResponseIncompleteError.js";
 import { VoiceContextSuspended } from "../../../domain/errors/VoiceContextSuspended.js";
+import { SubagentWaitSuspended } from '../../../domain/errors/SubagentWaitSuspended.js';
+import { SubagentBudgetAdmissionSuspended } from '../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
 import { OperationCancelledError } from "../../../domain/errors/OperationCancelledError.js";
 import { ChatCompletionStreamService } from "./ChatCompletionStreamService.js";
 import {
@@ -84,6 +86,8 @@ describe("ChatCompletionStreamService", () => {
     });
 
   for (const failure of [
+    new SubagentWaitSuspended(['child'], 'tool_wait', undefined, 'any'),
+    new SubagentBudgetAdmissionSuspended('budget_exhausted'),
     new RunContextManagementError('compaction_failed'),
     new RunContextManagementError('continuation_unavailable'),
     new RunRecoveryRequiredError(),
@@ -549,6 +553,33 @@ describe("ChatCompletionStreamService", () => {
     );
   });
 
+  for (const [status, code] of [[429, 'provider_rate_limited'], [404, 'provider_request_rejected']] as const) {
+    it(`retains safe HTTP ${status} after a tool batch without retrying it`, async () => {
+      const logger = loggerStub();
+      const execute = sinon.stub().resolves({ ok: true });
+      const service = new ChatCompletionStreamService({ execute } as never, logger, toolProcessorStub() as never);
+      const createStream = sinon.stub().rejects(Object.assign(new Error('private vendor payload'), { status }));
+      const events = await collect(service.getResponseStream(createStream, toolCallStream('lookup'), [], 'model', [],
+        testCodec, testDecoder, 'owner', undefined, undefined, { userId: 'owner', subagentCoordination: true }));
+      expect(events.at(-1)).to.deep.include({ type: 'error', code });
+      expect(JSON.stringify([events, logger.error.args])).not.to.include('private vendor payload');
+      sinon.assert.calledOnce(createStream);
+      sinon.assert.calledOnce(execute);
+    });
+  }
+
+  it('reports only a bounded category when a stream rejects a generated tool call', async () => {
+    const logger = loggerStub();
+    const service = new ChatCompletionStreamService({ execute: sinon.stub() } as never, logger, toolProcessorStub() as never);
+    const providerError = Object.assign(new Error('private message'), {
+      error: { code: 'tool_use_failed', failed_generation: 'private output' },
+    });
+    const stream = (async function*() { yield* []; throw providerError; })();
+    await collect(service.getResponseStream(sinon.stub(), stream, [], 'model', [], testCodec, testDecoder, 'owner', undefined));
+    sinon.assert.calledOnceWithExactly(logger.error, 'Chat-completion streaming failed.',
+      { category: 'Error', reason: 'tool_generation_failed' });
+  });
+
   it("allows a final stream after the configured tool-call turn", async () => {
     const execute = sinon.stub().resolves({ ok: true });
     const service = new ChatCompletionStreamService(
@@ -689,6 +720,8 @@ describe("ChatCompletionStreamService", () => {
       }),
     };
     const createStream = sinon.stub().resolves(streamOf(
+      { choices: [{ delta: { reasoning_content: "After " }, finish_reason: null }] },
+      { choices: [{ delta: { reasoning_content: "approval" }, finish_reason: null }] },
       { choices: [{ delta: { content: "Finished" }, finish_reason: null }] },
       { choices: [{ delta: {}, finish_reason: "stop" }] },
     ));
@@ -712,7 +745,14 @@ describe("ChatCompletionStreamService", () => {
       "conversation-1",
       undefined,
       { runId: "run-1", userId: "user-1", conversation: { id: "conversation-1" } },
-      { runId: "run-1", approvalResumeCheckpoint: checkpoint },
+      {
+        runId: "run-1",
+        approvalResumeCheckpoint: checkpoint,
+        assistantContentPrefix: [
+          { type: "reasoning_text", contentItemId: "gaia_reasoning_1", text: "Before" },
+          { type: "reasoning_text", contentItemId: "gaia_reasoning_7", text: "Before approval" },
+        ],
+      },
     ));
 
     sinon.assert.calledOnce(chatCompletionService.resumeToolCompletionResponse);
@@ -722,7 +762,16 @@ describe("ChatCompletionStreamService", () => {
       { role: "user", content: "Run it" },
       ...resumedMessages,
     ]);
-    expect(events.at(-1)).to.deep.include({ type: "message.completed" });
+    const deltas = events.filter(event => event.type === "message.reasoning_text.delta");
+    expect(deltas).to.have.length(2);
+    for (const delta of deltas) expect(delta).to.include({ contentItemId: "gaia_reasoning_8" });
+    expect(events.at(-1)).to.deep.nested.include({
+      type: "message.completed",
+      "message.content": [
+        { type: "reasoning_text", contentItemId: "gaia_reasoning_8", text: "After approval" },
+        { type: "text", contentItemId: "gaia_text_1", text: "Finished" },
+      ],
+    });
   });
 
   it("counts restored tool turns against the streaming iteration limit", async () => {

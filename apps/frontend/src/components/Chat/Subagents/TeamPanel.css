@@ -1,0 +1,180 @@
+.team-panel {
+  display: grid;
+  gap: .9rem;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+  color: var(--subagent-text);
+}
+.team-panel h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: .5rem 0 0;
+}
+.team-panel p {
+  margin: .4rem 0;
+  white-space: pre-wrap;
+}
+.team-panel .team-muted,
+.team-panel time {
+  font-size: .8rem;
+  color: var(--subagent-muted);
+}
+.team-summary progress {
+  accent-color: var(--subagent-success-text);
+  width: 100%;
+  height: .6rem;
+  display: block;
+  margin: .6rem 0;
+}
+.team-line,
+.team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .6rem;
+}
+.team-line { justify-content: space-between; }
+.team-tag {
+  text-transform: capitalize;
+  display: inline-block;
+  border-radius: .4rem;
+  padding: .2rem .5rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--subagent-neutral-text);
+  background: var(--subagent-neutral-fill);
+}
+.team-tag:is([data-state="active"], [data-state="assigned"], [data-state="ready"]) {
+  color: var(--subagent-info-text);
+  background: var(--subagent-info-fill);
+}
+.team-tag:is([data-state="accepted"], [data-state="complete"]) {
+  color: var(--subagent-success-text);
+  background: var(--subagent-success-fill);
+}
+.team-tag:is([data-state="failed"], [data-state="abandoned"], [data-state="cancelled"]) {
+  color: var(--subagent-danger-text);
+  background: var(--subagent-danger-fill);
+}
+.team-tag:is([data-state="review"], [data-state="blocked"], [data-state="partial"]),
+.team-needs {
+  color: var(--subagent-warning-text);
+  background: var(--subagent-warning-fill);
+}
+.team-needs {
+  padding: .4rem .6rem;
+  border-radius: .4rem;
+  font-size: .85rem;
+}
+.team-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-card {
+  border-radius: .7rem;
+  border: 1px solid var(--subagent-border);
+  padding: .85rem;
+  background: var(--subagent-surface);
+  margin-top: .7rem;
+}
+.team-reason {
+  border-inline-start: .2rem solid var(--subagent-border);
+  padding-inline-start: .5rem;
+}
+.team-record,
+.team-panel details {
+  margin-top: .6rem;
+  padding-top: .5rem;
+  border-top: 1px solid var(--subagent-border);
+}
+.team-panel summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.team-panel details[open] > summary {
+  margin-bottom: .5rem;
+}
+.team-open {
+  background: transparent;
+  border: 0;
+  color: var(--subagent-info-text);
+  text-align: start;
+  padding: .4rem 0;
+  font-weight: 500;
+}
+.team-open:disabled { opacity: .6; }
+.team-open:hover { text-decoration: underline; }
+.team-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .65rem;
+}
+.team-panel .form-control,
+.team-panel .form-select {
+  color: var(--subagent-text);
+  background-color: var(--subagent-surface);
+  border-color: var(--subagent-border);
+}
+.team-panel .team-map {
+  margin: 0 0 .8rem;
+  border-top: none;
+  padding: 0;
+}
+.team-edge {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+  margin: .5rem 0;
+}
+.team-edge > div {
+  display: grid;
+  gap: .35rem;
+}
+.team-edge button {
+  border: 1px solid transparent;
+  padding: .5rem;
+  overflow-wrap: anywhere;
+}
+.team-edge button:hover { border-color: currentColor; }
+.team-card:focus { outline: 2px solid var(--subagent-info-text); }
+.team-panel .btn-outline-secondary {
+  --bs-btn-color: var(--subagent-muted);
+  --bs-btn-border-color: var(--subagent-border);
+}
+.team-panel .form-control::placeholder { color: var(--subagent-muted); }
+.team-panel button:focus-visible,
+.team-panel summary:focus-visible {
+  outline: 2px solid var(--subagent-info-text);
+  outline-offset: .15rem;
+}
+.team-plan-picker.form-select {
+  background-color: var(--subagent-surface);
+  border-color: var(--subagent-border);
+  color: var(--subagent-text);
+  min-height: 2.5rem;
+  text-overflow: ellipsis;
+}
+.team-panel .team-edge button { line-height: 1.3; font-size: .85rem; text-transform: none; }
+.team-panel .team-edge :is(span, small) { display: block; font-weight: 400; margin-top: .15rem; }
+.team-panel .team-edge small { text-transform: capitalize; }
+.team-panel .form-check-label { cursor: pointer; margin-bottom: .35rem; }
+.team-panel .team-open, .team-panel summary { min-height: 2.25rem; }
+.team-panel .team-fields :is(.form-select, input.form-control) { min-height: 2.5rem; }
+.team-panel .team-card { scroll-margin-block: 1rem; }
+.team-panel .team-line > * { min-width: 0; }
+.team-panel .team-media { max-height: 14rem; overflow: auto; overscroll-behavior: contain; }
+.team-media li + li { border-top: 1px solid var(--subagent-border); }
+.team-media button { width: 100%; }
+.team-worker { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.team-worker + .team-worker { margin-top: .6rem; }
+.team-worker .subagent-activity__task { font-size: .9rem; }
+.team-worker .subagent-activity__update { color: var(--subagent-muted); }
+.team-dependency { padding-block: .35rem; border-top: 1px solid var(--subagent-border); }
+.team-dependency details { margin: 0; padding: 0 0 0 1.5rem; border-top: 0; font-size: .85rem; }
+.team-dependency span.team-muted { text-transform: capitalize; }
+.team-panel .team-dependency .form-check-label { display: block; margin: 0; }
+.team-summary .team-open:last-child { margin-inline-start: auto; }

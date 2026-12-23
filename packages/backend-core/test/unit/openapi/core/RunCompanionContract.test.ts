@@ -64,7 +64,7 @@ describe('Run companion authorization and wire contract', () => {
     const api = express().use(express.json(), (req, _res, next) => {
       if (authenticated) Object.assign(req, { userId: 'owner' });
       next();
-    }, new RunsRouter(unused(), unused(), service).router);
+    }, new RunsRouter(unused(), unused(), service, unused()).router);
     return { api, director, decisions, getById, getConversation, getMessage, run, trigger };
   }
 

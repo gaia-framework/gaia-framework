@@ -240,11 +240,19 @@ function isReasoningContentItem(item: RenderableContentItem): item is TextConten
   return item.type === 'reasoning_text';
 }
 
-function getReasoningOrdinal(
-  index: number,
-  items: RenderableContentItem[],
-) {
-  return items.slice(0, index + 1).filter(isReasoningContentItem).length;
+// Older resumed streams can reuse an ID. Give each occurrence its own toggle
+// and keep it stable if an image or a tool is inserted before it.
+function indexReasoningBlocks(items: RenderableContentItem[]) {
+  const blocks = new Map<number, { key: string; ordinal: number }>();
+  const occurrences = new Map<string, number>();
+  items.forEach((item, index) => {
+    if (!isReasoningContentItem(item)) return;
+    const id = item.contentItemId ?? '';
+    const occurrence = (occurrences.get(id) ?? 0) + 1;
+    occurrences.set(id, occurrence);
+    blocks.set(index, { key: `reasoning-${occurrence}-${id}`, ordinal: blocks.size + 1 });
+  });
+  return blocks;
 }
 
 const normalizeReasoningText = (text?: string) => (text ?? '').replace(/\s+/g, ' ').trim();
@@ -444,7 +452,8 @@ const Message: React.FC<MessageProps> = ({
   const playbackActive = playback.status !== 'idle' || callReplay.playing || callReplay.loading;
   const playbackLabel = getMessagePlaybackLabel(playbackActive, playback.status === 'loading' || callReplay.loading, Boolean(recordedAudio), isLiveCaption);
   const transientReasoningText = getTransientReasoningText(message, renderableContentItems, showReasoningText);
-  const reasoningBlockCount = renderableContentItems.filter(isReasoningContentItem).length + (transientReasoningText ? 1 : 0);
+  const reasoningBlocks = indexReasoningBlocks(renderableContentItems);
+  const reasoningBlockCount = reasoningBlocks.size + (transientReasoningText ? 1 : 0);
 
   const toggleReasoningBlock = (reasoningKey: string) => {
     setExpandedReasoningKeys((currentKeys) => {
@@ -512,12 +521,8 @@ const Message: React.FC<MessageProps> = ({
     }
 
     if (isReasoningContentItem(item)) {
-      const reasoningOrdinal = getReasoningOrdinal(index, renderableContentItems);
-      return renderReasoningBlock(
-        item.text,
-        item.contentItemId ? `${item.type}-${item.contentItemId}` : `${item.type}-${index}`,
-        reasoningBlockCount > 1 ? ` (${reasoningOrdinal})` : undefined,
-      );
+      const block = reasoningBlocks.get(index)!;
+      return renderReasoningBlock(item.text, block.key, reasoningBlockCount > 1 ? ` (${block.ordinal})` : undefined);
     }
 
     if (isToolInvocationContentItem(item)) {
@@ -569,7 +574,8 @@ const Message: React.FC<MessageProps> = ({
           if (item.type === 'image_group') return renderContentItem(item, index);
 
           const annotation = contentAnnotations?.get(item);
-          const key = item.type === 'tool_invocation' ? item.toolInvocationId : item.contentItemId;
+          const key = reasoningBlocks.get(index)?.key
+            ?? (item.type === 'tool_invocation' ? item.toolInvocationId : item.contentItemId);
 
           return <React.Fragment key={key ?? `${item.type}-${index}`}>
             {annotation?.before}

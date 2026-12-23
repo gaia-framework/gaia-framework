@@ -1,4 +1,8 @@
+import { up as teamUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as waitUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import 'reflect-metadata';
+import { KnexAgentTeamRepository } from '../../../../src/core/infrastructure/persistence/repositories/subagents/KnexAgentTeamRepository.js';
+import { linkTeamAssignment } from '../../../../src/core/infrastructure/persistence/repositories/subagents/agentTeamFinalization.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import createKnex, { type Knex } from 'knex';
@@ -20,9 +24,13 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
     const env = resources.environment;
     database = createKnex({ client: 'pg', connection: { host: env.POSTGRES_DATABASE_URL,
       port: Number(env.POSTGRES_PORT), user: env.POSTGRES_USER, password: env.POSTGRES_PASSWORD,
-      database: env.POSTGRES_DATABASE_NAME }, pool: { min: 0, max: 1 } });
+      database: env.POSTGRES_DATABASE_NAME }, pool: { min: 0, max: 3 } });
     await database.schema.createTable('runs', table => {
       table.uuid('id').primary();
+      table.uuid('parentRunId');
+      table.uuid('subagentId');
+      table.uuid('resultMessageId');
+      table.timestamp('completedAt');
       for (const column of ['userId', 'conversationId', 'triggerMessageId', 'status', 'statusDetail', 'engineType']) table.string(column);
       for (const column of ['createdAt', 'updatedAt', 'cancelRequestedAt']) table.timestamp(column, { useTz: true });
     });
@@ -34,6 +42,18 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
       table.uuid('runId').primary(); table.string('ownerId'); table.timestamp('expiresAt', { useTz: true });
     });
     await database.schema.createTable('subagent_waits', table => { table.uuid('parentRunId').primary(); table.string('userId'); });
+    await database.schema.alterTable('subagent_waits', table => table.bigInteger('timeoutAt').nullable());
+    await database.schema.createTable('subagent_observations', table => {
+      table.uuid('parentRunId'); table.uuid('childRunId'); table.string('userId');
+    });
+    await database.schema.createTable('users', table => table.string('id').primary());
+    await database.schema.createTable('subagent_roots', table => {
+      table.uuid('rootRunId').primary();
+      table.string('userId');
+      table.timestamp('admissionClosedAt');
+    });
+    await teamUp(database);
+    await waitUp(database);
     await database.schema.createTable('subagent_wait_runs', table => { table.uuid('parentRunId'); table.uuid('childRunId'); });
     await database.schema.createTable('subagent_reports', table => {
       table.uuid('id').primary(); table.string('userId'); table.uuid('parentRunId'); table.uuid('childRunId'); table.string('deliveredBy');
@@ -43,6 +63,47 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
   after(async () => {
     await database?.destroy();
     await resources?.close();
+  });
+
+  it('repairs a missed assignment settlement once across competing team dispatchers', async () => {
+    const userId = randomUUID();
+    const rootRunId = randomUUID();
+    const childRunId = randomUUID();
+    const subagentId = randomUUID();
+    const owner = { userId, rootRunId, actor: 'lead' as const };
+    const teams = new KnexAgentTeamRepository(database);
+    await database('users').insert({ id: userId });
+    await database('runs').insert({ id: rootRunId, userId, status: 'running' });
+    await teams.execute({
+      ...owner, idempotencyKey: 'plan', hash: 'one',
+      command: {
+        kind: 'plan', objective: 'Check references', roles: [{ key: 'reader', name: 'Reader' }],
+        limits: { maxTasks: 2, maxDependencies: 2, maxAttempts: 2, maxNotes: 2, messaging: false },
+        tasks: [{ key: 'A', role: 'reader', instructions: 'Check references', acceptance: 'Citations', dependsOn: [] }],
+      },
+    });
+
+    await database.transaction(async trx => {
+      await trx('runs').insert({ id: childRunId, parentRunId: rootRunId, subagentId, userId, status: 'running' });
+      await linkTeamAssignment(trx, {
+        ...owner, idempotencyKey: 'assign', hash: 'two',
+        command: { kind: 'assign', key: 'A', assignment: { expectedTaskRevision: 2, expectedBindingRevision: 1, inputs: [] } },
+      }, subagentId, childRunId);
+    });
+
+    assert.deepEqual(await teams.reconcilePending(10), []);
+    await database('runs').where({ id: childRunId }).update({ status: 'completed', completedAt: new Date(), resultMessageId: randomUUID() });
+    const recovered = await Promise.all([teams.reconcilePending(10), teams.reconcilePending(10)]);
+
+    assert.equal(recovered.flat().length, 1);
+    assert.equal(recovered.flat()[0].tasks[0].state, 'review');
+    assert.equal((await teams.events(userId, rootRunId, 0, 10)).items.length, 3);
+    assert.equal(await teams.get(randomUUID(), rootRunId), undefined);
+
+    await database('runs').where({ id: rootRunId }).update({ status: 'cancelled' });
+    assert.equal((await teams.reconcilePending(10))[0].status, 'cancelled');
+    await database('runs').whereIn('id', [rootRunId, childRunId]).delete();
+    assert.deepEqual(await database('subagent_board_events').where({ rootRunId }), []);
   });
 
   it('filters parked and unrelated snapshots before the batch limit while preserving cancellations and generic recovery', async () => {

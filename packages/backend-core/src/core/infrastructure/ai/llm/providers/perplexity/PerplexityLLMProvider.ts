@@ -23,6 +23,11 @@ import { estimatePerplexityWindow, PerplexityCatalog } from './PerplexityCatalog
 @injectable()
 export class PerplexityLLMProvider extends BaseLLMProvider {
   readonly id = 'perplexity';
+
+  supportsBoundedSubagentExecution(model: string): boolean {
+    return model.startsWith(this.id + '/');
+  }
+
   readonly estimateContextWindow = estimatePerplexityWindow;
   private readonly catalog = new PerplexityCatalog();
 

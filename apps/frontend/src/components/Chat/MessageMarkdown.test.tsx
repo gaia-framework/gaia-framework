@@ -4,7 +4,7 @@ import type { ChatMessage } from '../../types';
 import Message from './Messages/Message';
 
 vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
-  mediaService: { getMedia: vi.fn() },
+  mediaService: { getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({ models: [] }) },
   speechService: { synthesize: vi.fn() },
   realtimeService: { getEntryReplay: vi.fn() },
 }) }));

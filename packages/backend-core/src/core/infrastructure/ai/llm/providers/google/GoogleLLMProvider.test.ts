@@ -796,6 +796,31 @@ describe("GoogleLLMProvider", () => {
     ).to.equal(false);
   });
 
+  it("uses a fresh reasoning ID for deltas, completion and the saved message after a wait", async () => {
+    const provider = createProvider({
+      getModelResponseStream: sinon.stub().resolves(chunks([{
+        responseId: 'resumed',
+        candidates: [{
+          content: { role: 'model', parts: [{ thought: true, text: 'Checking.' }, { text: 'Done.' }] },
+          finishReason: 'STOP',
+        }],
+      }])),
+    }, [{ type: 'text', text: 'Done.' }]);
+    const earlier = { type: 'reasoning_text' as const, contentItemId: 'gaia_reasoning_4', text: 'Earlier.' };
+    const events = [];
+    for await (const event of provider.getResponseStream({ ...options(), assistantContentPrefix: [earlier] })) {
+      events.push(event);
+    }
+    const id = 'gaia_reasoning_5';
+    for (const type of ['message.reasoning_text.delta', 'message.reasoning_text.done']) {
+      expect(events.find(event => event.type === type)).to.have.property('contentItemId', id);
+    }
+    expect(events.at(-1)).to.have.deep.nested.property('message.content', [
+      earlier, { type: 'reasoning_text', contentItemId: id, text: 'Checking.' },
+      { type: 'text', text: 'Done.', contentItemId: 'gaia_text_1' },
+    ]);
+  });
+
   it("preserves recovered pre-approval text and uses a distinct resumed stream id", async () => {
     const provider = createProvider(
       {

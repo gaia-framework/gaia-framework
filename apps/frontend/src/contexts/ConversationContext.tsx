@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import React from 'react';
 import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 
@@ -10,7 +11,7 @@ interface ConversationContextValue {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: DelegationSettings; projectId?: string }
   ) => Promise<string>;
   setConversationProject: (id: string, projectId: string | null) => void;
   removeConversation: (id: string) => Promise<void>;

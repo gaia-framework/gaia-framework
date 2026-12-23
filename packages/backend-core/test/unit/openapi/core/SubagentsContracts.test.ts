@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { AgentTeamAppService } from '../../../../src/core/application/services/subagents/AgentTeamAppService.js';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import nodeMocksHttp from 'node-mocks-http';
@@ -44,7 +45,10 @@ describe('Subagent HTTP contracts', () => {
   }
   function fixture() {
     const service = sandbox.createStubInstance(SubagentAppService);
-    return { service, controller: new SubagentsController(service) };
+    const teams = sinon.createStubInstance(AgentTeamAppService);
+    teams.summary.resolves({});
+
+    return { service, controller: new SubagentsController(service, teams) };
   }
   function request(options: Record<string, unknown> = {}) {
     return nodeMocksHttp.createRequest<AuthenticatedRequest>({ userId: 'owner-example',

@@ -3,7 +3,7 @@ import { isMemoryToolReference } from '../../../../domain/services/memory/FreshC
 import type { ToolAvailabilityService } from '../../../../domain/ports/services/tools/ToolAvailabilityService.js';
 import type { Assistant } from '../../../../domain/models/assistants/Assistant.js';
 import type { Conversation } from '../../../../domain/models/conversation/Conversation.js';
-import { isSubagentTool, SUBAGENT_TOOL_NAMES } from '../../../../domain/models/subagents/DelegationSettings.js';
+import { isSubagentTool, coordinationTools } from '../../../../domain/models/subagents/DelegationSettings.js';
 import { SubagentPolicyResolver } from '../../../policies/subagents/SubagentPolicyResolver.js';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../../infrastructure/di/types.js';
@@ -41,7 +41,8 @@ export class VoiceToolSelection {
     supportsSubagents: boolean,
     conversation: Conversation,
     assistant: Assistant | null | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    supportsTeams = false,
   ) {
     if (!this.availability || !this.catalog.schemas)
       throw new Error('Hosted voice delegation requires a scoped tool catalog');
@@ -52,7 +53,7 @@ export class VoiceToolSelection {
     let requested = selectedTools?.filter(tool => !isSubagentTool(tool.name));
     if (allowChildren) {
       const selected = requested ?? [...this.catalog.names('implicit')].filter(name => !isSubagentTool(name)).map(name => ({ name }));
-      requested = [...selected, ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))];
+      requested = [...selected, ...coordinationTools(supportsTeams && (conversation.delegation ?? assistant?.delegation)?.mode === 'team').map(name => ({ name }))];
     }
 
     const allowed = await this.availability.resolveForUser(userId, requested, conversationId);

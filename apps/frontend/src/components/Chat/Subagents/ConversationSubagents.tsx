@@ -9,6 +9,7 @@ import type { ChatMessage } from '../../../types';
 import { SubagentConversationContext, type SubagentTaskGroupsActivity } from './SubagentConversationContext';
 import { SubagentInspector, SubagentWorkerList, subagentSummary } from './SubagentsPanel';
 import { uniqueSubagents } from './subagentAssignments';
+import { TeamPanel } from './TeamPanel';
 import { SubagentSessionNotice } from './SubagentSessionNotice';
 
 const noFocusedWorkers: SubagentDto[] = [];
@@ -18,6 +19,8 @@ interface Navigation {
   expanded: boolean;
   parentId?: string;
   workerId?: string;
+  assignmentId?: string;
+  followUpFor?: string;
 }
 
 interface ConversationSubagentsProps {
@@ -35,7 +38,7 @@ interface ConversationSubagentsProps {
   onRetryHistory?: () => void;
 }
 
-/** Every entry point lists the same workers; a response supplies assignment focus only. */
+/** Scope a plan to its participants while keeping historical workers available for follow-up. */
 export const ConversationSubagents = ({
   conversationId, parents, activeRunId, messages, children,
   embedded = false, onInspectionChange, titles, activity, historyAuthenticationRequired, onRetryHistory,
@@ -91,10 +94,15 @@ export const ConversationSubagents = ({
   useEffect(() => () => request.current?.abort(), [conversationId]);
 
   const close = () => setNavigation(value => ({ ...value, expanded: false }));
-  const visibleGroups = groups.filter(group => group.workers.length || group.error);
+  const visibleGroups = groups.filter(group => group.workers.length || group.error || group.team || group.teamMode);
+  const plans = visibleGroups.filter(group => group.team || (group.teamMode && ['queued', 'running'].includes(group.run.status)));
+  const activeTeam = plans.find(group => group.run.id === activeParent?.id);
+  const plan = current.parentId !== undefined ? plans.find(group => group.run.id === current.parentId) : activeTeam ?? plans[0];
   const selectedWorkers = uniqueSubagents(visibleGroups.flatMap(group => group.workers));
   const focusedWorkers = groups.find(group => group.run.id === current.parentId)?.workers ?? noFocusedWorkers;
-  const total = selectedWorkers.length;
+  const participants = plan ? uniqueSubagents(plan.workers) : selectedWorkers;
+  const total = participants.length;
+  const returnTo = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if ((!embedded && !drawerEntered) || !current.expanded || current.workerId || !current.parentId || focusParent.current !== current.parentId) return;
@@ -108,13 +116,16 @@ export const ConversationSubagents = ({
   useEffect(() => { onInspectionChange?.(current.expanded); }, [current.expanded, onInspectionChange]);
   const backToGroups = () => {
     focusWorker.current = current.workerId;
-    setNavigation(value => ({ ...value, workerId: undefined }));
+    setNavigation(value => ({ ...value, workerId: undefined, assignmentId: undefined }));
     if (!authenticationRequired) retry();
   };
 
   useEffect(() => {
     if (current.workerId || !focusWorker.current) return;
-    workerButtons.current.get(focusWorker.current)?.focus();
+    const source = returnTo.current;
+    if (source?.isConnected && !source.closest('[hidden]')) source.focus();
+    else workerButtons.current.get(focusWorker.current)?.focus();
+    returnTo.current = null;
     focusWorker.current = undefined;
   }, [current.workerId]);
 
@@ -124,32 +135,51 @@ export const ConversationSubagents = ({
     lookupNotice = lookup.error
       ? <Alert variant="warning">{lookup.error} <Button variant="link" onClick={() => open(current.parentId)}>Retry</Button></Alert>
       : <p role="status">Loading task activity…</p>;
+  const inspect = (workerId: string, assignmentId?: string) => {
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (scope.current === conversationId) setNavigation({
+      conversationId, parentId: plan?.run.id ?? current.parentId, workerId, assignmentId, expanded: true,
+    });
+  };
+  const agents = <>
+    <p className="subagent-overview-summary" role="status">{subagentSummary(participants)}
+      <span>Each subagent appears once. Open one to see its assignments, progress and results.</span></p>
+    <SubagentWorkerList workers={participants} buttonRefs={workerButtons.current} onSelect={inspect} />
+    {!plan && selectedWorkers.length > 0 && <p className="subagent-muted small mt-3">Subagents from recent conversation tasks. Message buttons focus the matching assignment in details.</p>}
+  </>;
   const details = <>
     {authenticationRequired && sessionNotice}
     {activeParentError && !authenticationRequired && <Alert variant="warning">{activeParentError} <Button variant="link" size="sm" onClick={retryActiveParent}>Retry</Button></Alert>}
-    {current.workerId ? <SubagentInspector key={`${conversationId}:${current.workerId}`} id={current.workerId} initialWorker={selectedWorkers.find(worker => worker.id === current.workerId)} activeParentRunId={activeParent?.id}
-      focusedParentRunId={focusedWorkers.some(worker => worker.id === current.workerId) ? current.parentId : undefined} authenticationRequired={authenticationRequired} onHide={backToGroups} /> : <>
-          <p className="subagent-overview-summary" role="status">{subagentSummary(selectedWorkers)}
-            <span>Each subagent appears once. Open one to see its assignments, progress and results.</span></p>
-            <SubagentWorkerList workers={selectedWorkers} buttonRefs={workerButtons.current} onSelect={workerId => {
-              if (scope.current === conversationId) setNavigation({ conversationId, parentId: current.parentId, workerId, expanded: true });
-            }} />
+    {current.workerId && <SubagentInspector key={`${conversationId}:${current.workerId}`} id={current.workerId} initialWorker={selectedWorkers.find(worker => worker.id === current.workerId)} activeParentRunId={activeTeam ? undefined : activeParent?.id}
+      initialRunId={current.assignmentId} fromTeam={!!plan}
+      onTeamFollowUp={activeTeam ? () => setNavigation({ conversationId, parentId: activeTeam.run.id, followUpFor: current.workerId, expanded: true }) : undefined}
+      focusedParentRunId={focusedWorkers.some(worker => worker.id === current.workerId) ? current.parentId : undefined} authenticationRequired={authenticationRequired} onHide={backToGroups} />}
+    <div hidden={!!current.workerId}>
+          {plans.length > 0 && <select aria-label="Team plan" className="team-plan-picker form-select form-select-sm mb-3"
+            value={plan?.run.id ?? ''} onChange={event => setNavigation({ conversationId, parentId: event.target.value, expanded: true })}>
+            <option value="">All conversation agents</option>
+            {plans.map((group, index) => <option key={group.run.id} value={group.run.id}>
+              {group.team?.objective ? group.team.objective.slice(0, 64) + ' · ' : ''}
+              {group.run.createdAt ? new Date(group.run.createdAt).toLocaleString() : 'Plan ' + (index + 1)} · {group.team?.status ?? 'No plan yet'}
+            </option>)}
+          </select>}
+          {plan && current.expanded ? <TeamPanel key={plan.run.id + (current.followUpFor ?? '')} group={plan} agents={agents} workers={selectedWorkers}
+            followUpFor={current.followUpFor} onInspect={inspect} paused={authenticationRequired} /> : agents}
           {visibleGroups.filter(group => group.error && !group.authenticationRequired).map(group => <Alert key={group.run.id} variant="warning" className="mt-2">{group.title}: {group.error} <Button variant="link" size="sm" onClick={retry}>Retry</Button></Alert>)}
-          {selectedWorkers.length > 0 && <p className="subagent-muted small mt-3">Subagents from recent conversation tasks. Message buttons focus the matching assignment in details.</p>}
           {lookupNotice}
-    </>}
+    </div>
   </>;
 
   return <SubagentConversationContext.Provider value={{ groups, expanded: current.expanded, open, embedded }}>
     {embedded ? <div hidden={current.expanded}>{children}</div> : children}
     {embedded ? current.expanded && <section className={`subagent-embedded subagent-launcher ${theme}`} aria-labelledby={headingId}>
       <Button variant="link" className="subagent-back" onClick={close}>← Back to call activity</Button>
-      <h2 id={headingId} className="h5">Subagents <span className="subagent-count">{total}</span></h2>
+      <h2 id={headingId} className="h5">{plan ? 'Agent team' : 'Subagents'} <span className="subagent-count">{total}</span></h2>
       {details}
     </section> : current.expanded && <Offcanvas id={`${headingId}-drawer`} show={current.expanded} onEntered={() => setDrawerEntered(true)} onHide={close} placement="end" scroll backdrop={false}
       className={`subagent-drawer ${theme}`} aria-labelledby={headingId}>
       <Offcanvas.Header closeButton closeVariant={theme === 'dark' ? 'white' : undefined}>
-        <Offcanvas.Title id={headingId}>Subagents <span className="subagent-count">{total}</span></Offcanvas.Title>
+        <Offcanvas.Title id={headingId}>{plan ? 'Agent team' : 'Subagents'} <span className="subagent-count">{total}</span></Offcanvas.Title>
       </Offcanvas.Header>
       <Offcanvas.Body>{details}</Offcanvas.Body>
     </Offcanvas>}

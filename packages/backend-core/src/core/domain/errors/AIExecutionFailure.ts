@@ -32,6 +32,7 @@ export type AIExecutionFailureCode =
   | "voice_operation_recovery_required"
   | "web_citation_unverified"
   | "subagent_operation_recovery_required"
+  | "team_decision_required"
   | "ai_execution_failed";
 
 export interface AIExecutionFailureDetails {
@@ -64,6 +65,12 @@ const FAILURE_DETAILS: Record<AIExecutionFailureCode, Omit<AIExecutionFailureDet
     retryable: false,
     category: "evidence_unverified",
     statusCode: 422,
+  },
+  team_decision_required: {
+    message: "The lead tried to finish again without resolving the outstanding team decisions. Review the team plan.",
+    retryable: false,
+    category: "coordination",
+    statusCode: 409,
   },
   subagent_operation_recovery_required: {
     message: "This delegated task stopped after a tool operation began and its continuation is unavailable. Review the saved task and verify the action's outcome before retrying. GAIA did not repeat it automatically.",

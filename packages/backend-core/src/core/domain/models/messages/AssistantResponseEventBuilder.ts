@@ -1,15 +1,15 @@
 import { acceptsToolInvocationStatus } from '../tools/ToolInvocationStatusPolicy.js';
-import { AssistantDisplayContentItem, isAssistantDisplayContentItem, isSameAssistantDisplayContentItem, mergeAssistantDisplayContentPrefix, withGaiaTextContentItemIds } from "./ContentItemGuards.js";
+import { AssistantDisplayContentItem, getNextGaiaReasoningIndex, isAssistantDisplayContentItem, isSameAssistantDisplayContentItem, mergeAssistantDisplayContentPrefix, withGaiaTextContentItemIds } from "./ContentItemGuards.js";
 import { ContentItem, IntermediateTextContentItem, Message, MessageContentInput, ToolInvocationContentItem } from "./Message.js";
 import { LLMExecutionEvent } from "./MessageEvent.js";
 
 export class AssistantResponseEventBuilder {
   private readonly contentPrefix: ContentItem[];
-  private nextReasoningContentItemIndex = 0;
+  private nextReasoningContentItemIndex: number;
 
   constructor(initialPrefix: ContentItem[] = []) {
     this.contentPrefix = initialPrefix.filter(isAssistantDisplayContentItem);
-    this.nextReasoningContentItemIndex = this.contentPrefix.filter((item) => item.type === "reasoning_text").length;
+    this.nextReasoningContentItemIndex = getNextGaiaReasoningIndex(this.contentPrefix);
   }
 
   appendReasoningText(text: string, contentItemId?: string): LLMExecutionEvent | null {
@@ -105,7 +105,6 @@ export class AssistantResponseEventBuilder {
   }
 
   private createReasoningContentItemId(): string {
-    this.nextReasoningContentItemIndex += 1;
-    return `gaia_reasoning_${this.nextReasoningContentItemIndex}`;
+    return `gaia_reasoning_${this.nextReasoningContentItemIndex++}`;
   }
 }
