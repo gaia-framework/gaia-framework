@@ -12,6 +12,7 @@ export class WorkspaceCommandDispatcher {
     private readonly core: WorkspaceActionTransport,
     private readonly environment: ActionEnvironment,
     private readonly journal?: CommandJournal,
+    private readonly ephemeralGitJournal?: CommandJournal,
   ) {}
 
   async openGuiActivityHistory(): Promise<void> { await this.journal?.openGuiActivityHistory(); }
@@ -55,7 +56,14 @@ export class WorkspaceCommandDispatcher {
       // Ephemeral positions cannot claim, restart, or outlive the original durable drag.
       return this.invoke(request);
     }
-    if (request.action === 'command_status') return this.control(request);
+    if (request.action === 'command_status') return this.control(request, this.journal ?? this.ephemeralGitJournal);
+    if (request.action === 'exec_cancel' && this.ephemeralGitJournal) {
+      if (getCommandId(request.payload) === request.id) return failed(request, 'A control command cannot target itself');
+      return this.control(request, this.ephemeralGitJournal);
+    }
+    if (this.ephemeralGitJournal && request.action.startsWith('git_')) {
+      return this.ephemeralGitJournal.execute(request, () => this.invoke(request));
+    }
 
     if (['exec_status', 'exec_output', 'exec_cancel'].includes(request.action)) {
       return this.executeControl(request);
@@ -101,8 +109,8 @@ export class WorkspaceCommandDispatcher {
     }
   }
 
-  private async control(request: ActionRequest): Promise<ActionResponse> {
-    if (!this.journal) return failed(request, 'Durable workspace required');
+  private async control(request: ActionRequest, journal = this.journal): Promise<ActionResponse> {
+    if (!journal) return failed(request, 'Durable workspace required');
 
     const commandId = getCommandId(request.payload);
 
@@ -111,15 +119,18 @@ export class WorkspaceCommandDispatcher {
     const requestHash = request.payload && typeof request.payload === 'object' && 'requestHash' in request.payload
       ? request.payload.requestHash : undefined;
     const status = request.action === 'command_status';
-    const wait = status && typeof requestHash === 'string' && request.payload && typeof request.payload === 'object'
+    const wait = this.journal !== undefined && status && typeof requestHash === 'string' && request.payload && typeof request.payload === 'object'
       && 'waitForGuiReceipt' in request.payload && request.payload.waitForGuiReceipt === true;
-    const state = wait ? await this.journal.inspectGuiReceipt(commandId, requestHash) : await this.journal.inspect(commandId);
+    const state = wait ? await journal.inspectGuiReceipt(commandId, requestHash) : await journal.inspect(commandId);
 
     if (requestHash !== undefined && state.requestHash !== undefined && requestHash !== state.requestHash) {
       return failed(request, 'command_id_conflict');
     }
 
-    if (request.action === 'exec_cancel') this.controllers.get(commandId)?.abort();
+    if (request.action === 'exec_cancel') {
+      if (journal === this.ephemeralGitJournal && state.status !== 'running') return failed(request, 'Active Git command required');
+      this.controllers.get(commandId)?.abort();
+    }
 
     const output = this.output.get(commandId);
 
@@ -129,8 +140,8 @@ export class WorkspaceCommandDispatcher {
       success: true,
       payload: {
         ...state,
-        ...(status && this.journal.supportsGuiReceiptWait && { supportsGuiReceiptWait: true }),
-        ...(request.action === 'command_status' && state.status === 'not_found' ? { canFenceMissingGuiInput: true } : {}),
+        ...(status && this.journal?.supportsGuiReceiptWait && { supportsGuiReceiptWait: true }),
+        ...(this.journal && status && state.status === 'not_found' ? { canFenceMissingGuiInput: true } : {}),
         ...(output ? { output: { stdout: output.stdout.toString('utf8'), stderr: output.stderr.toString('utf8'), truncated: output.truncated } } : {}),
       },
     };

@@ -40,18 +40,20 @@ describe('isolated clone HTTP authorization', () => {
     const credentials: WorkspaceGitCredentialAppService = {
       authorizeIsolatedClone: authorize, async issueCredential() { throw new Error('Legacy credential route not selected'); },
     };
-    const controller = new WorkspacesController(credentials, unused(), unused(), unused(), unused());
+    const error = sinon.stub();
+    const controller = new WorkspacesController(credentials, { error } as never, unused(), unused(), unused());
     const next: express.RequestHandler = (_req, _res, proceed) => proceed();
     const router = new WorkspacesRouter(controller, unused(), { authenticate: next, authenticateHumanSession: next } as never, unused());
 
-    return { app: express().use(express.json()).use('/workspaces', router.router), authorize };
+    return { app: express().use(express.json()).use('/workspaces', router.router), authorize, error };
   }
 
   it('uses the registered route and shared public contract for credential acquisition and token-free delivery', async () => {
     const { app, authorize } = setup();
     const requestSchema = ajv.getSchema(`${pointer}/requestBody/content/application~1json/schema`);
     assert(requestSchema);
-    for (const input of [body, { ...body, phase: 'deliver', parentRunId: 'parent', generation: 3 }]) {
+    const nested = { ...body, intent: { ...body.intent, directory: '/workspace/' + 'subdir/'.repeat(40) + 'repo' } };
+    for (const input of [body, nested, { ...body, phase: 'deliver', parentRunId: 'parent', generation: 3 }]) {
       assert.equal(requestSchema(input), true, ajv.errorsText(requestSchema.errors));
       const response = await request(app).post('/workspaces/github/isolated-clone').auth('runner', { type: 'bearer' }).send(input).expect(200);
       matches(response);
@@ -86,13 +88,15 @@ describe('isolated clone HTTP authorization', () => {
   });
 
   it('preserves existing refusal statuses, redacts private failures and applies no-store on every outcome', async () => {
-    const { app, authorize } = setup();
+    const { app, authorize, error } = setup();
     for (const status of [400, 401, 403, 500] as const) {
       authorize.rejects(new WorkspaceGitCredentialError(status, 'private-code', 'private provider credential'));
       const response = await request(app).post('/workspaces/github/isolated-clone').auth('runner', { type: 'bearer' }).send(body).expect(status);
       matches(response);
       assert.equal(response.headers['cache-control'], 'no-store');
       assert.deepEqual(response.body, { code: 'clone_unavailable', error: 'Isolated clone refused' });
+      assert.deepEqual(error.lastCall.args[1], { category: status >= 500 ? 'issuance_failure' : 'request_rejected',
+        code: 'clone_unavailable', statusCode: status, purpose: 'clone' });
     }
     authorize.rejects(new Error('private transport or filesystem detail'));
     const unknown = await request(app).post('/workspaces/github/isolated-clone').auth('runner', { type: 'bearer' }).send(body).expect(403);

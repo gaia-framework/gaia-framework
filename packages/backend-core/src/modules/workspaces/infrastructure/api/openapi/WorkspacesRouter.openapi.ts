@@ -56,7 +56,7 @@ export const workspacesHttpContract: HttpApiContract = withOperationExamples(
         post: {
           operationId: 'workspacesAuthorizeIsolatedRemote',
           summary: 'Authorize an original isolated fetch or push command',
-          description: 'A private GUI or headless machine workspace presents its current runner credential. The supervisor binds the request to the running command and its journal hash. A read can obtain the parent Run and generation or confirm an existing pair. Write and delivery require that pair. Write is available only for push. Delivery rechecks access and returns no token.',
+          description: 'The active local Docker or protected machine supervisor presents its current runner credential. The supervisor binds the request to the running command and its journal hash. A read can obtain the parent Run and generation or confirm an existing pair. Write and delivery require that pair. Write is available only for push. Delivery rechecks access and returns no token.',
           tags: ['Workspaces'],
           security: [{ workspaceRunToken: [] }],
           requestBody: jsonBody(WorkspaceGitRemoteRequestSchema),
@@ -72,7 +72,7 @@ export const workspacesHttpContract: HttpApiContract = withOperationExamples(
       '/github/isolated-clone': {
         post: {
           operationId: 'workspacesAuthorizeIsolatedClone', summary: 'Authorize an original isolated clone command',
-          description: 'Requires the current private GUI or headless machine runner credential and the exact running command journal. Acquisition forbids caller parent/generation fields and returns a repository read token. Delivery binds the original parent and generation, revalidates current repository/control authority, and returns no token. Structural validation does not grant command or repository authority.',
+          description: 'Requires the current local Docker or protected machine supervisor credential and the exact running command journal. Local Docker accepts nested destinations up to 4096 characters with each path component limited to 255. Machine destinations remain limited to 255 characters. Acquisition forbids caller parent/generation fields and returns a repository read token. Delivery binds the original parent and generation, revalidates current repository/control authority, and returns no token. Structural validation does not grant command or repository authority.',
           tags: ['Workspaces'], security: [{ workspaceRunToken: [] }],
           requestBody: jsonBody(WorkspaceGitCloneRequestSchema),
           responses: {
@@ -88,6 +88,7 @@ export const workspacesHttpContract: HttpApiContract = withOperationExamples(
         post: {
           operationId: 'workspacesIssueGithubCredential',
           summary: 'Issue a Run-scoped GitHub credential',
+          description: 'Compatibility route for Kubernetes and older machine placements. Standalone Docker and protected machine supervisors must use the command-bound clone, fetch and push routes instead.',
           tags: ['Workspaces'],
           security: [{ workspaceRunToken: [] }],
           requestBody: jsonBody(gitRequest.extend({ purpose: z.enum(['clone', 'push']) }), {

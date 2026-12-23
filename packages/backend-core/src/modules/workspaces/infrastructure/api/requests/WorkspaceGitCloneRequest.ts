@@ -8,7 +8,7 @@ const request = z.object({
   intent: z.object({
     repoUrl: z.string(),
     branch: z.string().min(1).max(255).optional(),
-    directory: z.string().min(1).max(255).optional(),
+    directory: z.string().min(1).max(4096).regex(/^(?![\s\S]*[^/]{256})/).optional(),
   }).strict(),
 });
 

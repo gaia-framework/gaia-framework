@@ -1,3 +1,5 @@
+import { gitDeliveryCheck, LocalGitDelivery } from '../../local/LocalGitFiles.js';
+import { acquireLocalClone } from '../../local/LocalGitClone.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
@@ -90,14 +92,15 @@ export async function acquireIsolatedClone(intent: CloneIntent, permit: Permit, 
 export class ManagedGitCloneTransport implements WorkspaceActionTransport {
   constructor(private readonly other: WorkspaceActionTransport, private readonly workload: Pick<WorkloadActionClient, 'handleMessage'>,
     private readonly generation: number, private readonly connection: (request: ActionRequest) => () => void,
-    private readonly acquire = acquireIsolatedClone) { }
+    private readonly acquire = acquireIsolatedClone, private readonly localDocker = false) { }
 
   async handleMessage(request: ActionRequest, context: Context): Promise<void> {
     if (request.action !== 'git_clone' && request.action !== ISOLATED_CLONE) return this.other.handleMessage(request, context);
     let disclosed = false;
+    const files = this.localDocker ? new LocalGitDelivery() : undefined;
     try {
       if (request.action !== 'git_clone') throw new Error('Reserved clone action');
-      const checkConnection = this.connection(request), intent = cloneIntent(request.payload);
+      const checkConnection = this.connection(request), intent = cloneIntent(request.payload, this.localDocker);
       const { runToken, backendHttpUrl, runId } = context.env;
       if (!runToken || !backendHttpUrl || !runId) throw new Error('Missing clone authority');
       const timeout = AbortSignal.timeout(50000), signal = context.env.abortSignal ? AbortSignal.any([timeout, context.env.abortSignal]) : timeout;
@@ -110,27 +113,30 @@ export class ManagedGitCloneTransport implements WorkspaceActionTransport {
       const original = await authorize(backendHttpUrl, runToken, runId, request.id, intent, signal);
       if (original.generation !== this.generation) throw new Error('Clone generation differs');
       assertCurrent();
-      const result = await this.acquire(intent, original, signal);
+      const result = files ? await acquireLocalClone(intent, original, signal, files) : await this.acquire(intent, original, signal);
       assertCurrent();
-      await this.workload.handleMessage({ id: request.id, action: ISOLATED_CLONE, payload: result }, {
-        env: context.env, sendResp: reply => {
-          if (!disclosed || !reply.success || reply.action !== ISOLATED_CLONE || reply.id !== request.id) throw new Error('Clone completion unavailable');
-          context.sendResp({ id: request.id, action: request.action, success: true, payload: { stdout: 'Cloned ' + original.repoUrl + ' at ' + result.oid, stderr: '', exitCode: 0, success: true } });
-        }
-      }, async () => {
+      const beforeDelivery = await gitDeliveryCheck(files, async () => {
         assertCurrent();
         const grant = await authorize(backendHttpUrl, runToken, runId, request.id, intent, signal, original);
-        return () => {
+        const check = () => {
           assertCurrent();
           if (Date.now() >= Math.min(Date.parse(original.expiresAt), Date.parse(grant.expiresAt))) {
             throw new Error('Clone approval expired');
           }
           disclosed = true;
         };
+        await files?.publish(check);
+        return check;
       });
+      await this.workload.handleMessage({ id: request.id, action: ISOLATED_CLONE, payload: result }, {
+        env: context.env, sendResp: reply => {
+          if (!disclosed || !reply.success || reply.action !== ISOLATED_CLONE || reply.id !== request.id) throw new Error('Clone completion unavailable');
+          context.sendResp({ id: request.id, action: request.action, success: true, payload: { stdout: 'Cloned ' + original.repoUrl + ' at ' + result.oid, stderr: '', exitCode: 0, success: true } });
+        }
+      }, beforeDelivery);
     } catch {
       if (disclosed) throw new Error('Isolated private clone outcome is unknown');
       context.sendResp({ id: request.id, action: request.action, success: false, error: 'Isolated private clone was not delivered' });
-    }
+    } finally { await files?.dispose(); }
   }
 }

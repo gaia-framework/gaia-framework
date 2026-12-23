@@ -144,6 +144,20 @@ describe("WorkspaceRunAppServiceImpl", () => {
   });
 
   describe("startRun", () => {
+    it('signs ephemeral local supervisor authority and passes its exact expiry without enabling renewal', async () => {
+      configService.getOptionalString.withArgs('workspace-executor.jwtSecret').returns('fixture-secret');
+      jwtService.sign.returns('local-token');
+      runnerProviderService.startWorkspace.resolves({ runnerId: 'local', status: 'running', startedAt: new Date() });
+      await service.startRun({ userId: 'owner', runnerProvider: 'docker', runnerImage: 'local' });
+      const [claims, , options] = jwtService.sign.firstCall.args;
+      assert.deepEqual(claims, { scope: 'runner', ownerId: 'owner', localSupervisor: true, iat: Reflect.get(claims, 'iat') });
+      const { env } = runnerProviderService.startWorkspace.firstCall.args[0];
+      assert.equal(env.RUN_TOKEN, 'local-token');
+      assert.equal(Date.parse(env.RUN_TOKEN_EXPIRES_AT), (Reflect.get(claims, 'iat') + Number(options?.expiresIn)) * 1000);
+      assert(!('RUN_REFRESH_TOKEN' in env));
+      assert(!('RUN_GENERATION' in env));
+    });
+
     it('uses the owner-checked Computer saved by the controlling Run and refuses overrides', async () => {
       const profiles = new WorkspaceExecutionProfileRegistry([{ id: 'saved', revision: 'one', provider: 'docker', enabled: true,
         capabilities: { gui: true, durableStorage: true, symbolicLinks: true, storageKind: 'docker-volume', isolation: 'host-container' } }], 'saved');
@@ -151,14 +165,16 @@ describe("WorkspaceRunAppServiceImpl", () => {
       const placement = { profileId: 'saved', profileRevision: 'one', provider: 'docker' as const };
       computers.resolveForAdmission.resolves({ id: 'saved-computer', userId: 'owner', name: 'Computer', placement,
         status: 'ready', revision: 0, assignmentGeneration: 0, createdAt: new Date(), updatedAt: new Date() });
-      const lookup = { getRunState: sandbox.stub(), getWorkspaceComputerId: sandbox.stub().resolves('saved-computer') };
+      const lookup = { getRunState: sandbox.stub().resolves({ status: 'running', conversationId: 'chat' }),
+        getWorkspaceComputerId: sandbox.stub().resolves('saved-computer') };
       service = new WorkspaceRunAppServiceImpl(repo, jwtService, configService, vncPasswordCache,
         runnerProviderService, undefined, undefined, profiles, computers, lookup);
       configService.getOptionalString.withArgs('workspace-executor.jwtSecret').returns('fixture-secret');
       runnerProviderService.startWorkspace.resolves({ runnerId: 'runner', status: 'running', startedAt: new Date() });
       await service.startRun({ userId: 'owner', parentRunId: 'parent', runnerProvider: 'docker', runnerImage: 'fixture' });
       sinon.assert.calledOnceWithExactly(computers.resolveForAdmission, 'owner', 'saved-computer', undefined);
-      expect(repo.create.firstCall.args[0]).to.include({ computerId: 'saved-computer' });
+      expect(repo.create.firstCall.args[0]).to.include({ computerId: 'saved-computer', conversationId: 'chat' });
+      sinon.assert.calledOnceWithExactly(lookup.getRunState, 'parent', 'owner');
       expect(repo.create.firstCall.args[0].placement).to.deep.equal(placement);
       await expect(service.startRun({ userId: 'owner', parentRunId: 'parent', computerId: 'forged',
         runnerProvider: 'docker', runnerImage: 'fixture' })).to.be.rejectedWith('cannot override');
@@ -240,6 +256,22 @@ describe("WorkspaceRunAppServiceImpl", () => {
 
       sinon.assert.notCalled(repo.create);
       sinon.assert.notCalled(runnerProviderService.startWorkspace);
+    });
+
+    it('starts a temporary desktop by image digest and retires its VNC credential on finish', async () => {
+      const runnerImage = 'sha256:' + 'a'.repeat(64);
+      configService.getOptionalString.withArgs('workspace-executor.jwtSecret').returns('test-only');
+      configService.getOptionalNumber.withArgs('workspace-executor.artifacts.maxTotalBytes').returns(536870912);
+      jwtService.sign.returns('fixture-token');
+      runnerProviderService.startWorkspace.resolves({ runnerId: 'test-id', startedAt: new Date(), status: 'running', vncHostPort: '5900' });
+      repo.findById.callsFake(async () => ({ ...repo.create.firstCall.args[0], status: 'running', runnerId: 'test-id', createdAt: new Date() }));
+      const { run, vncPassword } = await service.startRun({ userId: 'owner', runnerProvider: 'docker', runnerImage, requiresGui: true });
+      assert(run.gui && vncPassword);
+      const { env } = runnerProviderService.startWorkspace.firstCall.args[0];
+      assert.equal(env.VNC_PASSWORD, vncPassword);
+      assert.equal(env.GAIA_LOCAL_ARTIFACT_TOTAL_BYTES, '536870912');
+      await service.finishRun(run.id);
+      sinon.assert.calledWith(vncPasswordCache.delete, run.id);
     });
 
     it("should start a GUI run and return run info with VNC password and host port", async () => {
@@ -534,6 +566,53 @@ describe("WorkspaceRunAppServiceImpl", () => {
       const result = await service.listActiveRuns("user6");
       expect(result).to.deep.equal(runs);
     });
+  });
+
+  describe('local Docker supervisor authority', () => {
+    for (const durable of [true, false]) for (const gui of [true, false]) {
+      it(`binds ${durable ? 'durable' : 'ephemeral'} ${gui ? 'desktop' : 'headless'} Git to the active parent and current signed supervisor`, async () => {
+        const profiles = new WorkspaceExecutionProfileRegistry([{ id: 'custom-local', revision: 'rev', enabled: true, provider: 'docker',
+          capabilities: { gui: true, durableStorage: true, symbolicLinks: true, storageKind: 'docker-volume', isolation: 'host-container' }
+        }], 'custom-local');
+        const run: WorkspaceRun = { id: 'workspace', userId: 'owner', parentRunId: 'parent', conversationId: 'conversation',
+          placement: { profileId: 'custom-local', profileRevision: 'rev', provider: 'docker' }, computerId: 'computer',
+          durable, gui, ...(durable && { generation: 4 }), runnerProvider: 'docker', createdAt: new Date(), status: 'running', runnerImage: 'fixture' };
+        const lifecycle = { getRunState: sandbox.stub().resolves({ status: 'running', conversationId: 'conversation' }) };
+        const machines = sandbox.createStubInstance(DurableWorkspaceService);
+        service = new WorkspaceRunAppServiceImpl(repo, jwtService, configService, vncPasswordCache, runnerProviderService, machines,
+          undefined, profiles, undefined, lifecycle);
+        configService.getOptionalString.returns('fixture-secret');
+        repo.findById.callsFake(async () => ({ ...run }));
+        const claims = { scope: 'runner', sub: run.id, ownerId: run.userId, exp: Math.floor(Date.now() / 1000) + 3600,
+          ...(durable && { generation: 4, protocol: 2 }) };
+        jwtService.verify.returns(claims);
+        assert.equal(service.usesIsolatedGit(run), true);
+        await assert.rejects(service.verifyIsolatedGitRunnerCredential('old'), WorkspaceRunAuthenticationError);
+        await assert.rejects(service.verifyRunTokenAndGetRun('old', 'standard-socket'), WorkspaceRunAuthenticationError);
+        jwtService.verify.returns({ ...claims, localSupervisor: true });
+        assert.equal((await service.verifyRunTokenAndGetRun('current', 'standard-socket')).id, run.id);
+        const approval = await service.verifyIsolatedGitRunnerCredential('current');
+        assert.equal(approval.run.id, run.id);
+        assert.equal(approval.expiresAt, new Date(claims.exp * 1000).toISOString());
+        sinon.assert.calledOnceWithExactly(lifecycle.getRunState, run.parentRunId, run.userId);
+        sinon.assert.notCalled(machines.requirePrivateGuiAccess);
+        sinon.assert.notCalled(machines.requireHeadlessMachineAccess);
+        lifecycle.getRunState.resolves({ status: 'running', conversationId: 'conversation', cancelRequestedAt: new Date() });
+        await assert.rejects(service.verifyIsolatedGitRunnerCredential('cancelled'), WorkspaceRunAuthenticationError);
+        lifecycle.getRunState.resolves({ status: 'running', conversationId: 'replacement' });
+        await assert.rejects(service.verifyIsolatedGitRunnerCredential('replacement'), WorkspaceRunAuthenticationError);
+        lifecycle.getRunState.resolves({ status: 'running', conversationId: 'conversation' });
+        run.status = 'starting';
+        await assert.rejects(service.verifyIsolatedGitRunnerCredential('starting'), WorkspaceRunAuthenticationError);
+        run.status = 'running';
+        if (durable) {
+          run.generation = 5;
+          await assert.rejects(service.verifyIsolatedGitRunnerCredential('superseded'), WorkspaceRunAuthenticationError);
+        }
+        run.status = 'retained';
+        await assert.rejects(service.verifyIsolatedGitRunnerCredential('retained'), WorkspaceRunAuthenticationError);
+      });
+    }
   });
 
   describe("verifyRunTokenAndGetRun", () => {

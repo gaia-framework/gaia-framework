@@ -36,6 +36,19 @@ export function hasWorkspaceExecutionExpired(run: WorkspaceRun, now = Date.now()
   return Boolean(run.durable && run.maxDurationMs && run.createdAt.getTime() + run.maxDurationMs <= now);
 }
 
+/** Ephemeral Docker runners have a single lifetime and no persisted generation counter. */
+export function workspaceRunnerGeneration(run: WorkspaceRun): number | undefined {
+  return !run.durable && run.runnerProvider === 'docker' ? 1 : run.generation;
+}
+
+/** Pin authority to the original placement and lifetime across asynchronous checks. */
+export function sameWorkspaceRunnerBinding(one: WorkspaceRun, two: WorkspaceRun): boolean {
+  const tuple = (run: WorkspaceRun) => [run.id, run.userId, run.parentRunId, run.conversationId, run.computerId,
+    run.generation, run.runnerId, run.runnerProvider, run.durable, run.gui, run.placement?.provider,
+    run.placement?.profileId, run.placement?.profileRevision];
+  return JSON.stringify(tuple(one)) === JSON.stringify(tuple(two));
+}
+
 export interface WorkspaceArtifact {
   mediaId: string;
   path: string;

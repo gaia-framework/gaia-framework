@@ -29,6 +29,24 @@ function actionFailure(error: unknown): string {
   return 'Action was not confirmed. Keep its original request ID. Refresh only reads state; reconcile the same request explicitly.';
 }
 
+function profileLabel(id: string) {
+  return id === 'local-docker' || id === 'legacy-docker' ? 'Local Docker' : id;
+}
+
+function computerProfileLabel(computer: Computer) {
+  const { profileId, provider } = computer.placement;
+  return provider === 'docker' && !computer.resources ? profileLabel(profileId) : profileId;
+}
+
+function computerSummary(computer: Computer, offerName?: string) {
+  if (computer.hosted) {
+    return [offerName !== computer.name ? offerName : undefined, 'Azure', computer.hosted.location].filter(Boolean).join(' · ');
+  }
+  const profile = computerProfileLabel(computer);
+  if (profile !== computer.placement.profileId) return profile === computer.name ? 'Standalone workspace' : profile;
+  return `${profile} · ${computer.placement.provider}`;
+}
+
 function ComputerDetails({ id, ownerId, service }: Readonly<{ id: string; ownerId: string; service: ComputersService }>) {
   const [context, setContext] = useState({ id, ownerId, service });
   const [computer, setComputer] = useState<Computer>();
@@ -61,7 +79,7 @@ function ComputerDetails({ id, ownerId, service }: Readonly<{ id: string; ownerI
     {visibleComputer && <dl>
       <dt>Computer ID</dt><dd><code>{visibleComputer.id}</code></dd>
       <dt>State</dt><dd>{detailBlock?.label ?? detailStatus?.replaceAll('_', ' ')}{detailBlock && <p>{detailBlock.help}</p>}</dd>
-      <dt>Execution profile</dt><dd>{visibleComputer.placement.profileId}</dd>
+      <dt>Execution profile</dt><dd>{computerProfileLabel(visibleComputer)}</dd>
       <dt>Profile revision</dt><dd><code>{visibleComputer.placement.profileRevision}</code></dd>
       <dt>Provider</dt><dd>{visibleComputer.placement.provider}</dd>
       <dt>Computer revision</dt><dd>{visibleComputer.revision}</dd>
@@ -146,8 +164,8 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
         <label>Execution profile
           <select value={profileId} onChange={event => setProfileId(event.target.value)}>
             <option value="">Installation default</option>
-            {!profileAvailable && <option value={profileId} disabled>{profileId} (unavailable)</option>}
-            {state.executionProfiles.map(id => <option key={id} value={id}>{id}</option>)}
+            {!profileAvailable && <option value={profileId} disabled>{profileLabel(profileId)} (unavailable)</option>}
+            {state.executionProfiles.map(id => <option key={id} value={id}>{profileLabel(id)}</option>)}
           </select>
         </label>
         <button type="submit" disabled={!canOperate || !!busy || !name.trim() || !profileAvailable}>Create Computer</button>
@@ -186,7 +204,7 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
         const offer = computer.hosted && state.offers.find(item => item.id === computer.defaultProfileId);
         return <article key={computer.id} aria-label={computer.name}>
           <div className="computer-summary"><span className="computer-glyph"><ComputerOutlined /></span>
-            <div className="computer-identity"><h2>{computer.name}</h2><p>{computer.hosted ? [offer?.name !== computer.name ? offer?.name : undefined, 'Azure', computer.hosted.location].filter(Boolean).join(' · ') : computer.placement.profileId + ' · ' + computer.placement.provider}</p></div>
+            <div className="computer-identity"><h2>{computer.name}</h2><p>{computerSummary(computer, offer?.name)}</p></div>
             <span className="computer-state" data-state={displayStatus}>{blockedState?.label ?? (computer.hostedCapacityLimit ? 'Capacity unavailable'
               : computer.hosted && displayStatus === 'starting' ? 'Preparing' : displayStatus.replaceAll('_', ' '))}</span></div>
           {blockedState && <p>{blockedState.help}</p>}

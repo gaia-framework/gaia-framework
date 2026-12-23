@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inject, injectable, optional } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
+import { localDockerGuiRequested } from '../../domain/policies/LocalDockerProfile.js';
 import { workspaceVncPorts } from './workspaceVncPorts.js';
 import { SharedTypes } from '../../../../shared/di/types.js';
 import { WorkspaceCapacityFullError } from '../../../../shared/domain/errors/WorkspaceCapacityFullError.js';
@@ -30,6 +31,8 @@ import { machineWorkspaceSpec } from '../../domain/models/machines/MachineCapaci
 
 type StartWorkspace = Parameters<WorkspaceRunAppService['startRun']>[0];
 const LEASE_MS = 120_000;
+const privateJournal = (id: string) => 'gaia-workspace-private-' + id;
+const needsLocalUpgrade = (run: WorkspaceRun) => run.runnerProvider === 'docker' && run.stateStorageId === 'gaia-workspace-state-' + run.id;
 
 @injectable()
 export class DurableWorkspaceService {
@@ -101,7 +104,7 @@ export class DurableWorkspaceService {
     const requestedGui = args.requiresGui ?? args.runnerImage.includes('gui');
     const pool = args.runnerProvider === 'kubernetes';
     if (pool && args.requiresGui) throw new WorkspaceCapabilityUnavailableError('gui');
-    const gui = !pool && (machine ? machineWorkspaceSpec(machine, requestedGui).gui : args.runnerImage.includes('gui'));
+    const gui = !pool && (machine ? machineWorkspaceSpec(machine, requestedGui).gui : localDockerGuiRequested(args));
     if (machine && requestedGui && !gui) throw new Error('Machine profile does not support GUI workspaces');
     const legacyVnc = gui && !machine;
     if (legacyVnc && (args.runnerProvider !== 'docker' || !this.vnc)) {
@@ -129,7 +132,7 @@ export class DurableWorkspaceService {
       durable: true,
       generation: 0,
       storageId: `gaia-workspace-${id}`,
-      stateStorageId: `gaia-workspace-state-${id}`,
+      stateStorageId: machine || pool ? `gaia-workspace-state-${id}` : privateJournal(id),
       metadata: {
         ...metadata,
         filesystemCapabilities: this.filesystemCapabilities(placement),
@@ -214,7 +217,8 @@ export class DurableWorkspaceService {
     }
 
     const run = await this.runs.findById(runId);
-    if (!run || this.hasExpired(run)) throw new WorkspaceRenewalAuthenticationError();
+    if (!run || run.generation !== generation || this.hasExpired(run) ||
+        (needsLocalUpgrade(run) && !this.machineProfile(run.placement))) throw new WorkspaceRenewalAuthenticationError();
     if (run.gui) {
       const password = await this.vnc?.get(run.id);
       if (password) await this.vnc?.set(run.id, password, this.vncTtlSeconds());
@@ -285,7 +289,10 @@ export class DurableWorkspaceService {
       throw new Error('Retained workspace Computer differs from the selected Computer');
     }
     if (run.parentRunId === parentRunId) {
-      if (run.status === 'running') return;
+      if (run.status === 'running') {
+        if (needsLocalUpgrade(run) && !this.machineProfile(run.placement)) throw new Error('Retain the previous Docker workspace before reconnecting');
+        return;
+      }
       if (run.status === 'queued' || run.status === 'starting') throw new WorkspaceLifecycleBusyError('Workspace executor is not ready');
     }
     if (run.status !== 'retained') throw new Error('Workspace is already controlled by another Run');
@@ -319,12 +326,31 @@ export class DurableWorkspaceService {
       if (current.runnerId) await this.provider.stopWorkspace(current.runnerId, current.placement ?? { provider: current.runnerProvider }, this.context(current, owner, signal));
       await this.assertLease(run.id, owner, signal);
 
+      const prepared = await this.upgradeRetainedWorkspace(current, owner, signal);
       await this.durable.update(run.id, owner, { parentRunId, status: 'starting', finishedAt: null,
         ...(current.runnerProvider === 'kubernetes' && current.runnerId ? { runnerId: null } : {}) });
-      if (await this.launch({ ...current, parentRunId }, owner, signal) === 'queued') {
+      if (await this.launch({ ...prepared, parentRunId }, owner, signal) === 'queued') {
         throw new WorkspaceLifecycleBusyError('Waiting for Kubernetes workspace capacity');
       }
     }, signal);
+  }
+
+  private async upgradeRetainedWorkspace(run: WorkspaceRun, owner: string, signal: AbortSignal): Promise<WorkspaceRun> {
+    if (!needsLocalUpgrade(run) || this.machineProfile(run.placement)) return run;
+    if (!this.provider.prepareLocalUpgrade || !this.durable.upgradeLocalStorage || run.storageId !== 'gaia-workspace-' + run.id) {
+      throw new Error('Cannot safely upgrade the original local Docker storage');
+    }
+    // The old writer has stopped. Fence its authority before reading any retained state.
+    await this.durable.update(run.id, owner, { runnerId: null, renewalTokenHash: null });
+    const stateStorageId = privateJournal(run.id);
+    const image = run.gui ? this.config.getOptionalString('workspace-executor.guiImage') ?? 'gaia-workspace-executor-gui:latest'
+      : this.config.getOptionalString('workspace-executor.image') ?? 'gaia-workspace-executor:latest';
+    const runnerImage = await this.provider.prepareLocalUpgrade({
+      runId: run.id, storage: this.storage(run), privateState: stateStorageId, image, gui: !!run.gui,
+    }, run.placement ?? { provider: run.runnerProvider }, signal);
+    await this.assertLease(run.id, owner, signal);
+    await this.durable.upgradeLocalStorage(run, owner, runnerImage, stateStorageId);
+    return { ...run, runnerId: undefined, runnerImage, stateStorageId };
   }
 
   async onRunTerminal(parentRunId: string, userId: string): Promise<void> {
@@ -402,6 +428,11 @@ export class DurableWorkspaceService {
   private async reconcileCompute(runId: string, owner: string, signal: AbortSignal): Promise<void> {
     const current = await this.runs.findById(runId);
     if (!current || !['queued', 'starting', 'running'].includes(current.status)) return;
+    if (needsLocalUpgrade(current) && !this.machineProfile(current.placement)) {
+      // Never replay an interrupted unisolated generation under new credentials.
+      await this.retainUnderLease(current, owner, signal, 'Previous Docker executor stopped for upgrade. Reattach to continue.');
+      return;
+    }
     if (await this.retainIfInactive(current, owner, signal)) return;
 
     // A worker may exit after reserving a slot but before publishing a runner ID.
@@ -543,6 +574,9 @@ export class DurableWorkspaceService {
         RUN_TOKEN_EXPIRES_AT: credential.expiresAt,
         WORKSPACE_DIR: '/workspace',
         WORKSPACE_STATE_DIR: '/workspace-state',
+        ...(run.runnerProvider === 'docker' && run.stateStorageId === privateJournal(run.id) && {
+          GAIA_LOCAL_ARTIFACT_TOTAL_BYTES: String(this.config.getOptionalNumber('workspace-executor.artifacts.maxTotalBytes') ?? 262_144_000),
+        }),
         RUNNING_IN_DOCKER: 'true',
         BACKEND_HTTP_URL: this.config.getString('workspace-executor.callbackHttpUrl'),
         BACKEND_WS_URL: this.config.getString('workspace-executor.callbackWebSocketUrl'),
@@ -640,7 +674,8 @@ export class DurableWorkspaceService {
     const secret = this.config.getOptionalString('workspace-executor.jwtSecret');
     if (!secret) throw new Error('Workspace token signing is not configured');
 
-    const runToken = this.jwt.sign({ scope: 'runner', ownerId: run.userId, generation, protocol: 2, iat: issuedAt, exp: expiresAt }, secret, {
+    const runToken = this.jwt.sign({ scope: 'runner', ownerId: run.userId, generation, protocol: 2, iat: issuedAt, exp: expiresAt,
+      ...(run.runnerProvider === 'docker' && run.stateStorageId === privateJournal(run.id) && { localSupervisor: true }) }, secret, {
       algorithm: 'HS256', subject: run.id, audience: 'gaia-runner-ws', issuer: 'gaia-backend',
     });
 

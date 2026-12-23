@@ -316,6 +316,32 @@ describe('WorkspaceToolService durable commands', () => {
     sinon.assert.calledOnce(router.invoke);
   });
 
+  it('binds the requested clone destination alias to a single journal intent', async () => {
+    const repoUrl = 'https://github.com/example/repo';
+    await service.gitClone('workspace', repoUrl, 'owner', undefined, undefined, undefined, 'project/work');
+    assert.deepEqual(router.invoke.firstCall.args[0].payload, { repoUrl, directory: 'project/work' });
+    await service.gitClone('workspace', repoUrl, 'owner', undefined, 'main', 'explicit', 'other');
+    assert.deepEqual(router.invoke.secondCall.args[0].payload, { repoUrl, branch: 'main', directory: 'explicit' });
+  });
+
+  it('cancels ephemeral Git by its single-use command ID without enabling retries', async () => {
+    const controller = new AbortController();
+    router.invoke.onFirstCall().callsFake(async () => {
+      controller.abort(new Error('Cancelled by user'));
+      throw controller.signal.reason;
+    });
+    router.invoke.onSecondCall().resolves({ status: 'completed' });
+    await assert.rejects(service.gitFetch('workspace', 'https://github.com/example/repo', 'owner', {
+      ...context, execution: undefined, abortSignal: controller.signal,
+    }), /Cancelled by user/);
+    const id = router.invoke.firstCall.args[0].idempotencyKey;
+    assert.match(id!, /^[a-f0-9]{64}$/);
+    sinon.assert.calledTwice(router.invoke);
+    assert.deepEqual(router.invoke.secondCall.args[0], {
+      targetId: 'workspace', action: 'exec_cancel', payload: { commandId: id }, timeoutMs: 3000,
+    });
+  });
+
   it('requests process cancellation when the caller aborts', async () => {
     const controller = new AbortController();
     router.invoke.onFirstCall().callsFake(async () => {

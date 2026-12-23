@@ -527,6 +527,56 @@ describe('Durable workspace lifecycle with persisted state', () => {
     assert.equal((await service.renewCredentials(run.id, token, 1)).generation, 1);
   });
 
+  it('fences a pre-isolation runner, rejects its credential and never restarts it during reconciliation', async () => {
+    const run = await start();
+    const originalToken = provider.startWorkspace.firstCall.args[0].env.RUN_REFRESH_TOKEN;
+    const stateStorageId = 'gaia-workspace-state-' + run.id;
+    await knex('workspace_runs').where({ id: run.id }).update({ stateStorageId });
+    await assert.rejects(service.renewCredentials(run.id, originalToken, 1));
+    await assert.rejects(service.attach('owner', 'conversation', 'run-one', [run.id]), /Retain/);
+    await service.reconcile();
+    const row = await knex('workspace_runs').where({ id: run.id }).first();
+    assert.equal(row.status, 'retained');
+    assert.equal(row.generation, 2);
+    assert.equal(row.runnerId, null);
+    assert.equal(row.renewalTokenHash, null);
+    assert.equal(row.stateStorageId, stateStorageId);
+    sinon.assert.calledOnce(provider.stopWorkspace);
+    sinon.assert.calledOnce(provider.startWorkspace);
+    sinon.assert.notCalled(provider.prepareLocalUpgrade);
+  });
+
+  it('keeps the previous pin and binding on migration failure and upgrades only once under lease', async () => {
+    const { up: placement } = await import('../../../src/modules/workspaces/infrastructure/persistence/db/knex/migrations/workspace_runs/20261023000100_add_workspace_execution_placement.js');
+    const { up: computers } = await import('../../../src/modules/workspaces/infrastructure/persistence/db/knex/migrations/workspace_runs/20261023000200_add_computers.js');
+    await placement(knex);
+    await computers(knex);
+    const run = await start();
+    await service.retain(run);
+    const stateStorageId = 'gaia-workspace-state-' + run.id;
+    await knex('workspace_runs').where({ id: run.id }).update({ stateStorageId });
+    const attach = (parent: string) => service.attach('owner', 'conversation', parent, [run.id]);
+    provider.prepareLocalUpgrade.onFirstCall().rejects(new Error('Previous journal unavailable'));
+    await assert.rejects(attach('run-two'), /journal unavailable/);
+    const retained = await runs.findById(run.id);
+    assert.equal(retained?.runnerImage, run.runnerImage);
+    assert.equal(retained?.stateStorageId, stateStorageId);
+    assert.equal(retained?.status, 'retained');
+    sinon.assert.calledOnce(provider.startWorkspace);
+    provider.prepareLocalUpgrade.resolves('sha256:isolated');
+    await attach('run-two');
+    const migrated = await service.requireOwned(run.id, 'owner');
+    assert.equal(migrated.runnerImage, 'sha256:isolated');
+    assert.equal(migrated.storageId, run.storageId);
+    assert.equal(migrated.stateStorageId, 'gaia-workspace-private-' + run.id);
+    assert.equal(migrated.generation, 3);
+    assert.equal(provider.startWorkspace.lastCall.args[0].runnerImage, 'sha256:isolated');
+    await service.retain(migrated);
+    await attach('run-three');
+    sinon.assert.calledTwice(provider.prepareLocalUpgrade);
+    assert.equal(provider.startWorkspace.lastCall.args[0].runnerImage, 'sha256:isolated');
+  });
+
   it('persists immutable image and storage identity without exposing credential hashes', async () => {
     const run = await start();
     assert.equal(run.runnerImage, 'sha256:pinned-candidate');

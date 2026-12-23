@@ -53,6 +53,17 @@ describe('Managed fetch backend registration and durable recovery', () => {
 
   afterEach(() => sandbox.restore());
 
+  it('issues a new single-use command identity for each ephemeral Git invocation without enabling replay', async () => {
+    run.durable = false;
+    for (const name of ['workspace_git_clone', 'workspace_git_fetch', 'workspace_git_push']) {
+      await tool.handle(name, { runId: 'workspace', repoUrl }, 'owner', 'conversation');
+      const dispatch = router.invoke.lastCall.args[0];
+      assert.match(dispatch.idempotencyKey!, /^[a-f0-9]{64}$/);
+      assert.equal(dispatch.replayOnReconnect, undefined);
+    }
+    assert.equal(new Set(router.invoke.getCalls().map(call => call.args[0].idempotencyKey)).size, 3);
+  });
+
   it('exposes the real registered fetch schema without a broader credential or refspec interface', () => {
     const matches = tool.getSchemas().filter(schema => schema.name === 'workspace_git_fetch');
     assert.equal(matches.length, 1);

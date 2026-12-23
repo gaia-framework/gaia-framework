@@ -12,6 +12,14 @@ export interface WorkspaceStorageBinding {
   state: string;
 }
 
+export interface LocalWorkspaceUpgrade {
+  runId: string;
+  storage: WorkspaceStorageBinding;
+  privateState: string;
+  image: string;
+  gui: boolean;
+}
+
 export interface WorkspaceRunnerStartRequest {
   runId: string;
   runnerImage: string;
@@ -38,6 +46,7 @@ export interface WorkspaceRunnerProviderService {
   startWorkspace(args: WorkspaceRunnerStartRequest): Promise<WorkspaceRunnerStartResult>;
   stopWorkspace(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;
   inspectWorkspace(runnerId: string, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<unknown>;
+  prepareLocalUpgrade?(upgrade: LocalWorkspaceUpgrade, placement: WorkspaceProviderSelection, signal: AbortSignal): Promise<string>;
   resolveImage?(image: string, placement?: WorkspaceProviderSelection): Promise<string>;
   prepareStorage?(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;
   deleteStorage?(storage: WorkspaceStorageBinding, placement?: WorkspaceProviderSelection, lifecycle?: WorkspaceLifecycleContext): Promise<void>;

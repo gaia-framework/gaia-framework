@@ -11,6 +11,7 @@ import { observeManagedGitRepository, revalidateManagedGitRepository, type Manag
 interface Credential { token: string; expiresAt?: string }
 interface Result { stdout: string; stderr: string; exitCode: number }
 export interface ManagedFetchInput {
+  localDocker?: boolean;
   root: string;
   cwd: string;
   repoUrl: string;
@@ -36,6 +37,8 @@ export async function observeManagedFetch(input: ManagedFetchInput): Promise<Man
   const tracking: Record<string, string> = {};
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
     const [ref, oid, symbolic] = line.split('\0');
+    // A normal local clone has an origin/HEAD alias. Never select this alias as a writable tracking ref.
+    if (input.localDocker && ref === `refs/remotes/${input.remote}/HEAD` && symbolic?.startsWith(`refs/remotes/${input.remote}/`)) continue;
     if (!ref?.startsWith(`refs/remotes/${input.remote}/`) || !oid || !OID.test(oid) || symbolic) throw refusal('aliased tracking ref');
     if (Object.keys(tracking).length >= 256) throw refusal('tracking ref limit');
     tracking[ref] = oid;

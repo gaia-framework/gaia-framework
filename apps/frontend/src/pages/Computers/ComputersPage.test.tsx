@@ -142,6 +142,30 @@ describe('Computer observations and original lifecycle requests', () => {
     expect(JSON.parse(String(postCalls(request)[0][1]?.body))).toEqual({ name: 'QA Computer', profileId: 'local-desktop' });
   });
 
+  it.each(['local-docker', 'legacy-docker'])('displays Local Docker while submitting the advertised %s identity', async profileId => {
+    const local = { ...computer(), placement: { ...computer().placement, profileId } };
+    const { request } = wire(async (path, init) => {
+      if (path === '/computers' && init?.method === 'POST') return Response.json(local, { status: 201 });
+      if (path.startsWith('/computers?')) return Response.json({ computers: [local], executionProfiles: [profileId] });
+      if (path === `/computers/${ID}`) return Response.json(local);
+      if (path.endsWith('/workspaces')) return Response.json({ workspaces: [] });
+      throw new Error(`Unexpected request ${path}`);
+    });
+    mount();
+    const card = await screen.findByRole('article', { name: local.name });
+    expect(within(card).getByText('Local Docker')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Details and workspaces' }));
+    const details = await screen.findByRole('region', { name: 'Computer details' });
+    expect(await within(details).findByText('Local Docker')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Computer' }));
+    expect(screen.getByRole('option', { name: 'Local Docker' })).toHaveValue(profileId);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Computer name' }), { target: { value: 'New Computer' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Execution profile' }), { target: { value: profileId } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Computer' }));
+    await waitFor(() => expect(postCalls(request)).toHaveLength(1));
+    expect(JSON.parse(String(postCalls(request)[0][1]?.body))).toEqual({ name: 'New Computer', profileId });
+  });
+
   it('refreshes a second hosted Computer while the first waits for capacity', async () => {
     const hosted = { provider: 'azure-vm', location: 'eastus2' };
     const waiting = { ...computer(), hosted, status: 'starting', hostedCapacityLimit: 'active_vms' };

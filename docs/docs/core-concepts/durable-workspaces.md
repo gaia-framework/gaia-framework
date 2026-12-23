@@ -32,11 +32,22 @@ The backend stores the resolved Docker image ID with the workspace. Replacements
 command journal, asynchronous execution or credential-renewal capabilities cannot register
 as a durable executor.
 
+## Upgrade Local Docker
+
+The built-in profile is now **Local Docker** (`local-docker`). GAIA recognizes the previous `legacy-docker` identity. Keep your existing Computer and workspace IDs. See [Computer management](../architecture/computers-management.md) if you already configured a custom profile with that name.
+
+1. Finish temporary workspaces with `workspace_run_finish` and retain durable workspaces before upgrading. Old executor connections cannot transfer to the new backend. Back up the database and both workspace volumes together. Avoid mixing old and new backends on the same Docker host.
+2. Install matching headless and desktop executor images alongside the backend. Set `WORKSPACE_EXECUTOR_IMAGE` and `WORKSPACE_EXECUTOR_GUI_IMAGE` if you use custom tags. The backend checks image support before starting a pair. It will refuse an older image.
+3. Attach a retained workspace to a new Run. On first attachment, GAIA checks that the old writer has stopped and reads the original volumes in a network-disabled helper. It keeps the working volume, including uncommitted changes and Git history. It restores a valid working directory, creates a private journal and pins the matching new image. Later attachments reuse that binding.
+4. Check the working directory, files and Git status. For a desktop workspace, open a new viewer connection. Each generation receives a new password.
+
+Old command IDs are reserved to avoid repeating their effects. If you retry an old command ID, its outcome is unknown. Inspect the files before issuing a new command. The old journal remains archived until you explicitly delete the workspace. If preparation fails, correct the image or storage issue and retry attachment. For rollback, restore the database and volumes from the same pre-upgrade backup with the previous backend and executor images.
+
 ## Files and compute have separate lifetimes
 
-Docker allocates two named volumes per workspace: working files at `/workspace`, and the
-executor command journal at `/workspace-state`. Stopping or replacing a container preserves
-both volumes. Files survive container replacement, not loss of the Docker host or its disks.
+Local Docker retains working files at `/workspace` and the supervisor's private command
+journal at `/workspace-state` in separate named volumes. Stopping or replacing the
+[container pair](../architecture/workspace-isolated-execution.md#local-docker) preserves both volumes. Files survive container replacement, not loss of the Docker host or its disks.
 Back up retained volumes according to the installation's recovery requirements.
 If the saved working directory was deleted or renamed, a replacement starts at the workspace
 root. A saved path that escapes that root is rejected, including through a changed symbolic link.

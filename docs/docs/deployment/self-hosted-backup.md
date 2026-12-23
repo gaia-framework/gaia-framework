@@ -24,6 +24,7 @@ If you offer Computers, back up application state and workspace files together. 
 
 | Where the workspace runs | What to include |
 | --- | --- |
+| Local Docker | Save the workspace's named file and private journal volumes together with the database. Include the archived state volume for [upgraded workspaces](../core-concepts/durable-workspaces.md#upgrade-local-docker). Temporary action, Git and display volumes belong to one generation and can be recreated. |
 | Local Linux VM | Back up the retained DATA disk to storage outside the physical host. Record which Computer it belongs to, the guest release and the configuration and key material needed to read it. |
 | Azure VM | Back up the assigned DATA disk. Record the Computer and disk identities. Choose a backup destination and retention policy that survive deletion of the source VM and its resource group. |
 | Kubernetes pod | Back up each workspace volume's contents and record its workspace, namespace, claim and backing volume identities. On K3s, copy node-local data off the storage node. On AKS, include the underlying CSI disk. |

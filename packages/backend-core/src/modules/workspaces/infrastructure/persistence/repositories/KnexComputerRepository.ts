@@ -8,6 +8,7 @@ import type { WorkspaceExecutionPlacement } from '../../../../../shared/domain/m
 import type { ComputerRepository } from '../../../domain/ports/repositories/ComputerRepository.js';
 import { ComputerLifecycleError } from '../../../domain/errors/ComputerLifecycleError.js';
 import { computerPageLimit } from '../../../domain/policies/computerPageLimit.js';
+import { isBuiltInDocker, legacyDockerPlacement } from '../../../domain/policies/LocalDockerProfile.js';
 import type { WorkspaceRun, WorkspaceRunnerProvider } from '../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 
 type ComputerRow = Omit<Computer, 'placement' | 'createdAt' | 'updatedAt' | 'defaultProfileId' | 'executionAvailability' | 'executionUnavailableReason'> & {
@@ -30,9 +31,10 @@ export class KnexComputerRepository implements ComputerRepository {
 
   async ensureDefault(computer: Computer): Promise<Computer> {
     if (!computer.defaultProfileId) throw new Error('Default Computer requires a profile binding');
-    await this.knex('workspace_computers').insert(this.persist(computer)).onConflict(['userId', 'defaultProfileId']).ignore();
+    const candidate = this.persist(computer);
+    await this.knex('workspace_computers').insert(candidate).onConflict(['userId', 'defaultProfileId']).ignore();
     const row: ComputerRow | undefined = await this.knex('workspace_computers')
-      .where({ userId: computer.userId, defaultProfileId: computer.defaultProfileId }).first();
+      .where({ userId: computer.userId, defaultProfileId: candidate.defaultProfileId }).first();
     if (!row) {
       throw new ComputerLifecycleError('computer_conflict', 'Default Computer changed during placement');
     }
@@ -102,8 +104,7 @@ export class KnexComputerRepository implements ComputerRepository {
         const row = await query.first();
         if (!row) continue;
         const placement = typeof row.placement === 'string' ? JSON.parse(row.placement) as WorkspaceExecutionPlacement : row.placement;
-        if (row.runnerProvider !== computer.placement.provider || placement && (placement.profileId !== computer.placement.profileId
-          || placement.profileRevision !== computer.placement.profileRevision || placement.provider !== computer.placement.provider)) {
+        if (row.runnerProvider !== computer.placement.provider || placement && !samePlacement(placement, computer.placement)) {
           throw new ComputerLifecycleError('computer_conflict', 'Existing workspace placement changed during binding');
         }
         await transaction('workspace_runs').where({ id, userId: computer.userId }).whereNull('computerId')
@@ -305,17 +306,29 @@ export class KnexComputerRepository implements ComputerRepository {
 
   private domain(row: ComputerRow): Computer {
     const { executionUnavailableReason, hostedCapacityLimit, ...stored } = row;
+    const placement: WorkspaceExecutionPlacement = typeof row.placement === 'string' ? JSON.parse(row.placement) : row.placement;
+    const builtInDefault = row.defaultProfileId === legacyDockerPlacement.profileId && isBuiltInDocker(placement);
     return { ...stored, ...(executionUnavailableReason ? { executionAvailability: 'recovery_required' as const, executionUnavailableReason } : {}), ...(hostedCapacityLimit ? { hostedCapacityLimit } : {}),
-      placement: typeof row.placement === 'string' ? JSON.parse(row.placement) : row.placement,
-      defaultProfileId: row.defaultProfileId ?? undefined, createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt) };
+      placement, name: builtInDefault && row.name === legacyDockerPlacement.profileId ? 'Local Docker' : row.name,
+      defaultProfileId: builtInDefault ? placement.profileId : row.defaultProfileId ?? undefined,
+      createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt) };
   }
 
   private operation(row: OperationRow): ComputerOperation { return { ...row, createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt) }; }
 
   private persist(computer: Computer) {
     const { executionAvailability: _availability, executionUnavailableReason: _reason, ...stored } = computer;
-    return { ...stored, defaultProfileId: computer.defaultProfileId ?? null, placement: JSON.stringify(computer.placement) };
+    // Keep the original unique owner/default key across upgrades. A custom "local-docker"
+    // may already have its own default Computer, even on this same installation.
+    const defaultProfileId = computer.defaultProfileId && isBuiltInDocker(computer.placement)
+      ? legacyDockerPlacement.profileId : computer.defaultProfileId ?? null;
+    return { ...stored, defaultProfileId, placement: JSON.stringify(computer.placement) };
   }
 
   private notFound() { return new ComputerLifecycleError('computer_not_found', 'Computer not found'); }
+}
+
+function samePlacement(left: WorkspaceExecutionPlacement, right: WorkspaceExecutionPlacement): boolean {
+  return (left.provider === right.provider && left.profileId === right.profileId && left.profileRevision === right.profileRevision)
+    || (isBuiltInDocker(left) && isBuiltInDocker(right));
 }

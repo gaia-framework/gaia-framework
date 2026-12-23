@@ -6,6 +6,6 @@ export interface MachineEnrollmentConstraints {
 }
 
 export interface MachineEnrollmentAuthorizer {
-  /** Must reject legacy local Docker placements and any unqualified profile. */
+  /** Must reject Local Docker placements and any unqualified profile. */
   assertEnrollmentAllowed(computer: Computer): Promise<MachineEnrollmentConstraints | void>;
 }

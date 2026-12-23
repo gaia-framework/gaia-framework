@@ -7,12 +7,12 @@ import { containsControlCharacters } from '../protocol/ActionFrames.js';
 
 /** Snapshot untrusted files through verified open descriptors before the trusted uploader reads them. */
 export async function publishIsolatedArtifacts(payload: unknown, context: ActionContext,
-  options: { stateDirectory: string; maximumBytes: number }): Promise<void> {
+  options: { stateDirectory: string; maximumBytes: number; localDocker?: boolean }): Promise<void> {
   let staging: string | undefined;
   try {
     if (process.platform !== 'linux' || !Number.isSafeInteger(options.maximumBytes) || options.maximumBytes < 1) throw new Error('Unsupported snapshot platform or byte limit');
     const root = await realpath(context.env.rootDir);
-    const names = artifactPaths(payload);
+    const names = artifactPaths(payload, options.localDocker === true);
     staging = await mkdtemp(path.join(options.stateDirectory, 'artifact-transfer-'));
     let remaining = options.maximumBytes;
     for (const name of names) remaining -= await snapshot(root, name, staging, remaining);
@@ -24,12 +24,13 @@ export async function publishIsolatedArtifacts(payload: unknown, context: Action
   }
 }
 
-function artifactPaths(payload: unknown): string[] {
+function artifactPaths(payload: unknown, localDocker: boolean): string[] {
   if (!payload || typeof payload !== 'object' || !('artifacts' in payload) || !Array.isArray(payload.artifacts)
     || payload.artifacts.length < 1 || payload.artifacts.length > 20) throw new Error('Invalid artifact count');
   const result = payload.artifacts.map((item: unknown) => {
     if (!item || typeof item !== 'object' || !('path' in item) || typeof item.path !== 'string') throw new Error('Invalid artifact entry');
-    const name = item.path;
+    // Match the original Local Docker uploader before checking confinement and duplicates.
+    const name = localDocker ? item.path.replaceAll('\\', '/') : item.path;
     if (!name.startsWith('artifacts/') || path.posix.normalize(name) !== name || name.includes('\\')
       || containsControlCharacters(name) || name.length > 4096) throw new Error('Invalid artifact path');
     return name;

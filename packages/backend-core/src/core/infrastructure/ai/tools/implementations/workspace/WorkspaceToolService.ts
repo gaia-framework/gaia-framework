@@ -1,6 +1,7 @@
 import { WorkspaceGuiControlNotAdmittedError } from '../../../../../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import type { RoutedWorkspaceExpectation } from '../../../../../../shared/application/services/routing/RoutedSocketInvocationRouter.js';
 import type { WorkspaceRun } from '../../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
+import { randomBytes } from 'node:crypto';
 import { workspaceCommandId } from '../../../../../../shared/utils/workspaceCommandIdentity.js';
 import { RunRecoveryRequiredError } from '../../../../../domain/errors/RunRecoveryRequiredError.js';
 import { inject, injectable } from "inversify";
@@ -159,10 +160,10 @@ export class WorkspaceToolService {
 
   async gitClone(runId: string, repoUrl: string, userId: string, context?: ToolExecutionContext, branch?: string, directory?: string, cwd?: string) {
     const run = await this.requireAuthority(runId, userId, context);
-    const payload: any = { repoUrl };
+    const payload: { repoUrl: string; branch?: string; directory?: string } = { repoUrl };
     if (branch) payload.branch = branch;
-    if (cwd) payload.cwd = cwd;
-    if (directory) payload.directory = directory;
+    const destination = directory || cwd;
+    if (destination) payload.directory = destination;
 
     this.loggerService.info(`workspace_git_clone: runId=${runId}`);
 
@@ -250,6 +251,8 @@ export class WorkspaceToolService {
     workspaceExpectation?: RoutedWorkspaceExpectation,
   ): Promise<T> {
     const idempotencyKey = invocationIdempotencyKey(context, action);
+    // Git permits bind to a journal ID even for a single-use, non-replayable invocation.
+    const commandId = idempotencyKey ?? (action.startsWith('git_') ? randomBytes(32).toString('hex') : undefined);
     if (idempotencyKey) {
       const started = Date.now();
       await waitForRoutedSocket(this.invocationRouter, runId, timeoutMs, context?.abortSignal);
@@ -259,7 +262,7 @@ export class WorkspaceToolService {
     try {
       const result = await this.invocationRouter.invoke<T>({
         targetId: runId, action, payload, timeoutMs,
-        abortSignal: context?.abortSignal, idempotencyKey,
+        abortSignal: context?.abortSignal, idempotencyKey: commandId,
         ...(idempotencyKey ? { replayOnReconnect: true } : {}),
         ...(workspaceExpectation ? { workspaceExpectation, workspaceGuiFreshClaim: context?.workspaceGuiFreshClaim } : {}),
       });
@@ -269,13 +272,13 @@ export class WorkspaceToolService {
         throw new ToolExecutionFailure('workspace_gui_control_held', false, 'not_executed',
           'Workspace command was refused before execution because GUI control belongs to the human controller.');
       }
-      if (!idempotencyKey) throw error;
-      if (isInvocationAborted(context)) {
+      if (commandId && isInvocationAborted(context)) {
         await this.invocationRouter.invoke({
-          targetId: runId, action: 'exec_cancel', payload: { commandId: idempotencyKey }, timeoutMs: 3_000,
+          targetId: runId, action: 'exec_cancel', payload: { commandId }, timeoutMs: 3_000,
         }).catch(() => undefined);
         throw error;
       }
+      if (!idempotencyKey) throw error;
       return this.recoverCommand<T>(runId, idempotencyKey, action, payload, error, context?.abortSignal, workspaceExpectation);
     }
   }

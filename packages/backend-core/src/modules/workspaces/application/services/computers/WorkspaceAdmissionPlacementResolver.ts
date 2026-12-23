@@ -5,6 +5,7 @@ import type { Computer } from '../../../../../shared/domain/models/workspaces/Co
 import type { WorkspaceExecutionPlacement, WorkspaceExecutionProfile } from '../../../../../shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import type { WorkspaceRunnerProvider } from '../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
 import type { WorkspaceExecutionProfiles } from '../../../domain/ports/providers/WorkspaceExecutionProfiles.js';
+import { localDockerGuiRequested, matchesRequestedProfile } from '../../../domain/policies/LocalDockerProfile.js';
 import { WorkspaceCapabilityUnavailableError } from '../../../../../shared/domain/errors/WorkspaceCapabilityUnavailableError.js';
 
 type Admission = Parameters<WorkspaceRunAppService['startRun']>[0];
@@ -20,7 +21,7 @@ export class WorkspaceAdmissionPlacementResolver {
     if (computerId && !this.computers) throw new Error('Computer execution is unavailable');
     const observed = computerId && this.computers?.resolveForSelection
       ? await this.computers.resolveForSelection(args.userId, computerId) : undefined;
-    if (observed && args.profileId && args.profileId !== observed.placement.profileId) throw new Error('Cannot override Computer placement');
+    if (observed && args.profileId && !matchesRequestedProfile(observed.placement, args.profileId)) throw new Error('Cannot override Computer placement');
     if (observed?.hosted) {
       if (!this.computers?.prepareWorkspace) throw new Error('Hosted Computer preparation is unavailable');
       assertProfile(args, this.profileFor(args, observed));
@@ -59,9 +60,8 @@ function assertProfile(args: Admission, profile?: WorkspaceExecutionProfile): vo
 
 function requiresGui(args: Admission, profile: WorkspaceExecutionProfile): boolean {
   if (profile.kubernetes) return args.requiresGui === true;
-  const guiImage = args.runnerImage.includes('gui');
-  if (profile.machine) return args.requiresGui ?? guiImage;
-  return Boolean(args.requiresGui || guiImage);
+  if (profile.machine) return args.requiresGui ?? args.runnerImage.includes('gui');
+  return localDockerGuiRequested(args);
 }
 
 function assertProvider(args: Admission, computer: Computer | undefined, computerId: string | undefined,

@@ -111,7 +111,7 @@ export function assertLongevityWorkspaceRunnersGone(inventory: ReadonlyArray<{ i
     for (const id of owned) {
       const prefix = `gaia-workspace-${id}`;
 
-      assert(container.name !== prefix && !(container.name.startsWith(prefix + '-') && /^[1-9]\d*$/.test(container.name.slice(prefix.length + 1))),
+      assert(container.name !== prefix && !(container.name.startsWith(prefix + '-') && /^[1-9]\d*(?:-workload)?$/.test(container.name.slice(prefix.length + 1))),
         'An exact owned workspace container name remains, including an unobserved creation');
     }
 
