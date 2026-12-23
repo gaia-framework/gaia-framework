@@ -9,7 +9,7 @@ import { enterSubagentParallelBarrier } from '../barriers/SubagentParallelBarrie
 import { teamCalls, advanceTeam } from './SubagentTeamFixture.ts';
 import { streamProgressFixture } from './SubagentProgressFixture.ts';
 import { streamConcurrentProgressFixture } from './SubagentConcurrentProgressFixture.ts';
-import { prepareSubagentFixtureRequest, consumeSubagentFixtureRound } from './SubagentFixtureExecution.ts';
+import { FIXTURE_OUTPUT_TOKENS, prepareSubagentFixtureRequest, consumeSubagentFixtureRound } from './SubagentFixtureExecution.ts';
 
 interface Continuation {
   stage: number;
@@ -50,6 +50,9 @@ export const subagentFixtureProvider: LLMProviderFactoryRegistration<Continuatio
       displayName: id,
       type: 'llm',
       supportsTools: true,
+      // Voice approval exercises the full team and continuity instructions. Advertise
+      // its actual output reservation, leaving the budget-test models on policy defaults.
+      ...(id === 'subagent-fixture/approval' && { defaultSettings: { maxTokens: FIXTURE_OUTPUT_TOKENS } }),
       maxContextLength: 8192
     })),
     isValidModel: async model => models.includes(model),
@@ -206,7 +209,7 @@ async function* streamExternalJoinFixture(options: LLMResponseOptions): AsyncGen
 
   const messages = await session.prepareRequest({ provider: 'external:subagent-fixture', model: options.model, codecVersion: 1 }, options.messages, {
     contextWindowTokens: 8192,
-    reservedOutputTokens: 256,
+    reservedOutputTokens: FIXTURE_OUTPUT_TOKENS,
     countTokens: async values => Math.ceil(JSON.stringify(values).length / 4) + 256,
     compact: async () => {
       throw new Error('This deterministic provider does not qualify context compaction');
