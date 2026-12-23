@@ -16,6 +16,10 @@ test('browser composition exposes subagents through authenticated transport and 
   assert.equal(requests[0].path, '/v1/runs/parent/subagents');
   assert.equal(requests[0].headers.get('Idempotency-Key'), 'operation');
   assert.equal(requests[0].headers.get('x-api-key'), 'test-key');
+  await client.agentTeams.assign('parent', 'A', { expectedTaskRevision: 2, expectedBindingRevision: 1, inputs: [] }, { idempotencyKey: 'assign-1' });
+  assert.equal(requests[1].path, '/v1/runs/parent/team/tasks/A/attempts');
+  assert.equal(requests[1].headers.get('Idempotency-Key'), 'assign-1');
+  assert.equal(requests[1].headers.get('x-api-key'), 'test-key');
 });
 
 test('parent Run admission preserves JSON and authentication headers through the browser transport', async t => {

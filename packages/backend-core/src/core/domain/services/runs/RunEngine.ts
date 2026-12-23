@@ -39,6 +39,12 @@ export interface StartRunInput {
   traceContext?: RunTraceIdentity;
   delegationTools?: ToolReference[];
   subagentCoordination?: true;
+  agentTeam?: {
+    version: 1;
+    presetId?: string;
+    preset?: import('../../models/subagents/AgentTeam.js').TeamPreset;
+    limits: import('../../models/subagents/AgentTeam.js').TeamLimits;
+  };
   subagentBudget?: true;
   execution?: ResolvedRunExecutionSettings;
   workspaceIds?: string[];

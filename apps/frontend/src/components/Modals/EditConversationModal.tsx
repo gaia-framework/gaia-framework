@@ -1,3 +1,5 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import { TeamSettings } from '../Chat/Subagents/TeamSettings';
 import { WorkUpdatesField, type WorkUpdates } from './WorkUpdates';
 import React, { useState, useEffect, useRef } from 'react';
 import { Alert, Button, Modal, Form } from 'react-bootstrap';
@@ -24,7 +26,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
   const [updates, setUpdates] = useState<WorkUpdates>();
   const [fresh, setFresh] = useState(false);
   const [freshChange, setFreshChange] = useState<boolean>();
-  const [delegationEnabled, setDelegationEnabled] = useState(false);
+  const [preference, setPreference] = useState<DelegationSettings>({ enabled: false });
   const [delegationChanged, setDelegationChanged] = useState(false);
   const [delegationInherited, setDelegationInherited] = useState(false);
   const [assistantId, setAssistantId] = useState<string>();
@@ -70,7 +72,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
         setUpdates(conversation.workUpdates);
         setFresh(!!conversation.fresh);
         setFreshChange(undefined);
-        setDelegationEnabled((conversation.delegation ?? assistant?.delegation)?.enabled === true);
+        setPreference(conversation.delegation ?? assistant?.delegation ?? { enabled: false });
         setDelegationInherited(inherited);
         setDelegationChanged(false);
         setCustomInstructions(conversation.instructions || '');
@@ -96,7 +98,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     try {
       const assistant = await assistantService.getAssistant(assistantId);
       if (settingsRevision.current !== revision) return;
-      setDelegationEnabled(assistant.delegation?.enabled === true);
+      setPreference(assistant.delegation ?? { enabled: false });
       setDelegationInherited(true);
       setDelegationChanged(true);
     } catch {
@@ -115,7 +117,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
     setSaving(true);
     setSaveError('');
     let delegation: UpdateConversationParams['delegation'];
-    if (delegationChanged) delegation = delegationInherited ? null : { enabled: delegationEnabled };
+    if (delegationChanged) delegation = delegationInherited ? null : preference;
 
     try {
       const preferences: [boolean?, WorkUpdates?] = !fresh && updates !== initialUpdates
@@ -218,14 +220,20 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
                 {assistantId ? 'View Assistant identity' : 'View GAIA identity'}
               </IdentityPageLink>
             </div>
-            <Form.Check type="switch" id="edit-conversation-delegation" label="Allow subagents"
-              checked={delegationEnabled} onChange={event => {
-                setDelegationEnabled(event.target.checked);
-                setDelegationInherited(false);
-                setDelegationChanged(true);
-              }} />
+            <TeamSettings value={preference} onChange={next => {
+              setPreference(next);
+              setDelegationInherited(false);
+              setDelegationChanged(true);
+            }}>
+              <Form.Check type="switch" id="edit-conversation-delegation" label="Allow subagents"
+                checked={preference.enabled} onChange={event => {
+                  setPreference({ enabled: event.target.checked });
+                  setDelegationInherited(false);
+                  setDelegationChanged(true);
+                }} />
+            </TeamSettings>
             {delegationInherited && <Form.Text>
-              Uses the Assistant setting. Changing this switch overrides it for this conversation.
+              Uses the Assistant setting. Choosing another mode overrides it for this conversation.
             </Form.Text>}
             {assistantId && !delegationInherited && <Button variant="link" size="sm" className="px-0"
               onClick={() => void resetToAssistant()}>

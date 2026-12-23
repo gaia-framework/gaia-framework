@@ -1074,6 +1074,14 @@ const SubagentCumulativeLimitSchema = z.preprocess(value => {
 const RunsSchema = z.object({
   subagents: z.object({
     enabled: zBool.default(true),
+    teams: z.object({
+      enabled: zBool.default(false),
+      messaging: zBool.default(false),
+      maxTasks: zNum.pipe(z.number().int().min(1).max(64)).default(32),
+      maxDependencies: zNum.pipe(z.number().int().min(1).max(256)).default(96),
+      maxAttempts: zNum.pipe(z.number().int().min(1).max(5)).default(3),
+      maxNotes: zNum.pipe(z.number().int().min(1).max(128)).default(32),
+    }).strict().optional(),
     maxConcurrent: zNum.pipe(z.number().int().min(1).max(32)).default(3),
     maxTotal: SubagentCumulativeLimitSchema.default(8),
     scheduling: z.object({

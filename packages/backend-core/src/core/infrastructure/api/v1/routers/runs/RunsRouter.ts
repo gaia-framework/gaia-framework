@@ -1,3 +1,4 @@
+import { AgentTeamsController } from '../../controllers/subagents/AgentTeamsController.js';
 import { SubagentsController } from '../../controllers/subagents/SubagentsController.js';
 import { respondWithDirection } from '../../controllers/CompanionDecisionHttp.js';
 import { RunCompanionRequestSchema } from '../../requests/runs/RunCompanionRequestSchema.js';
@@ -15,6 +16,7 @@ export class RunsRouter {
     @inject(CoreTypes.RunsController) private readonly runsController: RunsController,
     @inject(CoreTypes.SubagentsController) private readonly subagents: SubagentsController,
     @inject(RunCompanionService) private readonly companion: RunCompanionService,
+    @inject(AgentTeamsController) private readonly teams: AgentTeamsController,
   ) {
     this.initializeRoutes();
   }
@@ -31,6 +33,13 @@ export class RunsRouter {
       void respondWithDirection(req, res, RunCompanionRequestSchema, 'run',
         (userId, input, signal) => this.companion.decide(req.params.runId, userId, input, signal));
     });
+    this.router.get('/:runId/team', (req, res, next) => this.teams.handle('get', req, res, next));
+    this.router.post('/:runId/team', (req, res, next) => this.teams.handle('plan', req, res, next));
+    this.router.post('/:runId/team/edits', (req, res, next) => this.teams.handle('edit', req, res, next));
+    this.router.get('/:runId/team/events', (req, res, next) => this.teams.handle('events', req, res, next));
+    this.router.get('/:runId/team/tasks/:key', (req, res, next) => this.teams.handle('task', req, res, next));
+    this.router.post('/:runId/team/tasks/:key/attempts', (req, res, next) => this.teams.handle('assign', req, res, next));
+    this.router.post('/:runId/team/tasks/:key/decisions', (req, res, next) => this.teams.handle('decide', req, res, next));
     this.router.post('/:runId/subagents', (req, res, next) => this.subagents.handle('spawn', req, res, next));
     this.router.get('/:runId/subagents', (req, res, next) => this.subagents.handle('list', req, res, next));
 

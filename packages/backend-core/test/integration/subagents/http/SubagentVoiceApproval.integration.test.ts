@@ -9,7 +9,7 @@ import { VoiceSocketPeer } from '../../../acceptance/voice/support/VoiceSocketPe
 
 type Json = Record<string, unknown>;
 interface Child { workerId: string; runId: string; approval: Json }
-interface Journey { peer: VoiceSocketPeer; conversationId: string; sessionId: string; parentId: string; taskId: string; children: Child[]; calculatorBefore: number }
+interface Journey { team: boolean; peer: VoiceSocketPeer; conversationId: string; sessionId: string; parentId: string; taskId: string; children: Child[]; calculatorBefore: number }
 
 describe('Child approval through actual voice API, durable Runs and canonical authority (scripted providers only)', function() {
   this.timeout(240_000);
@@ -19,7 +19,7 @@ describe('Child approval through actual voice API, durable Runs and canonical au
   const receipts: Json[] = [];
 
   before(async () => {
-    fixture = await startSubagentBackendFixture({ scriptedVoice: true, preserveFailureArtifacts: true });
+    fixture = await startSubagentBackendFixture({ scriptedVoice: true, agentTeams: true, preserveFailureArtifacts: true });
     const login = await fetch(`${fixture.base}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-gaia-client': 'gaia-web' },
@@ -207,15 +207,46 @@ describe('Child approval through actual voice API, durable Runs and canonical au
     }
   }
 
-  async function startJourney(): Promise<Journey> {
+  it('keeps the same two team attempts across Live reconnect and applies only the authorized child calculation', async () => {
+    const journey = await startJourney(true);
+    const [alpha, beta] = journey.children;
+    const session = journey.peer.session.sessionIdentity!;
+    const path = `/runs/${journey.parentId}/team`;
+    const plan = await request(path);
+    const ids = (tasks: Json[]) => tasks.map(task => (task.attempts as Json[]).map(attempt => attempt.childRunId));
+    assert.deepEqual(ids(plan.tasks as Json[]), [[alpha.runId], [beta.runId]]);
+    await recover(journey);
+    assert.equal(journey.peer.session.sessionIdentity!.sessionId, session.sessionId);
+    assert(journey.peer.session.sessionIdentity!.epoch > session.epoch);
+    await waitForOffers(journey, true);
+    await decide(journey, alpha, 'approve');
+    await poll(() => request(`/runs/${alpha.runId}`), terminal, 'approved team worker completion');
+    assertPending(beta);
+    await decide(journey, beta, 'reject');
+    const parent = await poll(() => request(`/runs/${journey.parentId}`), terminal, 'team completion');
+    assert.equal(parent.status, 'completed');
+    const final = await request(path);
+    assert.equal(final.status, 'partial');
+    assert.deepEqual(ids(final.tasks as Json[]), [[alpha.runId], [beta.runId]]);
+    assert.deepEqual((final.tasks as Json[]).map(task => task.state), ['accepted', 'abandoned']);
+    assertCalculator(alpha, 'succeeded');
+    assertCalculator(beta, 'skipped');
+    const evidence = await snapshot(journey);
+    assert.equal(evidence.calculatorExecutions.length - journey.calculatorBefore, 1);
+    assert.deepEqual(evidence.submissions.filter(item => journey.children.some(child => child.runId === item.runId))
+      .map(item => [item.runId, item.action, item.committed]), [[alpha.runId, 'approve', true], [beta.runId, 'reject', true]]);
+  });
+
+  async function startJourney(team = false): Promise<Journey> {
     const conversation = await request('/conversations', {
       title: 'Disposable child voice authority composition',
       model: 'subagent-fixture/approval',
-      delegation: { enabled: true }
+      delegation: { enabled: true, ...(team && { mode: 'team' }) }
     });
     const conversationId = String(conversation.id);
-    const peer = peerFor(conversationId);
+    const peer = peerFor(conversationId, undefined, team);
     const journey: Journey = {
+      team,
       peer,
       conversationId,
       sessionId: '',
@@ -269,7 +300,7 @@ describe('Child approval through actual voice API, durable Runs and canonical au
     return journey;
   }
 
-  function peerFor(conversationId: string, recoverSessionId?: string) {
+  function peerFor(conversationId: string, recoverSessionId?: string, team = false) {
     return new VoiceSocketPeer({
       base: fixture.base,
       token,
@@ -277,6 +308,7 @@ describe('Child approval through actual voice API, durable Runs and canonical au
       modelId: 'openai:gpt-live-1.1',
       transport: 'websocket',
       supportsSubagents: true,
+      supportsAgentTeams: team,
       recoverSessionId,
       deadline: Date.now() + 120_000
     });
@@ -284,7 +316,7 @@ describe('Child approval through actual voice API, durable Runs and canonical au
   async function recover(journey: Journey) {
     await journey.peer.disconnect();
     await poll(() => snapshot(journey), value => value.session?.status === 'disconnected', 'old voice transport retirement');
-    journey.peer = peerFor(journey.conversationId, journey.sessionId);
+    journey.peer = peerFor(journey.conversationId, journey.sessionId, journey.team);
     await journey.peer.connect();
   }
   async function submit(journey: Journey, input: string, proposal: Json) {

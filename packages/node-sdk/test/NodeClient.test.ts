@@ -122,6 +122,14 @@ test('Run SSE decodes chunked UTF-8 and retains the terminal result', async () =
 });
 
 
+test('agent team requests use the Node transport and replay key', async () => {
+  const client = new GaiaFrameworkClient({ endpoint, auth: { credential: { apiKey: 'test-key' } } });
+  await client.agentTeams.edit('parent/id', { expectedRevision: 2, roles: [{ key: 'review', name: 'Reviewer' }] }, { idempotencyKey: 'edit-1' });
+  assert.equal(requests.at(-1)?.url, '/api/v1/runs/parent%2Fid/team/edits');
+  assert.equal(requests.at(-1)?.headers['x-api-key'], 'test-key');
+  assert.equal(requests.at(-1)?.headers['idempotency-key'], 'edit-1');
+});
+
 test('composed subagents client uses the Node credentials and request options', async () => {
   const client = new GaiaFrameworkClient({ endpoint, auth: { credential: { apiKey: 'test-key' } } });
   assert.deepEqual(await client.subagents.listSubagents('parent/id', { limit: 10 }), { subagents: [] });

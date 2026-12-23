@@ -5,6 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { settleToolBatch } from '../../../tools/executors/SettleToolBatch.js';
 import { LLMResponseIncompleteError } from "../../../../../domain/errors/LLMResponseIncompleteError.js";
 import { isOperationCancelledError } from "../../../../../domain/errors/OperationCancelledError.js";
+import { isRunControlSignal } from '../../execution/RunControlSignal.js';
 import type { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
 import type { DefaultToolExecutor } from "../../../tools/executors/DefaultToolExecutor.js";
@@ -569,7 +570,7 @@ async function executeToolUse(
       },
     };
   } catch (error) {
-    if (isOperationCancelledError(error, options.toolExecutionContext.abortSignal)) {
+    if (isRunControlSignal(error) || isOperationCancelledError(error, options.toolExecutionContext.abortSignal)) {
       throw error;
     }
 

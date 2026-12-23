@@ -141,7 +141,7 @@ export class VoiceSessionAppService {
         controller.signal.throwIfAborted();
         const hosted = record.delegationMode === 'responses' ? await this.toolSelection.hostedCatalog(
           userId, record.conversationId, record.tools,
-          record.supportsSubagents === true, conversation, assistant, controller.signal) : undefined;
+          record.supportsSubagents === true, conversation, assistant, controller.signal, record.supportsAgentTeams) : undefined;
         const responsesPlan = hosted ? {
           model: selection.provider.responsesModel?.() ?? this.config.getString('voiceMedia.responsesModel'),
           instructions: [await this.instructions!.resolve({userId, conversationId: record.conversationId,
@@ -258,6 +258,7 @@ export class VoiceSessionAppService {
       userId,
       conversationId: command.payload.conversationId,
       supportsSubagents,
+      supportsAgentTeams: supportsSubagents && command.payload.clientCapabilities?.agentTeams === true,
       delegationMode: delegatedWork
         ? command.payload.delegationMode ?? (modes?.length === 1 ? modes[0] : undefined)
           ?? assistant?.voiceDelegationMode ?? this.config.getOptional<'client' | 'responses'>('voiceMedia.delegationMode') ?? 'client'
@@ -299,6 +300,8 @@ export class VoiceSessionAppService {
     if (previous.voice !== voice)
       throw new Error('Voice cannot change during session recovery');
 
+    if (previous.supportsAgentTeams && !command.payload.clientCapabilities?.agentTeams)
+      throw new AppError(409, 'This call needs a client with Agent Teams support.', { code: 'voice_configuration_changed' });
     if (previous.supportsSubagents === true && !supportsSubagents)
       throw new AppError(409, 'This call requires a client that can review subagent approvals.', { code: 'voice_configuration_changed' });
 

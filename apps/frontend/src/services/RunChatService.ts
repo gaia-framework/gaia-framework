@@ -183,6 +183,10 @@ export class RunChatService {
     return this.client.runs.getConversationInspection(conversationId, { before, signal });
   }
 
+  getRunEvaluationSample(runId: string, signal: AbortSignal) {
+    return this.client.runs.getRunEvaluationSample(runId, { signal });
+  }
+
   getRunInspection(runId: string, signal: AbortSignal) {
     return this.client.runs.getRunInspection(runId, { signal });
   }

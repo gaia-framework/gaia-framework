@@ -1,3 +1,5 @@
+import { up as teamUp } from '../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as waitUp } from '../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import assert from 'node:assert/strict';
 import knex, { type Knex } from 'knex';
 import sinon from 'sinon';
@@ -37,6 +39,8 @@ describe('Run recovery scan pagination', () => {
     });
     await subagentsUp(db);
     await progressUp(db);
+    await teamUp(db);
+    await waitUp(db);
     await db('users').insert({ id: 'owner' });
     await db('conversations').insert({ id: 'conversation' });
 

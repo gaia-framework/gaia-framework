@@ -1,4 +1,4 @@
-import { providerOutputTokens, reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
+import { contextSummaryOutputCap, providerOutputTokens, reserveContextSummary } from '../../../execution/ModelRequestPolicy.js';
 import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS } from '../../../context/PortableContextAdapter.js';
 import { responsesContextCodec } from '../../../context/codecs/PortableContextCodecs.js';
 import { estimateResponsesRequestTokens } from '../../../context/counting/ResponsesContextTokenEstimator.js';
@@ -27,8 +27,9 @@ export function createPortableResponsesContext(
       instructions: request.instructions ?? '',
     }));
   };
-  const portable = new PortableContextAdapter(info.maxContextLength,
-    providerOutputTokens(info, params.settings?.maxTokens, params.toolExecutionContext), responsesContextCodec, {
+  const reservedOutput = providerOutputTokens(info, params.settings?.maxTokens, params.toolExecutionContext);
+  const portable = new PortableContextAdapter(info.maxContextLength, reservedOutput, responsesContextCodec, {
+    maxSummaryOutputTokens: contextSummaryOutputCap(info.maxOutputTokens, reservedOutput, params.toolExecutionContext),
     countTokens: makeCounter(params),
     countSummaryTokens: makeCounter({ ...params, instructions: CONTEXT_SUMMARY_INSTRUCTIONS, tools: [] }),
     summarize: async (history, maxTokens, signal) => {

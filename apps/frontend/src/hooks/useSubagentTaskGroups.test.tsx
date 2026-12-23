@@ -81,7 +81,7 @@ describe('subagent task activity polling at scale', () => {
     }
     expect(service.listSubagents).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-    expect(service.listSubagents).toHaveBeenCalledExactlyOnceWith('current-parent', expect.any(AbortSignal));
+    expect(service.listSubagents).toHaveBeenCalledExactlyOnceWith('current-parent', expect.any(AbortSignal), expect.any(Function));
     for (let index = 0; index < 100; index++) {
       await act(async () => {
         window.dispatchEvent(new Event(SUBAGENT_ACTIVITY_EVENT));

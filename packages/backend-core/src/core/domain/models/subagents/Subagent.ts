@@ -1,6 +1,6 @@
 import type { ContextScope } from '../projects/ContextScope.js';
 import type { LLMSettings } from '../llms/LLMSettings.js';
-import type { ContentItem } from '../messages/Message.js';
+import type { ContentItem, Message } from '../messages/Message.js';
 import type { ToolReference } from '../tools/ToolReference.js';
 import type { RunTraceIdentity } from '../../ports/services/runs/RunTraceContext.js';
 
@@ -14,6 +14,7 @@ export interface SubagentConfiguration {
   settings?: LLMSettings;
   tools: ToolReference[];
   instructions: string;
+  teamMessaging?: boolean;
 }
 
 export interface Subagent {
@@ -73,8 +74,53 @@ export interface SubagentWait {
   userId: string;
   parentRunId: string;
   childRunIds: string[];
+  reason?: 'tool_wait' | 'join';
+  matchMode?: 'any' | 'all';
+  checkpointId?: string;
+  decisionRevision?: number;
   createdAt: Date;
   timeoutAt?: Date;
+}
+
+export interface SubagentCompletion {
+  eventId: string;
+  message: Message<ContentItem>;
+}
+
+export type SubagentFinalization =
+  | { kind: 'join'; childRunIds: string[] }
+  | { kind: 'needs_decision'; revision: number; observation: string }
+  | { kind: 'sealed'; completion?: SubagentCompletion };
+
+export type RecoverableSubagentFinalization =
+  | { kind: 'needs_decision'; revision: number; observation: string; completion: SubagentCompletion }
+  | { kind: 'sealed'; completion: SubagentCompletion };
+
+export interface SubagentWaitRequest {
+  userId: string;
+  parentRunId: string;
+  subagentIds: readonly string[];
+  matchMode: 'any' | 'all';
+  invocationId?: string;
+}
+
+/** Keep only delivery metadata here. The checkpoint owns the full canonical tool output. */
+export interface SubagentWaitDelivery {
+  childRunIds: string[];
+  pendingChildRunIds: string[];
+  observationIds: string[];
+  hasMore: boolean;
+  reports: boolean;
+  boardRevision?: number;
+}
+
+export interface SubagentWaitSelection {
+  childRunIds: string[];
+  pendingChildRunIds: string[];
+  settledChildRunIds: string[];
+  hasMore: boolean;
+  boardRevision?: number;
+  delivery?: SubagentWaitDelivery;
 }
 
 export class SubagentStateError extends Error {

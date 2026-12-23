@@ -435,7 +435,7 @@ describe('ConversationProvider', () => {
     await waitFor(() => expect(features).toHaveTextContent('//false,//false'));
   });
 
-  it('applies only the pin results when Fresh was changed while the pin was pending', async () => {
+  it('preserves Fresh and the selected team when a pin result arrives after changing chat settings', async () => {
     const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, fresh: false,
       userId: 'user-1', messagePagingSupported: true, pinRevision: 0 };
     const State = () => {
@@ -443,15 +443,15 @@ describe('ConversationProvider', () => {
       const row = conversations[0];
       return row && <button onClick={() => {
         void setConversationPin!(row);
-        updateConversation(chat.id, 'Renamed', 'test/model', undefined, undefined, true);
-      }}>{[row.title, row.fresh, row.pinRevision].join('/')}</button>;
+        updateConversation(chat.id, 'Renamed', 'test/model', undefined, { enabled: true, mode: 'team', teamId: 'review' }, true);
+      }}>{[row.title, row.fresh, row.pinRevision, row.delegation?.teamId ?? 'none'].join('/')}</button>;
     };
     getConversations.mockResolvedValueOnce({ conversations: [chat] });
     setPin.mockResolvedValueOnce({ ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z' });
     render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
-    const button = await screen.findByText('Chat/false/0');
+    const button = await screen.findByText('Chat/false/0/none');
     await act(async () => { fireEvent.click(button); });
-    expect(button).toHaveTextContent('Renamed/true/1');
+    expect(button).toHaveTextContent('Renamed/true/1/review');
   });
 
   it('does not restore pin controls when a pending pin finishes after rollback', async () => {

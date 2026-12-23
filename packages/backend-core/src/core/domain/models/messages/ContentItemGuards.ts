@@ -135,6 +135,60 @@ export function withGaiaTextContentItemIds<TContent extends MessageContentInput>
   };
 }
 
+function hasContentId(item: unknown): item is { contentItemId: string } {
+  return !!item && typeof item === 'object' && 'contentItemId' in item
+    && typeof item.contentItemId === 'string' && item.contentItemId.length > 0;
+}
+
+function isIdentifiedReasoning(item: unknown): item is TextContentItem & { contentItemId: string } {
+  return hasContentId(item) && 'type' in item && item.type === 'reasoning_text'
+    && 'text' in item && typeof item.text === 'string';
+}
+
+/**
+ * Older wait checkpoints copied the whole prefix and could restart ID allocation.
+ * Keep the first occurrence of each (ID, text) pair, preserving distinct summaries
+ * even if one of the two fields matches. Never change the stored record.
+ */
+export function restoreReasoningIdentities<T>(content: readonly T[]): T[] {
+  const seen = new Map<string, Set<string>>();
+  const result: T[] = [];
+  let reserved: Set<string> | undefined;
+  let recovered = 0;
+  for (const item of content) {
+    if (!isIdentifiedReasoning(item)) {
+      result.push(item);
+      continue;
+    }
+
+    const summaries = seen.get(item.contentItemId);
+    if (!summaries) {
+      seen.set(item.contentItemId, new Set([item.text]));
+      result.push(item);
+    } else if (!summaries.has(item.text)) {
+      summaries.add(item.text);
+      reserved ??= new Set(content.flatMap(value => hasContentId(value) ? [value.contentItemId] : []));
+      let id: string;
+      do { id = `gaia_recovered_reasoning_${++recovered}`; } while (reserved.has(id));
+      result.push({ ...item, contentItemId: id });
+    }
+  }
+  return result;
+}
+
+// Some model turns have no summary. Their reserved IDs leave gaps after a resume.
+export function getNextGaiaReasoningIndex(content: readonly MessageContentInput[]): number {
+  let highest = 0;
+  let count = 0;
+  for (const item of content) {
+    if (item.type !== 'reasoning_text') continue;
+    count++;
+    const suffix = /^gaia_reasoning_(\d+)$/.exec(item.contentItemId ?? '')?.[1];
+    if (suffix && Number.isSafeInteger(Number(suffix))) highest = Math.max(highest, Number(suffix));
+  }
+  return Math.max(highest, count) + 1;
+}
+
 export function getNextGaiaTextContentItemId(
   content: readonly MessageContentInput[],
 ): string {

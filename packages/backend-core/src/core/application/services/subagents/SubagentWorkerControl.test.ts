@@ -65,6 +65,28 @@ describe('Subagent worker current-turn controls', () => {
     return { service, workers, runs, admission };
   }
 
+  it('advances the recovery cursor before publishing a team change without replaying history', async () => {
+    const runs = sinon.createStubInstance(RunRepositoryImpl);
+    runs.getById.withArgs('parent').resolves(parent);
+    const events = { getLatestSequence: sinon.stub().resolves(8), list: sinon.stub(), append: sinon.stub().resolves() };
+    const sequence = { initialize: sinon.stub(), next: sinon.stub().resolves(9) };
+    const bus = { publish: sinon.stub().resolves() };
+    const projections = { applyEvent: sinon.stub().resolves() };
+    const service = new SubagentAppService(
+      null!, runs, null!, null!, null!, null!, events as never, sequence as never, bus as never,
+      null!, null!, undefined, undefined, projections as never,
+    );
+
+    await service.publishTeamUpdate(parent.id, 3);
+
+    sinon.assert.notCalled(events.list);
+    sinon.assert.calledWith(sequence.initialize, parent.id, 8);
+    sinon.assert.callOrder(events.append, projections.applyEvent, bus.publish);
+    sinon.assert.calledWith(projections.applyEvent, parent, sinon.match({
+      type: 'subagent.team.updated', sequence: 9, payload: { revision: 3 },
+    }));
+  });
+
   it('cancels exactly the inspected turn while leaving its worker and queued follow-up open', async () => {
     const f = fixture();
     const result = await f.service.stopCurrent('owner', 'worker', 'current');

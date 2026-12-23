@@ -301,7 +301,7 @@ describe("NativeRunEngine", () => {
     } as never);
     const subagents = {
       isReadyToResume: sinon.stub().resolves(true),
-      beginParentFinalization: sinon.stub().resolves([]),
+      beginParentFinalization: sinon.stub().resolves({ kind: 'sealed' }),
       getJoinObservation: sinon.stub().resolves(''),
       acknowledgeJoinResults: sinon.stub().resolves(),
       onRunTerminal: sinon.stub().resolves(),
@@ -387,7 +387,7 @@ describe("NativeRunEngine", () => {
         subagents: {
           getJoinObservation: sinon.stub().resolves(''),
           acknowledgeJoinResults: sinon.stub().resolves(),
-          beginParentFinalization: sinon.stub().resolves([]),
+          beginParentFinalization: sinon.stub().resolves({ kind: 'sealed' }),
           onRunTerminal: sinon.stub().resolves()
         }
       });
@@ -439,7 +439,7 @@ describe("NativeRunEngine", () => {
       subagents: {
         getJoinObservation: sinon.stub().resolves(''),
         acknowledgeJoinResults: sinon.stub().resolves(),
-        beginParentFinalization: sinon.stub().resolves([]),
+        beginParentFinalization: sinon.stub().resolves({ kind: 'sealed' }),
         onRunTerminal: sinon.stub().resolves()
       }
     });
@@ -476,7 +476,7 @@ describe("NativeRunEngine", () => {
     Object.assign(engine, {
       runApprovalService: approvals,
       subagents: {
-        beginParentFinalization: sinon.stub().resolves(['child']),
+        beginParentFinalization: sinon.stub().resolves({ kind: 'join', childRunIds: ['child'] }),
         onRunTerminal: sinon.stub().resolves(),
       }
     });
@@ -628,7 +628,7 @@ describe("NativeRunEngine", () => {
     const subagents = {
       isReadyToResume: sinon.stub().resolves(true),
       getOutstandingChildRunIds: sinon.stub().resolves([]),
-      beginParentFinalization: sinon.stub().resolves([]),
+      beginParentFinalization: sinon.stub().resolves({ kind: 'sealed' }),
       getJoinObservation: sinon.stub().resolves(''),
       acknowledgeJoinResults: sinon.stub().resolves(),
       onRunTerminal: sinon.stub().resolves(),
@@ -703,7 +703,7 @@ describe("NativeRunEngine", () => {
       getJoinObservation: sinon.stub().resolves(''),
       getProgressObservation: sinon.stub().resolves(' Worker progress: still checking.'),
       acknowledgeJoinResults: sinon.stub().resolves(),
-      beginParentFinalization: sinon.stub().resolves(['moving']),
+      beginParentFinalization: sinon.stub().resolves({ kind: 'join', childRunIds: ['moving'] }),
       park: sinon.stub().resolves(),
       onRunTerminal: sinon.stub().resolves(),
     };
@@ -730,7 +730,7 @@ describe("NativeRunEngine", () => {
     sinon.assert.calledOnceWithExactly(approvals.recordSubagentJoinObservation, checkpoint.id,
       `${snapshot.observation} Worker progress: still checking.`, ['finished']);
     sinon.assert.calledOnceWithExactly(subagents.acknowledgeJoinResults, 'parent', 'owner', ['finished']);
-    sinon.assert.calledOnceWithExactly(subagents.park, 'parent', 'owner', ['moving'], 'join');
+    sinon.assert.calledOnceWithMatch(subagents.park, 'parent', 'owner', ['moving'], 'join');
     expect(run.statusDetail).to.equal('waiting_for_subagents');
     expect(run.status).to.equal('running');
   });
@@ -831,7 +831,7 @@ describe("NativeRunEngine", () => {
     const subagents = {
       isReadyToResume: sinon.stub().resolves(true),
       park: sinon.stub().resolves(),
-      beginParentFinalization: sinon.stub().resolves([]),
+      beginParentFinalization: sinon.stub().resolves({ kind: 'sealed' }),
       acknowledgeJoinResults: sinon.stub().callsFake(async (_parent, _owner, ids: string[]) => {
         ids.forEach(id => observed.add(id));
       }),
@@ -1246,7 +1246,7 @@ describe("NativeRunEngine", () => {
         park: sinon.stub().resolves(),
         isReadyToResume: sinon.stub().resolves(false),
         getOutstandingChildRunIds: sinon.stub().resolves(['child']),
-        beginParentFinalization: sinon.stub().resolves(['child']),
+        beginParentFinalization: sinon.stub().resolves({ kind: 'join', childRunIds: ['child'] }),
       };
 
       Object.assign(engine, { runApprovalService: approvals, subagents });
@@ -1279,7 +1279,7 @@ describe("NativeRunEngine", () => {
 
       expect(run.statusDetail).to.equal('waiting_for_subagents');
       expect(run.status).to.equal('running');
-      sinon.assert.calledOnceWithExactly(subagents.park, 'parent', 'owner', ['child'], mode);
+      sinon.assert.calledOnceWithMatch(subagents.park, 'parent', 'owner', ['child'], mode);
       const events = runEventBus.publish.getCalls().map(call => call.args[0]);
 
       expect(events.some(event => event.type === 'run.waiting_for_subagents')).to.equal(true);
@@ -1979,7 +1979,7 @@ describe("NativeRunEngine", () => {
       approvals.suspendForSubagents.resolves({ id: 'combined-checkpoint' } as never);
       approvals.suspendForSubagentJoin.resolves({ id: 'combined-checkpoint' } as never);
       const proposed = { role: 'assistant' as const, content: [{ type: 'text' as const, text: 'Proposed result' }] };
-      const subagents = { beginParentFinalization: sinon.stub().resolves(['child']), park: sinon.stub().resolves() };
+      const subagents = { beginParentFinalization: sinon.stub().resolves({ kind: 'join', childRunIds: ['child'] }), park: sinon.stub().resolves() };
 
       Object.assign(engine, { runApprovalService: approvals, subagents });
       chatService.executeEvents.returns((async function*(): AsyncGenerator<LLMExecutionEvent> {
@@ -1995,7 +1995,7 @@ describe("NativeRunEngine", () => {
       if (mode === 'join') sinon.assert.calledOnceWithExactly(approvals.suspendForSubagentJoin, run.id, proposed, authority);
       else sinon.assert.calledOnceWithExactly(approvals.suspendForSubagents, run.id, authority);
 
-      sinon.assert.calledOnceWithExactly(subagents.park, run.id, run.userId, ['child'], mode);
+      sinon.assert.calledOnceWithMatch(subagents.park, run.id, run.userId, ['child'], mode);
       expect(runRepository.update.getCalls().every(call => call.args[1]?.ownerId === 'worker')).to.equal(true);
       const request = chatService.executeEvents.firstCall.args[0];
 
@@ -2003,6 +2003,63 @@ describe("NativeRunEngine", () => {
       expect(request.executionSession).to.equal(await createSession.firstCall.returnValue);
       expect(request.subagentCoordination).to.equal(true);
       expect(run.statusDetail).to.equal('waiting_for_subagents');
+    });
+
+  function teamFixture() {
+    const fixture = workspaceAttachmentFixture();
+    fixture.input.subagentCoordination = true;
+    fixture.input.agentTeam = { version: 1, limits: {
+      maxTasks: 32, maxAttempts: 3, maxDependencies: 96, maxNotes: 0, messaging: false
+    } };
+    const approvals = sinon.createStubInstance(DefaultRunApprovalService);
+    approvals.getActiveCheckpointForRun.resolves(null);
+    const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
+    coordinator.notifyWaitRegistered.resolves();
+    Object.assign(engine, { runApprovalService: approvals, subagents: coordinator });
+    return { ...fixture, approvals, coordinator };
+  }
+
+  it('records a decision-only continuation with no child or invented tool result and leaves the parent active', async () => {
+    const { run, input, approvals, coordinator } = teamFixture();
+    const authority = { runId: run.id, ownerId: 'worker' };
+    approvals.suspendForSubagentJoin.resolves({ id: 'decision-checkpoint' } as never);
+    coordinator.beginParentFinalization.resolves({ kind: 'needs_decision', revision: 4, observation: 'Review A' });
+
+    await engine.startRun(input);
+
+    expect(run.statusDetail).to.equal('waiting_for_subagents');
+    sinon.assert.calledOnceWithExactly(approvals.recordSubagentJoinObservation, 'decision-checkpoint', 'Review A', [], authority);
+    sinon.assert.calledOnceWithExactly(coordinator.park, run.id, run.userId, [], 'join', 'all', 'decision-checkpoint', authority, 4);
+    sinon.assert.callOrder(approvals.recordSubagentJoinObservation, coordinator.park, coordinator.notifyWaitRegistered);
+    sinon.assert.notCalled(messageRepository.save);
+    expect(runEventBus.publish.getCalls().map(call => call.args[0].type)).not.to.include('message.completed');
+  });
+
+  for (const afterAppend of [false, true])
+    it(`recovers a sealed team answer without rerunning the provider (already appended=${afterAppend})`, async () => {
+      const { run, input, coordinator, attach } = teamFixture();
+      coordinator.beginParentFinalization.callsFake(async (_runId, _userId, completion) => {
+        coordinator.recoverFinalization.resolves({ kind: 'sealed', completion });
+        return { kind: 'sealed', completion };
+      });
+      if (afterAppend) runEventBus.publish.onFirstCall().rejects(new Error('transport outage'));
+      else runEventRepository.append.onFirstCall().rejects(new Error('append outage'));
+      await engine.startRun(input);
+      expect(run.status).to.equal('running');
+      const initial = runEventRepository.append.firstCall.args[0];
+      expect(initial.type).to.equal('message.completed');
+      if (afterAppend) runEventRepository.list.resolves([initial]);
+      await engine.startRun(input);
+      expect(run.status).to.equal('completed');
+      sinon.assert.calledOnce(chatService.executeEvents);
+      sinon.assert.calledOnce(coordinator.beginParentFinalization);
+      sinon.assert.calledOnce(messageRepository.save);
+      sinon.assert.calledOnce(attach);
+      expect(messageRepository.save.firstCall.args[0].content).to.deep.equal(
+        coordinator.beginParentFinalization.firstCall.args[2].message.content);
+      const publications = runEventRepository.append.getCalls().filter(call => call.args[0].type === 'message.completed');
+      expect(publications).to.have.length(afterAppend ? 1 : 2);
+      expect(publications.at(-1)!.args[0].id).to.equal(initial.id);
     });
 
   it('parks a restored workflow child before any provider request when external writes are suspended', async () => {
@@ -2172,6 +2229,20 @@ describe("NativeRunEngine", () => {
     expect(run.statusDetail).to.be.undefined;
     sinon.assert.calledTwice(attach);
     sinon.assert.calledOnce(chatService.executeEvents);
+  });
+
+  it('keeps recovery sequences contiguous when a provider yields a failure', async () => {
+    const { input } = workspaceAttachmentFixture();
+    input.workspaceIds = [];
+    chatService.executeEvents.onFirstCall().callsFake(() => (async function* (): AsyncGenerator<LLMExecutionEvent> {
+      yield { type: 'error', event: 'error', error: 'provider request failed' };
+    })());
+
+    await expect(engine.startRun(input)).to.be.rejectedWith(createAIExecutionFailure('ai_execution_failed').message);
+
+    const events = runEventRepository.append.getCalls().map(call => call.args[0]);
+    expect(events.at(-1)?.type).to.equal('run.failed');
+    expect(events.map(event => event.sequence)).to.deep.equal(events.map((_, index) => index + 1));
   });
 
   it('parks a queued start when a streaming provider translates its local admission exception', async () => {

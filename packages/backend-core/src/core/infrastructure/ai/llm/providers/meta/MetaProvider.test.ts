@@ -21,6 +21,8 @@ import type { Responses } from 'openai/resources/responses/responses.js';
 import { createRunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.test.fixture.js';
 import { MetaLLMProvider } from './MetaLLMProvider.js';
 import { SubagentWaitSuspended } from '../../../../../domain/errors/SubagentWaitSuspended.js';
+import { SubagentBudgetAdmissionSuspended } from '../../../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
+import { RunRecoveryRequiredError } from '../../../../../domain/errors/RunRecoveryRequiredError.js';
 import { VoiceContextSuspended } from '../../../../../domain/errors/VoiceContextSuspended.js';
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 
@@ -47,7 +49,8 @@ describe('Meta Responses policy', () => {
   });
 
   for (const streamed of [false, true])
-    for (const error of [new SubagentWaitSuspended(['child']), new VoiceContextSuspended('task', 'hold', 'Question')])
+    for (const error of [new SubagentWaitSuspended(['child']), new VoiceContextSuspended('task', 'hold', 'Question'),
+      new SubagentBudgetAdmissionSuspended('budget_exhausted'), new RunRecoveryRequiredError()])
       it(`preserves ${error.name} control flow in ${streamed ? 'streaming' : 'buffered'} execution`, async () => {
         async function* suspended() { yield* []; throw error; }
         const responses = { getResponseEvents: suspended } as unknown as OpenAIResponsesApiService;

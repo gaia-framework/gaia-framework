@@ -13,7 +13,8 @@ const service = vi.hoisted(() => ({
   })
 }));
 const mediaService = vi.hoisted(() => ({ getMedia: vi.fn() }));
-vi.mock('../useServices', () => ({ useServices: () => ({ realtimeService: service, mediaService }) }));
+const subagents = vi.hoisted(() => ({ teams: undefined as { supportsLiveProtocol: () => Promise<boolean> } | undefined }));
+vi.mock('../useServices', () => ({ useServices: () => ({ realtimeService: service, mediaService, subagentsService: subagents }) }));
 afterEach(() => vi.useRealTimers());
 
 it.each(['snapshot', 'absent', 'unreadable', 'failed-sink'])('preserves terminal playback failure with %s diagnostics', async diagnostic => {
@@ -100,7 +101,8 @@ it.each(['snapshot', 'absent', 'unreadable', 'failed-sink'])('preserves terminal
   }
 });
 
-it('advertises child-review support on a websocket-only model without app transport metadata', async () => {
+it.each([true, false])('advertises child review and negotiates agent teams when supported (%s)', async supported => {
+  subagents.teams = { supportsLiveProtocol: async () => supported };
   const prepare = vi.spyOn(BrowserVoiceMediaSession.prototype, 'prepare').mockResolvedValue();
   const options = { onCaption: vi.fn(), onStatus: vi.fn(), onModel: vi.fn(), startMicrophone: vi.fn().mockResolvedValue(true),
     stopMicrophone: vi.fn(), purgeMicrophone: vi.fn(), muteMicrophone: vi.fn() };
@@ -112,8 +114,9 @@ it('advertises child-review support on a websocket-only model without app transp
   try {
     await act(async () => view.result.current.begin(() => view.result.current.open(model, 'conversation', 'marin', sends, () => 0, vi.fn())));
     const configure = sends.mock.calls.map(([value]) => JSON.parse(value)).find(event => event.type === 'voice.session.configure');
-    expect(configure.payload.clientCapabilities).toEqual({ transports: ['websocket'], subagents: true });
+    expect(configure.payload.clientCapabilities).toEqual({ transports: ['websocket'], subagents: true, ...(supported && { agentTeams: true }) });
   } finally {
+    subagents.teams = undefined;
     view.unmount();
     prepare.mockRestore();
   }

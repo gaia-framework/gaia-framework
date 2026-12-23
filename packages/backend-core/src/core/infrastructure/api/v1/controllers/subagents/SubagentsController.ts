@@ -2,6 +2,7 @@ import { inject, injectable } from 'inversify';
 import type { NextFunction, Response } from 'express';
 import { z } from 'zod';
 import CoreTypes from '../../../../di/types.js';
+import { AgentTeamAppService } from '../../../../../application/services/subagents/AgentTeamAppService.js';
 import { SubagentAppService } from '../../../../../application/services/subagents/SubagentAppService.js';
 import type { AuthenticatedRequest } from '../../../../../../shared/types/authTypes.js';
 import { AppError } from '../../../../../../shared/types/errorTypes.js';
@@ -16,7 +17,10 @@ import {
 
 @injectable()
 export class SubagentsController {
-  constructor(@inject(CoreTypes.SubagentAppService) private readonly service: SubagentAppService) {}
+  constructor(
+    @inject(CoreTypes.SubagentAppService) private readonly service: SubagentAppService,
+    @inject(CoreTypes.AgentTeamAppService) private readonly teams: AgentTeamAppService,
+  ) {}
 
   async handle(action: 'spawn' | 'list' | 'get' | 'createRun' | 'listRuns' | 'close', req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
@@ -39,7 +43,8 @@ export class SubagentsController {
         }
         case 'list': {
           const page = SubagentListRequestSchema.parse(req.query);
-          return res.json(await this.service.list(userId, id, page.limit, page.cursor));
+          const workers = await this.service.list(userId, id, page.limit, page.cursor);
+          return res.json({ ...workers, ...await this.teams.summary(userId, id) });
         }
         case 'listRuns': {
           const page = SubagentListRequestSchema.parse(req.query);

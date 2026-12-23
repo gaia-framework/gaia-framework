@@ -1,3 +1,5 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import { TeamSettings } from '../Subagents/TeamSettings';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import { useId, useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
@@ -24,6 +26,8 @@ interface GenerationSettingsMenuProps {
   delegation?: {
     enabled: boolean;
     onChange: (enabled: boolean) => void;
+    preference?: DelegationSettings;
+    onPreference?: (value: DelegationSettings) => void;
   };
 }
 
@@ -167,6 +171,26 @@ const GenerationSettingsMenu = ({
       ?.focus();
   };
 
+  const delegationSwitch = delegation && (
+    <label className="generation-settings-delegation" htmlFor={`${menuId}-delegation`}>
+      <span>
+        <strong id={`${menuId}-delegation-label`}>Allow subagents</strong>
+        <small id={`${menuId}-delegation-description`}>
+          Let GAIA delegate tasks to separate workers in this conversation.
+        </small>
+      </span>
+      <input
+        id={`${menuId}-delegation`}
+        type="checkbox"
+        role="switch"
+        checked={delegation.enabled}
+        aria-labelledby={`${menuId}-delegation-label`}
+        aria-describedby={`${menuId}-delegation-description`}
+        onChange={event => delegation.onChange(event.target.checked)}
+      />
+    </label>
+  );
+
   return (
     <>
       <button
@@ -182,7 +206,7 @@ const GenerationSettingsMenu = ({
             : undefined,
           modelLocked ? 'model controlled by assistant' : undefined,
           selectionUnavailable ? 'model unavailable' : undefined,
-          delegation?.enabled ? 'subagents enabled' : undefined,
+          delegation?.enabled && (delegation.preference?.mode === 'team' ? 'agent teams enabled' : 'subagents enabled'),
         ].filter(Boolean).join(', ')}
         disabled={triggerDisabled}
         title="Chat settings"
@@ -229,23 +253,11 @@ const GenerationSettingsMenu = ({
 
           {delegation && (
             <section className="generation-settings-menu__section generation-settings-menu__delegation">
-              <label className="generation-settings-delegation" htmlFor={`${menuId}-delegation`}>
-                <span>
-                  <strong id={`${menuId}-delegation-label`}>Allow subagents</strong>
-                  <small id={`${menuId}-delegation-description`}>
-                    Let GAIA delegate tasks to separate workers in this conversation.
-                  </small>
-                </span>
-                <input
-                  id={`${menuId}-delegation`}
-                  type="checkbox"
-                  role="switch"
-                  checked={delegation.enabled}
-                  aria-labelledby={`${menuId}-delegation-label`}
-                  aria-describedby={`${menuId}-delegation-description`}
-                  onChange={event => delegation.onChange(event.target.checked)}
-                />
-              </label>
+              {delegation.preference && delegation.onPreference ? (
+                <TeamSettings compact value={delegation.preference} onChange={delegation.onPreference}>
+                  {delegationSwitch}
+                </TeamSettings>
+              ) : delegationSwitch}
             </section>
           )}
 

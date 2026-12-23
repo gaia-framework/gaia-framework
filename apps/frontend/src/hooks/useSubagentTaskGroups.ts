@@ -8,7 +8,7 @@ import { createSubagentRefreshScheduler } from '../utils/subagentRefresh';
 import { retainSubagentName } from '../components/Chat/Subagents/subagentPresentation';
 import { isAuthenticationRequired, SUBAGENT_AUTHENTICATION_RETRY_EVENT } from '../utils/authenticationRequired';
 
-type Activity = { workers: SubagentDto[]; error?: string; authenticationRequired?: boolean };
+type Activity = Omit<SubagentTaskGroup, 'run' | 'title'>;
 
 /** One bounded activity cache supplies both conversation and Run launchers. */
 export function useSubagentTaskGroups(
@@ -57,12 +57,14 @@ export function useSubagentTaskGroups(
         while (next < selectedIds.length && !controller.signal.aborted && !authPause.current.paused) {
           const id = selectedIds[next++];
           try {
-            results[id] = { workers: await subagentsService.listSubagents(id, controller.signal) };
+            const summary: Pick<Activity, 'team' | 'teamMode'> = {};
+            const workers = await subagentsService.listSubagents(id, controller.signal, value => Object.assign(summary, value));
+            results[id] = { workers, ...summary };
           } catch (error) {
             const previous = cacheRef.current?.conversationId === conversationId ? cacheRef.current.rows[id] : undefined;
             const authenticationRequired = isAuthenticationRequired(error);
             if (authenticationRequired && !controller.signal.aborted) authPause.current.paused = true;
-            results[id] = { workers: previous?.workers ?? [], authenticationRequired, error: error instanceof Error ? error.message : 'Unable to load task activity.' };
+            results[id] = { ...previous, workers: previous?.workers ?? [], authenticationRequired, error: error instanceof Error ? error.message : 'Unable to load task activity.' };
           }
         }
       };
@@ -120,10 +122,10 @@ export function useSubagentTaskGroups(
 
   const current = cache && cache.conversationId === conversationId ? cache.rows : {};
   const groups: SubagentTaskGroup[] = ownedParents.map(run => ({ run, title: titles?.[run.id] || taskTitle(run, messages),
-    workers: current[run.id]?.workers ?? [], error: current[run.id]?.error, authenticationRequired: current[run.id]?.authenticationRequired }));
+    ...(current[run.id] ?? { workers: [] }) }));
   if (activeRunId && !groups.some(group => group.run.id === activeRunId)) {
     const run: RunDto = { id: activeRunId, conversationId: conversationId ?? '', status: 'running' };
-    groups.unshift({ run, title: titles?.[run.id] || taskTitle(run, messages), workers: current[activeRunId]?.workers ?? [], error: current[activeRunId]?.error, authenticationRequired: current[activeRunId]?.authenticationRequired });
+    groups.unshift({ run, title: titles?.[run.id] || taskTitle(run, messages), ...(current[activeRunId] ?? { workers: [] }) });
   }
 
   return { conversationId, groups, retry };

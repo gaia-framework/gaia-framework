@@ -3,7 +3,7 @@ import { z } from 'zod';
 const count = z.number().int().nonnegative().safe();
 const status = z.enum(['completed', 'failed', 'cancelled', 'queued', 'running', 'unknown']);
 const tools = z.array(z.object({
-  tool: z.string().regex(/^(?:custom_[1-9][0-9]?|custom_100|generate_image|edit_image|generate_video|generate_music|get_video_models|subagent_wait|subagent_inspect|subagent_spawn|subagent_send|subagent_message|subagent_list)$/),
+  tool: z.string().regex(/^(?:custom_[1-9][0-9]?|custom_100|generate_image|edit_image|layerize_image|team_plan|team_edit|team_read|team_assign|team_decide|team_send|team_inbox|generate_video|generate_music|get_video_models|subagent_wait|subagent_inspect|subagent_spawn|subagent_send|subagent_message|subagent_list)$/),
   status: z.enum(['started', 'requires_approval', 'approved', 'denied', 'executing', 'rejected', 'cancelled', 'completed', 'failed', 'unknown']),
 }).strict()).max(100);
 const approvals = z.array(z.enum(['approved', 'rejected', 'expired', 'pending', 'unknown'])).max(100);
@@ -17,12 +17,21 @@ const thresholds = z.object({
   compactions: count.optional(),
 }).strict();
 
+const treeUsage = thresholds.pick({ inputTokens: true, outputTokens: true, reportedCostMicroUnits: true });
+const boardCounts = z.object({
+  status: z.enum(['active', 'sealed', 'partial', 'complete', 'failed', 'cancelled']),
+  tasks: count, accepted: count, abandoned: count, attempts: count, retries: count, dependencies: count,
+  messages: count, delivered: count,
+}).strict();
+
 export const sampleSchema = thresholds.extend({
+  team: boardCounts.extend({ tree: treeUsage.extend({ partial: z.boolean() }) }).optional(),
   version: z.literal(1), status, partial: z.boolean(), tools, approvals, children,
 }).strict();
 
 const expectation = z.object({
   status, tools, approvals, children,
+  team: boardCounts.partial().extend({ maximum: treeUsage.optional() }).optional(),
   maximum: thresholds.optional(),
 }).strict();
 
@@ -62,6 +71,8 @@ type Expectation = z.infer<typeof expectation>;
 /** Compare retained observations. A decision and an invocation are distinct facts, never causal proof. */
 export function compareTurn(expected: Expectation, sample: AgentSample): string[] {
   const failures: string[] = [];
+  if (sample.team?.tree.partial) failures.push('partial_team');
+  if (expected.team) failures.push(...compareTeam(expected.team, sample.team));
   if (sample.partial) failures.push('partial_history');
   if (sample.status !== expected.status) failures.push('status');
   for (const key of ['tools', 'approvals', 'children'] as const) {
@@ -77,6 +88,23 @@ export function compareTurn(expected: Expectation, sample: AgentSample): string[
   }
 
   return failures;
+}
+
+function compareTeam(expected: NonNullable<Expectation['team']>, actual: AgentSample['team']) {
+  if (!actual) return ['team_missing'];
+
+  const errors = [];
+  for (const field of boardCounts.keyof().options) {
+    if (expected[field] !== undefined && expected[field] !== actual[field]) errors.push('team_' + field);
+  }
+  for (const field of treeUsage.keyof().options) {
+    const ceiling = expected.maximum?.[field];
+    if (ceiling === undefined) continue;
+    const value = actual.tree[field];
+    if (value === undefined) errors.push('team_' + field + '_missing');
+    else if (value > ceiling) errors.push('team_' + field + '_over_limit');
+  }
+  return errors;
 }
 
 export async function evaluateSuite(dataset: unknown, load: (id: string, turn: number) => Promise<unknown>) {

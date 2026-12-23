@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { AgentTeamAppService } from '../../../../src/core/application/services/subagents/AgentTeamAppService.js';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats, { type FormatsPlugin } from 'ajv-formats';
@@ -64,7 +65,10 @@ describe('Subagent request contract boundaries', () => {
     const service = sandbox.createStubInstance(SubagentAppService);
     service.list.resolves({ subagents: [], nextCursor: undefined });
     service.listRuns.resolves({ runs: [], nextCursor: undefined });
-    const controller = new SubagentsController(service);
+    const teams = sinon.createStubInstance(AgentTeamAppService);
+    teams.summary.resolves({});
+
+    const controller = new SubagentsController(service, teams);
     for (const action of ['list', 'listRuns'] as const) {
       const req = nodeMocksHttp.createRequest<AuthenticatedRequest>({ userId: 'owner',
         params: action === 'list' ? { runId: subagentIds.parent } : { subagentId: subagentIds.worker },
@@ -76,7 +80,10 @@ describe('Subagent request contract boundaries', () => {
 
   it('rejects malformed pagination before calling either application operation', async () => {
     const service = sandbox.createStubInstance(SubagentAppService);
-    const controller = new SubagentsController(service);
+    const teams = sinon.createStubInstance(AgentTeamAppService);
+    teams.summary.resolves({});
+
+    const controller = new SubagentsController(service, teams);
     for (const action of ['list', 'listRuns'] as const) {
       for (const query of [{ limit: '0' }, { limit: '101' }, { limit: '1.5' }, { limit: 'bad' }, { cursor: '' }, { cursor: 'x'.repeat(257) }]) {
         let failure: unknown;

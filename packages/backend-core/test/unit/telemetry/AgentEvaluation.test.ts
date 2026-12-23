@@ -17,6 +17,25 @@ describe('Agent regression evaluation', () => {
     ] }]);
   });
 
+  it('checks team results, delivery and inclusive usage without accepting private data', async () => {
+    const teamTools = ['team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox']
+      .map(tool => ({ tool, status: 'completed' }));
+    const team = {
+      tasks: 3, accepted: 3, abandoned: 0, attempts: 4, retries: 1, dependencies: 2, messages: 2, delivered: 1,
+      status: 'complete', tree: { partial: false, inputTokens: 30 },
+    };
+    const data = { version: 1, cases: [{ id: 'team', turns: [{ ...expected, tools: teamTools,
+      team: { status: 'complete', accepted: 3, delivered: 1, maximum: { inputTokens: 30 } },
+    }] }] };
+    const evidence = { ...sample, tools: teamTools, team };
+    assert.equal((await evaluateSuite(data, async () => evidence)).failed, 0);
+    const failed = await evaluateSuite(data, async () => ({ ...evidence, team: {
+      ...team, delivered: 0, tree: { partial: true },
+    } }));
+    assert.deepEqual(failed.results[0].failures[0].reasons, ['partial_team', 'team_delivered', 'team_inputTokens_missing']);
+    await assert.rejects(evaluateSuite(data, async () => ({ ...evidence, team: { ...team, notes: ['private'] } })));
+  });
+
   it('rejects raw samples, unsafe paths and duplicate case names', async () => {
     await assert.rejects(evaluateSuite(suite, async () => ({ ...sample, prompt: 'private' })));
     await assert.rejects(evaluateSuite({ ...suite, cases: [{ id: '../unsafe', turns: [expected] }] }, async () => sample));

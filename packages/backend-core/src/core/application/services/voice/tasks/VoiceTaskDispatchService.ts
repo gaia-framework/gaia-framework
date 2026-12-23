@@ -47,6 +47,7 @@ export class VoiceTaskDispatchService {
         runId: record.runId,
         userId: lease.identity.userId,
         supportsSubagents: lease.identity.supportsSubagents === true,
+        supportsAgentTeams: lease.identity.supportsAgentTeams === true,
         ...(lease.identity.backendModels?.run ? { model: lease.identity.backendModels.run } : {}),
 
         ...(lease.identity.backendModels?.runReasoningEffort

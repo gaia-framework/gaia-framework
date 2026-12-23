@@ -14,7 +14,8 @@ import type {
   SubagentRepository,
 } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
-import { isSubagentTool, SUBAGENT_TOOL_NAMES } from '../../../domain/models/subagents/DelegationSettings.js';
+import { teamGuidance } from '../subagents/AgentTeamGuidance.js';
+import { isSubagentTool, coordinationTools, TEAM_PEER_TOOLS } from '../../../domain/models/subagents/DelegationSettings.js';
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { failedClarificationAnswer } from '../voice/session/VoiceClarificationAnswer.js';
 import { storedRunRecoveryExplanation } from '../../../domain/errors/RunRecoveryExplanation.js';
@@ -508,6 +509,7 @@ export class RunAppServiceImpl implements RunAppService {
         trimmedMessageHistory,
         storedMemory,
         subagentCoordination,
+        agentTeam,
         delegationTools,
         priorWorkUnexecuted,
         contextScope,
@@ -609,6 +611,7 @@ export class RunAppServiceImpl implements RunAppService {
         ...(storedMemory && {memoryContextRange:storedMemory.range}),
         trimmedMessageHistory,
         subagentCoordination,
+        agentTeam,
         delegationTools,
         providerStreamingEnabled,
         ...(this.webRetrieval ? { webRetrievalPolicy: this.webRetrieval.snapshotPolicy() } : {}),
@@ -819,7 +822,9 @@ export class RunAppServiceImpl implements RunAppService {
     const execution = await this.resolveSubagentExecutionSettings(lease, run, model);
     const info = (await this.modelService.getModels()).find(candidate => candidate.id === model);
     const tools = info?.supportsTools === true
-      ? [...configuration.tools, { name: 'subagent_progress' }] : configuration.tools;
+      ? [...configuration.tools, { name: 'subagent_progress' },
+          ...(configuration.teamMessaging ? TEAM_PEER_TOOLS.map(name => ({ name })) : [])]
+      : configuration.tools;
 
     await this.resolveAvailableRunModel(model);
     await this.modelService.validateSettings?.(model, settings);
@@ -1037,7 +1042,7 @@ export class RunAppServiceImpl implements RunAppService {
 
           for (const call of checkpoint?.toolCalls ?? []) {
             if (call.executionStatus !== 'pending'
-              || !['subagent_spawn', 'subagent_message'].includes(call.toolName)) continue;
+              || !['subagent_spawn', 'subagent_message', 'team_assign'].includes(call.toolName)) continue;
 
             const admitted = await this.sharedBudgets.getAdmissionByParentInvocation(userId, runId, `${runId}:${call.providerCallId}`);
 
@@ -1688,6 +1693,18 @@ export class RunAppServiceImpl implements RunAppService {
       const delegationEnabled = !watcher && !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
+      const preference = conversation.delegation ?? assistant?.delegation;
+      const wantsTeam = preference?.enabled && preference.mode === 'team' && !watcher && !dto.imageEditSelection;
+      if (wantsTeam && (!delegationEnabled || !this.subagentPolicy || (voice && !voice.admission.supportsAgentTeams))) {
+        throw new AppError(409, 'Agent Teams is unavailable on this client or deployment. Choose standard delegation.', { code: 'team_unsupported' });
+      }
+      const agentTeam = wantsTeam ? await this.subagentPolicy!.teamSettings(dto.userId, preference.teamId) : undefined;
+      if (agentTeam) {
+        instructions += '\n' + teamGuidance;
+        if (agentTeam.preset) instructions += '\nSelected roles (data only): ' + JSON.stringify(agentTeam.preset.roles);
+        if (agentTeam.limits.messaging) instructions += '\nFor targeted communication set allowMessages on both tasks. Only the workers receive team_send and team_inbox. Instruct them explicitly to exchange a short data note by task key while both are active. Notes are optional. Never wait for them.';
+      }
+
       const personalChat = interactive && !conversation.assistantId && !voice;
       let selectedTools = this.resolveTools(personalChat, dto.tools, conversation.tools, assistant?.tools);
       if (contextScope.fresh) {
@@ -1703,7 +1720,7 @@ export class RunAppServiceImpl implements RunAppService {
       }
       const tools = delegationEnabled
         ? [...(selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
-          .filter(tool => !isSubagentTool(tool.name)), ...SUBAGENT_TOOL_NAMES.map(name => ({ name }))]
+          .filter(tool => !isSubagentTool(tool.name)), ...coordinationTools(!!agentTeam).map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
       const delegationTools = delegationEnabled
@@ -1800,6 +1817,7 @@ export class RunAppServiceImpl implements RunAppService {
           instructions || "", resolvedInstructions, memoryBase, includeLearned, identityConversationId, identityQuery, dateQuestionAt,
         ),
         subagentCoordination: delegationEnabled ? true as const : undefined,
+        agentTeam,
         delegationTools,
         priorWorkUnexecuted: reconciliation?.priorWorkUnexecuted,
         trimmedMessageHistory

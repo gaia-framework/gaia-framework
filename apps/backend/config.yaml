@@ -525,6 +525,13 @@ runs:
   subagents:
     # Disable new admissions only; accepted Runs retain coordination and reporting.
     enabled: ${SUBAGENTS_ENABLED:-true}
+    teams:
+      enabled: ${AGENT_TEAMS_ENABLED:-false}
+      messaging: ${AGENT_TEAM_MESSAGING_ENABLED:-false}
+      maxTasks: ${AGENT_TEAM_MAX_TASKS:-32}
+      maxDependencies: ${AGENT_TEAM_MAX_DEPENDENCIES:-96}
+      maxAttempts: ${AGENT_TEAM_MAX_ATTEMPTS:-3}
+      maxNotes: ${AGENT_TEAM_MAX_NOTES:-32}
     maxConcurrent: ${SUBAGENTS_MAX_CONCURRENT:-3}
     maxTotal: ${SUBAGENTS_MAX_TOTAL:-8}
     scheduling:

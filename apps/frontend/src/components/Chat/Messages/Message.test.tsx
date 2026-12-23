@@ -1361,6 +1361,32 @@ describe('Message', () => {
     expect(getComputedStyle(screen.getByRole('button', { name: 'Hide Reasoning' })).whiteSpace).toBe('nowrap');
   });
 
+  it('isolates reused reasoning IDs across waits and preserves the selected section on hydration', () => {
+    const message: ChatMessage = {
+      id: 'resumed-assistant',
+      role: 'assistant',
+      isStreaming: false,
+      content: Array.from({ length: 24 }, (_, index) => ({
+        type: 'reasoning_text' as const,
+        contentItemId: index < 20 ? 'gaia_reasoning_1' : `gaia_reasoning_${index}`,
+        text: `Summary ${index + 1}`,
+      })),
+    };
+    const { rerender } = render(<Message message={message} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Reasoning (20)' }));
+    expect(screen.getAllByRole('button', { expanded: true })).toEqual([
+      screen.getByRole('button', { name: 'Hide Reasoning (20)' }),
+    ]);
+    rerender(<Message message={{ ...message, content: [
+      { type: 'intermediate_text', text: 'Progress' }, ...message.content,
+    ] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Reasoning (13)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Reasoning (20)' }));
+    expect(screen.getAllByRole('button', { expanded: true })).toEqual([
+      screen.getByRole('button', { name: 'Hide Reasoning (13)' }),
+    ]);
+  });
+
   it('allows multiple reasoning blocks to stay open at once', () => {
     render(
       <Message

@@ -442,7 +442,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     const assistant = currentAssistant ?? assistants.find(item => item.id === activeAssistantId);
     const id = activeAssistantId
       ? await addConversation(title, assistant?.model ?? selectedModel, undefined, activeAssistantId, { activate: false })
-      : await addConversation(title, selectedModel, pendingInstructions ?? undefined, undefined, { activate: false, delegation: { enabled: submitted.delegationEnabled } });
+      : await addConversation(title, selectedModel, pendingInstructions ?? undefined, undefined, { activate: false, delegation: submitted.delegation });
     if (!store.active) return;
     if (!id) throw new Error('Conversation creation did not return an ID.');
 
@@ -455,7 +455,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     entry.removeSubmitted(submitted);
     entry.update({ submitting: false });
     if (!activeAssistantId) {
-      if (entry.get().delegationEnabled === submitted.delegationEnabled) entry.update({ delegationEnabled: false });
+      if (entry.get().delegation === submitted.delegation) entry.update({ delegation: { enabled: false } });
       setPendingInstructions(current => current === pendingInstructions ? null : current);
     }
     return { id, target, snapshot };
@@ -811,7 +811,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
               onModelChange={model => void handleInputModelChange(model)}
               onEffortChange={reasoning.setEffort}
               delegation={!activeConversationId && !activeAssistantId
-                ? { enabled: draft.delegationEnabled, onChange: delegationEnabled => entry.update({ delegationEnabled }) }
+                ? { enabled: draft.delegation.enabled, onChange: enabled => entry.update({ delegation: { enabled } }),
+                  preference: draft.delegation, onPreference: delegation => entry.update({ delegation }) }
                 : undefined}
             />
             {followUp.queued

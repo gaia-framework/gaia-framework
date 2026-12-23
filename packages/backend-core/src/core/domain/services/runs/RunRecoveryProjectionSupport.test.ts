@@ -293,6 +293,23 @@ describe('RunRecoveryProjectionSupport', () => {
     ]);
   });
 
+  for (const type of ['run.waiting_for_subagents', 'run.waiting_for_voice_context'] as const) {
+    it(`does not multiply reasoning on repeated ${type} checkpoints`, () => {
+      const run = makeRun();
+      const first = { type: 'reasoning_text', contentItemId: 'gaia_reasoning_1', text: 'Summary.' };
+      const second = { ...first, contentItemId: 'gaia_reasoning_3' };
+      const tool = makeToolInvocation({ status: 'completed' });
+      let projection = foldRunRecoveryProjection(createBaseRunRecoveryProjection(run), run,
+        makeEvent({ sequence: 1, type: 'message.reasoning_text.done', payload: first }));
+      for (let sequence = 2; sequence <= 6; sequence++) {
+        projection = foldRunRecoveryProjection(projection, run, makeEvent({
+          sequence, type, payload: { contentItems: [first, tool, second] },
+        }));
+      }
+      expect(projection.partialContentItems).to.deep.equal([first, tool, second]);
+    });
+  }
+
   it('keeps reasoning deltas with different content item ids separate', () => {
     const run = makeRun();
     const events = [

@@ -1,3 +1,4 @@
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable, optional } from 'inversify';
@@ -12,6 +13,8 @@ import { isTerminalRun, SubagentAppService } from './SubagentAppService.js';
 import { AIExecutionFailure } from '../../../domain/errors/AIExecutionFailure.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
 import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
+import type { MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
+import type { AgentTeamAppService } from './AgentTeamAppService.js';
 import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
 
 /** Reconciles durable admission/wake-up records through the existing Run orchestrator. */
@@ -27,7 +30,13 @@ export class SubagentDispatchService {
     @inject(CoreTypes.SubagentAppService) private readonly subagents: SubagentAppService,
     @inject(CoreTypes.SubagentPolicyResolver) private readonly policy: SubagentPolicyResolver,
     @inject(CoreTypes.SubagentProgressService) @optional() private readonly progress?: SubagentProgressService,
+    @inject(CoreTypes.AgentTeamAppService) @optional() private readonly teams?: AgentTeamAppService,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
   ) {}
+
+  onDispatchRequested(listener: () => void): () => void {
+    return this.progress?.onDispatchRequested(listener) ?? (() => {});
+  }
 
   async dispatchPending(): Promise<void> {
     await this.progress?.reconcile();
@@ -40,6 +49,12 @@ export class SubagentDispatchService {
       if (run && isTerminalRun(run)) await this.workers.settleRun(item.userId, item.runId, new Date());
     }
 
+    await this.dispatchAvailable();
+    await this.teams?.repair();
+  }
+
+  /** Admission and wake hints can skip the slower periodic repair scans. */
+  async dispatchAvailable(): Promise<void> {
     const scheduling = this.policy.resolveScheduling();
     for (let count = 0; count < 50; count++) {
       const lease = await this.workers.claimNextDispatch(randomUUID(), new Date(), 60_000, scheduling);
@@ -59,7 +74,14 @@ export class SubagentDispatchService {
       const snapshot = await this.snapshots.getByRunId(parent.id);
 
       if (parent.statusDetail === 'waiting_for_subagents' && snapshot) {
-        await this.admission.dispatch(snapshot.input);
+        try {
+          await this.admission.dispatch(snapshot.input);
+        } catch (error) {
+          recordTelemetry(() => this.metrics?.incrementCounter('gaia.subagents.resume_failures', 1));
+          throw error;
+        }
+      } else {
+        recordTelemetry(() => this.metrics?.incrementCounter('gaia.subagents.wait_skipped', 1, { reason: snapshot ? 'not_waiting' : 'no_snapshot' }));
       }
     }
   }
@@ -106,6 +128,10 @@ export class SubagentDispatchService {
 
       if (!await this.workers.prepareReadyForDispatch(lease, new Date()))
         return;
+
+      const delay = Date.now() - lease.admission.createdAt?.getTime();
+      if (Number.isFinite(delay) && delay >= 0)
+        recordTelemetry(() => this.metrics?.recordHistogram('gaia.subagents.admission_to_dispatch', delay / 1000));
 
       await this.admission.dispatch(input);
       await this.workers.markRunning(lease, new Date());

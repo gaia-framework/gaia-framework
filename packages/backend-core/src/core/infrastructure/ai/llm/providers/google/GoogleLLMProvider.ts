@@ -9,7 +9,7 @@ import {
 import { googleUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { hasGooglePhysicalUsage } from './GooglePhysicalRequestUsage.js';
 import type { Content } from "@google/genai";
-import { SubagentWaitSuspended } from '../../../../../domain/errors/SubagentWaitSuspended.js';
+import { isRunControlSignal } from '../../execution/RunControlSignal.js';
 import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS, CONTEXT_SUMMARY_JSON_SCHEMA } from '../../context/PortableContextAdapter.js';
 import { googleContextCodec } from '../../context/codecs/PortableContextCodecs.js';
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
@@ -25,7 +25,7 @@ import {
   Message,
 } from "../../../../../domain/models/messages/Message.js";
 import { AssistantResponseEventBuilder } from "../../../../../domain/models/messages/AssistantResponseEventBuilder.js";
-import { getNextGaiaTextContentItemId, isProviderInputTextContentItem } from "../../../../../domain/models/messages/ContentItemGuards.js";
+import { getNextGaiaReasoningIndex, getNextGaiaTextContentItemId, isProviderInputTextContentItem } from "../../../../../domain/models/messages/ContentItemGuards.js";
 import type { LLMExecutionEvent } from "../../../../../domain/models/messages/MessageEvent.js";
 import type { LLMResponseOptions } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
 import type { LLMResponse } from "../../../../../domain/ports/ai/llm/LLMProvider.js";
@@ -237,6 +237,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       ? streamGoogleNativeToolLoop({
         ...loop,
         textContentItemId: getNextGaiaTextContentItemId(options.assistantContentPrefix ?? []),
+        nextReasoningIndex: getNextGaiaReasoningIndex(options.assistantContentPrefix ?? []),
         request: context => this.googleService.getModelResponseStream(context, options.model, generation),
       })
       : streamGoogleBufferedToolLoop({
@@ -470,7 +471,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
   }
 
   private handleFailure(message: string, error: unknown, signal?: AbortSignal | null): never {
-    if (error instanceof SubagentWaitSuspended)
+    if (isRunControlSignal(error))
       throw error;
 
     if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {

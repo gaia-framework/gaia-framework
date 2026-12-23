@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { readdir, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startSubagentBackendFixture } from '../support/backend/SubagentBackendFixture.ts';
 
@@ -12,7 +14,16 @@ for (const profile of ['standalone', 'distributed'] as const)
     before(async function() {
       if (profile === 'distributed' && process.env.GAIA_TEST_SUBAGENT_DISTRIBUTED !== 'true') this.skip();
 
-      fixture = await startSubagentBackendFixture({ profile, preserveFailureArtifacts: true });
+      fixture = await startSubagentBackendFixture({
+        profile,
+        runWorkerConcurrency: 3,
+        runLeaseTiming: 'fast',
+        fastQueueRecovery: profile === 'distributed',
+        pauseActiveForStartupRecovery: true,
+        startupTimeoutMs: 300_000,
+        preserveFailureArtifacts: true,
+      });
+      await releaseStartupBarrier();
     });
     afterEach(function() {
       failed ||= this.currentTest?.state === 'failed';
@@ -209,15 +220,12 @@ for (const profile of ['standalone', 'distributed'] as const)
     });
 
     it('recovers a parked parent and running children after hard process replacement without duplicating spawns', async () => {
-      const { runId } = await startRun(true);
+      // A listed worker can still be queued. Replace the process only after both
+      // child Runs have reached the synthetic provider with their snapshots saved.
+      const { runId, workerIds, childRunIds } = await parkWithRunningChildren();
 
-      await waitForDetail(runId, 'waiting_for_subagents');
-      const before = await fixture.request(`/runs/${runId}/subagents`);
-      const workerIds = (before.value.subagents as Array<Record<string, unknown>>).map(worker => worker.id).sort();
-
-      assert.equal(workerIds.length, 2);
       await fixture.restart();
-      const run = await waitForRun(runId);
+      const run = await waitForRun(runId, childRunIds);
 
       assert.equal(run.status, 'completed', `${JSON.stringify(run)}\n${fixture.diagnostics()}`);
       const after = await fixture.request(`/runs/${runId}/subagents`);
@@ -378,6 +386,37 @@ for (const profile of ['standalone', 'distributed'] as const)
       return { runId: String(started.value.runId), conversationId: String(conversation.value.id) };
     }
 
+    function releaseStartupBarrier() {
+      return writeFile(join(fixture.diagnosticsDirectory, 'startup-recovery-resumed'), 'replacement may continue', { mode: 0o600 });
+    }
+
+    async function parkWithRunningChildren() {
+      await unlink(join(fixture.diagnosticsDirectory, 'startup-recovery-resumed'));
+      try {
+        const { runId } = await startRun(true);
+        await waitForDetail(runId, 'waiting_for_subagents');
+        const before = await fixture.request(`/runs/${runId}/subagents`);
+        const workers = before.value.subagents as Array<{ id: string; latestRunId: string }>;
+        const workerIds = workers.map(worker => worker.id).sort();
+        const childRunIds = workers.map(worker => worker.latestRunId);
+
+        assert.equal(workerIds.length, 2);
+        assert.equal(new Set(childRunIds).size, 2);
+        const deadline = Date.now() + 30_000;
+        while (Date.now() < deadline) {
+          const files = await readdir(fixture.diagnosticsDirectory);
+          if (childRunIds.every(id => files.includes(`startup-recovery-${id}.json`))) {
+            return { runId, workerIds, childRunIds };
+          }
+          await delay(50);
+        }
+        assert.fail(`Both children must be running before restart. ${fixture.diagnostics()}`);
+      } finally {
+        // The in-flight calls stay paused until killed. Only new calls read this marker.
+        await releaseStartupBarrier();
+      }
+    }
+
     async function waitForDetail(runId: string, detail: string) {
       const deadline = Date.now() + 30_000;
 
@@ -395,7 +434,7 @@ for (const profile of ['standalone', 'distributed'] as const)
       assert.fail(`Run did not reach ${detail}`);
     }
 
-    async function waitForRun(runId: string) {
+    async function waitForRun(runId: string, children: string[] = []) {
       const deadline = Date.now() + 90_000;
       let value: Record<string, unknown> = {};
 
@@ -413,6 +452,7 @@ for (const profile of ['standalone', 'distributed'] as const)
         await delay(200);
       }
 
-      assert.fail(`Run did not settle: ${JSON.stringify(value)}`);
+      const recovery = await Promise.all([runId, ...children].map(id => fixture.recoveryDiagnostics(id)));
+      assert.fail(`Run did not settle: ${JSON.stringify({ value, recovery })}`);
     }
   });

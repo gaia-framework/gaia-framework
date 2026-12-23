@@ -46,6 +46,13 @@ describe("AssistantResponseEventBuilder", () => {
     ]);
   });
 
+  it("continues after sparse reasoning IDs when recovering a response", () => {
+    const earlier = { type: 'reasoning_text' as const, text: 'Summary', contentItemId: 'gaia_reasoning_2' };
+    const builder = new AssistantResponseEventBuilder([earlier]);
+    expect(builder.appendReasoningText('Summary')).to.have.property('contentItemId', 'gaia_reasoning_3');
+    expect(builder.getContentPrefix()).to.deep.equal([earlier, { ...earlier, contentItemId: 'gaia_reasoning_3' }]);
+  });
+
   it("does not move or downgrade terminal tool invocation content", () => {
     const toolStarted = {
       type: "tool_invocation" as const,

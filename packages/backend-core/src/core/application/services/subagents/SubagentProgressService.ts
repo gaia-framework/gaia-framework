@@ -16,6 +16,18 @@ import { AppError } from '../../../../shared/types/errorTypes.js';
 /** Reports are task data. They neither grant authority nor complete either Run. */
 @injectable()
 export class SubagentProgressService {
+  private readonly wakeListeners = new Set<() => void>();
+
+  /** A local hint only. The durable sweep also handles other processes and missed hints. */
+  onDispatchRequested(listener: () => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => this.wakeListeners.delete(listener);
+  }
+
+  requestDispatch(): void {
+    for (const listener of this.wakeListeners) listener();
+  }
+
   constructor(
     @inject(CoreTypes.SubagentProgressRepository) private readonly repository: SubagentProgressRepository,
     @inject(CoreTypes.RunRepository) private readonly runs: RunRepository,
@@ -34,6 +46,7 @@ export class SubagentProgressService {
     }, new Date());
     // The report itself is the outbox. A failed live publication is reconciled by the dispatch host.
     await this.publishReport(userId, report);
+    this.requestDispatch();
 
     return report;
   }

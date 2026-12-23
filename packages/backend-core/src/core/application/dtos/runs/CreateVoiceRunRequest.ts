@@ -6,6 +6,7 @@ import type { ToolReference } from '../../../domain/models/tools/ToolReference.j
 export interface CreateVoiceRunRequest {
   /** Pinned client review capability from the owning Live session. */
   supportsSubagents?: boolean;
+  supportsAgentTeams?: boolean;
   /** Trusted model pinned in the owning Live session, never supplied by a public Run request. */
   model?: string;
   reasoningEffort?: ReasoningEffort;

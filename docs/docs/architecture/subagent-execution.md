@@ -165,6 +165,38 @@ Persisted reports or child settlement can wake the same parent. The parent may
 publish an ordinary intermediate message, continue useful work, or wait again.
 Before normal finalization it joins unfinished children and consumes their results.
 
+The explicit `mode: "any"` predicate wakes on the first eligible result. The
+default remains `all`. Wait selection and delivery are scoped to the parent Run
+and invocation. A checkpoint retry reads the same receipt. An implicit final
+join still requires every outstanding child. In-process admission and completion
+hints request a dispatch pass immediately. A two-second repair sweep remains
+responsible for missed notifications and cross-process progress.
+
+### Agent Teams
+
+[Agent Teams](../core-concepts/agent-teams.md) adds a bounded plan per root
+Run. The deployment and conversation must opt in. A versioned role preset
+supplies specialist defaults, and each new plan binds workers independently.
+Clients read the plan, attempts and ordered events through authenticated routes.
+Existing worker Run resources handle cancellation, approval and inspection.
+
+The parent row serializes admission, review and finalization. A successful
+assignment creates the worker admission, child Run, attempt, pending settlement,
+event and idempotency receipt together. A stale binding or task revision rolls
+back the transaction. `subagent_board_pending` indexes unfinished assignments.
+Read repair and the background sweep both consult canonical Run status.
+Concurrent repair under the same parent lock rechecks the revision. Settlement
+allows review. Only acceptance releases a dependency.
+
+The lead must observe current plan changes and resolve outstanding decisions.
+The finalization record stores a proposed answer for restart. An unresolved
+plan returns a durable decision observation. A repeated premature answer on
+the same revision fails instead of looping. Abandoned work yields a partial
+board. Directed notes address exact active child attempts, carry no authority
+and are excluded from readiness and approval predicates.
+
+### Result delivery
+
 Result delivery shares the ordinary Run context pipeline. Checkpoint executors persist
 canonical outputs first, then register their Run/checkpoint/provider-call identities
 with `RunExecutionSession`. `RunToolResultBudget` chooses a joint model-facing projection

@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { conversationTitleNumbers } from '../utils/conversationTitleNumbers';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
@@ -710,14 +711,14 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: DelegationSettings; projectId?: string }
   ) => {
     logger.log(`Creating conversation with model: ${model}`);
     const clientMutationId = createClientMutationId();
     if (clientMutationId) pendingCreateMutationIdsRef.current.add(clientMutationId);
 
     try {
-      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'] =
+      const creationOptions: [delegation?: DelegationSettings, projectId?: string, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'] =
         options?.workUpdates !== undefined ? [options.delegation, options.projectId, options.fresh, options.workUpdates]
         : options?.fresh !== undefined
         ? [options.delegation, options.projectId, options.fresh] : options?.projectId

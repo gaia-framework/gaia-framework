@@ -34,6 +34,7 @@ export const gaiaRouterMounts: Readonly<Record<string, string>> = {
   ConnectedDevicesRouter: '/connected-devices',
   RealtimeMediaRouter: '/realtime-media',
   RunsRouter: '/runs',
+  AgentTeamsRouter: '/agent-teams',
   SubagentsRouter: '/subagents',
   TaskDefinitionsRouter: '/tasks',
   DelegationRouter: '/me',

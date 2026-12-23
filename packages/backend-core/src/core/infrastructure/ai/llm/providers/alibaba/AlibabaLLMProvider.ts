@@ -16,6 +16,11 @@ import type { Responses } from 'openai/resources/responses/responses.js';
 @injectable()
 export class AlibabaLLMProvider extends BaseLLMProvider {
   readonly id = 'alibaba';
+
+  supportsBoundedSubagentExecution(model: string): boolean {
+    return model.startsWith(this.id + '/');
+  }
+
   private readonly catalog = new AlibabaCatalog();
 
   constructor(
