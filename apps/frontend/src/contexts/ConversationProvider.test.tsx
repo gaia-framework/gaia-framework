@@ -394,7 +394,7 @@ describe('ConversationProvider', () => {
     expect(screen.getByTestId('conversation-count')).toHaveTextContent('0');
   });
 
-  it.each([true, false])('preserves newer Fresh and pin events during hydration (chat in snapshot: %s)', async included => {
+  it.each([2, 3, null])('preserves newer Fresh and pin events during hydration (snapshot version: %s)', async version => {
     const chat = { id: 'conversation-1', userId: 'user-1', title: 'Chat', pinRevision: 0,
       fresh: false, summaryVersion: 2, messagePagingSupported: true };
     const next = { ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z', fresh: true, summaryVersion: 3 };
@@ -408,7 +408,7 @@ describe('ConversationProvider', () => {
     await act(async () => {
       await userEventHandler!({ type: 'conversation.metadata.updated',
         payload: { conversationId: chat.id, reason: 'updated', summary: next } });
-      resolveList({ conversations: included ? [chat] : [] });
+      resolveList({ conversations: version ? [{ ...chat, summaryVersion: version }] : [] });
     });
     expect(screen.getByTestId('summary')).toHaveTextContent('3/true/1');
   });
@@ -433,6 +433,25 @@ describe('ConversationProvider', () => {
     expect(features).toHaveTextContent('2/true/true,2/true/true');
     await act(async () => userEventHandler!(event));
     await waitFor(() => expect(features).toHaveTextContent('//false,//false'));
+  });
+
+  it('applies only the pin results when Fresh was changed while the pin was pending', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, fresh: false,
+      userId: 'user-1', messagePagingSupported: true, pinRevision: 0 };
+    const State = () => {
+      const { conversations, setConversationPin, updateConversation } = React.useContext(ConversationContext)!;
+      const row = conversations[0];
+      return row && <button onClick={() => {
+        void setConversationPin!(row);
+        updateConversation(chat.id, 'Renamed', 'test/model', undefined, undefined, true);
+      }}>{[row.title, row.fresh, row.pinRevision].join('/')}</button>;
+    };
+    getConversations.mockResolvedValueOnce({ conversations: [chat] });
+    setPin.mockResolvedValueOnce({ ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z' });
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    const button = await screen.findByText('Chat/false/0');
+    await act(async () => { fireEvent.click(button); });
+    expect(button).toHaveTextContent('Renamed/true/1');
   });
 
   it('does not restore pin controls when a pending pin finishes after rollback', async () => {

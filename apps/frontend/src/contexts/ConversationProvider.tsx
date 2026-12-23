@@ -82,6 +82,28 @@ const mapConversationSummary = (
   };
 };
 
+function mergeListSnapshot(item: Conversation, current?: Conversation | null, initial?: Conversation | null) {
+  const mapped = mapConversationSummary(item, current, 'snapshot');
+  // The server reads chat metadata and participant versions separately. If the
+  // row changed during the request, a matching version cannot undo that change.
+  if (!current || current === initial || Number(item.summaryVersion ?? 0) !== Number(current.summaryVersion ?? 0)) {
+    return mapped;
+  }
+  return {
+    ...current,
+    pinRevision: mapped.pinRevision,
+    pinnedAt: mapped.pinnedAt,
+    messagePagingSupported: mapped.messagePagingSupported,
+  };
+}
+
+function applyPinResult(item: Conversation, result: Conversation) {
+  // A pin result has no authority over settings or a subsequent feature rollback.
+  if (item.id !== result.id || item.userId !== result.userId || item.pinRevision == null) return item;
+  if (result.pinRevision != null && Number(result.pinRevision) < Number(item.pinRevision)) return item;
+  return { ...item, pinRevision: result.pinRevision, pinnedAt: result.pinnedAt };
+}
+
 export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const titleNumbers = useMemo(() => conversationTitleNumbers(conversations), [conversations]);
@@ -117,19 +139,22 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
 
-  const applyFetchedConversations = useEffectEvent((data: Conversation[], initial: Conversation[]) => {
+  const applyFetchedConversations = useEffectEvent((
+    data: Conversation[], initial: Conversation[], initialCurrent: Conversation | null,
+  ) => {
     // A realtime update can land in the same render batch as an older HTTP
     // snapshot. Compare against the queued state, including private pin changes.
     const visible = data.filter(item => !item.id || !deletions.current.has(item.id));
+    const atStart = new Map(initial.map(chat => [chat.id, chat]));
     setConversations(previous => {
       const byId = new Map(previous.map(chat => [chat.id, chat]));
-      const merged = visible.map(item => mapConversationSummary(item, byId.get(item.id), 'snapshot'));
+      const merged = visible.map(item => mergeListSnapshot(item, byId.get(item.id), atStart.get(item.id)));
       if (previous !== initial) {
         // Chats added while the request was in flight may predate its response
         // but postdate its database snapshot. Preserve only those additions.
-        const known = new Set([...initial, ...merged].map(chat => chat.id));
+        const known = new Set(merged.map(chat => chat.id));
         for (const chat of previous) {
-          if (!known.has(chat.id)) merged.push(chat);
+          if (!atStart.has(chat.id) && !known.has(chat.id)) merged.push(chat);
         }
       }
       return sortConversationsByActivity(merged);
@@ -138,8 +163,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     const preferredId = routeConversationId ?? activeConversationIdRef.current ?? currentConversation?.id;
     const refreshed = preferredId && visible.find(item => item.id === preferredId);
     if (refreshed) {
-      setCurrentConversation(previous => mapConversationSummary(
-        refreshed, previous?.id === preferredId ? previous : null, 'snapshot',
+      setCurrentConversation(previous => mergeListSnapshot(
+        refreshed, previous?.id === preferredId ? previous : null, initialCurrent,
       ));
     }
   });
@@ -162,7 +187,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       const response = await conversationService.getConversations();
       if (response && request === listRequest.current) {
         setHydrationCursor('conversation', response.continuation?.userEvents?.cursor ?? 0);
-        applyFetchedConversations(response.conversations, initial);
+        applyFetchedConversations(response.conversations, initial, currentConversation);
         logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} refresh completed`, {
           reason,
           conversationCount: response.conversations.length,
@@ -662,9 +687,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     if (!chat.id || chat.pinRevision == null) return;
     const id = chat.id;
     const apply = (next: Conversation) => {
-      // A pin response cannot restore a capability withdrawn while it was pending.
-      const change = (item: Conversation) => item.id === id && item.userId === next.userId && item.pinRevision != null
-        ? mapConversationSummary(next, item, 'snapshot') : item;
+      if (next.id !== id) return;
+      const change = (item: Conversation) => applyPinResult(item, next);
       setConversations(items => items.map(change));
       setCurrentConversation(item => item && change(item));
     };
