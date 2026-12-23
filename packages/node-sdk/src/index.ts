@@ -28,7 +28,7 @@ export type { TranscriptSegment, RecognizeSpeechOptions, TranscriptionCapabiliti
 export { AgentTeamsClient } from '@gaia-framework/core-sdk';
 export type {
   AgentTeamsCapabilities, TeamAssignment, TeamAssignmentReceipt, TeamAttempt, TeamBoard, TeamDecision,
-  TeamEdit, TeamEvent, TeamEventsPage, TeamFinding, TeamInput, TeamNote, TeamPlan, TeamPreset, TeamPresetSpec,
+  TeamRequirements, TeamStrategy, TeamNoteKind, TeamArtifact, TeamEdit, TeamEvent, TeamEventsPage, TeamFinding, TeamInput, TeamNote, TeamPlan, TeamPreset, TeamPresetSpec,
   TeamRole, TeamRoleSpec, TeamSummary, TeamTask, TeamTaskSpec,
 } from '@gaia-framework/core-sdk';
 export { SubagentsClient } from '@gaia-framework/core-sdk';

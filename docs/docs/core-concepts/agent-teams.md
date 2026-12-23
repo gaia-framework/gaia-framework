@@ -25,13 +25,23 @@ runs:
       maxTasks: 32
       maxDependencies: 96
       maxAttempts: 3
-      maxNotes: 32
+      maxNotes: 128
+      leadRequestReserve: 0
 ```
 
 The shipped configuration reads `AGENT_TEAMS_ENABLED`, `AGENT_TEAM_MESSAGING_ENABLED`,
 `AGENT_TEAM_MAX_TASKS`, `AGENT_TEAM_MAX_DEPENDENCIES`, `AGENT_TEAM_MAX_ATTEMPTS` and
 `AGENT_TEAM_MAX_NOTES`. Deployment policy and the subagent tool capability still apply.
 These graph limits do not increase concurrent worker or budget limits.
+
+With a finite shared model request budget, set `leadRequestReserve`
+(`AGENT_TEAM_LEAD_REQUEST_RESERVE`, 0–1000) to protect the last few requests
+from team workers. For example, setting 2 stops new worker requests once two
+requests remain. The lead can still use them for review or synthesis. A reserve
+equal to or larger than the budget leaves no requests for workers. Zero disables
+this protection. Token, cost and time limits still apply. A durable worker that
+reaches a limit pauses for a budget decision. The reserve does not release
+unfinished dependencies or force the lead to finalize a waiting run.
 
 Choose **Agent Teams** in delegation settings on a conversation or Assistant.
 A conversation setting takes precedence over the Assistant. Choose a reusable
@@ -70,6 +80,149 @@ does not bypass authorizations. A disconnected client can reopen the Run.
    attempt retrieved the note. It does not establish that the worker acted on
    it. Ask for an accepted finding when the reviewer must use a result.
 
+## Save a task graph
+
+Open **Agent Teams** to save roles and optional tasks. Choose a saved Assistant
+for a role to select its model and narrow its tools. Unmatched roles use the
+lead's defaults unless you restrict the team to saved roles. A project-bound
+template can only start in that project. Each Run has a separate board. Saving
+a template does not copy conversations, worker memory or deliverables between Runs.
+
+| Strategy | What happens |
+| --- | --- |
+| Lead managed (default) | The lead assigns ready work and reviews results. |
+| Hybrid | GAIA dispatches eligible first attempts and the lead reviews the results. |
+| Automatic | The same scheduler can accept an exact text match specified by the owner when no additional evidence is required. Other decisions need review. |
+| Human supervised | The owner assigns and reviews work. The lead waits for the owner to resolve the plan or change strategies. |
+
+A saved graph is applied when the lead calls `team_plan`. An empty graph lets
+the lead propose tasks. Hybrid and automatic scheduling pass accepted findings
+from direct prerequisites to dependent tasks. Use lead or owner assignment to
+select a smaller subset. If more than eight findings would be needed, choose
+the handoff manually. Revisions require explicit assignment. Changing strategy
+does not undo work already admitted.
+
+## Coordinate access across runs
+
+On servers with `coordinationVersion` 2, put named exclusive claims in
+`resources` and shared claims in `readResources`. Use matching, case-sensitive
+keys across teams, for example `lab_camera`. A key can appear only once per task.
+Multiple readers may overlap. Writers exclude readers and other writers.
+The scope is one owner on the same GAIA database, including other projects
+and backend processes. A busy key defers automatic dispatch. For manual
+assignment, retry after the current holder finishes.
+
+Admission takes all claims in the same transaction as the worker assignment.
+The dispatcher renews active claims as they approach the end of a two-minute
+lease, including during approval waits. Claims end on settlement, cancellation
+or expiry. The child Run must still own its leases before new model requests
+and GAIA tool calls. If a lease expires during an outage, check any external
+effects before deciding whether to reassign the task. A claim coordinates
+declared keys. It cannot revoke work already sent to a device, enforce read-only
+file permissions or prevent unrelated applications from accessing the resource.
+
+## Reuse accepted project knowledge
+
+Choose a project in a saved team and enable **Reuse accepted project findings**
+(`shareKnowledge`). By default each run starts without this history.
+The team receives a snapshot when it plans a new run in that same project.
+The lead and assigned workers receive the accepted findings and pinned text
+deliverables as historical data. Review those facts before relying on them.
+Peer messages, tool history, raw worker conversations, media bytes and access
+permissions are excluded. The history never grants approvals.
+
+GAIA considers the eight most recent completed boards for this owner,
+project and preset, taking the newest finding per task and finding key.
+The context budget is approximately 10,000 characters. Larger artifacts can
+be omitted. Turning sharing off, changing projects or deleting the preset
+disconnects existing sources from future runs. Already delivered content
+remains in earlier run snapshots. Creating another preset isolates its history.
+
+## Set backup models
+
+An owner can list up to three distinct tool-capable model IDs per saved role
+in `fallbackModels`, for example `["google/gemini-3.5-flash"]`. Enabling a
+backup can send the assignment and its authorized context to another provider.
+Use only providers approved for the project's data. Set the attempt allowance
+high enough to include the primary and intended backups.
+
+Hybrid and Automatic can select an unused available backup after a rate limit,
+timeout, model outage or provider outage on the first request. GAIA checks
+for recorded tool invocations and a result before retrying. A new attempt
+uses the same worker, pinned inputs, a fresh model configuration, and the
+existing shared budgets. The attempt records the model and failure reason.
+Authorization errors, user cancellation, tool calls and later-turn failures
+require review. Lead-managed and supervised assignments remain manual.
+
+## Check a worker's result
+
+Use **Evidence and limits** to configure a task. This example expects an integer
+and a Boolean, an accepted finding and a versioned report.
+
+```json
+{
+  "key": "test",
+  "role": "qa",
+  "instructions": "Run tests and publish the report",
+  "acceptance": "Check the test count and review any failures",
+  "dependsOn": [],
+  "requiredFindings": ["test_results"],
+  "requiredArtifacts": ["report"],
+  "resources": ["test_device"],
+  "maxAttempts": 2,
+  "maxRequests": 8,
+  "resultSchema": {
+    "type": "object",
+    "properties": { "count": { "type": "integer" }, "passed": { "type": "boolean" } },
+    "required": ["count", "passed"]
+  }
+}
+```
+
+The schema accepts 1–12 named scalar properties of type string, integer, number
+or boolean. Additional fields are allowed. Output must be a JSON object without
+Markdown fences. Validation checks the final answer, excluding progress, tool
+records and reasoning metadata. The owner can instead specify `expectedResult`
+for an exact trimmed text check. Neither a well-formed result nor a completed
+tool proves that the claim is correct. Confirm findings against the evidence.
+Independent review requires at least one dependency and a different worker.
+Each attempt captures the original instructions, requirements and prerequisite
+revisions. If a preview is shortened, open the assignment or fetch the authorized
+child result at `GET /api/v1/runs/{childRunId}/result`.
+
+`maxRequests` limits physical model calls per attempt, including continuations.
+It cannot increase the shared Run budget. Leave headroom for the lead's review
+and final answer. A request budget cannot guarantee an exact monetary cost.
+
+## Share deliverables
+
+Workers publish text and optional ready media references with
+`team_artifact_publish` using `expectedVersion: 0`. A later update uses
+`team_artifact_update` with the current version. Workers can list, read or
+compare authorized versions with `team_artifact_list`, `team_artifact_read`
+and `team_artifact_compare`. A finding references artifacts by `artifactKeys`.
+Acceptance pins the specific versions published by that attempt. If a new
+attempt publishes a key from an earlier attempt of the same task, the conflict
+reports the version to use for an update. Prior content stays private. Workers see
+their own output and selected inputs. Media is checked again at handoff and
+uses normal model input support and limits. Use **Workspace** to inspect versions.
+The board holds up to eight versions per configured task slot, capped at 128
+versions across the board, with at most 8,000 characters per version.
+
+## Run from a workflow
+
+Select the team in a workflow agent step. The step stores `teamId` and
+`teamRevision` together. Re-select and republish after an intentional template
+change. If the team has changed, the old binding requires attention. Without an
+explicit team, workflow agents continue with delegation disabled. A published
+workflow can run manually, on a schedule or from a Watcher match. Use the
+workflow's normal input mapping for variable data. Configure the agent step's
+tool list explicitly. A team decision cannot approve a tool call.
+
+When exporting a portable workflow, GAIA replaces the local team ID and
+revision with two required bindings. During import, choose a saved team
+available to the destination project. GAIA pins its current revision.
+
 ## Follow a plan
 
 Try asking the lead to create two tasks, have a calculator multiply 17 by 23,
@@ -106,11 +259,22 @@ A periodic scan also reconciles missed child and parent terminal updates.
 
 When messaging is enabled, both tasks must have `allowMessages: true` and an
 active assignment. `team_send` addresses a task key. `team_inbox` reads new
-notes for the current attempt once. A note is limited to 1,000 characters.
-The sender is limited to eight notes per attempt with at least two seconds
-between sends. The plan has its own total limit. Delivery is opportunistic.
+notes for the current attempt. To recover a delivered but unacknowledged note,
+set `includeUnacknowledged` on that attempt. Each batch contains up to 24 notes
+or 12,000 characters. A positive `remaining` count signals another batch.
+A note can contain up to 4,000 characters. Workers can send consecutive notes.
+The shared limit defaults to 128 recipient copies per Run. Set `maxNotes`
+between 1 and 512 to tune that budget. Existing Runs retain their original limit.
+A worker that finishes before its next checkpoint may leave a note unread.
 A note cannot delegate, grant access, approve a tool or satisfy a prerequisite.
-Use findings when a downstream worker must receive evidence.
+Use findings when a downstream worker must receive evidence. Use `noteKind`
+for information, questions, answers, blockers, handoffs, reviews, assistance
+or broadcasts. A broadcast sends one copy per eligible peer and consumes the
+same quota per recipient. Replies use `replyTo`. Workers may receive notes
+with a progress report or workspace tool result. They can acknowledge a
+retrieved note with `team_ack`. Acknowledgment does not assert completion.
+Use a worker progress report for a blocker that requires lead intervention.
+Workers must keep making progress without polling or waiting on one another.
 
 ## Integrate a client
 
@@ -228,6 +392,41 @@ dependency links and one delivered note can include the following field.
   }
 }
 ```
+
+Evaluation samples include optional counts for acknowledged notes, artifact versions,
+tasks with required evidence, accepted tasks with required evidence, accepted independent
+reviews and revision requests. These count recorded events and accepted contracts.
+They do not grade subjective correctness. Compare the same objective with and without
+delegation. Use the sample's duration for elapsed time and the inclusive team tree for
+usage. Exclude partial trees and treat missing usage as unknown.
+
+### Repeat a coordination comparison
+
+Use a fresh conversation for each trial. Keep the model, tool set, streaming
+setting, provider region and Run budget fixed. Run these cases in rotating
+order and record failures as well as successes.
+
+1. Ask for 17 times 23, checked independently, returning only the integer.
+   Disable delegation for the control.
+2. Repeat with ordinary subagents. Ask one worker to calculate and a different
+   worker to verify. Check that the lead actually used two workers.
+3. Save a graph with roles and tasks named `calculate` and `verify`. Require
+   `verify` to depend on `calculate` and enable independent review. Give both
+   tasks the owner's expected answer of `391`. Run this graph once per strategy
+   with lead managed, hybrid and automatic scheduling.
+4. Check that the final text is exactly `391`, both tasks were accepted and
+   the verifier used a different worker. Report separately any missing results,
+   extra attempts, extra model calls and evidence that was unavailable.
+5. For a negative control, change the expected value to `392` while leaving
+   the calculation unchanged. A worker returning `391` must stay in review.
+   Stop the trial once that behavior has been verified.
+
+Capture `GET /api/v1/runs/{runId}/inspection/sample` for each trial. Set
+the evaluation case's `team` counts to `accepted: 2`, `dependencies: 1`,
+`evidenceAccepted: 2`, `reviewsAccepted: 1` and `retries: 0` for the
+positive graph cases. Keep the answer check separate because the sample
+excludes message contents. Compare latency distributions over repeated runs.
+A single faster trial does not establish a general improvement.
 
 The Run inspector and evaluation exports identify team tools. Metrics include
 `gaia.agent_teams.commands`, `gaia.agent_teams.command.duration` (seconds),

@@ -5,7 +5,7 @@ import { ConversationActivityType } from "../../../../domain/models/conversation
 export interface BaseConversationDto {
   workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
-  delegation?: { enabled: boolean };
+  delegation?: import('../../../../domain/models/subagents/DelegationSettings.js').DelegationSettings;
   id?: string;
   title: string;
   createdAt?: Date;

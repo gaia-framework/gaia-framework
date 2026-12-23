@@ -30,15 +30,18 @@ export function childPin(slot: Slot) {
   return path.at(-1) === 'workflowId' || path.at(-1) === 'version';
 }
 
-function pairedChildPins(slots: Slot[]) {
-  const pins = slots.filter(childPin);
+export function teamPin(slot: Slot) {
+  return slot.path.length === 3 && ['teamId', 'teamRevision'].includes(slot.path[2]);
+}
+
+function pairedPins(pins: Slot[], id: string, version: string) {
   const types = new Map(pins.map((slot) => [JSON.stringify(slot.path), slot.type]));
   if (types.size !== pins.length) return false;
 
   return pins.every(({ path }) => {
     const base = path.slice(0, -1);
-    return types.get(JSON.stringify([...base, 'workflowId'])) === 'string'
-      && types.get(JSON.stringify([...base, 'version'])) === 'number';
+    return types.get(JSON.stringify([...base, id])) === 'string'
+      && types.get(JSON.stringify([...base, version])) === 'number';
   });
 }
 
@@ -84,7 +87,9 @@ export function readTemplate(text: string): WorkflowTemplate {
   }
 
   if (!validTemplate(template)) throw new Error(formatError);
-  if (!pairedChildPins(template.slots))
+  if (!pairedPins(template.slots.filter(teamPin), 'teamId', 'teamRevision'))
+    throw new Error('Each team needs both a team ID and a revision. Export the template again.');
+  if (!pairedPins(template.slots.filter(childPin), 'workflowId', 'version'))
     throw new Error('Each child workflow needs both a workflow ID and a published version. Export the template again.');
   checkExchangeSize({ template, bindings: {} });
   return template;

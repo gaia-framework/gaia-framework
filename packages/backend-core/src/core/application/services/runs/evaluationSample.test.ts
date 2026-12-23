@@ -36,6 +36,30 @@ describe('Agent Team evaluation export', () => {
     assert.ok(!('team' in evaluationSample(run)));
   });
 
+  it('counts only accepted evidence and reviews and omits workspace content', () => {
+    const task = { ...board.tasks[0], requiredArtifacts: ['private-output'] };
+    const sample = evaluationSample(run, {
+      ...board,
+      tasks: [task, { ...task, key: 'private-review', independentReview: true, dependsOn: [task.key] },
+        { ...task, key: 'private-open', state: 'abandoned', attempts: [] }],
+      notes: [{
+        id: 'private-id', from: 'private-task', to: 'private-review', text: 'private message',
+        senderRunId: 'private-child', recipientRunId: 'private-reviewer', createdAt: started,
+        deliveredAt: started, acknowledgedAt: started,
+      }],
+      artifacts: [{
+        key: 'private-output', title: 'private', text: 'private report', mediaIds: ['private-image'],
+        taskKey: task.key, childRunId: 'private-child', version: 1, createdAt: started,
+      }],
+    });
+    assert.equal(sample.team?.acknowledged, 1);
+    assert.equal(sample.team?.artifactVersions, 1);
+    assert.equal(sample.team?.evidenceTasks, 3);
+    assert.equal(sample.team?.evidenceAccepted, 2);
+    assert.equal(sample.team?.reviewsAccepted, 1);
+    assert.ok(!JSON.stringify(sample).includes('private'));
+  });
+
   it('withholds incomplete aggregates and never passes estimates off as reported cost', () => {
     const tree = run.tree!;
     const missing = evaluationSample({ ...run, tree: { ...tree, nodes: tree.nodes.slice(0, 1) } }, board);

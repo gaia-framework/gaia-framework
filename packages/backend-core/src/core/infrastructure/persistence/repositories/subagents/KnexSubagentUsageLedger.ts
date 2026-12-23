@@ -94,6 +94,11 @@ export class KnexSubagentUsageLedger {
       const root = await trx('subagent_roots').where({ rootRunId, userId }).first();
 
       this.assertCapacity(root, budget);
+      // The root row is locked. A replay above does not spend another slot.
+      if (runId !== rootRunId && budget.teamLeadRequestReserve && root.maxRequests != null
+          && Number(root.maxRequests) - Number(root.modelRequestCount) <= budget.teamLeadRequestReserve)
+        throw new SubagentStateError('budget_exhausted');
+
       await trx('subagent_model_requests').insert({ runId, userId }).onConflict('runId').ignore();
       const requests = await trx('subagent_model_requests').where({ runId, userId }).first();
 

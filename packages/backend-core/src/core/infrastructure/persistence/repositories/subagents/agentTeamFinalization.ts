@@ -2,6 +2,8 @@ import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetr
 import { decodeBoard, TeamObserver } from './TeamObserver.js';
 import type { Knex } from 'knex';
 import { TeamError, teamConflict, type AgentTeam, type TeamOperation } from '../../../../domain/models/subagents/AgentTeam.js';
+import { acquireClaims } from './TeamResourceLeases.js';
+import { exhausted } from '../../../../domain/services/subagents/TeamEvidence.js';
 import { recordAttempt } from '../../../../domain/services/subagents/AgentTeamPlan.js';
 
 type Identity = { userId: string; rootRunId: string };
@@ -23,6 +25,10 @@ export async function saveBoard(trx: Knex.Transaction, id: Identity, board: Agen
 
   const update = {
     data: JSON.stringify({ ...board, observation }), revision, status,
+    ...(status === 'complete' && { knowledgeAt: now }),
+    ...((board.strategy === 'hybrid' || board.strategy === 'automatic') && status === 'active'
+      && ['plan', 'edit', 'accept', 'review', 'blocked', 'abandon', 'failover'].includes(event.kind)
+      && { dispatchRevision: revision, dispatchAfter: null }),
     ...(event.actor === 'lead' ? { seenRevision: revision, wakeRevision: null } : {}),
     ...(event.actor === 'owner' ? { wakeRevision: revision } : {}),
   };
@@ -33,6 +39,11 @@ export async function saveBoard(trx: Knex.Transaction, id: Identity, board: Agen
     teamConflict();
   }
 
+  if (event.actor === 'owner' && (board.strategy !== 'supervised' ||
+      board.tasks.every(task => task.state === 'accepted' || task.state === 'abandoned'))) {
+    await trx('subagent_waits').where({ parentRunId: id.rootRunId, userId: id.userId, reason: 'team_owner' })
+      .update({ reason: 'join' });
+  }
   const latest = event.taskKey ? board.tasks.find(task => task.key === event.taskKey)?.attempts.at(-1) : undefined;
   const data = JSON.stringify({
     sequence, revision, ...event, childRunId: latest?.childRunId, attempt: latest?.attempt, createdAt: new Date(now).toISOString(),
@@ -54,17 +65,46 @@ export async function receipt(trx: Knex.Transaction, op: TeamOperation, result: 
   });
 }
 
-export async function linkTeamAssignment(trx: Knex.Transaction, op: TeamOperation, workerId: string, runId: string, observer = new TeamObserver(trx)) {
+export async function linkTeamAssignment(trx: Knex.Transaction, op: TeamOperation, workerId: string, runId: string, observer = new TeamObserver(trx), model?: string) {
   const { userId, rootRunId, actor, command } = op;
   const id = { userId, rootRunId };
   const board = await loadBoard(trx, id, observer);
   if (command.kind !== 'assign' || board?.status !== 'active') teamConflict();
 
+  // Recheck the current policy under the admission lock, even if the task itself did not change.
+  if (actor === 'scheduler' && board.strategy !== 'automatic' && board.strategy !== 'hybrid')
+    teamConflict('Scheduling was disabled before assignment.');
+  if (board.strategy === 'supervised' && actor !== 'owner') teamConflict('Waiting for owner assignment.');
   const result = recordAttempt(board, command.key, command.assignment, workerId, runId);
+  const task = board.tasks.find(item => item.key === command.key)!;
+  await acquireClaims(trx, id, runId, task);
+  const attempt = task.attempts.at(-1)!;
+  attempt.model = model;
+  if (task.pendingFallback) {
+    if (!model || op.assignmentPolicy?.reason !== task.pendingFallback || model !== op.assignmentPolicy.model)
+      teamConflict('Reload the pending failover before assigning.');
+    attempt.fallbackReason = task.pendingFallback;
+    delete task.pendingFallback;
+  }
   await trx('subagent_board_pending').insert({ rootRunId, childRunId: runId });
   await saveBoard(trx, id, board, observer, { actor, kind: 'assigned', taskKey: command.key });
   await receipt(trx, op, result);
   return { result, board };
+}
+
+// Only a failed initial inference is eligible. An ambiguous continuation, approval,
+// dispatched tool or partial answer always requires an explicit decision.
+async function safeFallback(trx: Knex.Transaction, board: AgentTeam, task: AgentTeam['tasks'][number],
+  run: { id: string; status: string; errorCode?: string; resultMessageId?: string }) {
+  if (run.status !== 'failed' || run.resultMessageId || exhausted(board, task)
+      || !['hybrid', 'automatic'].includes(board.strategy ?? '')
+      || !['provider_timeout', 'provider_rate_limited', 'provider_unavailable', 'provider_model_unavailable'].includes(run.errorCode ?? ''))
+    return false;
+  const role = board.roles.find(role => role.key === task.role);
+  if (!role?.fallbackModels?.some(model => !task.attempts.some(item => item.model === model))) return false;
+  const used = await trx('subagent_model_requests').where({ runId: run.id }).first('requestCount');
+  if (Number(used?.requestCount) !== 1) return false;
+  return !await trx('tool_invocations').where({ runId: run.id }).first('runId');
 }
 
 /** Authoritative Run status wins even if the worker died before publishing its settlement. */
@@ -74,7 +114,7 @@ async function reconcileAttempts(trx: Knex.Transaction, id: Identity, board: Age
 
   const rows = await trx('runs').where({ userId: id.userId, parentRunId: id.rootRunId })
     .whereIn('id', assigned.map(task => task.attempts.at(-1)!.childRunId))
-    .select('id', 'status', 'resultMessageId', 'statusDetail', 'completedAt');
+    .select('id', 'status', 'errorCode', 'resultMessageId', 'statusDetail', 'completedAt');
 
   for (const task of assigned) {
     const attempt = task.attempts.at(-1)!;
@@ -86,11 +126,22 @@ async function reconcileAttempts(trx: Knex.Transaction, id: Identity, board: Age
     }
 
     attempt.status = run.status;
+    if (run.resultMessageId) attempt.resultRef = '/runs/' + attempt.childRunId + '/result';
     if (run.completedAt != null) {
       const time = new Date(run.completedAt).getTime();
       if (Number.isFinite(time)) attempt.completedAt = time;
     }
     await trx('subagent_board_pending').where({ rootRunId: id.rootRunId, childRunId: run.id }).delete();
+    if (task.resources?.length || task.readResources?.length)
+      await trx('subagent_resource_leases').where({ ...id, childRunId: run.id }).delete();
+    if (await safeFallback(trx, board, task, run)) {
+      task.pendingFallback = run.errorCode;
+      task.state = 'ready';
+      task.reason = 'Provider failed before tool execution. Trying an authorized backup.';
+      task.revision++;
+      await saveBoard(trx, id, board, observer, { actor: 'system', kind: 'failover', taskKey: task.key, reason: run.errorCode });
+      continue;
+    }
     task.state = run.status === 'completed' && run.resultMessageId ? 'review' : 'blocked';
     if (task.state === 'blocked') task.reason = run.status === 'completed' ? 'No result available.' : run.status;
     task.revision++;
@@ -105,6 +156,7 @@ export async function reconcileBoard(trx: Knex.Transaction, id: Identity, observ
 
   if (parentStatus === 'cancelled' || parentStatus === 'failed') {
     await trx('subagent_board_pending').where({ rootRunId: id.rootRunId }).delete();
+    await trx('subagent_resource_leases').where(id).delete();
     board.status = parentStatus;
     for (const task of board.tasks) {
       if (['accepted', 'abandoned', 'cancelled'].includes(task.state)) continue;

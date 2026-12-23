@@ -133,6 +133,7 @@ function planAgent(node: Extract<WorkflowNode, { kind: 'agent' }>, prompt: unkno
       prompt,
       ...(node.resultSchema ? { resultSchema: node.resultSchema } : {}),
       ...(node.model ? { model: node.model } : {}),
+      ...(node.teamId ? { teamId: node.teamId, teamRevision: node.teamRevision } : {}),
       ...(node.assistantId ? { assistantId: node.assistantId } : {}),
       tools: node.tools ?? [],
     },

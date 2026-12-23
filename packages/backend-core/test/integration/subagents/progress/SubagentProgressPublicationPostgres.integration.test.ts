@@ -6,9 +6,11 @@ import sinon from 'sinon';
 import { SubagentProgressService } from '../../../../src/core/application/services/subagents/SubagentProgressService.js';
 import type { SubagentProgressRepository } from '../../../../src/core/domain/ports/repositories/subagents/SubagentProgressRepository.js';
 import type { RunRepository } from '../../../../src/core/domain/ports/repositories/runs/RunRepository.js';
-import type { RunEventRepository } from '../../../../src/core/domain/ports/repositories/runs/RunEventRepository.js';
-import type { RunEvent } from '../../../../src/core/domain/models/runs/RunEvent.js';
-import type { RunEventSequenceGenerator } from '../../../../src/core/domain/services/runs/RunEventSequenceGenerator.js';
+import { KnexRunEventSequenceGenerator } from '../../../../src/core/infrastructure/events/run-events/KnexRunEventSequenceGenerator.js';
+import { RunEventRepositoryImpl } from '../../../../src/core/infrastructure/persistence/repositories/runs/RunEventRepositoryImpl.js';
+import { KnexRunEventDao } from '../../../../src/core/infrastructure/persistence/dao/knex/KnexRunEventDao.js';
+import { KnexMediaReferenceRecorder } from '../../../../src/core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js';
+import type { LoggerService } from '../../../../src/core/domain/ports/services/LoggerService.js';
 import type { RunEventBus } from '../../../../src/core/domain/services/runs/RunEventBus.js';
 import type { RunRecoveryProjectionService } from '../../../../src/core/domain/services/runs/RunRecoveryProjectionService.js';
 import type { ConfigService } from '@gaia-framework/config';
@@ -28,10 +30,13 @@ describe('Subagent progress publication through PostgreSQL JSONB', function () {
     const env = resources.environment;
     database = createKnex({ client: 'pg', connection: { host: env.POSTGRES_DATABASE_URL,
       port: Number(env.POSTGRES_PORT), user: env.POSTGRES_USER, password: env.POSTGRES_PASSWORD,
-      database: env.POSTGRES_DATABASE_NAME }, pool: { min: 0, max: 1 } });
+      database: env.POSTGRES_DATABASE_NAME }, pool: { min: 0, max: 4 } });
     await database.raw('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
     await database.schema.createTable('runs', table => { table.uuid('id').primary(); });
     await createRunApprovalTables(database);
+    await database.schema.createTable('run_event_sequences', table => {
+      table.uuid('runId').primary(); table.integer('lastSequence').notNullable();
+    });
     await database.schema.createTable('run_events', table => {
       table.uuid('id').primary(); table.uuid('runId'); table.integer('sequence');
       table.string('type'); table.jsonb('payload'); table.timestamp('createdAt');
@@ -51,17 +56,18 @@ describe('Subagent progress publication through PostgreSQL JSONB', function () {
     const repository = { append: async () => report,
       markPublished: async () => { published = true; },
       listUnpublished: async () => published ? [] : [{ userId: 'owner', report }] };
-    const events = { list: async (runId: string) => database('run_events').where({ runId }).orderBy('sequence'),
-      append: async (event: RunEvent) => { await database('run_events').insert(event); } };
+    const events = new RunEventRepositoryImpl(new KnexRunEventDao(
+      {} as LoggerService, database, new KnexMediaReferenceRecorder(),
+    ));
     const bus = { publish: sinon.stub().resolves() };
     bus.publish.onFirstCall().rejects(new Error('Live transport temporarily unavailable'));
-    let sequence = 0;
-    const service = new SubagentProgressService(repository as unknown as SubagentProgressRepository,
-      { getById: async () => run } as unknown as RunRepository, events as unknown as RunEventRepository,
-      { initialize: async () => {}, next: async () => ++sequence } as unknown as RunEventSequenceGenerator,
+    const publisher = () => new SubagentProgressService(repository as unknown as SubagentProgressRepository,
+      { getById: async () => run } as unknown as RunRepository, events,
+      new KnexRunEventSequenceGenerator(database),
       bus as unknown as RunEventBus, { applyEvent: async () => {} } as unknown as RunRecoveryProjectionService,
       { getOptional: () => undefined } as unknown as ConfigService);
 
+    const service = publisher();
     await assert.rejects(service.report('owner', report.childRunId, 'report-call', report.message));
     assert.equal(published, false);
     const persisted = await database('run_events').where({ id: report.id }).first();
@@ -76,6 +82,16 @@ describe('Subagent progress publication through PostgreSQL JSONB', function () {
     await assert.rejects(service.updateParent('owner', run.id, 'update-call', 'Different content'),
       { code: 'idempotency_conflict' });
     assert.equal((await events.list(run.id)).length, 2);
+
+    // A worker and the recovery dispatcher can both publish before the outbox is marked.
+    published = false;
+    report.id = randomUUID();
+    report.sequence++;
+    await Promise.all([service.report('owner', report.childRunId, 'second-call', report.message),
+      publisher().reconcile(), publisher().reconcile()]);
+    await service.updateParent('owner', run.id, 'next-update', 'All workers reported');
+    assert.deepEqual((await events.list(run.id)).map(item => item.sequence), [1, 2, 3, 4]);
+
   });
 
   it('retries equivalent checkpoint outcomes after a real JSONB roundtrip and rejects changed values or array order', async () => {

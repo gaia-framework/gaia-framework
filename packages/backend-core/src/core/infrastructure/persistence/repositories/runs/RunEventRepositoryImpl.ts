@@ -22,6 +22,10 @@ export class RunEventRepositoryImpl implements RunEventRepository {
     return (await this.runEventDao.list(runId)).find(event => event.id === eventId) ?? null;
   }
 
+  get appendOnce() {
+    return this.runEventDao.appendOnce?.bind(this.runEventDao);
+  }
+
   append(event: RunEvent) { return this.runEventDao.append(event); }
   appendMany(events: RunEvent[]) { return this.runEventDao.appendMany(events); }
   list(runId: string, afterSequence?: number) { return this.runEventDao.list(runId, afterSequence); }

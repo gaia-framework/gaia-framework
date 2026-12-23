@@ -17,6 +17,7 @@ import { defaultSubagentScheduling, type SubagentScheduling } from '../../../dom
 type ParentDefaults = Pick<SubagentConfiguration, 'model' | 'settings'> & {
   tools?: SubagentConfiguration['tools'];
   delegationTools?: SubagentConfiguration['tools'];
+  agentTeam?: { workflowBound?: boolean; version: number };
 };
 
 @injectable()
@@ -52,12 +53,15 @@ export class SubagentPolicyResolver {
   }
 
   teamLimits() {
+    const leadRequestReserve = this.config.getOptional<number>('runs.subagents.teams.leadRequestReserve') ?? 0;
+
     return {
+      ...(leadRequestReserve > 0 && { leadRequestReserve }),
       maxTasks: this.config.getOptional<number>('runs.subagents.teams.maxTasks') ?? 32,
       maxDependencies: this.config.getOptional<number>('runs.subagents.teams.maxDependencies') ?? 96,
       maxAttempts: this.config.getOptional<number>('runs.subagents.teams.maxAttempts') ?? 3,
       messaging: this.config.getOptional<boolean>('runs.subagents.teams.messaging') === true,
-      maxNotes: this.config.getOptional<number>('runs.subagents.teams.maxNotes') ?? 32,
+      maxNotes: this.config.getOptional<number>('runs.subagents.teams.maxNotes') ?? 128,
     };
   }
 
@@ -85,7 +89,7 @@ export class SubagentPolicyResolver {
 
   resolveConfiguration(parent: ParentDefaults, specialist?: Assistant | null): SubagentConfiguration {
     const catalog = this.getToolCatalog();
-    const configured = this.config.getOptional<string[]>('runs.subagents.allowedTools') ?? [];
+    const configured = parent.agentTeam?.workflowBound ? [] : this.config.getOptional<string[]>('runs.subagents.allowedTools') ?? [];
     const scope = [...(parent.delegationTools ?? parent.tools ?? []), ...this.expand(catalog, configured)];
     const requested = specialist?.tools
       ? this.expand(catalog, specialist.tools.map(tool => tool.name)) : undefined;

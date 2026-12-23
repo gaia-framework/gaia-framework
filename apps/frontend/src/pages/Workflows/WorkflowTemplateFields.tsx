@@ -7,7 +7,8 @@ import { WorkflowChildCatalog, WorkflowChildPicker } from './WorkflowChildPicker
 import { WorkflowAccountField } from './WorkflowAccountField';
 import { Field } from './WorkflowFields';
 import { messageOf } from './useWorkflowAction';
-import { childPin } from './workflowTemplateFile';
+import { WorkflowTeamCatalog, WorkflowTeamPicker } from './WorkflowTeam';
+import { childPin, teamPin } from './workflowTemplateFile';
 
 type Slot = WorkflowTemplate['slots'][number];
 type Values = Record<string, string>;
@@ -26,7 +27,8 @@ export function WorkflowTemplateFields({
 }) {
   const parent = useMemo(() => ({ id: '', projectId: project || null }), [project]);
   const { slots } = template;
-  const fields = slots.filter((s) => !childPin(s));
+  const fields = slots.filter((s) => !childPin(s) && !teamPin(s));
+  const teamPins = slots.filter((s) => teamPin(s) && s.path[2] === 'teamId');
   const pins = slots.filter((s) => childPin(s) && s.path.at(-1) === 'workflowId');
   const catalog = useTemplateResources(template, project);
   function assign(id: string, value: string) {
@@ -45,6 +47,30 @@ export function WorkflowTemplateFields({
             Retry resources
           </button>
         </p>
+      )}
+      {teamPins.length > 0 && (
+        <WorkflowTeamCatalog projectId={parent.projectId} required>
+          {teams => teamPins.map(slot => {
+            const revision = sibling(slot, 'teamRevision');
+            const node = template.definition.nodes[Number(slot.path[1])];
+            if (!revision || node?.kind !== 'agent') return null;
+            return (
+              <fieldset key={slot.id} className="wf-expression">
+                <legend>{node.label || node.id}</legend>
+                <WorkflowTeamPicker
+                  required
+                  teams={teams}
+                  node={{ ...node, teamId: values[slot.id] || undefined, teamRevision: Number(values[revision.id]) || undefined }}
+                  update={next => change({
+                    ...values,
+                    [slot.id]: next.teamId ?? '',
+                    [revision.id]: String(next.teamRevision ?? ''),
+                  })}
+                />
+              </fieldset>
+            );
+          })}
+        </WorkflowTeamCatalog>
       )}
       {pins.length > 0 && (
         <WorkflowChildCatalog parent={parent}>

@@ -195,7 +195,7 @@ function TemplateDraft({ template, back, opened, close, action }: ImportProps & 
     setProject(next);
     const retained = template.slots.filter(
       (slot) => !['workflowId', 'version'].includes(slot.path.at(-1) ?? '')
-        && !['function', 'accountSlot', 'tools'].includes(slot.path[2]),
+        && !['function', 'accountSlot', 'tools', 'teamId', 'teamRevision'].includes(slot.path[2]),
     );
     setValues((current) => Object.fromEntries(retained.map((slot) => [slot.id, current[slot.id] ?? ''])));
   }

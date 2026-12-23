@@ -34,6 +34,8 @@ type WorkflowNodeConfiguration =
       resultSchema?: WorkflowValueSchema;
       model?: string;
       assistantId?: string;
+      teamId?: string;
+      teamRevision?: number;
       tools?: string[];
     }
   | { kind: 'device'; deviceId: string; action: string; arguments: Record<string, WorkflowExpression> };

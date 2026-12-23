@@ -38,6 +38,8 @@ export const agentInput = z.object({
   prompt: z.string().min(1),
   model: z.string().optional(),
   assistantId: z.string().optional(),
+  teamId: z.uuid().optional(),
+  teamRevision: z.number().int().positive().optional(),
   tools: z.array(z.string()).default([]),
   resultSchema: valueSchema.optional(),
 });

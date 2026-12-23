@@ -1,3 +1,4 @@
+import { WorkflowTeam } from './WorkflowTeam';
 import { useContext, useMemo, useState } from 'react';
 import type {
   ConnectedDevice,
@@ -163,7 +164,7 @@ export function WorkflowInspector({
         <ValueFields node={node} others={others} update={update} />
         <ConditionFields node={node} others={others} update={update} />
         <ToolFields node={node} caps={caps} update={update} />
-        <AgentFields node={node} others={others} models={models} caps={caps} update={update} />
+        <AgentFields projectId={parent.projectId} node={node} others={others} models={models} caps={caps} update={update} />
         <BoundResourceFields
           node={node}
           devices={devices}
@@ -481,12 +482,13 @@ function ToolFields({ node, caps, update }: Pick<StepFields, 'node' | 'caps' | '
 }
 
 function AgentFields({
+  projectId,
   node,
   others,
   models,
   caps,
   update,
-}: Pick<StepFields, 'node' | 'others' | 'models' | 'caps' | 'update'>) {
+}: Pick<StepFields, 'node' | 'others' | 'models' | 'caps' | 'update'> & Pick<Workflow, 'projectId'>) {
   const assistants = useContext(AssistantContext)?.assistants ?? [];
   return (
     <>
@@ -498,6 +500,7 @@ function AgentFields({
             nodes={others}
             change={(prompt) => update({ ...node, prompt })}
           />
+          <WorkflowTeam projectId={projectId} node={node} update={update} />
           <Field label="Model">
             <input
               list="wf-models"

@@ -137,6 +137,12 @@ export interface RunEvaluationSample {
     dependencies: number;
     messages: number;
     delivered: number;
+    acknowledged?: number;
+    artifactVersions?: number;
+    evidenceTasks?: number;
+    evidenceAccepted?: number;
+    reviewsAccepted?: number;
+    revisionRequests?: number;
     tree: { partial: boolean; inputTokens?: number; outputTokens?: number; reportedCostMicroUnits?: number };
   };
   version: 1;

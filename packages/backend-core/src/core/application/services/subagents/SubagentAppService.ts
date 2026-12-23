@@ -33,6 +33,22 @@ export interface SpawnSubagentRequest {
   assistantId?: string;
 }
 
+function applyAssignmentSettings(configuration: SubagentConfiguration, teamOperation: TeamOperation | undefined,
+  messaging: boolean, teamRequestLimit?: number, reserve?: number) {
+  if (messaging) configuration.teamMessaging = true;
+  if (teamRequestLimit) configuration.teamRequestLimit = teamRequestLimit;
+  if (!teamOperation) return;
+
+  configuration.teamWorkspace = true;
+  const policy = teamOperation.assignmentPolicy;
+  if (policy?.claimCount) configuration.teamClaimCount = policy.claimCount;
+  if (policy?.model) {
+    configuration.model = policy.model;
+    configuration.settings = undefined;
+  }
+  if (reserve) configuration.teamLeadRequestReserve = reserve;
+}
+
 export function isTerminalRun(run: Run): boolean {
   return ['completed', 'failed', 'cancelled'].includes(run.status);
 }
@@ -96,14 +112,14 @@ export class SubagentAppService {
     return this.projectActivity(accepted.subagent);
   }
 
-  async admitWorker(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string, teamOperation?: TeamOperation, messaging = false) {
+  async admitWorker(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string, teamOperation?: TeamOperation, messaging = false, attachments: ContentItem[] = [], teamRequestLimit?: number) {
     const name = typeof request.name === 'string' ? request.name.trim() : '';
 
     if (!isValidSubagentName(name)) {
       throw new AppError(400, 'A subagent name must contain 1–80 characters on a single line.', { code: 'invalid_subagent_name' });
     }
 
-    const requestHash = this.hash({ name, task: request.task, assistantId: request.assistantId ?? null });
+    const requestHash = this.hash({ name, task: request.task, assistantId: request.assistantId ?? null, ...(attachments.length && { attachments }) });
     const replay = await this.workers.findSpawnReplay(userId, parentRunId, idempotencyKey, requestHash);
 
     if (replay) {
@@ -129,7 +145,9 @@ export class SubagentAppService {
     }
 
     const configuration = await this.resolveConfiguration(userId, snapshot.input, request.assistantId);
-    if (messaging) configuration.teamMessaging = true;
+    if (teamOperation || messaging || teamRequestLimit) {
+      applyAssignmentSettings(configuration, teamOperation, messaging, teamRequestLimit, snapshot.input.agentTeam?.limits.leadRequestReserve);
+    }
     const now = new Date();
     const id = randomUUID();
     const accepted = await this.admitBudgetedAssignment(() => this.workers.create({
@@ -150,7 +168,7 @@ export class SubagentAppService {
       userId,
       subagentId: id,
       runId: randomUUID(),
-      content: [{ type: 'text', text: request.task }],
+      content: [{ type: 'text', text: request.task }, ...attachments],
       idempotencyKey,
       ...(teamOperation && { teamOperation }),
       requestHash,
@@ -172,7 +190,7 @@ export class SubagentAppService {
     return this.requireRun(userId, accepted.admission.runId);
   }
 
-  async admitFollowUp(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string, teamOperation?: TeamOperation, messaging = false) {
+  async admitFollowUp(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string, teamOperation?: TeamOperation, messaging = false, teamRequestLimit?: number) {
     const requestHash = this.hash(parentRunId ? { content, parentRunId } : content);
     const replay = await this.workers.findAdmissionReplay(userId, subagentId, idempotencyKey, requestHash);
 
@@ -199,7 +217,9 @@ export class SubagentAppService {
     }
 
     const configuration = await this.resolveConfiguration(userId, snapshot.input, worker.assistantId);
-    if (messaging) configuration.teamMessaging = true;
+    if (teamOperation || messaging || teamRequestLimit) {
+      applyAssignmentSettings(configuration, teamOperation, messaging, teamRequestLimit, snapshot.input.agentTeam?.limits.leadRequestReserve);
+    }
 
     if (!sameContextScope(worker.configuration.contextScope ?? PERSONAL_CONTEXT_SCOPE, configuration.contextScope!)) {
       throw new AppError(409, 'This worker belongs to a different context scope. Create a new worker.');

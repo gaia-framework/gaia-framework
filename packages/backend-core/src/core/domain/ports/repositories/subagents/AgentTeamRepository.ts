@@ -1,6 +1,6 @@
 import type { AgentTeam, TeamOperation, TeamPreset } from '../../../models/subagents/AgentTeam.js';
 
-export type PresetMutation = { id?: string; expectedRevision?: number; preset?: Pick<TeamPreset, 'name' | 'roles'> };
+export type PresetMutation = { id?: string; expectedRevision?: number; preset?: Omit<TeamPreset, 'id' | 'revision'> };
 
 export interface TeamReceipt {
   key: string;
@@ -17,6 +17,10 @@ export interface AgentTeamRepository {
   /** Read-only export. Never acknowledges changes or attempts settlement. */
   snapshot(userId: string, rootRunId: string): Promise<AgentTeam | undefined>;
   get(userId: string, rootRunId: string, seen?: boolean): Promise<AgentTeam | undefined>;
+  renewClaims?(): Promise<void>;
+  deferDispatch?(rootRunId: string, revision: number): Promise<void>;
+  dueBoards?(limit: number): Promise<{ userId: string; rootRunId: string; dispatchRevision: number }[]>;
+  acknowledgeDispatch?(rootRunId: string, revision: number): Promise<void>;
   sampleHealth?(): Promise<void>;
   reconcilePending(limit: number): Promise<AgentTeam[]>;
   events(userId: string, rootRunId: string, after: number, limit: number): Promise<{ items: unknown[]; nextCursor?: number }>;

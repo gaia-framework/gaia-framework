@@ -1,10 +1,17 @@
 .team-panel {
+  container-type: inline-size;
   display: grid;
   gap: .9rem;
   grid-template-columns: minmax(0, 1fr);
   font-size: .9rem;
   overflow-wrap: anywhere;
   color: var(--subagent-text);
+}
+@container (max-width: 26rem) {
+  .team-panel .subagent-history__navigation:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .team-panel h3 {
   font-size: 1rem;
@@ -200,3 +207,12 @@
 .team-dependency span.team-muted { text-transform: capitalize; }
 .team-panel .team-dependency .form-check-label { display: block; margin: 0; }
 .team-summary .team-open:last-child { margin-inline-start: auto; }
+
+.team-reply {
+  border-inline-start: 3px solid var(--subagent-border);
+  padding-inline-start: .75rem;
+  margin: .65rem 0;
+  color: var(--subagent-muted);
+  max-height: 8rem;
+  overflow-y: auto;
+}
