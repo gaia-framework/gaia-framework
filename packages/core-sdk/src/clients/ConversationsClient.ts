@@ -1,3 +1,4 @@
+import { createApiClientError } from "./AuthClient";
 import { Conversation, ConversationRecallPreference, ListConversationsResponse } from "../models/conversations/Conversation";
 import { CreateConversationParams, MarkConversationReadParams, UpdateConversationParams } from "../models/conversations/requests/ConversationsRequests";
 import { Transport } from "../transport";
@@ -10,6 +11,21 @@ export interface ConversationsFilter {
 
 export class ConversationsClient {
   constructor(private readonly transport: Transport) { }
+
+  async setPin(
+    conversationId: string,
+    change: { pinned: boolean; pinRevision: number; clientMutationId?: string },
+    options?: RequestOptions,
+  ): Promise<Conversation> {
+    const response = await this.transport.request(`/conversations/${encodeURIComponent(conversationId)}/pin`, {
+      method: 'PUT',
+      signal: options?.signal,
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(change),
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Could not update this pin.');
+    return response.json();
+  }
 
   async getConversations(filter?: ConversationsFilter, options?: RequestOptions): Promise<ListConversationsResponse> {
     let query = '';

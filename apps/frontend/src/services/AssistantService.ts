@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
 import type { Assistant, ToolReference, UpdateAssistantParams } from "@gaia-framework/browser-sdk";
 
@@ -14,7 +15,7 @@ export class AssistantService {
     model: string,
     instructions: string,
     tools?: string[],
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     voiceDelegationMode?: Assistant['voiceDelegationMode'],
   ): Promise<Assistant> {
     const toolRefs: ToolReference[] | undefined = tools?.map(t => ({ name: t }));

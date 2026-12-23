@@ -25,7 +25,10 @@ export const subagentRunPaths: ZodOpenApiPathsObject = {
       operationId: 'listRunSubagents', summary: 'List workers associated with an owned parent Run', tags: ['Subagents'],
       description: 'Owner-scoped, cursor-paged worker projections. Does not require new delegation to be enabled and does not return full assignments or report collections.',
       security: readSecurity, parameters: subagentPageParameters,
-      responses: { 200: jsonResponse(z.object({ subagents: z.array(SubagentSchema), nextCursor: z.string().optional() }),
+      responses: { 200: jsonResponse(z.object({
+        subagents: z.array(SubagentSchema), nextCursor: z.string().optional(), teamMode: z.boolean().optional(),
+        team: z.object({ status: z.string(), objective: z.string(), revision: z.number().int() }).optional(),
+      }),
         'Workers and an omitted continuation when exhausted', { subagents: [subagentExample] }), ...subagentErrors },
     },
     post: {

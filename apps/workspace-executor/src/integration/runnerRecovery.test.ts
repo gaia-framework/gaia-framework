@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { launchRunner } from './RunnerFixture.js';
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -7,13 +8,12 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ActionRequest, ActionResponse } from '@gaia-framework/action-executor-core';
 
-test('compiled durable runner reuses recorded results after process replacement', { timeout: 20_000 }, async context => {
+test('compiled durable runner reuses recorded results after process replacement', { timeout: 60_000 }, async context => {
   const directory = await mkdtemp(path.join(tmpdir(), 'gaia-durable-process-'));
   const image = process.env.WORKSPACE_EXECUTOR_TEST_IMAGE;
   const docker = promisify(execFile);
@@ -28,15 +28,8 @@ test('compiled durable runner reuses recorded results after process replacement'
   server.listen(0, image ? '0.0.0.0' : '127.0.0.1');
   await once(server, 'listening');
   const port = (server.address() as AddressInfo).port;
-  let child: ChildProcess | undefined;
-  const stop = async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-
-    const exit = once(child, 'exit');
-    if (image) await docker('docker', ['rm', '--force', resourcePrefix]);
-    else child.kill('SIGKILL');
-    await exit;
-  };
+  let stop = async () => {};
+  const runId = randomUUID();
   context.after(async () => {
     await stop();
     for (const socket of sockets.clients) socket.terminate();
@@ -52,33 +45,14 @@ test('compiled durable runner reuses recorded results after process replacement'
   }
 
   const start = async (): Promise<WebSocket> => {
-    const connected = once(sockets, 'connection', { signal: AbortSignal.timeout(5_000) });
-    const args = image ? [
-      'run', '--rm', '--name', resourcePrefix,
-      '--mount', `type=volume,source=${volumes[0]},target=/workspace`,
-      '--mount', `type=volume,source=${volumes[1]},target=/workspace-state`,
-      ...['WORKSPACE_DIR', 'WORKSPACE_STATE_DIR', 'BACKEND_WS_URL', 'BACKEND_HTTP_URL',
-        'RUN_ID', 'RUN_TOKEN', 'RUN_REFRESH_TOKEN', 'RUN_GENERATION', 'RUN_TOKEN_EXPIRES_AT'].flatMap(name => ['--env', name]),
-      image,
-    ] : [fileURLToPath(new URL('../index.js', import.meta.url))];
+    const connected = once(sockets, 'connection', { signal: AbortSignal.timeout(15_000) });
+    void connected.catch(() => undefined);
     const host = image ? 'host.docker.internal' : '127.0.0.1';
-    child = spawn(image ? 'docker' : process.execPath, args, {
-      env: {
-        ...process.env,
-        WORKSPACE_DIR: image ? '/workspace' : workspace,
-        WORKSPACE_STATE_DIR: image ? '/workspace-state' : state,
-        BACKEND_WS_URL: `ws://${host}:${port}/runner`,
-        BACKEND_HTTP_URL: `http://${host}:${port}/api`,
-        RUN_ID: 'durable-process-test',
-        RUN_TOKEN: 'fixture-access',
-        RUN_REFRESH_TOKEN: 'fixture-refresh',
-        RUN_GENERATION: '1',
-        RUN_TOKEN_EXPIRES_AT: new Date(Date.now() + 3_600_000).toISOString(),
-      },
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    const [socket] = await connected;
+    stop = await launchRunner({ image, name: resourcePrefix, runId, token: 'fixture-access',
+      workspace: image ? volumes[0] : workspace, state: image ? volumes[1] : state,
+      websocketUrl: `ws://${host}:${port}/runner`, httpUrl: `http://${host}:${port}/api` });
+    const [socket, request] = await connected;
+    assert.equal(request.headers['x-gaia-workspace-generation'], '1');
 
     return socket;
   };

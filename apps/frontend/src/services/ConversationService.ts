@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
 import type { Conversation, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 
@@ -18,6 +19,10 @@ export class ConversationService {
     return this.client.conversations.getConversations() as Promise<ConversationListResponse>;
   }
 
+  async setPin(id: string, pinned: boolean, pinRevision: number, clientMutationId?: string) {
+    return this.client.conversations.setPin(id, { pinned, pinRevision, clientMutationId });
+  }
+
   async getRecallPreference() {
     return this.client.conversations.getRecallPreference();
   }
@@ -32,7 +37,7 @@ export class ConversationService {
     instructions?: string,
     assistantId?: string | null,
     clientMutationId?: string,
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     projectId?: string,
     fresh?: boolean,
     workUpdates?: 'inherit' | 'on_request',

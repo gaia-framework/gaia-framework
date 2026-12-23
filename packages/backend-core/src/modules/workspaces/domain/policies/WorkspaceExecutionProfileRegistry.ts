@@ -2,6 +2,7 @@ import type { WorkspaceRun } from '../../../../shared/domain/models/workspaces/W
 import type { WorkspaceExecutionPlacement, WorkspaceExecutionProfile } from '../../../../shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import type { WorkspaceExecutionProfiles } from '../ports/providers/WorkspaceExecutionProfiles.js';
 import { WorkspaceProfileError } from '../errors/WorkspaceProfileError.js';
+import { isBuiltInDocker, legacyDockerPlacement, localDockerProfile } from './LocalDockerProfile.js';
 
 /** Resolve the immutable persisted placement, independent of caller-provided workspace metadata. */
 export function usesWorkspaceGuiActivities(
@@ -33,10 +34,14 @@ function recordPoolLimits(poolLimits: Map<string, string>, pool: WorkspaceExecut
 
 export class WorkspaceExecutionProfileRegistry implements WorkspaceExecutionProfiles {
   private readonly profiles = new Map<string, WorkspaceExecutionProfile>();
+  private readonly builtInDocker?: WorkspaceExecutionProfile;
 
-  constructor(profiles: readonly WorkspaceExecutionProfile[], private readonly defaultProfileId: string) {
+  constructor(profiles: readonly WorkspaceExecutionProfile[], private readonly defaultProfileId: string,
+    standaloneDocker?: 'active' | 'recovery') {
+    if (standaloneDocker) this.builtInDocker = Object.freeze({ ...localDockerProfile, enabled: standaloneDocker === 'active' });
     const poolLimits = new Map<string, string>();
-    for (const profile of profiles) {
+    const definitions = this.builtInDocker?.enabled ? [...profiles, this.builtInDocker] : profiles;
+    for (const profile of definitions) {
       if (!/^[a-z][a-z0-9-]{0,62}$/.test(profile.id) || this.profiles.has(profile.id)) {
         throw new WorkspaceProfileError('workspace_profile_invalid', 'Workspace profile identity is invalid or duplicated');
       }
@@ -63,12 +68,14 @@ export class WorkspaceExecutionProfileRegistry implements WorkspaceExecutionProf
   }
 
   resolveAdmission(profileId = this.defaultProfileId): WorkspaceExecutionProfile {
-    const profile = this.require(profileId);
+    const profile = this.builtInDocker && profileId === legacyDockerPlacement.profileId ? this.builtInDocker : this.require(profileId);
     if (!profile.enabled) throw new WorkspaceProfileError('workspace_profile_disabled', 'Workspace profile is disabled for new execution');
     return profile;
   }
 
   resolvePlacement(placement: WorkspaceExecutionPlacement): WorkspaceExecutionProfile {
+    // Disabled placements retain recovery access even when a new custom profile uses this ID.
+    if (this.builtInDocker && isBuiltInDocker(placement)) return this.builtInDocker;
     const profile = this.require(placement.profileId);
     if (placement.provider !== profile.provider || placement.profileRevision !== profile.revision) {
       throw new WorkspaceProfileError('workspace_profile_changed', 'Persisted workspace profile changed; restore its configuration before recovery');

@@ -37,6 +37,21 @@ For real-call diagnosis, opt-in voice timing records sample counts, queue/conver
 timings, capture context state and playback overload snapshots. It does not record
 PCM, message content or credentials. Audio backlog limits remain unchanged.
 
+## Team inspection at compact widths
+
+Use a disposable account and an isolated cookie jar. Open a synthetic team run with overlapping tasks,
+a long task key, and a reviewed revision through **Inspect conversation**. Sign out in teardown.
+
+1. Expand every task, **Worker timeline**, **Usage and allowances**, and **Peer messages** if available.
+   At 320, 360, 390, 768 and 1120 CSS pixels, verify the dialog content has no horizontal scrolling.
+   Long names must wrap and review timestamps must stay readable. Usage values should stack below
+   their labels on compact screens.
+2. Check decisions appear in time order, including multiple reviews of one attempt. Confirm the
+   task total includes each attempt once. While an attempt is running, verify the timeline lists its
+   status and leaves its duration unknown.
+3. Select **Inspect attempt 2**. Verify the child is the revision, then go back to the parent run
+   and the conversation.
+
 ## Chat and background companion
 
 Use a disposable account with an isolated cookie jar. Sign out in teardown. Use synthetic text only.

@@ -199,7 +199,9 @@ describe("UserConversationEventPublisherImpl", () => {
     });
 
     it("reuses provided summary context instead of reloading projection inputs", async () => {
-      conversationParticipantStateRepository.bumpSummaryVersion.resolves(10);
+      conversationParticipantStateRepository.bumpSummaryState.resolves({
+        conversationId: 'conversation-1', userId: 'user-1', summaryVersion: 10, pinRevision: 2, pinnedAt: null,
+      });
 
       await service.publishConversationUpdated("conversation-1", "activity", "user-1", undefined, undefined, {
         awaitDelivery: false,
@@ -220,7 +222,7 @@ describe("UserConversationEventPublisherImpl", () => {
       });
 
       sinon.assert.notCalled(conversationRepository.getConversationById);
-      sinon.assert.calledOnceWithExactly(conversationParticipantStateRepository.bumpSummaryVersion, "conversation-1", "user-1");
+      sinon.assert.calledOnceWithExactly(conversationParticipantStateRepository.bumpSummaryState, "conversation-1", "user-1");
       sinon.assert.notCalled(messageRepository.getLatestSequence);
       sinon.assert.notCalled(conversationParticipantStateRepository.getState);
       expect((userEventDispatcher.dispatch as sinon.SinonStub).firstCall.args[1]).to.deep.equal({
@@ -231,6 +233,7 @@ describe("UserConversationEventPublisherImpl", () => {
       expect(payload.summary).to.deep.include({
         id: "conversation-1",
         summaryVersion: 10,
+        pinRevision: 2,
         latestMessageSequence: 7,
         lastReadMessageSequence: 7,
         hasUnread: false,

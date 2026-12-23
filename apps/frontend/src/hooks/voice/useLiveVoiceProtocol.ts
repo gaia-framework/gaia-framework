@@ -87,7 +87,8 @@ function selectedDelegation(model: VoiceModel, mode: VoiceDelegationMode | undef
 }
 
 export function useLiveVoiceProtocol(options: Options) {
-  const { realtimeService, mediaService, insightsService, runChatService } = useServices();
+  const { realtimeService, mediaService, insightsService, runChatService, subagentsService } = useServices();
+  const teams = subagentsService?.teams;
   const [playback] = useState(() => new VoicePlaybackMeasurement(runChatService?.experience));
   const callbacks = useRef(options);
   callbacks.current = options;
@@ -604,6 +605,7 @@ export function useLiveVoiceProtocol(options: Options) {
   }, [playback, presence, previews, stopMedia, caption, captionPersisted, recovery, mediaService, restoreRtcReadiness, suspendRtcReadiness, configureVideo]);
 
   const preparePlayback = useCallback((model?: VoiceModel) => {
+    void teams?.supportsLiveProtocol();
     if (model)
       selectedModel.current = model;
 
@@ -637,7 +639,7 @@ export function useLiveVoiceProtocol(options: Options) {
       if (media === player.current)
         recovery.fail('Unable to initialize microphone or audio playback.');
     });
-  }, [recovery, restoreRtcReadiness, suspendRtcReadiness]);
+  }, [recovery, restoreRtcReadiness, suspendRtcReadiness, teams]);
 
   const open = useCallback((
     model: VoiceModel,
@@ -705,21 +707,28 @@ export function useLiveVoiceProtocol(options: Options) {
       },
       close
     }, receive);
-    session.current.configure({
-      conversationId,
-      modelId: model.id,
-      voice,
-      recoverSessionId: recoverySessionId.current,
-      delegationMode: mode,
-      // A replacement restores GAIA's original selection, even if settings changed during the call.
-      tools: recoverySessionId.current ? undefined : tools,
-      clientCapabilities: {
-        transports: model.appTransports && !fallback.current ? ['websocket' as const, 'webrtc' as const] : ['websocket' as const],
-        subagents: true,
-      },
-      voiceInstructions: recoverySessionId.current ? undefined : voiceInstructions
-    });
-  }, [playback, presence, previews, receive, preparePlayback]);
+    const connection = session.current;
+    const configure = (supported: boolean) => {
+      if (session.current !== connection || closeRequested.current) return;
+      connection.configure({
+        conversationId,
+        modelId: model.id,
+        voice,
+        recoverSessionId: recoverySessionId.current,
+        delegationMode: mode,
+        // A replacement restores GAIA's original selection, even if settings changed during the call.
+        tools: recoverySessionId.current ? undefined : tools,
+        clientCapabilities: {
+          transports: model.appTransports && !fallback.current ? ['websocket' as const, 'webrtc' as const] : ['websocket' as const],
+          subagents: true,
+          ...(supported && { agentTeams: true }),
+        },
+        voiceInstructions: recoverySessionId.current ? undefined : voiceInstructions
+      });
+    };
+    if (teams) void teams.supportsLiveProtocol().then(configure);
+    else configure(false);
+  }, [playback, presence, previews, receive, preparePlayback, teams]);
 
   const accept = useCallback((data: string) => {
     try {

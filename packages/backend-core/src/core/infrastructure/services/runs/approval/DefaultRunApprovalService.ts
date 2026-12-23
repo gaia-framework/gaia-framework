@@ -15,7 +15,7 @@ import { v4 as uuidv4 } from "uuid";
 import { ConfigService } from "@gaia-framework/config";
 import { VOICE_ADMISSION_PROVIDER, RunApprovalCheckpoint, RunApprovalCompletedToolCall, RunApprovalDecisionAuditMetadata, RunApprovalGatedToolCall, RunApprovalJsonValue, RunApprovalRequest, RunToolCallCheckpoint, PendingRunApproval, RunToolCallExecutionResult, RunToolResultDelivery } from "../../../../domain/models/runs/RunApproval.js";
 import { isCancelledToolCall } from '../../../../domain/models/runs/RunToolCallCancellation.js';
-import { RunApprovalRepository } from "../../../../domain/ports/repositories/runs/RunApprovalRepository.js";
+import type { RunApprovalRepository } from "../../../../domain/ports/repositories/runs/RunApprovalRepository.js";
 import { RunApprovalDecisionAuditInput, RunApprovalService, ToolApprovalBatchEvaluationInput, ToolApprovalEvaluationInput, ToolApprovalEvaluationResult, ToolApprovalPolicy } from "../../../../domain/services/runs/RunApprovalService.js";
 import { ToolArgumentDisplayService } from "../../../../domain/services/tools/ToolArgumentDisplayService.js";
 import type { ContentMediaService } from "../../../../domain/ports/services/media/ContentMediaService.js";
@@ -378,7 +378,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
   }
 
   private async assertBatchSnapshot(input: ToolApprovalBatchEvaluationInput) {
-    const editsImage = input.toolCalls.some(call => call.toolName === 'edit_image');
+    const editsImage = input.toolCalls.some(call => call.toolName === 'edit_image' || call.toolName === 'layerize_image');
     if (!editsImage && !input.subagentCoordination && !input.subagentBudget && !input.executionSession && !input.voiceTaskCoordination) return;
     const snapshot = await this.snapshots?.getByRunId(input.runId);
     if (editsImage && snapshot && (snapshot.input.userId !== input.userId || snapshot.input.runId !== input.runId)) {

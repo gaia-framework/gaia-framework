@@ -64,8 +64,10 @@ async function verifyProvisioning() {
   assert((await query('otelcol_exporter_queue_capacity')).length > 0);
   assert(rules.every(rule => rule.health === 'ok'), 'Prometheus rules must evaluate successfully');
 
+  assert(rules.some(rule => rule.name === 'GaiaTeamFinalizationStalled'));
   const dashboards = await api('search?type=dash-db');
-  for (const uid of ['gaia-agent-operations', 'gaia-agent-channels', 'gaia-agent-reliability', 'gaia-runs-scheduling-overview']) {
+  for (const uid of ['gaia-agent-operations', 'gaia-agent-channels', 'gaia-agent-reliability', 'gaia-runs-scheduling-overview',
+    'gaia-agent-teams', 'gaia-agent-teams-reliability']) {
     assert(dashboards.some(item => item.uid === uid), 'Missing dashboard ' + uid);
   }
   let checks = 0;
@@ -84,6 +86,15 @@ async function verifyProvisioning() {
 
 function recordSignals(service, startInference) {
   const queue = { dispatch_class: 'smoke', queue_name: 'smoke' };
+  service.setGauge('gaia.agent_teams.active', 1);
+  service.setGauge('gaia.agent_teams.backlog', 2, { state: 'ready' });
+  service.setGauge('gaia.agent_teams.age_known', 1, { state: 'ready' });
+  service.setGauge('gaia.agent_teams.oldest', 10, { state: 'ready' });
+  service.incrementCounter('gaia.agent_teams.messages', 1, { outcome: 'retrieved' });
+  service.incrementCounter('gaia.agent_teams.cost_microunits', 46, { role: 'revision', source: 'estimated' });
+  service.recordHistogram('gaia.agent_teams.phase.duration', 0.75, { phase: 'retrieval' });
+  service.recordHistogram('gaia.subagents.parent_wakeup', 0.25);
+
   service.setGauge('run_oldest_queued_age_ms', 250, queue);
   service.recordHistogram('run_queue_wait_ms', 30_000, queue);
   service.recordHistogram('run_context_compaction_duration_ms', 300, { provider: 'other' });
@@ -205,6 +216,14 @@ async function verifyMetrics(instance) {
     'video/notification/completed/1', 'video/provider/completed/1', 'video/save/completed/1',
   ]);
   for (const [name, expected] of Object.entries({
+    gaia_agent_teams_active: 1,
+    gaia_agent_teams_backlog: 2,
+    gaia_agent_teams_age_known_ratio: 1,
+    gaia_agent_teams_oldest_seconds: 10,
+    gaia_agent_teams_messages_total: 2,
+    gaia_agent_teams_cost_microunits_total: 92,
+    gaia_agent_teams_phase_duration_seconds_sum: 1.5,
+    gaia_subagents_parent_wakeup_seconds_sum: 0.5,
     model_requests_total: 2,
     run_release_attempt_ms_sum: 1100,
     run_client_experience_ms_sum: 900,

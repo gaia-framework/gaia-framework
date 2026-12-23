@@ -2,7 +2,7 @@ import { connect, type Socket } from 'node:net';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionEnvironment, ActionRequest, ActionResponse } from '@gaia-framework/action-executor-core';
-import { ActionFrameDecoder, actionDigest, directory, encodeFrame, parseWorkloadFrame, type ActionBinding, type ExecuteFrame } from '../protocol/ActionFrames.js';
+import { ActionFrameDecoder, ActionFrameTooLargeError, actionDigest, directory, encodeFrame, parseWorkloadFrame, type ActionBinding, type ExecuteFrame } from '../protocol/ActionFrames.js';
 import type { WorkspaceActionTransport } from '../../runtime/WorkspaceActionTransport.js';
 import { boundShellResult, shellOutputLimit } from '../protocol/ShellOutputLimit.js';
 
@@ -11,7 +11,7 @@ export class WorkloadActionClient implements WorkspaceActionTransport {
   private readonly sockets = new Set<Socket>();
 
   constructor(private readonly socketPath: string, private readonly binding: ActionBinding,
-    private readonly maximumOutputBytes = shellOutputLimit()) { }
+    private readonly maximumOutputBytes = shellOutputLimit(), private readonly localDocker = false) { }
 
   close(): void { for (const socket of this.sockets) socket.destroy(); }
 
@@ -26,7 +26,14 @@ export class WorkloadActionClient implements WorkspaceActionTransport {
       version: 1, kind: 'execute', binding: this.binding,
       request, workingDirectory, unlimitedCommand: context.env.shell?.timeoutMs === null
     };
-    const frame = encodeFrame({ ...contents, digest: actionDigest(contents) });
+    let frame: Buffer;
+    try { frame = encodeFrame({ ...contents, digest: actionDigest(contents) }); }
+    catch (error) {
+      if (!this.localDocker || !(error instanceof ActionFrameTooLargeError) || beforePrivateCloneDelivery) throw error;
+      context.sendResp({ id: request.id, action: request.action, success: false,
+        error: 'Workspace request exceeds the 16 MiB action limit' });
+      return;
+    }
     await new Promise<void>((resolve, reject) => {
       const socket = connect(this.socketPath), decoder = new ActionFrameDecoder();
       this.sockets.add(socket);

@@ -2,7 +2,7 @@ import type { ToolReference } from '../../models/tools/ToolReference.js';
 import { isSubagentTool } from '../../models/subagents/DelegationSettings.js';
 
 const privateContextTools = new Set([
-  'memory', 'create_memory', 'search_memories', 'update_memory', 'delete_memory',
+  'memory', 'create_memory', 'query_memory', 'search_memories', 'update_memory', 'delete_memory',
   'conversationRecall', 'search_conversations', 'get_recent_conversations',
   'get_conversation_history', 'summarize_conversations',
   'knowledgeGraph', 'get_user_facts', 'store_user_fact',

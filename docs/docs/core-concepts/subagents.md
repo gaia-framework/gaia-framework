@@ -9,6 +9,9 @@ accounting invariants, see [Subagent execution architecture](../architecture/sub
 
 A Subagent is a durable worker delegated by a parent [Run](./runs.md). It owns a separate [Conversation](./conversation-state.md) and executes ordinary Runs in that conversation. An optional saved [Assistant](./assistants.md) supplies specialist defaults. Workers remain available across tasks in the same parent conversation until explicitly closed. Their own conversation preserves context; each assignment executes as a new ordinary Run. Results, events, approvals and artifacts use the existing Run, Message and Media resources.
 
+For work that needs explicit dependencies or review, see [Agent Teams](./agent-teams.md).
+Standard delegation remains available independently.
+
 ## Subagent names
 
 Every new subagent requires a short, descriptive `name`, such as **Authentication reviewer**.
@@ -208,7 +211,7 @@ The parent receives these eight tools only when delegation and provider coordina
 | `subagent_message` | Queue an assignment under the current parent Run, reusing a retained worker in the same conversation. |
 | `subagent_list` | Discover retained workers from the same parent conversation, including earlier tasks. |
 | `subagent_update` | Publish an intermediate user-facing message and continue working or waiting. |
-| `subagent_wait` | Suspend durably until new worker progress or completed results are available. Progress does not mean completion. |
+| `subagent_wait` | Suspend durably for the selected workers. Use `mode: "any"` to resume on the first eligible update. Omit it for the existing all-worker behavior. A progress report is distinct from a completed result. |
 | `subagent_inspect` | Read bounded, owner-authorized visible history and saved partial activity. |
 | `subagent_stop` | Cancel the selected current child turn while keeping the worker open. |
 | `subagent_close` | Close the worker and cancel its outstanding work. |

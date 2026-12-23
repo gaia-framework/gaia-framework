@@ -20,8 +20,7 @@ import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai
 import { DefaultChatMessageTransformer } from '../../../../transformers/default/DefaultChatMessageTransformer.js';
 import { prepareOpenAIResponsesInput } from '../openai/responses/OpenAIResponsesInput.js';
 import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
-import { SubagentWaitSuspended } from '../../../../../domain/errors/SubagentWaitSuspended.js';
-import { VoiceContextSuspended } from '../../../../../domain/errors/VoiceContextSuspended.js';
+import { isRunControlSignal } from '../../execution/RunControlSignal.js';
 import {
   META_BASE_URL,
   metaModelInfo,
@@ -145,7 +144,7 @@ export class MetaLLMProvider extends BaseLLMProvider {
           ),
       );
     } catch (error) {
-      if (error instanceof SubagentWaitSuspended || error instanceof VoiceContextSuspended) throw error;
+      if (isRunControlSignal(error)) throw error;
       throw normalizeMetaError(error);
     }
   }
@@ -174,7 +173,7 @@ export class MetaLLMProvider extends BaseLLMProvider {
         },
       );
     } catch (error) {
-      if (error instanceof SubagentWaitSuspended || error instanceof VoiceContextSuspended) throw error;
+      if (isRunControlSignal(error)) throw error;
 
       throw normalizeMetaError(error);
     }

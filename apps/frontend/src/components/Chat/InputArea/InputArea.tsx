@@ -52,6 +52,7 @@ import { blockedComputerStates } from '../../../hooks/computers/computerAvailabi
 
 interface InputAreaProps {
   routeConversationId?: string | null;
+  onMessageAccepted?: () => void;
   onVoiceCallRequest?: () => void;
   voiceCallActive?: boolean;
   desktopActions?: React.ReactNode;
@@ -66,7 +67,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions }) => {
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions, onMessageAccepted }) => {
   const {
     activeConversationId,
     addConversation,
@@ -441,7 +442,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     const assistant = currentAssistant ?? assistants.find(item => item.id === activeAssistantId);
     const id = activeAssistantId
       ? await addConversation(title, assistant?.model ?? selectedModel, undefined, activeAssistantId, { activate: false })
-      : await addConversation(title, selectedModel, pendingInstructions ?? undefined, undefined, { activate: false, delegation: { enabled: submitted.delegationEnabled } });
+      : await addConversation(title, selectedModel, pendingInstructions ?? undefined, undefined, { activate: false, delegation: submitted.delegation });
     if (!store.active) return;
     if (!id) throw new Error('Conversation creation did not return an ID.');
 
@@ -454,7 +455,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     entry.removeSubmitted(submitted);
     entry.update({ submitting: false });
     if (!activeAssistantId) {
-      if (entry.get().delegationEnabled === submitted.delegationEnabled) entry.update({ delegationEnabled: false });
+      if (entry.get().delegation === submitted.delegation) entry.update({ delegation: { enabled: false } });
       setPendingInstructions(current => current === pendingInstructions ? null : current);
     }
     return { id, target, snapshot };
@@ -503,7 +504,10 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         if (controller.signal.aborted || visibleDraft.current !== entry || !canSendFromSelection()) return;
       }
       if (voiceInput.active) {
-        if (await voiceInput.send(input, selectedFiles, mediaIds)) entry.removeSubmitted(submitted);
+        if (await voiceInput.send(input, selectedFiles, mediaIds)) {
+          entry.removeSubmitted(submitted);
+          if (visibleDraft.current === entry) onMessageAccepted?.();
+        }
         return;
       }
 
@@ -556,6 +560,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         accepted = true;
         target.removeSubmitted(targetSubmission);
         target.update({ submitting: false });
+        if (visibleDraft.current === entry) onMessageAccepted?.();
       }, companion, images, mediaIds, painted?.selection);
     } catch (error) {
       if (!store.active) return;
@@ -674,7 +679,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
         )}
         <div className="composer-media" ref={mediaTray}>
           <ComposerAttachments key={key} files={selectedFiles} images={imageReferences} model={inputModel}
-            editingEnabled={editingEnabled} allowPainting={!voiceInput.active} onRemoveFile={removeFile}
+            editingEnabled={editingEnabled} layeringEnabled={!voiceInput.active && allowsResolvedTool(runToolNames, 'layerize_image')}
+            allowPainting={!voiceInput.active} onRemoveFile={removeFile}
             onPaintedAreaChange={updatePaintedArea} busy={draft.submitting}
             onRemoveImage={mediaId => entry.update({ images: entry.get().images.filter(item => item.mediaId !== mediaId) })} />
           {audio.controls && <AudioReview controls={audio.controls} busy={draft.submitting} />}
@@ -805,7 +811,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
               onModelChange={model => void handleInputModelChange(model)}
               onEffortChange={reasoning.setEffort}
               delegation={!activeConversationId && !activeAssistantId
-                ? { enabled: draft.delegationEnabled, onChange: delegationEnabled => entry.update({ delegationEnabled }) }
+                ? { enabled: draft.delegation.enabled, onChange: enabled => entry.update({ delegation: { enabled } }),
+                  preference: draft.delegation, onPreference: delegation => entry.update({ delegation }) }
                 : undefined}
             />
             {followUp.queued

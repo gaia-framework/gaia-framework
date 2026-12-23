@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MessagesContext } from '../../contexts/MessagesContext';
 import { MessagesProvider } from '../../contexts/MessagesProvider';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -202,8 +202,12 @@ vi.mock('../../components/Chat/ChatWorkspaceDesktop', () => ({
   },
 }));
 
+const composerProps = vi.fn();
 vi.mock('../../components/Chat/InputArea/InputArea', () => ({
-  default: ({ desktopActions }: { desktopActions?: React.ReactNode }) => <div data-testid="input-area">{desktopActions}</div>,
+  default: (props: { desktopActions?: React.ReactNode; onMessageAccepted?: () => void }) => {
+    composerProps(props);
+    return <div data-testid="input-area">{props.desktopActions}</div>;
+  },
 }));
 
 describe('ChatPage', () => {
@@ -278,6 +282,76 @@ describe('ChatPage', () => {
 
     return { runChatService, pendingApproval, pendingRuns, record, conversation, messageActions, recovery, setPendingRunApproval, clearPendingRun };
   };
+
+  it('withholds cached rows while resolving a route, after a failed lookup and after deletion', () => {
+    const { conversation, messageActions } = setupApproval();
+    messageActions.messages.set('conversation-1', [{ role: 'user', content: [{ type: 'text', text: 'Private' }] }]);
+    const retryConversationLoad = vi.fn();
+    const getPage = vi.fn();
+    const getMessagesByConversationId = vi.fn();
+    useServicesMock.mockReturnValue({ messageService: { getPage, getMessagesByConversationId } });
+    useRunActivityMock.mockReturnValue({ pendingRuns: new Map(), isConversationWaiting: () => false });
+    const page = () => <MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <Routes><Route path="/conversations/:conversationId" element={<ChatPage />} /></Routes>
+    </MemoryRouter>;
+    const view = render(page());
+    expect(view.getByTestId('message-list').textContent).toBe('0');
+    expect(view.getByText('Checking access…')).toBeTruthy();
+    useConversationMock.mockReturnValue({ ...conversation, retryConversationLoad });
+    view.rerender(page());
+    expect(view.getByTestId('message-list').textContent).toBe('0');
+    fireEvent.click(view.getByRole('button', { name: 'Retry' }));
+    expect(retryConversationLoad).toHaveBeenCalledTimes(1);
+    useConversationMock.mockReturnValue({
+      ...conversation, currentConversation: { id: 'conversation-1', messagePagingSupported: true },
+      deletedConversationIds: new Set(['conversation-1']),
+    });
+    view.rerender(page());
+    expect(view.getByTestId('message-list').textContent).toBe('0');
+    expect(view.getByText('This conversation is no longer available.')).toBeTruthy();
+    expect(getPage).not.toHaveBeenCalled();
+    expect(getMessagesByConversationId).not.toHaveBeenCalled();
+  });
+
+  it('discards only the denied chat from the live tail cache', async () => {
+    const { conversation, messageActions } = setupApproval();
+    const messages = new Map([['conversation-1', []], ['conversation-2', []]]);
+    messageActions.setMessages.mockImplementation(update => update(messages));
+    useServicesMock.mockReturnValue({ messageService: { getPage: vi.fn().mockRejectedValue({ status: 403 }) } });
+    useConversationMock.mockReturnValue({
+      ...conversation, currentConversation: { id: 'conversation-1', messagePagingSupported: true },
+    });
+    const view = render(<ChatPage />);
+    await view.findByText('Could not load messages.');
+    expect(view.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(view.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+    const updated = messageActions.setMessages.mock.results[0].value;
+    expect([...updated.keys()]).toEqual(['conversation-2']);
+    expect(messages.size).toBe(2);
+  });
+
+  it('leaves only the source being viewed when a local send is accepted', async () => {
+    const { conversation } = setupApproval();
+    const onExitSource = vi.fn();
+    const getPage = vi.fn().mockResolvedValue({ messages: [], atLatest: false });
+    useServicesMock.mockReturnValue({ messageService: { getPage } });
+    useConversationMock.mockReturnValue({
+      ...conversation, currentConversation: { id: 'conversation-1', messagePagingSupported: true },
+    });
+    useRunActivityMock.mockReturnValue({ pendingRuns: new Map(), isConversationWaiting: () => false });
+    const page = (id: string) => <MemoryRouter>
+      <ChatPage search={'?messageId=' + id} onExitSource={onExitSource} />
+    </MemoryRouter>;
+    const view = render(page('first'));
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(1));
+    const earlier = composerProps.mock.lastCall![0].onMessageAccepted;
+    view.rerender(page('second'));
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(2));
+    earlier();
+    expect(onExitSource).not.toHaveBeenCalled();
+    composerProps.mock.lastCall![0].onMessageAccepted();
+    expect(onExitSource).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps the composer mounted and removes the welcome shortcuts when a chat opens', () => {
     const scenario = setupApproval();

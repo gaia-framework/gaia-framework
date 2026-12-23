@@ -11,6 +11,7 @@ const markConversationRead = vi.fn();
 const getConversationById = vi.fn();
 const createConversation = vi.fn();
 const deleteConversation = vi.fn();
+const setPin = vi.fn();
 const subscribeMock = vi.fn();
 const setHydrationCursorMock = vi.fn();
 
@@ -22,6 +23,7 @@ const conversationServiceMock = {
   markConversationRead,
   createConversation,
   deleteConversation,
+  setPin,
 };
 
 vi.mock('../hooks/useServices', () => ({
@@ -74,6 +76,7 @@ const Probe = () => {
       </button>
       <div data-testid="active-conversation">{context.activeConversationId ?? ''}</div>
       <div data-testid="loaded-conversation">{context.currentConversation?.id ?? ''}</div>
+      {context.retryConversationLoad && <button onClick={context.retryConversationLoad}>retry-load</button>}
       <div data-testid="path">{location.pathname}</div>
       <div data-testid="location-key">{location.key}</div>
       <button onClick={context.startNewChat}>new-chat</button>
@@ -303,6 +306,53 @@ describe('ConversationProvider', () => {
     ...overrides,
   });
 
+  it('allows retrying a route lookup that failed outside the conversation list', async () => {
+    getConversations.mockResolvedValue({ conversations: [] });
+    getConversationById.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(buildProjection());
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><Probe /></ConversationProvider>
+    </MemoryRouter>);
+    fireEvent.click(await screen.findByText('retry-load'));
+    await waitFor(() => expect(screen.getByTestId('loaded-conversation')).toHaveTextContent('conversation-1'));
+    expect(getConversationById).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('retry-load')).toBeNull();
+  });
+
+  it('accepts the latest activity when legacy summary versions cross a decimal boundary', async () => {
+    getConversations.mockResolvedValue({ conversations: [buildProjection({ summaryVersion: '9' })] });
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('latest-sequence')).toHaveTextContent('1'));
+    await act(async () => {
+      await userEventHandler?.({
+        type: 'conversation.metadata.updated',
+        payload: {
+          conversationId: 'conversation-1', reason: 'activity',
+          summary: buildProjection({ summaryVersion: '10', latestMessageSequence: 2, hasUnread: true }),
+        },
+      });
+    });
+    expect(screen.getByTestId('latest-sequence')).toHaveTextContent('2');
+    expect(screen.getByTestId('has-unread')).toHaveTextContent('true');
+  });
+
+  it('leaves a failed page receipt unread so the viewer can retry the same sequence', async () => {
+    const unread = buildProjection({ messagePagingSupported: true, hasUnread: true, lastReadMessageSequence: 0 });
+    getConversations.mockResolvedValue({ conversations: [unread] });
+    getConversationById.mockResolvedValue(unread);
+    markConversationRead.mockRejectedValueOnce(new Error('Offline'));
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><Probe /></ConversationProvider>
+    </MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('has-unread')).toHaveTextContent('true'));
+    const read = screen.getByText('mark-read-with-stale-sequence');
+    await act(async () => { fireEvent.click(read); });
+    expect(screen.getByTestId('has-unread')).toHaveTextContent('true');
+    expect(screen.getByTestId('last-read-sequence')).toHaveTextContent('0');
+    fireEvent.click(read);
+    await waitFor(() => expect(screen.getByTestId('has-unread')).toHaveTextContent('false'));
+    expect(markConversationRead).toHaveBeenCalledTimes(2);
+  });
+
   it('marks a background conversation unread when a later assistant message completes locally', async () => {
     render(
       <MemoryRouter>
@@ -322,6 +372,106 @@ describe('ConversationProvider', () => {
       expect(screen.getByTestId('has-unread').textContent).toBe('true');
       expect(screen.getByTestId('latest-sequence').textContent).toBe('2');
     });
+  });
+
+  it('keeps a deleted chat out of the sidebar when delayed pin events and list responses arrive', async () => {
+    const chat = { id: 'conversation-1', userId: 'user-1', title: 'Pinned chat', pinRevision: 1,
+      pinnedAt: '2026-12-22T12:00:00Z', summaryVersion: 3, messagePagingSupported: true };
+    let resolveList!: (response: { conversations: typeof chat[] }) => void;
+    getConversations.mockReturnValueOnce(new Promise(resolve => { resolveList = resolve; }));
+    render(<MemoryRouter><ConversationProvider><Probe /></ConversationProvider></MemoryRouter>);
+
+    const latePin = {
+      type: 'conversation.metadata.updated',
+      payload: { conversationId: chat.id, reason: 'updated', summary: chat },
+    };
+    await act(async () => {
+      await userEventHandler!({ type: 'conversation.deleted', payload: { conversationId: chat.id, reason: 'deleted' } });
+      await userEventHandler!(latePin);
+    });
+    expect(screen.getByTestId('conversation-count')).toHaveTextContent('0');
+    await act(async () => resolveList({ conversations: [chat] }));
+    expect(screen.getByTestId('conversation-count')).toHaveTextContent('0');
+  });
+
+  it.each([2, 3, null])('preserves newer Fresh and pin events during hydration (snapshot version: %s)', async version => {
+    const chat = { id: 'conversation-1', userId: 'user-1', title: 'Chat', pinRevision: 0,
+      fresh: false, summaryVersion: 2, messagePagingSupported: true };
+    const next = { ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z', fresh: true, summaryVersion: 3 };
+    const State = () => {
+      const row = React.useContext(ConversationContext)!.conversations[0];
+      return <div data-testid="summary">{[row?.summaryVersion, row?.fresh, row?.pinRevision].join('/')}</div>;
+    };
+    let resolveList!: (response: { conversations: typeof chat[] }) => void;
+    getConversations.mockReturnValueOnce(new Promise(resolve => { resolveList = resolve; }));
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    await act(async () => {
+      await userEventHandler!({ type: 'conversation.metadata.updated',
+        payload: { conversationId: chat.id, reason: 'updated', summary: next } });
+      resolveList({ conversations: version ? [{ ...chat, summaryVersion: version }] : [] });
+    });
+    expect(screen.getByTestId('summary')).toHaveTextContent('3/true/1');
+  });
+
+  it('withdraws cached navigation features on a full refresh from a legacy server', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, userId: 'user-1' };
+    const pinned = { ...chat, messagePagingSupported: true, pinRevision: 2, pinnedAt: '2026-12-22T12:00:00Z' };
+    const State = () => {
+      const { conversations, currentConversation } = React.useContext(ConversationContext)!;
+      return <div data-testid="features">{[conversations[0], currentConversation].map(row =>
+        [row?.pinRevision, row?.messagePagingSupported, !!row?.pinnedAt].join('/')).join(',')}</div>;
+    };
+    getConversationById.mockResolvedValue(pinned);
+    getConversations.mockResolvedValueOnce({ conversations: [pinned] }).mockResolvedValueOnce({ conversations: [chat] });
+    render(<MemoryRouter initialEntries={['/conversations/conversation-1']}>
+      <ConversationProvider><State /></ConversationProvider>
+    </MemoryRouter>);
+    const features = screen.getByTestId('features');
+    await waitFor(() => expect(features).toHaveTextContent('2/true/true,2/true/true'));
+    const event = { type: 'conversation.metadata.updated', payload: { conversationId: chat.id, reason: 'updated' } };
+    await act(async () => userEventHandler!({ ...event, payload: { ...event.payload, summary: chat } }));
+    expect(features).toHaveTextContent('2/true/true,2/true/true');
+    await act(async () => userEventHandler!(event));
+    await waitFor(() => expect(features).toHaveTextContent('//false,//false'));
+  });
+
+  it('preserves Fresh and the selected team when a pin result arrives after changing chat settings', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, fresh: false,
+      userId: 'user-1', messagePagingSupported: true, pinRevision: 0 };
+    const State = () => {
+      const { conversations, setConversationPin, updateConversation } = React.useContext(ConversationContext)!;
+      const row = conversations[0];
+      return row && <button onClick={() => {
+        void setConversationPin!(row);
+        updateConversation(chat.id, 'Renamed', 'test/model', undefined, { enabled: true, mode: 'team', teamId: 'review' }, true);
+      }}>{[row.title, row.fresh, row.pinRevision, row.delegation?.teamId ?? 'none'].join('/')}</button>;
+    };
+    getConversations.mockResolvedValueOnce({ conversations: [chat] });
+    setPin.mockResolvedValueOnce({ ...chat, pinRevision: 1, pinnedAt: '2026-12-22T12:00:00Z' });
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    const button = await screen.findByText('Chat/false/0/none');
+    await act(async () => { fireEvent.click(button); });
+    expect(button).toHaveTextContent('Renamed/true/1/review');
+  });
+
+  it('does not restore pin controls when a pending pin finishes after rollback', async () => {
+    const chat = { id: 'conversation-1', title: 'Chat', summaryVersion: 3, userId: 'user-1', messagePagingSupported: true };
+    const pinned = { ...chat, pinRevision: 2, pinnedAt: '2026-12-22T12:00:00Z' };
+    const State = () => {
+      const { conversations, setConversationPin } = React.useContext(ConversationContext)!;
+      const row = conversations[0];
+      return row && <button onClick={() => void setConversationPin!(row)}>{row.pinRevision ?? 'disabled'}</button>;
+    };
+    let finish!: (row: typeof pinned) => void;
+    setPin.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    getConversations.mockResolvedValueOnce({ conversations: [pinned] });
+    render(<MemoryRouter><ConversationProvider><State /></ConversationProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByText('2'));
+    await act(async () => userEventHandler!({ type: 'conversation.metadata.updated',
+      payload: { conversationId: chat.id, reason: 'updated', summary: { ...chat, summaryVersion: 4 } } }));
+    expect(screen.getByText('disabled')).toBeInTheDocument();
+    await act(async () => finish({ ...pinned, pinRevision: 3, pinnedAt: '' }));
+    expect(screen.getByRole('button')).toHaveTextContent('disabled');
   });
 
   it('applies projection updates from user events without refreshing conversations', async () => {

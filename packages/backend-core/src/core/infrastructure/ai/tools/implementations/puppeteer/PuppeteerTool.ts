@@ -21,12 +21,13 @@ export class PuppeteerTool extends BaseTool {
     return [
       {
         schema: puppeteerToolSchemas.open_url,
-        handler: (args: any) => this.puppeteerToolService.openUrl(args),
+        handler: (args, _userId, _conversationId, context) =>
+          this.puppeteerToolService.openUrl(typeof args === 'string' ? args : args.url, context),
       },
       {
         schema: puppeteerToolSchemas.take_page_screenshot,
-        handler: (args: any, userId: string, _conversationId, context) =>
-          this.puppeteerToolService.screenshot(args, userId, context),
+        handler: (args, userId, _conversationId, context) =>
+          this.puppeteerToolService.screenshot(typeof args === 'string' ? args : args.url, userId, context),
       },
       {
         schema: puppeteerToolSchemas.close_browser,
@@ -34,25 +35,28 @@ export class PuppeteerTool extends BaseTool {
       },
       {
         schema: puppeteerToolSchemas.scrape_content,
-        handler: (args: any) => this.puppeteerToolService.scrapeContent(args),
+        handler: (args, _userId, _conversationId, context) =>
+          this.puppeteerToolService.scrapeContent(args, context),
       },
       {
         schema: puppeteerToolSchemas.click_navigable_element_by_text,
-        handler: (args: any, userId: string, _conversationId, context) =>
+        handler: (args, userId, _conversationId, context) =>
           this.puppeteerToolService.clickNavigableElementWithNavigation(args, userId, context),
       },
       {
         schema: puppeteerToolSchemas.generate_pdf,
-        handler: (args: any, userId: string, _conversationId, context) =>
+        handler: (args, userId, _conversationId, context) =>
           this.puppeteerToolService.generateAndUploadPdf(args, userId, context),
       },
       {
         schema: puppeteerToolSchemas.crawl_and_scrape_page,
-        handler: (args: any) => this.puppeteerToolService.crawlAndScrapePage(args, new Set()),
+        handler: (args, _userId, _conversationId, context) =>
+          this.puppeteerToolService.crawlAndScrapePage(args, new Set(), context),
       },
       {
         schema: puppeteerToolSchemas.perform_google_search,
-        handler: (args: any) => this.puppeteerToolService.performGoogleSearch(args),
+        handler: (args, _userId, _conversationId, context) =>
+          this.puppeteerToolService.performGoogleSearch(typeof args === 'string' ? args : args.query, context),
       },
     ];
   }

@@ -8,7 +8,7 @@ describe('image generation with a saved source', () => {
     const inputs = { authorize: sinon.stub().resolves([{ id: 'source' }]), read: sinon.stub().resolves([{ data: Buffer.from('image'), mimeType: 'image/png' }]) };
     const provider = { generateFromSource, getModels: () => [{ id: 'model', capabilities: { sourceOperations: operations } }] };
     const service = new ImageSourceGenerationService({ getService: () => provider } as never, inputs as never,
-      { getCapabilities: () => ({ enabled: true, limits: { timeoutMs: 10000 } }) } as never);
+      { getCapabilities: () => ({ enabled: true, limits: { concurrency: 2, timeoutMs: 10000 } }) } as never);
     return { service, inputs, generateFromSource };
   }
 
@@ -21,10 +21,10 @@ describe('image generation with a saved source', () => {
       const getService = sinon.stub().returns(provider);
       const inputs = { authorize: sinon.stub().resolves([{ generationModel: model }]), read: sinon.stub().resolves(['source']) };
       const service = new ImageSourceGenerationService({ getService } as never, inputs as never,
-        { getCapabilities: () => ({ enabled: true, limits: { timeoutMs: 10000 } }) } as never);
+        { getCapabilities: () => ({ enabled: true, limits: { concurrency: 2, timeoutMs: 10000 } }) } as never);
       const signal = new AbortController().signal;
       assert.equal(await service.createLayerDocument('owner', 'source', signal), 'scene');
-      sinon.assert.calledWithExactly(inputs.authorize, 'owner', ['source']);
+      sinon.assert.calledWithExactly(inputs.authorize, 'owner', ['source'], undefined);
       sinon.assert.calledWithExactly(getService, model);
       inputs.authorize.resolves([{ generationModel: 'unavailable/model' }]);
       await assert.rejects(service.createLayerDocument('owner','source',signal), /unavailable for layer editing/);
@@ -63,5 +63,56 @@ describe('image generation with a saved source', () => {
     const supported = fixture();
     await assert.rejects(supported.service.generate('owner', { ...request, numberOfImages: 2 }), /image count/);
     sinon.assert.notCalled(supported.inputs.authorize);
+  });
+
+  it('queues a burst until admission and cancels without reading or dispatching a queued upload', async () => {
+    let release!: (value: string) => void;
+    let notify!: () => void;
+    const gate = new Promise<string>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { notify = resolve; });
+    const layerize = sinon.stub().callsFake(async () => {
+      notify();
+      return { svg: await gate, hasEditableText: false };
+    });
+    const inputs = { authorize: sinon.stub().resolves([{ id: 'source' }]), read: sinon.stub().resolves(['image']) };
+    const provider = { layerize, getModels: () => [{ id: 'model', capabilities: { layerization: 'design' } }] };
+    const service = new ImageSourceGenerationService({ getService: () => provider } as never, inputs as never,
+      { getCapabilities: () => ({ enabled: true, limits: { concurrency: 1, timeoutMs: 10000 } }) } as never);
+    const dispatch = sinon.stub().resolves();
+    const run = (signal = new AbortController().signal) =>
+      service.prepareLayerDocument('owner', 'source', signal, { model: 'model' }, scope, dispatch);
+
+    const first = run();
+    await started;
+    const cancelled = new AbortController();
+    const second = run(cancelled.signal);
+    const third = run();
+    await assert.rejects(run(), { code: 'image_edit_busy' });
+    cancelled.abort();
+    await assert.rejects(second, { name: 'AbortError' });
+    sinon.assert.calledOnce(inputs.read);
+    sinon.assert.calledOnce(dispatch);
+
+    release('svg');
+    assert.deepEqual((await Promise.all([first, third])).map(document => document.svg), ['svg', 'svg']);
+    sinon.assert.calledTwice(layerize);
+    sinon.assert.calledTwice(dispatch);
+    sinon.assert.calledWithExactly(inputs.authorize, 'owner', ['source'], scope);
+  });
+
+  it('rejects unsupported extraction routes and guards the provider even after reading a valid source', async () => {
+    const layerize = sinon.stub();
+    const inputs = { authorize: sinon.stub().resolves([{ id: 'source' }]), read: sinon.stub().resolves(['image']) };
+    const provider = { layerize, getModels: () => [{ id: 'text', capabilities: { layerization: 'text' } }] };
+    const service = new ImageSourceGenerationService({ getService: () => provider } as never, inputs as never,
+      { getCapabilities: () => ({ enabled: true, limits: { concurrency: 1, timeoutMs: 10000 } }) } as never);
+    const signal = new AbortController().signal;
+    await assert.rejects(service.createLayerDocument('owner', 'source', signal, { model: 'other' }));
+    await assert.rejects(service.createLayerDocument('owner', 'source', signal, { model: 'text', editableText: false }));
+    sinon.assert.notCalled(inputs.read);
+    const revoked = sinon.stub().rejects(new Error('Approval withdrawn'));
+    await assert.rejects(service.prepareLayerDocument('owner', 'source', signal, { model: 'text' }, scope, revoked), /withdrawn/);
+    sinon.assert.calledOnce(inputs.read);
+    sinon.assert.notCalled(layerize);
   });
 });

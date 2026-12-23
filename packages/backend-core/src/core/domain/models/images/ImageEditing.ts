@@ -34,6 +34,8 @@ export interface ImageEditModelInfo {
 
 export interface ImageEditResult {
   operationId: string;
+  layerDocumentId?: string;
+  hasEditableText?: boolean;
   model: string;
   images: Array<{ type: 'image'; mediaId: string }>;
 }

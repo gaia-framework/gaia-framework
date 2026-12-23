@@ -19,13 +19,14 @@ describe('isolated remote Git HTTP authorization', () => {
       action: value.action, phase: value.phase, parentRunId: 'parent', generation: 3, requestHash: 'd'.repeat(64),
       repoUrl: 'https://github.com/owner/private.git', expiresAt: '2099-01-01T00:00:00.000Z', ...(value.phase === 'deliver' ? {} : { token: 'synthetic-provider-token' })
     }));
-    const controller = new WorkspacesController({ authorizeIsolatedRemote: authorize } as never, {} as never, {} as never, {} as never, {} as never);
+    const log = sinon.stub();
+    const controller = new WorkspacesController({ authorizeIsolatedRemote: authorize } as never, { error: log } as never, {} as never, {} as never, {} as never);
     const next: express.RequestHandler = (_req, _res, proceed) => proceed();
     const router = new WorkspacesRouter(controller, {} as never, { authenticate: next, authenticateHumanSession: next } as never, {} as never);
     const app = express();
     app.use(express.json());
     app.use('/workspaces', router.router);
-    return { app, authorize };
+    return { app, authorize, log };
   }
   it('uses the registered route and serializes read credentials versus token-free delivery with no-store', async () => {
     const { app, authorize } = setup();
@@ -49,11 +50,14 @@ describe('isolated remote Git HTTP authorization', () => {
     sinon.assert.notCalled(authorize);
   });
   it('sanitizes refused credentials and unexpected provider details', async () => {
-    const { app, authorize } = setup();
+    const { app, authorize, log } = setup();
     for (const error of [new WorkspaceGitCredentialError(403, 'denied', 'secret provider detail'), new Error('private filesystem detail')]) {
       authorize.rejects(error);
       const response = await request(app).post('/workspaces/github/isolated-remote').set('Authorization', 'Bearer runner').send(body).expect(403);
       assert.deepEqual(response.body, { code: 'remote_git_unavailable', error: 'Isolated remote Git refused' });
+      assert.deepEqual(log.lastCall.args[1], {
+        category: 'request_rejected', code: 'remote_git_unavailable', statusCode: 403, purpose: 'clone',
+      });
     }
   });
 });

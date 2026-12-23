@@ -54,7 +54,7 @@ export interface SendRunChatMessageOptions {
   providerStreamingEnabled?: boolean;
 }
 
-export interface RunChatStreamResponse extends Pick<MessageRecord, 'webSources' | 'voice'> {
+export interface RunChatStreamResponse extends Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> {
   runId: string;
   conversationId: string;
   resultMessageId?: string | null;
@@ -105,7 +105,7 @@ export interface CancelRunResponse {
   status: 'cancelling' | 'cancelled';
 }
 
-interface RunStreamAccumulator extends Pick<MessageRecord, 'webSources' | 'voice'> {
+interface RunStreamAccumulator extends Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> {
   lastSequence?: number;
   retainedSequence?: number;
   resultMessageId?: string | null;
@@ -181,6 +181,10 @@ export class RunChatService {
 
   getConversationInspection(conversationId: string, before: string | undefined, signal: AbortSignal) {
     return this.client.runs.getConversationInspection(conversationId, { before, signal });
+  }
+
+  getRunEvaluationSample(runId: string, signal: AbortSignal) {
+    return this.client.runs.getRunEvaluationSample(runId, { signal });
   }
 
   getRunInspection(runId: string, signal: AbortSignal) {
@@ -523,7 +527,7 @@ export class RunChatService {
       seedResultMessageId?: string | null;
       seedPendingApproval?: PendingRunApproval;
       seedContent?: MessageContentItem[];
-      seedMetadata?: Pick<MessageRecord, 'webSources' | 'voice'>;
+      seedMetadata?: Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'>;
     } = {},
   ): Promise<RunStreamAccumulator> {
     const accumulator: RunStreamAccumulator = {
@@ -975,7 +979,7 @@ export class RunChatService {
   private updateSavedMessageMetadata(
     accumulator: RunStreamAccumulator,
     messageId?: string | null,
-    metadata?: Pick<MessageRecord, 'webSources' | 'voice'> | null,
+    metadata?: Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> | null,
   ): void {
     Object.assign(accumulator, reconcileSavedMessageMetadata(accumulator, accumulator.resultMessageId, metadata, messageId));
     accumulator.resultMessageId = messageId ?? accumulator.resultMessageId;

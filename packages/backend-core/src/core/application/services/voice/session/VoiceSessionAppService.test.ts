@@ -449,6 +449,24 @@ describe('Voice service process drain', () => {
     }
   });
 
+  it('requires both review capabilities to start or recover a Live team', async () => {
+    const f = fixture();
+    const team = { ...command, payload: { ...command.payload,
+      clientCapabilities: { transports: ['websocket' as const], subagents: true, agentTeams: true } } };
+    const created = await f.service['admit']('owner', team, 'marin');
+    assert.equal(created.supportsAgentTeams, true);
+
+    f.repository.find.resolves(created);
+    const older = { ...team, payload: { ...team.payload, recoverSessionId: created.sessionId,
+      clientCapabilities: { transports: ['websocket' as const], subagents: true } } };
+    await assert.rejects(f.service['admit']('owner', older, 'marin'), /Agent Teams support/);
+    sinon.assert.notCalled(f.repository.replace);
+
+    const noInspector = { ...team, payload: { ...team.payload,
+      clientCapabilities: { transports: ['websocket' as const], agentTeams: true } } };
+    assert.equal((await f.service['admit']('owner', noInspector, 'marin')).supportsAgentTeams, false);
+  });
+
   it('requires explicit child review support and pins it across reconnect', async () => {
     const f = fixture();
     const legacy = await f.service['admit']('owner', command, 'marin');

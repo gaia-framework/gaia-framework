@@ -2,8 +2,9 @@
 // include tenant-specific tools and MCP connection IDs, even under familiar prefixes.
 const builtins = {
   approval_demo: ['approval_required_calculator', 'approval_safe_context_lookup', 'approval_required_redaction_probe'],
-  media: ['generate_image', 'edit_image', 'generate_video', 'get_video_models', 'generate_music'],
+  media: ['generate_image', 'edit_image', 'layerize_image', 'generate_video', 'get_video_models', 'generate_music'],
   subagent: [
+    'team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox',
     'subagent_spawn', 'subagent_message', 'subagent_wait', 'subagent_inspect', 'subagent_list',
     'subagent_update', 'subagent_report', 'subagent_stop', 'subagent_close',
   ],

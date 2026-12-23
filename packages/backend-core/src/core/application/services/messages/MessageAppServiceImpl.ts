@@ -1,3 +1,4 @@
+import type { MessagePage, PageQuery } from '../../../domain/models/messages/MessagePage.js';
 import { projectMessageContentForDelivery } from '../../../domain/services/messages/MessageContentDeliveryProjection.js';
 import { inject, injectable } from "inversify";
 import { MessageService } from "../../../domain/services/messages/MessageService.js";
@@ -86,9 +87,24 @@ export class MessageAppServiceImpl implements MessageAppService {
     }
   }
 
+  async getPage(conversationId: string, userId: string, input: PageQuery): Promise<MessagePage<MessageDto>> {
+    const page = await this.messages.getPage(conversationId, userId, input);
+    // Limit concurrent media lookups even when the reader asks for a full page.
+    const messages: MessageDto[] = [];
+    const batchSize = 8;
+    for (let offset = 0; offset < page.messages.length; offset += batchSize) {
+      messages.push(...await this.deliver(page.messages.slice(offset, offset + batchSize), userId));
+    }
+    return { ...page, messages };
+  }
+
   async getMessages(conversationId: string, filters?: any, userId?: string): Promise<MessageDto[]> {
     const messages = await this.messageService.getMessages(conversationId, filters);
 
+    return this.deliver(messages, userId);
+  }
+
+  private async deliver(messages: Message[], userId?: string) {
     return Promise.all(messages.map(async message => MessageMapper.toDto({
       ...message,
       content: await this.contentMediaService.resolveContentMedia(projectMessageContentForDelivery(message.content), "delivery", userId),

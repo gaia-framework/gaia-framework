@@ -21,11 +21,17 @@ describe('Subagent result delivery', () => {
     const service = sinon.createStubInstance(SubagentAppService);
     const workers = sinon.createStubInstance(KnexSubagentRepository);
 
-    workers.listAdmissionPage.callsFake(async input => {
-      const all = await workers.listAdmissions(input.userId, input.subagentId!, input.parentRunId);
-
-      return { items: (input.pendingOnly ? all.filter(item => item.state !== 'settled') : all).slice(0, input.limit) };
+    workers.selectWait.callsFake(async input => {
+      const all = await workers.listAdmissions(input.userId, input.subagentIds[0], input.parentRunId);
+      const observed = new Set(await workers.getObservedRunIds(input.userId, input.parentRunId));
+      return {
+        childRunIds: all.map(item => item.runId),
+        pendingChildRunIds: all.filter(item => item.state !== 'settled').map(item => item.runId),
+        settledChildRunIds: all.filter(item => item.state === 'settled' && !observed.has(item.runId)).map(item => item.runId),
+        hasMore: false,
+      };
     });
+    workers.saveWaitDelivery.callsFake(async (_input, delivery) => delivery);
     const progress = sinon.createStubInstance(SubagentProgressService);
     const coordinator = sinon.createStubInstance(SubagentRunCoordinatorImpl);
 
@@ -124,6 +130,23 @@ describe('Subagent result delivery', () => {
     sinon.assert.calledOnceWithExactly(f.coordinator.getJoinObservation, 'parent', 'owner', ['second'], { completeResults: true });
   });
 
+  it('returns the first new terminal outcome in any mode and parks again after it was observed', async () => {
+    const f = progressFixture();
+    f.progress.take.resolves([]);
+    f.workers.getObservedRunIds.resolves([]);
+    const args = { subagentIds: [f.workerId], mode: 'any' };
+    const output = await f.wait.handler(args, 'owner', undefined, f.context()) as Record<string, unknown>;
+
+    assert.equal(output.kind, 'progress');
+    assert.equal(output.trigger, 'outcome');
+    assert.deepEqual(output.childRunIds, ['first']);
+    assert.deepEqual(output.pendingChildRunIds, ['second']);
+    sinon.assert.calledOnceWithExactly(f.coordinator.getJoinObservation, 'parent', 'owner', ['first']);
+    f.workers.getObservedRunIds.resolves(['first']);
+    await assert.rejects(f.wait.handler(args, 'owner', undefined, f.context('another')),
+      { name: 'SubagentWaitSuspended', matchMode: 'any', mode: 'tool_wait', childRunIds: ['second'] });
+  });
+
   it('also permits proactive meaningful milestones and blockers without an explicit update request', () => {
     const update = progressFixture().tools.find(spec => spec.schema.name === 'subagent_update')!;
 
@@ -139,6 +162,7 @@ describe('Subagent result delivery', () => {
 
     assert.deepEqual(result, {
       kind: 'progress',
+      trigger: 'report',
       guidance: subagentProgressGuidance,
       reports: [{ ...f.report, subagentName: 'Authentication reviewer' }],
       pendingChildRunIds: ['second'],
@@ -147,7 +171,7 @@ describe('Subagent result delivery', () => {
     });
     sinon.assert.calledOnceWithExactly(f.coordinator.getJoinObservation, 'parent', 'owner', []);
     sinon.assert.calledOnceWithExactly(f.progress.take, 'owner', 'parent', ['first', 'second'], 'parent:wait-call');
-    sinon.assert.calledWithMatch(f.workers.listAdmissionPage, { userId: 'owner', subagentId: f.workerId, parentRunId: 'parent', limit: 100, unobservedOnly: true });
+    sinon.assert.calledWithMatch(f.workers.selectWait, { userId: 'owner', subagentIds: [f.workerId], parentRunId: 'parent', matchMode: 'all' });
   });
 
   it('reuses a durable wait receipt after retry and parks a subsequent wait until new progress or completion', async () => {
@@ -206,9 +230,8 @@ describe('Subagent result delivery', () => {
       requireWorkerParent: async () => undefined
     } as unknown as SubagentAppService;
     const workers = {
-      listAdmissions: async () => [{ runId: 'first', state: 'settled' }, { runId: 'second', state: 'settled' }],
-      listAdmissionPage: async (input: { pendingOnly?: boolean }) => ({ items: input.pendingOnly ? [] : [{ runId: 'first', state: 'settled' }, { runId: 'second', state: 'settled' }] }),
-      getObservedRunIds: async () => ['first'],
+      selectWait: async () => ({ childRunIds: ['first', 'second'], settledChildRunIds: ['second'], pendingChildRunIds: [], hasMore: false }),
+      saveWaitDelivery: async (_input: unknown, delivery: unknown) => delivery,
     } as unknown as SubagentRepository;
     const observation = sinon.stub().resolves('First and second canonical results');
     const coordinator = { getJoinObservation: observation } as unknown as SubagentRunCoordinator;

@@ -17,6 +17,7 @@ import { inject, injectable, optional } from "inversify";
 import { overlayLiveRunRecovery } from './OverlayLiveRunRecovery.js';
 import { VoiceContextSuspended } from '../../errors/VoiceContextSuspended.js';
 import { SubagentWaitSuspended } from '../../errors/SubagentWaitSuspended.js';
+import type { SubagentCompletion } from '../../models/subagents/Subagent.js';
 import { isOperationCancelledError } from '../../errors/OperationCancelledError.js';
 import type { SubagentRunCoordinator } from '../../ports/services/runs/SubagentRunCoordinator.js';
 import { VOICE_ADMISSION_PROVIDER, type RunApprovalCheckpoint } from '../../models/runs/RunApproval.js';
@@ -233,7 +234,7 @@ export class NativeRunEngine implements RunEngine {
     }
 
     if (run.statusDetail === 'waiting_for_subagents'
-      && !await this.subagents?.isReadyToResume(run.id, run.userId))
+      && !await this.subagents?.isReadyToResume(run.id, run.userId, 'execution'))
       return;
 
     if ((input.subagentCoordination || input.subagentBudget) && run.status === 'running')
@@ -418,12 +419,22 @@ export class NativeRunEngine implements RunEngine {
     };
 
     let executionSession: RunExecutionSession | undefined;
+    let sealed: SubagentCompletion | undefined;
     try {
       if (this.checkExecutionStop(input)) return;
 
       if (executionTimedOut) throw new Error('Execution deadline reached');
 
-      if (input.workspaceIds?.length) {
+      if (input.agentTeam && !this.subagents) throw new RunRecoveryRequiredError();
+      const recovery = recoveringDelegatedRun && input.agentTeam
+        ? await this.subagents?.recoverFinalization?.(run.id, run.userId) : undefined;
+      if (recovery?.kind === 'needs_decision') {
+        const content = recovery.completion.message.content.filter(item => item.type !== 'tool_invocation');
+        throw new SubagentWaitSuspended([], 'join', { role: 'assistant', content }, 'all', recovery);
+      }
+      sealed = recovery?.completion;
+
+      if (!sealed && input.workspaceIds?.length) {
         if (!this.workspaces?.attachRunWorkspaces) throw new Error('Workspace attachment is unavailable');
         // Both initial and recovered executions hold the Run processing lease here.
         await this.workspaces.attachRunWorkspaces(input.userId, input.conversationId, input.runId,
@@ -435,10 +446,10 @@ export class NativeRunEngine implements RunEngine {
         if (!continuation.continue) throw new Error('Run stopped during workspace attachment');
       }
 
-      executionSession = input.execution?.durable
+      executionSession = input.execution?.durable && !sealed
         ? await this.requireExecutionSession(input, abortController.signal)
         : undefined;
-      const executionRequest = await this.resolveExecutionMedia(input, assistantContentPrefix);
+      const executionRequest = await this.resolveExecutionMedia(input, assistantContentPrefix, sealed);
 
       if (executionRequest.inputBoundary && executionSession) {
         if (!executionSession.setInputBoundary) throw new RunRecoveryRequiredError();
@@ -449,11 +460,11 @@ export class NativeRunEngine implements RunEngine {
       const joinObservation = executionRequest.subagentJoinObservation;
       if (input.contextScope && this.scopes)
         await this.scopes.resolve(input.userId, input.conversationId, input.contextScope);
-      if (executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation) {
+      if (!sealed && (executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation)) {
         await this.memory?.validateIdentityClaims?.(input.runId, input.userId, input.conversationId, input.contextScope);
       }
       let refreshed = input.instructions;
-      if (input.memoryContextRange) {
+      if (input.memoryContextRange && !sealed) {
         if (!this.memory) throw new Error('Memory context cannot be verified');
         refreshed = await restoreMemoryRange(this.memory,input.memoryContextRange,refreshed,input.userId,input.contextScope,
           !!executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation);
@@ -485,12 +496,17 @@ export class NativeRunEngine implements RunEngine {
       }
 
       const attachments = this.triggerAttachments(input);
-      if (await this.workflowWritesSuspended(run)) {
+      if (!sealed && await this.workflowWritesSuspended(run)) {
         await this.parkForRecovery(run, { code: 'workflow_external_writes_suspended' }, authority);
         return;
       }
 
-      for await (const event of this.llmExecutionService.executeEvents({
+      if (sealed) {
+        await this.publishSealedCompletion(run, sealed);
+        assistantMessage = sealed.message;
+      }
+
+      for await (const event of sealed ? [] : this.llmExecutionService.executeEvents({
         ...attachments,
         contextScope: input.contextScope,
         ...(input.fastMode && { fastMode: input.fastMode }),
@@ -549,12 +565,13 @@ export class NativeRunEngine implements RunEngine {
           await this.assertNoUncertainActions(input);
         }
 
-        if (eventType === 'message.completed' && input.subagentCoordination && this.subagents) {
-          const childRunIds = await this.subagents.beginParentFinalization(run.id, run.userId);
-
-          if (childRunIds.length)
-            throw new SubagentWaitSuspended(childRunIds, 'join', 'message' in event ? event.message : undefined);
+        // Provider errors become run.failed or a recovery event. Only the published event owns a sequence.
+        if (eventType === "error") {
+          throw classifyAIExecutionFailure(event);
         }
+
+        const proposed = eventType === 'message.completed' && input.subagentCoordination && this.subagents && 'message' in event
+          ? event.message : undefined;
 
         this.accumulatePendingAssistantText(pendingAssistantText, eventType, event);
 
@@ -579,7 +596,10 @@ export class NativeRunEngine implements RunEngine {
           await this.appendAndPublish(intermediateRunEvent, latestKnownRun);
         }
 
-        const runEvent = await this.createSequencedExecutionEvent(run.id, event);
+        // A proposal may become a continuation. Allocate its public sequence only after sealing.
+        const runEvent: RunEvent = proposed
+          ? { id: uuidv4(), runId: run.id, type: eventType, payload: event, sequence: 0, createdAt: new Date() }
+          : await this.createSequencedExecutionEvent(run.id, event);
 
         if (eventType === "approval.required") {
           latestKnownRun.status = "running";
@@ -687,10 +707,6 @@ export class NativeRunEngine implements RunEngine {
           };
         }
 
-        if (eventType === "error") {
-          throw classifyAIExecutionFailure(event);
-        }
-
         if (input.voice)
           runEvent.payload = {
             ...(runEvent.payload as Record<string, unknown>),
@@ -704,6 +720,20 @@ export class NativeRunEngine implements RunEngine {
 
           if (storedPayload.message)
             event.message = storedPayload.message;
+
+          if (proposed) {
+            if (!this.subagents || !storedPayload.message) throw new RunRecoveryRequiredError();
+            const decision = await this.subagents.beginParentFinalization(run.id, run.userId,
+              { eventId: runEvent.id, message: storedPayload.message }, authority);
+            if (decision.kind === 'join')
+              throw new SubagentWaitSuspended(decision.childRunIds, 'join', proposed);
+            if (decision.kind === 'needs_decision')
+              throw new SubagentWaitSuspended([], 'join', proposed, 'all', decision);
+
+            sealed = decision.completion;
+            if (sealed && sealed.eventId !== runEvent.id) throw new RunRecoveryRequiredError();
+            runEvent.sequence = await this.runEventSequenceGenerator.next(run.id);
+          }
         }
 
         await this.appendAndPublish(runEvent, latestKnownRun);
@@ -747,7 +777,7 @@ export class NativeRunEngine implements RunEngine {
 
       // Clear completed v2 continuations after the provider consumes their results.
       if (input.voice !== undefined || input.subagentCoordination || input.subagentBudget) {
-        if (executionSession) await this.runApprovalService?.completeVoiceToolBatch(run.id, executionSession.authority);
+        if (executionSession || authority) await this.runApprovalService?.completeVoiceToolBatch(run.id, executionSession?.authority ?? authority);
         else await this.runApprovalService?.completeVoiceToolBatch(run.id);
       }
 
@@ -765,6 +795,8 @@ export class NativeRunEngine implements RunEngine {
       );
 
       const persistedAssistantMessageResolvedAt = Date.now();
+
+
 
       if (lastMessageCompletedPublishedAt) {
         this.loggerService.debug("[NativeRunEngine] Post-message completion timing", {
@@ -996,6 +1028,12 @@ export class NativeRunEngine implements RunEngine {
       }
 
       if (this.checkExecutionStop(input)) return;
+
+      if (sealed && currentRun?.status === 'running') {
+        // A replacement worker can publish this exact answer without another model or tool call.
+        this.loggerService.warn('[NativeRunEngine] Sealed response publication requires recovery', { runId: run.id });
+        return;
+      }
 
       if (input.execution?.durable && error instanceof WorkspaceLifecycleBusyError) {
         // Preserve the attachment intent or completed start checkpoint for the next worker.
@@ -1910,8 +1948,13 @@ export class NativeRunEngine implements RunEngine {
     if (!checkpoint || !this.subagents)
       throw new Error('Subagent suspension requires a durable coordinator and continuation');
 
+    if (error.decision) {
+      await this.runApprovalService!.recordSubagentJoinObservation(checkpoint.id, error.decision.observation, [], authority);
+    }
+
     // Persist the wait before publishing the parked Run. Recovery cannot race a missing predicate.
-    await this.subagents.park(run.id, run.userId, error.childRunIds, error.mode);
+    await this.subagents.park(run.id, run.userId, error.childRunIds, error.mode, error.matchMode, checkpoint.id, authority,
+      error.decision?.revision);
     const waiting = await this.updateExecutionRun({ ...run, status: 'running', statusDetail: 'waiting_for_subagents', updatedAt: new Date() }, authority);
 
     if (waiting.cancelRequestedAt) {
@@ -1928,9 +1971,14 @@ export class NativeRunEngine implements RunEngine {
       id: uuidv4(), runId: run.id,
       sequence: await this.runEventSequenceGenerator.next(run.id),
       type: 'run.waiting_for_subagents',
-      payload: { checkpointId: checkpoint.id, childRunIds: [...error.childRunIds], contentItems },
+      payload: { checkpointId: checkpoint.id, childRunIds: [...error.childRunIds], reason: error.mode, matchMode: error.matchMode, contentItems },
       createdAt: new Date(),
     }, waiting);
+
+    // Recheck after publishing the parked Run. The dispatch sweep repairs missed wakeups.
+    await this.subagents.notifyWaitRegistered?.(run.id, run.userId).catch(() => {
+      this.loggerService.warn('[NativeRunEngine] Subagent wait requires dispatch reconciliation', { runId: run.id });
+    });
   }
 
   private async assertVoiceRunCanRestart(input: StartRunInput, hasCheckpoint: boolean): Promise<void> {
@@ -2032,9 +2080,11 @@ export class NativeRunEngine implements RunEngine {
   private async resolveExecutionMedia(
     input: StartRunInput,
     assistantContentPrefix: ContentItem[],
+    sealed?: SubagentCompletion,
   ): Promise<Pick<LLMExecutionRequest, "messages" | "approvalResumeCheckpoint" | "assistantContentPrefix"> & {
     subagentJoinObservation?: string; hasDurableContinuation: boolean; inputBoundary?: RunExecutionInputBoundary;
   }> {
+    if (sealed) return { messages: [], approvalResumeCheckpoint: null, assistantContentPrefix, hasDurableContinuation: true };
     const messages = await Promise.all(input.trimmedMessageHistory.map(async (message) => ({
       ...message,
       content: await this.contentMediaService.resolveContentMedia(
@@ -2175,6 +2225,17 @@ export class NativeRunEngine implements RunEngine {
     };
   }
 
+  private async publishSealedCompletion(run: Run, completion: SubagentCompletion): Promise<void> {
+    const existing = this.runEventRepository.findById
+      ? await this.runEventRepository.findById(run.id, completion.eventId)
+      : (await this.runEventRepository.list(run.id)).find(event => event.id === completion.eventId);
+    if (existing) return;
+    const event = await this.createSequencedExecutionEvent(run.id, { event: 'message.completed' });
+    event.id = completion.eventId;
+    event.payload = { event: 'message.completed', type: 'message.completed', message: completion.message };
+    await this.appendAndPublish(event, run);
+  }
+
   private async storeRunEventMedia(event: RunEvent, run: Run): Promise<void> {
     if (!event.payload || typeof event.payload !== "object")
       return;
@@ -2270,6 +2331,7 @@ export class NativeRunEngine implements RunEngine {
       ...assistantMessage,
       id: resultMessageId,
       role: "assistant",
+      timestamp: assistantMessage.timestamp ?? new Date(),
       conversationId,
       ...(voice ? { voice: { ...voice, kind: 'task_result' as const } } : {}),
       content: await this.contentMediaService.storeContentMedia(assistantMessage.content, {
@@ -2283,6 +2345,7 @@ export class NativeRunEngine implements RunEngine {
 
     // Only accepted retrieval evidence can supply provenance on a saved answer.
     delete canonicalAssistantMessage.webSources;
+    delete canonicalAssistantMessage.conversationSources;
 
     const answerText = canonicalAssistantMessage.content
       .flatMap(item => item.type === 'text' ? [item.text] : [])

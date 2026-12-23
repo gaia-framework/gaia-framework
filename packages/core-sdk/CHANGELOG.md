@@ -1,5 +1,27 @@
 # @gaia-framework/core-sdk
 
+## 2.27.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams to the TypeScript SDKs. Use `client.agentTeams` to manage presets, inspect a Run's plan, assign tasks, review findings and follow board events. Clients can read deployment limits, navigate to the exact child attempt and evaluate team outcomes with inclusive usage summaries.
+- 636c4a5: Support Ideogram 4.6 design layers and Ideogram 3.0 text extraction for saved images. Expose model capabilities, optional instructions and editable text settings, and reopen approved `layerize_image` chat results without another provider call.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+- 5f1c51a: Pin chats, page through long transcripts, open sources from earlier conversations and find voice sessions with outstanding questions.
+  
+  Use `conversations.setPin` with the displayed pin revision and `messages.getPage` when the server advertises paging. Existing array reads remain available. The backend can also limit history reads for plain-text Runs and rebuild the affected part of a recall index in batches.
+
+## 2.27.0-rc.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams to the TypeScript SDKs. Use `client.agentTeams` to manage presets, inspect a Run's plan, assign tasks, review findings and follow board events. Clients can read deployment limits, navigate to the exact child attempt and evaluate team outcomes with inclusive usage summaries.
+- 636c4a5: Support Ideogram 4.6 design layers and Ideogram 3.0 text extraction for saved images. Expose model capabilities, optional instructions and editable text settings, and reopen approved `layerize_image` chat results without another provider call.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+- 5f1c51a: Pin chats, page through long transcripts, open sources from earlier conversations and find voice sessions with outstanding questions.
+  
+  Use `conversations.setPin` with the displayed pin revision and `messages.getPage` when the server advertises paging. Existing array reads remain available. The backend can also limit history reads for plain-text Runs and rebuild the affected part of a recall index in batches.
+
 ## 2.26.0
 
 ### Minor Changes

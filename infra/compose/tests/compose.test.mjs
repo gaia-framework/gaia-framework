@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 // Keep operator settings from overriding the test installation's env file.
 const dockerEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GAIA_|COMPOSE_)/i.test(name)));
@@ -101,6 +102,38 @@ test('the portable recipe takes local images and the stock overlay restores sour
   const stock = services('-f', source);
   assert.equal(stock.backend.build.dockerfile, 'apps/backend/Dockerfile');
   assert.equal(stock.frontend.build.dockerfile, 'apps/frontend/Dockerfile');
+});
+
+test('Chromium sandbox is opt-in, backend-only and preserves release settings', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'gaia-browser-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const host = join(dir, 'private install');
+  const recipe = join(dir, 'deployment');
+  await cp(new URL('../self-hosted/', import.meta.url), recipe, { recursive: true });
+  execFileSync(process.execPath, ['init.mts', 'owner@example.test', host], { cwd: recipe });
+  const override = join(host, 'compose.override.yaml');
+  await writeFile(override, [
+    'services:',
+    '  backend:',
+    '    extends:',
+    '      file: ./addons/puppeteer.yaml',
+    '      service: backend',
+  ].join('\n'));
+  const config = (...files) => JSON.parse(execFileSync('docker', [
+    'compose', '--env-file', join(host, '.env'), '-f', 'compose.yaml', '-f', 'compose.release.yaml',
+    ...files, 'config', '--format', 'json',
+  ], { cwd: recipe, env: { ...dockerEnv, GAIA_IMAGE_VERSION: 'test' }, encoding: 'utf8' })).services;
+  const stock = config();
+  const sandbox = config('-f', override);
+  assert.equal(stock.backend.security_opt, undefined);
+  assert.equal(stock.backend.environment.GAIA_CONFIG_tools_puppeteer_requireSandbox, undefined);
+  await access(join(recipe, 'puppeteer/seccomp.json'));
+  await access(join(recipe, 'puppeteer/LICENSE'));
+  // Compare a boolean to avoid printing the generated environment on failure.
+  stock.backend.cap_drop = ['ALL'];
+  stock.backend.security_opt = ['no-new-privileges:true', 'seccomp=./puppeteer/seccomp.json'];
+  stock.backend.environment.GAIA_CONFIG_tools_puppeteer_requireSandbox = 'true';
+  assert.ok(isDeepStrictEqual(sandbox, stock), 'Unexpected changes to the sandboxed deployment');
 });
 
 test('a copied recipe initializes and resolves all runtime files without a checkout', async t => {

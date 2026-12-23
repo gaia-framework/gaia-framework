@@ -1,3 +1,5 @@
+import { readMessageWindow } from './MessageWindow.js';
+import type { MessagePage, PageQuery } from '../../../../domain/models/messages/MessagePage.js';
 import { mayCaptureIdentity } from '../../repositories/identity/IdentityCapturePolicy.js';
 import { announceMemoryWork } from '../../repositories/memory/MemoryWorkNotification.js';
 import { recordAuthorizedMemoryTurn } from '../../repositories/memory/MemorySourceAdmission.js';
@@ -12,6 +14,7 @@ import { MessageDao } from '../MessageDao.js';
 import { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import CoreTypes from '../../../di/types.js';
 import { readDatabaseTimestamp } from './DatabaseTimestamp.js';
+import { messageHistoryExceptionV1 } from '../../db/knex/PlainTextHistory.js';
 import type { ConversationRecallMutationRecorder } from '../../repositories/conversation-recall/KnexConversationRecallMutationRecorder.js';
 import { assertNoResolvedMediaForPersistence } from '../../../../domain/services/media/DurableMediaGuard.js';
 import type { MediaReferenceRecorder } from '../../repositories/media/KnexMediaReferenceRecorder.js';
@@ -258,6 +261,42 @@ export class KnexMessageDao implements MessageDao {
     ]));
   }
 
+  getPage(conversationId: string, userId: string, input: PageQuery): Promise<MessagePage> {
+    return readMessageWindow(this.knexClient, conversationId, userId, input, row =>
+      this.mapRowToMessage(row, { includeIntermediate: this.shouldIncludeIntermediateMessages(input) }),
+      this.config?.getOptionalBoolean('conversationRecall.enabled')
+        && this.config.getOptionalBoolean('conversationNavigation.continuation') !== false
+        ? { defaultEnabled: this.config.getOptionalBoolean('conversationRecall.userDefaultEnabled') ?? true }
+        : undefined);
+  }
+
+  async getPlainTextHistory(conversationId: string, accept: (message: Message) => boolean): Promise<Message[] | undefined> {
+    const postgres = this.knexClient.client.config.client === 'pg';
+    return this.knexClient.transaction(async trx => {
+      // Even a recording older than the budget can change admission. Check the partial index
+      // in the same snapshot as the pages so a concurrent edit cannot bypass projection.
+      const exception = await trx('messages').where({ conversationId })
+        .whereRaw(messageHistoryExceptionV1(postgres)).first(trx.raw('1'));
+      if (exception) return undefined;
+
+      const selected: Message[] = [];
+      const blockSize = 128;
+      let before: number | undefined;
+      for (;;) {
+        const query = trx('messages').where({ conversationId }).orderBy('sequence', 'desc').limit(blockSize);
+        if (before !== undefined) query.where('sequence', '<', before);
+        const rows = await query;
+        for (const row of rows) {
+          const message = this.mapRowToMessage(row);
+          if (!accept(message)) return selected.reverse();
+          selected.push(message);
+          before = message.sequence;
+        }
+        if (rows.length < blockSize) return selected.reverse();
+      }
+    }, postgres ? { isolationLevel: 'repeatable read', readOnly: true } : {});
+  }
+
   public async getMessages(conversationId: string, filters?: any): Promise<Message[]> {
     try {
       let query = this.knexClient('messages').where({ conversationId });
@@ -454,7 +493,7 @@ export class KnexMessageDao implements MessageDao {
       content: typeof message.content === 'string'
         ? message.content
         : JSON.stringify(message.content),
-      timestamp: message.timestamp,
+      timestamp: message.timestamp ?? new Date(),
       conversationId: message.conversationId,
       realtimeSessionId: source?.sessionId,
       realtimeTurnId: source?.turnId,

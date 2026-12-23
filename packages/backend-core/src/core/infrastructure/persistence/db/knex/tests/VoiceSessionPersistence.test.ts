@@ -1039,6 +1039,46 @@ for (const dialect of ['sqlite', ...(postgresPort ? ['postgres'] : [])])
       resultDelivered: false
     });
 
+    it('keeps older questions reachable when another device resolves the pending-call cursor', async () => {
+      for (let i = 1; i <= 26; i++) {
+        const session = { ...record(), sessionId: `call-${i}`, startedAt: i + 1 };
+        await repository.create(session);
+        await repository.claimDelegation(session, {
+          ...claimed(),
+          id: `task-${i}`,
+          runId: `run-${i}`,
+          sessionId: session.sessionId,
+          status: 'awaiting_context',
+          requestContext: {
+            id: `request-${i}`,
+            revision: 1,
+            state: i === 1 ? 'needs_attention' : 'awaiting_clarification',
+            evidence: [],
+            summary: 'Check the weather',
+            question: { id: `question-${i}`, text: 'Which city?' },
+            lastReviewedInputRevision: 1
+          }
+        });
+      }
+
+      const first = await repository.listByConversation('conversation', 'owner', undefined, true);
+      const cursor = first[24];
+      assert.equal(cursor.sessionId, 'call-2');
+      const [answered] = await repository.delegations(cursor.sessionId, 'owner');
+      await repository.updateDelegation(cursor, {
+        ...answered,
+        status: 'completed',
+        requestContext: { ...answered.requestContext!, state: 'resolved', revision: 2 }
+      });
+
+      const next = await repository.listByConversation('conversation', 'owner', cursor.sessionId, true);
+      assert.deepEqual(next.map(session => session.sessionId), ['call-1']);
+      assert.deepEqual(await repository.listByConversation('conversation', 'foreign', cursor.sessionId, true), []);
+      const current = await repository.listByConversation('conversation', 'owner', undefined, true);
+      assert.equal(current.length, 25);
+      assert(!current.some(session => session.sessionId === cursor.sessionId));
+    });
+
     it('recovers a terminal control review once without exposing or dispatching a new Run', async () => {
       const terminal: VoiceDelegationRecord = {
         ...claimed(),

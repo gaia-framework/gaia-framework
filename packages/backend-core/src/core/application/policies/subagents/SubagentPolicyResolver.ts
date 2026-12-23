@@ -1,3 +1,5 @@
+import type { AgentTeamRepository } from '../../../domain/ports/repositories/subagents/AgentTeamRepository.js';
+import { AppError } from '../../../../shared/types/errorTypes.js';
 import type { SubagentPromptTemplates } from '../../../domain/models/prompts/SubagentPromptTemplates.js';
 import { resolveSubagentWorkerLimits } from './ResolveSubagentWorkerLimits.js';
 import { inject, injectable, optional } from 'inversify';
@@ -24,7 +26,40 @@ export class SubagentPolicyResolver {
     @inject(CoreTypes.ToolSelectionCatalogFactory) private readonly getToolCatalog: () => ToolSelectionCatalog,
     @inject(CoreTypes.SubagentPromptTemplates) private readonly prompts: SubagentPromptTemplates,
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+    @inject(CoreTypes.AgentTeamRepository) @optional() private readonly teams?: AgentTeamRepository,
   ) { }
+
+  teamsEnabled(): boolean {
+    return this.config.getOptional<boolean>('runs.subagents.teams.enabled') === true
+      && this.config.getOptional<boolean>('runs.subagents.enabled') !== false
+      && this.config.getOptional<boolean>('tools.capabilities.subagents.enabled') !== false;
+  }
+
+  async teamSettings(userId: string, presetId?: string) {
+    if (!this.teamsEnabled()) {
+      throw new AppError(409, 'Agent Teams is disabled. Choose standard delegation.', { code: 'team_disabled' });
+    }
+
+    const preset = presetId ? (await this.teams?.presets(userId))?.find(item => item.id === presetId) : undefined;
+    if (presetId && !preset) {
+      throw new AppError(409, 'Choose an available team preset.', { code: 'team_preset_missing' });
+    }
+
+    return {
+      version: 1 as const, presetId, preset,
+      limits: this.teamLimits(),
+    };
+  }
+
+  teamLimits() {
+    return {
+      maxTasks: this.config.getOptional<number>('runs.subagents.teams.maxTasks') ?? 32,
+      maxDependencies: this.config.getOptional<number>('runs.subagents.teams.maxDependencies') ?? 96,
+      maxAttempts: this.config.getOptional<number>('runs.subagents.teams.maxAttempts') ?? 3,
+      messaging: this.config.getOptional<boolean>('runs.subagents.teams.messaging') === true,
+      maxNotes: this.config.getOptional<number>('runs.subagents.teams.maxNotes') ?? 32,
+    };
+  }
 
   isEnabled(conversation: Pick<Conversation, 'delegation'>, assistant?: Pick<Assistant, 'delegation'> | null): boolean {
     return this.config.getOptional<boolean>('runs.subagents.enabled') !== false

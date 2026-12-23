@@ -100,6 +100,7 @@ describe("RunAppServiceImpl", () => {
     revision: 1, assignmentGeneration: 1, createdAt: new Date(0), updatedAt: new Date(0),
   };
   let computers: sinon.SinonStubbedInstance<ComputerAppService>;
+  let getRunSources: sinon.SinonStub;
   let executionConfig: sinon.SinonStubbedInstance<ConfigService>;
   let executionProviders: sinon.SinonStubbedInstance<LLMProviderRegistry>;
   let continuations: sinon.SinonStubbedInstance<RunContinuationRepository>;
@@ -272,6 +273,7 @@ describe("RunAppServiceImpl", () => {
       resolveApprovalNotification: sandbox.stub().resolves(),
     } as unknown as sinon.SinonStubbedInstance<ToolApprovalNotificationService>;
 
+    getRunSources = sandbox.stub().resolves([]);
     service = new RunAppServiceImpl(runRepository,
       runEventRepository,
       runExecutionSnapshotRepository,
@@ -318,6 +320,7 @@ describe("RunAppServiceImpl", () => {
       { resolveForUser: resolveEditTools },
       computers,
       { validateMaskSelection, edit: sandbox.stub(), getCapabilities: sandbox.stub(), uploadMask: sandbox.stub() },
+      undefined, undefined, { getRunSources } as never,
     );
 
     modelService.resolveModel.resolves("gpt-5.4");
@@ -700,6 +703,67 @@ describe("RunAppServiceImpl", () => {
     expect((await service.createWorkflowRun(request, identity)).runId).to.equal(child.runId);
     sinon.assert.calledOnce(runOrchestrator.dispatchRun);
   });
+
+  it('keeps the full reader available when budgeted history is switched off', async () => {
+    executionConfig.getOptionalBoolean.withArgs('conversationNavigation.budgetedHistory').returns(false);
+    messageRepository.getPlainTextHistory = sandbox.stub<Parameters<NonNullable<MessageRepository['getPlainTextHistory']>>, ReturnType<NonNullable<MessageRepository['getPlainTextHistory']>>>();
+    messageContextService.trimPlainTextHistory = sandbox.stub<Parameters<NonNullable<MessageContextService['trimPlainTextHistory']>>, ReturnType<NonNullable<MessageContextService['trimPlainTextHistory']>>>();
+    runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+    runOrchestrator.dispatchRun.resolves({});
+    await service.createRun({
+      userId: 'user-1', conversationId: 'conversation-1', content: [{ type: 'text', text: 'Continue' }],
+    });
+    sinon.assert.notCalled(messageContextService.trimPlainTextHistory);
+    sinon.assert.calledOnceWithExactly(messageRepository.getMessages, 'conversation-1');
+    sinon.assert.calledOnce(messageContextService.trimToContextLimit);
+  });
+
+  for (const plain of [true, false]) {
+    it(plain ? 'snapshots only the exact affordable text suffix' : 'retains an earlier recording policy on text reader fallback', async () => {
+      modelService.getMaxTokensForModel = sandbox.stub<Parameters<NonNullable<ModelService['getMaxTokensForModel']>>, ReturnType<NonNullable<ModelService['getMaxTokensForModel']>>>().resolves(375);
+      modelService.getModelInfo = sandbox.stub<[string], Promise<LLMInfo | undefined>>().resolves({
+        id: 'gpt-5.4', provider: 'test', providerModel: 'model', displayName: 'Model', type: 'llm',
+        inputModalities: ['text', 'video'], inputLimits: { audioSegmentSeconds: 30 },
+        videoUnderstanding: { allowedExecutionModes: ['client'], defaultExecutionMode: 'client', reviewModes: ['auto'] },
+      });
+      const context = new MessageContextService(loggerService, modelService, { countInputTokens: () => 19 });
+      messageContextService.trimPlainTextHistory = sandbox.stub<Parameters<NonNullable<MessageContextService['trimPlainTextHistory']>>, ReturnType<NonNullable<MessageContextService['trimPlainTextHistory']>>>().callsFake(context.trimPlainTextHistory.bind(context));
+      messageContextService.trimToContextLimit.callsFake(context.trimToContextLimit.bind(context));
+      const history: Message[] = Array.from({ length: 200 }, (_, index) => ({
+        id: 'm-' + index, sequence: index + 1, role: index % 2 ? 'assistant' : 'user',
+        content: [{ type: 'text', text: 'User or assistant turn ' + index }],
+      }));
+      if (!plain) history[0].content = [{ type: 'video', mediaId: 'old-video' }];
+      const read = sandbox.stub<Parameters<NonNullable<MessageRepository['getPlainTextHistory']>>, ReturnType<NonNullable<MessageRepository['getPlainTextHistory']>>>().callsFake(async (_id: string, accept: (message: Message) => boolean) => {
+        if (!plain) return undefined;
+        const selected: Message[] = [];
+        for (const message of [...history].reverse()) {
+          if (!accept(message)) break;
+          selected.push(message);
+        }
+        return selected.reverse();
+      });
+      messageRepository.getPlainTextHistory = read;
+      messageRepository.getMessages.resolves(history);
+      runIntakePolicy.evaluateInteractiveDispatch.resolves({ action: 'dispatch', dispatchClass: 'interactive' });
+      runOrchestrator.dispatchRun.resolves({});
+      await service.createRun({
+        userId: 'user-1', conversationId: 'conversation-1', tools: [],
+        content: [{ type: 'text', text: 'Latest question' }],
+      });
+      const snapshot = runExecutionSnapshotRepository.save.firstCall.args[1];
+      const args = messageContextService.trimPlainTextHistory.firstCall.args;
+      const expected = await context.trimToContextLimit(args[0], [...history, args[1]], args[2], args[3], args[4]);
+      expect(snapshot.trimmedMessageHistory).to.deep.equal(expected);
+      expect(snapshot.trimmedMessageHistory.length).to.be.lessThan(history.length);
+      expect(snapshot.trimmedMessageHistory.at(-1)?.id).to.equal(snapshot.triggerMessageId);
+      expect(snapshot.videoUnderstanding).to.deep.equal(plain ? undefined : { execution: 'client', review: 'auto' });
+      expect(snapshot.deferAudio).to.equal(plain ? undefined : true);
+      sinon.assert.calledOnce(read);
+      sinon.assert.callCount(messageRepository.getMessages, plain ? 0 : 1);
+      sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+    });
+  }
 
   for (const mode of ['default', 'auto', 'disabled'] as const) {
     it(`loads every authorized message before applying the ${mode} context budget`, async () => {
@@ -3719,6 +3783,35 @@ describe("RunAppServiceImpl", () => {
       { register: sandbox.stub().returns(() => {}) },
       { recordAppendCompleted: sandbox.stub(), getAppendCompletedAt: sandbox.stub().returns(undefined) });
   }
+
+  it('rechecks answer sources on replay, recovery and result reads without persisting titles', async () => {
+    const source = { conversationId: 'original', messageId: 'earlier', title: 'Earlier discussion' };
+    const message = { id: 'answer', conversationId: 'discussion', role: 'assistant', content: [] };
+    const event: RunEvent = { id: 'event', runId: 'turn', sequence: 7, type: 'run.completed',
+      createdAt: new Date(0), payload: { resultMessageId: message.id, message: {
+        ...message, conversationSources: [{ ...source, title: 'Obsolete title' }],
+      } } };
+    executionConfig.getOptionalBoolean.withArgs('conversationRecall.enabled').returns(true);
+    runRepository.getById.resolves({ id: 'turn', conversationId: 'discussion', userId: 'owner',
+      resultMessageId: message.id, status: 'completed' } as never);
+    messageRepository.getMessage.resolves(message as never);
+    contentMediaService.resolveStructuredMedia.callsFake(async value => value);
+    getRunSources.resolves([source]);
+    runRecoverySnapshotService.getSnapshot.resolves({
+      runId: 'turn', conversationId: 'discussion', status: 'completed',
+      latestSequence: 7, resultMessageId: 'answer', partialMessage: null,
+    } as RunRecoverySnapshot);
+    expect(JSON.stringify(await service.getRunRecovery('turn', 'owner'))).to.contain(source.title);
+    const replay = await service.resolveRunEventForDelivery(event);
+    expect(JSON.stringify(replay)).to.contain(source.title).and.not.contain('Obsolete title');
+    expect(JSON.stringify(await service.getRunResult('turn', 'owner'))).to.contain(source.title);
+    getRunSources.resolves([]);
+    expect(JSON.stringify(await service.getRunRecovery('turn', 'owner'))).not.to.contain('conversationSources');
+    expect(JSON.stringify(await service.resolveRunEventForDelivery(event))).not.to.contain('conversationSources');
+    expect(JSON.stringify(await service.getRunResult('turn', 'owner'))).not.to.contain('conversationSources');
+    expect(JSON.stringify(event)).to.contain('Obsolete title');
+    sinon.assert.notCalled(runEventRepository.append);
+  });
 
   it('projects retained GUI invocation events before the media delivery fallback without changing the event', async () => {
     const event: RunEvent = { id: 'event', runId: 'run-1', sequence: 7, type: 'message.tool_invocation.updated',

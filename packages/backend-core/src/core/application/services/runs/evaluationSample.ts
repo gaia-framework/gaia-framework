@@ -1,7 +1,40 @@
 import type { RunInspection } from '../../dtos/runs/RunInspectionDto.js';
 
+import type { AgentTeam } from '../../../domain/models/subagents/AgentTeam.js';
+
+// Team exports only contain aggregate, bounded counts. Never copy worker or task data.
+function teamEvidence(run: RunInspection, board: AgentTeam) {
+  const attempts = board.tasks.flatMap(task => task.attempts);
+  const nodes = new Set(run.tree?.nodes.map(node => node.runId));
+  const partial = !run.tree || run.tree.partial || run.gaps.length > 0
+    || attempts.some(attempt => !nodes.has(attempt.childRunId))
+    || board.status === 'active' || board.status === 'sealed';
+  const usage = run.tree?.usage;
+  const complete = !partial && usage && usage.reservations > 0;
+  const tokens = complete && usage.missingTokenReports === 0;
+  return {
+    status: board.status,
+    tasks: board.tasks.length,
+    accepted: board.tasks.filter(task => task.state === 'accepted').length,
+    abandoned: board.tasks.filter(task => task.state === 'abandoned').length,
+    attempts: attempts.length,
+    retries: attempts.filter(attempt => attempt.attempt > 1).length,
+    dependencies: board.tasks.reduce((count, task) => count + task.dependsOn.length, 0),
+    messages: board.notes.length,
+    delivered: board.notes.filter(note => !!note.deliveredAt).length,
+    tree: {
+      partial,
+      inputTokens: tokens ? usage.inputTokens : undefined,
+      outputTokens: tokens ? usage.outputTokens : undefined,
+      reportedCostMicroUnits: complete && usage.unpriced === 0 && usage.estimatedCostMicroUnits === undefined
+        ? usage.reportedCostMicroUnits : undefined,
+    },
+  };
+}
+
 const toolNames = new Set([
-  'generate_image', 'edit_image', 'generate_video', 'generate_music', 'get_video_models',
+  'generate_image', 'edit_image', 'layerize_image', 'generate_video', 'generate_music', 'get_video_models',
+  'team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox',
   'subagent_wait', 'subagent_inspect', 'subagent_spawn', 'subagent_message', 'subagent_list',
 ]);
 const statuses = new Set([
@@ -14,7 +47,7 @@ function status(value: string) {
 }
 
 // Construct an allowlisted document. New inspector fields must never become exportable implicitly.
-export function evaluationSample(run: RunInspection) {
+export function evaluationSample(run: RunInspection, board?: AgentTeam) {
   const aliases = new Map<string, string>();
   const tools: Array<{ tool: string; status: string }> = [];
   const approvals: string[] = [];
@@ -36,6 +69,7 @@ export function evaluationSample(run: RunInspection) {
 
   return {
     version: 1,
+    ...(board && { team: teamEvidence(run, board) }),
     status: status(run.status),
     partial: run.gaps.length !== 0,
     durationMs: duration !== undefined && duration >= 0 ? duration : undefined,

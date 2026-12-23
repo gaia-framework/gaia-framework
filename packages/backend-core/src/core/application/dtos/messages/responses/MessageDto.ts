@@ -92,5 +92,6 @@ export interface MessageDto {
   userId?: string;
   realtime?: MessageRealtimeMetadataDto | null;
   voice?: MessageVoiceMetadata | null;
+  conversationSources?: Array<{ conversationId: string; messageId: string; title: string; timestamp?: string }>;
   webSources?: MessageWebSources;
 }

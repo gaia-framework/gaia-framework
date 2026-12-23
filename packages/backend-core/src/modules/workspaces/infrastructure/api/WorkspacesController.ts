@@ -142,6 +142,7 @@ export class WorkspacesController {
       res.json(result);
     } catch (error) {
       const status = error instanceof WorkspaceGitCredentialError ? error.statusCode : 403;
+      this.logCredentialFailure('remote_git_unavailable', status, { purpose: parsed.data.phase === 'write' ? 'push' : 'clone' });
       res.status(status).json({ code: 'remote_git_unavailable', error: 'Isolated remote Git refused' });
     }
   }
@@ -168,6 +169,7 @@ export class WorkspacesController {
       res.json(result);
     } catch (error) {
       const status = error instanceof WorkspaceGitCredentialError ? error.statusCode : 403;
+      this.logCredentialFailure('clone_unavailable', status, { purpose: 'clone' });
       res.status(status).json({ code: 'clone_unavailable', error: 'Isolated clone refused' });
     }
   }

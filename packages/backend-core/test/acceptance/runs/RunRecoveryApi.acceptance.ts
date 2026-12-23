@@ -84,6 +84,7 @@ async function removeOwnedDockerWorkspaces(): Promise<void> {
   if (!workspaceDocker) return;
 
   const { default: Docker } = await import('dockerode');
+  const { stopLocalRunner } = await import('../../../src/modules/workspaces/infrastructure/providers/docker/LocalDockerPair.js');
   const docker = new Docker();
   const workspaceIds = [...workspaceResults.values()].flatMap(results => results
     .filter(result => result.toolName === 'workspace_run_start')
@@ -91,11 +92,11 @@ async function removeOwnedDockerWorkspaces(): Promise<void> {
   for (const id of workspaceIds) {
     assert(/^[a-f0-9-]{36}$/.test(id), 'Only a task-owned workspace UUID may be cleaned up');
     const containers = await docker.listContainers({ all: true });
-    for (const container of containers.filter(candidate => candidate.Names.some(name =>
-      new RegExp(`^/gaia-workspace-${id}-[0-9]+$`).test(name)))) {
-      await docker.getContainer(container.Id).remove({ force: true });
+    const pairs = new Set(containers.map(container => container.Labels?.['org.gaia.workspace.pair']));
+    for (const name of pairs) {
+      if (name && new RegExp(`^gaia-workspace-${id}-[0-9]+$`).test(name)) await stopLocalRunner(docker, name);
     }
-    for (const name of [`gaia-workspace-${id}`, `gaia-workspace-state-${id}`]) {
+    for (const name of [`gaia-workspace-${id}`, `gaia-workspace-private-${id}`]) {
       try {
         await docker.getVolume(name).remove();
       } catch (error) {

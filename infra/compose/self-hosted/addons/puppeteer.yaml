@@ -1,0 +1,10 @@
+# Merge into the backend only. Paths are relative to the base compose.yaml.
+# Keep tool enablement separate from the security policy.
+services:
+  backend:
+    environment:
+      GAIA_CONFIG_tools_puppeteer_requireSandbox: "true"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./puppeteer/seccomp.json

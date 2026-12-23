@@ -25,6 +25,11 @@ import {
 @injectable()
 export class MiniMaxLLMProvider extends BaseLLMProvider {
   readonly id = 'minimax';
+
+  supportsBoundedSubagentExecution(model: string): boolean {
+    return model.startsWith(this.id + '/');
+  }
+
   private readonly apiKey: string;
   private readonly baseURL: string;
   private readonly catalog?: MiniMaxCatalog;

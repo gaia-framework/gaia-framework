@@ -8,7 +8,7 @@ import type { WorkspaceRunnerInvocationRouter } from '../../../../shared/applica
 import { workspaceCommandHash, workspaceCommandId } from '../../../../shared/utils/workspaceCommandIdentity.js';
 import type { WorkspaceRunRepository } from '../../domain/ports/repositories/WorkspaceRunRepository.js';
 import { WorkspaceTypes } from '../../infrastructure/di/types.js';
-import { isCompletedWorkspaceShellResponse, workspaceCommandOutput } from '../../../../shared/utils/workspaceCommandResult.js';
+import { isCompletedWorkspaceShellResponse, managedGitRefusalMessage, workspaceCommandOutput } from '../../../../shared/utils/workspaceCommandResult.js';
 import { readWorkspaceCommandJournal, type WorkspaceCommandJournalState } from '../../../../shared/runtime/workspaces/readWorkspaceCommandJournal.js';
 
 type RecoveryInput = Parameters<NonNullable<WorkspaceRunAppService['reconcileToolInvocation']>>[0];
@@ -83,6 +83,11 @@ function recordedResult(
     || state.response?.id !== commandId || state.response.action !== command.action
     || typeof state.response.success !== 'boolean') return undefined;
 
+  const refusal = managedGitRefusalMessage(state.response);
+  if (refusal) return {
+    status: 'completed', executionStatus: 'failed',
+    output: { error: refusal, code: 'managed_git_remote_refused' },
+  };
   return state.response.success || isCompletedWorkspaceShellResponse(state.response)
     ? completedToolResult(toolName, command, state.response)
     : {

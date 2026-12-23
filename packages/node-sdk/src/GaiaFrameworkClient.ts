@@ -29,6 +29,7 @@ import {
   VoiceClient,
   VoiceSessionsClient,
   RunsClient,
+  AgentTeamsClient,
   SubagentsClient,
   VideosClient,
   MusicClient,
@@ -60,6 +61,7 @@ export class GaiaFrameworkClient {
   public voiceSessions: VoiceSessionsClient;
   public prompts: PromptsClient;
   public runs: RunsClient;
+  public agentTeams: AgentTeamsClient;
   public subagents: SubagentsClient;
   public connectedDevices: ConnectedDevicesClient;
   public computers: ComputersClient;
@@ -103,6 +105,7 @@ export class GaiaFrameworkClient {
     this.voiceSessions = new VoiceSessionsClient(this.transport);
     this.prompts = new PromptsClient(this.transport);
     this.runs = new RunsClient(this.transport);
+    this.agentTeams = new AgentTeamsClient(this.transport);
     this.subagents = new SubagentsClient(this.transport);
     this.connectedDevices = new ConnectedDevicesClient(this.transport);
     this.computers = new ComputersClient(this.transport);

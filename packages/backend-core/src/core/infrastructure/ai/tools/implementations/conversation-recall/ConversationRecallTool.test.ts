@@ -238,6 +238,15 @@ describe("ConversationRecallTool", () => {
       personalContextScopes);
 
     const result = await service.search({ query: "What hostname fixed Redis?" }, "user-1");
+    const unmatched = await service.search({ query: "Which account?", requiredTerms: ["personal"] }, "user-1");
+    expect(unmatched).to.include({ decision: "no_evidence", resultCount: 0 });
+    expect(JSON.stringify(unmatched)).not.to.contain("word1");
+    const translated = await service.search({ query: "cuenta", translatedQuery: "account", scopeLiterals: ["personal"] }, "user-1");
+    expect(translated).to.include({ decision: "no_evidence", resultCount: 0 });
+    expect(await service.search({ query: "chat", translatedQuery: "a".repeat(257) }, "user-1")).to.have.property("error");
+    const labeled = await service.search({ query: "word1 private design-42", requiredTerms: ["word1"] }, "user-1");
+    expect(labeled).to.include({ decision: "no_evidence", resultCount: 0 });
+    expect(JSON.stringify(labeled)).not.to.contain("word1");
     const serialized = JSON.stringify(result);
     expect(tokens.count(serialized)).to.be.at.most(55);
     expect(serialized).to.not.contain("tokenCount");

@@ -12,6 +12,7 @@ import { requireWorkspaceRead } from '../../../../shared/integrations/WorkspaceR
 import type { DeskItem } from '../../domain/models/Desk.js';
 import { preserveDeskPermissions } from '../../domain/models/DeskPermissions.js';
 import { DeskAssistant } from '../../application/services/desk/assistant/DeskAssistant.js';
+import { recoverDeskItem } from '../../application/services/desk/DeskRecovery.js';
 import { DeskService } from '../../application/services/desk/DeskService.js';
 import { DeskAccess } from '../../application/services/desk/DeskAccess.js';
 import { ApprovedExternalOperationService } from '../../application/services/ApprovedExternalOperationService.js';
@@ -684,6 +685,25 @@ describe('Desk boundary and durable decisions', () => {
     expect(recovered.result).to.include('Message 3 · Skipped');
     expect(calls).to.be.empty;
   });
+
+  for (const status of ['completed', 'unknown'] as const) {
+    it(`returns the ${status} receipt when dispatch finishes before a reader checks for interruption`, async () => {
+      const preview = await prepare(sent);
+      const snapshot: DeskItem = { ...preview, status: 'dispatching' };
+      failAfterDispatch = status === 'unknown';
+
+      const { body } = await decision(preview).expect(200);
+      expect(body.status).to.equal(status);
+
+      let queries = 0;
+      db.on('query', () => { queries++; });
+      const current = await recoverDeskItem(repository, 'owner', snapshot);
+
+      expect(current).to.deep.equal(body);
+      expect(queries).to.equal(1);
+      expect(calls).to.deep.equal(['send']);
+    });
+  }
 
   it('recovers a committed receipt after a crash without sending again', async () => {
     const item = await prepare(sent);

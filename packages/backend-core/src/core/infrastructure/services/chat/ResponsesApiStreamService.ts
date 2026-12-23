@@ -56,8 +56,7 @@ import {
 import { ToolExecutionContext } from "../../../domain/models/tools/ToolExecutionContext.js";
 import { createToolExecutionContext } from "../../../domain/services/tools/ToolExecutionContextPolicy.js";
 import { LLMResponseIncompleteError } from "../../../domain/errors/LLMResponseIncompleteError.js";
-import { VoiceContextSuspended } from "../../../domain/errors/VoiceContextSuspended.js";
-import { SubagentWaitSuspended } from "../../../domain/errors/SubagentWaitSuspended.js";
+import { isRunControlSignal } from '../../ai/llm/execution/RunControlSignal.js';
 import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
 import {
   sanitizedToolFailureCategory,
@@ -641,7 +640,7 @@ export class ResponsesApiStreamService {
         continueStreaming = false;
       }
     } catch (error: any) {
-      if (error instanceof VoiceContextSuspended || error instanceof SubagentWaitSuspended)
+      if (isRunControlSignal(error))
         throw error;
 
       if (options?.normalizeError)
@@ -1219,7 +1218,7 @@ export class ResponsesApiStreamService {
           output,
         };
       } catch (error) {
-        if (error instanceof VoiceContextSuspended || error instanceof SubagentWaitSuspended || isOperationCancelledError(error, abortSignal)) {
+        if (isRunControlSignal(error) || isOperationCancelledError(error, abortSignal)) {
           throw error;
         }
 

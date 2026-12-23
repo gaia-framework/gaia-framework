@@ -1,5 +1,9 @@
 import { expect } from "chai";
 import { rejects } from "node:assert/strict";
+import { SubagentWaitSuspended } from '../../../domain/errors/SubagentWaitSuspended.js';
+import { SubagentBudgetAdmissionSuspended } from '../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
+import { VoiceContextSuspended } from '../../../domain/errors/VoiceContextSuspended.js';
+import { RunRecoveryRequiredError } from '../../../domain/errors/RunRecoveryRequiredError.js';
 import sinon from "sinon";
 import { RunToolInvocationLifecycleImpl } from "../runs/approval/RunToolInvocationLifecycleImpl.js";
 import { ChatCompletionService, restoreChatCompletionContext } from "./ChatCompletionService.js";
@@ -44,6 +48,43 @@ const toolProcessorStub = (allFunctionNames: readonly string[] = []) => ({
 describe("ChatCompletionService", () => {
   afterEach(() => {
     sinon.restore();
+  });
+
+  for (const signal of [
+    new SubagentWaitSuspended(['child'], 'tool_wait', undefined, 'any'),
+    new SubagentBudgetAdmissionSuspended('budget_exhausted'),
+    new VoiceContextSuspended('task', 'hold', 'Continue?'),
+    new RunRecoveryRequiredError(),
+  ]) {
+    it(`preserves ${signal.name} after checkpointing without logging a tool failure or continuing`, async () => {
+      const logger = sinon.createStubInstance(WinstonLoggerService);
+      const execute = sinon.stub().rejects(signal);
+      const evaluateToolCallBatch = sinon.stub().resolves({ kind: 'allow' });
+      const beforeModelContinuation = sinon.stub();
+      const service = new ChatCompletionService(logger, { execute } as never, toolProcessorStub() as never,
+        { evaluateToolCallBatch } as never);
+      await rejects(service.handleApprovalAwareToolCompletionResponse(
+        toolCompletion('subagent_wait'), 'provider/model', gaiaChatCompletionMessageCodec, 'user', 'conversation', undefined,
+        { userId: 'user', runId: 'parent', subagentCoordination: true, beforeModelContinuation },
+        'parent', [{ name: 'subagent_wait' }],
+      ), error => error === signal);
+      sinon.assert.callOrder(evaluateToolCallBatch, execute);
+      sinon.assert.calledWithMatch(evaluateToolCallBatch, { runId: 'parent', subagentCoordination: true });
+      sinon.assert.notCalled(beforeModelContinuation);
+      sinon.assert.notCalled(logger.error);
+    });
+  }
+
+  it('rejects an unknown function before admission without logging its generated name', async () => {
+    const logger = sinon.createStubInstance(WinstonLoggerService);
+    const executor = sinon.createStubInstance(DefaultToolExecutor);
+    const service = new ChatCompletionService(logger, executor, toolProcessorStub() as never);
+    await rejects(service.handleApprovalAwareToolCompletionResponse(
+      toolCompletion('private_name'), 'provider/model', gaiaChatCompletionMessageCodec, 'user', null, null, undefined,
+      'parent', [{ name: 'subagent_wait' }],
+    ), /not selected/);
+    sinon.assert.notCalled(executor.execute);
+    sinon.assert.calledOnceWithExactly(logger.warn, 'Invalid chat-completion tool batch.', { reason: 'unselected_tool' });
   });
 
   it("does not mutate or pass through the caller's message array", async () => {

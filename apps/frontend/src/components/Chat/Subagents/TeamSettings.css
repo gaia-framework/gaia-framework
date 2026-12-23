@@ -1,0 +1,92 @@
+.team-settings, .team-settings fieldset, .team-editor fieldset {
+  min-width: 0;
+}
+.team-settings {
+  color: inherit;
+  container-type: inline-size;
+}
+.team-modes {
+  display: grid;
+  grid-template-columns: .6fr 1fr 1.18fr;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: .8rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.team-modes label { cursor: pointer; margin: 0; }
+.team-modes span {
+  min-height: 2.5rem;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: .6rem;
+  padding: .4rem;
+  text-align: center;
+  line-height: 1.2;
+  font-size: .88rem;
+  font-weight: 500;
+}
+.team-modes span:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.team-modes input:checked + span {
+  background: var(--creation-surface, var(--shell-elevated, var(--bs-body-bg)));
+  box-shadow: 0 1px 3px #0002, inset 0 0 0 1px color-mix(in srgb, currentColor 17%, transparent);
+  font-weight: 700;
+}
+.team-modes input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 1px; }
+.team-modes input:disabled + span { opacity: .65; cursor: default; }
+.team-hint { font-size: .875rem; color: var(--creation-muted, var(--shell-text-muted, inherit)); }
+.team-role-list, .team-commands {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  list-style: none;
+  padding: 0;
+  margin: .75rem 0 0;
+}
+.team-role-list li {
+  overflow-wrap: anywhere;
+  font-size: .85rem;
+  padding: .2rem .65rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.team-settings .form-select, .team-editor .form-select {
+  background-color: var(--creation-input, var(--shell-canvas));
+  border-color: var(--creation-border, var(--shell-border));
+  color: inherit;
+  min-height: 2.6rem;
+  font-size: .94rem;
+  border-radius: .65rem;
+  text-overflow: ellipsis;
+}
+.team-settings .btn-outline-secondary, .team-editor .btn-outline-secondary { color: inherit; }
+.team-editor .modal-body { container-type: inline-size; }
+.team-role-row {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: .65rem;
+  padding: .85rem 0;
+  border-top: 1px solid var(--creation-border);
+}
+.team-role-row > div { min-width: 0; }
+.team-role-row .form-label { font-size: .875rem; margin-bottom: .35rem; }
+.team-role-row .form-control, .team-role-row .form-select { height: 2.75rem; }
+.team-remove-role { min-height: 2.75rem; color: inherit; }
+@container (max-width: 28rem) {
+  .team-role-row { grid-template-columns: minmax(0, 1fr); position: relative; }
+  .team-role-row .form-label { padding-inline-end: 5rem; }
+  .team-role-row > div { grid-column: 1 / -1; }
+  .team-role-row .team-remove-role {
+    position: absolute;
+    top: .4rem;
+    inset-inline-end: 0;
+    min-height: 2rem;
+  }
+}
+@container (max-width: 21rem) {
+  .team-modes { grid-template-columns: 1fr 2fr 2.2fr; gap: .1rem; }
+  .team-modes span { font-size: .8rem; padding: .2rem; }
+}

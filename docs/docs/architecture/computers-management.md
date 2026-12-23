@@ -23,11 +23,21 @@ with a POSIX filesystem that supports the repository's permissions and symlinks.
 
 An operator can also offer a named Kubernetes execution pool for headless work. The inventory exposes its profile ID and per-workspace CPU, memory and volume capacity. Select the profile when adding a Computer, start it, and use the account default or conversation preference to choose where subsequent Runs work. Files belong to the original workspace on that Computer. A GUI machine profile provides the interactive desktop. [Configure a workspace pool](../deployment/kubernetes-workspaces.md)
 
-Without `workspace-execution` configuration, new execution uses the existing
-`workspace-executor.provider` setting. A default Computer is created lazily for its owner.
-Existing workspaces receive owner/profile bindings when the owner lists Computers; this
-is idempotent and does not mount, copy, rename or move their storage. The reserved
-`legacy-docker` identity identifies the standalone Docker placement.
+With workspace execution enabled and no named profiles configured, the default Docker
+provider uses **Local Docker** (`local-docker`). GAIA creates the default Computer on
+first use. The existing `WORKSPACE_EXECUTOR_PROVIDER=docker` setting still works.
+
+Existing Computer bindings retain their stored placement and revision. GAIA
+recognizes the original `legacy-docker` placement and accepts its ID from older clients
+when the built-in profile is enabled. It reuses the same per-owner default Computer
+key, so preferences and retained files remain associated with the same Computer.
+Listing Computers binds previously unassigned workspaces once without moving their
+storage. No manual database edits are needed for the profile rename.
+
+If you already configured a profile named `local-docker`, it keeps its own policy
+and revision. Configuring named profiles disables new execution on the built-in
+profile. The built-in and custom profiles have distinct default Computers, even
+when both use the same Docker host.
 
 An operator may configure named profiles and `workspace-execution.defaultProfile`.
 New workspaces persist the resolved profile and revision. Changing that default affects

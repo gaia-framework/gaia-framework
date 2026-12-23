@@ -100,7 +100,8 @@ COPY --from=builder /app/apps/workspace-executor/dist ./apps/workspace-executor/
 COPY --from=builder /app/packages/action-executor-core/package.json ./packages/action-executor-core/package.json
 COPY --from=builder /app/packages/action-executor-core/dist ./packages/action-executor-core/dist
 
-RUN mkdir -p /workspace/artifacts /workspace-state && chown -R node:node /workspace /workspace-state
+RUN mkdir -p /workspace/artifacts /workspace-state /run/gaia-action /run/gaia-git && chown -R node:node /workspace /workspace-state /run/gaia-action /run/gaia-git
+LABEL org.gaia.workspace.local-isolation="1"
 LABEL org.gaia.desktop.max-fps="60" org.gaia.desktop.interactive-drag="1" org.gaia.desktop.ordered-pointer="1" org.gaia.desktop.hover-gesture="1"
 USER node
 RUN test -x "$NVM_DIR/versions/node/v$NODE_VERSION/bin/node" && node --check /app/apps/workspace-executor/dist/index.js

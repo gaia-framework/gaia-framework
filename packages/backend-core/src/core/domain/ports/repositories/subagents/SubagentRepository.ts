@@ -1,8 +1,12 @@
 import type { ContentItem } from '../../../models/messages/Message.js';
+import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
+import type { RecoverableSubagentFinalization, SubagentCompletion, SubagentFinalization } from '../../../models/subagents/Subagent.js';
+import type { SubagentWaitDelivery, SubagentWaitRequest, SubagentWaitSelection } from '../../../models/subagents/Subagent.js';
 import type { Subagent, SubagentAdmission, SubagentConfiguration, SubagentLimits, SubagentWait } from '../../../models/subagents/Subagent.js';
 import type { SubagentScheduling } from '../../../models/subagents/SubagentScheduling.js';
 
 export interface AdmitSubagentInput {
+  teamOperation?: import('../../../models/subagents/AgentTeam.js').TeamOperation;
   userId: string;
   subagentId: string;
   runId: string;
@@ -21,6 +25,7 @@ export interface SubagentAdmissionResult {
   subagent: Subagent;
   admission: SubagentAdmission;
   replayed: boolean;
+  teamCommit?: import('./AgentTeamRepository.js').TeamCommit;
 }
 
 export interface SubagentDispatchLease {
@@ -132,7 +137,9 @@ export interface SubagentRepository {
   getOrInitializeExecutionBudget?(userId: string, runId: string, input: InitializeSubagentBudgetInput): Promise<SubagentExecutionBudget>;
   assertExecutionBudgetActive(userId: string, runId: string, now: Date): Promise<void>;
   /** Returns remaining child work, or durably seals admission before the parent may complete. */
-  beginParentFinalization(userId: string, parentRunId: string, now: Date): Promise<string[]>;
+  beginParentFinalization(userId: string, parentRunId: string, now: Date, completion?: SubagentCompletion,
+    authority?: RunExecutionAuthority): Promise<SubagentFinalization>;
+  recoverFinalization(userId: string, parentRunId: string): Promise<RecoverableSubagentFinalization | undefined>;
   /** Each provider attempt consumes one request and a conservative output reservation. */
   reserveModelRequest(userId: string, runId: string, budget: SubagentModelRequestBudget): Promise<string>;
   /** Missing usage fields preserve their outstanding reservation, even after cancellation. */
@@ -165,7 +172,10 @@ export interface SubagentRepository {
   reconcileTerminalAdmissions(now: Date, limit: number): Promise<number>;
   /** Wait-free: queued work settles and current child cancellation intent persists atomically. */
   close(userId: string, subagentId: string, now: Date): Promise<Subagent | undefined>;
-  parkWait(wait: SubagentWait): Promise<void>;
+  selectWait(request: SubagentWaitRequest, authority?: RunExecutionAuthority): Promise<SubagentWaitSelection>;
+  saveWaitDelivery(request: SubagentWaitRequest, delivery: SubagentWaitDelivery, authority?: RunExecutionAuthority): Promise<SubagentWaitDelivery>;
+  parkWait(wait: SubagentWait, authority?: RunExecutionAuthority): Promise<void>;
+  isWaitReady(userId: string, parentRunId: string, now: Date, source?: 'execution'): Promise<boolean>;
   getWait(userId: string, parentRunId: string): Promise<SubagentWait | undefined>;
   clearWait(userId: string, parentRunId: string): Promise<void>;
   listReadyWaits(now: Date, limit: number): Promise<SubagentWait[]>;

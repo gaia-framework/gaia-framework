@@ -10,15 +10,17 @@ import { subagentTimeline, type SubagentTimelineEntry } from './subagentTimeline
 
 type ActivityProps = Readonly<{
   conversationId: string; runs: RunDto[]; messages: ChatMessage[]; reports: SubagentReportDto[];
-  subagentId?: string; focusedParentRunId?: string; onRefreshMediaUrl?: (mediaId: string) => Promise<string | undefined>;
+  subagentId?: string; initialRunId?: string; focusedParentRunId?: string; onRefreshMediaUrl?: (mediaId: string) => Promise<string | undefined>;
   onAllActivityChange?: (allActivity: boolean) => void;
 }>;
 type HistoryView = { kind: 'all'; returnMessageId?: string; highlightInstruction?: boolean } | { kind: 'index' } | { kind: 'assignment'; runId: string };
 
 export function SubagentActivityTimeline(props: ActivityProps) {
-  const { conversationId, messages, focusedParentRunId, subagentId, onAllActivityChange } = props;
-  const [view, setView] = useState<HistoryView>({ kind: 'all' });
-  useEffect(() => { setView({ kind: 'all' }); }, [conversationId, subagentId, focusedParentRunId]);
+  const { conversationId, messages, focusedParentRunId, initialRunId, subagentId, onAllActivityChange } = props;
+  const [view, setView] = useState<HistoryView>(initialRunId ? { kind: 'assignment', runId: initialRunId } : { kind: 'all' });
+  useEffect(() => {
+    setView(initialRunId ? { kind: 'assignment', runId: initialRunId } : { kind: 'all' });
+  }, [conversationId, subagentId, focusedParentRunId, initialRunId]);
   useEffect(() => { onAllActivityChange?.(view.kind === 'all'); }, [view.kind, onAllActivityChange]);
   const transcript = messages.filter(message => !message.conversationId || message.conversationId === conversationId);
   const runs = subagentTimeline(props.runs.filter(run => (!run.conversationId || run.conversationId === conversationId)

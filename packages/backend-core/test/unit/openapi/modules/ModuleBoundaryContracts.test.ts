@@ -8,6 +8,8 @@ import { ConfigService } from '@gaia-framework/config';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats, { type FormatsPlugin } from 'ajv-formats';
 import { createGaiaOpenApiDocument } from '../../../../src/infrastructure/api/openapi/createGaiaOpenApiDocument.js';
+import { AdminAuthorizationMiddlewareImpl } from '../../../../src/infrastructure/api/v1/middleware/AdminAuthorizationMiddlewareImpl.js';
+import type { ExecutionRunAppService } from '../../../../src/modules/executions/application/services/ExecutionRunAppService.js';
 import { AuthMiddlewareImpl } from '../../../../src/infrastructure/api/v1/middleware/AuthMiddlewareImpl.js';
 import { OAuthController } from '../../../../src/modules/auth/infrastructure/api/v1/controllers/OAuthController.js';
 import { OAuthRouter } from '../../../../src/modules/auth/infrastructure/api/v1/routers/OAuthRouter.js';
@@ -52,7 +54,7 @@ describe('Module HTTP contracts include middleware and optional boundary inputs'
     return service;
   }
 
-  function middleware(status = 'active') {
+  function middleware(status = 'active', role = 'user') {
     const settings = config();
     const sessions = { validateActive: async () => true };
     const cookies = new BrowserSessionCookieService(settings, sessions as unknown as ConstructorParameters<typeof BrowserSessionCookieService>[1]);
@@ -61,8 +63,13 @@ describe('Module HTTP contracts include middleware and optional boundary inputs'
         sub: 'user-1', token_use: 'access', aud: 'gaia-api', sid: 'session-1', azp: 'gaia-web', scope: 'gaia:api',
         auth_time: 1, amr: ['password'], acr: 'baseline', gaiaAssuranceLevel: 'baseline', gaiaSessionVersion: 0,
       } }) } as unknown as ConstructorParameters<typeof AuthMiddlewareImpl>[0],
-      unused(),
-      { findByUserId: async () => ({ id: 'user-1', status, type: 'user', role: 'user', authSessionVersion: 0 }) } as unknown as ConstructorParameters<typeof AuthMiddlewareImpl>[2],
+      {
+        findByRawSecret: async (key: string) => ({
+          id: 'key-1', userId: 'user-1', authorizationMode: key === 'sk-gaia-scoped' ? 'scoped' : 'full',
+        }),
+        updateLastUsedAt: async () => {},
+      } as unknown as ConstructorParameters<typeof AuthMiddlewareImpl>[1],
+      { findByUserId: async () => ({ id: 'user-1', status, type: 'user', role, authSessionVersion: 0 }) } as unknown as ConstructorParameters<typeof AuthMiddlewareImpl>[2],
       unused(), unused(), settings,
       sessions as unknown as ConstructorParameters<typeof AuthMiddlewareImpl>[6],
       cookies, unused(),
@@ -143,12 +150,73 @@ describe('Module HTTP contracts include middleware and optional boundary inputs'
     assertResponse('/notifications/read-all', 'post', response);
   });
 
-  it('documents account-state rejections for both execution reads', async () => {
-    const app = express().use(middleware('pending_deletion').authenticate, new ExecutionRunRouter(new ExecutionRunController(unused())).router);
-    for (const [route, template] of [['/execution-1', '/{runId}'], ['/?triggerKind=task&triggerId=task-1', '/']]) {
-      const response = await request(app).get(route).auth('synthetic-token', { type: 'bearer' }).expect(403);
-      assertResponse(`/executions${template}`, 'get', response);
+  describe('Deployment-wide execution status', () => {
+    const routes = [
+      ['/execution-1', '/{runId}'],
+      ['/?triggerKind=webhook_delivery&triggerId=delivery-1', '/'],
+    ];
+
+    function executions(role: string, status = 'active', service: ExecutionRunAppService = unused()) {
+      const router = new ExecutionRunRouter(new ExecutionRunController(service), new AdminAuthorizationMiddlewareImpl());
+      return express().use(cookieParser(), middleware(status, role).authenticate, router.router);
     }
+
+    for (const [route, template] of routes) {
+      it(`requires authentication and an active administrator or owner before reading ${template}`, async () => {
+        const app = executions('user');
+        const anonymous = await request(app).get(route).expect(401);
+        assertResponse(`/executions${template}`, 'get', anonymous);
+        for (const response of [
+          await request(app).get(route).auth('synthetic-token', { type: 'bearer' }).expect(403),
+          await request(app).get(route).set('Cookie', 'gaia_access=synthetic-token').expect(403),
+          await request(app).get(route).set('x-api-key', 'sk-gaia-full').expect(403),
+          await request(executions('owner')).get(route).set('x-api-key', 'sk-gaia-scoped').expect(403),
+          await request(executions('admin', 'pending_deletion')).get(route).auth('synthetic-token', { type: 'bearer' }).expect(403),
+        ]) {
+          assertResponse(`/executions${template}`, 'get', response);
+        }
+      });
+    }
+
+    for (const role of ['admin', 'owner']) {
+      it(`preserves the polling contract for ${role} while excluding all worker internals`, async () => {
+        const at = new Date('2026-10-23T12:00:00Z');
+        const run = {
+          id: 'execution-1', type: 'webhook.process', status: 'running', attempts: 2,
+          triggerKind: 'webhook_delivery', triggerId: 'delivery-1', createdAt: at, updatedAt: at, startedAt: at,
+          queueProvider: 'test', queueName: 'queue', queueJobId: 'job', idempotencyKey: 'internal',
+          lastError: 'provider diagnostics', metadata: { source: 'worker' },
+          processingToken: 'synthetic', processingOwnerId: 'worker-1', processingLeaseExpiresAt: at,
+        };
+        const expected = {
+          id: run.id, type: run.type, status: run.status, attempts: 2,
+          triggerKind: run.triggerKind, triggerId: run.triggerId, createdAt: at.toISOString(),
+          updatedAt: at.toISOString(), startedAt: at.toISOString(),
+        };
+        const getRunById = sandbox.stub().withArgs(run.id).resolves(run);
+        const getRunsByTrigger = sandbox.stub().withArgs(run.triggerKind, run.triggerId).resolves([run]);
+        const app = executions(role, 'active', { getRunById, getRunsByTrigger } as unknown as ExecutionRunAppService);
+        for (const [route, template] of routes) {
+          for (const response of [
+            await request(app).get(route).auth('synthetic-token', { type: 'bearer' }).expect(200),
+            await request(app).get(route).set('Cookie', 'gaia_access=synthetic-token').expect(200),
+            await request(app).get(route).set('x-api-key', 'sk-gaia-full').expect(200),
+          ]) {
+            assert.equal(response.headers['cache-control'], 'no-store');
+            assert.deepEqual(response.body, template === '/' ? { runs: [expected] } : { run: expected });
+            assertResponse(`/executions${template}`, 'get', response);
+          }
+        }
+      });
+    }
+
+    it('rejects missing or repeated trigger parameters before querying history', async () => {
+      const app = executions('admin');
+      for (const route of ['/', '/?triggerKind=task', '/?triggerKind=task&triggerId=a&triggerId=b']) {
+        const response = await request(app).get(route).auth('synthetic-token', { type: 'bearer' }).expect(400);
+        assertResponse('/executions/', 'get', response);
+      }
+    });
   });
 
   it('allows identity unlinking without a request body when the session satisfies assurance', async () => {

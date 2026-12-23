@@ -73,6 +73,7 @@ export const voiceSessionHttpContract: HttpApiContract = {
         tags: ['Voice sessions'],
         parameters: [
           queryParameter('conversationId', VoiceSessionListRequestSchema.shape.conversationId, undefined, true),
+          queryParameter('pendingOnly', VoiceSessionListRequestSchema.shape.pendingOnly.unwrap(), 'Only calls with unresolved questions.'),
           queryParameter('before', VoiceSessionListRequestSchema.shape.before.unwrap(), 'Session cursor; pages contain at most 25 calls.'),
         ],
         responses: {

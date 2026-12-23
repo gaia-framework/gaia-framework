@@ -3,7 +3,7 @@ import { resolveSubagentTools } from './SubagentToolPolicy.js';
 
 describe('SubagentToolPolicy', () => {
   it('preserves authorized task tools without inheriting personal context or delegation', () => {
-    const tools = ['calculator', 'memory', 'create_memory', 'search_memories', 'conversationRecall', 'get_conversation_history', 'subagent_spawn', 'subagent_inspect', 'subagent_stop'];
+    const tools = ['calculator', 'memory', 'create_memory', 'query_memory', 'search_memories', 'conversationRecall', 'get_conversation_history', 'subagent_spawn', 'subagent_inspect', 'subagent_stop'];
 
     assert.deepEqual(resolveSubagentTools(tools.map(name => ({ name }))), [{ name: 'calculator' }]);
   });

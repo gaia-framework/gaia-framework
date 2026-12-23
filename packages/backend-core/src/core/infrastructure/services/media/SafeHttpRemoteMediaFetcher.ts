@@ -1,9 +1,8 @@
-import { lookup } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
 import { request as requestHttps } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import type { LookupFunction } from "node:net";
 import { inject, injectable, unmanaged } from "inversify";
-import ipaddr from "ipaddr.js";
+import { resolveHostAddresses, resolvePublicAddress, type ResolvedAddress, type AddressResolver } from "../network/PublicAddress.js";
 import { waitForSharedPromise } from "../../../../shared/runtime/waitForSharedPromise.js";
 import type {
   RemoteMediaFetcher,
@@ -13,14 +12,8 @@ import type {
 import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import CoreTypes from "../../di/types.js";
 
-export interface ResolvedAddress {
-  readonly address: string;
-  readonly family: 4 | 6;
-}
-
-export type RemoteMediaAddressResolver = (
-  hostname: string,
-) => Promise<ResolvedAddress[]>;
+export { assertPublicAddress as assertPublicMediaAddress, type ResolvedAddress } from "../network/PublicAddress.js";
+export type RemoteMediaAddressResolver = AddressResolver;
 
 interface RemoteMediaResponse extends AsyncIterable<Uint8Array> {
   readonly statusCode?: number;
@@ -35,38 +28,12 @@ export type RemoteMediaRequestExecutor = (
 ) => Promise<RemoteMediaResponse>;
 
 const MAX_REDIRECTS = 5;
-const DISALLOWED_IPV6_TRANSITION_RANGES = [
-  ipaddr.parseCIDR("::/96"),
-  ipaddr.parseCIDR("64:ff9b::/96"),
-  ipaddr.parseCIDR("64:ff9b:1::/48"),
-  ipaddr.parseCIDR("2001::/32"),
-  ipaddr.parseCIDR("2002::/16"),
-] as const;
-
-export function assertPublicMediaAddress(address: string, family: number): void {
-  const parsed = ipaddr.parse(address);
-  const normalized = parsed instanceof ipaddr.IPv6
-    ? normalizeIpv6Address(parsed)
-    : parsed;
-  if ((family !== 4 && family !== 6) || normalized.range() !== "unicast") {
-    throw new Error("Remote media address is not public");
-  }
-}
-
-function normalizeIpv6Address(address: ipaddr.IPv6): ipaddr.IPv4 | ipaddr.IPv6 {
-  if (address.isIPv4MappedAddress()) return address.toIPv4Address();
-  if (DISALLOWED_IPV6_TRANSITION_RANGES.some(range => address.match(range))) {
-    throw new Error("Remote media address is not public");
-  }
-  return address;
-}
 
 @injectable()
 export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
-    @unmanaged() private readonly addressResolver: RemoteMediaAddressResolver = async hostname =>
-      await lookup(hostname, { all: true, verbatim: true }) as ResolvedAddress[],
+    @unmanaged() private readonly addressResolver: RemoteMediaAddressResolver = resolveHostAddresses,
     @unmanaged() private readonly requestExecutor: RemoteMediaRequestExecutor = executePinnedRequest,
   ) {}
 
@@ -98,7 +65,7 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
     redirectCount: number,
   ): Promise<RemoteMediaFetchResult> {
     const url = this.parseUrl(rawUrl);
-    const address = await waitForSharedPromise(this.resolvePublicAddress(url.hostname), signal);
+    const address = await waitForSharedPromise(resolvePublicAddress(url.hostname, this.addressResolver), signal);
     signal.throwIfAborted();
     const response = await this.requestExecutor(url, address, signal);
 
@@ -136,25 +103,6 @@ export class SafeHttpRemoteMediaFetcher implements RemoteMediaFetcher {
       throw new Error("Remote media URL is not allowed");
     }
     return url;
-  }
-
-  private async resolvePublicAddress(hostname: string): Promise<ResolvedAddress> {
-    const normalizedHostname = hostname.startsWith("[") && hostname.endsWith("]")
-      ? hostname.slice(1, -1)
-      : hostname;
-    const literalFamily = isIP(normalizedHostname);
-    if (literalFamily) {
-      const address = { address: normalizedHostname, family: literalFamily as 4 | 6 };
-      assertPublicMediaAddress(address.address, address.family);
-      return address;
-    }
-
-    const addresses = await this.addressResolver(normalizedHostname);
-    if (addresses.length === 0) throw new Error("Remote media host did not resolve");
-    for (const address of addresses) {
-      assertPublicMediaAddress(address.address, address.family);
-    }
-    return addresses[0] as ResolvedAddress;
   }
 
   private assertSize(size: number, maximumBytes: number): void {

@@ -8,6 +8,7 @@ export function workspaceQualificationDocker(attemptId: string): WorkspaceDocker
   return {
     createContainer: options => docker.createContainer({ ...options, Labels: { ...options.Labels, ...labels } }),
     createVolume: options => docker.createVolume({ ...options, Labels: { ...options.Labels, ...labels } }),
+    listContainers: options => docker.listContainers(options),
     getContainer: id => docker.getContainer(id),
     getVolume: id => docker.getVolume(id),
     getImage: id => docker.getImage(id),

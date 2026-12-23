@@ -197,6 +197,7 @@ export class LocalLLMChatProviderService {
         maximumToolCallTurns: this.configService.getNumber(
           "ai.llm.options.maxToolCallIterations",
         ),
+        assistantContentPrefix: options.assistantContentPrefix,
         requireCompleteOutput: options.requireCompleteOutput === true,
         approvalResumeCheckpoint: options.approvalResumeCheckpoint,
         contextAdapter,

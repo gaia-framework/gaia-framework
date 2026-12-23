@@ -12,7 +12,7 @@ import { archivedToolReportHistory } from './AutonomousContextProfiles.ts';
 import { AutonomousBackendProcess } from './AutonomousBackendProcess.ts';
 import { startAutonomousSoakInfrastructure } from './AutonomousSoakInfrastructure.ts';
 import { AUTONOMOUS_TASK_HISTORY } from './AutonomousWorkspaceTask.ts';
-import { dockerCommand, readWorkspaceText, readRetainedWorkspaceText, seedAutonomousProject, verifyAutonomousProject } from './AutonomousWorkspaceDocker.ts';
+import { dockerCommand, readWorkspaceText, readRetainedWorkspaceText, seedAutonomousProject, verifyAutonomousProject, writableWorkload } from './AutonomousWorkspaceDocker.ts';
 import { autonomousCompletionInstructions, verifyAutonomousResult } from './AutonomousWorkspaceResults.ts';
 import { SOAK_DRIVER_PATH, SOAK_PROGRESS_PATH, SOAK_RESULT_PATH, createSoakWorkloadSource, expectedSoakDigest } from './AutonomousSoakWorkload.ts';
 import { readCompletedSoakCommand } from './AutonomousSoakCommandState.ts';
@@ -133,7 +133,7 @@ async function seedProject(): Promise<void> {
   await seedAutonomousProject(workspace.runnerId);
   const source = createSoakWorkloadSource(durationMs);
   driverHash = createHash('sha256').update(source).digest('hex');
-  await dockerCommand(['exec', '-i', workspace.runnerId, 'node', '--input-type=module', '-'], `
+  await dockerCommand(['exec', '-i', await writableWorkload(workspace.runnerId), 'node', '--input-type=module', '-'], `
 import { mkdir, writeFile } from 'node:fs/promises';
 await mkdir('.qualification', { recursive: true });
 await writeFile(${JSON.stringify(SOAK_DRIVER_PATH)}, ${JSON.stringify(source)});

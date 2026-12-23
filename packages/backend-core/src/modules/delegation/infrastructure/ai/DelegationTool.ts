@@ -87,7 +87,7 @@ const search = z.strictObject({
       'Set true only for requests for status and step counts alone. Omit when asked for a name, title, summary, evidence, or any other detail.',
     ),
   query: z.string().trim().min(1).max(240).optional().describe(
-    'Title or resource. After the caller disambiguates, use the chosen candidate id here.',
+    'Use the shortest identifying title words or the exact resource. Every word must match. Omit request text like status, progress or assignment unless it is part of the title. Keep IDs and numbers exact. After disambiguation use the chosen candidate id.',
   ),
   includeCompleted: z.boolean().optional().describe('True for past work or a selected completed candidate.'),
   reference: z.uuid().optional().describe(

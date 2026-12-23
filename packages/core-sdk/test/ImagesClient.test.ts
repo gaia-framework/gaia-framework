@@ -87,3 +87,22 @@ test('prefers RequestOptions cancellation while preserving the params signal fal
   await client.generateImage({ prompt: 'test', signal: paramsSignal }, { signal: optionsSignal, token: 'test-token' });
   await client.generateImage({ prompt: 'test' }, { signal: optionsSignal, token: 'test-token' });
 });
+
+test('keeps original generation, explicit design, and prepared layer requests distinct', async () => {
+  const bodies: unknown[] = [];
+  const client = new ImagesClient({ request: async (path, init) => {
+    assert.equal(path, '/images/layer-documents');
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ svg: '<svg />' });
+  } });
+
+  const design = { model: 'ideogram/ideogram-4-6', prompt: 'Separate the boat', editableText: false };
+  await client.createLayerDocument('source');
+  await client.createLayerDocument('source', design);
+  await client.createLayerDocument('source', { layerDocumentId: 'prepared' });
+  assert.deepEqual(bodies, [
+    { sourceMediaId: 'source' },
+    { sourceMediaId: 'source', ...design },
+    { sourceMediaId: 'source', layerDocumentId: 'prepared' },
+  ]);
+});

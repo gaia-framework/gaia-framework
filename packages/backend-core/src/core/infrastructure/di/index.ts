@@ -14,6 +14,9 @@ import { OutlookTool, OneDriveTool, MicrosoftCalendarTool } from '../ai/tools/im
 import { GoogleCalendarTool } from '../ai/tools/implementations/google/GoogleCalendarTools.js';
 import { GmailTool, GoogleDriveTool } from '../ai/tools/implementations/google/GoogleWorkspaceTools.js';
 
+import { AgentTeamAppService } from '../../application/services/subagents/AgentTeamAppService.js';
+import { KnexAgentTeamRepository } from '../persistence/repositories/subagents/KnexAgentTeamRepository.js';
+import { AgentTeamTool } from '../ai/tools/implementations/subagents/AgentTeamTool.js';
 import { SubagentAppService } from '../../application/services/subagents/SubagentAppService.js';
 import { SubagentProgressService } from '../../application/services/subagents/SubagentProgressService.js';
 import { KnexSubagentProgressRepository } from '../persistence/repositories/subagents/KnexSubagentProgressRepository.js';
@@ -26,6 +29,8 @@ import { SubagentActivityReader } from '../../application/services/subagents/Sub
 import type { SubagentRunAdmission } from '../../application/ports/subagents/SubagentRunAdmission.js';
 import type { SubagentRepository } from '../../domain/ports/repositories/subagents/SubagentRepository.js';
 import { KnexSubagentRepository } from '../persistence/repositories/subagents/KnexSubagentRepository.js';
+import { AgentTeamsController } from '../api/v1/controllers/subagents/AgentTeamsController.js';
+import { AgentTeamsRouter } from '../api/v1/routers/subagents/AgentTeamsRouter.js';
 import { SubagentsController } from '../api/v1/controllers/subagents/SubagentsController.js';
 import { SubagentsRouter } from '../api/v1/routers/subagents/SubagentsRouter.js';
 import { SubagentTool } from '../ai/tools/implementations/subagents/SubagentTool.js';
@@ -507,6 +512,7 @@ import {
   MiniMaxImageGenerationProvider,
 } from '../ai/images/minimax/MiniMaxImageProviders.js';
 import { OpenAIImageGenerationProvider } from '../ai/images/openai/OpenAIImageGenerationProvider.js';
+import { PreparedImageLayers } from '../../application/services/media/PreparedImageLayers.js';
 import { ImageSourceGenerationService } from '../../application/services/media/ImageSourceGenerationService.js';
 import { NanoBanana3Editor } from '../ai/images/google/NanoBanana3Editor.js';
 import { GoogleAIImageGenerationProvider } from '../ai/images/google/GoogleAIImageGenerationProvider.js';
@@ -845,6 +851,7 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.ImageEditingProvider).to(BlackForestLabsImageEditingProvider).inSingletonScope();
   container.bind(CoreTypes.ImageEditingProviderFactory).to(ImageEditingProviderFactoryImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditingAppService).to(ImageEditingAppServiceImpl).inSingletonScope();
+  container.bind(PreparedImageLayers).toSelf().inSingletonScope();
   container.bind(ImageSourceGenerationService).toSelf().inSingletonScope();
   container.bind(CoreTypes.ImageEditInputService).to(ImageEditInputServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ImageEditOperationRepository).to(KnexImageEditOperationRepository).inSingletonScope();
@@ -1202,9 +1209,13 @@ export function registerCore(container: Container) {
   container.bind<RunAppService>(CoreTypes.RunAppService).to(RunAppServiceImpl).inSingletonScope();
   container.bind(CoreTypes.ToolSelectionCatalogFactory).toConstantValue(() => container.get(CoreTypes.ToolSelectionCatalog));
   container.bind(CoreTypes.ModelServiceFactory).toConstantValue(() => container.get<ModelService>(CoreTypes.ModelService));
+  container.bind(CoreTypes.AgentTeamRepository).to(KnexAgentTeamRepository).inSingletonScope();
+  container.bind(CoreTypes.AgentTeamAppService).to(AgentTeamAppService).inSingletonScope();
   container.bind<SubagentRepository>(CoreTypes.SubagentRepository).to(KnexSubagentRepository).inSingletonScope();
   container.bind(CoreTypes.SubagentProgressRepository).to(KnexSubagentProgressRepository).inSingletonScope();
   container.bind(CoreTypes.SubagentProgressService).to(SubagentProgressService).inSingletonScope();
+  container.bind(AgentTeamsController).toSelf();
+  container.bind(AgentTeamsRouter).toSelf();
   container.bind(SubagentsController).toSelf();
   container.bind(CoreTypes.SubagentsController).to(SubagentsController);
   container.bind(CoreTypes.SubagentsRouter).to(SubagentsRouter);
@@ -1230,6 +1241,7 @@ export function registerCore(container: Container) {
       await engine.failRunBeforeStart(runId, error);
     },
   })).inSingletonScope();
+  container.bind(CoreTypes.ToolSymbol).to(AgentTeamTool).inSingletonScope();
   container.bind<SubagentTool>(CoreTypes.ToolSymbol).to(SubagentTool).inSingletonScope();
   container.bind<SubagentReportTool>(CoreTypes.ToolSymbol).to(SubagentReportTool).inSingletonScope();
 

@@ -111,7 +111,7 @@ export class VoiceSessionRouter {
 
       const { conversationId, before } = parsed.data;
       res.setHeader('Cache-Control', 'no-store');
-      res.json(await this.sessions.list(conversationId, req.userId, before));
+      res.json(await this.sessions.list(conversationId, req.userId, before, parsed.data.pendingOnly === 'true'));
     } catch (error) {
       res.status(error instanceof AppError ? error.statusCode : 500).json({
         error: error instanceof AppError

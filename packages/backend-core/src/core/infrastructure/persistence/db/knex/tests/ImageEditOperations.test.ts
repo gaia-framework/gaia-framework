@@ -43,6 +43,23 @@ describe('Durable image edit operations', function () {
     await db?.destroy();
     if (admin) { assert(/^image_edit_test_[a-f0-9]{32}$/.test(schema)); await admin.raw('DROP SCHEMA ?? CASCADE', [schema]); await admin.destroy(); admin = undefined; }
   });
+  it('retains the prepared document with the message without republishing its source', async () => {
+    const result = {
+      operationId: 'operation', model: 'ideogram/ideogram-4-6', layerDocumentId: output,
+      images: [{ type: 'image' as const, mediaId: source }],
+    };
+    await db('media').where({ id: source }).update({ listedAt: null });
+    await repository.claim(input());
+    expect(await repository.complete('operation', 'owner', result)).to.equal(true);
+    expect((await db('media').where({ id: source }).first()).listedAt).to.be.null;
+    expect(await db('media_references').where({ ownerType: 'image_edit' })).to.have.length(0);
+
+    const recorder = new KnexMediaReferenceRecorder();
+    await db.transaction(trx => recorder.addReferences(trx, 'message', 'reply', [{ value: result }]));
+    const pins = await db('media_references').where({ ownerType: 'message' }).pluck('mediaId');
+    expect(pins).to.have.members([source, output]);
+  });
+
   it('claims once, pins inputs, atomically publishes outputs and reuses the completed result', async () => {
     expect(await repository.find('operation', 'owner')).to.be.undefined;
     expect((await repository.claim(input())).claimed).to.equal(true);

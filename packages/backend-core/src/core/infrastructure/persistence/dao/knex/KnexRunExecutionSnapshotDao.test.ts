@@ -1,3 +1,5 @@
+import { up as teamUp } from '../../db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as waitUp } from '../../db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import createKnex, { type Knex } from 'knex';
@@ -51,6 +53,14 @@ describe('KnexRunExecutionSnapshotDao recovery eligibility', () => {
       table.string('parentRunId').primary();
       table.string('userId').notNullable();
     });
+    await db.schema.alterTable('subagent_waits', table => table.bigInteger('timeoutAt').nullable());
+    await db.schema.createTable('subagent_observations', table => {
+      table.string('parentRunId'); table.string('childRunId'); table.string('userId');
+    });
+    await db.schema.createTable('users', table => table.string('id').primary());
+    await db('users').insert({ id: 'owner' });
+    await teamUp(db);
+    await waitUp(db);
     await db.schema.createTable('subagent_wait_runs', table => {
       table.string('parentRunId').notNullable();
       table.string('childRunId').notNullable();
@@ -171,6 +181,31 @@ describe('KnexRunExecutionSnapshotDao recovery eligibility', () => {
 
     const recovered = await dao.listRecoverableRuns(now, 100);
     assert.deepEqual(new Set(recovered.map(candidate => candidate.run.id)), new Set(['ready', 'cancelling']));
+  });
+
+  it('matches any on new terminal outcomes before pagination and recovers owner edits independently', async () => {
+    const workers = new KnexSubagentRepository(db);
+    for (const id of ['all', 'acknowledged', 'any', 'edited', 'cancelled', 'failed']) {
+      await insertRun(id, { statusDetail: 'waiting_for_subagents' });
+      const status = id === 'failed' || id === 'cancelled' ? id : 'completed';
+      await insertRun(`${id}-finished`, { status }, false);
+      await insertRun(`${id}-busy`, { status: 'running' }, false);
+      await wait(id, [`${id}-finished`, `${id}-busy`]);
+    }
+    await db('subagent_waits').whereNotIn('parentRunId', ['all', 'edited']).update({ matchMode: 'any' });
+    await db('subagent_observations').insert({
+      userId: 'owner', parentRunId: 'acknowledged', childRunId: 'acknowledged-finished'
+    });
+    await db('subagent_boards').insert({
+      rootRunId: 'edited', userId: 'owner', status: 'active', revision: 2, wakeRevision: 2, data: '{}'
+    });
+    const expected = ['any', 'cancelled', 'edited', 'failed'];
+    const recovered = await dao.listRecoverableRuns(now, expected.length);
+    assert.deepEqual(recovered.map(item => item.run.id).sort(), expected);
+    for (const id of ['all', 'acknowledged', ...expected])
+      assert.equal(await workers.isWaitReady('owner', id, now), expected.includes(id));
+    await db('subagent_waits').where({ parentRunId: 'edited' }).update({ reason: 'join' });
+    assert.equal(await workers.isWaitReady('owner', 'edited', now), false);
   });
 
   it('admits owned selected-child progress waits to recovery before child completion without reviving consumed or unrelated reports', async () => {

@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Base64File } from '../types';
 import type { SelectedImageReference } from '../components/Chat/InputArea/ImageEditSelectionReceiver';
@@ -9,12 +10,12 @@ interface ComposerDraft {
   images: SelectedImageReference[];
   reading: number;
   submitting: boolean;
-  delegationEnabled: boolean;
+  delegation: DelegationSettings;
   interactiveRequestScope?: string;
 }
 
 export class DraftEntry {
-  private value: ComposerDraft = { text: '', textRevision: 0, files: [], images: [], reading: 0, submitting: false, delegationEnabled: false };
+  private value: ComposerDraft = { text: '', textRevision: 0, files: [], images: [], reading: 0, submitting: false, delegation: { enabled: false } };
   private readonly listeners = new Set<() => void>();
 
   get = () => this.value;

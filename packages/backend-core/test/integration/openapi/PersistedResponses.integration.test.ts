@@ -33,6 +33,7 @@ import { up as addIdempotencyKey } from '../../../src/modules/executions/infrast
 import { KnexExecutionRunDao } from '../../../src/modules/executions/infrastructure/persistence/dao/knex/KnexExecutionRunDao.js';
 import { ExecutionRunRepositoryImpl } from '../../../src/modules/executions/infrastructure/persistence/repositories/ExecutionRunRepositoryImpl.js';
 import { ExecutionRunAppServiceImpl } from '../../../src/modules/executions/application/services/ExecutionRunAppServiceImpl.js';
+import { AdminAuthorizationMiddlewareImpl } from '../../../src/infrastructure/api/v1/middleware/AdminAuthorizationMiddlewareImpl.js';
 import { ExecutionRunController } from '../../../src/modules/executions/infrastructure/api/ExecutionRunController.js';
 import { ExecutionRunRouter } from '../../../src/modules/executions/infrastructure/api/ExecutionRunRouter.js';
 import { executionRunHttpContract } from '../../../src/modules/executions/infrastructure/api/openapi/ExecutionRunRouter.openapi.js';
@@ -74,11 +75,11 @@ function unused<T>(): T {
 
 const owner = 'contract-owner';
 
-function authenticatedApp(router: Router) {
+function authenticatedApp(router: Router, role?: string) {
   return express().use(
     express.json(),
     (req, _res, next) => {
-      Object.assign(req, { userId: owner });
+      Object.assign(req, { userId: owner, ...(role && { user: { id: owner, role } }) });
       next();
     },
     router,
@@ -265,27 +266,26 @@ describe('Persisted HTTP responses match OpenAPI contracts', () => {
       const run = await dao.createRun({ id: 'execution-1', type: 'scheduled_task', status });
 
       const service = new ExecutionRunAppServiceImpl(new ExecutionRunRepositoryImpl(dao));
-      const app = authenticatedApp(new ExecutionRunRouter(new ExecutionRunController(service)).router);
+      const app = authenticatedApp(new ExecutionRunRouter(new ExecutionRunController(service), new AdminAuthorizationMiddlewareImpl()).router, 'admin');
 
       const response = await request(app).get(`/${run.id}`).expect(200);
 
-      for (const field of [
-        'triggerKind', 'triggerId', 'queueProvider', 'queueName', 'queueJobId', 'idempotencyKey', 'lastError',
-      ]) {
+      for (const field of ['triggerKind', 'triggerId']) {
         assert.equal(response.body.run[field], null, field);
       }
 
       for (const field of [
+        'queueProvider', 'queueName', 'queueJobId', 'idempotencyKey', 'lastError', 'metadata',
         'startedAt', 'finishedAt', 'processingToken', 'processingOwnerId', 'processingLeaseExpiresAt',
       ]) {
-        assert(!Object.hasOwn(response.body.run, field), `${field} is omitted by the DAO`);
+        assert(!Object.hasOwn(response.body.run, field), `${field} is omitted from status`);
       }
 
       assertContractResponse(executionRunHttpContract, '/{runId}', 'get', response);
     });
   }
 
-  it('lists database-backed execution history with a null idempotency key and error', async () => {
+  it('keeps worker diagnostics in persistence and out of execution history', async () => {
     const dao = new KnexExecutionRunDao(database);
 
     await dao.createRun({
@@ -294,15 +294,21 @@ describe('Persisted HTTP responses match OpenAPI contracts', () => {
       status: 'succeeded',
       triggerKind: 'task',
       triggerId: 'task-1',
+      idempotencyKey: 'internal-key',
+      lastError: 'internal-diagnostics',
     });
 
     const service = new ExecutionRunAppServiceImpl(new ExecutionRunRepositoryImpl(dao));
-    const app = authenticatedApp(new ExecutionRunRouter(new ExecutionRunController(service)).router);
+    const app = authenticatedApp(new ExecutionRunRouter(new ExecutionRunController(service), new AdminAuthorizationMiddlewareImpl()).router, 'admin');
 
     const response = await request(app).get('/').query({ triggerKind: 'task', triggerId: 'task-1' }).expect(200);
 
-    assert.equal(response.body.runs[0].idempotencyKey, null);
-    assert.equal(response.body.runs[0].lastError, null);
+    assert.equal(response.body.runs[0].id, 'execution-1');
+    assert(!Object.hasOwn(response.body.runs[0], 'idempotencyKey'));
+    assert(!Object.hasOwn(response.body.runs[0], 'lastError'));
+    const persisted = await service.getRunById('execution-1');
+    assert.equal(persisted?.idempotencyKey, 'internal-key');
+    assert.equal(persisted?.lastError, 'internal-diagnostics');
     assertContractResponse(executionRunHttpContract, '/', 'get', response);
   });
   it('lists GitHub repositories through the enabled owner route', async () => {

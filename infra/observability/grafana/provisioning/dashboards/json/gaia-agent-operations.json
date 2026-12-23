@@ -9,6 +9,7 @@
     "inference"
   ],
   "links": [
+    { "type": "link", "title": "Agent Teams", "url": "/d/gaia-agent-teams", "keepTime": true },
     { "type": "link", "title": "Experience and reliability", "url": "/d/gaia-agent-reliability", "keepTime": true },
     { "type": "link", "title": "Run scheduling", "url": "/d/gaia-runs-scheduling-overview", "keepTime": true },
     { "type": "link", "title": "Voice and automation", "url": "/d/gaia-agent-channels", "keepTime": true },

@@ -5,13 +5,12 @@ import CoreTypes from '../../../../di/types.js';
 import type { LLMResponse, LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import type { LLMExecutionEvent } from '../../../../../domain/models/messages/MessageEvent.js';
 import { classifyAIExecutionFailure, createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
-import { SubagentWaitSuspended } from '../../../../../domain/errors/SubagentWaitSuspended.js';
-import { VoiceContextSuspended } from '../../../../../domain/errors/VoiceContextSuspended.js';
+import { isRunControlSignal } from '../../execution/RunControlSignal.js';
 import { BaseLLMProvider } from '../../base/BaseLLMProvider.js';
 import { PortableContextAdapter, CONTEXT_SUMMARY_INSTRUCTIONS } from '../../context/PortableContextAdapter.js';
 import { responsesContextCodec } from '../../context/codecs/PortableContextCodecs.js';
 import { estimateResponsesRequestTokens } from '../../context/counting/ResponsesContextTokenEstimator.js';
-import { providerOutputTokens, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
+import { contextSummaryOutputCap, providerOutputTokens, reserveContextSummary } from '../../execution/ModelRequestPolicy.js';
 import { responseUsage } from '../../../../services/chat/ProviderRequestUsage.js';
 import { ResponsesApiStreamService } from '../../../../services/chat/ResponsesApiStreamService.js';
 import { OpenAIResponsesApiMessageMapper } from '../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js';
@@ -72,6 +71,7 @@ export class TogetherLLMProvider extends BaseLLMProvider {
 
     // Together does not expose the native token-count or compact endpoints.
     const contextAdapter = new PortableContextAdapter(model.maxContextLength, maxTokens, responsesContextCodec, {
+      maxSummaryOutputTokens: contextSummaryOutputCap(model.maxOutputTokens, maxTokens, options.toolExecutionContext),
       countTokens: items => Promise.resolve(estimateResponsesRequestTokens({
         model: model.providerModel,
         input: [...items],
@@ -174,7 +174,7 @@ export function togetherResponsesRequest(request: Responses.ResponseCreateParams
 }
 
 function normalizeTogetherError(error: unknown): Error {
-  if (error instanceof SubagentWaitSuspended || error instanceof VoiceContextSuspended
+  if (isRunControlSignal(error)
     || (error instanceof Error && error.name === 'AbortError')) return error;
 
   return createAIExecutionFailure(classifyAIExecutionFailure(error).code);

@@ -11,4 +11,15 @@ export const ImageGenerationRequestSchema = z.object({
   size: z.string().max(32).optional(),
 });
 
-export const layerDocumentRequest = z.object({ sourceMediaId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) }).strict();
+const mediaId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
+
+export const layerDocumentRequest = z.union([
+  z.object({ sourceMediaId: mediaId, layerDocumentId: mediaId }).strict(),
+  z.object({ sourceMediaId: mediaId }).strict(),
+  z.object({
+    sourceMediaId: mediaId,
+    model: z.string().trim().min(1).max(160),
+    prompt: z.string().trim().max(1000).optional(),
+    editableText: z.boolean().optional(),
+  }).strict(),
+]);

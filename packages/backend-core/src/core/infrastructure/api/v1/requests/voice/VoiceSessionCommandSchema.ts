@@ -22,7 +22,7 @@ export const VoiceSessionCommandSchema = z.discriminatedUnion('type', [
       recoverSessionId: id.optional(),
       delegationMode: z.enum(['client', 'responses']).optional(),
       voiceInstructions: z.string().trim().max(8_000).nullish(),
-      clientCapabilities: z.object({ transports: z.array(z.enum(['websocket', 'webrtc'])).min(1).max(2), subagents: z.boolean().optional() }).strict().optional(),
+      clientCapabilities: z.object({ transports: z.array(z.enum(['websocket', 'webrtc'])).min(1).max(2), subagents: z.boolean().optional(), agentTeams: z.boolean().optional() }).strict().optional(),
       tools: z.array(z.object({ name: id }).strict()).nullish()
     }).strict()
   }).strict(),

@@ -1,4 +1,7 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import { TeamObserver } from './TeamObserver.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import type { Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import CoreTypes from '../../../di/types.js';
@@ -9,16 +12,37 @@ import type {
 } from '../../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import type { SubagentScheduling } from '../../../../domain/models/subagents/SubagentScheduling.js';
 import { KnexSubagentUsageLedger } from './KnexSubagentUsageLedger.js';
+import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunExecutionSettings.js';
+import type { SubagentWaitRequest, SubagentWaitDelivery, SubagentWaitSelection } from '../../../../domain/models/subagents/Subagent.js';
+import { assertRunExecutionFence } from '../../dao/knex/RunExecutionFence.js';
+import { readySubagentWaits, saveSubagentWaitDelivery, selectSubagentWait } from './KnexSubagentWait.js';
+import { agentTeamFinalization, linkTeamAssignment } from './agentTeamFinalization.js';
+import type { RecoverableSubagentFinalization, SubagentCompletion, SubagentFinalization } from '../../../../domain/models/subagents/Subagent.js';
+import { classifyStoredAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
+import { assertNoResolvedMediaForPersistence } from '../../../../domain/services/media/DurableMediaGuard.js';
 import { KnexSubagentScheduler } from './KnexSubagentScheduler.js';
 
 type Row = Record<string, unknown>;
 const decode = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
 
+function observedReadiness(row: Row, wait: SubagentWait, now: Date): Date | undefined {
+  if (row.missingClock || (row.editWake && wait.reason === 'tool_wait')) return;
+
+  const candidates = [wait.timeoutAt, row.reportAt, wait.matchMode === 'any' && row.firstUnseen,
+    !row.unfinished && row.lastCompletion].filter(Boolean).map(value => new Date(value as string | number).getTime());
+  const ready = Math.max(wait.createdAt.getTime(), Math.min(...candidates));
+
+  return ready <= now.getTime() ? new Date(ready) : undefined;
+}
+
 @injectable()
 export class KnexSubagentRepository implements SubagentRepository {
   private readonly scheduler = new KnexSubagentScheduler();
 
-  constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+  constructor(
+    @inject(CoreTypes.KnexClient) private readonly db: Knex,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
+  ) {}
 
   async assertExecutionBudgetActive(userId: string, runId: string, now: Date): Promise<void> {
     const run = await this.db('runs').where({ id: runId, userId }).first('id', 'rootRunId');
@@ -52,8 +76,13 @@ export class KnexSubagentRepository implements SubagentRepository {
     return new KnexSubagentUsageLedger(this.db).extend(userId, runId, input);
   }
 
-  async beginParentFinalization(userId: string, parentRunId: string, now: Date): Promise<string[]> {
+  async beginParentFinalization(userId: string, parentRunId: string, now: Date, completion?: SubagentCompletion,
+    authority?: RunExecutionAuthority): Promise<SubagentFinalization> {
     return await this.db.transaction(async trx => {
+      if (authority) {
+        if (authority.runId !== parentRunId) throw new SubagentStateError('not_found');
+        await assertRunExecutionFence(trx, authority);
+      }
       const accepting = await this.lockParent(trx, trx('runs').where({ id: parentRunId, userId }).select('id'));
 
       if (!accepting) throw new SubagentStateError('parent_closed');
@@ -67,14 +96,43 @@ export class KnexSubagentRepository implements SubagentRepository {
         .leftJoin('subagent_observations as o', join => join.on('o.childRunId', 'a.runId').andOn('o.parentRunId', 'a.parentRunId').andOn('o.userId', 'a.userId'))
         .where({ 'a.parentRunId': parentRunId, 's.userId': userId, 'a.userId': userId })
         .where(builder => builder.whereNull('o.childRunId').orWhereNull('r.status').orWhereNotIn('r.status', ['completed', 'failed', 'cancelled']))
-        .orderBy('a.createdAt').limit(100).select('a.runId');
+        .orderBy('a.createdAt').orderBy('a.runId').limit(100).select('a.runId');
 
-      if (outstanding.length) return outstanding.map(row => String(row.runId));
+      if (outstanding.length) return { kind: 'join', childRunIds: outstanding.map(row => String(row.runId)) };
+
+      const team = await agentTeamFinalization(trx, userId, parentRunId, now, new TeamObserver(this.db, this.metrics));
+      if (team) {
+        const id = { userId, parentRunId };
+        const prior = await trx('subagent_finalizations').where(id).first();
+        if (prior?.completion && prior.decisionRevision == null)
+          return { kind: 'sealed', completion: decode<SubagentCompletion>(prior.completion) };
+        if (!completion) throw new Error('Team finalization requires the proposed answer');
+        assertNoResolvedMediaForPersistence(completion);
+        if (team.kind === 'needs_decision' && prior?.decisionRevision === team.revision && prior.decisionCheckpointId)
+          throw classifyStoredAIExecutionFailure('team_decision_required');
+
+        // Store the canonical candidate atomically with the seal or pending decision.
+        // A crash before the continuation is linked can then repeat the handoff safely.
+        await trx('subagent_finalizations').insert({ ...id, completion: JSON.stringify(completion),
+          decisionRevision: team.kind === 'needs_decision' ? team.revision : null,
+          decisionObservation: team.kind === 'needs_decision' ? team.observation : null,
+          decisionCheckpointId: null }).onConflict('parentRunId').merge();
+        if (team.kind === 'needs_decision') return team;
+      }
 
       await trx('subagent_roots').where({ rootRunId: parentRunId, userId }).update({ admissionClosedAt: now });
 
-      return [];
+      return team ? { kind: 'sealed', completion } : { kind: 'sealed' };
     });
+  }
+
+  async recoverFinalization(userId: string, parentRunId: string): Promise<RecoverableSubagentFinalization | undefined> {
+    const row = await this.db('subagent_finalizations').where({ userId, parentRunId })
+      .whereNull('decisionCheckpointId').whereNotNull('completion').first();
+    if (!row) return undefined;
+    const completion = decode<SubagentCompletion>(row.completion);
+    if (row.decisionRevision == null) return { kind: 'sealed', completion };
+    return { kind: 'needs_decision', revision: row.decisionRevision, observation: row.decisionObservation, completion };
   }
 
   async create(subagent: Subagent, input: AdmitSubagentInput, limits: SubagentLimits = { maxTotal: null, maxConcurrent: 3, maxDepth: 1 }): Promise<SubagentAdmissionResult> {
@@ -430,9 +488,35 @@ export class KnexSubagentRepository implements SubagentRepository {
     });
   }
 
-  async parkWait(wait: SubagentWait): Promise<void> {
+  selectWait(request: SubagentWaitRequest, authority?: RunExecutionAuthority): Promise<SubagentWaitSelection> {
+    return selectSubagentWait(this.db, request, authority);
+  }
+
+  saveWaitDelivery(request: SubagentWaitRequest, delivery: SubagentWaitDelivery, authority?: RunExecutionAuthority) {
+    return saveSubagentWaitDelivery(this.db, request, delivery, authority);
+  }
+
+  async parkWait(wait: SubagentWait, authority?: RunExecutionAuthority): Promise<void> {
     await this.db.transaction(async trx => {
-      const row = { ...wait, childRunIds: JSON.stringify(wait.childRunIds), timeoutAt: wait.timeoutAt?.getTime() ?? null };
+      if (authority) {
+        if (authority.runId !== wait.parentRunId) throw new SubagentStateError('not_found');
+        await assertRunExecutionFence(trx, authority);
+      }
+
+      if (wait.checkpointId && !await trx('run_approval_checkpoints')
+        .where({ id: wait.checkpointId, runId: wait.parentRunId, status: 'context_wait' }).first('id')) {
+        throw new SubagentStateError('parent_closed');
+      }
+
+      const { decisionRevision, ...registration } = wait;
+      if (decisionRevision !== undefined) {
+        const linked = await trx('subagent_finalizations').where({ userId: wait.userId, parentRunId: wait.parentRunId,
+          decisionRevision }).whereNull('decisionCheckpointId')
+          .update({ decisionCheckpointId: wait.checkpointId, completion: null, decisionObservation: null });
+        if (!linked) throw new SubagentStateError('parent_closed');
+      }
+      const row = { ...registration, reason: wait.reason ?? 'tool_wait', matchMode: wait.matchMode ?? 'all',
+        checkpointId: wait.checkpointId ?? null, childRunIds: JSON.stringify(wait.childRunIds), timeoutAt: wait.timeoutAt?.getTime() ?? null };
       await trx('subagent_waits').insert(row).onConflict('parentRunId').ignore();
       const changed = await trx('subagent_waits').where({ parentRunId: wait.parentRunId, userId: wait.userId }).update(row);
       if (!changed) throw new SubagentStateError('not_found');
@@ -451,18 +535,39 @@ export class KnexSubagentRepository implements SubagentRepository {
     await this.db('subagent_waits').where({ userId, parentRunId }).del();
   }
 
+  async isWaitReady(userId: string, parentRunId: string, now: Date, source?: 'execution'): Promise<boolean> {
+    let observe = false;
+    recordTelemetry(() => { observe = source === 'execution' && this.metrics?.isEnabled?.() === true; });
+
+    const row = await readySubagentWaits(this.db, now, observe)
+      .where({ 'w.userId': userId, 'w.parentRunId': parentRunId })
+      .first(observe ? 'w.*' : 'w.checkpointId');
+    if (!row) return false;
+
+    if (row.checkpointId) {
+      const checkpoint = await this.db('run_approval_checkpoints')
+        .where({ id: row.checkpointId, runId: parentRunId, status: 'context_wait' }).first('id');
+      if (!checkpoint) return false;
+    }
+
+    // Polls, hints and re-dispatches can all see the same ready row. Only time the engine check.
+    if (observe) {
+      recordTelemetry(() => {
+        const ready = observedReadiness(row, this.wait(row), now);
+        if (ready) this.metrics?.recordHistogram('gaia.subagents.parent_wakeup', (now.getTime() - ready.getTime()) / 1000);
+      });
+    }
+
+    return true;
+  }
+
   async listReadyWaits(now: Date, limit: number): Promise<SubagentWait[]> {
-    const rows = await this.db('subagent_waits as w').where(builder => builder
-      .where('w.timeoutAt', '<=', now.getTime())
-      .orWhereExists(this.db('subagent_reports as p').join('subagent_wait_runs as d', join =>
-        join.on('d.childRunId', 'p.childRunId').andOn('d.parentRunId', 'p.parentRunId'))
-        .whereRaw('?? = ??', ['p.parentRunId', 'w.parentRunId'])
-        .whereRaw('?? = ??', ['p.userId', 'w.userId']).whereNull('p.deliveredBy'))
-      .orWhereNotExists(this.db('subagent_wait_runs as d')
-        .leftJoin('runs as r', 'r.id', 'd.childRunId').whereRaw('?? = ??', ['d.parentRunId', 'w.parentRunId'])
-        .where(nested => nested.whereNull('r.id').orWhereNotIn('r.status', ['completed', 'failed', 'cancelled']))))
+    const rows = await readySubagentWaits(this.db, now)
+      .where(q => q.whereNull('w.checkpointId').orWhereExists(this.db('runs as parent')
+        .whereRaw('?? = ??', ['parent.id', 'w.parentRunId']).whereRaw('?? = ??', ['parent.userId', 'w.userId'])
+        .where('parent.statusDetail', 'waiting_for_subagents')))
       .orderBy('w.createdAt').limit(Math.max(1, Math.min(limit, 100))).select('w.*');
-    return rows.map(row => this.wait(row));
+    return rows.map((row: Row) => this.wait(row));
   }
 
   async getObservedRunIds(userId: string, parentRunId: string): Promise<string[]> {
@@ -554,11 +659,16 @@ export class KnexSubagentRepository implements SubagentRepository {
       createdAt: input.now,
       updatedAt: input.now,
     });
+    const teamCommit = input.teamOperation
+      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId, new TeamObserver(this.db, this.metrics))
+      : undefined;
+
     await this.updateSubagent(trx, row, { nextSequence: Number(row.nextSequence) + 1, latestRunId: input.runId }, input.now);
 
     return {
       subagent: (await this.getWithin(trx, input.subagentId))!,
       admission: this.admission(admission),
+      ...(teamCommit && { teamCommit }),
       replayed: false
     };
   }
@@ -672,6 +782,9 @@ export class KnexSubagentRepository implements SubagentRepository {
   private wait(row: Row): SubagentWait {
     return {
       userId: String(row.userId), parentRunId: String(row.parentRunId), childRunIds: decode(row.childRunIds),
+      reason: row.reason === 'join' ? 'join' : 'tool_wait',
+      matchMode: row.matchMode === 'any' ? 'any' : 'all',
+      checkpointId: typeof row.checkpointId === 'string' ? row.checkpointId : undefined,
       createdAt: new Date(row.createdAt as string | Date), timeoutAt: row.timeoutAt ? new Date(Number(row.timeoutAt)) : undefined,
     };
   }

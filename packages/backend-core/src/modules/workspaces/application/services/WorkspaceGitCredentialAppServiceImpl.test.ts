@@ -26,6 +26,16 @@ describe("WorkspaceGitCredentialAppServiceImpl", () => {
 
   afterEach(() => sandbox.restore());
 
+  it('never grants generic credentials to local Docker, including old runs with no Computer', async () => {
+    for (const inputRun of [
+      { durable: false }, { durable: true }, { durable: true, computerId: 'pc', gui: true },
+    ]) {
+      workspaceRuns.verifyRunTokenAndGetRun.resolves({ ...activeRun(), runnerProvider: 'docker', ...inputRun });
+      await expect(service.issueCredential(input())).to.be.rejectedWith(WorkspaceGitCredentialError);
+    }
+    sinon.assert.notCalled(githubCredentials.resolve);
+  });
+
   it("returns a human-scoped credential for clone", async () => {
     const expiresAt = new Date("2026-08-16T18:00:00.000Z");
     githubCredentials.resolve.resolves({ token: "github-user-token", expiresAt, strategy: "github_app_user" });
@@ -172,6 +182,26 @@ describe('isolated private clone authorization', () => {
       .to.be.rejectedWith(WorkspaceGitCredentialError);
     sinon.assert.notCalled(provider);
   });
+  it('binds an ephemeral local supervisor to generation one and denies older credential formats', async () => {
+    const { service, verify, route, provider } = owners();
+    const run = { id: 'workspace', userId: 'user', parentRunId: 'parent', runnerProvider: 'docker', durable: false };
+    const approval = { ...current, run, localSupervisor: true };
+    const nested = { ...request, intent: { ...intent, directory: 'nested/'.repeat(45) + 'repo' } };
+    verify.resolves(approval);
+    const result = await service.authorizeIsolatedClone('local', nested);
+    expect(result.generation).to.equal(1);
+    expect(route.firstCall.args[0].workspaceExpectation).to.deep.equal({
+      workspaceId: run.id, userId: run.userId, parentRunId: run.parentRunId, generation: 1,
+    });
+    await expect(service.authorizeIsolatedClone('local', { ...nested, phase: 'deliver', parentRunId: 'parent', generation: 2 }))
+      .to.be.rejectedWith(WorkspaceGitCredentialError);
+    verify.resolves({ ...approval, localSupervisor: false });
+    await expect(service.authorizeIsolatedClone('old', request)).to.be.rejectedWith(WorkspaceGitCredentialError);
+    verify.resolves(current);
+    await expect(service.authorizeIsolatedClone('machine', nested)).to.be.rejectedWith(WorkspaceGitCredentialError);
+    sinon.assert.calledOnce(provider);
+  });
+
   it('refuses publication if profile eligibility changes during resolution',async()=>{
     const {service,eligibility}=owners();
     eligibility.onSecondCall().returns(false);
@@ -267,7 +297,8 @@ function activeRun(): WorkspaceRun {
     userId: "user-1",
     status: "running",
     runnerImage: "workspace-executor",
-    runnerProvider: "docker",
+    runnerProvider: "kubernetes",
+    durable: true,
     createdAt: new Date(),
   };
 }

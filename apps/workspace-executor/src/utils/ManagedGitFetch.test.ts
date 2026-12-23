@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFile, type ExecFileException } from 'node:child_process';
-import { cp, link, mkdir, mkdtemp, readFile, readdir, rename, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { ActionContext } from '@gaia-framework/action-executor-core';
 import type { GitExecFile } from './index.js';
 import { managedGitEnvironment } from './ManagedGitCommand.js';
-import { executeManagedFetch, type ManagedFetchInput } from './ManagedGitFetch.js';
+import { executeManagedFetch, importManagedFetch, observeManagedFetch, type ManagedFetchInput } from './ManagedGitFetch.js';
 import { executeManagedPush } from './ManagedGitPush.js';
 import { createGitActions } from '../actions/index.js';
 
@@ -33,6 +33,34 @@ function rawGit(args: readonly string[], cwd: string, env = managedGitEnvironmen
     ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], { cwd, env, encoding: 'utf8' },
     (error, stdout, stderr) => error ? reject(Object.assign(error, { stdout, stderr })) : resolve(stdout)));
 }
+
+test('Local Docker observes all retained tracking refs and refuses a stale ref change before import', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'gaia-retained-tracking-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = path.join(root, '.git');
+  for (const directory of ['objects/pack', 'objects/info', 'refs']) await mkdir(path.join(git, directory), { recursive: true });
+  await writeFile(path.join(git, 'HEAD'), 'ref: refs/heads/main\n');
+  await writeFile(path.join(git, 'config'), '[core]\nrepositoryformatversion = 0\nbare = false\n');
+  const oid = 'a'.repeat(40);
+  const refs = Array.from({ length: 256 }, (_, index) => `${oid} refs/remotes/origin/pr-${index}\n`).join('');
+  const retained = 'refs/remotes/origin/release/a+b';
+  const setTracking = (tip: string) => writeFile(path.join(git, 'packed-refs'), refs + `${tip} ${retained}\n`);
+  await setTracking(oid);
+  const input: ManagedFetchInput = {
+    root, cwd: root, repoUrl: URL, remote: 'origin', localDocker: true,
+    readCredential: async () => assert.fail('No remote access during observation'),
+    executeGit: (_binary, args, options, callback) => {
+      void rawGit(args, options.cwd, options.env).then(stdout => callback(null, stdout, ''), error => callback(error, '', ''));
+    },
+  };
+  const original = await observeManagedFetch(input);
+  assert.equal(Object.keys(original.tracking).length, 257);
+  assert.equal(original.tracking[retained], oid);
+  await assert.rejects(observeManagedFetch({ ...input, localDocker: false }), /tracking ref limit/);
+  await setTracking('b'.repeat(40));
+  await assert.rejects(importManagedFetch(input, original, 'main', oid, 'unused.bundle', () => assert.fail('Unexpected import')),
+    /tracking refs changed before delivery/);
+});
 
 async function fixture() {
   const base = process.env.GAIA_MANAGED_GIT_FIXTURE_ROOT ?? path.join(tmpdir(), 'gaia-managed-fetch-draft');

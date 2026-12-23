@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate as yieldToIo } from "node:timers/promises";
 import { inject, injectable } from "inversify";
 import type { Knex } from "knex";
 import pgvector from "pgvector";
@@ -6,13 +7,16 @@ import type { EmbeddingMetric } from "../../../../domain/models/embeddings/Embed
 import type {
   ConversationRecallCanonicalConversation,
   ConversationRecallChunk,
+  ConversationRecallChunkDraft,
   ConversationRecallEmbeddingLease,
   ConversationRecallIndexLease,
   ConversationRecallProjectionStats,
 } from "../../../../domain/models/conversation-recall/ConversationRecall.js";
 import type { ConversationRecallIndexRepository } from "../../../../domain/ports/repositories/conversations/ConversationRecallIndexRepository.js";
+import { sanitizeConversationRecallTitle } from "../../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
 import CoreTypes from "../../../di/types.js";
 import type { ConversationRecallMutationRecorder } from "./KnexConversationRecallMutationRecorder.js";
+import { retireConversationRecallRevisions } from "./retireConversationRecallRevisions.js";
 
 interface IndexStateRow {
   conversationId: string;
@@ -31,6 +35,8 @@ interface IndexStateRow {
   leaseExpiresAt?: Date | string | null;
   updatedAt: Date | string;
 }
+
+type Publication = Parameters<ConversationRecallIndexRepository["publishLexicalRevision"]>[0];
 
 @injectable()
 export class KnexConversationRecallIndexRepository implements ConversationRecallIndexRepository {
@@ -166,6 +172,54 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
     });
   }
 
+  async openRebuild(lease: ConversationRecallIndexLease) {
+    const { conversationId, activeLexicalRevision: revision, dirtyFromSequence } = lease;
+    const conversation = await this.knexClient("conversations").where({ id: conversationId, fresh: false }).first();
+    if (!conversation) return null;
+    let fromSequence = 1;
+    let prefixLength = 0;
+    if (!lease.fullRebuildRequired && revision !== undefined && dirtyFromSequence !== undefined) {
+      // A corrected, inserted or newly excluded user message may join the preceding turn.
+      // Back up beyond that turn and its overlap, never starting inside a split message.
+      const before = (sequence: number) => this.knexClient("conversation_recall_revision_chunks as r")
+        .join("conversation_recall_chunks as c", "c.id", "r.chunkId")
+        .join("conversation_recall_chunk_sources as src", "src.chunkId", "c.id")
+        .where({ "r.conversationId": conversationId, "r.revision": revision, "src.ordinal": 0,
+          "src.role": "user", "src.startOffset": 0 })
+        .where("c.endSequence", "<", sequence)
+        .whereRaw('src."sequence" = c."startSequence"')
+        .orderBy("r.ordinal", "desc")
+        .first("r.ordinal", "c.startSequence", "c.title");
+      const preceding = await before(dirtyFromSequence);
+      const boundary = preceding && await before(Number(preceding.startSequence));
+      if (boundary && boundary.title === sanitizeConversationRecallTitle(conversation.title)) {
+        fromSequence = Number(boundary.startSequence);
+        prefixLength = Number(boundary.ordinal);
+      }
+    }
+    return { conversation, pages: this.canonicalPages(conversationId, fromSequence), prefixLength };
+  }
+
+  private async *canonicalPages(conversationId: string, fromSequence: number) {
+    const pageSize = 128;
+    let cursor = fromSequence;
+    for (;;) {
+      const rows = await this.knexClient("messages")
+        .select("id", "sequence", "role", "content", "timestamp", "conversationId")
+        .where({ conversationId }).where("sequence", ">=", cursor)
+        .orderBy("sequence", "asc").limit(pageSize);
+      if (!rows.length) return;
+      yield rows.map(mapCanonicalMessage);
+      if (rows.length < pageSize) return;
+      const last = Number(rows.at(-1).sequence);
+      if (!Number.isSafeInteger(last) || last < cursor) throw new Error("Invalid conversation sequence");
+      cursor = last + 1;
+      // SQLite can settle every query in the microtask queue. Give lease
+      // renewals and incoming requests a turn between bounded reads.
+      if (!this.isPostgres) await yieldToIo();
+    }
+  }
+
   async getCanonicalConversation(conversationId: string): Promise<ConversationRecallCanonicalConversation | null> {
     const conversation = await this.knexClient("conversations").where({ id: conversationId, fresh: false }).first();
     if (!conversation) return null;
@@ -175,14 +229,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
       .orderBy("timestamp", "asc");
     return {
       conversation,
-      messages: rows.map(row => ({
-        id: row.id,
-        sequence: row.sequence === null ? undefined : Number(row.sequence),
-        role: row.role,
-        content: typeof row.content === "string" ? JSON.parse(row.content) : row.content,
-        timestamp: new Date(row.timestamp),
-        conversationId: row.conversationId,
-      })),
+      messages: rows.map(mapCanonicalMessage),
     };
   }
 
@@ -209,86 +256,132 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
     return updated === 1;
   }
 
-  async publishLexicalRevision(input: Parameters<ConversationRecallIndexRepository["publishLexicalRevision"]>[0]): Promise<boolean> {
-    return this.knexClient.transaction(async transaction => {
-      const state = await transaction<IndexStateRow>("conversation_recall_index_state")
-        .where({ conversationId: input.lease.conversationId })
-        .first();
-      if (!state || Number(state.desiredRevision) !== input.lease.desiredRevision || state.leaseToken !== input.lease.leaseToken) return false;
-
-      const chunkIds = [...input.reusedChunkIds];
-      for (const draft of input.chunks) {
-        const identity = {
-          conversationId: draft.conversationId,
-          chunkerVersion: input.lease.chunkerVersion,
-          projectionSchemaVersion: input.lease.projectionSchemaVersion,
-          extractionPolicyVersion: input.lease.extractionPolicyVersion,
-          startSequence: draft.startSequence,
-          endSequence: draft.endSequence,
-          contentHash: draft.contentHash,
-        };
-        let row = await transaction("conversation_recall_chunks").where(identity).first("id");
-        if (!row) {
-          await transaction("conversation_recall_chunks").insert({
-            id: draft.id,
-            ...identity,
-            startedAt: draft.sources[0]?.timestamp ?? draft.timestamp,
-            endedAt: draft.timestamp,
-            title: draft.title,
-            body: draft.body,
-            embeddingText: draft.embeddingText,
-            tokenCount: draft.tokenCount,
-            sourceCount: draft.sources.length,
-            createdAt: input.publishedAt,
-          });
-          await transaction("conversation_recall_chunk_sources").insert(draft.sources.map((source, ordinal) => ({
-            chunkId: draft.id,
-            messageId: source.messageId,
-            ordinal,
-            sequence: source.sequence,
-            role: source.role,
-            messageTimestamp: source.timestamp,
-            contentHash: source.contentHash,
-            startOffset: source.startOffset,
-            endOffset: source.endOffset,
-          })));
-          row = { id: draft.id };
-        }
-        chunkIds.push(row.id);
+  private async storeBatch(
+    transaction: Knex.Transaction, input: Publication, drafts: readonly ConversationRecallChunkDraft[], start: number,
+    reused: readonly string[] = [],
+  ) {
+    const chunkIds = [...reused];
+    for (const draft of drafts) {
+      const identity = {
+        conversationId: draft.conversationId,
+        chunkerVersion: input.lease.chunkerVersion,
+        projectionSchemaVersion: input.lease.projectionSchemaVersion,
+        extractionPolicyVersion: input.lease.extractionPolicyVersion,
+        startSequence: draft.startSequence,
+        endSequence: draft.endSequence,
+        contentHash: draft.contentHash,
+      };
+      let row = await transaction("conversation_recall_chunks").where(identity).first("id");
+      if (!row) {
+        await transaction("conversation_recall_chunks").insert({
+          id: draft.id,
+          ...identity,
+          startedAt: draft.sources[0]?.timestamp ?? draft.timestamp,
+          endedAt: draft.timestamp,
+          title: draft.title,
+          body: draft.body,
+          embeddingText: draft.embeddingText,
+          tokenCount: draft.tokenCount,
+          sourceCount: draft.sources.length,
+          createdAt: input.publishedAt,
+        });
+        row = { id: draft.id };
+      } else {
+        // The visible excerpt may be unchanged even though a later part of
+        // this message changed. Refresh the canonical spans atomically.
+        await transaction("conversation_recall_chunk_sources").where({ chunkId: row.id }).del();
+        await transaction("conversation_recall_chunks").where({ id: row.id }).update({
+          startedAt: draft.sources[0]?.timestamp ?? draft.timestamp,
+          endedAt: draft.timestamp,
+          sourceCount: draft.sources.length,
+        });
       }
+      const chunkId = row.id;
+      await transaction("conversation_recall_chunk_sources").insert(draft.sources.map((source, ordinal) => ({
+        chunkId,
+        messageId: source.messageId,
+        ordinal,
+        sequence: source.sequence,
+        role: source.role,
+        messageTimestamp: source.timestamp,
+        contentHash: source.contentHash,
+        startOffset: source.startOffset,
+        endOffset: source.endOffset,
+      })));
+      chunkIds.push(chunkId);
+    }
 
-      await transaction("conversation_recall_revision_chunks")
-        .where({ conversationId: input.lease.conversationId, revision: input.lease.desiredRevision })
-        .del();
-      if (chunkIds.length > 0) {
-        await transaction("conversation_recall_revision_chunks").insert(chunkIds.map((chunkId, ordinal) => ({
-          conversationId: input.lease.conversationId,
-          revision: input.lease.desiredRevision,
-          ordinal,
-          chunkId,
-        })));
+    if (chunkIds.length > 0) {
+      await transaction("conversation_recall_revision_chunks").insert(chunkIds.map((chunkId, ordinal) => ({
+        conversationId: input.lease.conversationId,
+        revision: input.lease.desiredRevision,
+        ordinal: start + ordinal,
+        chunkId,
+      })));
+    }
+  }
+
+  async publishLexicalRevision(input: Publication): Promise<boolean> {
+    const { lease, rebuild } = input;
+    const { conversationId, desiredRevision: revision } = lease;
+    const current = async (trx: Knex.Transaction) => {
+      rebuild?.signal.throwIfAborted();
+      const query = trx("conversation_recall_index_state")
+        .where({ conversationId, desiredRevision: revision, leaseToken: lease.leaseToken });
+      if (this.isPostgres) query.forUpdate();
+      const state = await query.first("activeLexicalRevision");
+      return !!state && (state.activeLexicalRevision == null || Number(state.activeLexicalRevision) !== revision);
+    };
+    const clear = (trx: Knex.Transaction) => trx("conversation_recall_revision_chunks").where({ conversationId, revision }).del();
+
+    // Only active revision joins are searchable. Commit small, fenced batches to the unpublished
+    // revision so lease renewal and canonical writes can proceed between pages. A retry starts clean.
+    if (rebuild) {
+      let ordinal = rebuild.prefixLength;
+      if (!await this.knexClient.transaction(async trx => {
+        if (!await current(trx)) return false;
+        await clear(trx);
+        return true;
+      })) return false;
+      for await (const batch of rebuild.chunks) {
+        for (let offset = 0; offset < batch.length; offset += 64) {
+          const part = batch.slice(offset, offset + 64);
+          if (!await this.knexClient.transaction(async trx => {
+            if (!await current(trx)) return false;
+            await this.storeBatch(trx, input, part, ordinal);
+            return true;
+          })) return false;
+          ordinal += part.length;
+          if (!this.isPostgres) await yieldToIo();
+        }
+      }
+    }
+
+    return this.knexClient.transaction(async transaction => {
+      if (!await current(transaction)) return false;
+      if (!rebuild) {
+        await clear(transaction);
+        await this.storeBatch(transaction, input, input.chunks, 0, input.reusedChunkIds);
+      } else if (rebuild.prefixLength && lease.activeLexicalRevision !== undefined) {
+        await transaction.raw(`INSERT INTO "conversation_recall_revision_chunks" ("conversationId", "revision", "ordinal", "chunkId")
+          SELECT "conversationId", ?, "ordinal", "chunkId" FROM "conversation_recall_revision_chunks"
+          WHERE "conversationId" = ? AND "revision" = ? AND "ordinal" < ?`,
+          [revision, conversationId, lease.activeLexicalRevision, rebuild.prefixLength]);
       }
       const initialGenerationId = input.generationId ?? input.embeddingKey;
-      if (initialGenerationId && input.embeddingSpaceKey && input.embeddingModel && chunkIds.length > 0) {
-        const chunks = await transaction("conversation_recall_chunks").whereIn("id", chunkIds).select("id", "conversationId", "contentHash");
-        await transaction("conversation_recall_embeddings")
-          .insert(chunks.map(chunk => ({
-            chunkId: chunk.id,
-            conversationId: chunk.conversationId,
-            generationId: initialGenerationId,
-            embeddingSpaceKey: input.embeddingSpaceKey,
-            model: input.embeddingModel,
-            contentHash: chunk.contentHash,
-            status: "pending",
-            attemptCount: 0,
-            nextAttemptAt: input.publishedAt,
-            createdAt: input.publishedAt,
-            updatedAt: input.publishedAt,
-          })))
-          .onConflict(["chunkId", "generationId"])
-          .ignore();
+      if (initialGenerationId && input.embeddingSpaceKey && input.embeddingModel) {
+        await transaction.raw(`INSERT INTO "conversation_recall_embeddings"
+          ("chunkId", "conversationId", "generationId", "embeddingSpaceKey", "model", "contentHash",
+           "status", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt")
+          SELECT c."id", c."conversationId", ?, ?, ?, c."contentHash", 'pending', 0, ?, ?, ?
+          FROM "conversation_recall_revision_chunks" r JOIN "conversation_recall_chunks" c ON r."chunkId" = c."id"
+          WHERE r."conversationId" = ? AND r."revision" = ?
+          ON CONFLICT ("chunkId", "generationId") DO NOTHING`,
+          [initialGenerationId, input.embeddingSpaceKey, input.embeddingModel, input.publishedAt, input.publishedAt,
+            input.publishedAt, conversationId, revision]);
       }
 
+      rebuild?.signal.throwIfAborted();
       const updated = await transaction("conversation_recall_index_state")
         .where({
           conversationId: input.lease.conversationId,
@@ -380,6 +473,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
         })
         .join("conversations as origin", "origin.id", "e.conversationId").where("origin.fresh", false)
         .select("e.*", "c.embeddingText")
+        .whereExists(this.enabledParticipantSubquery(transaction, "e.conversationId", input.defaultEnabled))
         .where("e.generationId", generationId)
         .where("e.model", input.model)
         .whereRaw('e."contentHash" = c."contentHash"')
@@ -414,6 +508,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
             chunkId: candidate.chunkId,
             conversationId: candidate.conversationId,
             generationId: candidate.generationId,
+            embeddingSpaceKey: candidate.embeddingSpaceKey,
             model: candidate.model,
             contentHash: candidate.contentHash,
             embeddingText: candidate.embeddingText,
@@ -425,6 +520,28 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
       }
       return leases;
     });
+  }
+
+  async canProcessEmbedding(lease: ConversationRecallEmbeddingLease, defaultEnabled: boolean) {
+    // A lease may have waited behind multiple provider requests. Consent
+    // and revision membership must still hold at the point of dispatch.
+    const row = await this.knexClient("conversation_recall_embeddings as e")
+      .join("conversation_recall_index_state as s", "s.conversationId", "e.conversationId")
+      .join("conversation_recall_revision_chunks as r", function current() {
+        this.on("r.conversationId", "=", "s.conversationId")
+          .andOn("r.revision", "=", "s.activeLexicalRevision")
+          .andOn("r.chunkId", "=", "e.chunkId");
+      })
+      .where({
+        "e.chunkId": lease.chunkId,
+        "e.generationId": lease.generationId,
+        "e.leaseToken": lease.leaseToken,
+        "e.status": "processing",
+        "e.contentHash": lease.contentHash,
+      })
+      .whereExists(this.enabledParticipantSubquery(this.knexClient, "e.conversationId", defaultEnabled))
+      .first("e.chunkId");
+    return !!row;
   }
 
   async completeEmbedding(input: Parameters<ConversationRecallIndexRepository["completeEmbedding"]>[0]): Promise<boolean> {
@@ -593,6 +710,7 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
   }
 
   async deleteUnneededProjections(defaultEnabled: boolean, limit: number): Promise<number> {
+    await retireConversationRecallRevisions(this.knexClient);
     return this.knexClient.transaction(async transaction => {
       const rows = await transaction("conversation_recall_index_state as s")
         .select("s.conversationId")
@@ -601,10 +719,43 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
         .limit(limit);
       const ids = rows.map(row => row.conversationId);
       if (ids.length === 0) return 0;
-      await transaction("conversation_recall_chunks").whereIn("conversationId", ids).del();
+      if (!this.isPostgres) {
+        const remaining = await this.removeSqliteProjectionBatch(transaction, ids);
+        if (remaining) return 0;
+      } else {
+        await transaction("conversation_recall_chunks").whereIn("conversationId", ids).del();
+      }
       await transaction("conversation_recall_index_state").whereIn("conversationId", ids).del();
       return ids.length;
     });
+  }
+
+  // SQLite has one writer. Retire visibility before the first partial
+  // deletion, then recheck participant eligibility on every worker pass.
+  // If recall is re-enabled mid-cleanup, rebuild instead of serving holes.
+  private async removeSqliteProjectionBatch(transaction: Knex.Transaction, ids: string[]): Promise<boolean> {
+    const size = 256;
+    const chunks = await transaction("conversation_recall_chunks")
+      .whereIn("conversationId", ids).select("id").limit(size + 1);
+    const partial = chunks.length > size;
+    if (partial) {
+      await transaction("conversation_recall_index_state").whereIn("conversationId", ids).update({
+        activeLexicalRevision: null,
+        activeSemanticRevision: null,
+        activeSemanticGenerationId: null,
+        activeSemanticEmbeddingSpaceKey: null,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        fullRebuildRequired: true,
+        dirtyFromSequence: 1,
+        nextAttemptAt: new Date(),
+      });
+    }
+    if (chunks.length) {
+      await transaction("conversation_recall_chunks")
+        .whereIn("id", chunks.slice(0, size).map(chunk => chunk.id)).del();
+    }
+    return partial;
   }
 
   private enabledParticipantSubquery(database: Knex, conversationColumn: string, defaultEnabled: boolean): Knex.QueryBuilder {
@@ -655,6 +806,17 @@ export class KnexConversationRecallIndexRepository implements ConversationRecall
       createdAt: new Date(row.createdAt as string | Date),
     };
   }
+}
+
+function mapCanonicalMessage(row: Record<string, any>): ConversationRecallCanonicalConversation["messages"][number] {
+  return {
+    id: row.id,
+    sequence: row.sequence === null ? undefined : Number(row.sequence),
+    role: row.role,
+    content: typeof row.content === "string" ? JSON.parse(row.content) : row.content,
+    timestamp: new Date(row.timestamp),
+    conversationId: row.conversationId,
+  };
 }
 
 function embeddingSimilarity(left: readonly number[], right: readonly number[], metric: EmbeddingMetric): number {

@@ -1074,6 +1074,14 @@ const SubagentCumulativeLimitSchema = z.preprocess(value => {
 const RunsSchema = z.object({
   subagents: z.object({
     enabled: zBool.default(true),
+    teams: z.object({
+      enabled: zBool.default(false),
+      messaging: zBool.default(false),
+      maxTasks: zNum.pipe(z.number().int().min(1).max(64)).default(32),
+      maxDependencies: zNum.pipe(z.number().int().min(1).max(256)).default(96),
+      maxAttempts: zNum.pipe(z.number().int().min(1).max(5)).default(3),
+      maxNotes: zNum.pipe(z.number().int().min(1).max(128)).default(32),
+    }).strict().optional(),
     maxConcurrent: zNum.pipe(z.number().int().min(1).max(32)).default(3),
     maxTotal: SubagentCumulativeLimitSchema.default(8),
     scheduling: z.object({
@@ -1692,6 +1700,12 @@ const ToolsSchema = z.object({
   }).passthrough().default({ enabled: true }),
 
   capabilities: z.record(z.string(), ToolCapability).default({}),
+  puppeteer: z.object({
+    requireSandbox: zBool.optional()
+      .describe("Require a sandboxed Chromium launch even in production Linux containers."),
+    blockedCidrs: z.array(z.union([z.cidrv4(), z.cidrv6()])).optional()
+      .describe("Additional IPv4 or IPv6 networks the Puppeteer browser must never contact."),
+  }).strict().optional(),
   web: z.object({
     provider: z.enum(["tavily"]).default("tavily"),
     firecrawlFallbackEnabled: zBool.default(false),
@@ -2510,6 +2524,12 @@ export const BackendConfigSchema = z.object({
     shadow: zBool.default(false),
   }).strict().optional(),
   memory: MemorySchema.optional(),
+  conversationNavigation: z.object({
+    pins: zBool.default(true),
+    paging: zBool.default(true),
+    budgetedHistory: zBool.default(true),
+    continuation: zBool.default(true),
+  }).strict().optional(),
   conversationRecall: ConversationRecallSchema.optional(),
   codeReview: CodeReviewSchema.optional(),
   toolApprovals: ToolApprovalsSchema.optional(),

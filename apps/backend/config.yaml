@@ -525,6 +525,13 @@ runs:
   subagents:
     # Disable new admissions only; accepted Runs retain coordination and reporting.
     enabled: ${SUBAGENTS_ENABLED:-true}
+    teams:
+      enabled: ${AGENT_TEAMS_ENABLED:-false}
+      messaging: ${AGENT_TEAM_MESSAGING_ENABLED:-false}
+      maxTasks: ${AGENT_TEAM_MAX_TASKS:-32}
+      maxDependencies: ${AGENT_TEAM_MAX_DEPENDENCIES:-96}
+      maxAttempts: ${AGENT_TEAM_MAX_ATTEMPTS:-3}
+      maxNotes: ${AGENT_TEAM_MAX_NOTES:-32}
     maxConcurrent: ${SUBAGENTS_MAX_CONCURRENT:-3}
     maxTotal: ${SUBAGENTS_MAX_TOTAL:-8}
     scheduling:
@@ -594,6 +601,13 @@ memory:
     maxAttempts: ${MEMORY_INDEXING_MAX_ATTEMPTS:-8}
 
 # Source-grounded, read-only retrieval from authorized past conversations.
+# Deployment controls. Disabling a reader or pins preserves stored data.
+conversationNavigation:
+  pins: ${CONVERSATION_PINS_ENABLED:-true}
+  paging: ${CONVERSATION_PAGING_ENABLED:-true}
+  budgetedHistory: ${CONVERSATION_BUDGETED_HISTORY_ENABLED:-true}
+  continuation: ${CONVERSATION_CONTINUATION_ENABLED:-true}
+
 conversationRecall:
   # Deployment-wide availability. When false, preferences and tools report recall unavailable.
   enabled: ${CONVERSATION_RECALL_ENABLED:-true}
@@ -1147,6 +1161,12 @@ tools:
       enabled: ${LOCAL_AGENT_TOOL_ENABLED:-false}
     approval_demo:
       enabled: ${APPROVAL_DEMO_TOOL_ENABLED:-true}
+
+  puppeteer:
+    # Set true on Linux hosts that support sandboxed Chromium in production.
+    requireSandbox: false
+    # Add site-specific networks to the browser's built-in public-address restrictions.
+    blockedCidrs: []
 
   # Uses the existing Run duration and tool-iteration limits. Optional spending
   # caps count every paid primary/fallback attempt and are never reset by replay.

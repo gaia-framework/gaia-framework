@@ -3,17 +3,47 @@ import sinon from 'sinon';
 import { ConfigService } from '@gaia-framework/config';
 import { createWorkspaceExecutionProfiles } from './WorkspaceExecutionProfileConfig.js';
 
+const original = { profileId: 'legacy-docker', provider: 'docker' as const,
+  profileRevision: 'fc16336df70899bb114e5420361fc1b6302ea8b2a7ce0e5eff9beb60c29f28a0' };
+
 describe('Workspace execution profile configuration', () => {
   it('creates a compatible Docker profile when new configuration is absent', () => {
     const config = sinon.createStubInstance(ConfigService);
-    const profile = createWorkspaceExecutionProfiles(config).resolveAdmission();
-    assert.equal(profile.id, 'legacy-docker');
+    const registry = createWorkspaceExecutionProfiles(config);
+    const profile = registry.resolveAdmission();
+    assert.equal(profile.id, 'local-docker');
     assert.equal(profile.provider, 'docker');
     assert.equal(profile.capabilities.storageKind, 'docker-volume');
     assert.equal(profile.capabilities.isolation, 'host-container');
-    assert.equal(profile.revision, 'fc16336df70899bb114e5420361fc1b6302ea8b2a7ce0e5eff9beb60c29f28a0');
+    assert.notEqual(profile.revision, original.profileRevision);
+    assert.deepEqual(registry.list().map(item => item.id), ['local-docker']);
+    assert.deepEqual(registry.resolveAdmission(original.profileId), profile);
+    assert.deepEqual(registry.resolvePlacement(original), profile);
+    assert.throws(() => registry.resolvePlacement({ ...original, provider: 'kubernetes' }));
+    assert.throws(() => registry.resolvePlacement({ ...original, profileRevision: 'unknown' }));
+    assert.throws(() => registry.resolvePlacement({ ...original, profileId: profile.id }), /changed/);
     config.getOptionalString.withArgs('workspace-executor.provider').returns('aci');
     assert.throws(() => createWorkspaceExecutionProfiles(config), /Unsupported workspace runner provider/);
+  });
+
+  it('recovers old and new built-in placements without redirecting either one to a custom local-docker machine', () => {
+    const config = sinon.createStubInstance(ConfigService);
+    const builtin = createWorkspaceExecutionProfiles(config).resolveAdmission();
+    const current = { profileId: builtin.id, provider: builtin.provider, profileRevision: builtin.revision };
+    config.getOptionalString.withArgs('workspace-execution.defaultProfile').returns('local-docker');
+    config.getOptional.withArgs('workspace-execution.profiles').returns({
+      'local-docker': { provider: 'docker', machine: { architecture: 'linux/amd64', supervisorImage: `sha256:${'a'.repeat(64)}`,
+        workloadImage: `sha256:${'b'.repeat(64)}`, cpuMillis: 1000, memoryBytes: 536_870_912 } },
+    });
+    const custom = createWorkspaceExecutionProfiles(config);
+    assert.equal(custom.resolveAdmission().capabilities.isolation, 'dedicated-machine');
+    assert.throws(() => custom.resolveAdmission('legacy-docker'), /disabled/);
+    for (const placement of [original, current]) {
+      const saved = custom.resolvePlacement(placement);
+      assert.equal(saved.enabled, false);
+      assert.equal(saved.machine, undefined);
+      assert.equal(saved.capabilities.storageKind, 'docker-volume');
+    }
   });
 
   it('keeps profile revision stable when only admission is disabled', () => {

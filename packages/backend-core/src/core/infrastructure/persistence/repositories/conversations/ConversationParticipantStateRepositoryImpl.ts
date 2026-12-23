@@ -1,3 +1,4 @@
+import type { ConversationPinChange, PinOutcome } from '../../../../domain/services/conversations/ConversationPins.js';
 import { inject, injectable } from "inversify";
 import { ConversationParticipantState } from "../../../../domain/models/conversation/ConversationParticipantState.js";
 import {
@@ -20,6 +21,14 @@ export class ConversationParticipantStateRepositoryImpl implements ConversationP
 
   getStates(conversationIds: string[], userId: string): Promise<Map<string, ConversationParticipantState>> {
     return this.conversationParticipantStateDao.getStates(conversationIds, userId);
+  }
+
+  setConversationPin(change: ConversationPinChange): Promise<PinOutcome> {
+    return this.conversationParticipantStateDao.setConversationPin(change);
+  }
+
+  bumpSummaryState(conversationId: string, userId: string): Promise<ConversationParticipantState> {
+    return this.conversationParticipantStateDao.bumpSummaryState(conversationId, userId);
   }
 
   bumpSummaryVersion(conversationId: string, userId: string): Promise<number> {

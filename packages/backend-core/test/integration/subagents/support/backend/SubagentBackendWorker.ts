@@ -484,10 +484,12 @@ process.on('message', message => {
     const requestId = message.requestId;
     const supportsSubagents = 'supportsSubagents' in message ? message.supportsSubagents : undefined;
 
+    const supportsAgentTeams = 'supportsAgentTeams' in message ? message.supportsAgentTeams : undefined;
     assert(supportsSubagents === undefined || typeof supportsSubagents === 'boolean');
+    assert(supportsAgentTeams === undefined || typeof supportsAgentTeams === 'boolean');
     const container = getActiveContainer();
 
-    void admitSubagentFixtureVoiceRun(message.conversationId, supportsSubagents, {
+    void admitSubagentFixtureVoiceRun(message.conversationId, supportsSubagents, supportsAgentTeams, {
       conversations: container.get(types.ConversationRepository) as ConversationRepository,
       messages: container.get(types.MessageRepository) as MessageRepository,
       sessions: container.get(types.VoiceSessionRepository) as VoiceSessionRepository,

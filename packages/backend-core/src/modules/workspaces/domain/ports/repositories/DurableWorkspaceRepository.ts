@@ -45,6 +45,7 @@ export interface DurableWorkspaceUpdate {
 
 /** Lifecycle changes are fenced by a database lease, independently of socket ownership. */
 export interface DurableWorkspaceRepository {
+  upgradeLocalStorage?(run: WorkspaceRun, owner: string, image: string, privateState: string): Promise<void>;
   admitToPool?(request: WorkspacePoolAdmission): Promise<WorkspacePoolDecision>;
   confirmPoolStorage?(request: WorkspacePoolAdmission): Promise<void>;
   issuePoolRunner?(request: WorkspacePoolAdmission, runner: WorkspacePoolRunner): Promise<boolean>;

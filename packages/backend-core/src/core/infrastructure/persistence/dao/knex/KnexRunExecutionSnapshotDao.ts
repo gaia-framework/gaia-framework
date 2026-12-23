@@ -1,3 +1,4 @@
+import { readySubagentWaits } from '../../repositories/subagents/KnexSubagentWait.js';
 import { runVersions } from './RunVersions.js';
 import { inject, injectable, optional } from "inversify";
 import type { ConfigService } from "@gaia-framework/config";
@@ -122,7 +123,7 @@ export class KnexRunExecutionSnapshotDao implements RunExecutionSnapshotDao {
         .orWhereNot('r.statusDetail', 'waiting_for_subagents')
         .orWhereNotNull('r.cancelRequestedAt')
         .orWhere(this.expiredDurableDeadline(asOf))
-        .orWhereExists(this.readySubagentWait()))
+        .orWhereExists(this.readySubagentWait(asOf)))
       .andWhere((builder) => {
         builder.whereNull("l.runId").orWhere("l.expiresAt", "<=", asOf);
       })
@@ -182,27 +183,10 @@ export class KnexRunExecutionSnapshotDao implements RunExecutionSnapshotDao {
         ['s.payload', 1, 's.payload', asOf.toISOString()]);
   }
 
-  private readySubagentWait(): Knex.QueryBuilder {
-    const unfinishedChildren = this.knexClient('subagent_wait_runs as d')
-      .leftJoin('runs as child', 'child.id', 'd.childRunId')
-      .whereRaw('?? = ??', ['d.parentRunId', 'w.parentRunId'])
-      .where(builder => builder.whereNull('child.id')
-        .orWhereNotIn('child.status', ['completed', 'failed', 'cancelled'])
-        .orWhereRaw('?? <> ??', ['child.userId', 'r.userId']));
-
-    const pendingReports = this.knexClient('subagent_reports as p')
-      .join('subagent_wait_runs as d', join => join.on('d.childRunId', 'p.childRunId').andOn('d.parentRunId', 'p.parentRunId'))
-      .join('runs as child', 'child.id', 'p.childRunId')
-      .whereRaw('?? = ??', ['p.parentRunId', 'w.parentRunId'])
-      .whereRaw('?? = ??', ['p.userId', 'r.userId'])
-      .whereRaw('?? = ??', ['child.userId', 'r.userId'])
-      .whereNull('p.deliveredBy');
-
-    return this.knexClient('subagent_waits as w')
-      .select(this.knexClient.raw('1'))
+  private readySubagentWait(asOf: Date): Knex.QueryBuilder {
+    return readySubagentWaits(this.knexClient, asOf).select(this.knexClient.raw('1'))
       .whereRaw('?? = ??', ['w.parentRunId', 'r.id'])
-      .whereRaw('?? = ??', ['w.userId', 'r.userId'])
-      .where(builder => builder.whereNotExists(unfinishedChildren).orWhereExists(pendingReports));
+      .whereRaw('?? = ??', ['w.userId', 'r.userId']);
   }
 
   async deleteTerminalSnapshotsOlderThan(

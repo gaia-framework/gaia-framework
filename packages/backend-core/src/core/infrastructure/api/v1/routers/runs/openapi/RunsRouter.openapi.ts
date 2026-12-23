@@ -5,6 +5,7 @@ import { RunCompanionRequestSchema } from '../../../requests/runs/RunCompanionRe
 import { VoiceCompanionDirectionSchema } from '../../../requests/voice/VoiceSessionHttpRequestSchemas.js';
 import { ActiveRunsOnlyQuerySchema, HasSubagentsQuerySchema } from '../../../requests/runs/ListRunsRequestSchema.js';
 
+import { teamRunPaths } from '../../subagents/openapi/AgentTeams.openapi.js';
 import { subagentRunPaths } from '../../subagents/openapi/SubagentRunAliases.openapi.js';
 import { SubagentReportSchema, SubagentSchema, subagentIds } from '../../subagents/openapi/SubagentSchemas.openapi.js';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
@@ -181,6 +182,7 @@ const example = {
 };
 const streamExample =
   'retry: 3000\n\nid: 1\nevent: run.created\ndata: {"runId":"run-1"}\n\n: keep-alive 1792756800000\n\nid: 2\nevent: run.completed\ndata: {"runId":"run-1","resultMessageId":"message-2"}\n\n';
+const TeamUpdateEventSchema = z.object({ revision: z.number().int().positive() }).meta({ id: 'CoreTeamUpdateEvent' });
 const SubagentStateEventSchema = z.object({ subagent: SubagentSchema }).meta({ id: 'CoreSubagentStateEvent' });
 const SubagentProgressEventSchema = z.object({ subagentId: z.string(), report: SubagentReportSchema }).meta({ id: 'CoreSubagentProgressEvent' });
 const progressStreamExample = `id: 4\nevent: subagent.progress\ndata: ${JSON.stringify({
@@ -209,11 +211,13 @@ export const runsContract: HttpApiContract = {
       CoreRunRecoveryRequiredEvent: RunRecoveryRequiredEventSchema,
       CoreRunCompletedEvent: RunCompletedEventSchema,
       CoreRunBudgetRequiredEvent: RunBudgetRequiredEventSchema,
+      CoreTeamUpdateEvent: TeamUpdateEventSchema,
       CoreSubagentStateEvent: SubagentStateEventSchema,
       CoreSubagentProgressEvent: SubagentProgressEventSchema,
     },
   },
   paths: {
+    ...teamRunPaths,
     ...subagentRunPaths,
     '/': {
       post: {
@@ -382,6 +386,17 @@ export const runsContract: HttpApiContract = {
           200: {
             ...jsonResponse(z.object({
               version: z.literal(1), status: z.string(), partial: z.boolean(),
+              team: z.object({
+                status: z.enum(['active', 'sealed', 'complete', 'partial', 'failed', 'cancelled']),
+                tasks: z.number().int().nonnegative(), accepted: z.number().int().nonnegative(),
+                abandoned: z.number().int().nonnegative(), attempts: z.number().int().nonnegative(),
+                retries: z.number().int().nonnegative(), dependencies: z.number().int().nonnegative(),
+                messages: z.number().int().nonnegative(), delivered: z.number().int().nonnegative(),
+                tree: z.object({
+                  partial: z.boolean(), inputTokens: z.number().optional(), outputTokens: z.number().optional(),
+                  reportedCostMicroUnits: z.number().optional(),
+                }),
+              }).optional(),
               durationMs: z.number().optional(), inputTokens: z.number().optional(), outputTokens: z.number().optional(),
               reportedCostMicroUnits: z.number().optional(), compactions: z.number().optional(),
               tools: z.array(z.object({ tool: z.string(), status: z.string() })),
@@ -529,7 +544,7 @@ export const runsContract: HttpApiContract = {
         tags: ['Runs'],
         security: readSecurity,
         description:
-          'SSE frames use id: sequence, event: event type, and data: JSON-encoded event payload (the RunEvent envelope is not sent). A finite after query takes precedence over a finite Last-Event-ID header; malformed values are ignored. The selected finite cursor is rounded down and clamped to zero because event sequences are positive integers. Persisted and live events replay in sequence, then live delivery continues. Initial retry is 3000 ms; comment heartbeats occur every 15 seconds. The connection closes after run.completed, run.cancelled, run.failed or error. run.created/run.cancel_requested data contains runId; run.completed adds resultMessageId and may include the saved canonical message (CoreDeliveredMessage), with optional webSources matching result, history and recovery. run.cancelled may add resultMessageId; run.failed contains runId, error, code, retryable and optional resultMessageId. The nonterminal run.recovery_required event uses CoreRunRecoveryRequiredEvent: runId, code, sanitized error and retryable:false; it parks a durable Run in running/waiting_for_recovery and keeps the SSE connection open. run.waiting_for_budget uses CoreRunBudgetRequiredEvent with the same payload fields, parks running/waiting_for_budget without closing the stream, and requires an authorized extension followed by explicit resume. Nonterminal subagent.created and subagent.updated carry {subagent}; subagent.progress carries {subagentId, report}, with the report retaining childRunId and parentRunId attribution. Explicit parent updates use message.intermediate.delta with a subagent_update_ contentItemId and text/delta; worker reports do not become parent answer text. Message/tool/approval/voice events retain their event-specific JSON payloads, including provider extension events. Media references are resolved for delivery. If a lower sequence is missing, the stream closes without advancing the cursor; clients recover saved state and reconnect rather than skipping unseen events.',
+          'SSE frames use id: sequence, event: event type, and data: JSON-encoded event payload (the RunEvent envelope is not sent). A finite after query takes precedence over a finite Last-Event-ID header; malformed values are ignored. The selected finite cursor is rounded down and clamped to zero because event sequences are positive integers. Persisted and live events replay in sequence, then live delivery continues. Initial retry is 3000 ms; comment heartbeats occur every 15 seconds. The connection closes after run.completed, run.cancelled, run.failed or error. run.created/run.cancel_requested data contains runId; run.completed adds resultMessageId and may include the saved canonical message (CoreDeliveredMessage), with optional webSources matching result, history and recovery. run.cancelled may add resultMessageId; run.failed contains runId, error, code, retryable and optional resultMessageId. The nonterminal run.recovery_required event uses CoreRunRecoveryRequiredEvent: runId, code, sanitized error and retryable:false; it parks a durable Run in running/waiting_for_recovery and keeps the SSE connection open. run.waiting_for_budget uses CoreRunBudgetRequiredEvent with the same payload fields, parks running/waiting_for_budget without closing the stream, and requires an authorized extension followed by explicit resume. Nonterminal subagent.team.updated carries {revision}. Reload the plan and read events from the last board sequence. Nonterminal subagent.created and subagent.updated carry {subagent}; subagent.progress carries {subagentId, report}, with the report retaining childRunId and parentRunId attribution. Explicit parent updates use message.intermediate.delta with a subagent_update_ contentItemId and text/delta; worker reports do not become parent answer text. Message/tool/approval/voice events retain their event-specific JSON payloads, including provider extension events. Media references are resolved for delivery. If a lower sequence is missing, the stream closes without advancing the cursor; clients recover saved state and reconnect rather than skipping unseen events.',
         parameters: [
           queryParameter(
             'after',
@@ -562,6 +577,7 @@ export const runsContract: HttpApiContract = {
                   'run.recovery_required': { $ref: '#/components/schemas/CoreRunRecoveryRequiredEvent' },
                   'run.completed': { $ref: '#/components/schemas/CoreRunCompletedEvent' },
                   'run.waiting_for_budget': { $ref: '#/components/schemas/CoreRunBudgetRequiredEvent' },
+                  'subagent.team.updated': { $ref: '#/components/schemas/CoreTeamUpdateEvent' },
                   'subagent.created': { $ref: '#/components/schemas/CoreSubagentStateEvent' },
                   'subagent.updated': { $ref: '#/components/schemas/CoreSubagentStateEvent' },
                   'subagent.progress': { $ref: '#/components/schemas/CoreSubagentProgressEvent' },

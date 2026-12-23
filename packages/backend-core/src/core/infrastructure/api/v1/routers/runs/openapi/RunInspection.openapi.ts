@@ -42,6 +42,61 @@ const versions = z.object({
   release: z.string().optional(),
 }).describe('Admission markers, scoped to the owner. Absent for earlier snapshots.');
 
+const teamTurn = z.object({
+  status: z.string(),
+  tasks: count,
+  accepted: count,
+  attempts: count,
+});
+
+const team = teamTurn.extend({
+  partial: z.boolean(),
+  startedAt: DateTimeSchema.optional(),
+  finishedAt: DateTimeSchema.optional(),
+  peakConcurrentAttempts: count.optional().describe('Peak overlapping admission windows, including waits.'),
+  allowances: z.array(z.object({
+    resource: z.string(),
+    limit: count,
+    used: count,
+    remaining: count,
+  })).describe('Configured root ledger limits. Usage includes outstanding holds.'),
+  assignments: z.array(z.object({
+    key: z.string(),
+    role: z.string(),
+    state: z.string(),
+    dependsOn: z.array(z.string()),
+    dependencyWaitMs: count.optional(),
+    reviews: z.array(z.object({
+      decision: z.string(),
+      actor: z.string(),
+      attempt: count.optional(),
+      decidedAt: DateTimeSchema,
+    })).optional().describe('Ordered review decisions, including blocks and decisions before assignment. No free text.'),
+    attempts: z.array(z.object({
+      attempt: count,
+      childRunId: RunInspectionIdSchema,
+      worker: count.optional().describe('Team-local worker number shared by attempts using the same worker.'),
+      role: z.string().optional().describe('Role key at admission, before subsequent plan edits.'),
+      status: z.string(),
+      admittedAt: DateTimeSchema.optional(),
+      completedAt: DateTimeSchema.optional(),
+      decision: z.string().optional(),
+      decidedAt: DateTimeSchema.optional(),
+      reviewWaitMs: count.optional(),
+      approvalWaitMs: count.optional(),
+      pendingApproval: z.boolean().optional(),
+      revisionRequested: z.boolean(),
+    })),
+  })),
+  messages: z.array(z.object({
+    senderRunId: RunInspectionIdSchema,
+    recipientRunId: RunInspectionIdSchema,
+    queuedAt: DateTimeSchema,
+    retrievedAt: DateTimeSchema.optional(),
+    status: z.enum(['pending', 'retrieved', 'unretrieved', 'unknown']),
+  })).describe('Inbox retrieval by the addressed attempt does not prove use of a message.'),
+});
+
 export const ConversationInspectionSchema = z.object({
   conversationId: z.string(),
   turns: z.array(z.object({
@@ -54,6 +109,7 @@ export const ConversationInspectionSchema = z.object({
     inputContextTokens: count.optional().describe('First retained prepared context measurement, when available. Excludes descendants.'),
     toolCalls: count,
     childRuns: count,
+    team: teamTurn.optional(),
     usage: totals,
     versions: versions.optional(),
   })).max(100),
@@ -68,6 +124,7 @@ export const ConversationInspectionSchema = z.object({
 }).meta({ id: 'CoreConversationInspection' });
 
 export const RunInspectionSchema = z.object({
+  team: team.optional(),
   versions: versions.optional(),
   diagnostics: RunDiagnosticsSchema.optional(),
   tree: z.object({

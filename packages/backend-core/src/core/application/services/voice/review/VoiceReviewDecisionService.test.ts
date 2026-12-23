@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { settleReviewedFunction, voiceReviewHasRemainder } from '../tasks/VoiceDelegationSession.js';
-import { consumeReviewSpan, nextReviewSpan } from './VoiceReviewInput.js';
+import { captureAdmissionEvidence, consumeReviewSpan, nextReviewSpan } from './VoiceReviewInput.js';
 import sinon from 'sinon';
 import { flushLatencyDiagnostics } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { VoiceReviewDecisionService, type VoiceReviewDecisionActions, type VoiceReviewDecisionContext } from './VoiceReviewDecisionService.js';
@@ -9,6 +9,7 @@ import { RunAppServiceImpl } from '../../runs/RunAppServiceImpl.js';
 import { OpenAILiveTextPolicy } from '../../../../infrastructure/ai/llm/providers/openai/live/OpenAILiveTextPolicy.js';
 import { WinstonLoggerService } from '../../../../infrastructure/services/logging/WinstonLoggerService.js';
 import type { Run } from '../../../../domain/models/runs/Run.js';
+import { VoiceIntentValidationError } from '../../../../domain/errors/VoiceIntentValidationError.js';
 import type { VoiceDelegationSession } from '../tasks/VoiceDelegationSession.js';
 import { VoiceTaskApprovalTargets, type VoiceChildPendingApproval } from '../tasks/VoiceTaskApprovalTargets.js';
 
@@ -291,6 +292,72 @@ describe('Voice review decision ordering', () => {
       assert.equal(review.record.firstToolProposal, undefined);
       assert.equal(review.record.correctedToolAnswer?.name, variant === 'exact' || variant === 'second correction' ? 'calculator' : undefined);
       sinon.assert.calledOnce(f.actions.finishTransition);
+    });
+
+  for (const scenario of [
+    'answered', 'incomplete correction', 'invalid review', 'timeout', 'revoked access', 'new work', 'approval', 'child approval', 'running', 'new handoff'
+  ] as const)
+    it(`keeps readback conversation quiet while retaining unresolved instructions (${scenario})`, async () => {
+      const f = fixture();
+      const { review } = f.context;
+      const { record } = review;
+      const original = { id: 'initial', messageId: 'first', sessionId: 'session', epoch: 1, index: 0,
+        speaker: 'user' as const, text: 'Where did we leave off?', startMs: 10, endMs: 900, revision: 1, partial: true };
+      const prior = { ...original, id: 'prior', messageId: 'result', index: 1, speaker: 'assistant' as const,
+        text: 'The installer passed. The next step was to check the signing certificate.' };
+      const question = { ...original, id: 'current', messageId: 'input', index: 2,
+        text: scenario === 'new work' ? 'Send the release notes.' : 'What was the next step?' };
+      review.capturedEntries.push(original, prior, question);
+      review.input = question.text;
+      review.trigger.content = [{ type: 'text', text: question.text }];
+      const reply = { ...prior, id: 'reply', messageId: 'response', index: 3,
+        text: scenario === 'new work' ? 'I will take a look.' : 'To check the signing certificate.' };
+      review.liveSession.entries = () => [...review.capturedEntries, reply];
+      review.records.push({ ...record, id: 'source', status: 'completed', runAdmitted: true, resultDelivered: true });
+      record.reviewScope = scenario === 'new handoff' ? 'delegated_request' : 'delegated_continuation';
+      record.inputSpan = nextReviewSpan([question], [], record.reviewScope);
+      if (scenario !== 'new handoff') {
+        record.continuation = { ...captureAdmissionEvidence([original])[0], messageId: original.messageId,
+          epoch: 1, delegationId: 'source', readbackEntryId: question.id };
+      }
+      const run: Run = {
+        id: 'run', userId: 'owner', conversationId: 'conversation', triggerMessageId: 'first',
+        status: scenario === 'running' ? 'running' : 'completed', engineType: 'native', createdAt: new Date(), updatedAt: new Date()
+      };
+      review.tasks = [{
+        taskId: 'source', taskRevision: 1, run, input: original.text, result: prior.text,
+        childApprovalsOmitted: scenario === 'child approval',
+        pendingApproval: scenario === 'approval'
+          ? { status: 'pending', createdAt: '', approvalRequestId: 'offer', checkpointId: 'checkpoint', summary: 'Send', gatedToolCalls: [] }
+          : undefined
+      }];
+      f.runs.getRun.resolves(run);
+
+      if (scenario === 'answered' || scenario === 'incomplete correction') {
+        const action = scenario === 'answered' ? 'none' : 'pending';
+        f.context.intent = { action };
+        f.context.audit.action = action;
+        await f.service.apply(f.context, f.actions);
+        sinon.assert.notCalled(review.session.context as sinon.SinonStub);
+        sinon.assert.calledOnce(f.repository.updateDelegation);
+        sinon.assert.notCalled(f.actions.dispatch);
+        assert.equal(record.tentative, true);
+        assert.equal(nextReviewSpan([question], [record], 'delegated_request')?.text, question.text);
+        return;
+      }
+      const reason = scenario === 'revoked access' ? 'Voice conversation access lost' : 'voice_intent_invalid_schema';
+      const error = scenario === 'timeout' ? new Error('timeout') : new VoiceIntentValidationError(reason);
+      await f.service.failed(f.context, error);
+
+      sinon.assert.notCalled(f.actions.dispatch);
+      if (scenario === 'new handoff') {
+        assert.equal(record.intakeReview?.action, 'needs_attention');
+        assert(record.intakeClarification);
+        sinon.assert.calledOnce(review.session.context as sinon.SinonStub);
+      } else {
+        sinon.assert.calledOnce(review.session.context as sinon.SinonStub);
+        if (scenario === 'running') sinon.assert.calledOnce(f.repository.setTaskHold);
+      }
     });
 
   for (const status of ['completed', 'failed', 'cancelled', 'queued', 'running'] as const)

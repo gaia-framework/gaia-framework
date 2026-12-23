@@ -13,7 +13,7 @@ export interface ConfigureVoiceSession {
     delegationMode?: VoiceDelegationMode;
     tools?: ToolReference[] | null;
     voiceInstructions?: string | null;
-    clientCapabilities?: { transports: Array<'websocket' | 'webrtc'>; subagents?: boolean }
+    clientCapabilities?: { transports: Array<'websocket' | 'webrtc'>; subagents?: boolean; agentTeams?: boolean }
   };
 }
 

@@ -166,6 +166,7 @@ export class GroqLLMProvider extends BaseLLMProvider {
       toolExecutionContext,
       {
         maximumToolCallTurns: this.configService.getNumber('ai.llm.options.maxToolCallIterations'),
+        assistantContentPrefix: options.assistantContentPrefix,
         runId,
         approvalResumeCheckpoint,
         contextAdapter,

@@ -116,7 +116,7 @@ export function requireLongevityWorkspaceInventory(value: unknown): Array<{
       && typeof item.artifactsPreserved === 'boolean', 'Canonical workspace cleanup receipt required');
     if (item.priorRunnerId != null) assert(/^[a-f0-9]{12,64}$/.test(item.priorRunnerId));
     if (item.storageId != null) assert.equal(item.storageId, `gaia-workspace-${item.id}`);
-    if (item.stateStorageId != null) assert.equal(item.stateStorageId, `gaia-workspace-state-${item.id}`);
+    if (item.stateStorageId != null) assert.equal(item.stateStorageId, `gaia-workspace-private-${item.id}`);
   }
   return value;
 }

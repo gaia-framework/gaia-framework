@@ -1,4 +1,6 @@
-import { inject, injectable } from "inversify";
+import type { ConfigService } from '@gaia-framework/config';
+import { conversationFeatures } from './ConversationPins.js';
+import { inject, injectable, optional } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import { ConversationRepository } from "../../ports/repositories/conversations/ConversationRepository.js";
 import { ConversationParticipantStateRepository } from "../../ports/repositories/conversations/ConversationParticipantStateRepository.js";
@@ -33,6 +35,7 @@ export class UserConversationEventPublisherImpl
     private readonly userEventDispatcher: UserEventDispatcher,
     @inject(CoreTypes.LoggerService)
     private readonly loggerService: LoggerService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly navigationConfig?: ConfigService,
   ) {}
 
   async publishConversationUpdated(
@@ -186,12 +189,14 @@ export class UserConversationEventPublisherImpl
     summaryContext?: PublishUserConversationEventOptions["summaryContext"],
   ): Promise<UserConversationSummaryProjection> {
     if (summaryContext) {
-      const summaryVersion = await this.conversationParticipantStateRepository.bumpSummaryVersion(conversationId, userId);
+      const state = await this.conversationParticipantStateRepository.bumpSummaryState(conversationId, userId);
+      const summaryVersion = Number(state.summaryVersion);
       return this.toSummaryProjection(
         summaryContext.conversation,
         summaryVersion,
         summaryContext.latestMessageSequence,
         summaryContext.lastReadMessageSequence,
+        state,
       );
     }
 
@@ -212,6 +217,7 @@ export class UserConversationEventPublisherImpl
       summaryVersion,
       latestMessageSequence,
       normalizedLastReadMessageSequence,
+      readState,
     );
   }
 
@@ -220,6 +226,7 @@ export class UserConversationEventPublisherImpl
     summaryVersion: number,
     latestMessageSequence: number | null,
     lastReadMessageSequence: number | null,
+    pinState: Parameters<typeof conversationFeatures>[0],
   ): UserConversationSummaryProjection {
     const normalizedLastReadMessageSequence = this.normalizeLastReadMessageSequence(
       latestMessageSequence,
@@ -235,6 +242,7 @@ export class UserConversationEventPublisherImpl
         hasUnread: this.hasUnread(latestMessageSequence, normalizedLastReadMessageSequence),
       }),
       id: conversation.id!,
+      ...conversationFeatures(pinState, this.navigationConfig),
       summaryVersion,
     };
   }

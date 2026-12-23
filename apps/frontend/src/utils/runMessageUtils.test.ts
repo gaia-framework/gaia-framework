@@ -3,6 +3,14 @@ import { buildRecoveredRunMessageContent, formatStoppedOutput, getRecoveredMessa
 import type { RunChatStreamResponse } from '../services/RunChatService';
 
 describe('runMessageUtils', () => {
+  it('keeps a live citation through status-only events but respects a refreshed answer without access', () => {
+    const sources = [{ conversationId: 'source', messageId: 'evidence', title: 'Earlier chat' }];
+    const live = { conversationSources: sources };
+    expect(reconcileSavedMessageMetadata(live, 'a', undefined, 'a').conversationSources).toEqual(sources);
+    expect(reconcileSavedMessageMetadata(live, 'a', {}, 'a').conversationSources).toBeUndefined();
+    expect(reconcileSavedMessageMetadata(live, 'a', undefined, 'b').conversationSources).toBeUndefined();
+  });
+
   it('retains reconciled response metadata through a sparse same-message result', () => {
     const webSources = { version: 1 as const, entries: [] };
     const voice = { sessionId: 'call', kind: 'task_result' as const };

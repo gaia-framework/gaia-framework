@@ -1,4 +1,5 @@
 import { observeChatCompletion } from './InferenceObservation.js';
+import { isRunControlSignal } from '../../ai/llm/execution/RunControlSignal.js';
 import { inject, injectable } from "inversify";
 import { chatCompletionUsage } from './ProviderRequestUsage.js';
 import { settleToolBatch } from '../../ai/tools/executors/SettleToolBatch.js';
@@ -376,12 +377,17 @@ export class ChatCompletionService {
     const seen = new Set<string>();
 
     for (const call of calls) {
-      if (!call.id || seen.has(call.id))
+      if (!call.id || seen.has(call.id)) {
+        this.loggerService.warn('Invalid chat-completion tool batch.', {
+          reason: call.id ? 'duplicate_call_id' : 'missing_call_id',
+        });
         throw new Error("Chat completion returned duplicate tool-call IDs.");
+      }
 
       seen.add(call.id);
 
       if (!selected.has(call.function.name)) {
+        this.loggerService.warn('Invalid chat-completion tool batch.', { reason: 'unselected_tool' });
         throw new Error("Chat completion requested a tool that was not selected.");
       }
     }
@@ -542,7 +548,7 @@ export class ChatCompletionService {
         output: createToolResult(toolCall, JSON.stringify(result)),
       };
     } catch (error) {
-      if (isOperationCancelledError(error, abortSignal))
+      if (isRunControlSignal(error) || isOperationCancelledError(error, abortSignal))
         throw error;
 
       this.loggerService.error("Trusted chat-completion tool execution failed.", {

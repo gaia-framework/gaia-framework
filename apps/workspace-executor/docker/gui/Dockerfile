@@ -169,7 +169,7 @@ RUN bash -c ' \
   ln -sf $NVM_DIR/versions/node/v24.*/bin/npm /usr/local/bin/npm; \
   ln -sf $NVM_DIR/versions/node/v24.*/bin/npx /usr/local/bin/npx; \
 '
-# Runtime x11vnc wrapper: writes /home/myuser/.vncpass from $VNC_PASSWORD (or generates one).
+# Only the trusted supervisor launches VNC.
 COPY apps/workspace-executor/docker/gui/start-x11vnc.sh /usr/local/bin/start-x11vnc.sh
 RUN chmod 0755 /usr/local/bin/start-x11vnc.sh
 
@@ -201,11 +201,12 @@ RUN set -eu; \
     yarn workspace @gaia-framework/action-executor-core build; \
     yarn workspace @gaia-framework/workspace-executor build; \
     rm -rf examples; \
-    mkdir -p /workspace/artifacts /workspace-state; \
+    mkdir -p /workspace/artifacts /workspace-state /run/gaia-action /run/gaia-git; \
     chown -R myuser:myuser /workspace /workspace-state; \
     chmod 0750 /workspace /workspace/artifacts
 
-RUN runuser -u myuser -- /usr/local/bin/node --check /app/apps/workspace-executor/dist/index.js
+LABEL org.gaia.workspace.local-isolation="1" org.gaia.workspace.gui="1"
+RUN test -x /usr/bin/kill && runuser -u myuser -- /usr/local/bin/node --check /app/apps/workspace-executor/dist/index.js
 
 # GAIA maps VNC explicitly on the configured Docker host address.
 EXPOSE 3000 3001

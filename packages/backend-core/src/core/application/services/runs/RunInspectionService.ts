@@ -1,5 +1,7 @@
 import { requestUsage, summarize } from './inspectionUsage.js';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import type { AgentTeamRepository } from '../../../domain/ports/repositories/subagents/AgentTeamRepository.js';
+import { evaluationSample } from './evaluationSample.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { RunInspection, RunInspectionEvent, RunInspectionUsage } from '../../dtos/runs/RunInspectionDto.js';
 import { conversationSummary } from './conversationSummary.js';
@@ -47,7 +49,16 @@ function orderedTimeline(records: InspectionRecords, requests: RunInspectionUsag
 
 @injectable()
 export class RunInspectionService {
-  constructor(@inject(CoreTypes.RunInspectionReader) private readonly reader: RunInspectionReader) {}
+  constructor(
+    @inject(CoreTypes.RunInspectionReader) private readonly reader: RunInspectionReader,
+    @inject(CoreTypes.AgentTeamRepository) @optional() private readonly teams?: AgentTeamRepository,
+  ) {}
+
+  async sample(userId: string, runId: string) {
+    const run = await this.inspect(userId, runId);
+    if (!run) return null;
+    return evaluationSample(run, await this.teams?.snapshot(userId, runId));
+  }
 
   get supportsConversations() {
     return !!this.reader.conversation;
@@ -99,6 +110,7 @@ export class RunInspectionService {
     }
 
     return {
+      ...(records.team && { team: records.team }),
       versions: records.versions,
       diagnostics, feedback: records.feedback,
       tree: { nodes: [current, ...nodes], usage: treeUsage, partial: !!records.partialTree || records.truncated },

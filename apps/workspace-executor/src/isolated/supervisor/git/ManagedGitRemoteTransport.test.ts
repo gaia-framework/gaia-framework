@@ -108,6 +108,50 @@ test('revoked delivery is deterministic; lost delivery after entry remains unkno
   }
 });
 
+test('local push rechecks grant, cancellation, expiry and source binding before using missing advertised objects', async () => {
+  for (const mode of ['denied', 'cancelled', 'expired', 'changed'] as const) {
+    const controller = new AbortController(), responses: ActionResponse[] = [], phases: string[] = [];
+    const preparation = { action: 'git_push', intent, remote: 'origin', repositorySha256: 'a'.repeat(64),
+      tracking: {}, branch: 'main', oid: 'b'.repeat(40), contents: { fileId: 'f'.repeat(32), bytes: 2, sha256: 'd'.repeat(64) } };
+    let delivered = 0;
+    const workload: Pick<WorkloadActionClient, 'handleMessage'> = {
+      async handleMessage(request, context, before) {
+        if (before) {
+          const check = await before();
+          if (mode === 'cancelled') controller.abort();
+          check();
+          delivered++;
+        }
+        context.sendResp({ id: request.id, action: request.action, success: true,
+          payload: { ...preparation, ...(before && mode === 'changed' && { oid: 'a'.repeat(40) }) } });
+      },
+    };
+    const operations: IsolatedRemoteOperations = {
+      async fetch() { throw new Error('Unexpected fetch'); },
+      async push(_prepared, _read, write, _policy, _signal, _beforePush, baselines) {
+        await baselines!(['a'.repeat(40)]);
+        await write();
+        throw new Error('Unexpected write');
+      },
+    };
+    const transport = new ManagedGitRemoteTransport(workload, workload, 3, () => () => {}, operations,
+      async ({ runId, commandId, action }, phase) => {
+        phases.push(phase);
+        if (phase === 'deliver' && mode === 'denied') throw new Error('Revoked');
+        return { runId, commandId, action, phase, parentRunId: 'parent', generation: 3, requestHash: 'd'.repeat(64),
+          repoUrl: intent.repoUrl, expiresAt: phase === 'deliver' && mode === 'expired' ? '2000-01-01T00:00:00Z' : '2099-01-01T00:00:00Z',
+          ...(phase !== 'deliver' && { token: 'private' }) };
+      }, async () => policy, true);
+    await transport.handleMessage({ id: 'c'.repeat(64), action: 'git_push', payload: intent }, {
+      env: { rootDir: '/workspace', runId: 'workspace', runToken: 'runner', backendHttpUrl: 'https://control.example', abortSignal: controller.signal },
+      sendResp: response => responses.push(response),
+    });
+    assert.deepEqual(phases, ['read', 'deliver']);
+    assert.equal(delivered, mode === 'changed' ? 1 : 0);
+    assert.equal(responses[0]?.success, false);
+  }
+});
+
 test('reserved internal actions cannot bypass supervisor remote authorization', async () => {
   const responses: ActionResponse[] = [];
   const transport = new ManagedGitRemoteTransport({ handleMessage: async () => { throw new Error('Unexpected fallback'); } },

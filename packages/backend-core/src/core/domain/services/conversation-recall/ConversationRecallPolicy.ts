@@ -150,6 +150,139 @@ export function sanitizeConversationRecallTitle(title: string): string {
   return normalized && !containsSensitiveConversationRecallText(normalized) ? normalized : "Conversation";
 }
 
+export interface ObservedConversation {
+  conversationId: string;
+  topic?: string;
+  messages: readonly { messageId: string; text: string; sequence: number; role?: string }[];
+}
+
+function distinctTerms(text: string) {
+  return new Set(text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu));
+}
+
+type ObservedMessage = ObservedConversation["messages"][number];
+
+// A recent-topic lookup has no search text. When the last turn echoes an
+// already stated decision, prefer the original that names the topic. Keep
+// questions, later corrections and replies with new details in contention.
+function repeatsTopic(
+  message: ObservedMessage,
+  messages: readonly ObservedMessage[],
+  topic: string | undefined,
+  words: ReadonlySet<string>,
+): boolean {
+  if (!topic || message.role !== "assistant" || words.size < 4) return false;
+  const original = messages.find(row => row.sequence === message.sequence - 1 && row.role === "user");
+  if (!original || /[?？]/u.test(original.text)) return false;
+  const prior = distinctTerms(original.text);
+  const namesTopic = [...distinctTerms(topic)].some(term => prior.has(term) && !words.has(term));
+  if (!namesTopic || prior.size <= words.size) return false;
+  const novel = [...words].filter(word => !prior.has(word));
+  if (!novel.length) return true;
+
+  // Prefer an exchange starting at the original statement only for a
+  // substantially shorter restatement ending in a verbatim phrase. A changed
+  // number, different ending or a more detailed response stays the anchor.
+  // A separate one-word receipt can precede a short paraphrase. Do not
+  // count that receipt as part of the paraphrase's new information.
+  const receipt = /^\s*[\p{L}\p{M}]+[.!。！]\s+/u.test(message.text);
+  if (novel.length > (receipt ? 3 : 2) || novel.some(word => /\p{N}/u.test(word))) return false;
+  const tokens = (text: string) => text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const reply = tokens(message.text);
+  const statement = tokens(original.text);
+  if (reply.length * 4 > statement.length * 3) return false;
+  const ending = reply.slice(-4);
+  return statement.some((_, i) => ending.every((word, offset) => statement[i + offset] === word));
+}
+
+// A follow-up can replace a fact without repeating the search terms.
+// Keep only a consecutive owner statement from the same observed excerpt.
+// Its content is never stored with the citation.
+function followingStatement(messages: readonly ObservedMessage[], message: ObservedMessage) {
+  if (message.role !== "user") return undefined;
+  const next = messages.find(row => row.sequence === message.sequence + 1 && row.role === "user");
+  if (!next?.text.trim() || /[?？]/u.test(next.text)) return undefined;
+  return { messageId: next.messageId, text: next.text };
+}
+
+// The answer may quote the correction verbatim while mentioning both
+// choices. Prefer that phrase to scattered words shared with the title.
+export function sharesEvidencePhrase(answer: string, evidence: string) {
+  const tokens = (text: string) => text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const phrases = (text: string) => {
+    const words = tokens(text);
+    return words.slice(3).map((_, i) => words.slice(i, i + 4).join(" "));
+  };
+  const requested = new Set(phrases(answer));
+  return phrases(evidence).some(phrase => requested.has(phrase));
+}
+
+export function answerEvidenceScore(answer: string, evidence: string) {
+  const words = distinctTerms(evidence);
+  let exact = 0;
+  let inflection = false;
+  for (const term of distinctTerms(answer)) {
+    if (term.length < 4 && !/\p{N}/u.test(term)) continue;
+    if (words.has(term)) exact++;
+    // A regular plural may break a tie between already observed statements.
+    // Literal matches always win. Never expand IDs, numbers or search filters.
+    else if (/^[a-z]{4,}$/u.test(term) && (words.has(term + "s")
+      || (term.endsWith("s") && term.length > 4 && words.has(term.slice(0, -1))))) inflection = true;
+  }
+  return exact || (inflection ? 0.5 : 0);
+}
+
+// A recent-topic request has no lexical query. Keep earlier owner statements
+// from the same six-message sample until we can compare them with the reply.
+// For a targeted search, only retain the statement immediately preceding
+// a matching assistant reply, and only if the same excerpt included it.
+function earlierStatements(hit: ObservedConversation, selected: ObservedMessage, targeted: boolean) {
+  if (targeted) {
+    if (selected.role !== "assistant") return [];
+    const prior = hit.messages.find(row => row.role === "user" && row.sequence === selected.sequence - 1);
+    return prior?.text.trim() && !/[?？]/u.test(prior.text) ? [{ messageId: prior.messageId, text: prior.text }] : [];
+  }
+  if (hit.topic === undefined) return [];
+  return hit.messages
+    .filter(row => row.role === "user" && row.sequence < selected.sequence && row.text.trim())
+    .sort((a, b) => b.sequence - a.sequence)
+    .slice(0, 5)
+    .map(({ messageId, text }) => ({ messageId, text }));
+}
+
+// Point to one of the exact messages returned by the tool. Several search
+// results may describe the same chat, so group before applying the link limit.
+export function selectConversationEvidence(evidence: readonly ObservedConversation[], query = "") {
+  const terms = distinctTerms(query);
+  type Match = { message: ObservedMessage; score: number; hit: ObservedConversation };
+  const best = new Map<string, Match>();
+  for (const hit of evidence) {
+    const { conversationId, messages, topic } = hit;
+    for (const message of messages) {
+      if (!message.text.trim()) continue;
+      const words = distinctTerms(message.text);
+      // A short receipt like "OK" should point back to the substantive turn.
+      // Retain short replies when they actually match the question.
+      const overlap = [...words].filter(term => terms.has(term)).length;
+      const shortReceipt = message.role === "assistant" && words.size <= 2;
+      const echo = !terms.size && repeatsTopic(message, messages, topic, words);
+      const score = !overlap && (shortReceipt || echo) ? -1 : overlap;
+      const current = best.get(conversationId);
+      if (!current || score > current.score || (score === current.score && message.sequence > current.message.sequence)) {
+        best.set(conversationId, { message, score, hit });
+      }
+    }
+  }
+  return Array.from(best, ([conversationId, { message, hit }]) => {
+    const following = terms.size ? followingStatement(hit.messages, message) : undefined;
+    const earlier = earlierStatements(hit, message, terms.size > 0);
+    return {
+      conversationId, messageId: message.messageId, text: message.text,
+      ...(following && { following }), ...(earlier.length && { earlier }),
+    };
+  });
+}
+
 export function normalizeConversationRecallQuery(query: string, maximumCharacters = CONVERSATION_RECALL_MAX_QUERY_CHARACTERS): string {
   const normalized = query.normalize("NFC").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
   if (!normalized) throw new Error("Conversation recall query cannot be blank");
@@ -184,6 +317,17 @@ export function hashConversationRecallText(text: string): string {
   return createHash("sha256").update(text.normalize("NFC")).digest("hex");
 }
 
+function recallTurn(messages: readonly ConversationRecallSourceMessage[]): ConversationRecallTurn {
+  const last = messages[messages.length - 1];
+  return {
+    conversationId: messages[0].conversationId,
+    messages,
+    startSequence: messages[0].sequence,
+    endSequence: last.sequence,
+    timestamp: last.timestamp,
+  };
+}
+
 export function groupConversationRecallTurns(
   messages: readonly ConversationRecallSourceMessage[],
 ): readonly ConversationRecallTurn[] {
@@ -191,13 +335,7 @@ export function groupConversationRecallTurns(
   let current: ConversationRecallSourceMessage[] = [];
   const flush = (): void => {
     if (current.length === 0) return;
-    turns.push({
-      conversationId: current[0].conversationId,
-      messages: current,
-      startSequence: current[0].sequence,
-      endSequence: current[current.length - 1].sequence,
-      timestamp: current[current.length - 1].timestamp,
-    });
+    turns.push(recallTurn(current));
     current = [];
   };
   for (const message of messages) {
@@ -215,12 +353,46 @@ export function buildConversationRecallChunks(input: {
   readonly policy?: ConversationRecallChunkingPolicy;
   readonly fromSequence?: number;
 }): readonly ConversationRecallChunkDraft[] {
+  return createConversationRecallChunkBuilder(input)(input.messages, true);
+}
+
+/** Carry only the open turn and the overlapping window between ordered canonical pages. */
+export function createConversationRecallChunkBuilder(input: {
+  readonly conversation: Conversation & { readonly id: string };
+  readonly tokens: ConversationRecallTokenCounter;
+  readonly policy?: ConversationRecallChunkingPolicy;
+  readonly fromSequence?: number;
+}) {
   const recallConversation = { ...input.conversation, title: sanitizeConversationRecallTitle(input.conversation.title) };
   const policy = input.policy ?? DEFAULT_CONVERSATION_RECALL_CHUNKING_POLICY;
-  const extracted = extractConversationRecallMessages(input)
-    .filter(message => input.fromSequence === undefined || message.sequence >= input.fromSequence);
-  const turns = groupConversationRecallTurns(extracted)
-    .flatMap(turn => splitOversizedTurn(recallConversation, turn, policy.maximumTokens, policy.overlapTokens, input.tokens));
+  const turns: ConversationRecallChunkDraft[] = [];
+  let pending: ConversationRecallSourceMessage[] = [];
+  const flush = () => {
+    if (!pending.length) return;
+    const turn = recallTurn(pending);
+    for (const draft of splitOversizedTurn(recallConversation, turn, policy.maximumTokens, policy.overlapTokens, input.tokens)) {
+      turns.push(draft);
+    }
+    pending = [];
+  };
+  return (messages: readonly Message[], final = false): readonly ConversationRecallChunkDraft[] => {
+    for (const message of extractConversationRecallMessages({ conversation: input.conversation, messages })) {
+      if (input.fromSequence !== undefined && message.sequence < input.fromSequence) continue;
+      if (message.role === "user") flush();
+      pending.push(message);
+    }
+    if (final) flush();
+    return packConversationRecallWindows(recallConversation, turns, policy, input.tokens, final);
+  };
+}
+
+function packConversationRecallWindows(
+  recallConversation: Conversation & { readonly id: string },
+  turns: ConversationRecallChunkDraft[],
+  policy: ConversationRecallChunkingPolicy,
+  tokens: ConversationRecallTokenCounter,
+  final: boolean,
+) {
   const chunks: ConversationRecallChunkDraft[] = [];
   let start = 0;
   while (start < turns.length) {
@@ -228,14 +400,19 @@ export function buildConversationRecallChunks(input: {
     let cursor = start;
     while (cursor < turns.length && selected.length < policy.maximumTurns) {
       const candidate = [...selected, turns[cursor]];
-      const candidateTokens = countWindow(recallConversation.title, candidate, input.tokens);
+      const candidateTokens = countWindow(recallConversation.title, candidate, tokens);
       if (selected.length > 0 && candidateTokens > policy.maximumTokens) break;
       selected.push(turns[cursor]);
       cursor += 1;
       if (candidateTokens >= policy.targetTokens) break;
     }
-    chunks.push(combineChunkDrafts(recallConversation, selected, input.tokens));
-    if (cursor >= turns.length) break;
+    // Only a later complete turn can tell us whether to emit the terminal window's overlap.
+    if (cursor >= turns.length && !final) break;
+    chunks.push(combineChunkDrafts(recallConversation, selected, tokens));
+    if (cursor >= turns.length) {
+      start = cursor;
+      break;
+    }
     let overlapStart = selected.length;
     let overlapTokens = 0;
     for (let index = selected.length - 1; index >= 0; index -= 1) {
@@ -246,6 +423,7 @@ export function buildConversationRecallChunks(input: {
     }
     start = Math.max(start + 1, cursor - (selected.length - overlapStart));
   }
+  turns.splice(0, start);
   return chunks;
 }
 

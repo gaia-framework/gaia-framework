@@ -1,3 +1,4 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
 import React, { useEffect, useMemo, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import type { Assistant } from '@gaia-framework/browser-sdk';
@@ -126,7 +127,7 @@ export const AssistantProvider: React.FC<ProviderProps> = ({ children }) => {
     description: string,
     instructions: string,
     tools?: string[],
-    delegation?: { enabled: boolean },
+    delegation?: DelegationSettings,
     voiceDelegationMode?: Assistant['voiceDelegationMode'],
   ) => {
     const assistant = await assistantService.createAssistant(
@@ -171,7 +172,7 @@ export const AssistantProvider: React.FC<ProviderProps> = ({ children }) => {
       description: string;
       instructions: string;
       tools?: string[];
-      delegation?: { enabled: boolean };
+      delegation?: DelegationSettings;
       voiceDelegationMode?: Assistant['voiceDelegationMode'] | null;
     },
   ) => {

@@ -244,6 +244,7 @@ export function useVoiceChat({
 
   const { startRecording, stopRecording, purgeMicrophone, setMicrophoneMuted, playAudioFromBase64, clearPlayer, waitForPlaybackCompletion } = useAudioSession({
     continuousDuplex: isLive,
+    getBufferedAmount: () => bufferedAmountRef.current(),
     onCaptureError: () => {
       if (isLive)
         live.fail('Microphone capture stopped. Check your microphone and reconnect the call.');
@@ -663,6 +664,7 @@ export function useVoiceChat({
 
           completeStreamingAssistantMessage(displayContent, conversationId, {
             ...getRealtimeMessageOptions(jsonData),
+            ...(jsonData.message.conversationSources ? { conversationSources: jsonData.message.conversationSources } : {}),
             ...(jsonData.message.webSources ? { webSources: jsonData.message.webSources } : {}),
             ...(['interrupted', 'failed'].includes(jsonData.entryStatus) ? { isIncomplete: true } : {}),
             messageId: typeof jsonData.message.id === 'string' ? jsonData.message.id : undefined,
@@ -740,6 +742,7 @@ export function useVoiceChat({
 
           completeStreamingAssistantMessage(displayContent, targetConversationId, {
             ...realtimeOptions,
+            ...(persistedMessage.conversationSources ? { conversationSources: persistedMessage.conversationSources } : {}),
             ...(persistedMessage.webSources ? { webSources: persistedMessage.webSources } : {}),
             ...(['interrupted', 'failed'].includes(jsonData.entryStatus) ? { isIncomplete: true } : {}),
             messageId: typeof persistedMessage.id === 'string' ? persistedMessage.id : undefined,

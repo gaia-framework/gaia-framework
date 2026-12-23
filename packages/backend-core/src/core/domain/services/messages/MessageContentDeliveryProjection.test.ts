@@ -18,6 +18,28 @@ function assertWithheld(value: unknown): void {
   expect(JSON.stringify(value)).to.contain('sensitive_tool_result_withheld');
 }
 
+describe('Reasoning history delivery', () => {
+  it('discards exact checkpoint replays and separates reused IDs in history and event payloads', () => {
+    const first = { type: 'reasoning_text' as const, contentItemId: 'gaia_reasoning_1', text: 'First' };
+    const second = { ...first, text: 'Second' };
+    const distinct = { ...first, contentItemId: 'gaia_reasoning_2' };
+    const anonymous = { type: 'reasoning_text' as const, text: 'First' };
+    const content = [first, invocation({}, 'lookup'), first, second, first, second, distinct, anonymous];
+    const delivered = projectMessageContentForDelivery(content);
+    expect(delivered).to.deep.equal([
+      first, content[1], { ...second, contentItemId: 'gaia_recovered_reasoning_1' }, distinct, anonymous,
+    ]);
+    expect(projectMessageContentForDelivery(delivered)).to.deep.equal(delivered);
+    // Raw source links require a separate permission check even when restoring team history.
+    const message = { content, conversationSources: [{ conversationId: 'revoked' }] };
+    const event = { type: 'message.completed', payload: { message } } as RunEvent;
+    expect(projectRunEventForDelivery(event).payload).to.deep.equal({ message: { content: delivered } });
+    expect(message.conversationSources).to.have.length(1);
+    expect(second.contentItemId).to.equal(first.contentItemId);
+    expect(content).to.have.length(8);
+  });
+});
+
 describe('GUI public display projection', () => {
   for (const [label, value, functionName] of [
     ['scalar', 'legacy-private', 'workspace_gui_get_vnc_password'],

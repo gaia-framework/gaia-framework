@@ -8,6 +8,7 @@ type ComposerAttachmentsProps = Readonly<{
   images: SelectedImageReference[];
   model?: LLMInfo;
   editingEnabled: boolean;
+  layeringEnabled?: boolean;
   onRemoveFile: (index: number) => void;
   onRemoveImage: (mediaId: string) => void;
   onPaintedAreaChange?: (sourceId: string, area?: PaintedArea) => void;
@@ -15,12 +16,12 @@ type ComposerAttachmentsProps = Readonly<{
   allowPainting?: boolean;
 }>;
 
-export default function ComposerAttachments({ files, images, model, editingEnabled,
+export default function ComposerAttachments({ files, images, model, editingEnabled, layeringEnabled,
   onRemoveFile, onRemoveImage, onPaintedAreaChange, busy, allowPainting }: ComposerAttachmentsProps) {
   return (
     <div className={`attachments-container ${files.length === 0 && images.length === 0 ? 'empty' : ''}`}>
       {images.length > 0 && <ImageEditAttachments images={images} model={model}
-        editingEnabled={editingEnabled} additionalFiles={files} onRemove={onRemoveImage}
+        editingEnabled={editingEnabled} layeringEnabled={layeringEnabled} additionalFiles={files} onRemove={onRemoveImage}
         onPaintedAreaChange={onPaintedAreaChange} busy={busy} allowPainting={allowPainting} />}
       {files.length > 0 && <PhotoGallery disabled={busy} images={files} onRemove={onRemoveFile} />}
     </div>

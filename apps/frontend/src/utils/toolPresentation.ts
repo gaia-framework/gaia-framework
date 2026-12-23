@@ -78,6 +78,7 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
     isInteractiveAnswer(item) ||
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||
+    item.functionName === 'layerize_image' ||
     item.functionName === 'generate_video' ||
     item.functionName === 'generate_music' ||
     Boolean(item.pendingApproval)
@@ -95,7 +96,7 @@ export function hasRenderableToolContent(item: ChatContentItem, showDetails = tr
   if (item.functionName === 'generate_video')
     return media.some((output) => output.type === 'video');
   return (
-    (item.functionName === 'generate_image' || item.functionName === 'edit_image') &&
+    (item.functionName === 'generate_image' || item.functionName === 'edit_image' || item.functionName === 'layerize_image') &&
     media.some((output) => output.type === 'image')
   );
 }

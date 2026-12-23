@@ -1,10 +1,15 @@
+import { restoreReasoningIdentities } from '../../models/messages/ContentItemGuards.js';
 import { projectApprovalPreviewEnvelopeForDelivery } from '../runs/RunApprovalDeliveryProjection.js';
 import type { ContentItem, ToolInvocationDisplayValue } from '../../models/messages/Message.js';
 import { projectWorkspaceGuiDisplayResult } from '../tools/WorkspaceGuiToolResultProjection.js';
 
 /** Outbound presentation only; never persist this projection as canonical content. */
 export function projectMessageContentForDelivery(content: readonly ContentItem[]): ContentItem[] {
-  return content.map(item => projectToolInvocationForDelivery(item) as ContentItem);
+  return projectDisplayItemsForDelivery(content) as ContentItem[];
+}
+
+export function projectDisplayItemsForDelivery(content: readonly unknown[]): unknown[] {
+  return restoreReasoningIdentities(content).map(projectToolInvocationForDelivery);
 }
 
 /** The untyped event boundary accepts only a named tool-invocation display envelope. */

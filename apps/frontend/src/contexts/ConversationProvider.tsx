@@ -1,3 +1,5 @@
+import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import { conversationTitleNumbers } from '../utils/conversationTitleNumbers';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
@@ -36,32 +38,79 @@ const createClientMutationId = () => {
     : undefined;
 };
 
-const mapConversationSummary = (item: any, existing?: Conversation | null): Conversation => ({
-  id: item.id,
-  title: item.title,
-  createdAt: item.createdAt,
-  lastActivityAt: item.lastActivityAt,
-  lastActivityType: item.lastActivityType,
-  summaryVersion: item.summaryVersion ?? existing?.summaryVersion ?? null,
-  lastReadMessageSequence: item.lastReadMessageSequence,
-  latestMessageSequence: item.latestMessageSequence,
-  hasUnread: item.hasUnread,
-  model: item.model,
-  userId: item.userId,
-  settings: item.settings,
-  instructions: item.instructions,
-  assistantId: item.assistantId,
-  projectId: item.projectId,
-  fresh: item.fresh,
-  workUpdates: item.workUpdates,
-  delegation: item.delegation,
-  tools: item.tools,
-  source: item.source,
-  sourceConversationId: item.sourceConversationId,
-});
+const mapConversationSummary = (
+  item: Conversation,
+  existing?: Conversation | null,
+  source: 'projection' | 'snapshot' = 'projection',
+): Conversation => {
+  // Activity and private pins have independent revision clocks. A delayed pin
+  // response can have the latest pin while its activity snapshot is stale.
+  if (existing && Number(existing.summaryVersion ?? 0) > Number(item.summaryVersion ?? 0)) {
+    return existing.pinRevision != null && Number(item.pinRevision ?? -1) > Number(existing.pinRevision)
+      ? { ...existing, pinRevision: item.pinRevision, pinnedAt: item.pinnedAt } : existing;
+  }
+  // Only partial events may omit both capabilities without withdrawing them.
+  const partial = source === 'projection' && item.messagePagingSupported == null;
+  const keepPin = item.pinRevision == null
+    ? partial
+    : Number(item.pinRevision) < Number(existing?.pinRevision ?? 0);
+  const pin = keepPin ? existing : item;
+  return {
+    pinRevision: pin?.pinRevision,
+    pinnedAt: pin?.pinnedAt,
+    messagePagingSupported: partial ? existing?.messagePagingSupported : item.messagePagingSupported,
+    id: item.id,
+    title: item.title,
+    createdAt: item.createdAt,
+    lastActivityAt: item.lastActivityAt,
+    lastActivityType: item.lastActivityType,
+    summaryVersion: item.summaryVersion ?? existing?.summaryVersion ?? null,
+    lastReadMessageSequence: item.lastReadMessageSequence,
+    latestMessageSequence: item.latestMessageSequence,
+    hasUnread: item.hasUnread,
+    model: item.model,
+    userId: item.userId,
+    settings: item.settings,
+    instructions: item.instructions,
+    assistantId: item.assistantId,
+    projectId: item.projectId,
+    fresh: item.fresh ?? existing?.fresh,
+    workUpdates: item.workUpdates,
+    delegation: item.delegation,
+    tools: item.tools,
+    source: item.source,
+    sourceConversationId: item.sourceConversationId,
+  };
+};
+
+function mergeListSnapshot(item: Conversation, current?: Conversation | null, initial?: Conversation | null) {
+  const mapped = mapConversationSummary(item, current, 'snapshot');
+  // The server reads chat metadata and participant versions separately. If the
+  // row changed during the request, a matching version cannot undo that change.
+  if (!current || current === initial || Number(item.summaryVersion ?? 0) !== Number(current.summaryVersion ?? 0)) {
+    return mapped;
+  }
+  return {
+    ...current,
+    pinRevision: mapped.pinRevision,
+    pinnedAt: mapped.pinnedAt,
+    messagePagingSupported: mapped.messagePagingSupported,
+  };
+}
+
+function applyPinResult(item: Conversation, result: Conversation) {
+  // A pin result has no authority over settings or a subsequent feature rollback.
+  if (item.id !== result.id || item.userId !== result.userId || item.pinRevision == null) return item;
+  if (result.pinRevision != null && Number(result.pinRevision) < Number(item.pinRevision)) return item;
+  return { ...item, pinRevision: result.pinRevision, pinnedAt: result.pinnedAt };
+}
 
 export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const titleNumbers = useMemo(() => conversationTitleNumbers(conversations), [conversations]);
+  const [conversationRecallEnabled, setConversationRecallEnabled] = useState<boolean>();
+  const [deletedConversationIds, setDeletedConversationIds] = useState<ReadonlySet<string>>(() => new Set());
+  const deletions = useRef(deletedConversationIds);
   const { accessToken, useCookies } = useAuth();
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -69,6 +118,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const inflightReadSequencesRef = useRef<Map<string, number>>(new Map());
   const acknowledgedReadSequencesRef = useRef<Map<string, number>>(new Map());
   const pendingCreateMutationIdsRef = useRef<Set<string>>(new Set());
+  const listRequest = useRef(0);
   const refreshTimerRef = useRef<number | null>(null);
   const acknowledgedRouteActivationRef = useRef<string | null>(null);
 
@@ -78,6 +128,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const navigate = useNavigate();
   const routeMatch = matchPath('/conversations/:conversationId', location.pathname);
   const routeConversationId = routeMatch?.params.conversationId ?? null;
+  const [failedRouteId, setFailedRouteId] = useState<string | null>(null);
+  const routeLoadFailed = routeConversationId !== null && failedRouteId === routeConversationId;
   const routedConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === routeConversationId) ?? null,
     [conversations, routeConversationId]
@@ -88,19 +140,33 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
 
-  const applyFetchedConversations = useEffectEvent((data: any[]) => {
-    const previousById = new Map(conversations.map((conversation) => [conversation.id, conversation]));
-    const mappedData = data.map((item) => mapConversationSummary(item, previousById.get(item.id) ?? null));
-    const sortedConversations = sortConversationsByActivity(mappedData);
-
-    setConversations(sortedConversations);
-
-    const preferredConversationId = routeConversationId ?? activeConversationIdRef.current ?? currentConversation?.id ?? null;
-    if (preferredConversationId) {
-      const refreshedConversation = sortedConversations.find((conversation) => conversation.id === preferredConversationId) ?? null;
-      if (refreshedConversation) {
-        setCurrentConversation(refreshedConversation);
+  const applyFetchedConversations = useEffectEvent((
+    data: Conversation[], initial: Conversation[], initialCurrent: Conversation | null,
+  ) => {
+    // A realtime update can land in the same render batch as an older HTTP
+    // snapshot. Compare against the queued state, including private pin changes.
+    const visible = data.filter(item => !item.id || !deletions.current.has(item.id));
+    const atStart = new Map(initial.map(chat => [chat.id, chat]));
+    setConversations(previous => {
+      const byId = new Map(previous.map(chat => [chat.id, chat]));
+      const merged = visible.map(item => mergeListSnapshot(item, byId.get(item.id), atStart.get(item.id)));
+      if (previous !== initial) {
+        // Chats added while the request was in flight may predate its response
+        // but postdate its database snapshot. Preserve only those additions.
+        const known = new Set(merged.map(chat => chat.id));
+        for (const chat of previous) {
+          if (!atStart.has(chat.id) && !known.has(chat.id)) merged.push(chat);
+        }
       }
+      return sortConversationsByActivity(merged);
+    });
+
+    const preferredId = routeConversationId ?? activeConversationIdRef.current ?? currentConversation?.id;
+    const refreshed = preferredId && visible.find(item => item.id === preferredId);
+    if (refreshed) {
+      setCurrentConversation(previous => mergeListSnapshot(
+        refreshed, previous?.id === preferredId ? previous : null, initialCurrent,
+      ));
     }
   });
 
@@ -109,6 +175,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       return;
     }
 
+    const request = ++listRequest.current;
+    const initial = conversations;
     try {
       logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} executing refresh`, {
         reason,
@@ -118,15 +186,16 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       });
 
       const response = await conversationService.getConversations();
-      if (response) {
+      if (response && request === listRequest.current) {
         setHydrationCursor('conversation', response.continuation?.userEvents?.cursor ?? 0);
-        applyFetchedConversations(response.conversations);
+        applyFetchedConversations(response.conversations, initial, currentConversation);
         logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} refresh completed`, {
           reason,
           conversationCount: response.conversations.length,
         });
       }
     } catch (error) {
+      if (request !== listRequest.current) return;
       logger.error('Error finding conversations: ' + error);
       setHydrationCursor('conversation', 0);
     }
@@ -138,7 +207,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   };
 
   const upsertConversationSummary = (item: any, reason = 'unknown') => {
-    if (!item?.id) {
+    if (!item?.id || deletions.current.has(item.id)) {
       return;
     }
 
@@ -151,7 +220,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       && existingSummaryVersion !== undefined
       && incomingSummaryVersion !== null
       && incomingSummaryVersion !== undefined
-      && existingSummaryVersion > incomingSummaryVersion
+      && Number(existingSummaryVersion) > Number(incomingSummaryVersion)
+      && Number(item.pinRevision ?? -1) <= Number(existingConversation?.pinRevision ?? -1)
     ) {
       logConversationRefresh(`${CONVERSATION_REFRESH_DEBUG_PREFIX} ignoring stale projection`, {
         conversationId: item.id,
@@ -204,7 +274,15 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     });
   };
 
+  const recordDeletion = (id: string) => {
+    // Deletion is final. Ignore late events even before React commits this render.
+    if (deletions.current.has(id)) return;
+    deletions.current = new Set(deletions.current).add(id);
+    setDeletedConversationIds(deletions.current);
+  };
+
   const removeConversationFromState = (conversationId: string, reason = 'unknown') => {
+    recordDeletion(conversationId);
     voiceCallCoordinator.conversationDeleted(conversationId);
     setConversations((prevConversations) => prevConversations.filter((conversation) => conversation.id !== conversationId));
 
@@ -291,9 +369,11 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     }, delayMs);
   });
 
+  const invalidateList = React.useCallback(() => { listRequest.current++; }, []);
   useEffect(() => {
     void refreshConversations('initial-load');
-  }, [accessToken, useCookies, conversationService]);
+    return invalidateList;
+  }, [accessToken, useCookies, conversationService, invalidateList]);
 
   useEffect(() => {
     if (!accessToken && !useCookies) {
@@ -324,6 +404,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     let isCancelled = false;
 
     const syncConversationFromRoute = async () => {
+      if (!routeLoadFailed) setFailedRouteId(null);
       if (!routeConversationId) {
         setActiveConversationId(null);
         setCurrentConversation(null);
@@ -337,20 +418,25 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       }
 
       if (routedConversation) {
+        setFailedRouteId(null);
         setCurrentConversation(routedConversation);
         return;
       }
 
+      if (routeLoadFailed || deletions.current.has(routeConversationId)) return;
+
       try {
         const conversation = await conversationService.getConversationById(routeConversationId);
+        if (conversation?.id !== routeConversationId) throw new Error('Conversation unavailable.');
 
-        if (!isCancelled) {
+        if (!isCancelled && !deletions.current.has(routeConversationId)) {
           logConversationRefresh(`Setting current conversation from route: ${JSON.stringify(conversation)}`);
           setCurrentConversation(conversation);
         }
       } catch (error) {
         if (!isCancelled) {
           logger.error(`Error finding conversation ${routeConversationId}: ${error}`);
+          setFailedRouteId(routeConversationId);
           setCurrentConversation(null);
         }
       }
@@ -361,7 +447,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     return () => {
       isCancelled = true;
     };
-  }, [routeConversationId, conversationService, currentConversation?.id, routedConversation]);
+  }, [routeConversationId, conversationService, currentConversation?.id, routedConversation, routeLoadFailed]);
 
   const setActiveConversation = async (id: string | null) => {
     logger.log(`Setting active conversation id in context: ${id}`);
@@ -511,7 +597,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       return readThroughSequence;
     }
 
-    return Math.max(readThroughSequence, latestKnownSequence);
+    return conversationSnapshot?.messagePagingSupported ? readThroughSequence : Math.max(readThroughSequence, latestKnownSequence);
   };
 
   const markConversationRead = async (id: string, readThroughSequence?: number) => {
@@ -537,14 +623,12 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       conversationSnapshot?.hasUnread === false
       && snapshotReadSequence !== null
       && snapshotReadSequence !== undefined
-      && snapshotReadSequence >= resolvedReadThroughSequence
+      && Number(snapshotReadSequence) >= Number(resolvedReadThroughSequence)
     ) {
       return;
     }
 
     inflightReadSequencesRef.current.set(id, resolvedReadThroughSequence);
-
-    applyConversationReadState(id, resolvedReadThroughSequence);
 
     try {
       const result = await conversationService.markConversationRead(id, resolvedReadThroughSequence);
@@ -579,6 +663,8 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
 
     if (
       currentConversation?.id !== routeConversationId
+      || currentConversation.messagePagingSupported
+      || new URLSearchParams(location.search).has('messageId')
       || acknowledgedRouteActivationRef.current === routeConversationId
     ) {
       return;
@@ -592,9 +678,31 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   }, [
     routeConversationId,
     currentConversation?.id,
+    location.search,
+    currentConversation?.messagePagingSupported,
     currentConversation?.hasUnread,
     currentConversation?.latestMessageSequence,
   ]);
+
+  const setConversationPin = async (chat: Conversation) => {
+    if (!chat.id || chat.pinRevision == null) return;
+    const id = chat.id;
+    const apply = (next: Conversation) => {
+      if (next.id !== id) return;
+      const change = (item: Conversation) => applyPinResult(item, next);
+      setConversations(items => items.map(change));
+      setCurrentConversation(item => item && change(item));
+    };
+    try {
+      apply(await conversationService.setPin(id, !chat.pinnedAt, chat.pinRevision, createClientMutationId()));
+    } catch (error) {
+      // A timeout can arrive after the write committed on another device.
+      const current = await conversationService.getConversations();
+      const server = current.conversations.find(item => item.id === id);
+      if (server) apply(server);
+      if (server?.pinRevision == null || Boolean(server.pinnedAt) === Boolean(chat.pinnedAt)) throw error;
+    }
+  };
 
   const isConversationActive = (id: string) => activeConversationIdRef.current === id;
 
@@ -603,14 +711,14 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
     model: string,
     instructions?: string,
     assistantId?: string | null,
-    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: { enabled: boolean }; projectId?: string }
+    options?: { activate?: boolean; fresh?: boolean; workUpdates?: 'inherit' | 'on_request'; delegation?: DelegationSettings; projectId?: string }
   ) => {
     logger.log(`Creating conversation with model: ${model}`);
     const clientMutationId = createClientMutationId();
     if (clientMutationId) pendingCreateMutationIdsRef.current.add(clientMutationId);
 
     try {
-      const creationOptions: [delegation?: { enabled: boolean }, projectId?: string, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'] =
+      const creationOptions: [delegation?: DelegationSettings, projectId?: string, fresh?: boolean, workUpdates?: 'inherit' | 'on_request'] =
         options?.workUpdates !== undefined ? [options.delegation, options.projectId, options.fresh, options.workUpdates]
         : options?.fresh !== undefined
         ? [options.delegation, options.projectId, options.fresh] : options?.projectId
@@ -639,6 +747,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   const removeConversation = async (id: string) => {
     try {
       await conversationService.deleteConversation(id);
+      recordDeletion(id);
       voiceCallCoordinator.conversationDeleted(id);
 
       if (id === activeConversationId) {
@@ -672,7 +781,12 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
   return (
     <ConversationContext.Provider value={{
       conversations,
+      titleNumbers,
+      deletedConversationIds,
+      conversationRecallEnabled,
+      setConversationRecallEnabled,
       activeConversationId,
+      retryConversationLoad: routeLoadFailed ? () => setFailedRouteId(null) : undefined,
       setActiveConversation,
       addConversation,
       setConversationProject: (id, projectId) => {
@@ -681,6 +795,7 @@ export const ConversationProvider: React.FC<ProviderProps> = ({ children }) => {
       },
       removeConversation,
       updateConversation,
+      setConversationPin,
       markConversationActivity,
       markConversationRead,
       isConversationActive,

@@ -1,12 +1,14 @@
 import { PERSONAL_CONTEXT_SCOPE, sameContextScope, type ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { SubagentBudgetAdmissionSuspended, isSubagentBudgetStateError } from '../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
+import type { TeamOperation } from '../../../domain/models/subagents/AgentTeam.js';
 import type { SubagentActivityReader } from './SubagentActivityReader.js';
 import { SubagentProgressService } from './SubagentProgressService.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../infrastructure/di/types.js';
-import type { SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import type { SubagentAdmissionResult, SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import type { RunRepository } from '../../../domain/ports/repositories/runs/RunRepository.js';
 import type { RunExecutionSnapshotRepository } from '../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js';
 import type { AssistantService } from '../../../domain/services/assistants/AssistantService.js';
@@ -17,7 +19,9 @@ import type { SubagentRunAdmission } from '../../ports/subagents/SubagentRunAdmi
 import { resolveSubagentBudgetLimits } from '../../policies/subagents/ResolveSubagentBudgetLimits.js';
 import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
-import type { RunEventRepository } from '../../../domain/ports/repositories/runs/RunEventRepository.js';
+import type { RunRecoveryProjectionService } from '../../../domain/services/runs/RunRecoveryProjectionService.js';
+import type { RunEvent } from '../../../domain/models/runs/RunEvent.js';
+import { latestRunEventSequence, type RunEventRepository } from '../../../domain/ports/repositories/runs/RunEventRepository.js';
 import type { RunEventSequenceGenerator } from '../../../domain/services/runs/RunEventSequenceGenerator.js';
 import type { RunEventBus } from '../../../domain/services/runs/RunEventBus.js';
 import type { MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
@@ -84,9 +88,15 @@ export class SubagentAppService {
     @inject(CoreTypes.MetricsService) private readonly metrics: MetricsService,
     @inject(CoreTypes.SubagentActivityReader) @optional() private readonly activityReader?: SubagentActivityReader,
     @inject(CoreTypes.SubagentProgressService) @optional() private readonly progress?: SubagentProgressService,
+    @inject(CoreTypes.RunRecoveryProjectionService) @optional() private readonly projections?: RunRecoveryProjectionService,
   ) {}
 
   async spawn(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string) {
+    const accepted = await this.admitWorker(userId, parentRunId, request, idempotencyKey);
+    return this.projectActivity(accepted.subagent);
+  }
+
+  async admitWorker(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string, teamOperation?: TeamOperation, messaging = false) {
     const name = typeof request.name === 'string' ? request.name.trim() : '';
 
     if (!isValidSubagentName(name)) {
@@ -97,9 +107,9 @@ export class SubagentAppService {
     const replay = await this.workers.findSpawnReplay(userId, parentRunId, idempotencyKey, requestHash);
 
     if (replay) {
-      this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'spawn', result: 'replayed' });
+      this.recordAdmission('spawn', true);
 
-      return this.projectActivity(replay.subagent);
+      return replay;
     }
 
     if (this.config.getOptional<boolean>('runs.subagents.enabled') === false
@@ -114,7 +124,12 @@ export class SubagentAppService {
       throw new AppError(409, 'Delegation is not enabled for this Run.', { code: 'delegation_disabled' });
     }
 
+    if (!!snapshot.input.agentTeam !== !!teamOperation) {
+      throw new AppError(409, 'Use the coordination mode selected for this Run.', { code: 'team_mode_conflict' });
+    }
+
     const configuration = await this.resolveConfiguration(userId, snapshot.input, request.assistantId);
+    if (messaging) configuration.teamMessaging = true;
     const now = new Date();
     const id = randomUUID();
     const accepted = await this.admitBudgetedAssignment(() => this.workers.create({
@@ -137,6 +152,7 @@ export class SubagentAppService {
       runId: randomUUID(),
       content: [{ type: 'text', text: request.task }],
       idempotencyKey,
+      ...(teamOperation && { teamOperation }),
       requestHash,
       now,
     }, {
@@ -146,20 +162,24 @@ export class SubagentAppService {
       maxDepth: this.limit('maxDepth', 1),
     }));
 
-    await this.publish(accepted.subagent, 'subagent.created');
-    this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'spawn', result: 'accepted' });
-
-    return this.projectActivity(accepted.subagent);
+    if (!accepted.replayed) await this.publish(accepted.subagent, 'subagent.created');
+    this.recordAdmission('spawn', accepted.replayed);
+    return accepted;
   }
 
   async createRun(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string) {
+    const accepted = await this.admitFollowUp(userId, subagentId, content, idempotencyKey, parentRunId);
+    return this.requireRun(userId, accepted.admission.runId);
+  }
+
+  async admitFollowUp(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string, teamOperation?: TeamOperation, messaging = false) {
     const requestHash = this.hash(parentRunId ? { content, parentRunId } : content);
     const replay = await this.workers.findAdmissionReplay(userId, subagentId, idempotencyKey, requestHash);
 
     if (replay) {
-      this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'follow_up', result: 'replayed' });
+      this.recordAdmission('follow_up', true);
 
-      return this.requireRun(userId, replay.admission.runId);
+      return replay;
     }
 
     if (this.config.getOptional<boolean>('runs.subagents.enabled') === false
@@ -174,7 +194,12 @@ export class SubagentAppService {
     if (!snapshot?.input.subagentCoordination)
       throw new AppError(409, 'Delegation is not enabled for this Run.', { code: 'delegation_disabled' });
 
+    if (!!snapshot.input.agentTeam !== !!teamOperation) {
+      throw new AppError(409, 'Use the coordination mode selected for this Run.', { code: 'team_mode_conflict' });
+    }
+
     const configuration = await this.resolveConfiguration(userId, snapshot.input, worker.assistantId);
+    if (messaging) configuration.teamMessaging = true;
 
     if (!sameContextScope(worker.configuration.contextScope ?? PERSONAL_CONTEXT_SCOPE, configuration.contextScope!)) {
       throw new AppError(409, 'This worker belongs to a different context scope. Create a new worker.');
@@ -195,19 +220,27 @@ export class SubagentAppService {
       runId: randomUUID(),
       content,
       idempotencyKey,
+      ...(teamOperation && { teamOperation }),
       requestHash,
       now: new Date(),
     }));
 
-    await this.publish(accepted.subagent, 'subagent.updated', parent.id);
-    this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'follow_up', result: 'accepted' });
-
-    return this.requireRun(userId, accepted.admission.runId);
+    if (!accepted.replayed) await this.publish(accepted.subagent, 'subagent.updated', parent.id);
+    this.recordAdmission('follow_up', accepted.replayed);
+    return accepted;
   }
 
-  private async admitBudgetedAssignment<T>(operation: () => Promise<T>): Promise<T> {
+  private recordAdmission(operation: 'spawn' | 'follow_up', replayed: boolean) {
+    recordTelemetry(() => this.metrics.incrementCounter('gaia.subagents.admissions', 1, {
+      operation, result: replayed ? 'replayed' : 'accepted',
+    }));
+  }
+
+  private async admitBudgetedAssignment(operation: () => Promise<SubagentAdmissionResult>) {
     try {
-      return await operation();
+      const result = await operation();
+      if (!result.replayed) this.progress?.requestDispatch?.();
+      return result;
     }
     catch (error) {
       // These repository operations are atomic local admission transactions. A
@@ -295,7 +328,7 @@ export class SubagentAppService {
 
     const refreshed = await this.requireWorker(userId, worker.id);
 
-    await this.publishState(refreshed);
+    await this.publishState(refreshed, run.parentRunId ?? current?.parentRunId ?? parentRunId);
 
     return {
       subagentId,
@@ -341,8 +374,10 @@ export class SubagentAppService {
     }
 
     const result = await this.requireWorker(userId, worker.id);
-    await this.publish(result, 'subagent.updated');
-    this.metrics.incrementCounter('gaia.subagents.closures', 1, { state: result.lifecycle });
+    const assignmentId = worker.currentRunId ?? result.latestRunId;
+    const assignment = assignmentId ? await this.workers.getAdmission(userId, assignmentId) : undefined;
+    await this.publishState(result, assignment?.parentRunId);
+    recordTelemetry(() => this.metrics.incrementCounter('gaia.subagents.closures', 1, { state: result.lifecycle }));
     return this.projectActivity(result);
   }
 
@@ -478,10 +513,30 @@ export class SubagentAppService {
     await this.publish(worker, 'subagent.updated', parentRunId);
   }
 
+  private async appendAndPublish(event: RunEvent): Promise<void> {
+    await this.events.append(event);
+
+    // Lifecycle events share the parent stream with model deltas and must advance the same recovery cursor.
+    if (this.projections) {
+      const parent = await this.runs.getById(event.runId);
+      if (parent) await this.projections.applyEvent(parent, event);
+    }
+
+    await this.bus.publish(event);
+  }
+
+  async publishTeamUpdate(runId: string, revision: number): Promise<void> {
+    await this.sequences.initialize(runId, await latestRunEventSequence(this.events, runId));
+    const event = {
+      id: randomUUID(), runId, sequence: await this.sequences.next(runId),
+      type: 'subagent.team.updated', payload: { revision }, createdAt: new Date(),
+    };
+
+    await this.appendAndPublish(event);
+  }
+
   private async publish(worker: Subagent, type: string, parentRunId = worker.parentRunId): Promise<void> {
-    const persisted = await this.events.list(parentRunId);
-    await this.sequences.initialize(parentRunId,
-      persisted.reduce((latest, event) => Math.max(latest, event.sequence), 0));
+    await this.sequences.initialize(parentRunId, await latestRunEventSequence(this.events, parentRunId));
     const event = {
       id: randomUUID(),
       runId: parentRunId,
@@ -491,7 +546,6 @@ export class SubagentAppService {
       createdAt: new Date(),
     };
 
-    await this.events.append(event);
-    await this.bus.publish(event);
+    await this.appendAndPublish(event);
   }
 }

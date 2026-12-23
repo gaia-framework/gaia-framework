@@ -31,7 +31,10 @@ const QUEUE_GAUGES = new Set(['run_queue_depth', 'run_active_count', 'run_oldest
 
 function histogramBoundaries(name: string, unit?: string): number[] | undefined {
   if (name === 'run_context_utilization_percent') return [10, 25, 50, 75, 80, 90, 95, 100, 110, 125, 150, 200];
+  if (name === 'gaia.agent_teams.parallelism') return [1, 1.25, 1.5, 1.75, 2, 3, 4, 6, 8, 12, 16, 32, 64];
   if (name === 'run_context_input_tokens') return TOKENS;
+  if (name === 'gaia.agent_teams.phase.duration' || name === 'gaia.subagents.admission_to_dispatch')
+    return [...SECONDS, 21_600, 86_400, 604_800];
   if (name === 'run_approval_wait_ms') return [...MILLISECONDS, 21_600_000, 86_400_000, 604_800_000];
   if (unit === 'ms' || name.endsWith('_ms')) return MILLISECONDS;
   if (unit === 's' || name === 'gaia.subagents.execution_duration') return SECONDS;
@@ -61,6 +64,38 @@ const IDENTITY_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
 };
 
 const RUN_METRIC_DEFINITIONS: Record<string, MetricDefinition> = {
+  'gaia.agent_teams.sample_time': { description: 'UTC timestamp of the last successful team collection', unit: 's' },
+  'gaia.agent_teams.active': { description: 'Open and sealed teams in the shared store' },
+  'gaia.agent_teams.unobserved': { description: 'Open teams without lifecycle clocks' },
+  'gaia.agent_teams.workers': { description: 'Live team workers by run state' },
+  'gaia.agent_teams.backlog': { description: 'Unresolved team work by phase' },
+  'gaia.agent_teams.age_known': { description: 'Whether every timestamp is known for this phase', unit: '1' },
+  'gaia.agent_teams.oldest': { description: 'Age of the oldest item in this phase', unit: 's' },
+  'gaia.agent_teams.completed': { description: 'Teams closed by terminal outcome', unit: '1' },
+  'gaia.agent_teams.parallelism': { description: 'Mean concurrent admissions from first admission through last completion, including waits', unit: '1' },
+  'gaia.agent_teams.messages': { description: 'Peer notes by observed lifecycle event', unit: '1' },
+  'gaia.agent_teams.empty_inboxes': { description: 'New inbox requests returning no messages', unit: '1' },
+  'gaia.agent_teams.sample_failures': { description: 'Team health collection failures', unit: '1' },
+  'gaia.agent_teams.requests': { description: 'Ledger requests at team close', unit: '1' },
+  'gaia.agent_teams.missing_tokens': { description: 'Requests without both token counts at team close', unit: '1' },
+  'gaia.agent_teams.unpriced': { description: 'Requests without reported or estimated costs at team close', unit: '1' },
+  'gaia.agent_teams.cost_microunits': { description: 'Ledger amounts at team close by pricing source', unit: '1' },
+  'gaia.agent_teams.tokens': { description: 'Known tokens at team close', unit: '1' },
+  'gaia.agent_teams.usage_omitted': { description: 'Team closure usage snapshots omitted by limit or error', unit: '1' },
+  'gaia.subagents.dispatch_attempts': { description: 'Worker leases claimed for dispatch', unit: '1' },
+  'gaia.subagents.dispatch_failures': { description: 'Worker dispatch failures by retry disposition', unit: '1' },
+  'gaia.subagents.parent_wakeup': { description: 'Known wait readiness to parent execution readiness check, including scheduler delay', unit: 's' },
+  'gaia.agent_teams.commands': { description: 'Newly committed team commands', unit: '1' },
+  'gaia.agent_teams.command.duration': { description: 'Time executing a committed team command after validation', unit: 's' },
+  'gaia.agent_teams.decisions': { description: 'Committed team review decisions', unit: '1' },
+  'gaia.agent_teams.rejected': { description: 'Team command requests rejected by validation, policy or state checks', unit: '1' },
+  'gaia.agent_teams.reconciled': { description: 'Team boards reconciled during recovery', unit: '1' },
+  'gaia.agent_teams.notification_failures': { description: 'Failed team update notifications', unit: '1' },
+  'gaia.agent_teams.phase.duration': { description: 'Elapsed time between observed team lifecycle events', unit: 's' },
+  'gaia.agent_teams.retries': { description: 'Additional admitted attempts for team tasks', unit: '1' },
+  'gaia.subagents.admission_to_dispatch': { description: 'Delay from subagent admission to dispatch', unit: 's' },
+  'gaia.subagents.wait_skipped': { description: 'Parent waits skipped during subagent recovery', unit: '1' },
+  'gaia.subagents.resume_failures': { description: 'Failed attempts to resume a waiting parent Run', unit: '1' },
   run_queue_sample_timestamp_seconds: { description: 'Unix timestamp of the most recent successful queue snapshot' },
   run_release_attempt_ms: { description: 'Worker wall time by release and execution error' },
   run_client_measurements_total: { description: 'Opt-in client stage starts, retained samples and observed losses' },
@@ -434,7 +469,7 @@ export class TelemetryMetricsService implements MetricsService {
     storage.set(this.serializeAttributes(attributes), {
       attributes,
       value,
-      ...(QUEUE_GAUGES.has(name) ? { expiresAt: Date.now() + 45_000 } : {}),
+      ...(QUEUE_GAUGES.has(name) || name.startsWith('gaia.agent_teams.') ? { expiresAt: Date.now() + 45_000 } : {}),
     });
     this.gaugeValues.set(name, storage);
   }

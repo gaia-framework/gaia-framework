@@ -1,5 +1,6 @@
 import type { LLMSettings, ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
 import { anthropicUsage } from '../../../../services/chat/ProviderRequestUsage.js';
+import { isRunControlSignal } from '../../execution/RunControlSignal.js';
 import { inject, injectable, optional } from "inversify";
 import { PortableContextAdapter } from '../../context/PortableContextAdapter.js';
 import { anthropicContextCodec } from '../../context/codecs/PortableContextCodecs.js';
@@ -185,7 +186,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
         ),
       });
     } catch (error) {
-      if (abortSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (isRunControlSignal(error) || abortSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
         throw error;
       }
 

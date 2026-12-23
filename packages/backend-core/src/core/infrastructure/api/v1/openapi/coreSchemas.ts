@@ -61,13 +61,20 @@ export const ConversationSchema = z
     userId: z.string(),
     workUpdates: z.enum(['inherit', 'on_request']).optional().describe('Only on request suppresses unsolicited work updates in this chat. Fresh always wins.'),
     fresh: z.boolean().optional(),
-    delegation: z.object({ enabled: z.boolean() }).optional(),
+    delegation: z.object({
+      enabled: z.boolean(),
+      mode: z.enum(['standard', 'team']).optional(),
+      teamId: z.uuid().optional(),
+    }).optional(),
     model: z.string(),
     createdAt: DateTimeSchema.optional(),
     lastActivityAt: DateTimeSchema.optional(),
     lastActivityType: z
       .enum(['user_message', 'assistant_message', 'scheduled_task_message', 'system_message'])
       .nullish(),
+    pinnedAt: z.string().nullable().optional(),
+    pinRevision: z.number().int().nonnegative().optional(),
+    messagePagingSupported: z.boolean().optional(),
     summaryVersion: z.number().nullable().optional(),
     lastReadMessageSequence: z.number().nullable().optional(),
     latestMessageSequence: z.number().nullable().optional(),
@@ -208,6 +215,9 @@ export const MessageSchema = z
       .nullable()
       .optional(),
     voice: VoiceMetadataSchema.nullable().optional(),
+    conversationSources: z.array(z.object({
+      conversationId: z.string(), messageId: z.string(), title: z.string(), timestamp: z.string().optional(),
+    })).optional(),
     webSources: MessageWebSourcesSchema.optional(),
   })
   .meta({ id: 'CoreDeliveredMessage' });

@@ -1,4 +1,4 @@
-import type { RunVersions } from '../../dtos/runs/RunInspectionDto.js';
+import type { RunVersions, TeamInspection, TeamTurnSummary } from '../../dtos/runs/RunInspectionDto.js';
 import type { Run, RunStatus } from '../../../domain/models/runs/Run.js';
 import type { ModelRequestUsage } from '../../../domain/models/runs/ModelRequestUsage.js';
 import type { ToolInvocationStatus } from '../../../domain/models/messages/Message.js';
@@ -6,6 +6,7 @@ import type { RunApprovalStatus } from '../../../domain/models/runs/RunApproval.
 
 /** Project only metadata. Never load message history, event payloads, tool arguments or results. */
 export interface InspectionRecords {
+  team?: TeamInspection;
   diagnostics?: import('../../dtos/runs/RunInspectionDto.js').RunDiagnostics;
   feedback?: import('../../dtos/runs/RunInspectionDto.js').RunFeedback;
   descendants?: Array<{
@@ -48,6 +49,7 @@ export interface ConversationRecords {
     model?: string;
     historyMessages?: number;
     inputContextTokens?: number;
+    team?: TeamTurnSummary;
     versions?: RunVersions;
   }>;
   children: Array<{ id: string; rootRunId: string }>;

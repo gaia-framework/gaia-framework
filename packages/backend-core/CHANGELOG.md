@@ -1,5 +1,41 @@
 # @gaia-framework/backend-core
 
+## 7.16.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams with durable plans, dependent tasks, explicit review, saved specialists, scoped notes and Live capability negotiation. Standard subagents gain wait-any, faster dispatch, corrected reused-worker event attribution and tighter private-memory exclusions. Resuming a Run keeps reasoning summaries separate and avoids repeating them across checkpoints. Team evaluation samples report outcomes and aggregate usage without including messages, instructions or identifiers.
+- 636c4a5: Support Ideogram 4.6 design layers and Ideogram 3.0 text extraction for saved images. Expose model capabilities, optional instructions and editable text settings, and reopen approved `layerize_image` chat results without another provider call.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+- 3cfb22b: Separate Local Docker workspace commands from runner credentials, managed Git authentication and desktop passwords. Upgrade the backend and both executor images together after retaining active workspaces. Existing workspaces keep their files and move to a private command journal on first attachment. The built-in profile is now `local-docker` and still recognizes `legacy-docker`.
+- 5f1c51a: Pin chats, page through long transcripts, open sources from earlier conversations and find voice sessions with outstanding questions.
+  
+  Use `conversations.setPin` with the displayed pin revision and `messages.getPage` when the server advertises paging. Existing array reads remain available. The backend can also limit history reads for plain-text Runs and rebuild the affected part of a recall index in batches.
+
+### Patch Changes
+
+- e11234c: Isolate each Puppeteer tool call in its own browser context and restrict navigation and network requests to public web destinations. Operators can add blocked address ranges with `tools.puppeteer.blockedCidrs` and require Chromium sandboxing on supported Linux hosts with `tools.puppeteer.requireSandbox`.
+- 1fa6aad: Restrict deployment-wide execution status and history to administrators and owners. Polling clients retain identifiers, status, attempts, triggers and timestamps. Queue details, raw errors, metadata and worker lease fields remain internal.
+- 643fe8c: Show the saved Desk receipt when another reader or worker finishes an operation during recovery. A delayed reader now sees the confirmed result or the warning to check the provider before retrying.
+
+## 7.16.0-rc.0
+
+### Minor Changes
+
+- b013916: Add opt-in Agent Teams with durable plans, dependent tasks, explicit review, saved specialists, scoped notes and Live capability negotiation. Standard subagents gain wait-any, faster dispatch, corrected reused-worker event attribution and tighter private-memory exclusions. Resuming a Run keeps reasoning summaries separate and avoids repeating them across checkpoints. Team evaluation samples report outcomes and aggregate usage without including messages, instructions or identifiers.
+- 636c4a5: Support Ideogram 4.6 design layers and Ideogram 3.0 text extraction for saved images. Expose model capabilities, optional instructions and editable text settings, and reopen approved `layerize_image` chat results without another provider call.
+- 51a85f3: Inspect Agent Teams from a Run or conversation. Optional team details include task dependencies, assignment attempts, waits, review decisions, peer delivery and remaining allowances. Correlate committed transitions with distributed traces and monitor backlog, recovery, usage coverage and team outcomes in the observability profile.
+- 3cfb22b: Separate Local Docker workspace commands from runner credentials, managed Git authentication and desktop passwords. Upgrade the backend and both executor images together after retaining active workspaces. Existing workspaces keep their files and move to a private command journal on first attachment. The built-in profile is now `local-docker` and still recognizes `legacy-docker`.
+- 5f1c51a: Pin chats, page through long transcripts, open sources from earlier conversations and find voice sessions with outstanding questions.
+  
+  Use `conversations.setPin` with the displayed pin revision and `messages.getPage` when the server advertises paging. Existing array reads remain available. The backend can also limit history reads for plain-text Runs and rebuild the affected part of a recall index in batches.
+
+### Patch Changes
+
+- e11234c: Isolate each Puppeteer tool call in its own browser context and restrict navigation and network requests to public web destinations. Operators can add blocked address ranges with `tools.puppeteer.blockedCidrs` and require Chromium sandboxing on supported Linux hosts with `tools.puppeteer.requireSandbox`.
+- 1fa6aad: Restrict deployment-wide execution status and history to administrators and owners. Polling clients retain identifiers, status, attempts, triggers and timestamps. Queue details, raw errors, metadata and worker lease fields remain internal.
+- 643fe8c: Show the saved Desk receipt when another reader or worker finishes an operation during recovery. A delayed reader now sees the confirmed result or the warning to check the provider before retrying.
+
 ## 7.15.0
 
 ### Minor Changes

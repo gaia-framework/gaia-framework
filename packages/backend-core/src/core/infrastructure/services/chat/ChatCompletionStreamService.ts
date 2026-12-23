@@ -1,13 +1,13 @@
 import { getToolRoundBudget } from '../../../domain/services/runs/ToolRoundBudget.js';
 import { openContextManagedStream } from '../../ai/llm/execution/ContextOverflowRecovery.js';
 import type { RunContextAdapter } from '../../../domain/ports/ai/llm/RunContextAdapter.js';
-import { AIExecutionFailure } from '../../../domain/errors/AIExecutionFailure.js';
-import { RunContextManagementError } from '../../../domain/errors/RunContextManagementError.js';
-import { RunRecoveryRequiredError } from '../../../domain/errors/RunRecoveryRequiredError.js';
-import { RunExecutionLeaseLostError } from '../../../domain/errors/RunExecutionLeaseLostError.js';
+import { AIExecutionFailure, classifyAIExecutionFailure } from '../../../domain/errors/AIExecutionFailure.js';
+import { isRunControlSignal } from '../../ai/llm/execution/RunControlSignal.js';
+import { providerFailure } from '../telemetry/providerFailure.js';
 import { inject, injectable, optional } from "inversify";
 import { LLMExecutionEvent } from "../../../domain/models/messages/MessageEvent.js";
-import { withGaiaTextContentItemIds } from "../../../domain/models/messages/ContentItemGuards.js";
+import { getNextGaiaReasoningIndex, withGaiaTextContentItemIds } from "../../../domain/models/messages/ContentItemGuards.js";
+import type { ContentItem } from "../../../domain/models/messages/Message.js";
 import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import {
   isOperationCancelledError,
@@ -18,8 +18,6 @@ import { DefaultToolExecutor } from "../../ai/tools/executors/DefaultToolExecuto
 import type { ToolExecutionContext } from "../../../domain/models/tools/ToolExecutionContext.js";
 import { createToolExecutionContext } from "../../../domain/services/tools/ToolExecutionContextPolicy.js";
 import { LLMResponseIncompleteError } from "../../../domain/errors/LLMResponseIncompleteError.js";
-import { VoiceContextSuspended } from "../../../domain/errors/VoiceContextSuspended.js";
-import { SubagentWaitSuspended } from "../../../domain/errors/SubagentWaitSuspended.js";
 import { ToolReference } from "../../../domain/models/tools/ToolReference.js";
 import {
   ChatCompletionMessageCodec,
@@ -48,7 +46,7 @@ interface StreamState {
     index: number;
   }>;
   currentReasoningBlock: string;
-  reasoningContentItemId?: string;
+  reasoningContentItemId: string;
   sequence_number: number;
 }
 
@@ -63,6 +61,7 @@ interface ChatCompletionStreamOptions<TProviderMessage> {
   requireCompleteOutput?: boolean;
   runId?: string;
   approvalResumeCheckpoint?: RunApprovalCheckpoint | null;
+  assistantContentPrefix?: readonly ContentItem[];
 }
 
 @injectable()
@@ -98,6 +97,7 @@ export class ChatCompletionStreamService {
     const maximumToolCallTurns = options.maximumToolCallTurns === undefined ? 10 : options.maximumToolCallTurns;
     const continuationTurns: ChatCompletionCanonicalToolTurn[] = [];
     const allReasoningSummaries: ReasoningContentBlock[] = [];
+    const firstReasoningIndex = getNextGaiaReasoningIndex(options.assistantContentPrefix ?? []);
 
     try {
       let providerStream = initialChatCompletionStream;
@@ -139,6 +139,7 @@ export class ChatCompletionStreamService {
           textContentItemId: 'gaia_text_1',
           toolCalls: [],
           currentReasoningBlock: '',
+          reasoningContentItemId: `gaia_reasoning_${firstReasoningIndex + allReasoningSummaries.length}`,
           sequence_number,
         };
 
@@ -196,7 +197,7 @@ export class ChatCompletionStreamService {
       const decoded = decoder.decode(chunk);
 
       usage = decoded.usage ?? usage;
-      yield* this.handleDecodedDeltas(state, decoded, reasoning.length + 1);
+      yield* this.handleDecodedDeltas(state, decoded);
 
       switch (decoded.finishReason) {
         case 'tool_calls':
@@ -235,11 +236,11 @@ export class ChatCompletionStreamService {
   }
 
   private *handleDecodedDeltas(
-    state: StreamState, decoded: DecodedChatCompletionStreamChunk, reasoningIndex: number,
+    state: StreamState, decoded: DecodedChatCompletionStreamChunk,
   ): Generator<LLMExecutionEvent> {
     if (decoded.textDelta) yield* this.handleContentDelta(state, decoded.textDelta);
     if (decoded.toolCallDeltas) yield* this.handleToolCallDelta(state, decoded.toolCallDeltas);
-    if (decoded.reasoningDelta) yield* this.handleReasoningDelta(state, decoded.reasoningDelta, reasoningIndex);
+    if (decoded.reasoningDelta) yield* this.handleReasoningDelta(state, decoded.reasoningDelta);
   }
 
   private validateCompletedResponse(state: StreamState, reason: string, required?: boolean): void {
@@ -255,9 +256,7 @@ export class ChatCompletionStreamService {
   }
 
   private *handleStreamError(error: unknown, sequence_number: number, signal?: AbortSignal | null, context?: ToolExecutionContext): Generator<LLMExecutionEvent> {
-    // The Run engine owns recovery and lease loss; generic stream errors lose that authority.
-    if (error instanceof RunContextManagementError || error instanceof RunRecoveryRequiredError
-      || error instanceof RunExecutionLeaseLostError) throw error;
+    if (isRunControlSignal(error) || error instanceof LLMResponseIncompleteError) throw error;
 
     if (error instanceof AIExecutionFailure) {
       yield {
@@ -267,15 +266,29 @@ export class ChatCompletionStreamService {
       return;
     }
 
-    if (error instanceof VoiceContextSuspended || error instanceof SubagentWaitSuspended || error instanceof LLMResponseIncompleteError) throw error;
-
     if (isOperationCancelledError(error, signal)) {
       if (context?.subagentBudget || context?.subagentCoordination) throw error;
       this.loggerService.info('Chat-completion streaming was cancelled.');
       return;
     }
 
-    this.loggerService.error('Chat-completion streaming failed.', { category: sanitizedErrorType(error) });
+    const failure = providerFailure(error);
+    const httpStatus = failure.httpStatus;
+    const reason = toolGenerationFailed(error) ? 'tool_generation_failed' : failure.reason;
+    this.loggerService.error('Chat-completion streaming failed.', {
+      category: sanitizedErrorType(error),
+      ...(reason !== 'unknown' && { reason }),
+      ...(httpStatus && { httpStatus }),
+    });
+    if (httpStatus) {
+      // Classify the HTTP result without retaining an SDK error body or replaying a tool batch.
+      const failure = classifyAIExecutionFailure({ status: httpStatus });
+      yield {
+        event: 'error', type: 'error', error: failure.message, code: failure.code,
+        category: failure.category, retryable: failure.retryable, sequence_number,
+      };
+      return;
+    }
     yield { event: 'error', type: 'error', error: 'Chat completion streaming failed', sequence_number };
   }
 
@@ -329,9 +342,7 @@ export class ChatCompletionStreamService {
   private *handleReasoningDelta(
     state: StreamState,
     reasoning: string,
-    reasoningBlockIndex: number,
   ): Generator<LLMExecutionEvent> {
-    state.reasoningContentItemId ??= `gaia_reasoning_${reasoningBlockIndex}`;
     state.currentReasoningBlock += reasoning;
     yield {
       type: 'message.reasoning_text.delta',
@@ -440,7 +451,7 @@ export class ChatCompletionStreamService {
     state: StreamState,
     allReasoningSummaries: ReasoningContentBlock[],
   ): void {
-    if (!state.currentReasoningBlock || !state.reasoningContentItemId) {
+    if (!state.currentReasoningBlock) {
       return;
     }
 
@@ -473,6 +484,14 @@ export class ChatCompletionStreamService {
 
     throw new OperationCancelledError(reason);
   }
+}
+
+// Some SDKs deliver a failed tool generation inside a successful HTTP stream.
+function toolGenerationFailed(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ('code' in error && error.code === 'tool_use_failed') return true;
+  const detail = 'error' in error ? error.error : undefined;
+  return typeof detail === 'object' && detail !== null && 'code' in detail && detail.code === 'tool_use_failed';
 }
 
 function sanitizedErrorType(error: unknown): string {
