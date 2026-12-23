@@ -30,6 +30,11 @@ const LOCAL = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', '
 
 export interface ManagedFetchObservation { repositorySha256: string; tracking: Record<string, string> }
 
+/** Local Docker retains deleted branches across fetches. The live advertisement still has its own 256-head limit. */
+export function trackingRefLimit(localDocker = false): number {
+  return localDocker ? 4096 : 256;
+}
+
 /** Credential-free observation for a later isolated bundle delivery. */
 export async function observeManagedFetch(input: ManagedFetchInput): Promise<ManagedFetchObservation> {
   const binding = await observeManagedGitRepository(input.root, input.cwd, (args, cwd) => command(input, cwd, args));
@@ -37,12 +42,14 @@ export async function observeManagedFetch(input: ManagedFetchInput): Promise<Man
   const refs = await command(input, binding.cwd, [...binding.gitArguments, 'for-each-ref',
     '--format=%(refname)%00%(objectname)%00%(symref)', '--', `refs/remotes/${input.remote}/`]);
   const tracking: Record<string, string> = {};
+  const limit = trackingRefLimit(input.localDocker);
+  let count = 0;
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
     const [ref, oid, symbolic] = line.split('\0');
     // A normal local clone has an origin/HEAD alias. Never select this alias as a writable tracking ref.
     if (input.localDocker && ref === `refs/remotes/${input.remote}/HEAD` && symbolic?.startsWith(`refs/remotes/${input.remote}/`)) continue;
     if (!ref?.startsWith(`refs/remotes/${input.remote}/`) || !oid || !OID.test(oid) || symbolic) throw refusal('aliased tracking ref');
-    if (Object.keys(tracking).length >= 256) throw refusal('tracking ref limit');
+    if (++count > limit) throw refusal('tracking ref limit');
     tracking[ref] = oid;
   }
 

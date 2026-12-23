@@ -260,7 +260,7 @@ export const workspaceToolSchemas = defineFunctionToolSchemas({
         "repoUrl": { "type": "string" },
         "branch": { "type": "string" },
         "directory": { "type": "string" },
-        "cwd": { "type": "string", "description": "Clone destination when directory is omitted." }
+        "cwd": { "type": "string", "description": "Clone destination when directory is omitted. A root cwd keeps the default repo subdirectory." }
       },
       "required": ["runId", "repoUrl"]
     }

@@ -70,8 +70,10 @@ describe('WorkspaceToolService durable commands', () => {
   });
 
   for (const action of ['git_fetch', 'git_push'] as const) {
-    for (const knownRefusal of [true, false]) {
-      it(`settles only an exact pre-effect ${action} refusal through the actual router and durable executor (${knownRefusal})`, async () => {
+    const fetchRequired = 'Remote branch objects unavailable. Run workspace_git_fetch before retrying the push.';
+    for (const reason of ['Isolated remote Git refused before effects', fetchRequired, 'Isolated remote Git outcome is unknown']) {
+      const knownRefusal = reason === 'Isolated remote Git refused before effects' || (action === 'git_push' && reason === fetchRequired);
+      it(`settles only an exact pre-effect ${action} refusal through the actual router and durable executor (${reason})`, async () => {
         const coordinator = new ToolInvocationCoordinator();
         const routing = new LocalSocketInvocationRouter(coordinator, 'workspace-runner');
         Object.assign(service, { invocationRouter: routing });
@@ -79,8 +81,7 @@ describe('WorkspaceToolService durable commands', () => {
         const toolName = `workspace_${action}`, callId = 'git-refusal-call';
         const payload = { repoUrl: 'https://github.com/owner/private.git', branch: 'main', cwd: 'repo' };
         const commandId = workspaceCommandId('parent', callId, action);
-        const response = { id: commandId, action, success: false, error: knownRefusal
-          ? 'Isolated remote Git refused before effects' : 'Isolated remote Git outcome is unknown' };
+        const response = { id: commandId, action, success: false, error: reason };
         const sends: string[] = [];
         await routing.register('workspace', {
           connectionId: 'git-generation', userId: 'owner', route: 'runner', on() {}, close() {},
@@ -124,7 +125,8 @@ describe('WorkspaceToolService durable commands', () => {
             const saved = continuations.recordCheckpointToolCallResults.firstCall.args[1][0];
             assert.equal(saved.executionStatus, 'failed');
             assert.deepEqual(saved.output.error, { code: 'managed_git_remote_refused',
-              message: 'Managed Git remote operation was refused before effects.', retryable: false, outcome: 'not_executed' });
+              message: reason === fetchRequired ? fetchRequired : 'Managed Git remote operation was refused before effects.',
+              retryable: false, outcome: 'not_executed' });
           }
         } finally { await routing.stop(); }
       });

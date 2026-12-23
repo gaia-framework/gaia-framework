@@ -2,7 +2,7 @@ import { localGitBundle, type LocalGitBundle } from './LocalGitBundle.js';
 import { createHash } from 'node:crypto';
 import { normalizeGitHubRepository } from '../../actions/index.js';
 import { assertBranch } from '../../utils/ManagedGitPush.js';
-import type { ManagedFetchObservation } from '../../utils/ManagedGitFetch.js';
+import { trackingRefLimit, type ManagedFetchObservation } from '../../utils/ManagedGitFetch.js';
 
 export const GIT_REMOTE_PREPARE = 'managed_git_remote_prepare';
 export const GIT_FETCH_APPLY = 'managed_git_fetch_apply';
@@ -59,17 +59,28 @@ export function bundleBytes(input: unknown): Buffer {
   return data;
 }
 
+function trackingSnapshot(input: unknown, remote: string, localDocker: boolean): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) invalid();
+  const refs = Object.keys(input), prefix = `refs/remotes/${remote}/`;
+  if (refs.length > trackingRefLimit(localDocker)) invalid();
+  const tracking = input as Record<string, unknown>;
+  for (const ref of refs) {
+    const oid = tracking[ref];
+    if (!ref.startsWith(prefix) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid)) invalid();
+    // Retained names are compared as data. Only separately validated branch names can select a ref to update.
+    if (localDocker) {
+      if (ref.length === prefix.length || ref.length > 4096 || /[\x00-\x20\x7f]/.test(ref)) invalid();
+    } else assertBranch(ref.slice(prefix.length));
+  }
+  return tracking as Record<string, string>;
+}
+
 export function remotePreparation(input: unknown, localDocker = false): RemoteGitPreparation {
   const value = fields(input, ['action', 'intent', 'remote', 'repositorySha256', 'tracking', 'branch', 'oid', 'contents']);
   const action = remoteGitAction(value.action), intent = remoteGitIntent(value.intent);
   if (typeof value.remote !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value.remote)
     || typeof value.repositorySha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.repositorySha256)) invalid();
-  const tracking = fields(value.tracking, Object.keys(value.tracking && typeof value.tracking === 'object' ? value.tracking : {}));
-  if (Object.keys(tracking).length > 256) invalid();
-  for (const [ref, oid] of Object.entries(tracking)) {
-    if (!ref.startsWith(`refs/remotes/${value.remote}/`) || typeof oid !== 'string' || !/^[a-f0-9]{40}$/.test(oid)) invalid();
-    assertBranch(ref.slice(`refs/remotes/${value.remote}/`.length));
-  }
+  const tracking = trackingSnapshot(value.tracking, value.remote, localDocker);
   if (action === 'git_push') {
     if (typeof value.branch !== 'string' || typeof value.oid !== 'string' || !/^[a-f0-9]{40}$/.test(value.oid)) invalid();
     assertBranch(value.branch);
@@ -79,7 +90,7 @@ export function remotePreparation(input: unknown, localDocker = false): RemoteGi
   } else if (value.branch !== undefined || value.oid !== undefined || value.contents !== undefined) invalid();
 
   return {
-    action, intent, remote: value.remote, repositorySha256: value.repositorySha256, tracking: tracking as Record<string, string>,
+    action, intent, remote: value.remote, repositorySha256: value.repositorySha256, tracking,
     ...(action === 'git_push' ? { branch: value.branch as string, oid: value.oid as string, contents: value.contents as GitBundle } : {})
   };
 }

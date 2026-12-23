@@ -6,7 +6,10 @@ function definedFields(args: Record<string, unknown>, keys: string[]): Record<st
 
 /** Both dispatch and recovery must hash a clone destination under the same field. */
 export function workspaceClonePayload({ repoUrl, branch, directory, cwd }: Record<string, unknown>) {
-  const destination = directory || cwd;
+  // Older tool callers supplied the root as the working directory. Keep the
+  // default repo subdirectory instead of trying to clone over the workspace.
+  const root = typeof cwd === 'string' && ['.', './', '/workspace', '/workspace/', '/workspace/.'].includes(cwd);
+  const destination = directory || (root ? undefined : cwd);
   return { repoUrl, ...(branch ? { branch } : {}), ...(destination ? { directory: destination } : {}) };
 }
 

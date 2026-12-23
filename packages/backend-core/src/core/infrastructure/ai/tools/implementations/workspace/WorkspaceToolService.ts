@@ -18,7 +18,7 @@ import { parseWorkspaceRunnerProvider } from "../../../../../../shared/domain/mo
 import type { ToolExecutionContext } from '../../../../../domain/models/tools/ToolExecutionContext.js';
 import { waitForRoutedSocket } from '../../../../../../shared/runtime/waitForRoutedSocket.js';
 import { recoverWorkspaceCommandResponse } from '../../../../../../shared/runtime/workspaces/readWorkspaceCommandJournal.js';
-import { isCompletedWorkspaceShellResponse, isWorkspaceShellCommandResult, workspaceCommandOutput } from '../../../../../../shared/utils/workspaceCommandResult.js';
+import { isCompletedWorkspaceShellResponse, isWorkspaceShellCommandResult, managedGitRefusalMessage, workspaceCommandOutput } from '../../../../../../shared/utils/workspaceCommandResult.js';
 
 @injectable()
 export class WorkspaceToolService {
@@ -288,15 +288,8 @@ export class WorkspaceToolService {
     const response = await recoverWorkspaceCommandResponse(this.invocationRouter, runId, commandId, action, payload, signal, workspaceExpectation);
     if (!response) throw new RunRecoveryRequiredError('workspace_command_unresolved', { cause: originalError });
     if (!response.success && !isCompletedWorkspaceShellResponse(response)) {
-      // The matching completed journal authenticates id/action/requestHash above.
-      // Only this closed supervisor response proves that remote Git effects never began.
-      if ((action === 'git_fetch' || action === 'git_push') && response.success === false
-        && response.error === 'Isolated remote Git refused before effects'
-        && Object.keys(response).length === 4
-        && ['id', 'action', 'success', 'error'].every(field => Object.hasOwn(response, field))) {
-        throw new ToolExecutionFailure('managed_git_remote_refused', false, 'not_executed',
-          'Managed Git remote operation was refused before effects.');
-      }
+      const refusal = managedGitRefusalMessage(response);
+      if (refusal) throw new ToolExecutionFailure('managed_git_remote_refused', false, 'not_executed', refusal);
       throw new Error('Workspace command failed');
     }
     return workspaceCommandOutput(payload, response) as T;

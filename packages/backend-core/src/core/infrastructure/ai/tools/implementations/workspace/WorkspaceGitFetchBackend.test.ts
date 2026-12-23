@@ -53,16 +53,19 @@ describe('Managed fetch backend registration and durable recovery', () => {
 
   afterEach(() => sandbox.restore());
 
-  for (const directory of [undefined, 'explicit']) {
-    it(`uses the clone ${directory ? 'directory' : 'cwd alias'} for dispatch and journal recovery`, async () => {
+  for (const [cwd, directory, destination] of [
+    ['nested/repo', undefined, 'nested/repo'], ['nested/repo', 'explicit', 'explicit'],
+    ['/workspace', undefined, undefined], ['.', undefined, undefined], ['/workspace/', 'explicit', 'explicit'],
+  ]) {
+    it(`matches clone dispatch and journal recovery with cwd=${cwd}, directory=${directory}`, async () => {
       const toolName = 'workspace_git_clone';
-      const args = { runId: 'workspace', repoUrl, branch: 'release/a+b', cwd: 'nested/repo', directory };
+      const args = { runId: 'workspace', repoUrl, branch: 'release/a+b', cwd, directory };
       const invocation = { providerToolCallId: 'clone-call', functionName: toolName };
       await tool.handle(toolName, args, 'owner', 'conversation', { ...context, invocation });
       const dispatch = router.invoke.firstCall.args[0];
       const id = workspaceCommandId('parent', invocation.providerToolCallId, 'git_clone');
       assert.equal(dispatch.idempotencyKey, id);
-      assert.deepEqual(dispatch.payload, { repoUrl, branch: args.branch, directory: directory ?? args.cwd });
+      assert.deepEqual(dispatch.payload, { repoUrl, branch: args.branch, ...(destination && { directory: destination }) });
       const requestHash = workspaceCommandHash('git_clone', dispatch.payload);
       const payload = { stdout: 'Cloned repository', stderr: '', exitCode: 0, success: true };
       router.invoke.reset();

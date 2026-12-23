@@ -28,5 +28,5 @@ jobs:
 
       - name: Run Backend-Core Linter
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
         run: yarn workspace @gaia-framework/backend-core lint

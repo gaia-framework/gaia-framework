@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFile, type ExecFileOptionsWithStringEncoding } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,8 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import type { ActionResponse } from '@gaia-framework/action-executor-core';
 import { managedGitEnvironment } from '../../utils/ManagedGitCommand.js';
+import { bundleLocalClone } from './LocalGitClone.js';
+import { LocalGitDelivery } from './LocalGitFiles.js';
 import { ISOLATED_CLONE } from '../protocol/ManagedGitClone.js';
 import { GIT_REMOTE_PREPARE, type RemoteGitAction } from '../protocol/ManagedGitRemote.js';
 import { ManagedGitRemoteTransport } from '../supervisor/git/ManagedGitRemoteTransport.js';
@@ -109,6 +111,26 @@ test('Local Docker fetch and push preserve unreferenced advertised branch object
   await git(source, 'commit', '--allow-empty', '-m', 'unrelated human advancement');
   await git(source, 'push', remote, 'human-feature');
   const other = await git(source, 'rev-parse', 'HEAD');
+  // A branch checkout and a detached tag checkout must both retain the real remote default.
+  await git(source, 'tag', 'release-1');
+  await git(source, 'push', remote, 'refs/tags/release-1');
+  for (const branch of ['human-feature', 'release-1']) {
+    const delivery = new LocalGitDelivery();
+    const directory = 'clones/' + branch;
+    try {
+      const payload = await bundleLocalClone({ repoUrl: url, directory, branch }, remote,
+        join(root, branch + '.bundle'), delivery, new AbortController().signal);
+      await delivery.publish(() => {});
+      await client.handleMessage({ id: 'checkout-' + branch, action: ISOLATED_CLONE, payload }, {
+        env: { rootDir: root }, sendResp: response => assert.equal(response.success, true),
+      });
+      const clone = join(root, directory);
+      assert.equal(await git(clone, 'rev-parse', 'HEAD'), other);
+      assert.equal(await git(clone, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+      assert.equal((await stat(clone)).mode & 0o005, 0o005);
+    } finally { await delivery.dispose(); }
+  }
+  await git(source, 'push', remote, ':refs/tags/release-1');
   await git(repo, 'switch', '-c', 'gaia-run');
   await git(repo, 'tag', 'gaia-run');
   await git(repo, 'commit', '--allow-empty', '-m', 'change\n\nCo-authored-by: Owner <owner@example.test>\nGAIA-Run-Id: parent');

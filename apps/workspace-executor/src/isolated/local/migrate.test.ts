@@ -71,6 +71,20 @@ test('migration restores the saved workspace directory without changing its cont
   assert.equal(await readFile(file, 'utf8'), 'existing file');
 });
 
+test('migration leaves legacy filenames intact when the action protocol cannot represent the prior directory', linux, async t => {
+  const { workspace, original, journal, migrate } = await fixture(t);
+  for (const name of ['literal\\slash', 'a\tb']) {
+    const cwd = join(workspace, name);
+    await mkdir(cwd);
+    await writeFile(join(cwd, 'untouched'), 'saved');
+    await original.saveWorkingDirectory(cwd);
+    await migrate();
+    assert.equal(await journal.loadWorkingDirectory(), workspace);
+    assert.equal(await original.loadWorkingDirectory(), cwd);
+    assert.equal(await readFile(join(cwd, 'untouched'), 'utf8'), 'saved');
+  }
+});
+
 test('migration falls back to the workspace root if the saved directory disappeared', linux, async t => {
   const { workspace, original, journal, migrate } = await fixture(t);
   const cwd = join(workspace, 'deleted');

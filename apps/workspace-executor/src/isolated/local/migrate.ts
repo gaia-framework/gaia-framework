@@ -1,6 +1,7 @@
 import { lstat, mkdir, open, opendir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { directory as validDirectory } from '../protocol/ActionFrames.js';
 import { CommandJournal } from '../../runtime/CommandJournal.js';
 
 async function inspect(file: string) {
@@ -45,8 +46,11 @@ export async function migrateLocalJournal(previous: string, destination: string,
     return workspace;
   });
   if (!inside(restored)) throw new Error('Working directory is outside workspace storage');
+  // A valid old Linux name can be unrepresentable on the new action socket.
+  // Leave its contents intact and provide a usable starting point for the next cd.
+  const usable = validDirectory(path.relative(workspace, restored) || '.') && (await stat(restored)).isDirectory();
   await new CommandJournal(destination, { syncDirectory }).saveWorkingDirectory(
-    (await stat(restored)).isDirectory() ? restored : workspace,
+    usable ? restored : workspace,
   );
 }
 
