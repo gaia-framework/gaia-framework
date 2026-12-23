@@ -257,6 +257,41 @@ describe('Conversation window and personal pin invariants', function () {
     assert.ok(!(await links()).some(link => link.conversationId === conversationId));
   });
 
+  it('prefers the observed original to an adjacent echo even across lookups, preserving genuinely new replies', async () => {
+    const { origin } = await seedAnswer();
+    const content = (text: string) => JSON.stringify([{ type: 'text', text }]);
+    const messages = [
+      { role: 'user', messageId: 'm1', sequence: 1, text: 'We chose cedar for the launch.' },
+      { role: 'assistant', messageId: 'echo', sequence: 2, text: 'Cedar was the original choice. Supplier is Juniper.' },
+    ];
+    await db('messages').where({ id: 'm1' }).update({ content: content(messages[0].text) });
+    await db('messages').insert({ conversationId: 'atlas', id: 'echo', role: 'assistant', sequence: 2,
+      content: content(messages[1].text) });
+    const link = async (text: string) => {
+      await db('messages').where({ id: 'answer' }).update({ content: content(text) });
+      return (await readConversationSources(db, { ...origin, defaultEnabled: true })).get('run')?.[0]?.messageId;
+    };
+    const lookup = async () => recordConversationSources(db, origin,
+      selectConversationEvidence([{ conversationId: 'atlas', messages }], 'original choice'));
+    await db('conversation_answer_sources').del();
+    await lookup();
+    assert.equal(await link('Cedar.'), 'm1');
+    assert.equal(await link('Juniper'), 'echo');
+
+    await db('conversation_answer_sources').del();
+    await recordConversationSources(db, origin, [{ conversationId: 'atlas', messageId: 'm1', text: messages[0].text }]);
+    await db('conversation_answer_sources').update({ observedAt: new Date(1000) });
+    await lookup();
+    assert.equal(await link('Cedar'), 'm1');
+    assert.equal(await link('Juniper'), 'echo');
+
+    await db('conversation_answer_sources').del();
+    messages[0].text = 'Did we choose cedar?';
+    await db('messages').where({ id: 'm1' }).update({ content: content(messages[0].text) });
+    await lookup();
+    assert.equal(await link('Cedar'), 'echo');
+  });
+
   it('drops an unrelated third source only when two original chats clearly support the answer', async () => {
     const { origin } = await seedAnswer();
     const content = (text: string) => JSON.stringify([{ type: 'text', text }]);

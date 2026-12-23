@@ -234,8 +234,14 @@ export function answerEvidenceScore(answer: string, evidence: string) {
 
 // A recent-topic request has no lexical query. Keep earlier owner statements
 // from the same six-message sample until we can compare them with the reply.
-// The latest substantive turn still wins ties and unquoted translations.
-function earlierStatements(hit: ObservedConversation, selected: ObservedMessage) {
+// For a targeted search, only retain the statement immediately preceding
+// a matching assistant reply, and only if the same excerpt included it.
+function earlierStatements(hit: ObservedConversation, selected: ObservedMessage, targeted: boolean) {
+  if (targeted) {
+    if (selected.role !== "assistant") return [];
+    const prior = hit.messages.find(row => row.role === "user" && row.sequence === selected.sequence - 1);
+    return prior?.text.trim() && !/[?？]/u.test(prior.text) ? [{ messageId: prior.messageId, text: prior.text }] : [];
+  }
   if (hit.topic === undefined) return [];
   return hit.messages
     .filter(row => row.role === "user" && row.sequence < selected.sequence && row.text.trim())
@@ -269,7 +275,7 @@ export function selectConversationEvidence(evidence: readonly ObservedConversati
   }
   return Array.from(best, ([conversationId, { message, hit }]) => {
     const following = terms.size ? followingStatement(hit.messages, message) : undefined;
-    const earlier = terms.size ? [] : earlierStatements(hit, message);
+    const earlier = earlierStatements(hit, message, terms.size > 0);
     return {
       conversationId, messageId: message.messageId, text: message.text,
       ...(following && { following }), ...(earlier.length && { earlier }),

@@ -81,6 +81,8 @@ interface SourceQuery {
 }
 
 interface ObservedRow {
+  sequence: number;
+  role: string;
   title: string;
   runId: string;
   resultMessageId: string;
@@ -88,6 +90,26 @@ interface ObservedRow {
   observedAt: string | Date;
   content: unknown;
   contentHash: string;
+}
+
+const literalAnswer = /^\s*[\p{L}\p{M}\p{N}]+[.!。！]?\s*$/u;
+
+// A second lookup can match the assistant's wording more closely than the
+// owner's original. Prefer the adjacent statement only when both were
+// verified and contain the same exact single-word or numeric answer.
+function literalStatementIndex<T extends ObservedRow>(batches: T[][], answers: Map<string, string>) {
+  const key = (row: T, sequence: number) => JSON.stringify([row.runId, row.conversationId, sequence]);
+  const originals = new Map<string, T>();
+  for (const row of batches.flat()) {
+    if (row.role !== 'user' || row.sequence == null) continue;
+    const answer = answers.get(row.resultMessageId);
+    if (!answer || !literalAnswer.test(answer)) continue;
+    const text = canonical(row.content);
+    if (!/[?？]/u.test(text) && answerEvidenceScore(answer, text) === 1) {
+      originals.set(key(row, Number(row.sequence) + 1), row);
+    }
+  }
+  return (row: T) => row.role === 'assistant' ? originals.get(key(row, Number(row.sequence))) : undefined;
 }
 
 // The answer did not exist when search ran. Use it only to distinguish
@@ -115,8 +137,9 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
     for (const reply of replies) answers.set(reply.id, canonical(reply.content));
   }
 
-  const anchors = batches.flatMap(group => {
-    if (group.some(row => hashConversationRecallText(canonical(row.content)) !== row.contentHash)) return [];
+  const verified = batches.filter(group =>
+    group.every(row => hashConversationRecallText(canonical(row.content)) === row.contentHash));
+  const anchors = verified.flatMap(group => {
     const answer = answers.get(group[0].resultMessageId);
     if (!answer || group.length === 1) return [group[0]];
     // A group contains a search hit and correction, or a recent-turn sample.
@@ -132,7 +155,8 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
     const [first, ...remaining] = candidates;
     return [remaining.reduce((best, row) => score(row) >= score(best) ? row : best, first)];
   });
-  return filterIncidentalSources(anchors, answers);
+  const preceding = literalStatementIndex(verified, answers);
+  return [...new Set(filterIncidentalSources(anchors, answers).map(row => preceding(row) ?? row))];
 }
 
 // Drop incidental sources when two conversations strongly support the
@@ -145,7 +169,7 @@ function filterIncidentalSources<T extends ObservedRow>(anchors: T[], answers: M
     const answer = answers.get(row.resultMessageId);
     const text = canonical(row.content);
     const score = answer ? answerEvidenceScore(answer, text) : 0;
-    if (score === 1 && answer && /^\s*[\p{L}\p{M}\p{N}]+[.!。！]?\s*$/u.test(answer)) literalAnswers.add(row.runId);
+    if (score === 1 && answer && literalAnswer.test(answer)) literalAnswers.add(row.runId);
     if (score >= 2) {
       const ids = strong.get(row.runId) ?? new Set<string>();
       ids.add(row.conversationId);
