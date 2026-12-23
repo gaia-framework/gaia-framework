@@ -82,7 +82,26 @@ export interface MessageWebSources {
   entries: MessageWebSource[];
 }
 
+export interface MessagePageQuery {
+  limit?: number;
+  before?: string;
+  after?: string;
+  aroundMessageId?: string;
+  sourceConversationId?: string;
+  answerMessageId?: string;
+  includeIntermediate?: boolean;
+}
+
+export interface MessagePage {
+  messages: Array<Omit<MessageRecord, 'model'> & { model?: string }>;
+  olderCursor: string | null;
+  newerCursor: string | null;
+  latestMessageSequence: number | null;
+  atLatest: boolean;
+}
+
 export interface MessageRecord {
+  sequence?: number;
   id?: string;
   model: string;
   content: MessageContentItem[];
@@ -90,6 +109,7 @@ export interface MessageRecord {
   timestamp?: Date;
   conversationId?: string;
   realtime?: MessageRealtimeMetadata | null;
+  conversationSources?: Array<{ conversationId: string; messageId: string; title: string; timestamp?: string }>;
   webSources?: MessageWebSources;
   voice?: {
     sessionId: string;

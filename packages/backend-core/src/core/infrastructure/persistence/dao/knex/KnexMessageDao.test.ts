@@ -1,4 +1,11 @@
 import { expect } from 'chai';
+import sinon from 'sinon';
+import { up as addHistoryIndex, down as dropHistoryIndex } from '../../db/knex/migrations/messages/20261222003000_message_history_exceptions.js';
+import { messageHistoryExceptionV1 } from '../../db/knex/PlainTextHistory.js';
+import { MessageContextService } from '../../../../domain/services/chat/MessageContextService.js';
+import ModelServiceImpl from '../../../../domain/services/models/ModelServiceImpl.js';
+import type { Message } from '../../../../domain/models/messages/Message.js';
+import { LLMContextWindowExceededError } from '../../../../domain/errors/LLMContextWindowExceededError.js';
 import knex, { Knex } from 'knex';
 import { KnexMessageDao } from './KnexMessageDao.js';
 import { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
@@ -28,6 +35,63 @@ describe('KnexMessageDao', () => {
   afterEach(async () => {
     await down(knexClient);
     await knexClient.destroy();
+  });
+
+  it('selects the same canonical IDs as full admission without transferring the 10k-message prefix', async () => {
+    await addHistoryIndex(knexClient);
+    await knexClient.raw(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 10000)
+      INSERT INTO messages (id, sequence, role, content, conversationId)
+      SELECT 'id-'||i, i, CASE WHEN i%2=1 THEN 'user' ELSE 'assistant' END,
+        json_array(json_object('type','text','text','Turn '||i||' 🌍')), 'chat' FROM n`);
+    const plan = await knexClient.raw('EXPLAIN QUERY PLAN SELECT 1 FROM messages WHERE conversationId = ? AND '
+      + messageHistoryExceptionV1(false) + ' LIMIT 1', ['chat']);
+    expect(plan[0].detail).to.include('messages_history_exceptions');
+    const models = sinon.createStubInstance(ModelServiceImpl);
+    const context = new MessageContextService(createLoggerStub(), models, { countInputTokens: () => 71 });
+    const latest: Message = { id: 'id-9995', role: 'user', content: [{ type: 'text', text: 'Latest request' }] };
+    const canonical = await dao.getMessages('chat');
+    const history = [...canonical.filter(item => item.id !== latest.id), latest];
+    const rows: number[] = [];
+    knexClient.on('query-response', (result: unknown, query: { sql: string }) => {
+      if (query.sql.includes('order by `sequence` desc') && Array.isArray(result)) rows.push(result.length);
+    });
+    const read = (accept: (message: Message) => boolean) => dao.getPlainTextHistory('chat', accept);
+    for (const preserveProjection of [true, false]) {
+      const options = { preserveProjection, tools: [{ name: 'test' }], settings: { maxTokens: 256 } };
+      models.getMaxTokensForModel.resolves(4_096);
+      const expected = await context.trimToContextLimit('u', history, 'Instructions', 'model', options);
+      const actual = await context.trimPlainTextHistory('u', latest, 'Instructions', 'model', options, read, true);
+      expect(actual).to.deep.equal(expected);
+      expect(rows.length).to.be.greaterThan(1);
+      expect(Math.max(...rows)).to.equal(128);
+      expect(rows.reduce((sum, size) => sum + size, 0)).to.be.at.most(expected.length + 128);
+      rows.length = 0;
+      models.getMaxTokensForModel.resolves(72);
+      await assert.rejects(context.trimPlainTextHistory('u', latest, 'Instructions', 'model', options, read),
+        LLMContextWindowExceededError);
+      expect(rows).to.be.empty;
+    }
+    await dropHistoryIndex(knexClient);
+    expect(await dao.getPlainTextHistory('chat', () => false)).to.deep.equal([]);
+  });
+
+  it('falls back before trimming on historical recordings, tool groups, mixed or legacy rows', async () => {
+    await addHistoryIndex(knexClient);
+    const plain = JSON.stringify([{ type: 'text', text: 'plain' }]);
+    await knexClient('messages').insert([1, 2].map(sequence => ({
+      id: String(sequence), conversationId: 'chat', role: 'user', sequence, content: plain,
+    })));
+    const read = () => dao.getPlainTextHistory('chat', () => { throw new Error('called before proving parity'); });
+    for (const content of ['audio', 'video', 'tool_invocation', 'image', 'intermediate_text', 'reasoning_text']
+      .map(type => JSON.stringify([{ type, text: 'earlier' }]))
+      .concat(['[]', '[{}]', 'invalid', '[{"type":"text","text":"hello"},{"type":"video"}]'])) {
+      await knexClient('messages').where({ sequence: 1 }).update({ content });
+      expect(await read()).to.equal(undefined);
+    }
+    await knexClient('messages').where({ sequence: 1 }).update({ content: plain, sequence: null });
+    expect(await read()).to.equal(undefined);
+    await knexClient('messages').whereNull('sequence').update({ sequence: 1 });
+    expect((await dao.getPlainTextHistory('chat', () => true))?.map(message => message.id)).to.deep.equal(['1', '2']);
   });
 
   it('pages canonical visible worker context by exclusive sequence and retrieves the latest assistant update', async () => {
@@ -141,6 +205,18 @@ describe('KnexMessageDao', () => {
     expect(failure).to.be.instanceOf(Error);
     expect(await knexClient('messages')).to.have.length(0);
     expect(await knexClient('media_references')).to.have.length(0);
+  });
+
+  it('stores a real insertion timestamp when a reply arrives without one', async () => {
+    const started = Date.now();
+    const saved = await dao.save({
+      id: '00000000-0000-0000-0000-000000000032', conversationId: 'conversation-1',
+      role: 'assistant', content: [{ type: 'text', text: 'Acknowledged' }],
+    });
+    const raw = await knexClient('messages').where({ id: saved.id }).first();
+    expect(raw.timestamp).to.be.within(started, Date.now());
+    expect(saved.timestamp?.getTime()).to.equal(raw.timestamp);
+    expect((await dao.getMessage(saved.id!))?.timestamp?.getTime()).to.equal(raw.timestamp);
   });
 
   it('maps SQLite epoch timestamps on save, lookup, list, and content update', async () => {

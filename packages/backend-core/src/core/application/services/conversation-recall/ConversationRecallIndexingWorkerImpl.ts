@@ -1,17 +1,19 @@
 import { inject, injectable } from "inversify";
 import type { ConfigService } from "@gaia-framework/config";
-import type { ConversationRecallSemanticMode, ConversationRecallWorkerCycleResult } from "../../../domain/models/conversation-recall/ConversationRecall.js";
+import type { ConversationRecallIndexLease, ConversationRecallSemanticMode, ConversationRecallWorkerCycleResult } from "../../../domain/models/conversation-recall/ConversationRecall.js";
 import type { ConversationRecallIndexRepository } from "../../../domain/ports/repositories/conversations/ConversationRecallIndexRepository.js";
 import type { MetricsService } from "../../../domain/ports/metrics/MetricsService.js";
 import type { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import type { EmbeddingService } from "../../../domain/services/memory/EmbeddingService.js";
 import {
   buildConversationRecallChunks,
+  createConversationRecallChunkBuilder,
   combineConversationRecallEmbeddingChunks,
   CONVERSATION_RECALL_CHUNKER_VERSION,
   CONVERSATION_RECALL_EXTRACTION_POLICY_VERSION,
   CONVERSATION_RECALL_PROJECTION_SCHEMA_VERSION,
   resolveConversationRecallRebuildSequence,
+  type ConversationRecallChunkingPolicy,
   type ConversationRecallTokenCounter,
 } from "../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
 import CoreTypes from "../../../infrastructure/di/types.js";
@@ -82,10 +84,10 @@ export class ConversationRecallIndexingWorkerImpl implements ConversationRecallI
           limit: batchSize,
           now,
         });
-        const embeddingLeases = await this.repository.claimPendingEmbeddings({ generationId: generation.id, model: space.model, limit: batchSize, leaseDurationMs, now });
+        const embeddingLeases = await this.repository.claimPendingEmbeddings({ defaultEnabled, generationId: generation.id, model: space.model, limit: batchSize, leaseDurationMs, now });
         result.embeddingsClaimed += embeddingLeases.length;
         for (const group of this.partition(embeddingLeases, 4)) {
-          await Promise.all(group.map(lease => this.processEmbedding(lease, result, now, leaseDurationMs, abortSignal)));
+          await Promise.all(group.map(lease => this.processEmbedding(lease, result, now, leaseDurationMs, defaultEnabled, abortSignal)));
         }
       }
       if (semanticTarget.target.activeGeneration) result.semanticPublished = await this.repository.publishReadySemanticRevisions(semanticTarget.target.activeGeneration.id, batchSize);
@@ -119,38 +121,24 @@ export class ConversationRecallIndexingWorkerImpl implements ConversationRecallI
     const processingSignal = abortSignal ? AbortSignal.any([abortSignal, heartbeat.signal]) : heartbeat.signal;
     try {
       processingSignal.throwIfAborted();
-      const canonical = await this.repository.getCanonicalConversation(lease.conversationId);
-      if (!canonical) {
+      const fullRebuildRequired = lease.fullRebuildRequired
+        || lease.chunkerVersion !== versions.chunkerVersion
+        || lease.projectionSchemaVersion !== versions.projectionSchemaVersion
+        || lease.extractionPolicyVersion !== versions.extractionPolicyVersion;
+      const projection = await this.prepareProjection({ ...lease, fullRebuildRequired }, processingSignal, {
+        targetTokens: this.positiveInteger("conversationRecall.chunking.targetTokens", 600),
+        maximumTokens: this.positiveInteger("conversationRecall.chunking.maximumTokens", 900),
+        overlapTokens: this.nonNegativeInteger("conversationRecall.chunking.overlapTokens", 150),
+        maximumTurns: this.positiveInteger("conversationRecall.chunking.maximumTurns", 8),
+      });
+      if (!projection) {
         result.staleCompletions += 1;
         return;
       }
-      const activeChunks = await this.repository.getActiveChunks(lease.conversationId);
       processingSignal.throwIfAborted();
-      const rebuildSequence = resolveConversationRecallRebuildSequence({
-        dirtyFromSequence: lease.dirtyFromSequence,
-        activeChunks,
-        fullRebuildRequired: lease.fullRebuildRequired
-          || lease.chunkerVersion !== versions.chunkerVersion
-          || lease.projectionSchemaVersion !== versions.projectionSchemaVersion
-          || lease.extractionPolicyVersion !== versions.extractionPolicyVersion,
-      });
-      const reusedChunkIds = activeChunks.filter(chunk => chunk.endSequence < rebuildSequence).map(chunk => chunk.id);
-      const chunks = buildConversationRecallChunks({
-        conversation: canonical.conversation,
-        messages: canonical.messages,
-        tokens: this.tokens,
-        policy: {
-          targetTokens: this.positiveInteger("conversationRecall.chunking.targetTokens", 600),
-          maximumTokens: this.positiveInteger("conversationRecall.chunking.maximumTokens", 900),
-          overlapTokens: this.nonNegativeInteger("conversationRecall.chunking.overlapTokens", 150),
-          maximumTurns: this.positiveInteger("conversationRecall.chunking.maximumTurns", 8),
-        },
-        fromSequence: rebuildSequence,
-      });
       if (await this.repository.publishLexicalRevision({
         lease,
-        chunks,
-        reusedChunkIds,
+        ...projection,
         publishedAt: now,
         generationId,
         embeddingSpaceKey: embeddingSpace?.key,
@@ -182,11 +170,45 @@ export class ConversationRecallIndexingWorkerImpl implements ConversationRecallI
     }
   }
 
+  private async prepareProjection(
+    lease: ConversationRecallIndexLease,
+    signal: AbortSignal,
+    policy: ConversationRecallChunkingPolicy,
+  ) {
+    if (this.repository.openRebuild) {
+      const source = await this.repository.openRebuild(lease);
+      if (!source) return null;
+      const { conversation, pages, prefixLength } = source;
+      const append = createConversationRecallChunkBuilder({ conversation, tokens: this.tokens, policy });
+      async function* batches() {
+        for await (const page of pages) {
+          signal.throwIfAborted();
+          yield append(page);
+        }
+        signal.throwIfAborted();
+        yield append([], true);
+      }
+      return { chunks: [], reusedChunkIds: [], rebuild: { prefixLength, chunks: batches(), signal } };
+    }
+
+    // Compatibility for independently supplied repositories without snapshot-aware paging.
+    const canonical = await this.repository.getCanonicalConversation(lease.conversationId);
+    if (!canonical) return null;
+    const activeChunks = await this.repository.getActiveChunks(lease.conversationId);
+    signal.throwIfAborted();
+    const fromSequence = resolveConversationRecallRebuildSequence({ ...lease, activeChunks });
+    return {
+      reusedChunkIds: activeChunks.filter(chunk => chunk.endSequence < fromSequence).map(chunk => chunk.id),
+      chunks: buildConversationRecallChunks({ ...canonical, tokens: this.tokens, policy, fromSequence }),
+    };
+  }
+
   private async processEmbedding(
     lease: Awaited<ReturnType<ConversationRecallIndexRepository["claimPendingEmbeddings"]>>[number],
     result: MutableCycleResult,
     now: Date,
     leaseDurationMs: number,
+    defaultEnabled: boolean,
     abortSignal?: AbortSignal,
   ): Promise<void> {
     const heartbeat = startLeaseHeartbeat({
@@ -203,6 +225,11 @@ export class ConversationRecallIndexingWorkerImpl implements ConversationRecallI
     const processingSignal = abortSignal ? AbortSignal.any([abortSignal, heartbeat.signal]) : heartbeat.signal;
     try {
       const space = lease.embeddingSpaceKey && this.generations ? await this.generations.getSpace(lease.embeddingSpaceKey) : null;
+      if (!await this.repository.canProcessEmbedding(lease, defaultEnabled)) {
+        result.staleCompletions += 1;
+        return;
+      }
+      processingSignal.throwIfAborted();
       const vector = combineConversationRecallEmbeddingChunks(space
         ? (await this.embeddings.embedInSpace(lease.embeddingText, "document", space, processingSignal)).map(result => ({ text: result.text, embedding: [...result.embedding], chunkIndex: result.chunkIndex, model: result.space.model, dimension: result.space.dimension, embeddingSpaceKey: result.space.key }))
         : await this.embeddings.createEmbedding(lease.embeddingText, lease.model, processingSignal));

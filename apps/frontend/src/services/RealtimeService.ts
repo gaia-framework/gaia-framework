@@ -32,8 +32,8 @@ export class RealtimeService {
     return this.client.voiceSessions.cancelRequest(sessionId, requestId, input);
   }
 
-  async listVoiceSessions(conversationId: string, before?: string, signal?: AbortSignal) {
-    return this.client.voiceSessions.listSessions(conversationId, before, { signal });
+  async listVoiceSessions(conversationId: string, before?: string, signal?: AbortSignal, pendingOnly = false) {
+    return this.client.voiceSessions.listSessions(conversationId, before, { signal, ...(pendingOnly && { pendingOnly }) });
   }
 
   async getRecordings(sessionId: string, signal?: AbortSignal) {

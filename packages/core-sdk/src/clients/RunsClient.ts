@@ -360,6 +360,7 @@ export interface RunResultMessage {
   role?: string;
   content: MessageContentItem[];
   conversationId?: string;
+  conversationSources?: NonNullable<MessageRecord['conversationSources']>;
   webSources?: NonNullable<MessageRecord['webSources']>;
   voice?: NonNullable<MessageRecord['voice']>;
   realtime?: NonNullable<MessageRecord['realtime']>;
@@ -381,6 +382,7 @@ export interface CancelRunResponse {
 
 export interface RunRecoveryPartialMessage {
   voice?: NonNullable<MessageRecord["voice"]>;
+  conversationSources?: NonNullable<MessageRecord['conversationSources']>;
   webSources?: NonNullable<MessageRecord['webSources']>;
   messageId?: string | null;
   contentItems: MessageContentItem[];

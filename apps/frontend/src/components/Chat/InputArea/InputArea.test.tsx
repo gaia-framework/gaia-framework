@@ -268,6 +268,21 @@ describe('InputArea', () => {
     }
   });
 
+  it('returns to the live window once the current chat accepts a message', async () => {
+    const onMessageAccepted = vi.fn();
+    useServicesMock().runChatService.sendMessageWithRunStream.mockImplementation(
+      async (_text: string, _id: string, _opts: unknown, handlers: RunChatStreamHandlers) => {
+        expect(onMessageAccepted).not.toHaveBeenCalled();
+        await handlers.onRunCreated?.('run', 'conversation-1', 'trigger');
+        return { runId: 'run', finalStatus: 'completed', text: 'Done' };
+      },
+    );
+    render(<InputArea onMessageAccepted={onMessageAccepted} />);
+    fireEvent.change(screen.getByPlaceholderText('Type your message'), { target: { value: 'Continue' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+    expect(onMessageAccepted).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a later draft when a send is accepted after switching chats', async () => {
     let accept!: () => Promise<void>;
     let finish!: (response: object) => void;
@@ -276,7 +291,8 @@ describe('InputArea', () => {
       accept = async () => { await handlers.onRunCreated?.('run', 'conversation-1', 'trigger'); };
       return new Promise(resolve => { finish = resolve; });
     });
-    const view = render(<InputArea />);
+    const onMessageAccepted = vi.fn();
+    const view = render(<InputArea onMessageAccepted={onMessageAccepted} />);
     const field = screen.getByPlaceholderText('Type your message');
     fireEvent.change(field, { target: { value: 'First draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
@@ -291,6 +307,7 @@ describe('InputArea', () => {
     await act(accept);
     await act(async () => { finish({ runId: 'run', finalStatus: 'completed', text: 'Done' }); });
     expect(field).toHaveValue('Other project');
+    expect(onMessageAccepted).not.toHaveBeenCalled();
     useConversationMock.mockReturnValue(original);
     view.rerender(<InputArea />);
     expect(field).toHaveValue('First draft');
@@ -589,6 +606,27 @@ describe('InputArea', () => {
     expect(addConversation.mock.invocationCallOrder[0]).toBeLessThan(
       services.runChatService.sendMessageWithRunStream.mock.invocationCallOrder[0],
     );
+  });
+
+  it('leaves history only after a typed voice message is accepted', async () => {
+    const owner = {};
+    const sendText = vi.fn().mockRejectedValueOnce(new Error('Call interrupted')).mockResolvedValueOnce(undefined);
+    const onMessageAccepted = vi.fn();
+    voiceCallCoordinator.acquire(owner, vi.fn());
+    voiceCallCoordinator.setInput(owner, { sessionId: 'call', conversationId: 'conversation-1', ready: true, sendText });
+    const view = render(<MemoryRouter><InputArea onMessageAccepted={onMessageAccepted} /></MemoryRouter>);
+
+    try {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Continue this call' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send to call' }));
+      await screen.findByText('Call interrupted');
+      expect(onMessageAccepted).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox')).toHaveValue('Continue this call');
+      fireEvent.click(screen.getByRole('button', { name: 'Send to call' }));
+      await waitFor(() => expect(onMessageAccepted).toHaveBeenCalledTimes(1));
+      expect(sendText).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('textbox')).toHaveValue('');
+    } finally { view.unmount(); voiceCallCoordinator.release(owner); }
   });
 
   it('uses the main composer for image-only Live input even while another task is running', async () => {

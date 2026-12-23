@@ -23,6 +23,8 @@ export class ConversationRouter {
     this.router.get('/recall/preferences', (req, res) => this.conversationController.getConversationRecallPreference(req, res));
     this.router.patch('/recall/preferences', (req, res) => this.conversationController.updateConversationRecallPreference(req, res));
     this.router.get('/:conversationId', (req, res) => this.conversationController.getConversationById(req, res));
+    this.router.put('/:conversationId/pin', (req, res) => this.conversationController.setPin(req, res));
+    this.router.get('/:conversationId/messages/page', (req, res) => this.messagesController.page(req, res));
     this.router.post('/:conversationId/read', (req, res) => this.conversationController.markConversationRead(req, res));
     this.router.put('/:conversationId', (req, res) => this.conversationController.updateConversation(req, res));
     this.router.post('/:conversationId/clear', (req, res) => this.conversationController.clearConversation(req, res));

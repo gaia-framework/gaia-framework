@@ -18,6 +18,10 @@ export class ConversationService {
     return this.client.conversations.getConversations() as Promise<ConversationListResponse>;
   }
 
+  async setPin(id: string, pinned: boolean, pinRevision: number, clientMutationId?: string) {
+    return this.client.conversations.setPin(id, { pinned, pinRevision, clientMutationId });
+  }
+
   async getRecallPreference() {
     return this.client.conversations.getRecallPreference();
   }

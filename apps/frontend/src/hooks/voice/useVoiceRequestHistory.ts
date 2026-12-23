@@ -16,12 +16,18 @@ export function useVoiceRequestHistory(conversationId: string | undefined, messa
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const sessions = new Set(sessionKey ? sessionKey.split(',') : []);
+    // Recheck already displayed questions too, including ones resolved on a second device.
+    for (const value of voiceRequestPresentation.getSnapshot()) {
+      if (value.conversationId === conversationId && value.request.question &&
+        ['awaiting_clarification', 'needs_attention'].includes(value.request.state)) sessions.add(value.sessionId);
+    }
+
 
     const discover = async () => {
       let before: string | undefined;
 
       do {
-        const page = await realtimeService.listVoiceSessions(conversationId, before, abort.signal);
+        const page = await realtimeService.listVoiceSessions(conversationId, before, abort.signal, true);
 
         if (abort.signal.aborted)
           return;
@@ -34,10 +40,11 @@ export function useVoiceRequestHistory(conversationId: string | undefined, messa
       } while (before && !abort.signal.aborted);
     };
 
-    const load = async () => {
-      let pending = false;
-
-      await Promise.all([...sessions].map(async sessionId => {
+    const pending = new Set<string>();
+    const load = async (ids: string[]) => {
+      // Bound simultaneous reads on older accounts. A single outstanding
+      // clarification must not re-poll every completed call in the chat.
+      const read = async (sessionId: string) => {
         try {
           const state = await realtimeService.getVoiceSession(sessionId, abort.signal);
 
@@ -45,19 +52,23 @@ export function useVoiceRequestHistory(conversationId: string | undefined, messa
             return;
 
           voiceRequestPresentation.update(conversationId, sessionId, state.pendingRequests ?? []);
-          pending ||= !!state.pendingRequests?.some(request => request.question
-            && ['awaiting_clarification', 'needs_attention'].includes(request.state));
+          if (state.pendingRequests?.some(request => request.question
+            && ['awaiting_clarification', 'needs_attention'].includes(request.state))) pending.add(sessionId);
+          else pending.delete(sessionId);
         } catch { /* Existing call activity exposes connection errors; saved history remains usable. */ }
-      }));
+      };
 
-      if (pending && !abort.signal.aborted)
-        timer = setTimeout(() => void load(), 2000);
+      for (let i = 0; i < ids.length && !abort.signal.aborted; i += 4) {
+        await Promise.all(ids.slice(i, i + 4).map(read));
+      }
+      if (pending.size && !abort.signal.aborted)
+        timer = setTimeout(() => void load([...pending]), 2000);
     };
 
     void discover().catch(() => { /* Caption-linked calls still recover when discovery is unavailable. */ })
       .then(() => {
         if (!abort.signal.aborted)
-          return load();
+          return load([...sessions]);
       });
 
     return () => {

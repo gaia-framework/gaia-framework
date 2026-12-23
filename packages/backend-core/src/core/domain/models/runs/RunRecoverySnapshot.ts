@@ -7,6 +7,7 @@ export interface RunRecoveryPartialMessage {
   voice?: MessageVoiceMetadata;
   messageId?: string | null;
   contentItems: ContentItem[];
+  conversationSources?: Array<{ conversationId: string; messageId: string; title: string; timestamp?: string }>;
   webSources?: MessageWebSources;
 }
 

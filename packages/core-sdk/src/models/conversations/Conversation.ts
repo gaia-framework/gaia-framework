@@ -18,6 +18,9 @@ export interface BaseConversation {
   createdAt?: Date;
   lastActivityAt?: Date;
   lastActivityType?: ConversationActivityType;
+  pinnedAt?: string | null;
+  pinRevision?: number;
+  messagePagingSupported?: boolean;
   summaryVersion?: number | null;
   lastReadMessageSequence?: number | null;
   latestMessageSequence?: number | null;

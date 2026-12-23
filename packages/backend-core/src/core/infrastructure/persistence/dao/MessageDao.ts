@@ -1,3 +1,4 @@
+import type { MessagePage, PageQuery } from '../../../domain/models/messages/MessagePage.js';
 import type { Run } from '../../../domain/models/runs/Run.js';
 import { Message } from "../../../domain/models/messages/Message.js";
 import type { RunExecutionAuthority } from '../../../domain/models/runs/RunExecutionSettings.js';
@@ -34,7 +35,10 @@ export interface MessageDao {
    * @param filters - Optional filters to apply when retrieving messages.
    * @returns A promise that resolves to an array of messages.
    */
+  getPage(conversationId: string, userId: string, input: PageQuery): Promise<MessagePage>;
   getMessages(conversationId: string, filters?: any): Promise<Message[]>;
+
+  getPlainTextHistory?(conversationId: string, accept: (message: Message) => boolean): Promise<Message[] | undefined>;
 
   getLatestSequence(conversationId: string): Promise<number | null>;
 

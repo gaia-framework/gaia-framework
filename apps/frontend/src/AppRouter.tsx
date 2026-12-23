@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Link, matchPath, Navigate, Routes, Route, useLocation } from "react-router-dom";
+import { Link, matchPath, Navigate, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./hooks";
 import { useTheme } from "./hooks/useTheme";
 import AuthProgress from './pages/Auth/AuthProgress';
@@ -149,7 +149,14 @@ function MissingPage() {
 }
 
 const AppRouter: React.FC = () => {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const exitSource = () => {
+    const params = new URLSearchParams(search);
+    for (const key of ['messageId', 'fromChat', 'fromAnswer']) params.delete(key);
+    navigate({ pathname, search: params.toString() }, { replace: true });
+  };
+
   React.useEffect(() => {
     const page = Object.entries(pageTitles).find(([path]) => matchPath(path, pathname));
     document.title = `${page?.[1] ?? 'Page not found'} · GAIA`;
@@ -167,8 +174,8 @@ const AppRouter: React.FC = () => {
       <Route path="/cli/authorize-operation" element={<Suspense fallback={<RouteFallback />}><CliOperationAuthorizationPage /></Suspense>} />
       <Route path="/cli/authorize" element={<Suspense fallback={<RouteFallback />}><CliAuthorizePage /></Suspense>} />
       <Route path="/" element={<ProtectedAppShell />}>
-        <Route index element={<WorkspaceRoute><ChatPage /></WorkspaceRoute>} />
-        <Route path="conversations/:conversationId" element={<WorkspaceRoute><ChatPage /></WorkspaceRoute>} />
+        <Route index element={<WorkspaceRoute><ChatPage search={search} /></WorkspaceRoute>} />
+        <Route path="conversations/:conversationId" element={<WorkspaceRoute><ChatPage search={search} onExitSource={exitSource} /></WorkspaceRoute>} />
         <Route path="library" element={<WorkspaceRoute><LibraryPage /></WorkspaceRoute>} />
         <Route path="identity" element={<WorkspaceRoute><IdentityPage /></WorkspaceRoute>} />
         <Route path="assistants/:assistantId/identity" element={<WorkspaceRoute><IdentityPage /></WorkspaceRoute>} />

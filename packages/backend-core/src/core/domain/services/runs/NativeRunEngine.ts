@@ -766,6 +766,8 @@ export class NativeRunEngine implements RunEngine {
 
       const persistedAssistantMessageResolvedAt = Date.now();
 
+
+
       if (lastMessageCompletedPublishedAt) {
         this.loggerService.debug("[NativeRunEngine] Post-message completion timing", {
           runId: latestKnownRun.id,
@@ -2270,6 +2272,7 @@ export class NativeRunEngine implements RunEngine {
       ...assistantMessage,
       id: resultMessageId,
       role: "assistant",
+      timestamp: assistantMessage.timestamp ?? new Date(),
       conversationId,
       ...(voice ? { voice: { ...voice, kind: 'task_result' as const } } : {}),
       content: await this.contentMediaService.storeContentMedia(assistantMessage.content, {
@@ -2283,6 +2286,7 @@ export class NativeRunEngine implements RunEngine {
 
     // Only accepted retrieval evidence can supply provenance on a saved answer.
     delete canonicalAssistantMessage.webSources;
+    delete canonicalAssistantMessage.conversationSources;
 
     const answerText = canonicalAssistantMessage.content
       .flatMap(item => item.type === 'text' ? [item.text] : [])

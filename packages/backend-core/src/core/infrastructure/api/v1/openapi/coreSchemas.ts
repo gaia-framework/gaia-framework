@@ -68,6 +68,9 @@ export const ConversationSchema = z
     lastActivityType: z
       .enum(['user_message', 'assistant_message', 'scheduled_task_message', 'system_message'])
       .nullish(),
+    pinnedAt: z.string().nullable().optional(),
+    pinRevision: z.number().int().nonnegative().optional(),
+    messagePagingSupported: z.boolean().optional(),
     summaryVersion: z.number().nullable().optional(),
     lastReadMessageSequence: z.number().nullable().optional(),
     latestMessageSequence: z.number().nullable().optional(),
@@ -208,6 +211,9 @@ export const MessageSchema = z
       .nullable()
       .optional(),
     voice: VoiceMetadataSchema.nullable().optional(),
+    conversationSources: z.array(z.object({
+      conversationId: z.string(), messageId: z.string(), title: z.string(), timestamp: z.string().optional(),
+    })).optional(),
     webSources: MessageWebSourcesSchema.optional(),
   })
   .meta({ id: 'CoreDeliveredMessage' });

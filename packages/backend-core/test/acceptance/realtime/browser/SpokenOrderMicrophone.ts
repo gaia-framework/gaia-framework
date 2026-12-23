@@ -3,7 +3,7 @@ let context: AudioContext;
 let microphone: MediaStreamAudioDestinationNode;
 const outputs = new Map<BaseAudioContext, AnalyserNode>();
 const samples = new Float32Array(1024);
-let onFirstOutput: (() => void) | undefined;
+let onSpeaker: (() => void) | undefined;
 
 /** Lose the cart receipt on every socket, then force recovery once. Only the HTTP snapshot can restore the board. */
 export function disconnectOnCartReceipt(): void {
@@ -43,9 +43,12 @@ AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
         analyser = source.context.createAnalyser();
         analyser.fftSize = samples.length;
         outputs.set(source.context, analyser);
+        source.context.addEventListener('statechange', () => {
+          if (source.context.state === 'closed') outputs.delete(source.context);
+        });
+        onSpeaker?.();
       }
       Reflect.apply(connect, source, [analyser]);
-      onFirstOutput?.();
     }
     return Reflect.apply(connect, source, args);
   }
@@ -56,23 +59,36 @@ function currentSpeaker() {
   return Array.from(outputs.entries()).reverse().find(([ctx]) => ctx instanceof AudioContext && ctx.state !== 'closed');
 }
 
-/** Arm before the first reply, when the client may not have created its speaker graph yet. */
+type Finish = () => { start: number; rate: number; pcm: string };
+type ArmedCapture = { finish: Finish } | { error: unknown };
+let armed: Promise<ArmedCapture> | undefined;
+
+/** Follow the active speaker when a reconnect replaces it, even during worklet startup. */
 export function armPlayback() {
-  const available = currentSpeaker() ? Promise.resolve() : new Promise<void>(resolve => { onFirstOutput = resolve; });
-  armed = available.then(() => {
-    onFirstOutput = undefined;
-    return capturePlayback();
-  });
+  armed = undefined;
+  onSpeaker = () => {
+    // A closing graph can reject addModule. Keep that result local to its graph.
+    armed = startCapture().then(finish => ({ finish }), error => ({ error }));
+  };
+  if (currentSpeaker()) onSpeaker();
 }
 
-let armed: Promise<void> | undefined;
 export async function firstPlayback() {
-  await armed;
-  return playback();
+  if (!armed) throw new Error('No speaker output observed');
+  const pending = armed;
+  armed = undefined;
+  onSpeaker = undefined;
+  const result = await pending;
+  if ('error' in result) throw result.error;
+  return result.finish();
+}
+
+export async function capturePlayback() {
+  finishCapture = await startCapture();
 }
 
 /** Sample the mixed speaker graph on its own audio clock. Capture never includes the microphone. */
-export async function capturePlayback() {
+async function startCapture(): Promise<Finish> {
   const entry = currentSpeaker();
   if (!entry) throw new Error('No active speaker graph');
 
@@ -109,7 +125,7 @@ export async function capturePlayback() {
     else length = ctx.sampleRate * 30;
   };
   analyser.connect(node);
-  finishCapture = () => {
+  return () => {
     analyser.disconnect(node);
     node.port.close();
     if (start === undefined || !length) throw new Error('No rendered audio');
@@ -131,7 +147,7 @@ export async function capturePlayback() {
 }
 
 const captureContexts = new WeakSet<AudioContext>();
-let finishCapture: (() => { start: number; rate: number; pcm: string }) | undefined;
+let finishCapture: Finish | undefined;
 export function playback() {
   if (!finishCapture) throw new Error('No playback capture started');
 
@@ -142,12 +158,10 @@ export function playback() {
 }
 
 export function outputActive(): boolean {
-  for (const analyser of outputs.values()) {
-    analyser.getFloatTimeDomainData(samples);
-    if (samples.some(value => Math.abs(value) > 0.002)) return true;
-  }
-
-  return false;
+  const entry = currentSpeaker();
+  if (!entry) return false;
+  entry[1].getFloatTimeDomainData(samples);
+  return samples.some(value => Math.abs(value) > 0.002);
 }
 
 /** Wait for the prior answer to finish before a non-interrupting test turn. */

@@ -241,6 +241,40 @@ check for Express 5.1.0. Neither variant may change assignments, saved drafts or
 counts during preview. The browser test checks a generic offer and local playback after acceptance.
 Stop the fixture by removing its temporary credential file, as above.
 
+### Cross-chat continuity and Fresh isolation
+
+Start the disposable Activity and voice fixture above with a new owner. Use the same
+`GAIA_INSIGHTS_FIXTURE_FILE` and provider configuration in the second shell. This test sends
+synthetic text and audio to live providers and can incur charges. It needs no mailbox or
+repository access.
+
+```powershell
+node --import tsx "$tests/ConversationContinuity.acceptance.mts" --disposable-owner --voice
+```
+
+The test supplies a correction in one conversation, asks in a second, verifies the returned
+source against its original message, then asks again in Fresh. With `--voice` it also connects
+two managed calls. The test transcribes received audio separately from the response captions
+to check what the caller would hear. Omit `--voice` to run only the text and source checks.
+Use `--voice --voice-only` only to repeat the audio checks against the same seeded owner.
+
+The offline `MessageWindow.test.ts` suite covers the 100,000-message traversal, pin revisions,
+stale references and access changes. `ConversationRecallMigration.test.ts` compares incremental
+and full index results during edits, late voice inserts and interrupted publication.
+
+### Known-answer continuation evaluation
+
+Run each suite against its own disposable owner started with `--activity --voice --semantic`. It uses real model calls and embeddings for generated content. Avoid accounts containing user chats. Run the following in a second shell pointing at the fixture.
+
+```powershell
+$env:GAIA_CONTINUITY_TRIALS = '20'
+node --import tsx "$tests/ContinuityEvaluation.acceptance.mts" --disposable-owner
+```
+
+Two additional modes use separate disposable fixtures. `--multilingual` runs eight questions without project identifiers. It verifies the final number and the exact corrected user message across Spanish, French, German, Japanese, Arabic, Portuguese, Chinese and Italian. `--compare` asks for both release dates in each topic group. It checks the two platform and date pairs, rejects extra citations and requires both original sources. The ordinary ambiguity test asks for only one date.
+
+Use `--holdout` on a separate fixture for alternate questions including Spanish and French. Use `--cold` to include the initial indexing delay in the search. The normal run reports initial readiness separately. The default five topic groups run 30 checks. Twenty groups run 60. Each run records latency, tool count, grounding, correction, ambiguity and isolation outcomes. Any failed check exits nonzero. The assertions use controlled expected values and source IDs. They do not measure the quality of open-ended conversation, and failures such as a clarification without a question mark require inspection. If a provider request fails, keep that result separate from answer quality.
+
 ### Managed WebRTC on GPT-Live
 
 Use a disposable LiveKit instance. Set `VOICE_MEDIA_LIVEKIT_API_URL`,

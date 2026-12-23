@@ -1,5 +1,7 @@
 import { expect } from "chai";
 import createKnex, { type Knex } from "knex";
+import { KnexConversationParticipantStateDao } from "../../../src/core/infrastructure/persistence/dao/knex/KnexConversationParticipantStateDao.js";
+import type { LoggerService } from "../../../src/core/domain/ports/services/LoggerService.js";
 import { KnexConversationRecallCanonicalRepository } from "../../../src/core/infrastructure/persistence/repositories/conversation-recall/KnexConversationRecallCanonicalRepository.js";
 
 const runPostgresRecallTests = process.env.GAIA_RUN_POSTGRES_RECALL_TESTS === "true";
@@ -31,6 +33,32 @@ describePostgres("conversation recall PostgreSQL pagination", () => {
 
   after(async () => {
     await knex?.destroy();
+  });
+
+  it("keeps a read cursor and pin summary numeric across the 9 to 10 boundary", async () => {
+    await knex.transaction(async transaction => {
+      await createTemporaryTables(transaction);
+      await transaction.raw(`
+        CREATE TEMP TABLE conversation_participant_state (
+          "conversationId" varchar, "userId" varchar, "summaryVersion" bigint DEFAULT 0,
+          "lastReadMessageSequence" bigint, "lastReadAt" timestamptz, "pinRevision" bigint DEFAULT 0,
+          "createdAt" timestamptz, "updatedAt" timestamptz, PRIMARY KEY ("conversationId", "userId")
+        ) ON COMMIT DROP;
+      `);
+      await seedMicrosecondConversations(transaction);
+      const id = "conversation-1";
+      await transaction("messages").where({ conversationId: id }).update({ sequence: 10 });
+      await transaction("conversation_participant_state").insert({
+        conversationId: id, userId: "user-1", lastReadMessageSequence: 9, summaryVersion: 9, pinRevision: 2,
+      });
+      const dao = new KnexConversationParticipantStateDao({} as LoggerService, transaction);
+      expect((await dao.getState(id, "user-1"))?.summaryVersion).to.equal(9);
+      const read = await dao.markConversationRead(id, "user-1", 10, new Date());
+      expect(read.state).to.include({ summaryVersion: 10, lastReadMessageSequence: 10, pinRevision: 2 });
+      expect((await dao.getStates([id], "user-1")).get(id)?.summaryVersion).to.equal(10);
+      expect((await dao.bumpSummaryState(id, "user-1")).summaryVersion).to.equal(11);
+      expect((await dao.advanceReadCursor(id, "user-1", 9, new Date())).lastReadMessageSequence).to.equal(10);
+    });
   });
 
   it("paginates microsecond timestamps without including Fresh or worker conversations", async () => {

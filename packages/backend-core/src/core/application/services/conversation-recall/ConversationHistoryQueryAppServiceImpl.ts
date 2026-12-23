@@ -16,14 +16,17 @@ export class ConversationHistoryQueryAppServiceImpl implements ConversationHisto
     @inject(CoreTypes.ConfigService) private readonly config: ConfigService,
   ) {}
 
-  async getRecent(input: { contextScope?: ContextScope; userId: string; limit?: number; cursor?: string; dateFrom?: Date; dateTo?: Date }) {
-    if (!(await this.preferences.isEnabled(input.userId))) return { conversations: [] };
+  async getRecent(input: { continuationFrom?: string; continuationRun?: string; contextScope?: ContextScope; userId: string; limit?: number; cursor?: string; dateFrom?: Date; dateTo?: Date }) {
+    if (!(await this.preferences.isEnabled(input.userId))) {
+      return { conversations: [], ...(input.continuationFrom && { recallDisabled: true }) };
+    }
     const dateRange = normalizeConversationRecallDateRange(input);
     return this.repository.getRecentConversations({
+      ...(input.continuationFrom && { continuationFrom: input.continuationFrom, continuationRun: input.continuationRun }),
       contextScope: input.contextScope,
       userId: input.userId,
       defaultEnabled: this.defaultEnabled(),
-      limit: Math.min(20, Math.max(1, Math.floor(input.limit ?? 5))),
+      limit: Math.min(input.continuationFrom ? 3 : 20, Math.max(1, Math.floor(input.limit ?? 5))),
       cursor: input.cursor,
       ...(dateRange ?? {}),
     });

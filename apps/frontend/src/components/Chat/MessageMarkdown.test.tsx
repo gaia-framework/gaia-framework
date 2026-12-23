@@ -3,11 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../../types';
 import Message from './Messages/Message';
 
-vi.mock('../../hooks/useServices', () => ({ useServices: () => ({
-  mediaService: { getMedia: vi.fn() },
-  speechService: { synthesize: vi.fn() },
-  realtimeService: { getEntryReplay: vi.fn() },
-}) }));
+vi.mock('../../hooks/useServices', () => {
+  const mediaService = { getMedia: vi.fn(), listImageModels: vi.fn().mockResolvedValue({ models: [] }) };
+  return { useServices: () => ({
+    mediaService,
+    speechService: { synthesize: vi.fn() },
+    realtimeService: { getEntryReplay: vi.fn() },
+  }) };
+});
 vi.mock('../../hooks/audio/useAudio', () => ({ useAudio: () => ({
   volume: 1, handleAudioPlay: vi.fn(), handleAudioEnd: vi.fn(),
 }) }));

@@ -67,6 +67,52 @@ The browser sends the current session cookie with requests. The SDK fetches a CS
 
 Keep GAIA API keys and model-provider credentials on the server. See the [HTTP API reference](./http-reference.md) for endpoint details and authentication requirements.
 
+## Pins and message pages
+
+Both SDKs expose the same conversation capabilities. Start with a summary from the authenticated client. This example reads the newest page and one preceding page when available.
+
+```js
+const { conversations } = await gaia.conversations.getConversations();
+const chat = conversations[0];
+if (chat?.messagePagingSupported) {
+  const latest = await gaia.messages.getPage(chat.id, { limit: 50 });
+  const earlier = latest.olderCursor
+    ? await gaia.messages.getPage(chat.id, { before: latest.olderCursor })
+    : undefined;
+  const messages = [...(earlier?.messages ?? []), ...latest.messages];
+  console.log(messages.length);
+} else if (chat) {
+  const messages = await gaia.messages.getMessagesByConversationId(chat.id);
+  console.log(messages.length);
+}
+```
+
+When the user chooses to pin or unpin a chat, send the desired state and revision from the displayed summary. On a conflict, reload that summary before offering another change.
+
+```js
+async function setPinned(chat, pinned) {
+  if (chat.pinRevision == null) return;
+  return gaia.conversations.setPin(chat.id, { pinned, pinRevision: chat.pinRevision });
+}
+```
+
+For an answer with `conversationSources`, request a preview using the source chat in the path and the answering chat in `sourceConversationId`. This lets the backend verify the relationship again. Keep source previews separate from read acknowledgements.
+
+```js
+async function previewSource(chat, answer, source) {
+  if (!chat.messagePagingSupported || !answer.id) return;
+  const page = await gaia.messages.getPage(source.conversationId, {
+    aroundMessageId: source.messageId,
+    sourceConversationId: chat.id,
+    answerMessageId: answer.id,
+    limit: 1,
+  });
+  return page.messages.find(message => message.id === source.messageId);
+}
+```
+
+For outstanding call questions, use `gaia.voiceSessions.listSessions(chat.id, undefined, { pendingOnly: true })`. See [conversation state](./conversation-state.md#page-boundaries) for cursor handling and [voice operations](../using-gaia/live/live-voice-operations.md#checking-previous-work-during-a-call) for recovery.
+
 ## When to use core-sdk
 
 Both runtime SDKs already include [@gaia-framework/core-sdk](https://www.npmjs.com/package/@gaia-framework/core-sdk) as a dependency. Install it directly when building a custom transport that needs GAIA's shared types and HTTP clients. See the [core SDK README](https://github.com/gaia-framework/gaia-framework/tree/main/packages/core-sdk) for the transport interface.

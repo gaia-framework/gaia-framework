@@ -17,13 +17,14 @@ type RunResultWithError = RunResultResponse & {
 };
 
 export const getSavedMessageMetadata = (
-  message?: Pick<MessageRecord, 'webSources' | 'voice'> | null,
+  message?: Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> | null,
 ) => ({
+  ...(message?.conversationSources ? { conversationSources: message.conversationSources } : {}),
   ...(message?.webSources ? { webSources: message.webSources } : {}),
   ...(message?.voice ? { voice: message.voice } : {}),
 });
 
-type SavedMessageMetadata = Pick<MessageRecord, 'webSources' | 'voice'>;
+type SavedMessageMetadata = Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'>;
 
 export const reconcileSavedMessageMetadata = (
   previous: SavedMessageMetadata,
@@ -34,6 +35,7 @@ export const reconcileSavedMessageMetadata = (
   const sameMessage = !incomingId || incomingId === previousId;
 
   return {
+    conversationSources: incoming || !sameMessage ? incoming?.conversationSources : previous.conversationSources,
     webSources: incoming?.webSources ?? (sameMessage ? previous.webSources ?? undefined : undefined),
     voice: incoming?.voice ?? (sameMessage ? previous.voice ?? undefined : undefined),
   };
