@@ -18,21 +18,23 @@ describe('Agent regression evaluation', () => {
   });
 
   it('checks team results, delivery and inclusive usage without accepting private data', async () => {
-    const teamTools = ['team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox']
+    const teamTools = ['team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox',
+      'team_ack', 'team_artifact_publish', 'team_artifact_update', 'team_artifact_list', 'team_artifact_read', 'team_artifact_compare']
       .map(tool => ({ tool, status: 'completed' }));
     const team = {
       tasks: 3, accepted: 3, abandoned: 0, attempts: 4, retries: 1, dependencies: 2, messages: 2, delivered: 1,
+      acknowledged: 1, evidenceTasks: 2, evidenceAccepted: 2, reviewsAccepted: 1, revisionRequests: 1, artifactVersions: 3,
       status: 'complete', tree: { partial: false, inputTokens: 30 },
     };
     const data = { version: 1, cases: [{ id: 'team', turns: [{ ...expected, tools: teamTools,
-      team: { status: 'complete', accepted: 3, delivered: 1, maximum: { inputTokens: 30 } },
+      team: { status: 'complete', accepted: 3, delivered: 1, acknowledged: 1, evidenceAccepted: 2, reviewsAccepted: 1, maximum: { inputTokens: 30 } },
     }] }] };
     const evidence = { ...sample, tools: teamTools, team };
     assert.equal((await evaluateSuite(data, async () => evidence)).failed, 0);
     const failed = await evaluateSuite(data, async () => ({ ...evidence, team: {
-      ...team, delivered: 0, tree: { partial: true },
+      ...team, delivered: 0, acknowledged: 0, tree: { partial: true },
     } }));
-    assert.deepEqual(failed.results[0].failures[0].reasons, ['partial_team', 'team_delivered', 'team_inputTokens_missing']);
+    assert.deepEqual(failed.results[0].failures[0].reasons, ['partial_team', 'team_delivered', 'team_acknowledged', 'team_inputTokens_missing']);
     await assert.rejects(evaluateSuite(data, async () => ({ ...evidence, team: { ...team, notes: ['private'] } })));
   });
 

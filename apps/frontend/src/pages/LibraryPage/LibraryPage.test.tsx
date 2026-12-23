@@ -93,6 +93,14 @@ it('keeps the same audio player and playback position when a new song arrives', 
   }
 });
 
+it('opens a team media reference using current library access', async () => {
+  mediaService.listMedia.mockResolvedValue({ items: [], nextCursor: null });
+  mediaService.getMedia.mockResolvedValueOnce(song);
+  render(<MemoryRouter initialEntries={['/library?media=track']}><LibraryPage /></MemoryRouter>);
+  expect(await screen.findByLabelText('Saved audio playback')).toHaveAttribute('src', '/audio');
+  expect(mediaService.getMedia).toHaveBeenCalledWith('track', expect.any(AbortSignal));
+});
+
 it('opens music notification details and keeps the selected song for a non-destructive edit', async () => {
   mediaService.listMedia.mockResolvedValue({ items: [song], nextCursor: null });
   mediaService.listMusicModels.mockResolvedValueOnce({ models: [musicModel] });

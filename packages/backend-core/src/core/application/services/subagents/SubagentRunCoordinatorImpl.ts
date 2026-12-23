@@ -52,6 +52,7 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
       throw new OperationCancelledError('The parent task stopped accepting work.');
 
     await this.workers.assertExecutionBudgetActive(userId, runId, new Date());
+    await this.checkClaims(userId, runId, snapshot.input.teamClaimCount);
     const catalog = this.getToolCatalog();
 
     if (!catalog.resolveFunctions)
@@ -71,9 +72,15 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
       throw new AppError(403, 'The tool is not authorized for this Run.', { code: 'tool_scope_denied' });
   }
 
+  private async checkClaims(userId: string, runId: string, count?: number) {
+    if (!count) return;
+    if (!this.workers.verifyTeamClaims) throw new SubagentStateError('budget_capacity_unknown');
+    await this.workers.verifyTeamClaims(userId, runId, count);
+  }
+
   async reserveModelRequest(runId: string, userId: string, maxTokens?: number, requestId?: string, reviewModel?: string): Promise<string | undefined> {
     try {
-      const { reservation, execution, monetaryCap, limits } = await this.resolveBudgetReservation(runId, userId, reviewModel);
+      const { reservation, execution, monetaryCap, limits, teamRequestLimit, teamLeadRequestReserve } = await this.resolveBudgetReservation(runId, userId, reviewModel);
       const outputTokens = maxTokens ?? 8_192;
       // Tool rounds and physical requests are separate: summaries and auxiliary
       // calls consume the shared ledger, never an implicit round-derived request cap.
@@ -91,7 +98,8 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
           } : undefined,
         ...limits,
         maxTaskDurationMs: this.config.getOptional<number | null>('runs.subagents.maxTaskDurationMs') ?? null,
-        maxRunRequests: execution?.durable ? undefined : legacyRounds + 1,
+        teamLeadRequestReserve,
+        maxRunRequests: execution?.durable ? teamRequestLimit : Math.min(teamRequestLimit ?? Infinity, legacyRounds + 1),
         inputTokens: reservation.inputTokenCeiling,
         costMicroUnits: this.reserveCost(reservation, outputTokens, monetaryCap),
         outputTokens,
@@ -114,6 +122,8 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
     reservation: BudgetReservation;
     execution: StartRunInput['execution'];
     monetaryCap?: number;
+    teamRequestLimit?: number;
+    teamLeadRequestReserve?: number;
     limits: SubagentBudgetLimits;
   }> {
     const snapshot = await this.snapshots.getByRunId(runId);
@@ -128,6 +138,7 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
     if (separateReviewModel && reservationModel !== input.webRetrievalPolicy?.auditVerifier?.model)
       throw new SubagentStateError('budget_capacity_unknown');
 
+    await this.checkClaims(userId, runId, input.teamClaimCount);
     const initialPolicy = resolveSubagentBudgetLimits(this.config, input.execution);
 
     const policy = {
@@ -152,6 +163,13 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
     if (monetaryCap != null && hasMedia)
       throw new SubagentStateError('budget_pricing_unknown');
 
+    const scope = {
+      execution: input.execution,
+      monetaryCap,
+      limits,
+      teamRequestLimit: input.teamRequestLimit,
+      teamLeadRequestReserve: input.teamLeadRequestReserve,
+    };
     const cached = separateReviewModel ? input.webReviewBudgetReservation : input.subagentBudgetReservation;
 
     if (cached?.model === reservationModel) {
@@ -159,9 +177,7 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
 
       return {
         reservation: { ...cached, tokenPricingCoversAllUsage: cached.tokenPricingCoversAllUsage === true && !hasMedia },
-        execution: input.execution,
-        monetaryCap,
-        limits
+        ...scope
       };
     }
 
@@ -189,7 +205,7 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
         [separateReviewModel ? 'webReviewBudgetReservation' : 'subagentBudgetReservation']: { ...reservation, inputTokenCeiling: reservation.inputTokenCeiling }
       });
 
-    return { reservation, execution: input.execution, monetaryCap, limits };
+    return { reservation, ...scope };
   }
 
   private inputTokenCeiling(ceiling: number | undefined, monetaryCap: number | undefined, inputCap: number | null): number | undefined {

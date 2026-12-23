@@ -125,6 +125,7 @@ export interface SubagentModelRequestBudget {
   inputTokens?: number;
   costMicroUnits?: number;
   maxRunRequests?: number | null;
+  teamLeadRequestReserve?: number;
   maxReservedOutputTokens?: number | null;
   outputTokens: number;
   now: Date;
@@ -135,6 +136,7 @@ export interface SubagentRepository {
   initializeExecutionBudget(userId: string, runId: string, input: InitializeSubagentBudgetInput): Promise<void>;
   /** Read the owned root's current limits, capturing its initial policy if needed. */
   getOrInitializeExecutionBudget?(userId: string, runId: string, input: InitializeSubagentBudgetInput): Promise<SubagentExecutionBudget>;
+  verifyTeamClaims?(userId: string, runId: string, count: number): Promise<void>;
   assertExecutionBudgetActive(userId: string, runId: string, now: Date): Promise<void>;
   /** Returns remaining child work, or durably seals admission before the parent may complete. */
   beginParentFinalization(userId: string, parentRunId: string, now: Date, completion?: SubagentCompletion,

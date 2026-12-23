@@ -140,8 +140,11 @@ describe('Subagent durable execution scope and result delivery', () => {
     expect(next.observation).to.contain('new-final result');
   });
 
-  it('persists a conservative model ceiling and optional rates before charge and reuses them after replacement', async () => {
-    const input = { runId: 'run', userId: 'owner', model: 'model', trimmedMessageHistory: [] } as unknown as StartRunInput;
+  it('preserves team caps and the lead reserve alongside cached rates after replacement', async () => {
+    const input = {
+      runId: 'run', userId: 'owner', model: 'model', trimmedMessageHistory: [],
+      teamRequestLimit: 3, teamLeadRequestReserve: 2,
+    } as unknown as StartRunInput;
     const snapshot = { input };
     const snapshots = {
       getByRunId: sinon.stub().resolves(snapshot),
@@ -178,7 +181,9 @@ describe('Subagent durable execution scope and result delivery', () => {
     sinon.assert.calledOnce(snapshots.save);
 
     for (const call of workers.reserveModelRequest.getCalls())
-      expect(call.args[2]).to.include({ inputTokens: 1000, costMicroUnits: 1020 });
+      expect(call.args[2]).to.include({
+        inputTokens: 1000, costMicroUnits: 1020, maxRunRequests: 3, teamLeadRequestReserve: 2,
+      });
   });
 
   it('captures verifier pricing separately and rejects a model outside the saved web policy before admission', async () => {

@@ -370,7 +370,7 @@ export class LLMExecutionServiceImpl implements LLMExecutionService {
     }
 
     if (request.subagentBudget && !supportsSubagentCoordination(provider, request.model))
-      tools = tools?.filter(tool => !['subagent_progress', 'subagent_report', 'team_send', 'team_inbox'].includes(tool.name));
+      tools = tools?.filter(tool => !['subagent_progress', 'subagent_report', 'team_send', 'team_inbox', 'team_ack', 'team_artifact_list', 'team_artifact_publish', 'team_artifact_read', 'team_artifact_compare', 'team_artifact_update'].includes(tool.name));
 
     if (request.contextScope?.mode === 'project-only') {
       tools = tools?.filter(tool => !['knowledgeGraph', 'store_user_fact', 'get_user_facts'].includes(tool.name));

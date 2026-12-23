@@ -1,4 +1,6 @@
 import { up as teamUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as teamDispatchUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261224000100_team_dispatch.js';
+import { up as continuityUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261224000200_team_continuity.js';
 import { up as waitUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import 'reflect-metadata';
 import type { MetricsService } from '../../../../src/core/domain/ports/metrics/MetricsService.js';
@@ -33,7 +35,7 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
       table.uuid('subagentId');
       table.uuid('resultMessageId');
       table.timestamp('completedAt');
-      for (const column of ['userId', 'conversationId', 'triggerMessageId', 'status', 'statusDetail', 'engineType']) table.string(column);
+      for (const column of ['userId', 'conversationId', 'triggerMessageId', 'status', 'statusDetail', 'errorCode', 'engineType']) table.string(column);
       for (const column of ['createdAt', 'updatedAt', 'cancelRequestedAt']) table.timestamp(column, { useTz: true });
     });
     await database.schema.createTable('run_execution_snapshots', table => {
@@ -59,6 +61,8 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
       table.timestamp('admissionClosedAt');
     });
     await teamUp(database);
+    await teamDispatchUp(database);
+    await continuityUp(database);
     await waitUp(database);
     await database.schema.createTable('subagent_wait_runs', table => { table.uuid('parentRunId'); table.uuid('childRunId'); });
     await database.schema.createTable('subagent_reports', table => {

@@ -4,7 +4,8 @@ const builtins = {
   approval_demo: ['approval_required_calculator', 'approval_safe_context_lookup', 'approval_required_redaction_probe'],
   media: ['generate_image', 'edit_image', 'layerize_image', 'generate_video', 'get_video_models', 'generate_music'],
   subagent: [
-    'team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox',
+    'team_plan', 'team_edit', 'team_read', 'team_assign', 'team_decide', 'team_send', 'team_inbox', 'team_ack',
+    'team_artifact_publish', 'team_artifact_update', 'team_artifact_list', 'team_artifact_read', 'team_artifact_compare',
     'subagent_spawn', 'subagent_message', 'subagent_wait', 'subagent_inspect', 'subagent_list',
     'subagent_update', 'subagent_report', 'subagent_stop', 'subagent_close',
   ],

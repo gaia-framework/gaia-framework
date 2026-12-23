@@ -5,7 +5,7 @@ export interface CreateConversationParams {
   id?: string;
   workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
-  delegation?: { enabled: boolean };
+  delegation?: import('../../models/subagents/DelegationSettings.js').DelegationSettings;
   title: string;
   userId: string;
   model: string;

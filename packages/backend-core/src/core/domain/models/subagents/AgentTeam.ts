@@ -1,12 +1,50 @@
+export type TeamStrategy = 'lead' | 'hybrid' | 'automatic' | 'supervised';
+
+export interface TeamArtifact {
+  key: string;
+  version: number;
+  title: string;
+  text: string;
+  mediaIds: string[];
+  taskKey: string;
+  childRunId: string;
+  createdAt: string;
+}
+
+export interface TeamRequirements {
+  maxRequests?: number;
+  resultSchema?: {
+    type: 'object';
+    properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean' }>;
+    required: string[];
+  };
+  expectedResult?: string;
+  requiredFindings?: string[];
+  requiredArtifacts?: string[];
+  independentReview?: boolean;
+  resources?: string[];
+  readResources?: string[];
+  maxAttempts?: number;
+}
+
+export type TeamNoteKind = 'info' | 'question' | 'answer' | 'blocker' | 'handoff' | 'review' | 'broadcast' | 'assistance';
+
 export interface TeamRole {
   key: string;
   name: string;
   assistantId?: string;
+  fallbackModels?: string[];
   subagentId?: string;
   bindingRevision?: number;
 }
 
 export interface TeamPreset {
+  strategy?: TeamStrategy;
+  tasks?: TeamTaskSpec[];
+  strictRoles?: boolean;
+  objective?: string;
+  projectId?: string;
+  shareKnowledge?: boolean;
   id: string;
   name: string;
   roles: TeamRole[];
@@ -19,9 +57,12 @@ export interface TeamLimits {
   maxAttempts: number;
   messaging: boolean;
   maxNotes: number;
+  leadRequestReserve?: number;
 }
 
 export interface TeamFinding {
+  artifactKeys?: string[];
+  artifactVersions?: { key: string; version: number }[];
   key: string;
   text: string;
   mediaIds?: string[];
@@ -34,6 +75,13 @@ export interface TeamInput {
 }
 
 export interface TeamAttempt {
+  model?: string;
+  fallbackReason?: string;
+  role?: string;
+  acceptance?: string;
+  requirements?: TeamRequirements;
+  resultRef?: string;
+  resultTruncated?: boolean;
   attempt: number;
   subagentId: string;
   childRunId: string;
@@ -50,7 +98,7 @@ export interface TeamAttempt {
   reason?: string;
 }
 
-export interface TeamTaskSpec {
+export interface TeamTaskSpec extends TeamRequirements {
   key: string;
   role: string;
   instructions: string;
@@ -60,6 +108,7 @@ export interface TeamTaskSpec {
 }
 
 export interface TeamTask extends TeamTaskSpec {
+  pendingFallback?: string;
   state: 'waiting' | 'ready' | 'assigned' | 'review' | 'blocked' | 'accepted' | 'abandoned' | 'cancelled';
   revision: number;
   attempts: TeamAttempt[];
@@ -70,6 +119,9 @@ export interface TeamTask extends TeamTaskSpec {
 }
 
 export interface TeamNote {
+  kind?: TeamNoteKind;
+  replyTo?: string;
+  acknowledgedAt?: string;
   id: string;
   from: string;
   to: string;
@@ -80,7 +132,20 @@ export interface TeamNote {
   recipientRunId: string;
 }
 
+export interface TeamKnowledge {
+  rootRunId: string;
+  taskKey: string;
+  key: string;
+  text: string;
+  artifacts: Pick<TeamArtifact, 'key' | 'title' | 'version' | 'text'>[];
+}
+
 export interface AgentTeam {
+  coordinationVersion?: number;
+  knowledge?: TeamKnowledge[];
+  strategy?: TeamStrategy;
+  artifacts?: TeamArtifact[];
+  strictRoles?: boolean;
   rootRunId: string;
   objective: string;
   revision: number;
@@ -109,17 +174,22 @@ export interface TeamDecision {
 }
 
 export type TeamCommand =
-  | { kind: 'plan'; objective: string; roles: TeamRole[]; tasks: TeamTaskSpec[]; limits: TeamLimits }
-  | { kind: 'edit'; expectedRevision: number; roles?: TeamRole[]; tasks?: TeamTaskSpec[] }
+  | { kind: 'plan'; strictRoles?: boolean; strategy?: TeamStrategy; objective: string; roles: TeamRole[]; tasks: TeamTaskSpec[]; limits: TeamLimits }
+  | { kind: 'edit'; strategy?: TeamStrategy; expectedRevision: number; roles?: TeamRole[]; tasks?: TeamTaskSpec[] }
   | { kind: 'decide'; key: string; decision: TeamDecision }
   | { kind: 'assign'; key: string; assignment: TeamAssignment }
-  | { kind: 'send'; runId: string; to: string; text: string }
-  | { kind: 'inbox'; runId: string };
+  | { kind: 'send'; noteKind?: TeamNoteKind; replyTo?: string; runId: string; to: string; text: string }
+  | { kind: 'ack'; runId: string; noteId: string }
+  | { kind: 'publish'; runId: string; key: string; title: string; text: string; mediaIds: string[]; expectedVersion: number }
+  | { kind: 'inbox'; runId: string; includeUnacknowledged?: boolean };
 
 export interface TeamOperation {
+  /** Resolved by the service from the authenticated Run, never from a tool. */
+  knowledgeScope?: { presetId: string; projectId: string; revision: number };
+  assignmentPolicy?: { model?: string; reason?: string; claimCount: number };
   userId: string;
   rootRunId: string;
-  actor: 'owner' | 'lead' | 'worker';
+  actor: 'owner' | 'lead' | 'worker' | 'scheduler';
   idempotencyKey: string;
   hash: string;
   command: TeamCommand;

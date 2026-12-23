@@ -1,3 +1,4 @@
+import { matchesContract } from './TeamEvidence.js';
 import assert from 'node:assert/strict';
 import { planTeam, decide, recordAttempt, selectAssignment } from './AgentTeamPlan.js';
 import { exchangeNotes } from './AgentTeamNotes.js';
@@ -19,6 +20,32 @@ function plan() {
 }
 
 describe('Agent Team coordination', () => {
+  it('checks a required structured result without type coercion or accepting invalid JSON', () => {
+    const contract = { resultSchema: { type: 'object' as const, required: ['count'],
+      properties: { count: { type: 'integer' as const } } } };
+    assert.ok(matchesContract(contract, '{"count":3}'));
+    for (const value of ['{}', '[]', '{"count":"3"}', '{"count":1.3}', 'broken', '{"count":1e400}'])
+      assert.equal(matchesContract(contract, value), false);
+  });
+
+  it('delivers a broadcast only to active opted-in peers with independent receipts', () => {
+    const board = plan();
+    board.tasks[2].state = 'ready';
+    board.tasks[2].revision = 2;
+    board.tasks[2].dependsOn = [];
+    board.roles.push({ key: 'Other', name: 'Third', bindingRevision: 1 });
+    board.tasks[2].role = 'Other';
+    for (const item of board.tasks) recordAttempt(board, item.key, assignment, item.role, item.key);
+    const now = new Date();
+    exchangeNotes(board, { kind: 'send', noteKind: 'broadcast', runId: 'A', to: 'all', text: 'Data' }, 'first', now);
+    assert.deepEqual(board.notes.map(n => n.to), ['B', 'C']);
+    assert.notEqual(board.notes[0].id, board.notes[1].id);
+    exchangeNotes(board, { kind: 'inbox', runId: 'B' }, 'read', now);
+    exchangeNotes(board, { kind: 'ack', runId: 'B', noteId: 'first' }, 'ack', now);
+    assert.ok(board.notes[0].acknowledgedAt);
+    assert.equal(board.notes[1].deliveredAt, undefined);
+  });
+
   it('rejects a cyclic graph without changing the original plan', () => {
     const board = plan();
     const { instructions, acceptance } = board.tasks[0];
@@ -44,12 +71,67 @@ describe('Agent Team coordination', () => {
     recordAttempt(board, 'B', assignment, 'tester', 'child2');
     const send = { kind: 'send' as const, runId: 'child1', to: 'B', text: 'Sample ready' };
     exchangeNotes(board, send, 'note', now);
-    assert.throws(() => exchangeNotes(board, send, 'tooSoon', now), { code: 'team_note_limit' });
     const inbox = { kind: 'inbox' as const, runId: 'child2' };
-    assert.deepEqual(exchangeNotes(board, inbox, 'read', now), { notes: [{ from: 'A', text: 'Sample ready' }] });
+    assert.deepEqual(exchangeNotes(board, inbox, 'read', now), { notes: [{ id: 'note', kind: 'info', replyTo: undefined, from: 'A', text: 'Sample ready' }] });
     assert.deepEqual(exchangeNotes(board, inbox, 'again', now), { notes: [] });
     board.tasks[1].state = 'review';
     assert.throws(() => exchangeNotes(board, inbox, 'late', now), { code: 'team_notes_disabled' });
     assert.throws(() => exchangeNotes(board, { ...inbox, runId: 'other' }, 'other', now));
+  });
+
+  it('allows rapid sends, preserves the shared limit and recovers only unacknowledged deliveries', () => {
+    const board = plan();
+    board.limits = { ...board.limits, maxNotes: 10 };
+    const now = new Date();
+    recordAttempt(board, 'A', assignment, 'researcher', 'child1');
+    recordAttempt(board, 'B', assignment, 'tester', 'child2');
+    const send = { kind: 'send' as const, runId: 'child1', to: 'B', text: 'a'.repeat(4000) };
+    for (let i = 0; i < 10; i++) exchangeNotes(board, send, String(i), now);
+    assert.throws(() => exchangeNotes(board, send, 'extra', now), { code: 'team_note_limit' });
+    const inbox = { kind: 'inbox' as const, runId: 'child2' };
+    const first = exchangeNotes(board, inbox, 'first', now);
+    assert.ok('notes' in first);
+    assert.equal(first.remaining, 7);
+    assert.equal(board.notes.filter(n => n.deliveredAt).length, 3);
+    exchangeNotes(board, { kind: 'ack', runId: 'child2', noteId: '1' }, 'ack', now);
+    const recovered = exchangeNotes(board, { ...inbox, includeUnacknowledged: true }, 'again', now);
+    assert.ok('notes' in recovered);
+    assert.deepEqual(recovered.notes.map(n => n.id), ['0', '2', '3']);
+    const next = exchangeNotes(board, inbox, 'next', now);
+    assert.ok('notes' in next);
+    assert.equal(next.remaining, 3);
+  });
+
+  it('does not re-advertise an exhausted task after editing a blocked task', () => {
+    const board = plan();
+    board.limits.maxAttempts = 1;
+    recordAttempt(board, 'A', assignment, 'worker', 'child');
+    const task = board.tasks[0];
+    task.state = 'blocked';
+    const updated = planTeam('parent', { kind: 'edit', expectedRevision: board.revision, tasks: [{
+      key: 'A', role: 'R', dependsOn: [], instructions: 'Try again', acceptance: 'New criteria',
+    }] }, board);
+    assert.equal(updated.tasks[0].state, 'blocked');
+    assert.equal(updated.tasks[0].attempts[0].acceptance, 'Prove it');
+  });
+
+  it('checks exclusive claims, required evidence and reviewer identity under admission', () => {
+    const board = plan();
+    const [a, b, c] = board.tasks;
+    a.resources = b.resources = ['manifest'];
+    a.requiredFindings = ['evidence'];
+    recordAttempt(board, 'A', assignment, 'worker', 'child');
+    assert.throws(() => selectAssignment(board, 'B', assignment), { code: 'team_resource_busy' });
+    a.state = 'review';
+    a.attempts[0].status = 'completed';
+    const input = { expectedTaskRevision: a.revision, childRunId: 'child', attempt: 1, decision: 'accept' as const, reason: 'OK' };
+    assert.throws(() => decide(board, 'A', input), { code: 'team_evidence_missing' });
+    decide(board, 'A', { ...input, findings: [{ key: 'evidence', text: 'Verified' }] });
+    selectAssignment(board, 'B', assignment);
+    c.independentReview = true;
+    c.dependsOn = ['A'];
+    c.state = 'ready';
+    board.roles[1].subagentId = 'worker';
+    assert.throws(() => selectAssignment(board, 'C', { ...assignment, expectedTaskRevision: c.revision }), /independent worker/);
   });
 });

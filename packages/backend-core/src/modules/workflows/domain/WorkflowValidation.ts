@@ -104,8 +104,10 @@ const node = z.discriminatedUnion('kind', [
     prompt: recursiveExpression,
     model: safeKey.optional(),
     assistantId: safeKey.optional(),
+    teamId: z.uuid().optional(),
+    teamRevision: z.number().int().positive().optional(),
     tools: z.array(safeKey).max(128).optional(),
-  }),
+  }).refine(step => !!step.teamId === !!step.teamRevision, 'Choose a team and its revision together.'),
   z.strictObject({ ...base, kind: z.literal('device'), deviceId: safeKey, action: safeKey, arguments: args }),
 ]);
 export const workflowDefinitionSchema = z.strictObject({

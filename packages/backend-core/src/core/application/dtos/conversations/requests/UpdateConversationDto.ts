@@ -1,7 +1,7 @@
 export interface UpdateConversationDto {
   workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
-  delegation?: { enabled: boolean } | null;
+  delegation?: import('../../../../domain/models/subagents/DelegationSettings.js').DelegationSettings | null;
   title?: string;
   instructions?: string | null;
   model?: string;

@@ -42,7 +42,10 @@ export class AgentTeamsController {
         case 'get':
           return res.json(await this.teams.read(owner, root));
         case 'task':
-          return res.json(taskFor(await this.teams.read(owner, root), Key.parse(req.params.key)));
+          {
+            const taskKey = Key.parse(req.params.key);
+            return res.json(taskFor(await this.teams.read(owner, root, false, taskKey), taskKey));
+          }
         case 'events': {
           const page = Cursor.parse(req.query);
           return res.json(await this.teams.events(owner, root, page.after, page.limit));

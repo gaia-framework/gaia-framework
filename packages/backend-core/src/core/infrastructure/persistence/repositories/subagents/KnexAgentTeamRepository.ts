@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { inject, injectable, optional } from 'inversify';
+import { attachKnowledge } from './TeamProjectKnowledge.js';
+import { refreshClaims } from './TeamResourceLeases.js';
 import { sampleTeamHealth } from './teamHealth.js';
 import { TeamObserver } from './TeamObserver.js';
 import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
@@ -9,6 +11,7 @@ import type { AgentTeamRepository, PresetMutation } from '../../../../domain/por
 import { type AgentTeam, type TeamOperation, type TeamPreset, teamConflict, teamMissing } from '../../../../domain/models/subagents/AgentTeam.js';
 import { decide, planTeam } from '../../../../domain/services/subagents/AgentTeamPlan.js';
 import { exchangeNotes } from '../../../../domain/services/subagents/AgentTeamNotes.js';
+import { publishArtifact } from '../../../../domain/services/subagents/TeamWorkspace.js';
 import { loadBoard, receipt, reconcileBoard, replayTeam, saveBoard } from './agentTeamFinalization.js';
 
 type Id = { userId: string; rootRunId: string };
@@ -96,6 +99,25 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
     return changed;
   }
 
+  async renewClaims() {
+    await refreshClaims(this.db);
+  }
+
+  async deferDispatch(rootRunId: string, revision: number) {
+    await this.db('subagent_boards').where({ rootRunId, revision, status: 'active' })
+      .update({ dispatchRevision: revision, dispatchAfter: Date.now() + 3000 });
+  }
+
+  async dueBoards(limit: number) {
+    return this.db('subagent_boards').whereNotNull('dispatchRevision')
+      .where(q => q.whereNull('dispatchAfter').orWhere('dispatchAfter', '<=', Date.now()))
+      .select('userId', 'rootRunId', 'dispatchRevision').orderBy('dispatchRevision').orderBy('rootRunId').limit(limit);
+  }
+
+  async acknowledgeDispatch(rootRunId: string, dispatchRevision: number) {
+    await this.db('subagent_boards').where({ rootRunId, dispatchRevision }).where(q => q.whereNull('dispatchAfter').orWhere('dispatchAfter', '<=', Date.now())).update({ dispatchRevision: null, dispatchAfter: null });
+  }
+
   async events(userId: string, rootRunId: string, after: number, limit: number) {
     const rows = await this.db('subagent_board_events').where({ rootRunId, userId })
       .where('sequence', '>', after).orderBy('sequence').limit(limit + 1);
@@ -140,13 +162,25 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
     const event = { actor, kind: command.kind };
 
     if (command.kind === 'plan' || command.kind === 'edit') {
+      if (existing && actor !== 'owner' &&
+          (existing.strategy === 'supervised' || existing.strictRoles ||
+           command.tasks?.some(item => existing.tasks.some(prior => prior.key === item.key &&
+             (prior.expectedResult || prior.resultSchema || prior.maxAttempts || prior.maxRequests || prior.requiredArtifacts?.length || prior.requiredFindings?.length ||
+              prior.independentReview || prior.readResources?.length || prior.resources?.length)))))
+        teamConflict('Only the owner can change protected task requirements.');
       const board = planTeam(rootRunId, command, existing);
+      const knowledge = command.kind === 'plan' && op.knowledgeScope
+        ? await attachKnowledge(trx, userId, board, op.knowledgeScope) : undefined;
       await saveBoard(trx, id, board, observer, event);
+      if (knowledge) await trx('subagent_boards').where(id).update(knowledge);
       return { result: board, board };
     }
 
     const board = existing ?? teamMissing();
     if (command.kind === 'decide') {
+      if (actor === 'scheduler' && board.strategy !== 'automatic')
+        teamConflict('Automatic review was disabled before acceptance.');
+      if (board.strategy === 'supervised' && actor !== 'owner') teamConflict('Waiting for owner review.');
       decide(board, command.key, command.decision);
       await saveBoard(trx, id, board, observer, {
         ...event, taskKey: command.key, kind: command.decision.decision, reason: command.decision.reason,
@@ -157,12 +191,18 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
     if (command.kind === 'assign') return teamConflict('Use transactional subagent admission.');
 
     const now = new Date();
+    if (command.kind === 'publish') {
+      const artifact = publishArtifact(board, command, now);
+      await saveBoard(trx, id, board, observer, { ...event, taskKey: artifact.taskKey });
+      return { result: { key: artifact.key, version: artifact.version }, board };
+    }
     const queued = command.kind === 'inbox'
       ? board.notes.filter(note => note.recipientRunId === command.runId && !note.deliveredAt)
       : [];
     const notes = exchangeNotes(board, command, randomUUID(), now);
-    observer.messages(trx, command.kind, queued.map(note => now.getTime() - Date.parse(note.createdAt)));
-    if (!('notes' in notes) || notes.notes?.length) {
+    const delivered = queued.filter(note => note.deliveredAt);
+    if (command.kind !== 'ack') observer.messages(trx, command.kind, delivered.map(note => now.getTime() - Date.parse(note.createdAt)));
+    if (command.kind !== 'inbox' || delivered.length) {
       const source = board.tasks.find(task => task.attempts.at(-1)?.childRunId === command.runId);
       await saveBoard(trx, id, board, observer, { ...event, taskKey: source?.key });
     }
@@ -190,9 +230,12 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       if (!mutation.id) {
         await trx('subagent_presets').insert({ userId, id, ...values });
       } else {
-        const current = await query.clone().first('revision');
+        const current = await query.clone().forUpdate().first('revision', 'data');
         if (!current) teamMissing();
         if (current.revision !== expectedRevision) teamConflict();
+        if (!preset?.shareKnowledge || parse<TeamPreset>(current).projectId !== preset.projectId)
+          await trx('subagent_boards').where({ userId, knowledgePreset: id })
+            .update({ knowledgePreset: null, knowledgeProject: null, knowledgeAt: null });
         if (preset) await query.update(values);
         else await query.delete();
       }

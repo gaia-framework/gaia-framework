@@ -531,7 +531,8 @@ runs:
       maxTasks: ${AGENT_TEAM_MAX_TASKS:-32}
       maxDependencies: ${AGENT_TEAM_MAX_DEPENDENCIES:-96}
       maxAttempts: ${AGENT_TEAM_MAX_ATTEMPTS:-3}
-      maxNotes: ${AGENT_TEAM_MAX_NOTES:-32}
+      maxNotes: ${AGENT_TEAM_MAX_NOTES:-128}
+      leadRequestReserve: ${AGENT_TEAM_LEAD_REQUEST_RESERVE:-0}
     maxConcurrent: ${SUBAGENTS_MAX_CONCURRENT:-3}
     maxTotal: ${SUBAGENTS_MAX_TOTAL:-8}
     scheduling:

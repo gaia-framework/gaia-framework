@@ -38,6 +38,8 @@ export type WorkflowNode = NodeIdentity &
         resultSchema?: WorkflowValueSchema;
         model?: string;
         assistantId?: string;
+        teamId?: string;
+        teamRevision?: number;
         tools?: string[];
       }
     | { kind: 'device'; deviceId: string; action: string; arguments: Arguments }

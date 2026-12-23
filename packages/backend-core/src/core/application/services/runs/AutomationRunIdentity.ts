@@ -10,6 +10,8 @@ export interface WatcherRunIdentity {
 }
 
 export interface WorkflowRunIdentity {
+  teamId?: string;
+  teamRevision?: number;
   contextScope: ContextScope;
   workflowRunId: string;
   stepId: string;
