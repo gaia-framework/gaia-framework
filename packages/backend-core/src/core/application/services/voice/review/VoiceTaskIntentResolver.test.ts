@@ -347,6 +347,30 @@ for (const profile of ['legacy', 'scoped'] as const)
       assert.equal(s.provider.getResponse.firstCall.args[0].model, 'azure/gpt-6-luna');
     });
 
+    for (const fresh of [false, true]) {
+      it('distinguishes history lookup from conversational readback after reconnect, Fresh=' + fresh, async () => {
+        const input = 'What did we decide in earlier chats?';
+        const s = fixture({
+          action: 'none', interpretation: 'conversation', evidenceId: 'review',
+          consumedText: input, supportingEvidenceIds: ['review']
+        });
+        s.session.identity.epoch = 2;
+        s.conversations.getConversationById.resolves({
+          id: 'conversation', title: 'Call', userId: 'owner', model: 'openai/gpt-5.4-mini', fresh
+        });
+        await s.resolver.resolve(s.session, [], input, false, false, undefined,
+          { evidenceId: 'review', reviewScope: 'delegated_request', pendingRequests: [] });
+        const instructions = s.provider.getResponse.firstCall.args[0].instructions!;
+        if (fresh) {
+          assert.match(instructions, /Earlier chats are unavailable/);
+          assert.doesNotMatch(instructions, /read-only backend lookup/);
+        } else {
+          assert.match(instructions, /read-only backend lookup/);
+          assert.match(instructions, /already available in the current call/);
+        }
+      });
+    }
+
     it('uses conversational intake instructions without the legacy pending-request procedure', async () => {
       const input = 'I saw a kite by the lake.';
       const s = fixture({
@@ -768,6 +792,39 @@ for (const profile of ['legacy', 'scoped'] as const)
         assert.equal(instructions.includes('decisionSource'), variant === 'existing');
         assert.equal(instructions.includes('For a correction to the one pending tool'),
           ['delegated', 'existing', 'partial consumption'].includes(variant));
+      });
+
+    for (const action of ['none', 'pending', 'new', 'targeted pending', 'hold', 'invalid correction', 'freeform'] as const)
+      it(`classifies a delivered answer without starting unrelated work (${action})`, async () => {
+        const s = fixture({});
+        s.provider.supportsStructuredOutput.returns(action !== 'freeform');
+        const input = action === 'none' ? 'Which installer check did you say was next?'
+          : action === 'new' ? 'Actually, search only for yesterday’s Android discussion.' : 'Actually, change that to';
+        const task = { taskId: 'task', taskRevision: 1, input: 'Check our earlier chats.', result: 'Verify the signature.',
+          run: { id: 'run', userId: 'owner', conversationId: 'conversation', triggerMessageId: 'first',
+            status: 'completed' as const, engineType: 'native' as const, createdAt: new Date(), updatedAt: new Date() } };
+        s.provider.getResponse.callsFake(options => {
+          assert.equal(options.outputSchema?.name, action === 'freeform' ? undefined : 'voice_readback_review');
+          assert.match(options.instructions ?? '', /repeat or select part of the result/);
+          assert.doesNotMatch(JSON.stringify([options.outputSchema, options.messages, options.instructions]), /resolvesHoldId|approvalRequestId/);
+          const intent = action === 'new' || action === 'invalid correction'
+            ? { action: 'new', evidenceId: 'review', supportingEvidenceIds: ['review'], consumedText: input,
+              followUpTaskId: action === 'new' ? 'task' : 'another', requestGoal: input, resolvedInstruction: input }
+            : { action: action === 'none' || action === 'hold' || action === 'freeform' ? 'none' : 'pending',
+              ...(action === 'hold' ? { resolvesHoldId: 'invented' } : {}),
+              ...(action === 'targeted pending' ? { taskId: 'task', baseTaskRevision: 1 } : {}) };
+          return Promise.resolve({ role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ intent }) }] });
+        });
+        const review = s.resolver.resolve(s.session, [task], input, false, false, undefined, {
+          evidenceId: 'review', reviewScope: 'delegated_continuation', readbackCorrection: true,
+          continuationTaskIds: ['task'], currentMessageId: 'current', currentDecisionText: input
+        });
+        if (action === 'targeted pending' || action === 'hold') return assert.rejects(review, /voice_intent_invalid_schema/);
+        if (action === 'invalid correction') return assert.rejects(review, /Invalid completed task follow-up/);
+
+        const result = await review;
+        assert.equal(result.action, action === 'freeform' ? 'none' : action);
+        assert.equal(result.followUpTaskId, action === 'new' ? 'task' : undefined);
       });
 
     for (const mode of ['receipt', 'further work', 'compact consent'] as const)

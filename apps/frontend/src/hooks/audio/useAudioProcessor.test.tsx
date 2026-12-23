@@ -66,6 +66,36 @@ describe('useAudioProcessor', () => {
     expect(resampleBuffer).toHaveBeenCalledOnce();
   });
 
+  it('yields under transport pressure without replaying a frame after a mute or reconnect', async () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn();
+      const backlog = vi.fn().mockReturnValue(12_000);
+      vi.mocked(resampleBuffer).mockImplementation(async input => input);
+      const { result } = renderHook(() => useAudioProcessor({
+        onProcessedChunk: send, getInputSampleRate: () => 24_000,
+        batchDurationSec: .04, getBufferedAmount: backlog,
+      }));
+      const push = (id: number) => result.current.addChunk(new Float32Array(960).fill(id));
+      await act(async () => { push(1); push(2); });
+      expect(send).not.toHaveBeenCalled();
+      backlog.mockReturnValue(0);
+      await act(async () => { await vi.runAllTimersAsync(); });
+      expect(send.mock.calls.map(([frame]) => frame[0])).toEqual([1, 2]);
+
+      backlog.mockReturnValue(12_000);
+      await act(async () => push(3));
+      result.current.reset();
+      backlog.mockReturnValue(0);
+      await act(async () => push(4));
+      expect(send.mock.calls.map(([frame]) => frame[0])).toEqual([1, 2, 4]);
+      await act(async () => { await vi.runAllTimersAsync(); });
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('recovers after a failed conversion without delivering stale chunks', async () => {
     const onProcessedChunk = vi.fn();
     const onError = vi.fn();

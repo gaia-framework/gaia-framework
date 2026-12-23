@@ -104,8 +104,10 @@ export class VoiceSessionsClient {
     return response.json();
   }
 
-  async listSessions(conversationId: string, before?: string, options?: VoiceRequestOptions): Promise<VoiceSessionPage> {
+  async listSessions(conversationId: string, before?: string, options?: VoiceRequestOptions & { pendingOnly?: boolean }): Promise<VoiceSessionPage> {
     const query = new URLSearchParams({ conversationId });
+
+    if (options?.pendingOnly) query.set('pendingOnly', 'true');
 
     if (before)
       query.set('before', before);

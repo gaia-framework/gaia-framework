@@ -212,10 +212,11 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
     return Boolean(await active.first('sessionId'));
   }
 
-  async listByConversation(conversationId: string, userId: string, before?: string): Promise<VoiceSessionRecord[]> {
+  async listByConversation(conversationId: string, userId: string, before?: string, pendingOnly?: boolean): Promise<VoiceSessionRecord[]> {
     const query = this.db('voice_sessions as voice').join('realtime_sessions as call', 'call.id', 'voice.sessionId')
       .where({ 'voice.conversationId': conversationId, 'voice.userId': userId });
 
+    // A call can stop needing attention between pages. Resolve its position within the owner's chat first.
     if (before) {
       const cursor = await query.clone().where('voice.sessionId', before).first('call.startedAt');
 
@@ -224,6 +225,13 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
 
       query.where(builder => builder.where('call.startedAt', '<', cursor.startedAt)
         .orWhere(tie => tie.where('call.startedAt', cursor.startedAt).where('voice.sessionId', '<', before)));
+    }
+
+    if (pendingOnly) {
+      query.whereExists(this.db('voice_delegations as task')
+        .select('task.id')
+        .whereRaw('?? = ??', ['task.sessionId', 'voice.sessionId'])
+        .whereIn('task.requestState', ['awaiting_clarification', 'needs_attention']));
     }
 
     const rows = await query.orderBy([{ column: 'call.startedAt', order: 'desc' }, { column: 'voice.sessionId', order: 'desc' }])

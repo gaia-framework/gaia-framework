@@ -123,6 +123,7 @@ describe("NativeRunEngine", () => {
 
     expect(early.message.webSources).to.be.undefined;
     expect(terminal.message).to.deep.equal(messageRepository.save.lastCall.args[0]);
+    expect(terminal.message.timestamp).to.be.instanceOf(Date);
     expect(terminal.message.webSources).to.deep.equal(sources);
 
     if (durable) sinon.assert.calledWithExactly(messageRepository.save,

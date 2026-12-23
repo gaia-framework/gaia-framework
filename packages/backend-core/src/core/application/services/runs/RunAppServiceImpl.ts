@@ -45,6 +45,7 @@ import { RunExecutionSnapshotRepository } from "../../../domain/ports/repositori
 import { MessageRepository } from "../../../domain/ports/repositories/conversations/MessageRepository.js";
 import { ConversationRepository } from "../../../domain/ports/repositories/conversations/ConversationRepository.js";
 import { Run } from "../../../domain/models/runs/Run.js";
+import type { ConversationRecallCanonicalRepository } from '../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
 import { RunEvent } from "../../../domain/models/runs/RunEvent.js";
 import { v4 as uuidv4 } from "uuid";
 import {
@@ -207,6 +208,8 @@ export class RunAppServiceImpl implements RunAppService {
     @inject(CoreTypes.ImageEditingAppService) @optional() private readonly imageEditing?: ImageEditingAppService,
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
     @inject(CoreTypes.RunDiagnosticSink) @optional() private readonly diagnostics?: RunDiagnosticSink,
+    @inject(CoreTypes.ConversationRecallCanonicalRepository) @optional()
+    private readonly recall?: ConversationRecallCanonicalRepository,
   ) {}
 
 
@@ -844,24 +847,29 @@ export class RunAppServiceImpl implements RunAppService {
       conversationId: run.conversationId,
       timestamp: admission.createdAt,
     };
-    const history = await this.messageRepository.getMessages(run.conversationId);
+    const budget = {
+      tools, settings, preserveProjection: execution?.defaultContextBudget,
+      contextWindowTokens: admissionContextWindow(execution),
+    };
+    const readText = this.budgetedHistoryReader();
+    const textHistory = readText
+      ? await this.messageContextService.trimPlainTextHistory?.(
+        run.userId, trigger, instructions, model, budget,
+        accept => readText(run.conversationId, accept), true,
+      ) : undefined;
+    const history = textHistory ? [] : await this.messageRepository.getMessages(run.conversationId);
     const projected = execution?.durable
       ? await this.projectHistoricalMessages(run.conversationId, history.filter(message => message.id !== trigger.id), tools)
       : history.filter(message => message.id !== trigger.id);
 
     const videoUnderstanding = resolveVideoUnderstanding(trigger, projected, info?.videoUnderstanding);
     const executionHistory = [...projectMediaHistory(projected, info?.inputModalities, info?.inputLimits, trigger), trigger];
-    const trimmedMessageHistory = await this.messageContextService.trimToContextLimit(
+    const trimmedMessageHistory = textHistory ?? await this.messageContextService.trimToContextLimit(
       run.userId,
       executionHistory,
       instructions,
       model,
-      {
-        tools,
-        settings,
-        preserveProjection: execution?.defaultContextBudget,
-        contextWindowTokens: admissionContextWindow(execution),
-      },
+      budget,
     );
 
     if (!await this.messageRepository.getMessage(run.triggerMessageId)) {
@@ -1207,6 +1215,7 @@ export class RunAppServiceImpl implements RunAppService {
     const snapshot = this.invocationLifecycle ? await this.invocationLifecycle.recover(storedSnapshot) : storedSnapshot;
     const pendingApproval = await this.runApprovalService?.getPendingApprovalForRun(runId) ?? null;
     const recovery = this.withSafeRecoveryFailure(snapshot);
+    if (recovery.partialMessage) delete recovery.partialMessage.conversationSources;
     await this.hydrateSavedRecoveryMessage(run, recovery);
     const projectedSnapshot = projectRunRecoveryForDelivery(recovery);
     const voice = (await this.runExecutionSnapshotRepository.getByRunId(runId))?.input.voice;
@@ -1244,6 +1253,19 @@ export class RunAppServiceImpl implements RunAppService {
     ) as typeof projectedSnapshot;
   }
 
+  // The durable event only identifies the answer. Resolve titles against
+  // current permissions on every delivery, including replay and reconnect.
+  private async answerSources(run: Run) {
+    if (!run.resultMessageId || run.status !== 'completed' || !this.recall?.getRunSources
+      || !this.executionConfig?.getOptionalBoolean('conversationRecall.enabled')
+      || this.executionConfig.getOptionalBoolean('conversationNavigation.continuation') === false) return {};
+    const conversationSources = await this.recall.getRunSources(
+      { userId: run.userId, conversationId: run.conversationId, runId: run.id },
+      this.executionConfig.getOptionalBoolean('conversationRecall.userDefaultEnabled') ?? true,
+    ).catch(() => undefined);
+    return conversationSources?.length ? { conversationSources } : {};
+  }
+
   private async hydrateSavedRecoveryMessage(run: Run, snapshot: RunRecoverySnapshot): Promise<void> {
     if (!run.resultMessageId) return;
 
@@ -1254,6 +1276,7 @@ export class RunAppServiceImpl implements RunAppService {
     snapshot.partialMessage = {
       messageId: message.id,
       contentItems: message.content,
+      ...await this.answerSources(run),
       ...(message.webSources ? { webSources: message.webSources } : {}),
       ...(message.voice ? { voice: message.voice } : {}),
     };
@@ -1293,11 +1316,24 @@ export class RunAppServiceImpl implements RunAppService {
   }
 
   async resolveRunEventForDelivery(event: RunEvent): Promise<RunEvent> {
+    const run = await this.runRepository.getById(event.runId);
     const projected = projectRunEventForDelivery(event);
-    const userId = (await this.runRepository.getById(event.runId))?.userId;
+    const payload = projected.payload;
+    if (event.type === 'run.completed' && run?.resultMessageId && payload && typeof payload === 'object'
+      && 'resultMessageId' in payload && payload.resultMessageId === run.resultMessageId) {
+      const sources = await this.answerSources(run);
+      if (sources.conversationSources) {
+        const message = await this.messageRepository.getMessage(run.resultMessageId);
+        if (message?.conversationId === run.conversationId) {
+          projected.payload = { ...payload, message: {
+            ...message, ...sources, content: projectMessageContentForDelivery(message.content),
+          } };
+        }
+      }
+    }
     return {
       ...projected,
-      payload: await this.contentMediaService.resolveStructuredMedia(projected.payload, "delivery", userId),
+      payload: await this.contentMediaService.resolveStructuredMedia(projected.payload, "delivery", run?.userId),
     };
   }
 
@@ -1399,6 +1435,7 @@ export class RunAppServiceImpl implements RunAppService {
       status: run.status,
       message: {
         ...message,
+        ...await this.answerSources(run),
         content: await this.contentMediaService.resolveContentMedia(projectMessageContentForDelivery(message.content), "delivery", userId),
       },
       errorMessage: safeRun.errorMessage,
@@ -1594,10 +1631,14 @@ export class RunAppServiceImpl implements RunAppService {
       // Both modes start from canonical history. Only the budgeting step differs.
       // Each watcher Run has its own saved instruction and evidence. The originating
       // conversation supplies its model, memory, permissions and visible receipt.
-      const messageHistoryPromise = dto.conversationId && !watcher
+      const readText = this.budgetedHistoryReader();
+      const deferHistory = !!dto.conversationId && !watcher && !voice && !dto.imageEditSelection
+        && !dto.audioUnderstanding && !dto.videoUnderstanding && !dto.fastMode
+        && requestMessage.content.every(item => item.type === 'text') && !!readText;
+      const messageHistoryPromise = dto.conversationId && !watcher && !deferHistory
         ? timeStep("getRecentConversationMessages", async () => voice?.shadowHistory ?? this.messageRepository.getMessages(dto.conversationId))
         : Promise.resolve([] as Message[]);
-      const [model, resolvedInstructions, messageHistory] = await Promise.all([
+      const [model, resolvedInstructions, initialHistory] = await Promise.all([
         timeStep(
           "resolveModel",
           () => this.resolveAvailableRunModel(requestedModel),
@@ -1609,7 +1650,8 @@ export class RunAppServiceImpl implements RunAppService {
       const provider = execution?.durable || dto.imageEditSelection ? await this.validateRunModelRoute(model) : undefined;
 
       const trigger = existingTrigger ?? requestMessage;
-      const mediaModel = dto.fastMode || dto.audioUnderstanding || dto.videoUnderstanding || hasChatAttachment(trigger) || messageHistory.some(hasRecording)
+      let messageHistory = initialHistory;
+      let mediaModel = dto.fastMode || dto.audioUnderstanding || dto.videoUnderstanding || hasChatAttachment(trigger) || messageHistory.some(hasRecording)
         ? await this.modelService.getModelInfo?.(model)
         : undefined;
       assertRecordingSupport(trigger, mediaModel?.inputModalities);
@@ -1621,7 +1663,7 @@ export class RunAppServiceImpl implements RunAppService {
         trigger.content.filter(item => item.type === 'audio').length !== 1)) {
         throw new AppError(422, 'Audio review requires one new recording and a compatible model.', { code: 'unsupported_audio_review' });
       }
-      const videoUnderstanding = resolveVideoUnderstanding(
+      let videoUnderstanding = resolveVideoUnderstanding(
         trigger, messageHistory, mediaModel?.videoUnderstanding, dto.videoUnderstanding,
       );
 
@@ -1704,6 +1746,22 @@ export class RunAppServiceImpl implements RunAppService {
           }),
         ),
       };
+      const budget = {
+        tools, settings, preserveProjection: execution?.defaultContextBudget,
+        contextWindowTokens: admissionContextWindow(execution),
+      };
+      const textHistory = deferHistory ? await timeStep("getPlainTextHistory", async () =>
+        this.messageContextService.trimPlainTextHistory?.(
+          dto.userId, internalMessage, instructions || "", model, budget,
+          accept => readText(dto.conversationId, accept),
+        )) : undefined;
+      if (deferHistory && !textHistory) {
+        messageHistory = await timeStep("getRecentConversationMessages", () => this.messageRepository.getMessages(dto.conversationId));
+        if (messageHistory.some(hasRecording)) {
+          mediaModel = await this.modelService.getModelInfo?.(model);
+          videoUnderstanding = resolveVideoUnderstanding(trigger, messageHistory, mediaModel?.videoUnderstanding);
+        }
+      }
       // The synthetic trigger already includes the following captions in speech order.
       const caption = voice?.admission.firstToolProposal?.caption ?? voice?.admission.caption;
       const following = new Set(caption?.following?.filter(part => !part.assistantTextHash).map(part => part.messageId));
@@ -1723,19 +1781,14 @@ export class RunAppServiceImpl implements RunAppService {
       ];
 
       // 6. Trim to context limit (instructions must be string, not undefined)
-      const trimmedMessageHistory = await timeStep(
+      const trimmedMessageHistory = textHistory ?? await timeStep(
         "trimToContextLimit",
         () => this.messageContextService.trimToContextLimit(
           dto.userId,
           executionMessageHistory,
           instructions || "",
           model,
-          {
-            tools,
-            settings,
-            preserveProjection: execution?.defaultContextBudget,
-            contextWindowTokens: admissionContextWindow(execution),
-          },
+          budget,
         ),
       );
 
@@ -1745,7 +1798,7 @@ export class RunAppServiceImpl implements RunAppService {
         hasPrompt: !!dto.prompt,
         hasAssistant: !!conversation.assistantId,
         model,
-        originalMessageCount: executionMessageHistory.length,
+        ...(textHistory ? { boundedHistory: true } : { originalMessageCount: executionMessageHistory.length }),
         trimmedMessageCount: trimmedMessageHistory.length,
         timings,
         durationMs: Date.now() - startedAt,
@@ -1885,6 +1938,11 @@ export class RunAppServiceImpl implements RunAppService {
     }
 
     return assistant;
+  }
+
+  private budgetedHistoryReader() {
+    if (this.executionConfig?.getOptionalBoolean('conversationNavigation.budgetedHistory') === false) return undefined;
+    return this.messageRepository.getPlainTextHistory?.bind(this.messageRepository);
   }
 
   private async projectHistoricalMessages(conversationId: string, messages: Message[], tools?: ToolReference[]): Promise<Message[]> {

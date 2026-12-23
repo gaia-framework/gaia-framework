@@ -1,4 +1,6 @@
 export interface ConversationParticipantState {
+  pinnedAt?: Date | string | number | null;
+  pinRevision?: number;
   conversationId: string;
   userId: string;
   summaryVersion?: number | null;

@@ -23,6 +23,14 @@ At the highest level, the backend is divided into four main areas:
 
 ![Main Areas](./images/mainAreas.png)
 
+## Conversation continuity
+
+The [conversation state contract](../core-concepts/conversation-state.md#pins-and-long-chats) separates browsing, model input and historical evidence. Each has its own read path.
+
+- **Browsing.** `ConversationAppServiceImpl` coordinates pin changes through participant state and publishes the owner's summary. The Knex adapter checks ownership and the expected pin revision in one transaction. `MessageWindow` locates message IDs and sizes before fetching full rows. `MessageAppServiceImpl` applies the same delivery and media projection as the array reader to the selected rows.
+- **Run input.** `RunAppServiceImpl` can ask `MessageContextService` to apply the model budget while reading plain text backwards. The Knex reader checks the `messages_history_exceptions` index and reads blocks of 128 messages in the same transaction. Missing or unsafe sequences, multi-item content and media require the full reader. Image editing tools also require full projection. Both readers budget the trigger, instructions and tools. Browsing an older page has no effect on the Run snapshot.
+- **Historical evidence.** The [recall worker](../using-gaia/conversation-recall.mdx#indexing-path) builds search revisions independently. The tool adapter can record references to evidence observed by a Run. The source reader rechecks the answering chat, source chat, permissions and message text when projecting [conversation sources](../using-gaia/conversation-recall.mdx#continuing-an-earlier-chat). The assistant's canonical content remains separate from the source metadata.
+
 ## Durable task delegation
 
 See [Subagent execution architecture](./subagent-execution.md) for the source map,

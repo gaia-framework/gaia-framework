@@ -44,6 +44,7 @@ export interface RealtimeApprovalSession {
 }
 
 export interface ChatMessage {
+  conversationSources?: Array<{ conversationId: string; messageId: string; title: string; timestamp?: string }>;
   webSources?: MessageWebSources;
   voice?: {
     sessionId: string;

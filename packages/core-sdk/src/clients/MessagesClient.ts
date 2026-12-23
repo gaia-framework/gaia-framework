@@ -1,3 +1,4 @@
+import type { MessagePage, MessagePageQuery } from "../models/messages/Message";
 import { Transport } from "../transport";
 import { RequestOptions } from "../types";
 import { createApiClientError } from "./AuthClient";
@@ -52,6 +53,25 @@ export class MessagesClient {
     }, options?.token);
 
     if (!response.ok) throw await createApiClientError(response, 'Could not save interactive answer state.');
+    return response.json();
+  }
+
+  async getPage(
+    conversationId: string,
+    query: MessagePageQuery = {},
+    options?: RequestOptions,
+  ): Promise<MessagePage> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value != null) params.set(key, String(value));
+    }
+    const path = `/conversations/${stateId(conversationId)}/messages/page?${params}`;
+    const response = await this.transport.request(path, {
+      method: 'GET',
+      headers: options?.headers,
+      signal: options?.signal,
+    }, options?.token);
+    if (!response.ok) throw await createApiClientError(response, 'Could not load chat history.');
     return response.json();
   }
 

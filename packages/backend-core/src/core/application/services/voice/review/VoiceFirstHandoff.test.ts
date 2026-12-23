@@ -24,6 +24,25 @@ describe('Joint voice decision eligibility', () => {
     assert(firstVoiceHandoff(firstReview()));
   });
 
+  it('allows a first live utterance after an empty connection, never a replay or earlier work', () => {
+    const review = firstReview();
+    review.session.identity.epoch = 2;
+    review.record.epoch = 2;
+    const current = review.capturedEntries[0];
+    current.epoch = 2;
+    assert.equal(firstVoiceHandoff(review)?.triggerMessageId, current.messageId);
+
+    const earlier = { ...current, id: 'prior', epoch: 1 };
+    review.liveSession.entries = () => [earlier, current];
+    assert.equal(firstVoiceHandoff(review), undefined);
+    review.liveSession.entries = () => [current];
+    review.records.push({ ...review.record, id: 'prior', status: 'completed', epoch: 1 });
+    assert.equal(firstVoiceHandoff(review), undefined);
+    review.records.pop();
+    review.record.runAdmitted = true;
+    assert.equal(firstVoiceHandoff(review), undefined);
+  });
+
   it('keeps one full-caption decision when a fresh Client handoff points inside the same utterance', () => {
     const review = firstReview();
     review.record.offsetMs = 150;

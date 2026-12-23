@@ -267,6 +267,8 @@ In Web, Windows, Android and iOS memory settings, choose **Personal** or a named
 
 ## Work continuity
 
+To [continue an earlier chat](../using-gaia/conversation-recall.mdx#continuing-an-earlier-chat), GAIA can look up earlier messages and show the sources it consulted. This lookup creates no saved memory. [Pinning a chat](./conversation-state.md#pins-and-long-chats) changes its place in your list and has no effect on recall ranking or the Fresh setting.
+
 Use [work lookup](./work-lookup.md) for current work and [Activity](./activity.md) for assignment outcomes. A retained preference can help interpret a request, but completion and permission come from the assignment and its current evidence. Forgetting an outcome lesson affects the Activity learning window. Manage saved memories and routines separately. Fresh chats cannot use retained work lookup.
 
 ## Contextual planning

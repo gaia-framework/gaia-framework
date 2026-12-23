@@ -88,7 +88,9 @@ async function startCall(page: Page, conversationId: string) {
     timeout: 60_000,
   });
   await page.select(model, acceptanceVoiceModelId);
-  await page.locator('.voice-call-modal .modal-footer button.btn-success').click();
+  await page.locator('.voice-call-modal .modal-footer button')
+    .filter(button => button.textContent?.trim() === 'Connect')
+    .click();
   await page
     .locator('.voice-call-status-pill')
     .filter((node) => node.textContent === 'Ready')
@@ -137,7 +139,10 @@ async function exercise(browser: Browser, audioHarness: string, wav: string, fre
     await page.waitForFunction('OrderMic.outputActive()', { timeout: 50_000 });
     await page.evaluate('OrderMic.waitForQuiet(1000)');
     const playback = (await page.evaluate('OrderMic.firstPlayback()')) as { pcm: string };
-    assert(playback.pcm.length > 12_000, 'No rendered assistant PCM.');
+    const bytes = Buffer.from(playback.pcm, 'base64');
+    const samples = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
+    assert(samples.length > 4_500 && samples.some(sample => Math.abs(sample) > 256),
+      'No audible assistant PCM on the current speaker graph.');
     for (let i = 0; i < 70 && !decisions.length; i++) await delay(500);
 
     if (!decisions.length)

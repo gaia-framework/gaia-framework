@@ -1,3 +1,5 @@
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import PushPinIcon from '@mui/icons-material/PushPin';
 import React, { useState } from 'react';
 import { Dropdown } from 'react-bootstrap';
 import QueryStatsIcon from '@mui/icons-material/QueryStats';
@@ -10,11 +12,15 @@ import FingerprintIcon from '@mui/icons-material/Fingerprint';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import './ItemList.css';
 
-interface ItemListProps {
+export interface ItemListProps {
+  revealId?: string;
+  listName?: string;
   items: any[];
   activeItemId: string | null;
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
+  onPin?: (id: string) => void;
+  pendingPins?: ReadonlySet<string>;
   onInspect?: (id: string) => void;
   onMove?: (id: string) => void;
   onOpenInsights?: (id: string) => void;
@@ -28,12 +34,16 @@ interface ItemListProps {
 
 const ItemList: React.FC<ItemListProps> = ({
   items,
+  revealId,
+  listName,
   activeItemId,
   onSelect,
   onRemove,
   onEdit,
   onOpenInsights,
   onOpenIdentity,
+  onPin,
+  pendingPins,
   onInspect,
   onMove,
   showEdit = true,
@@ -44,14 +54,15 @@ const ItemList: React.FC<ItemListProps> = ({
   const [visibleCount, setVisibleCount] = useState(initialShowCount);
 
   const handleLoadMore = () => {
-    setVisibleCount(prevCount => Math.min(prevCount + 5, items.length));
+    setVisibleCount(Math.min(visibleItems.length + 5, items.length));
   };
 
-  const visibleItems = items.slice(0, visibleCount);
-  const hasMoreItems = visibleCount < items.length;
+  const revealThrough = revealId ? items.findIndex(item => item.id === revealId) + 1 : 0;
+  const visibleItems = items.slice(0, Math.max(visibleCount, revealThrough));
+  const hasMoreItems = visibleItems.length < items.length;
 
   return (
-    <ul className="conversations-group">
+    <ul className="conversations-group" aria-label={listName}>
       {visibleItems.map(item => (
         <li
           className={generateClassNames('list-item', 'active', item.id === activeItemId)}
@@ -61,12 +72,14 @@ const ItemList: React.FC<ItemListProps> = ({
             <button
               type="button"
               className="list-item-selection"
+              data-chat-id={listName ? item.id : undefined}
               aria-current={item.id === activeItemId ? 'page' : undefined}
               onClick={() => onSelect(item.id)}
             >
               <div className="list-item-main">
                 <div className="list-item-title-row">
-                  <span className="truncated-text" title={item.name || item.title}>{item.name || item.title}</span>
+                  <span className="truncated-text" title={item.displayTitle || item.name || item.title}>{item.name || item.title}</span>
+                  {item.titleNumber && <span className="chat-title-number">({item.titleNumber})</span>}
                   {item.hasUnread ? <span className="unread-indicator" aria-label="Unread conversation" /> : null}
                 </div>
                 {renderDetail && (
@@ -80,11 +93,18 @@ const ItemList: React.FC<ItemListProps> = ({
               <Dropdown.Toggle
                 variant="link"
                 bsPrefix="p-0 context-menu-button"
-                aria-label={`More options for ${item.name || item.title}`}
+                aria-busy={pendingPins?.has(item.id) || undefined}
+                aria-label={`More options for ${item.displayTitle || item.name || item.title}`}
               >
                 <MoreVertIcon />
               </Dropdown.Toggle>
               <Dropdown.Menu className="sidebar-item-actions">
+                {onPin && item.pinRevision != null && (
+                  <Dropdown.Item onClick={() => onPin(item.id)} disabled={pendingPins?.has(item.id)}>
+                    {item.pinnedAt ? <PushPinIcon /> : <PushPinOutlinedIcon />}
+                    {item.pinnedAt ? 'Unpin chat' : 'Pin chat'}
+                  </Dropdown.Item>
+                )}
                 {showEdit && onEdit && (
                   <Dropdown.Item onClick={() => onEdit(item.id)}>
                     <EditIcon /> Edit
@@ -121,8 +141,8 @@ const ItemList: React.FC<ItemListProps> = ({
       {hasMoreItems && (
         <li className="show-more-row">
           <button type="button" className="show-more" onClick={handleLoadMore}>
-            <ExpandMoreIcon className={`expand-icon ${hasMoreItems ? 'expanded' : ''}`} />
-            <span>Load more</span>
+            <ExpandMoreIcon className="expand-icon" />
+            <span>{listName ? 'Show more ' + listName.toLowerCase() : 'Load more'}</span>
           </button>
         </li>
       )}

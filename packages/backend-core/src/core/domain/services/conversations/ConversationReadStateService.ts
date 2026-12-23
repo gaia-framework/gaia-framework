@@ -1,8 +1,10 @@
+import type { ConversationPinChange, PinOutcome } from './ConversationPins.js';
 import { ConversationParticipantState } from "../../models/conversation/ConversationParticipantState.js";
 import { Conversation } from "../../models/conversation/Conversation.js";
 import { Message } from "../../models/messages/Message.js";
 
 export interface ConversationReadStateService {
+  setConversationPin(change: ConversationPinChange): Promise<PinOutcome>;
   markConversationRead(
     conversationId: string,
     userId: string,

@@ -601,6 +601,13 @@ memory:
     maxAttempts: ${MEMORY_INDEXING_MAX_ATTEMPTS:-8}
 
 # Source-grounded, read-only retrieval from authorized past conversations.
+# Deployment controls. Disabling a reader or pins preserves stored data.
+conversationNavigation:
+  pins: ${CONVERSATION_PINS_ENABLED:-true}
+  paging: ${CONVERSATION_PAGING_ENABLED:-true}
+  budgetedHistory: ${CONVERSATION_BUDGETED_HISTORY_ENABLED:-true}
+  continuation: ${CONVERSATION_CONTINUATION_ENABLED:-true}
+
 conversationRecall:
   # Deployment-wide availability. When false, preferences and tools report recall unavailable.
   enabled: ${CONVERSATION_RECALL_ENABLED:-true}

@@ -28,6 +28,7 @@ export interface ConversationAppService {
   deleteConversation(id: string, userId: string): Promise<void>;
   getConversationsByUserId(userId: string): Promise<ConversationDto[]>;
   getConversationById(conversationId: string, userId?: string): Promise<ConversationDto>;
+  setPin(id: string, userId: string, pinned: boolean, revision: number, mutationId?: string): Promise<ConversationDto>;
   markConversationRead(conversationId: string, userId: string, readThroughSequence?: number): Promise<{ conversationId: string; lastReadMessageSequence: number | null } | null>;
   updateConversation(
     conversationId: string,

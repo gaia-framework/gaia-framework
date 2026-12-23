@@ -53,6 +53,7 @@ export const VoiceCompanionRequestSchema = z.union([
 ]);
 
 export const VoiceSessionListRequestSchema = z.object({
+  pendingOnly: z.enum(['true', 'false']).optional(),
   conversationId: identifier,
   before: identifier.optional(),
 });

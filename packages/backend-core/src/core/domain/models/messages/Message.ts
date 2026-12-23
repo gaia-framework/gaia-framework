@@ -188,5 +188,6 @@ export interface Message<TContent extends MessageContentInput = ContentItem> {
   conversationId?: string | null;
   realtime?: MessageRealtimeMetadata | null;
   voice?: MessageVoiceMetadata | null;
+  conversationSources?: Array<{ conversationId: string; messageId: string; title: string; timestamp?: string }>;
   webSources?: MessageWebSources;
 }

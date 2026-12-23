@@ -1,6 +1,7 @@
 import { IdentityPageLink } from "./IdentityPageLink";
 import type { ApiClientError, Memory } from "@gaia-framework/browser-sdk";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ConversationContext } from "../../../contexts/ConversationContext";
 import { Alert, Button, Form, Modal, OverlayTrigger, Spinner, Tooltip } from "react-bootstrap";
 import { FiEdit2, FiFolder, FiRefreshCw, FiSearch, FiTrash2, FiUser } from "react-icons/fi";
 import { useServices } from "../../../hooks/useServices";
@@ -49,6 +50,7 @@ function compareMemoriesNewestFirst(left: Memory, right: Memory): number {
 
 const MemorySettings = ({ projectId }: { projectId?: string }) => {
   const { memoryService, conversationService } = useServices();
+  const setConversationRecallEnabled = useContext(ConversationContext)?.setConversationRecallEnabled;
   const { theme } = useTheme();
   const [managerOpen, setManagerOpen] = useState(false);
   const [recallEnabled, setRecallEnabled] = useState(false);
@@ -96,6 +98,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
       if (version === recallRequestVersion.current) {
         setRecallEnabled(preference.enabled);
         setRecallAvailable(preference.available);
+        setConversationRecallEnabled?.(preference.available && preference.enabled);
         setRecallError(undefined);
       }
       return preference.available && !preference.enabled;
@@ -107,7 +110,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
     } finally {
       if (version === recallRequestVersion.current) setRecallLoading(false);
     }
-  }, [conversationService]);
+  }, [conversationService, setConversationRecallEnabled]);
 
   useEffect(() => {
     if (projectId) return;
@@ -124,6 +127,7 @@ const MemorySettings = ({ projectId }: { projectId?: string }) => {
       const preference = await conversationService.updateRecallPreference(enabled);
       setRecallEnabled(preference.enabled);
       setRecallAvailable(preference.available);
+      setConversationRecallEnabled?.(preference.available && preference.enabled);
     } catch {
       setRecallError("Conversation history preference could not be updated.");
     } finally {

@@ -1,4 +1,7 @@
-import { inject, injectable } from "inversify";
+import type { ConfigService } from '@gaia-framework/config';
+import { conversationFeatures } from './ConversationPins.js';
+import type { ConversationPinChange, PinOutcome } from './ConversationPins.js';
+import { inject, injectable, optional } from "inversify";
 import CoreTypes from "../../../infrastructure/di/types.js";
 import { ConversationFactory } from "../../factories/conversations/ConversationFactory.js";
 import { Conversation } from "../../models/conversation/Conversation.js";
@@ -24,7 +27,12 @@ export class ConversationReadStateServiceImpl implements ConversationReadStateSe
     private readonly userConversationEventPublisher: UserConversationEventPublisher,
     @inject(CoreTypes.LoggerService)
     private readonly loggerService: LoggerService,
+    @inject(CoreTypes.ConfigService) @optional() private readonly navigationConfig?: ConfigService,
   ) {}
+
+  setConversationPin(change: ConversationPinChange): Promise<PinOutcome> {
+    return this.conversationParticipantStateRepository.setConversationPin(change);
+  }
 
   async markConversationRead(
     conversationId: string,
@@ -195,6 +203,7 @@ export class ConversationReadStateServiceImpl implements ConversationReadStateSe
         hasUnread: this.hasUnread(latestMessageSequence, normalizedLastReadMessageSequence),
       }),
       id: conversation.id,
+      ...conversationFeatures(readState, this.navigationConfig),
       summaryVersion: readState.summaryVersion ?? 0,
     };
   }

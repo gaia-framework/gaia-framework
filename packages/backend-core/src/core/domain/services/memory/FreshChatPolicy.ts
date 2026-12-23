@@ -1,6 +1,6 @@
 import type { ContextScope } from '../../models/projects/ContextScope.js';
 
-export const freshChatGuidance = 'This is a Fresh chat. Use only this conversation for memory. Saving memories, recalling other chats and updating your identity journal are disabled. Never imply that you have saved the exchange or will remember it in a future chat.';
+export const freshChatGuidance = 'This is a Fresh chat. Use only this conversation for memory. Saving memories, recalling other chats and updating your identity journal are disabled. If a prior decision or personal fact is missing, briefly explain that earlier chats are unavailable here, even if asked for only a number or name. Never guess or repeat an identifier as the answer. Never imply that you have saved the exchange or will remember it in a future chat.';
 
 export function requireChatMemory(scope: ContextScope): void {
   if (scope.fresh) throw new Error('Memory and cross-chat recall are disabled for this Fresh chat.');

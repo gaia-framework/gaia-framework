@@ -7,8 +7,8 @@ import './Sidebar.css';
 interface SectionProps {
   title: string;
   icon: React.ReactNode;
-  addButtonLabel: string;
-  onAddButtonClick: () => void;
+  addButtonLabel?: string;
+  onAddButtonClick?: () => void;
   children: React.ReactNode;
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
@@ -30,7 +30,7 @@ const Section: React.FC<SectionProps> = ({ title, icon, addButtonLabel, onAddBut
           {icon}
           <span>{title}</span>
         </button>
-        <button
+        {onAddButtonClick && <button
           type="button"
           className="sidebar-icon-button"
           onClick={onAddButtonClick}
@@ -38,7 +38,7 @@ const Section: React.FC<SectionProps> = ({ title, icon, addButtonLabel, onAddBut
           title={addButtonLabel}
         >
           <AddIcon fontSize="small" />
-        </button>
+        </button>}
         <button
           type="button"
           className="sidebar-icon-button"

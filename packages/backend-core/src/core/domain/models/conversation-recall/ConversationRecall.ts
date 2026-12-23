@@ -93,6 +93,8 @@ export interface ConversationRecallDateRange {
 export interface ConversationRecallSearchInput {
   /** Internal callers can forbid sending a query to an embedding provider. */
   readonly lexicalOnly?: boolean;
+  /** An explicit exact ID required by the search tool, never an authorization condition. */
+  readonly lexicalIdentifier?: string;
   /** Internal identity binding; absent for ordinary conversation recall. */
   readonly identityAssistantId?: string | null;
   /** Constrain ordinary recall to one assistant. Null selects built-in GAIA. */
@@ -189,7 +191,14 @@ export interface ConversationRecallCanonicalConversation {
   readonly messages: readonly Message[];
 }
 
+/** Legacy turns with no dated receipt retain their text and sequence. */
+export type ConversationRecallHistoryMessage = Omit<ConversationRecallEvidenceMessage, "createdAt"> & {
+  readonly createdAt?: Date;
+};
+
 export interface ConversationRecallRecentConversation {
+  readonly evidence?: readonly ConversationRecallHistoryMessage[];
+  readonly incomplete?: boolean;
   readonly conversationId: string;
   readonly title: string;
   readonly createdAt: Date;
@@ -199,7 +208,7 @@ export interface ConversationRecallRecentConversation {
 export interface ConversationRecallHistoryPage {
   readonly conversationId: string;
   readonly title: string;
-  readonly messages: readonly ConversationRecallEvidenceMessage[];
+  readonly messages: readonly ConversationRecallHistoryMessage[];
   readonly nextBeforeSequence?: number;
   readonly nextCursor?: string;
 }

@@ -30,8 +30,11 @@ describe('Reasoning history delivery', () => {
       first, content[1], { ...second, contentItemId: 'gaia_recovered_reasoning_1' }, distinct, anonymous,
     ]);
     expect(projectMessageContentForDelivery(delivered)).to.deep.equal(delivered);
-    const event = { type: 'message.completed', payload: { message: { content } } } as RunEvent;
+    // Raw source links require a separate permission check even when restoring team history.
+    const message = { content, conversationSources: [{ conversationId: 'revoked' }] };
+    const event = { type: 'message.completed', payload: { message } } as RunEvent;
     expect(projectRunEventForDelivery(event).payload).to.deep.equal({ message: { content: delivered } });
+    expect(message.conversationSources).to.have.length(1);
     expect(second.contentItemId).to.equal(first.contentItemId);
     expect(content).to.have.length(8);
   });

@@ -54,6 +54,7 @@ describe("ConversationRecallIndexingWorkerImpl lease authority", () => {
     repository.claimDirtyConversations.resolves([]);
     repository.reconcileEmbeddingProjections.resolves(1);
     repository.claimPendingEmbeddings.resolves([lease]);
+    repository.canProcessEmbedding.resolves(true);
     repository.publishReadySemanticRevisions.resolves(0);
     repository.getStats.resolves({
       dirty: 0,
@@ -104,6 +105,19 @@ describe("ConversationRecallIndexingWorkerImpl lease authority", () => {
   });
 
   afterEach(() => sandbox.restore());
+
+  it("rechecks eligibility before dispatching a queued batch after an opt-out", async () => {
+    repository.claimPendingEmbeddings.resolves(Array.from({ length: 5 }, (_, n) => ({
+      ...lease, chunkId: "chunk-" + n,
+    })));
+    repository.canProcessEmbedding.onCall(4).resolves(false);
+    repository.completeEmbedding.resolves(true);
+    embeddings.embedInSpace.resolves([{ text: "hello", embedding: [1, 2], chunkIndex: 0, space }]);
+    const result = await worker.runCycle();
+    sinon.assert.callCount(repository.canProcessEmbedding, 5);
+    sinon.assert.callCount(embeddings.embedInSpace, 4);
+    expect(result.staleCompletions).to.equal(1);
+  });
 
   it("renews a slow embedding lease and publishes once", async () => {
     const clock = sandbox.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });

@@ -1182,7 +1182,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const completeStreamingAssistantMessage = (
     botResponse: ChatMessage['content'],
     activeConversationId: string,
-    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
+    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; conversationSources?: ChatMessage['conversationSources']; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
   ) => {
     setMessages(prevMessages => {
       const updatedMessages = new Map(prevMessages);
@@ -1196,13 +1196,13 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
       ].find(index => index !== -1) ?? -1;
       const settled = settleSupersededApprovalContent(existingMessagesForConvo, botResponse, targetIndex);
       const messagesForConvo = settled.messages;
-      const settledBotResponse = botResponse.length === 0 && targetIndex !== -1 && (options?.webSources || options?.voice)
+      const settledBotResponse = botResponse.length === 0 && targetIndex !== -1 && (options?.conversationSources || options?.webSources || options?.voice)
         && (!options?.messageId || messagesForConvo[targetIndex].id === options.messageId)
         ? messagesForConvo[targetIndex].content
         : settled.content;
 
       if (settledBotResponse.length === 0 && !hasViewableWebSources(options)
-        && !(targetIndex !== -1 && (options?.webSources || options?.voice))) {
+        && !(targetIndex !== -1 && (options?.conversationSources || options?.webSources || options?.voice))) {
         updatedMessages.set(activeConversationId, messagesForConvo);
 
         return updatedMessages;
@@ -1223,6 +1223,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
       const completedMessage: ChatMessage = {
         ...(options?.messageId ? { id: options.messageId } : {}),
         ...(options?.runId ? { runId: options.runId } : {}),
+        ...(options?.conversationSources ? { conversationSources: options.conversationSources } : {}),
         ...(options?.webSources ? { webSources: options.webSources } : {}),
         ...(options?.voice ? { voice: options.voice } : {}),
         ...(typeof options?.sequence === 'number' ? { sequence: options.sequence } : {}),
