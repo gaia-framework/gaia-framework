@@ -7,7 +7,7 @@ export function conversationTitleNumbers(conversations: readonly Pick<Conversati
     if (!chat.id) continue;
     const name = (chat.title ?? '').trim().toLowerCase();
     const group = groups.get(name) ?? [];
-    const timestamp = chat.createdAt ? new Date(chat.createdAt).getTime() : NaN;
+    const timestamp = chat.createdAt ? new Date(chat.createdAt).getTime() : Number.NaN;
     group.push({ id: chat.id, created: Number.isFinite(timestamp) ? timestamp : -Infinity });
     groups.set(name, group);
   }

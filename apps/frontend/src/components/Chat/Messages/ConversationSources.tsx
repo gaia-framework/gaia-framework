@@ -19,26 +19,54 @@ function SourcePreview({ source, origin, answer }: { source: Source; origin: str
   const { messageService } = useServices();
   const { conversationId, messageId } = source;
   const [excerpt, setExcerpt] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'unavailable' | 'retry'>();
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
-    const controller = new AbortController();
-    setExcerpt(undefined);
-    setFailed(false);
-    void messageService.getPage(conversationId, {
-      aroundMessageId: messageId,
-      sourceConversationId: origin,
-      answerMessageId: answer,
-      limit: 1,
-    }, { signal: controller.signal }).then(page => {
-      if (controller.signal.aborted) return;
-      const row = page.messages.find(item => item.id === messageId && (!item.conversationId || item.conversationId === conversationId));
-      if (!row) return setFailed(true);
-      const text = row.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ');
-      setExcerpt(text.length > 700 ? text.slice(0, 700) + '…' : text || 'Open the original message for details.');
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [origin, answer, conversationId, messageId, messageService]);
-  if (failed) return <span className="chat-source-state" role="status">This source is no longer available.</span>;
+    let pending: AbortController | undefined;
+    async function load(signal: AbortSignal) {
+      try {
+        const page = await messageService.getPage(conversationId, {
+          aroundMessageId: messageId,
+          sourceConversationId: origin,
+          answerMessageId: answer,
+          limit: 1,
+        }, { signal });
+        if (signal.aborted) return;
+        const row = page.messages.find(item => item.id === messageId && (!item.conversationId || item.conversationId === conversationId));
+        if (!row) return setFailure('unavailable');
+        const text = row.content.flatMap(item => item.type === 'text' ? [item.text] : []).join(' ');
+        setExcerpt(text.length > 700 ? text.slice(0, 700) + '…' : text || 'Open the original message for details.');
+      } catch (error) {
+        if (signal.aborted) return;
+        const status = (error as { status?: number })?.status;
+        setFailure(status === 403 || status === 404 ? 'unavailable' : 'retry');
+      }
+    }
+
+    // Access can change on another device while this tab is in the background.
+    function refresh() {
+      pending?.abort();
+      setExcerpt(undefined);
+      setFailure(undefined);
+      if (document.visibilityState !== 'visible') return;
+      pending = new AbortController();
+      void load(pending.signal);
+    }
+
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      pending?.abort();
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [origin, answer, conversationId, messageId, messageService, attempt]);
+
+  if (failure === 'unavailable') return <span className="chat-source-state" role="status">This source is no longer available.</span>;
+  if (failure === 'retry') return <div className="chat-source-state">
+    <span role="status">Couldn’t check this source.</span>{' '}
+    <button type="button" className="chat-source-more" onClick={() => setAttempt(value => value + 1)}>Retry</button>
+  </div>;
   if (!excerpt) return <span className="chat-source-state" role="status">Checking access…</span>;
   return <div className="chat-source-excerpt">
     <p>{excerpt}</p>

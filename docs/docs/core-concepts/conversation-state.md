@@ -14,7 +14,7 @@ Choose **Pin chat** from a chat's menu to move it into **Pinned** above recent c
 
 Open a long chat at the latest messages. Use **Load earlier messages** and **Load newer messages** to browse. The web app keeps up to three pages in the browsing window and tracks live messages separately. **Jump to latest** brings you back to the current exchange.
 
-On an answer with a **Earlier chat** button, select the title to preview the earlier message in place. **Open original message** navigates to that message in its chat. Use **Back to answer** to revisit the answer, then **Return to latest** to catch up. Reading a preview or landing on a cited message leaves the source chat's unread cursor alone.
+On an answer with an **Earlier chat** button, select the title to preview the earlier message in place. **Open original message** navigates to that message in its chat. Use **Back to answer** to revisit the answer, then **Return to latest** to catch up. Reading a preview or landing on a cited message leaves the source chat's unread cursor alone.
 
 See [SDK examples](./sdks.md#pins-and-message-pages) and [deployment controls](#deployment-controls) for client compatibility and rollback.
 

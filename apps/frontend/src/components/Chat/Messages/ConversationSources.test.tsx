@@ -9,8 +9,8 @@ vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ messageServ
 
 function renderSource(timestamp?: string) {
   const source = { conversationId: 'chat', messageId: 'turn', title: 'Launch', timestamp };
-  return render(<ConversationSources origin="current"
-    message={{ id: 'reply', role: 'assistant', content: [], conversationSources: [source] }} />);
+  return render(<MemoryRouter><ConversationSources origin="current"
+    message={{ id: 'reply', role: 'assistant', content: [], conversationSources: [source] }} /></MemoryRouter>);
 }
 
 describe('ConversationSources', () => {
@@ -31,6 +31,29 @@ describe('ConversationSources', () => {
     fireEvent.click(getByRole('button', { name: /more source/ }));
     expect(queryByText('Decision')).toBeNull();
     expect(getPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks an open excerpt on return and removes the link when access was withdrawn', async () => {
+    getPage.mockResolvedValueOnce({ messages: [{ id: 'turn', content: [{ type: 'text', text: 'Earlier decision' }] }] })
+      .mockRejectedValueOnce({ status: 404 });
+    const { findByText, getByRole, queryByRole, queryByText } = renderSource();
+    fireEvent.click(getByRole('button'));
+    expect(await findByText('Earlier decision')).toBeVisible();
+    expect(getByRole('link')).toBeVisible();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(queryByText('Earlier decision')).toBeNull();
+    expect(await findByText('This source is no longer available.')).toBeVisible();
+    expect(queryByRole('link')).toBeNull();
+  });
+
+  it('lets a reader retry a temporary preview failure without leaving the answer', async () => {
+    getPage.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce({
+      messages: [{ id: 'turn', content: [{ type: 'text', text: 'Recovered' }] }],
+    });
+    const { findByRole, getByRole, findByText } = renderSource();
+    fireEvent.click(getByRole('button'));
+    fireEvent.click(await findByRole('button', { name: 'Retry' }));
+    expect(await findByText('Recovered')).toBeVisible();
   });
 
   it('withholds a preview from the wrong conversation even if the message ID matches', async () => {

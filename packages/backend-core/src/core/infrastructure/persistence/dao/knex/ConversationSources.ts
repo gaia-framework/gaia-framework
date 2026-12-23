@@ -121,7 +121,8 @@ async function chooseAnchors<T extends ObservedRow>(db: Knex, conversationId: st
     const quoted = group.filter(row => sharesEvidencePhrase(body, canonical(row.content)));
     const candidates = quoted.length ? quoted : group;
     const score = (row: T) => answerEvidenceScore(body, canonical(row.content));
-    return [candidates.reduce((best, row) => score(row) >= score(best) ? row : best)];
+    const [first, ...remaining] = candidates;
+    return [remaining.reduce((best, row) => score(row) >= score(best) ? row : best, first)];
   });
   return filterIncidentalSources(anchors, answers);
 }
