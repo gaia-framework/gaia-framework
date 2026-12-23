@@ -7,6 +7,7 @@ export const ABLITERATION_API_URL = 'https://api.abliteration.ai/v1';
 
 // The upstream catalog omits deprecation and per-model Responses effort metadata.
 const reasoningEfforts = new Map<string, readonly ReasoningEffort[]>([
+  ['arlen-1', ['none', 'low', 'high', 'max']],
   ['abliterated-model', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']],
   ['abliterated-model-large-v2', ['low', 'high', 'max']],
   ['abliterated-model-large-flash', ['none', 'low', 'high', 'max']],

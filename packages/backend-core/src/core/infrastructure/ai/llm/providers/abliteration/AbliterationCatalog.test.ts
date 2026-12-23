@@ -13,6 +13,13 @@ const baseModel = {
   context_length: 262144,
   max_output_length: 262134,
 };
+const arlen = {
+  ...baseModel,
+  id: 'arlen-1',
+  display_name: 'arlen-1',
+  context_length: 1_048_576,
+  max_output_length: 1_048_576,
+};
 const largeV2 = {
   ...baseModel,
   id: 'abliterated-model-large-v2',
@@ -26,9 +33,9 @@ describe('Abliteration AI model discovery', () => {
   const baseURL = 'https://example.test/v1';
   afterEach(() => sandbox.restore());
 
-  it('authenticates one shared catalog request and maps the three supported routes', async () => {
+  it('authenticates one shared catalog request and maps the supported routes', async () => {
     const fetch = sandbox.stub(globalThis, 'fetch').resolves(Response.json({
-      data: [baseModel, largeV2, largeFlash, { ...baseModel, id: 'abliterated-model-large' }, { id: 'invalid' }],
+      data: [baseModel, largeV2, largeFlash, arlen, { ...baseModel, id: 'abliterated-model-large' }, { id: 'invalid' }],
     }));
     const catalog = new AbliterationCatalog(baseURL, 'project-fixture');
     const [first, second] = await Promise.all([catalog.list(), catalog.list()]);
@@ -38,7 +45,7 @@ describe('Abliteration AI model discovery', () => {
     assert.equal(fetch.firstCall.args[0], baseURL + '/models');
     assert.equal(fetch.firstCall.args[1]?.redirect, 'error');
     assert.equal(new Headers(fetch.firstCall.args[1]?.headers).get('Authorization'), 'Bearer project-fixture');
-    assert.deepEqual(first.map(model => model.id), [baseModel, largeV2, largeFlash].map(model => 'abliteration/' + model.id));
+    assert.deepEqual(first.map(model => model.id), [baseModel, largeV2, largeFlash, arlen].map(model => 'abliteration/' + model.id));
     assert.equal(first[0].providerModel, baseModel.id);
     assert.deepEqual(first[0].inputModalities, ['text', 'image']);
     assert.deepEqual(first[1].inputModalities, ['text']);
@@ -51,10 +58,25 @@ describe('Abliteration AI model discovery', () => {
     assert.deepEqual(first[2].supportedReasoningEfforts, ['none', 'low', 'high', 'max']);
   });
 
+  it('maps Arlen reasoning and vision while respecting the project output limit', async () => {
+    sandbox.stub(globalThis, 'fetch').resolves(Response.json({
+      data: [{ ...arlen, max_output_length: 131_072 }],
+    }));
+    const [model] = await new AbliterationCatalog(baseURL, 'project-fixture').list();
+    assert.equal(model.id, 'abliteration/arlen-1');
+    assert.equal(model.providerModel, arlen.id);
+    assert.deepEqual(model.supportedReasoningEfforts, ['none', 'low', 'high', 'max']);
+    assert.deepEqual(model.inputModalities, ['text', 'image']);
+    assert.equal(model.supportsTools, true);
+    assert.equal(model.maxContextLength, 1_048_576);
+    assert.equal(model.maxOutputTokens, 131_072);
+  });
+
   it('excludes locked and unready routes and drops capabilities the project does not advertise', async () => {
     const fetch = sandbox.stub(globalThis, 'fetch').resolves(Response.json({ data: [
       { ...baseModel, access: { available: true, locked: true } },
       { ...largeV2, is_ready: false },
+      { ...arlen, access: { available: false, locked: false } },
       { ...largeFlash, supported_features: [] },
     ] }));
     const models = await new AbliterationCatalog(baseURL, 'project-fixture').list();
