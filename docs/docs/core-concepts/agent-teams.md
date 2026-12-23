@@ -219,6 +219,10 @@ workflow can run manually, on a schedule or from a Watcher match. Use the
 workflow's normal input mapping for variable data. Configure the agent step's
 tool list explicitly. A team decision cannot approve a tool call.
 
+When exporting a portable workflow, GAIA replaces the local team ID and
+revision with two required bindings. During import, choose a saved team
+available to the destination project. GAIA pins its current revision.
+
 ## Follow a plan
 
 Try asking the lead to create two tasks, have a calculator multiply 17 by 23,

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { WorkflowDefinition, WorkflowExpression, WorkflowNode } from './Workflow.js';
 import { WorkflowError } from './Workflow.js';
 import { canonicalJson } from './WorkflowInterpreter.js';
@@ -20,6 +21,9 @@ export interface WorkflowTemplate {
 function invalid(message: string): never {
   throw new WorkflowError(422, 'invalid_workflow_template', message);
 }
+
+// Re-export validates the graph before import. Use a schema-valid sentinel, never a real team.
+const unboundTeam = '00000000-0000-0000-0000-000000000000';
 
 const credentialName =
   /^(authorization|proxy-authorization|password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key)$/i;
@@ -55,6 +59,7 @@ export function exportWorkflowTemplate(name: string, source: WorkflowDefinition)
       const fieldPath = ['nodes', String(index), ...path];
       const id = 'slot-' + (slots.length + 1);
       slots.push({ id, label: (node.label || node.id) + ' · ' + path.join('.'), type, path: fieldPath });
+      if (path[0] === 'teamId') return put(definition, fieldPath, unboundTeam);
       put(definition, fieldPath, type === 'number' ? 1 : type === 'string' ? 'unbound' : null);
     }
     function expression(path: string[], value: WorkflowExpression) {
@@ -80,6 +85,8 @@ export function importWorkflowTemplate(
   if (Object.keys(bindings).length !== expected.slots.length) invalid('Supply exactly one value per template slot.');
   for (const slot of expected.slots) {
     const value = boundValue(slot, bindings);
+    if (slot.path[2] === 'teamId' && (value === unboundTeam || !z.uuid().safeParse(value).success))
+      invalid('Choose a saved team for ' + slot.label);
     put(expected.definition, slot.path, value);
   }
   return expected.definition;
@@ -129,6 +136,10 @@ function collectAgentSlots(node: Extract<WorkflowNode, { kind: 'agent' }>, slot:
   expression(['prompt'], node.prompt);
   if (node.model !== undefined) slot(['model'], 'string');
   if (node.assistantId !== undefined) slot(['assistantId'], 'string');
+  if (node.teamId !== undefined) {
+    slot(['teamId'], 'string');
+    slot(['teamRevision'], 'number');
+  }
   node.tools?.forEach((_, i) => slot(['tools', String(i)], 'string'));
 }
 function collectChildSlots(
