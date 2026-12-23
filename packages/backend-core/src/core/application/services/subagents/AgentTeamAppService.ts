@@ -50,6 +50,19 @@ export class AgentTeamAppService {
     @inject(CoreTypes.MetricsService) private readonly metrics: MetricsService,
   ) {}
 
+  private nextSample = 0;
+  private sampling = false;
+
+  collectHealth() {
+    if (this.sampling || Date.now() < this.nextSample || !this.boards.sampleHealth || !this.metrics.isEnabled?.()) return;
+
+    this.nextSample = Date.now() + 15_000;
+    this.sampling = true;
+    void this.boards.sampleHealth()
+      .catch(() => recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.sample_failures', 1)))
+      .finally(() => { this.sampling = false; });
+  }
+
   async repair() {
     for (const board of await this.boards.reconcilePending(25)) {
       recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.reconciled', 1, { status: board.status }));

@@ -41,6 +41,7 @@ describe('Team inspector', () => {
     expect(inspect).toHaveBeenLastCalledWith('worker', 'child');
     fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
     expect(screen.getByText('Check two columns')).toBeVisible();
+    expect(screen.getByText('Retrieval unknown')).toBeVisible();
     expect(screen.getByText('Open attempt 1')).toBeVisible();
   });
 
@@ -167,6 +168,25 @@ describe('Team inspector', () => {
     expect(screen.queryByText(/Approval needed/)).toBeNull();
   });
 
+  it.each([
+    ['sealed', 'running', 'Pending retrieval'],
+    ['active', 'completed', 'Not retrieved'],
+    ['partial', 'running', 'Not retrieved'],
+  ])('reports peer retrieval on a %s board with a %s recipient', async (status, workerStatus, label) => {
+    const attempt = { ...board.tasks[0].attempts[0], status: workerStatus };
+    const snapshot = {
+      ...board,
+      status,
+      tasks: [{ ...board.tasks[0], attempts: [attempt] }, board.tasks[1]],
+      notes: [{ ...board.notes[0], to: 'A', from: 'B', recipientRunId: 'child' }],
+    };
+    teams.history.mockResolvedValue({ board: snapshot, events: [] });
+
+    render(panel());
+    fireEvent.click(await screen.findByText(/1 peer message/));
+    expect(await screen.findByText(label)).toBeVisible();
+  });
+
   it('opens the exact retry and sender even if earlier board events were truncated', async () => {
     const inspect = vi.fn();
     const a = board.tasks[0];
@@ -182,6 +202,7 @@ describe('Team inspector', () => {
     fireEvent.click(screen.getByText(/1 peer message/));
     fireEvent.click(screen.getByText('Open attempt 2'));
     expect(inspect).toHaveBeenLastCalledWith('reviewer', 'second');
+    expect(screen.getByText('Retrieved')).toBeVisible();
     fireEvent.click(screen.getByText('Open sender'));
     expect(inspect).toHaveBeenLastCalledWith('worker', 'child');
   });

@@ -33,6 +33,46 @@ describe('Run inspector', () => {
     service.getRunInspection.mockReset().mockResolvedValue(example);
   });
 
+  it('connects retries to the exact worker, preserving retrieval and missing usage distinctions', async () => {
+    const user = userEvent.setup();
+    const attempts = ['unavailable', 'owned'].map((childRunId, index) => ({
+      childRunId, status: 'completed', attempt: index + 1, role: 'analyst', worker: 2,
+      admittedAt: at, completedAt: end, revisionRequested: index === 1,
+    }));
+    const parent = {
+      ...example,
+      tree: { nodes: [example, { ...example, runId: 'owned', parentRunId: example.runId }], usage: example.usage, partial: true },
+      team: {
+        status: 'complete', tasks: 1, attempts: 2, accepted: 1, partial: true,
+        allowances: [{ resource: 'requests', limit: 5, used: 1, remaining: 4 }],
+        assignments: [{ key: 'Check', role: 'analyst', dependsOn: ['Plan'], state: 'accepted', attempts }],
+        messages: [{ senderRunId: 'unavailable', recipientRunId: 'owned', queuedAt: at, status: 'unretrieved' }],
+      },
+    };
+    service.getRunInspection.mockResolvedValueOnce(parent).mockResolvedValueOnce({ ...example, runId: 'owned' })
+      .mockResolvedValueOnce(parent);
+
+    render(<RunInspector runId="private-run" onClose={vi.fn()} />);
+    await user.click(await screen.findByText('Check'));
+    expect(screen.getByText('Depends on Plan')).toBeVisible();
+    expect(screen.getByText('Child run unavailable')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Inspect attempt 1' })).toBeNull();
+
+    await user.click(screen.getByText('Usage and allowances'));
+    expect(screen.getByText('Worker 2')).toBeVisible();
+    expect(screen.getByText('1 of 5 · 4 left')).toBeVisible();
+    await user.click(screen.getByText(/Peer messages/));
+    expect(screen.getByText(/unretrieved/)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Inspect attempt 2' }));
+    expect(service.getRunInspection).toHaveBeenLastCalledWith('owned', expect.any(AbortSignal));
+
+    await user.click(await screen.findByRole('button', { name: 'Back to parent run' }));
+    expect(await screen.findByRole('button', { name: 'Inspect attempt 2' })).toHaveFocus();
+    expect(screen.getByText('Worker 2')).toBeVisible();
+    expect(screen.getByText(/unretrieved/)).toBeVisible();
+  });
+
   it('explains overlapping operations, distinguishes retry wait and submits fixed feedback', async () => {
     const user = userEvent.setup();
     service.getRunInspection.mockResolvedValueOnce({

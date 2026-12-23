@@ -271,6 +271,49 @@ message content, tool payloads and approval comments. They do not backfill histo
 Export settings, trace sampling and retention affect what you can retrieve. An absent log or
 trace alone cannot establish whether a tool ran. Check the saved timeline as well.
 
+### Monitor Agent Teams
+
+The Compose observability profile provisions **GAIA — Agent Teams Overview**
+and **GAIA — Agent Teams Reliability**. The first shows work in progress,
+outcomes, parallel assignments, review time, retries and reported usage.
+The second shows backlog and age, dispatch and parent wake-ups, recovery,
+failed notifications and peer inbox activity. Dispatch and wake-up signals
+cover ordinary subagents too.
+
+Start with a slow or incomplete [team Run](../core-concepts/agent-teams.md#inspect-a-team).
+Follow the lead in Loki using the query above. The `gaia.teams` scope writes
+`GAIA team transition committed` after a board transaction commits. Open the
+correlated trace and follow links to the plan and assignment where available.
+A transition span marks a change. Use the timestamps, linked worker traces and
+phase histograms to measure work across pauses. A recovery event identifies
+reconciliation by the periodic sweep and can occur during normal operation.
+Team spans and logs include Run identifiers for correlation. Metrics omit
+these identifiers, task keys and custom role names. None of these signals
+include note text, findings, review reasons or prompts.
+
+| Signal | Interpretation |
+| --- | --- |
+| `gaia.agent_teams.active`, `workers`, `backlog`, `oldest` | The dispatcher samples open boards in pages of 100, at most once every 15 seconds per process. Use the maximum across replicas sharing a database. The dashboards ignore samples older than 90 seconds. Short tasks may fall between samples. |
+| `gaia.agent_teams.unobserved`, `age_known`, `sample_failures` | Older boards may lack lifecycle clocks. Unknown ages are excluded from age alerts. A failed collection leaves the previous sample to expire. |
+| `gaia.agent_teams.parallelism` | Sum of measured assignment durations divided by elapsed time from first admission to last completion. Includes waits. Teams without usable closed intervals are omitted. |
+| `gaia.agent_teams.phase.duration` | Seconds by phase. Team lifetime starts at planning. Finalization starts when the last task is accepted or abandoned and ends at terminal reconciliation. Reopening work resets this clock. |
+| `gaia.subagents.parent_wakeup` | Seconds from known wait readiness to the engine's successful readiness check. Polls and dispatch hints do not produce samples. Edit wake-ups and missing clocks are omitted. |
+| `gaia.agent_teams.messages`, `empty_inboxes`, `rejected` | Counts queued, retrieved and unretrieved notes, empty inbox calls and rejected operations. Filter rejections by `operation="send"` and `code="team_note_limit"` for note limits. |
+| `gaia.agent_teams.requests`, `tokens`, `cost_microunits`, `unpriced`, `missing_tokens` | A single asynchronous snapshot of the ledger at closure separates lead, worker and requested revision requests. Reported and estimated costs are separate. Missing prices and missing token counts can overlap. |
+| `gaia.agent_teams.usage_omitted` | Closing snapshot unavailable or above 500 reservations. Use Inspect run for later adjustments and check coverage before comparing costs. |
+
+Counters and traces are best effort. A process exit after commit can leave
+a gap. Use the durable board and usage ledger for individual investigations.
+Grafana's rate and increase panels need at least two samples and can miss the
+first occurrence in a new series.
+
+Edit `infra/observability/prometheus/rules/gaia-team-alerts.yml` to tune the
+dispatch failure threshold, ready backlog, queued worker age and finalization
+delay. The age rules use fresh, known clocks and exclude teams paused for
+approval or other external input. Work waiting on a subagent still counts.
+Validate the corresponding examples in `prometheus/tests/gaia-team-alerts.test.yml`
+before reloading Prometheus.
+
 ### Retention and external destinations
 
 Prometheus retains up to 31 days or 1 GB of blocks, whichever limit it reaches first. Loki is configured for seven days.

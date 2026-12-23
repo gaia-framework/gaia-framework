@@ -250,8 +250,8 @@ export class SubagentRunCoordinatorImpl implements SubagentRunCoordinator {
       matchMode: reason === 'join' ? 'all' : matchMode, checkpointId, decisionRevision, createdAt: new Date() }, authority);
   }
 
-  isReadyToResume(runId: string, userId: string): Promise<boolean> {
-    return this.workers.isWaitReady(userId, runId, new Date());
+  isReadyToResume(runId: string, userId: string, source?: 'execution'): Promise<boolean> {
+    return this.workers.isWaitReady(userId, runId, new Date(), source);
   }
 
   async notifyWaitRegistered(runId: string, userId: string): Promise<void> {

@@ -5,6 +5,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { RunInspection } from '@gaia-framework/browser-sdk';
 import { ExecutionTree, RunRating, Waterfall } from './RunDiagnostics';
+import { TeamDetails } from './TeamDetails';
 import { RunInspectionTimeline } from './RunInspectionTimeline';
 import { approvalTiming, duration, elapsed } from './runInspectionTiming';
 
@@ -140,6 +141,7 @@ export function RunInspectionDetails({ data, inspectChild }: DetailProps) {
   return (
     <>
       <Summary data={data} />
+      {data.team && <TeamDetails team={data.team} data={data} inspectChild={inspectChild} />}
       <Waterfall data={data} />
       {data.versions && (
         <details>

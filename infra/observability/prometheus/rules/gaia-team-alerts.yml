@@ -1,0 +1,62 @@
+groups:
+  - name: gaia-team-health
+    interval: 30s
+    rules:
+      - alert: GaiaSubagentDispatchFailures
+        expr: |
+          sum(increase(gaia_subagents_dispatch_failures_total[10m])) >= 5
+        for: 5m
+        labels:
+          area: agent_teams
+          severity: warning
+        annotations:
+          summary: Dispatch failures persist
+          description: Check worker queues and rejection policy. Five or more attempts failed in ten minutes.
+
+      - alert: GaiaTeamReadyBacklog
+        expr: |
+          max(
+            (gaia_agent_teams_oldest_seconds{state="ready_unpaused"} > 300)
+            and on (job, instance, state) (gaia_agent_teams_age_known_ratio{state="ready_unpaused"} == 1)
+            and on (job, instance, state) (gaia_agent_teams_backlog{state="ready_unpaused"} >= 5)
+            and on (job, instance) (time() - gaia_agent_teams_sample_time_seconds < 90)
+          )
+        for: 10m
+        labels:
+          area: agent_teams
+          severity: warning
+        annotations:
+          summary: Team backlog persists
+          description: Check scheduling capacity. At least five ready tasks and an oldest wait over five minutes.
+
+      - alert: GaiaTeamDispatchStalled
+        expr: |
+          max(
+            (gaia_agent_teams_oldest_seconds{state="queued_unpaused"} > 300)
+            and on (job, instance, state) (gaia_agent_teams_age_known_ratio{state="queued_unpaused"} == 1)
+            and on (job, instance, state) (gaia_agent_teams_backlog{state="queued_unpaused"} >= 1)
+            and on (job, instance) (time() - gaia_agent_teams_sample_time_seconds < 90)
+          )
+        for: 10m
+        labels:
+          area: agent_teams
+          severity: warning
+        annotations:
+          summary: Queued team worker delayed
+          description: Check the worker queue and dispatch leases. A queued attempt is over five minutes old.
+
+      - alert: GaiaTeamFinalizationStalled
+        expr: |
+          max(
+            (gaia_agent_teams_oldest_seconds{state="finalizing"} > 300)
+            and on (job, instance, state) (gaia_agent_teams_age_known_ratio{state="finalizing"} == 1)
+            and on (job, instance, state) (gaia_agent_teams_backlog{state="finalizing"} >= 1)
+            and on (job, instance) (time() - gaia_agent_teams_sample_time_seconds < 90)
+          )
+        for: 10m
+        labels:
+          area: agent_teams
+          severity: warning
+        annotations:
+          summary: Resolved team awaits finalization
+          description: Check parent completion and reconciliation. External waits are excluded.

@@ -19,6 +19,8 @@ describe('Owner-scoped Run inspection', () => {
 
     for (const [table, fields] of Object.entries({
       run_operation_batches: 'id runId createdAt diagnostics',
+      subagent_boards: 'rootRunId userId data status',
+      subagent_board_events: 'rootRunId userId data sequence',
       conversations: 'id userId',
       runs: 'id conversationId rootRunId userId status statusDetail origin createdAt completedAt parentRunId errorMessage',
       run_execution_snapshots: 'runId payload inspectionVersions',
@@ -49,6 +51,107 @@ describe('Owner-scoped Run inspection', () => {
   });
 
   afterEach(async () => { await db.destroy(); });
+
+  it('inspects parallel attempts, revisions, overlapping approvals and peer retrieval without disclosing content', async () => {
+    const second = 'efeb8a04-c26a-4be7-94fa-55ded99ae424';
+    const retry = '7956c338-e465-43f6-afa7-9bba607d96da';
+    const conversationId = '9571589f-1aaf-4dc5-94d2-4e80199e45d0';
+    const times = [[0, 28000], [100, 14100], [200, 14990], [16900, 25900]];
+    const ids = [runId, child, second, retry];
+
+    await db('conversations').insert({ id: conversationId, userId });
+    await db('runs').update({ conversationId, completedAt: at(28000) });
+    await db.schema.createTable('subagent_roots', table => {
+      table.text('userId');
+      table.text('rootRunId');
+      table.integer('maxRequests');
+      table.integer('modelRequestCount');
+    });
+    await db('subagent_roots').insert({ userId, rootRunId: runId, maxRequests: 10, modelRequestCount: 4 });
+
+    for (const [index, id] of ids.entries()) {
+      const [start, end] = times[index];
+      const model = index === 1 ? 'google/gemini-3.5-flash' : 'openai/gpt-6-luna';
+      if (index) {
+        await db('runs').insert({
+          id, userId, parentRunId: runId, rootRunId: runId,
+          createdAt: at(start), completedAt: at(end), status: 'completed',
+        });
+      }
+      await db('run_events').insert({ id, runId: id, type: 'run.created', createdAt: at(start) });
+      await db('run_execution_snapshots').insert({ runId: id, payload: JSON.stringify({ model }) });
+      await db('subagent_usage_reservations').insert({
+        id, runId: id, userId, createdAt: at(start), requestModel: model, estimatedCostMicroUnits: '1200',
+        actualUsage: JSON.stringify({ inputTokens: 600, outputTokens: 80, costMicroUnits: index === 3 ? undefined : 1500 }),
+      });
+    }
+
+    await db('run_approval_requests').insert([500, 1500].map((start, index) => ({
+      id: String(index), runId: child, userId, status: 'approved',
+      createdAt: at(start), decidedAt: at(start + 3000), summary: 'private',
+    })));
+
+    function attempt(index: number, decision: string) {
+      const [start, end] = times[index];
+      return {
+        childRunId: ids[index], attempt: index === 3 ? 2 : 1, status: 'completed',
+        admittedAt: +at(start), completedAt: +at(end), decidedAt: +at(end + 500),
+        decision, reason: 'private', instructions: 'private',
+      };
+    }
+
+    const board = {
+      rootRunId: runId, objective: 'private', status: 'complete',
+      observation: {
+        tasks: 2, attempts: 3, accepted: 2, startedAt: +at(0), finishedAt: +at(27500),
+        admissions: [
+          { childRunId: child, role: 'planner', worker: 1 },
+          { childRunId: second, role: 'analyst', worker: 2 },
+          { childRunId: retry, role: 'analyst', worker: 2 },
+        ],
+      },
+      tasks: [
+        { key: 'capacity', role: 'planner', dependsOn: [], state: 'accepted', attempts: [attempt(1, 'accept')] },
+        { key: 'costs', role: 'analyst', dependsOn: [], state: 'accepted', attempts: [attempt(2, 'revise'), attempt(3, 'accept')] },
+      ],
+      notes: [
+        { senderRunId: child, recipientRunId: second, createdAt: at(5100), deliveredAt: at(6200), text: 'private' },
+        { senderRunId: second, recipientRunId: child, createdAt: at(7200), text: 'private' },
+      ],
+    };
+
+    await db('subagent_boards').insert({ rootRunId: runId, userId, status: board.status, data: JSON.stringify(board) });
+    await db('subagent_board_events').insert(['block', 'revise', 'accept'].map((kind, index) => ({
+      rootRunId: runId,
+      userId,
+      sequence: index + 1,
+      data: JSON.stringify({
+        taskKey: 'costs', actor: 'lead', reason: 'private', kind, attempt: index === 2 ? 2 : 1,
+        createdAt: at(times[index === 2 ? 3 : 2][1] + (index === 0 ? 100 : 500)),
+      }),
+    })));
+    const inspection = await inspector.inspect(userId, runId);
+    const run = RunInspectionSchema.parse(inspection);
+    const conversation = ConversationInspectionSchema.parse(await inspector.inspectConversation(userId, conversationId));
+    const team = run.team!;
+
+    assert.equal(team.peakConcurrentAttempts, 2);
+    assert.equal(team.assignments[0].attempts[0].approvalWaitMs, 4000);
+    assert.equal(team.assignments[1].attempts[1].revisionRequested, true);
+    assert.deepEqual(team.assignments[1].attempts.map(a => a.worker), [2, 2]);
+    assert.equal(team.assignments[0].attempts[0].role, 'planner');
+    assert.deepEqual(team.assignments[1].reviews?.map(review => review.decision), ['block', 'revise', 'accept']);
+    assert.equal(team.assignments[1].attempts[0].reviewWaitMs, 100);
+    assert.equal(team.assignments[1].attempts[1].reviewWaitMs, 500);
+    assert.deepEqual(team.messages.map(note => note.status), ['retrieved', 'unretrieved']);
+    assert.equal(team.allowances[0].remaining, 6);
+    assert.equal(run.tree?.usage.reportedCostMicroUnits, 4500);
+    assert.equal(run.tree?.usage.estimatedCostMicroUnits, 1200);
+    assert.equal(conversation.turns[0].team?.attempts, 3);
+    assert(!JSON.stringify([inspection, conversation]).includes('private'));
+    assert.equal(await inspector.inspect('other', runId), null);
+    assert.equal((await inspector.inspect(userId, child))?.team, undefined);
+  });
 
   it('aggregates owner-only model usage and descendants once without leaking raw context', async () => {
     await db('conversations').insert({ id: 'chat', userId });

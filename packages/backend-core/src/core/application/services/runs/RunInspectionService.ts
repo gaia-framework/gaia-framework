@@ -110,6 +110,7 @@ export class RunInspectionService {
     }
 
     return {
+      ...(records.team && { team: records.team }),
       versions: records.versions,
       diagnostics, feedback: records.feedback,
       tree: { nodes: [current, ...nodes], usage: treeUsage, partial: !!records.partialTree || records.truncated },

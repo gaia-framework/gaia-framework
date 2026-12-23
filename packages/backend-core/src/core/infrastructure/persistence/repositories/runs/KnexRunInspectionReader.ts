@@ -1,3 +1,4 @@
+import { readTeamInspection } from './teamInspection.js';
 import { counter, field, initialContext, optionalDate, usage } from './inspectionFields.js';
 import { readConversation, readVersions } from './conversationInspection.js';
 import { inject, injectable } from 'inversify';
@@ -16,10 +17,11 @@ const stateEvents = [
 async function admission(db: Knex, userId: string, runId: string) {
   return db('runs as r')
     .leftJoin('run_execution_snapshots as s', 's.runId', 'r.id')
+    .leftJoin('subagent_boards as board', join => join.on('board.rootRunId', 'r.id').andOn('board.userId', 'r.userId'))
     .leftJoin('run_continuations as c', 'c.runId', 'r.id')
     .where({ 'r.id': runId, 'r.userId': userId })
     .first(
-      's.inspectionVersions', 'r.id', 'r.status', 'r.statusDetail', 'r.origin', 'r.createdAt', 'r.completedAt',
+      'board.status as teamStatus', 's.inspectionVersions', 'r.id', 'r.status', 'r.statusDetail', 'r.origin', 'r.createdAt', 'r.completedAt',
       initialContext(db),
       field(db, 's.payload', 'model', 'model'),
       field(db, 's.payload', 'contextScope.mode', 'scope'),
@@ -177,7 +179,7 @@ export class KnexRunInspectionReader implements RunInspectionReader {
       const rating = await db('run_feedback').where({ runId }).first('rating', 'reason');
       const failedAt = row.status === 'failed' ? events.find(event => event.type === 'run.failed')?.createdAt : undefined;
 
-      return {
+      const records: InspectionRecords = {
         diagnostics: await diagnostics(db, runId, counter(row.inputContextTokens)),
         feedback: rating && { rating: rating.rating, reason: rating.reason ?? undefined },
         ...(children.length ? await descendants(db, userId, runId) : {}),
@@ -205,6 +207,10 @@ export class KnexRunInspectionReader implements RunInspectionReader {
         })),
         truncated: [events, tools, approvals, children, reservations].some(rows => rows.length > limit),
       };
+
+      if (row.teamStatus) records.team = await readTeamInspection(db, userId, records);
+
+      return records;
     }, options);
   }
 }

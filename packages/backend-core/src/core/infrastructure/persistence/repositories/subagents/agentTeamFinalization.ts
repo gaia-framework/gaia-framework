@@ -1,3 +1,5 @@
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import { decodeBoard, TeamObserver } from './TeamObserver.js';
 import type { Knex } from 'knex';
 import { TeamError, teamConflict, type AgentTeam, type TeamOperation } from '../../../../domain/models/subagents/AgentTeam.js';
 import { recordAttempt } from '../../../../domain/services/subagents/AgentTeamPlan.js';
@@ -5,18 +7,22 @@ import { recordAttempt } from '../../../../domain/services/subagents/AgentTeamPl
 type Identity = { userId: string; rootRunId: string };
 type Change = { actor: string; kind: string; taskKey?: string; reason?: string };
 
-export async function loadBoard(trx: Knex, id: Identity): Promise<AgentTeam | undefined> {
+export async function loadBoard(trx: Knex, id: Identity, observer?: TeamObserver): Promise<AgentTeam | undefined> {
   const row = await trx('subagent_boards').where(id).first('data');
-  return row ? JSON.parse(row.data) : undefined;
+  return row ? decodeBoard(row.data, observer) : undefined;
 }
 
-export async function saveBoard(trx: Knex.Transaction, id: Identity, board: AgentTeam, event: Change) {
+export async function saveBoard(trx: Knex.Transaction, id: Identity, board: AgentTeam, observer: TeamObserver, event: Change) {
   const previous = board.revision;
   board.sequence++;
   board.revision++;
   const { revision, sequence, status } = board;
+  const now = Date.now();
+  let observation: ReturnType<TeamObserver['transition']> | undefined;
+  recordTelemetry(() => { observation = observer.transition(trx, id, board, event, now); });
+
   const update = {
-    data: JSON.stringify(board), revision, status,
+    data: JSON.stringify({ ...board, observation }), revision, status,
     ...(event.actor === 'lead' ? { seenRevision: revision, wakeRevision: null } : {}),
     ...(event.actor === 'owner' ? { wakeRevision: revision } : {}),
   };
@@ -29,7 +35,7 @@ export async function saveBoard(trx: Knex.Transaction, id: Identity, board: Agen
 
   const latest = event.taskKey ? board.tasks.find(task => task.key === event.taskKey)?.attempts.at(-1) : undefined;
   const data = JSON.stringify({
-    sequence, revision, ...event, childRunId: latest?.childRunId, attempt: latest?.attempt, createdAt: new Date().toISOString(),
+    sequence, revision, ...event, childRunId: latest?.childRunId, attempt: latest?.attempt, createdAt: new Date(now).toISOString(),
   });
   await trx('subagent_board_events').insert({ ...id, sequence, data });
 }
@@ -48,21 +54,21 @@ export async function receipt(trx: Knex.Transaction, op: TeamOperation, result: 
   });
 }
 
-export async function linkTeamAssignment(trx: Knex.Transaction, op: TeamOperation, workerId: string, runId: string) {
+export async function linkTeamAssignment(trx: Knex.Transaction, op: TeamOperation, workerId: string, runId: string, observer = new TeamObserver(trx)) {
   const { userId, rootRunId, actor, command } = op;
   const id = { userId, rootRunId };
-  const board = await loadBoard(trx, id);
+  const board = await loadBoard(trx, id, observer);
   if (command.kind !== 'assign' || board?.status !== 'active') teamConflict();
 
   const result = recordAttempt(board, command.key, command.assignment, workerId, runId);
   await trx('subagent_board_pending').insert({ rootRunId, childRunId: runId });
-  await saveBoard(trx, id, board, { actor, kind: 'assigned', taskKey: command.key });
+  await saveBoard(trx, id, board, observer, { actor, kind: 'assigned', taskKey: command.key });
   await receipt(trx, op, result);
   return { result, board };
 }
 
 /** Authoritative Run status wins even if the worker died before publishing its settlement. */
-async function reconcileAttempts(trx: Knex.Transaction, id: Identity, board: AgentTeam) {
+async function reconcileAttempts(trx: Knex.Transaction, id: Identity, board: AgentTeam, observer: TeamObserver) {
   const assigned = board.tasks.filter(task => task.state === 'assigned');
   if (!assigned.length) return;
 
@@ -88,14 +94,14 @@ async function reconcileAttempts(trx: Knex.Transaction, id: Identity, board: Age
     task.state = run.status === 'completed' && run.resultMessageId ? 'review' : 'blocked';
     if (task.state === 'blocked') task.reason = run.status === 'completed' ? 'No result available.' : run.status;
     task.revision++;
-    await saveBoard(trx, id, board, { actor: 'system', kind: task.state, taskKey: task.key, reason: task.reason });
+    await saveBoard(trx, id, board, observer, { actor: 'system', kind: task.state, taskKey: task.key, reason: task.reason });
   }
 }
 
-export async function reconcileBoard(trx: Knex.Transaction, id: Identity, parentStatus?: string) {
-  const board = await loadBoard(trx, id);
+export async function reconcileBoard(trx: Knex.Transaction, id: Identity, observer: TeamObserver, parentStatus?: string) {
+  const board = await loadBoard(trx, id, observer);
   if (!board || !['active', 'sealed'].includes(board.status)) return board;
-  if (board.status === 'active') await reconcileAttempts(trx, id, board);
+  if (board.status === 'active') await reconcileAttempts(trx, id, board, observer);
 
   if (parentStatus === 'cancelled' || parentStatus === 'failed') {
     await trx('subagent_board_pending').where({ rootRunId: id.rootRunId }).delete();
@@ -109,15 +115,15 @@ export async function reconcileBoard(trx: Knex.Transaction, id: Identity, parent
     board.status = board.tasks.some(task => task.state === 'abandoned') ? 'partial' : 'complete';
   } else return board;
 
-  await saveBoard(trx, id, board, { actor: 'system', kind: board.status });
+  await saveBoard(trx, id, board, observer, { actor: 'system', kind: board.status });
   return board;
 }
 
 export type TeamFinalization = { kind: 'sealed' } | { kind: 'needs_decision'; revision: number; observation: string };
 
-export async function agentTeamFinalization(trx: Knex.Transaction, userId: string, parentRunId: string, _now: Date): Promise<TeamFinalization | undefined> {
+export async function agentTeamFinalization(trx: Knex.Transaction, userId: string, parentRunId: string, _now: Date, observer: TeamObserver): Promise<TeamFinalization | undefined> {
   const id = { userId, rootRunId: parentRunId };
-  const board = await reconcileBoard(trx, id);
+  const board = await reconcileBoard(trx, id, observer);
   if (!board) return undefined;
   if (board.status === 'sealed') return { kind: 'sealed' };
   if (board.status !== 'active') teamConflict('This team has already ended.');
@@ -138,6 +144,6 @@ export async function agentTeamFinalization(trx: Knex.Transaction, userId: strin
   }
 
   board.status = 'sealed';
-  await saveBoard(trx, id, board, { actor: 'system', kind: 'sealed' });
+  await saveBoard(trx, id, board, observer, { actor: 'system', kind: 'sealed' });
   return { kind: 'sealed' };
 }
