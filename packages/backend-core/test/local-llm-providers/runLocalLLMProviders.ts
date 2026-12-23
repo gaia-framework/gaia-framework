@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import sharp from "sharp";
 import { ChatCompletionService } from "../../src/core/infrastructure/services/chat/ChatCompletionService.js";
 import { ChatCompletionStreamService } from "../../src/core/infrastructure/services/chat/ChatCompletionStreamService.js";
 import { OpenAIChatMessageMapper } from "../../src/core/infrastructure/mappers/chat/openai/OpenAIChatMessageMapper.js";
@@ -7,6 +8,8 @@ import { LocalLLMChatProviderService } from "../../src/core/infrastructure/ai/ll
 import { OllamaService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaService.js";
 import { OllamaLLMProvider, OllamaCloudLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaLLMProvider.js";
 import { OllamaCloudService } from "../../src/core/infrastructure/ai/llm/providers/ollama/OllamaCloudService.js";
+import { ZaiLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/zai/ZaiLLMProvider.js";
+import { ZaiService } from "../../src/core/infrastructure/ai/llm/providers/zai/ZaiService.js";
 import { OpenCodeCatalog } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeCatalog.js";
 import { OpenCodeLLMProvider } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeLLMProvider.js";
 import { OpenCodeService } from "../../src/core/infrastructure/ai/llm/providers/opencode/OpenCodeService.js";
@@ -26,9 +29,6 @@ const LMSTUDIO_MODEL = process.env.LMSTUDIO_LIVE_TEST_MODEL
   ?? "lmstudio/google/gemma-4-12b";
 const ONE_PIXEL_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-const GREEN_SQUARE_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NQQkAAAgAsesfymym8CEM9l9NtwQCgUAgEAgEAsGXYAGaIPgf4XTO5QAAAABJRU5ErkJggg==";
-
 const logger = {
   info: (message: string) => console.log(`[local-llm] ${message}`),
   warn: (message: string) => console.warn(`[local-llm] ${message}`),
@@ -38,6 +38,11 @@ const logger = {
 
 const values: Record<string, unknown> = {
   "ai.llm.options.maxToolCallIterations": 5,
+  "ai.llm.providers.zai.enabled": process.argv.includes("--zai"),
+  "ai.llm.providers.zai.apiKey": process.env.Z_AI_API_KEY,
+  "ai.llm.providers.zai.apiUrl": process.env.Z_AI_API_URL ?? "https://api.z.ai/api/paas/v4",
+  "ai.llm.providers.zai.requestTimeoutMs": 180_000,
+  "ai.llm.providers.zai.maximumRetries": 0,
   "ai.llm.providers.opencode.enabled": process.argv.includes("--opencode"),
   "ai.llm.providers.opencode.apiKey": process.env.OPENCODE_API_KEY,
   "ai.llm.providers.opencode.requestTimeoutMs": 60_000,
@@ -132,6 +137,13 @@ async function main(): Promise<void> {
     new OpenAIChatMessageMapper(),
     config as any,
   );
+  if (process.argv.includes("--zai")) {
+    assert(process.env.Z_AI_API_KEY, "Set Z_AI_API_KEY for the Z.ai acceptance check");
+    const provider = new ZaiLLMProvider(new ZaiService(config as never, toolProcessor), providerService);
+    await exerciseCloud(provider, "zai/glm-5.4");
+    await exerciseZai(provider);
+    return;
+  }
   if (process.argv.includes("--opencode")) {
     assert(process.env.OPENCODE_API_KEY, "Set OPENCODE_API_KEY for the OpenCode acceptance check");
     const catalog = new OpenCodeCatalog(config as never);
@@ -189,6 +201,45 @@ async function main(): Promise<void> {
   }
 }
 
+async function exerciseZai(provider: ZaiLLMProvider) {
+  const model = "zai/glm-5.4";
+  const options = baseOptions(model, userMessage('Return JSON with the key "answer" and value 3 + 4.'), {
+    outputFormat: "json_object",
+    settings: { reasoningEffort: "low", maxTokens: 1024 },
+  });
+  assert.equal(JSON.parse(textContent(await provider.getResponse(options))).answer, 7);
+  let streamed = "";
+  for await (const event of provider.getResponseStream({ ...options, settings: { reasoningEffort: "high", maxTokens: 1024 } })) {
+    if (event.type === "message.delta" && "delta" in event) streamed += event.delta;
+  }
+  assert.equal(JSON.parse(streamed).answer, 7);
+  console.log("[zai] passed low and high reasoning with JSON output");
+
+  const red = await sharp({ create: { width: 384, height: 384, channels: 3, background: "red" } }).jpeg().toBuffer();
+  const blue = await sharp({ create: { width: 384, height: 384, channels: 3, background: "blue" } }).png().toBuffer();
+  const images = await provider.getResponse(baseOptions(model, [{ role: "user", content: [
+    { type: "image", url: `data:image/jpeg;base64,${red.toString("base64")}` },
+    { type: "text", text: "Name the colors of the first and second image in order." },
+    { type: "image", url: `data:image/png;base64,${blue.toString("base64")}` },
+  ] }], {
+    instructions: "Reply in English. Start your reply with the word PALETTE.",
+    settings: { reasoningEffort: "low", temperature: 1, maxTokens: 1024 },
+  }));
+  assert.match(textContent(images), /^PALETTE[\s\S]*red[\s\S]*blue/i);
+  console.log("[zai] passed system instructions and interleaved JPEG and PNG input");
+
+  if (process.env.Z_AI_LIVE_TEST_VIDEO) {
+    const { readFile } = await import("node:fs/promises");
+    const clip = await readFile(process.env.Z_AI_LIVE_TEST_VIDEO);
+    const video = await provider.getResponse(baseOptions(model, [{ role: "user", content: [
+      { type: "text", text: "Name the two screen colors in chronological order, in English." },
+      { type: "video", url: `data:video/mp4;base64,${clip.toString("base64")}` },
+    ] }], { settings: { reasoningEffort: "low", maxTokens: 1024 } }));
+    assert.match(textContent(video), /red[\s\S]*blue/i);
+    console.log("[zai] passed MP4 input");
+  }
+}
+
 async function exerciseCloud(provider: LLMProvider, model: string): Promise<void> {
   assert(provider.getResponseStream, `${provider.id} must support streaming for the cloud-provider acceptance suite`);
   const catalog = await provider.getModels();
@@ -211,9 +262,13 @@ async function exerciseCloud(provider: LLMProvider, model: string): Promise<void
   assert.equal(factLookups, 2, "The streamed request must execute the tool once");
   console.log(`[${provider.id}] passed completed and streamed tool rounds for ${model}`);
   if (selected.inputModalities?.includes("image")) {
+    // Tiny thumbnails can collapse to a single visual token on multimodal models.
+    const greenSquare = await sharp({ create: {
+      width: 384, height: 384, channels: 3, background: "#00be00",
+    } }).png().toBuffer();
     const vision = await provider.getResponse(baseOptions(model, [{ role: "user", content: [
-      { type: "text", text: "Reply with the name of the color filling this image." },
-      { type: "image", url: `data:image/png;base64,${GREEN_SQUARE_PNG}` },
+      { type: "text", text: "Reply in English with only the name of the color filling this image." },
+      { type: "image", url: `data:image/png;base64,${greenSquare.toString("base64")}` },
     ] }], { settings: { maxTokens: 512 } }));
     assert.match(textContent(vision), /\bgreen\b/i);
     console.log(`[${provider.id}] passed image input for ${model}`);

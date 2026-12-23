@@ -2144,6 +2144,18 @@ const LlmProvidersSchema = z.object({
   }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
     path: ["apiKey"], message: "An API key is required when Amazon Bedrock is enabled",
   }).optional(),
+  zai: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.string().trim().url().refine(value => {
+      if (!URL.canParse(value)) return false;
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+    }, "Expected an HTTPS API base URL without credentials, query or fragment").default("https://api.z.ai/api/paas/v4"),
+    requestTimeoutMs: LocalProviderRequestTimeout.default(180_000),
+    maximumRetries: LocalProviderRetries.default(1),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Z.ai is enabled",
+  }).optional(),
   opencode: Enabled.extend({
     apiKey: z.string().trim().default(""),
     requestTimeoutMs: LocalProviderRequestTimeout.default(120_000),

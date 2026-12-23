@@ -121,6 +121,11 @@ function chatSource(block: RecordValue): MediaSource | undefined {
     return { type: 'image', url: image.url };
   }
 
+  const video = object(block.video_url);
+  if (block.type === 'video_url' && typeof video?.url === 'string') {
+    return { type: 'video', url: video.url };
+  }
+
   const audio = object(block.input_audio);
 
   if (block.type === 'input_audio' && typeof audio?.data === 'string'
@@ -197,6 +202,7 @@ function hydrate(template: RecordValue, format: Format, url: string): RecordValu
   if (format === 'chat') {
     if (template.type === 'image_url') return { ...template, image_url: { ...object(template.image_url), url } };
 
+    if (template.type === 'video_url') return { ...template, video_url: { ...object(template.video_url), url } };
     if (template.type === 'file') return { ...template, file: { ...object(template.file), file_data: url } };
 
     return { ...template, input_audio: { ...object(template.input_audio), data: data(url).bytes } };

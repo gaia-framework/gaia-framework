@@ -53,6 +53,8 @@ const localStreamDecoder = createOpenAICompatibleStreamDecoder<
 export interface LocalLLMChatAdapter {
   readonly providerId: string;
   readonly preserveToolCallReasoning?: boolean;
+  /** Optional wire format for providers supporting additional chat content blocks. */
+  readonly inputMapper?: OpenAIChatMessageMapper;
   getModelInfo(model: string): Promise<LLMInfo>;
   validateRequest(modelInfo: LLMInfo, options: LLMResponseOptions): Promise<void>;
   complete(
@@ -92,7 +94,7 @@ export class LocalLLMChatProviderService {
 
     await adapter.validateRequest(modelInfo, options);
 
-    const messages = await this.mapMessages(options);
+    const messages = await this.mapMessages(options, adapter);
     const completionRequest = this.createCompletionRequest(adapter, modelInfo, options);
 
     if (options.toolExecutionContext?.executionSession) {
@@ -155,7 +157,7 @@ export class LocalLLMChatProviderService {
 
     await adapter.validateRequest(modelInfo, options);
 
-    const messages = await this.mapMessages(options);
+    const messages = await this.mapMessages(options, adapter);
     const createStream = (
       nextMessages: readonly ChatCompletionMessageParam[],
       _model: string,
@@ -213,7 +215,7 @@ export class LocalLLMChatProviderService {
       const modelInfo = await adapter.getModelInfo(options.model);
 
       await adapter.validateRequest(modelInfo, options);
-      const messages = await this.mapMessages(options);
+      const messages = await this.mapMessages(options, adapter);
 
       yield* executeProviderChatEvents({
         messages,
@@ -250,7 +252,7 @@ export class LocalLLMChatProviderService {
 
     await adapter.validateRequest(modelInfo, options);
 
-    const messages = await this.mapMessages(options);
+    const messages = await this.mapMessages(options, adapter);
     const completionRequest = this.createCompletionRequest(adapter, modelInfo, options);
     const maximumIterations = this.configService.getNumber(
       "ai.llm.options.maxToolCallIterations",
@@ -357,12 +359,12 @@ export class LocalLLMChatProviderService {
   }
 
   private async mapMessages(
-    options: LLMResponseOptions,
+    options: LLMResponseOptions, adapter: LocalLLMChatAdapter,
   ): Promise<ChatCompletionMessageParam[]> {
     const messages = await transformAndMapMessages(
       options.messages,
       this.messageTransformer,
-      this.messageMapper,
+      adapter.inputMapper ?? this.messageMapper,
     );
 
     if (options.instructions) {
