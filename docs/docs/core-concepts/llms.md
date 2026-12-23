@@ -83,7 +83,7 @@ The following routes are available in the bundled catalog.
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
-| Abliteration AI | `ABLITERATION_AI_API_KEY` | [Abliterated Model, Large v2, and Large Flash](#abliteration-ai) through the Responses API |
+| Abliteration AI | `ABLITERATION_AI_API_KEY` | [Arlen-1, Abliterated Model, Large v2, and Large Flash](#abliteration-ai) through the Responses API |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | MiniMax | `MINIMAX_API_KEY` | [MiniMax models through the Responses API](../using-gaia/minimax.md#chat) |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
@@ -152,11 +152,14 @@ GAIA reads the project catalog and offers the supported models that are ready an
 
 | Model | GAIA ID | Input |
 | --- | --- | --- |
+| Arlen-1 | `abliteration/arlen-1` | Text and images |
 | Abliterated Model | `abliteration/abliterated-model` | Text and images |
 | Abliterated Large v2 | `abliteration/abliterated-model-large-v2` | Text |
 | Abliterated Large Flash | `abliteration/abliterated-model-large-flash` | Text and images |
 
-All three use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
+[Arlen-1](https://docs.abliteration.ai/models) requires a Global project key. Its 1,048,576-token context is shared between input and output. GAIA reads the output limit from your project catalog. Choose `none`, `low`, `high` (the provider default), or `max` for reasoning effort.
+
+All supported models use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
 
 ## Empero
 
