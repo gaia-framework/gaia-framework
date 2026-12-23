@@ -80,6 +80,49 @@ does not bypass authorizations. A disconnected client can reopen the Run.
    attempt retrieved the note. It does not establish that the worker acted on
    it. Ask for an accepted finding when the reviewer must use a result.
 
+### Try a workshop decision from start to finish
+
+In the web app, open **Agent Teams**, choose **Create team** and name it
+Workshop review. Add three roles named Capacity, Catering and Reviewer.
+Choose **Hybrid** under **Execution strategy**. Use **Add template task**
+three times and set up the following graph.
+
+| Task key | Role | Prerequisites | Instructions and evidence to return |
+| --- | --- | --- | --- |
+| `seats` | Capacity | None | Count everyone including crew. Report total seats, occupied seats and spare seats. |
+| `meals` | Catering | None | Include crew meals and the flat fee. Report the subtotal, total and remaining budget. |
+| `review` | Reviewer | `seats` and `meals` | Recalculate both findings. Flag any disagreement and recommend whether to proceed. |
+
+To try messaging, first enable `runs.subagents.teams.messaging` on the
+server. Check **Allow peer messages** on both `seats` and `meals`. Ask
+Capacity to send its headcount to `meals` while both are running. Give both
+workers the attendance figures so neither has to wait for a note.
+
+Save the team, select a lead model with tool support and choose **Start team
+chat**. Send this request:
+
+> Use the saved Workshop review plan. We have 72 guests and 4 crew members,
+> 10 tables seating 8 each, meals at $12 per person, a single $52 delivery
+> fee and a $1,000 budget. Include crew in both checks. Publish the calculations
+> as findings when you accept each check. Have the reviewer verify both before
+> giving me a go or no-go decision.
+
+Open **Agent team** on the reply and verify the handoff:
+
+- **Plan** shows the two eligible checks. They can overlap if worker capacity
+  permits. The review needs both checks accepted, even if both workers finished.
+- **Agents** opens each worker's conversation. Compare its calculation with
+  the accepted finding in **Workspace**. Expect 76 people, 80 seats, 4 spare
+  seats, a $912 meal subtotal, $964 total and $36 left over.
+- **Activity** shows any peer notes. If the checks did not overlap, a missing
+  note is expected. The reviewer still gets the accepted findings.
+
+If no tasks appear, check **Inspect run** for `team_plan` and confirm the
+saved team was selected before sending the request. If the review stays
+blocked, check each prerequisite for pending approval, a budget pause or
+a result awaiting acceptance. If you request a revision, assign the next
+attempt explicitly.
+
 ## Save a task graph
 
 Open **Agent Teams** to save roles and optional tasks. Choose a saved Assistant
