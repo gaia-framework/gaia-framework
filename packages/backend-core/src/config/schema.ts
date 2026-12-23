@@ -2104,6 +2104,15 @@ const LlmProvidersSchema = z.object({
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   minimax: MiniMaxProvider.optional(),
   empero: EmperoProvider.optional(),
+  silkcompute: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.url({ protocol: /^https$/ }).refine(value => {
+      const url = URL.parse(value);
+      return url !== null && !url.username && !url.password && !/[?#]/.test(value);
+    }, "Expected an HTTPS API base URL without credentials, query or fragment").default("https://api.silkcompute.com"),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Silk Compute is enabled",
+  }).optional(),
   abliteration: Enabled.extend({
     apiKey: z.string().optional(),
     apiUrl: z.url({ protocol: /^https$/ }).default('https://api.abliteration.ai/v1'),

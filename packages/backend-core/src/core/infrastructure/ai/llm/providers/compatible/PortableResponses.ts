@@ -1,5 +1,5 @@
 import type { Responses } from 'openai/resources/responses/responses.js';
-import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
+import { classifyAIExecutionFailure, createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 
 export function portableRequest(request: Responses.ResponseCreateParamsNonStreaming) {
   const tools = request.tools?.filter(tool => tool.type === 'function');
@@ -28,7 +28,10 @@ export function validatePortableResponse(response: Pick<Responses.Response, 'sta
   }
 }
 
-export async function* portableStream(events: AsyncIterable<Responses.ResponseStreamEvent>) {
+export async function* portableStream(
+  events: AsyncIterable<Responses.ResponseStreamEvent>,
+  displayEvent?: (event: Responses.ResponseStreamEvent) => Responses.ResponseStreamEvent,
+) {
   let completed = false;
 
   for await (const event of events) {
@@ -45,10 +48,18 @@ export async function* portableStream(events: AsyncIterable<Responses.ResponseSt
       completed = true;
     }
 
-    yield event;
+    yield displayEvent ? displayEvent(event) : event;
   }
 
   if (!completed) {
     throw createAIExecutionFailure('llm_response_incomplete');
   }
+}
+
+export function normalizeResponsesError(error: unknown): Error {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+  if (status === 401) return createAIExecutionFailure('provider_authentication_failed');
+  if (status === 402 || status === 403) return createAIExecutionFailure('provider_access_denied');
+  if (status === 404) return createAIExecutionFailure('provider_model_unavailable');
+  return createAIExecutionFailure(classifyAIExecutionFailure(error).code);
 }

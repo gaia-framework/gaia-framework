@@ -1,5 +1,6 @@
 import type { Responses } from 'openai/resources/responses/responses.js';
-import { classifyAIExecutionFailure, createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
+import { createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
+import { displayReasoningEvent } from '../compatible/ResponsesDisplay.js';
 import { toOpenAIResponsesInputItems } from '../openai/responses/OpenAIResponsesCheckpointCodec.js';
 
 export function miniMaxRequest(
@@ -43,13 +44,6 @@ export function validateMiniMaxResponse(
     item.content.some(part => part.type === 'output_text' && part.text)
   ));
   if (!hasAnswer) throw createAIExecutionFailure('llm_response_incomplete');
-}
-
-// Keep original reasoning items and IDs for tool replay. GAIA's display pipeline consumes summaries.
-export function miniMaxDisplayOutput(output: Responses.ResponseOutputItem[]): Responses.ResponseOutputItem[] {
-  return output.map(item => item.type === 'reasoning' && !item.summary?.length && item.content?.length
-    ? { ...item, summary: item.content.map(part => ({ type: 'summary_text', text: part.text })) }
-    : item);
 }
 
 export function replayMiniMaxToolTurn(
@@ -113,22 +107,8 @@ export async function* miniMaxStream(
 
     if (event.type === 'error') throw createAIExecutionFailure('llm_response_incomplete');
 
-    if (event.type === 'response.reasoning_text.delta') {
-      yield { ...event, type: 'response.reasoning_summary_text.delta' as const, summary_index: event.content_index };
-    } else if (event.type === 'response.reasoning_text.done') {
-      yield { ...event, type: 'response.reasoning_summary_text.done' as const, summary_index: event.content_index };
-    } else {
-      yield event;
-    }
+    yield displayReasoningEvent(event);
   }
 
   throw createAIExecutionFailure('llm_response_incomplete');
-}
-
-export function normalizeMiniMaxError(error: unknown): Error {
-  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
-  if (status === 401) return createAIExecutionFailure('provider_authentication_failed');
-  if (status === 402 || status === 403) return createAIExecutionFailure('provider_access_denied');
-  if (status === 404) return createAIExecutionFailure('provider_model_unavailable');
-  return createAIExecutionFailure(classifyAIExecutionFailure(error).code);
 }

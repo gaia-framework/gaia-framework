@@ -129,9 +129,9 @@ describe('built-in language model registration', () => {
     sinon.assert.calledOnceWithExactly(getModelInfo, model);
   });
 
-  it('registers Abliteration independently with the shared tool approval coordinator', () => {
+  for (const id of ['abliteration', 'silkcompute']) it(`registers ${id} independently with the shared tool approval coordinator`, () => {
     const config = sinon.createStubInstance(ConfigService);
-    config.getOptionalBoolean.withArgs('ai.llm.providers.abliteration.enabled').returns(true);
+    config.getOptionalBoolean.withArgs(`ai.llm.providers.${id}.enabled`).returns(true);
     const container = new Container();
     container.bind(CoreTypes.ConfigService).toConstantValue(config);
 
@@ -142,7 +142,7 @@ describe('built-in language model registration', () => {
 
     registerBuiltInLLMProviders(container, config);
     const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
-    assert.deepEqual(providers.map(provider => provider.id), ['abliteration']);
+    assert.deepEqual(providers.map(provider => provider.id), [id]);
     assert.equal(hasToolCoordinator(providers[0]), true);
   });
 

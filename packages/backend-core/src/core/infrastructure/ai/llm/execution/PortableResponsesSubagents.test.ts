@@ -7,6 +7,7 @@ import { hasToolCoordinator, supportsSubagentCoordination } from '../../../../do
 import { SubagentWaitSuspended } from '../../../../domain/errors/SubagentWaitSuspended.js';
 import { createRunExecutionSession } from '../../../../domain/services/runs/RunExecutionSession.test.fixture.js';
 import { AlibabaLLMProvider } from '../providers/alibaba/AlibabaLLMProvider.js';
+import { SilkComputeLLMProvider } from '../providers/silkcompute/SilkComputeLLMProvider.js';
 import { AbliterationLLMProvider } from '../providers/abliteration/AbliterationLLMProvider.js';
 import { EmperoLLMProvider } from '../providers/empero/EmperoLLMProvider.js';
 import { HuggingFaceLLMProvider } from '../providers/huggingface/HuggingFaceLLMProvider.js';
@@ -27,7 +28,7 @@ describe('Portable Responses delegated execution', () => {
   } as unknown as ConfigService;
 
   for (const Provider of [AlibabaLLMProvider, AbliterationLLMProvider, EmperoLLMProvider, HuggingFaceLLMProvider,
-    MiniMaxLLMProvider, PerplexityLLMProvider, RequestyLLMProvider]) {
+    MiniMaxLLMProvider, PerplexityLLMProvider, RequestyLLMProvider, SilkComputeLLMProvider]) {
     it(`${Provider.name} keeps the approval coordinator, tool selection, budget cap and checkpoint on both call paths`, async () => {
       const pause = new SubagentWaitSuspended(['child'], 'tool_wait', undefined, 'any');
       const suspended = sinon.stub().callsFake(async function* () { yield* []; throw pause; });

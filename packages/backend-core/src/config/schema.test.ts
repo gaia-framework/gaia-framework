@@ -1384,6 +1384,20 @@ describe("BackendConfigSchema", () => {
     expect(providers?.["ollama-cloud"]?.defaultContextLength).to.equal(32_768);
   });
 
+  it("requires a key for Silk Compute and validates its HTTPS endpoint", () => {
+    const config = (silkcompute: Record<string, unknown>) => BackendConfigSchema.parse({
+      database: { type: "sqlite", sqlite: { filename: ":memory:" } },
+      cache: { redis: { enabled: false } },
+      ai: { llm: { providers: { silkcompute } } },
+    }).ai?.llm?.providers?.silkcompute;
+    expect(config({ enabled: false })?.apiUrl).to.equal("https://api.silkcompute.com");
+    expect(() => config({ enabled: true, apiKey: " " })).to.throw("An API key is required");
+    expect(config({ enabled: true, apiKey: " sample " })?.apiKey).to.equal("sample");
+    for (const apiUrl of ["http://insecure.test", "https://a:b@example.org", "https://example.org/?key=test", "bad"]) {
+      expect(() => config({ enabled: false, apiUrl })).to.throw(ZodError);
+    }
+  });
+
   it("requires a Z.ai key when enabled and validates the API base URL and retry limits", () => {
     const config = (zai: Record<string, unknown>) => BackendConfigSchema.parse({
       database: { type: "sqlite", sqlite: { filename: ":memory:" } },
