@@ -114,7 +114,9 @@
 .team-library-picker .btn,
 .team-library .btn-primary { min-height: 2.625rem; padding-inline: 1rem; border-radius: .65rem; }
 .team-library .form-select { color-scheme: inherit; }
-.dark .team-library .form-select, .team-editor.dark .form-select {
+.dark .team-library .form-select,
+.team-editor.dark .form-select,
+:is(.subagent-drawer, .subagent-embedded).dark :is(.team-plan-picker, .team-panel .form-select) {
   --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23d5d5d5' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
 }
 .team-template-summary {
