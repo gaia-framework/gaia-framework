@@ -19,7 +19,7 @@ interface ModelCatalogCacheEntry {
 
 const explicitHostedRoutes = [
   'abliteration/', 'alibaba/', 'amazon/', 'huggingface/', 'empero/', 'minimax/', 'ollama-cloud/',
-  'opencode/', 'perplexity/', 'requesty/', 'togetherai/', 'zai/',
+  'opencode/', 'perplexity/', 'requesty/', 'silkcompute/', 'togetherai/', 'zai/',
 ];
 const isExplicitHostedRoute = (model: string) => explicitHostedRoutes.some(prefix => model.startsWith(prefix));
 

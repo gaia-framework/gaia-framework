@@ -1,3 +1,5 @@
+import { displayReasoningText } from '../compatible/ResponsesDisplay.js';
+import { normalizeResponsesError } from '../compatible/PortableResponses.js';
 import { inject, injectable } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import type { Responses } from 'openai/resources/responses/responses.js';
@@ -14,10 +16,8 @@ import { prepareOpenAIResponsesInput } from '../openai/responses/OpenAIResponses
 import { resolveOpenAIResponseSettings } from '../openai/responses/OpenAIResponseSettingsPolicy.js';
 import { MiniMaxCatalog, miniMaxProfile } from './MiniMaxCatalog.js';
 import {
-  miniMaxDisplayOutput,
   miniMaxRequest,
   miniMaxStream,
-  normalizeMiniMaxError,
   replayMiniMaxToolTurn,
   validateMiniMaxResponse,
 } from './MiniMaxResponses.js';
@@ -81,8 +81,8 @@ export class MiniMaxLLMProvider extends BaseLLMProvider {
       baseURL: this.baseURL,
       signal: options.abortSignal,
       requestPolicy: miniMaxRequest,
-      normalizeError: normalizeMiniMaxError,
-      displayOutput: miniMaxDisplayOutput,
+      normalizeError: normalizeResponsesError,
+      displayOutput: displayReasoningText,
       replayToolTurn: replayMiniMaxToolTurn,
       reconcileCompletedText: true,
       validateResponse: (response: Responses.Response) => validateMiniMaxResponse(response, info.providerModel),

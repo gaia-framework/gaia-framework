@@ -16,6 +16,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [MiniMax](#minimax)
 - [Requesty](#requesty) and [Requesty images](#requesty-images)
 - [Perplexity](#perplexity)
+- [Silk Compute](#silk-compute)
 - [Together AI](#together-ai)
 - [OpenCode](#opencode)
 - [Z.ai](#zai)
@@ -66,6 +67,7 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - OpenRouter
 - [Perplexity](#perplexity)
 - [Requesty](#requesty)
+- [Silk Compute](#silk-compute)
 - [Together AI](#together-ai)
 - xAI
 
@@ -94,6 +96,7 @@ The following routes are available in the bundled catalog.
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Silk Compute | `SILK_COMPUTE_API_KEY` | [Live catalog](#silk-compute) through the Responses API |
 | Z.ai | `Z_AI_API_KEY` | [GLM 5.4](#zai) through Z.ai Chat Completions |
 | Perplexity | `PERPLEXITY_API_KEY` | Agent API models discovered through the Responses-compatible endpoint, with optional cited web search |
 | Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
@@ -235,6 +238,22 @@ Pass `search_domain_filter` to limit results to domains, subdomains, paths or to
 ```
 
 Both features are disabled by default and can be enabled independently. `PERPLEXITY_API_URL` defaults to `https://api.perplexity.ai`. Set it only for a trusted HTTPS endpoint that may receive the API key.
+
+## Silk Compute
+
+Set these variables on the backend and restart it. Use the API root for the base URL.
+
+```dotenv
+SILK_COMPUTE_LLM_PROVIDER_ENABLED=true
+SILK_COMPUTE_API_KEY=your-project-key
+SILK_COMPUTE_API_URL=https://api.silkcompute.com
+```
+
+Choose **Silk Compute** in the chat model picker or specify an ID such as `silkcompute/glm-5.4-uncensored`. GAIA refreshes the [model list](https://silkcompute.com/docs/models) on demand every five minutes. It reads each model's context window, output limit and [reasoning levels](https://silkcompute.com/docs/reasoning) from the catalog. Reasoning counts toward the output budget.
+
+GAIA sends conversation history to the [stateless Responses API](https://silkcompute.com/docs/anthropic-and-responses) with `store: false`. Both buffered and streaming chat support GAIA function tools and approvals. Silk does not provide hosted tools or stored response IDs.
+
+The catalog omits input modalities. GAIA enables images for the verified Kimi K3.1 Pro variants, DeepSeek V4.1 Flash 1214 Uncensored, GLM-5.3 Flash Uncensored, GLM-5.4 Uncensored, Hy4 Uncensored and Qwen4 35B A3B Uncensored. Other routes default to text. Video is disabled because Silk drops video on Responses and still bills the request.
 
 ## Together AI
 

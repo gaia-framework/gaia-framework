@@ -137,6 +137,7 @@ test('generated reference preserves literal bindings and distinguishes condition
     ['ai.llm.providers.ollama-cloud.apiKey', 'ai.llm.providers.ollama-cloud.enabled = true — An API key is required'],
     ['ai.llm.providers.amazon.apiKey', 'ai.llm.providers.amazon.enabled = true — An API key is required'],
     ['ai.llm.providers.zai.apiKey', 'ai.llm.providers.zai.enabled = true — An API key is required'],
+    ['ai.llm.providers.silkcompute.apiKey', 'ai.llm.providers.silkcompute.enabled = true — An API key is required'],
     ['ai.llm.providers.opencode.apiKey', 'ai.llm.providers.opencode.enabled = true — An API key is required'],
     ['ai.llm.providers.togetherai.apiKey', 'ai.llm.providers.togetherai.enabled = true — An API key is required'],
     [pool, 'workspace-execution.profiles.*.provider = "kubernetes"'],

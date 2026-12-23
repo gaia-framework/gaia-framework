@@ -377,6 +377,12 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("requesty/azure/model@eu"), { code: "run_model_unavailable" });
     });
 
+    it("rejects unavailable Silk Compute models without falling back", async () => {
+      setProviderId(providerMock1, "silkcompute");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("silkcompute/retired"), { code: "run_model_unavailable" });
+    });
+
     it("keeps an unavailable Abliteration route from falling back to another provider", async () => {
       setProviderId(providerMock1, "abliteration");
       providerMock1.isValidModel.resolves(false);

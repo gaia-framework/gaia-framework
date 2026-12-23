@@ -1,3 +1,4 @@
+import type { Responses } from 'openai/resources/responses/responses.js';
 import { classifyAIExecutionFailure, createAIExecutionFailure } from '../../../../../domain/errors/AIExecutionFailure.js';
 import { isResolvedImageContentItem } from '../../../../../domain/models/messages/ContentItemGuards.js';
 import type { LLMResponse, LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
@@ -25,6 +26,11 @@ export abstract class CatalogResponsesProvider extends BaseLLMProvider {
     private readonly streams: ResponsesApiStreamService,
     private readonly mapper: OpenAIResponsesApiMessageMapper,
     private readonly transformer: DefaultChatMessageTransformer,
+    private readonly policy: {
+      displayOutput?: (output: Responses.ResponseOutputItem[]) => Responses.ResponseOutputItem[];
+      displayEvent?: (event: Responses.ResponseStreamEvent) => Responses.ResponseStreamEvent;
+      normalizeError?: (error: unknown) => Error;
+    } = {},
   ) { super(); }
 
   async getModels() {
@@ -73,7 +79,8 @@ export abstract class CatalogResponsesProvider extends BaseLLMProvider {
       timeout: 120_000,
       requestPolicy: portableRequest,
       validateResponse: validatePortableResponse,
-      normalizeError: classifyAIExecutionFailure,
+      displayOutput: this.policy.displayOutput,
+      normalizeError: this.policy.normalizeError ?? classifyAIExecutionFailure,
     };
 
     const contextAdapter = createPortableResponsesContext(this.responses, params, transport, models, info);
@@ -107,7 +114,10 @@ export abstract class CatalogResponsesProvider extends BaseLLMProvider {
     const { params, models, transport } = await this.prepare(options);
 
     yield* this.streams.getResponseStream(
-      async request => portableStream(await this.responses.getResponseStream(request, transport, models)),
+      async request => portableStream(
+        await this.responses.getResponseStream(request, transport, models),
+        this.policy.displayEvent,
+      ),
       params,
       transport,
     );

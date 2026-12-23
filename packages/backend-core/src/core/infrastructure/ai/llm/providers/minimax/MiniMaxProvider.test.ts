@@ -4,7 +4,8 @@ import { ConfigService } from '@gaia-framework/config';
 import OpenAI from 'openai';
 import type { Responses } from 'openai/resources/responses/responses.js';
 import { MiniMaxLLMProvider } from './MiniMaxLLMProvider.js';
-import { miniMaxRequest, miniMaxDisplayOutput, miniMaxStream, validateMiniMaxResponse } from './MiniMaxResponses.js';
+import { displayReasoningText } from '../compatible/ResponsesDisplay.js';
+import { miniMaxRequest, miniMaxStream, validateMiniMaxResponse } from './MiniMaxResponses.js';
 import { hasToolCoordinator } from '../../../../../domain/services/runs/RunToolApprovalProviderCapability.js';
 import { createRunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.test.fixture.js';
 import { OpenAIResponsesApiService } from '../openai/responses/OpenAIResponsesApiService.js';
@@ -178,7 +179,7 @@ describe('MiniMax Responses', () => {
       summary: [],
       content: [{ type: 'reasoning_text', text: 'Considering the clues' }],
     };
-    assert.deepEqual(miniMaxDisplayOutput([item])[0], {
+    assert.deepEqual(displayReasoningText([item])[0], {
       ...item,
       summary: [{ type: 'summary_text', text: 'Considering the clues' }],
     });
