@@ -1,0 +1,156 @@
+rule_files:
+  - ../rules/gaia-team-alerts.yml
+evaluation_interval: 30s
+
+tests:
+  - name: Dispatch failures persist
+    interval: 30s
+    input_series:
+      - series: 'gaia_subagents_dispatch_failures_total'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GaiaSubagentDispatchFailures
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GaiaSubagentDispatchFailures
+        exp_alerts:
+          - exp_labels:
+              area: agent_teams
+              severity: warning
+            exp_annotations:
+              summary: Dispatch failures persist
+              description: Check worker queues and rejection policy. Five or more attempts failed in ten minutes.
+
+  - name: Suppress GaiaSubagentDispatchFailures under normal, paused, stale or incomplete conditions
+    interval: 30s
+    input_series:
+      - series: 'gaia_subagents_dispatch_failures_total'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GaiaSubagentDispatchFailures
+        exp_alerts: []
+
+  - name: Team backlog persists
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="ready_unpaused"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="ready_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_backlog{state="ready_unpaused"}'
+        values: '5x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GaiaTeamReadyBacklog
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GaiaTeamReadyBacklog
+        exp_alerts:
+          - exp_labels:
+              area: agent_teams
+              severity: warning
+            exp_annotations:
+              summary: Team backlog persists
+              description: Check scheduling capacity. At least five ready tasks and an oldest wait over five minutes.
+
+  - name: Suppress GaiaTeamReadyBacklog under normal, paused, stale or incomplete conditions
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="ready_unpaused"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="ready_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_backlog{state="ready_unpaused"}'
+        values: '0x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GaiaTeamReadyBacklog
+        exp_alerts: []
+
+  - name: Queued team worker delayed
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="queued_unpaused"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="queued_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_backlog{state="queued_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GaiaTeamDispatchStalled
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GaiaTeamDispatchStalled
+        exp_alerts:
+          - exp_labels:
+              area: agent_teams
+              severity: warning
+            exp_annotations:
+              summary: Queued team worker delayed
+              description: Check the worker queue and dispatch leases. A queued attempt is over five minutes old.
+
+  - name: Suppress GaiaTeamDispatchStalled under normal, paused, stale or incomplete conditions
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="queued_unpaused"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="queued_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_backlog{state="queued_unpaused"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GaiaTeamDispatchStalled
+        exp_alerts: []
+
+  - name: Resolved team awaits finalization
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="finalizing"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="finalizing"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_backlog{state="finalizing"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GaiaTeamFinalizationStalled
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GaiaTeamFinalizationStalled
+        exp_alerts:
+          - exp_labels:
+              area: agent_teams
+              severity: warning
+            exp_annotations:
+              summary: Resolved team awaits finalization
+              description: Check parent completion and reconciliation. External waits are excluded.
+
+  - name: Suppress GaiaTeamFinalizationStalled under normal, paused, stale or incomplete conditions
+    interval: 30s
+    input_series:
+      - series: 'gaia_agent_teams_oldest_seconds{state="finalizing"}'
+        values: '400+30x40'
+      - series: 'gaia_agent_teams_age_known_ratio{state="finalizing"}'
+        values: '0x40'
+      - series: 'gaia_agent_teams_backlog{state="finalizing"}'
+        values: '1x40'
+      - series: 'gaia_agent_teams_sample_time_seconds'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GaiaTeamFinalizationStalled
+        exp_alerts: []

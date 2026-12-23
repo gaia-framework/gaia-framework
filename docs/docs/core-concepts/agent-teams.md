@@ -157,6 +157,46 @@ Treat `subagent.team.updated` as a refresh hint. The event cursor is the board
 sequence, distinct from the Run stream sequence. Refresh on reconnect and
 after the parent finishes. The plan and task endpoints remain authoritative.
 
+## Inspect a team
+
+Open **Inspect run** on the lead's reply or select a team turn in **Inspect conversation**.
+The team view groups attempts under the tasks they served. Expand a task to see
+which prerequisites had to finish, when the worker started, the model and usage
+for each attempt, and the review history. A task can be blocked before it has
+a worker or reviewed more than once. Select an available attempt to inspect
+that child Run, then return to the lead. A missing child or incomplete history
+can leave gaps.
+
+The timeline measures admission through completion, including queue time and
+human waits. Peak concurrency counts overlapping assignments. Approval wait
+counts overlapping closed approval windows once within an attempt. Pending
+approvals stay separate. Review wait ends at the first recorded decision on an
+attempt. Dependency waits can overlap other work, so adding these intervals
+will not give the team's elapsed time.
+
+- Worker numbers are local to this team. A worker can serve multiple tasks.
+  Earlier Runs can lack worker numbers, role history or timings.
+- Requested revisions are a subset of worker usage. The inclusive tree total
+  already includes the lead and each measured child. Missing reports and
+  unpriced requests can leave costs incomplete.
+- Allowances come from the execution budget. Reserved capacity can exceed
+  measured usage. An omitted allowance is unknown or unconfigured.
+- Peer history shows when an assignment queued or retrieved a note. Retrieval
+  does not prove the worker used it. The inspector omits note bodies and
+  review reasons.
+
+The Run inspection API adds an optional `team` section and the conversation
+API adds an optional `team` summary per turn. Match each attempt's
+`childRunId` to a direct child in `tree.nodes` for model and usage data.
+Inspection timestamps use ISO 8601 in UTC and waits use milliseconds. A
+partial result can omit descendants, approval windows or decisions. The
+inspector limits approval and board-event history to 500 rows each.
+Evaluation exports retain the aggregate team outcomes and inclusive usage
+without identifiers or message text.
+
+See [Monitor Agent Teams](../using-gaia/metrics.md#monitor-agent-teams)
+for dashboards and alert definitions.
+
 ## Measure the trade-off
 
 Compare the same task using single-agent, standard and team modes. Keep the
@@ -199,6 +239,5 @@ and worker completion to a review decision. Missing timestamps are omitted.
 Use `gaia.agent_teams.retries` for new attempts. Dispatch and recovery expose
 `gaia.subagents.admission_to_dispatch` (seconds), `gaia.subagents.wait_skipped`
 and `gaia.subagents.resume_failures`. The board exposes individual attempt
-timestamps as Unix milliseconds. Read the child Run to distinguish time spent
-waiting for tool approval from execution time. Metric labels exclude prompts,
+timestamps as Unix milliseconds. Inspect a child Run to examine its approval events. Metric labels exclude prompts,
 note contents, owner IDs and task keys.

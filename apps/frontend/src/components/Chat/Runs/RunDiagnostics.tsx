@@ -69,7 +69,7 @@ export function Waterfall({ data }: Readonly<{ data: RunInspection }>) {
 
 type Tree = NonNullable<RunInspection['tree']>;
 
-function usageLabel(usage: Tree['usage']) {
+export function usageLabel(usage: Tree['usage']) {
   const counts = [];
   if (usage.inputTokens != null) counts.push(usage.inputTokens.toLocaleString() + ' in');
   if (usage.outputTokens != null) counts.push(usage.outputTokens.toLocaleString() + ' out');

@@ -1,6 +1,8 @@
 import { up as teamUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000100_agent_teams.js';
 import { up as waitUp } from '../../../../src/core/infrastructure/persistence/db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import 'reflect-metadata';
+import type { MetricsService } from '../../../../src/core/domain/ports/metrics/MetricsService.js';
+import { KnexSubagentRepository } from '../../../../src/core/infrastructure/persistence/repositories/subagents/KnexSubagentRepository.js';
 import { KnexAgentTeamRepository } from '../../../../src/core/infrastructure/persistence/repositories/subagents/KnexAgentTeamRepository.js';
 import { linkTeamAssignment } from '../../../../src/core/infrastructure/persistence/repositories/subagents/agentTeamFinalization.js';
 import assert from 'node:assert/strict';
@@ -42,7 +44,11 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
       table.uuid('runId').primary(); table.string('ownerId'); table.timestamp('expiresAt', { useTz: true });
     });
     await database.schema.createTable('subagent_waits', table => { table.uuid('parentRunId').primary(); table.string('userId'); });
-    await database.schema.alterTable('subagent_waits', table => table.bigInteger('timeoutAt').nullable());
+    await database.schema.alterTable('subagent_waits', table => {
+      table.bigInteger('timeoutAt').nullable();
+      table.timestamp('createdAt');
+      table.text('childRunIds');
+    });
     await database.schema.createTable('subagent_observations', table => {
       table.uuid('parentRunId'); table.uuid('childRunId'); table.string('userId');
     });
@@ -56,6 +62,7 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
     await waitUp(database);
     await database.schema.createTable('subagent_wait_runs', table => { table.uuid('parentRunId'); table.uuid('childRunId'); });
     await database.schema.createTable('subagent_reports', table => {
+      table.timestamp('createdAt');
       table.uuid('id').primary(); table.string('userId'); table.uuid('parentRunId'); table.uuid('childRunId'); table.string('deliveredBy');
     });
   });
@@ -71,6 +78,8 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
     const childRunId = randomUUID();
     const subagentId = randomUUID();
     const owner = { userId, rootRunId, actor: 'lead' as const };
+    const metrics = { isEnabled: () => true, setGauge: sinon.stub(), recordHistogram: sinon.stub() };
+    const sampler = new KnexAgentTeamRepository(database, metrics as unknown as MetricsService);
     const teams = new KnexAgentTeamRepository(database);
     await database('users').insert({ id: userId });
     await database('runs').insert({ id: rootRunId, userId, status: 'running' });
@@ -91,8 +100,23 @@ describe('Standalone delegated recovery through PostgreSQL JSONB', function () {
       }, subagentId, childRunId);
     });
 
+    await sampler.sampleHealth();
+    sinon.assert.calledWith(metrics.setGauge, 'gaia.agent_teams.workers', 1, { state: 'running' });
+    sinon.assert.calledWith(metrics.setGauge, 'gaia.agent_teams.backlog', 1, { state: 'assigned' });
     assert.deepEqual(await teams.reconcilePending(10), []);
-    await database('runs').where({ id: childRunId }).update({ status: 'completed', completedAt: new Date(), resultMessageId: randomUUID() });
+
+    const completedAt = new Date();
+    await database('runs').where({ id: childRunId }).update({ status: 'completed', completedAt, resultMessageId: randomUUID() });
+    await database('subagent_waits').insert({
+      userId, parentRunId: rootRunId, childRunIds: JSON.stringify([childRunId]), createdAt: new Date(+completedAt - 700),
+    });
+    await database('subagent_wait_runs').insert({ parentRunId: rootRunId, childRunId });
+
+    const workers = new KnexSubagentRepository(database, metrics as unknown as MetricsService);
+    assert.equal(await workers.isWaitReady(userId, rootRunId, new Date(+completedAt + 125), 'execution'), true);
+    sinon.assert.calledOnceWithExactly(metrics.recordHistogram, 'gaia.subagents.parent_wakeup', 0.125);
+    await database('subagent_wait_runs').where({ parentRunId: rootRunId }).delete();
+    await workers.clearWait(userId, rootRunId);
     const recovered = await Promise.all([teams.reconcilePending(10), teams.reconcilePending(10)]);
 
     assert.equal(recovered.flat().length, 1);

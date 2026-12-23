@@ -175,7 +175,7 @@ export interface SubagentRepository {
   selectWait(request: SubagentWaitRequest, authority?: RunExecutionAuthority): Promise<SubagentWaitSelection>;
   saveWaitDelivery(request: SubagentWaitRequest, delivery: SubagentWaitDelivery, authority?: RunExecutionAuthority): Promise<SubagentWaitDelivery>;
   parkWait(wait: SubagentWait, authority?: RunExecutionAuthority): Promise<void>;
-  isWaitReady(userId: string, parentRunId: string, now: Date): Promise<boolean>;
+  isWaitReady(userId: string, parentRunId: string, now: Date, source?: 'execution'): Promise<boolean>;
   getWait(userId: string, parentRunId: string): Promise<SubagentWait | undefined>;
   clearWait(userId: string, parentRunId: string): Promise<void>;
   listReadyWaits(now: Date, limit: number): Promise<SubagentWait[]>;

@@ -41,6 +41,7 @@ describe('Subagent preparation failure settlement', () => {
       admission, null!, null!, null!, policy, undefined, undefined, metrics as unknown as MetricsService);
     await dispatcher.dispatchAvailable();
     sinon.assert.calledOnce(metrics.recordHistogram);
+    sinon.assert.neverCalledWith(metrics.recordHistogram, 'gaia.subagents.parent_wakeup');
     sinon.assert.calledOnce(workers.markRunning);
     sinon.assert.calledTwice(admission.dispatch);
     const original = new Error('queue unavailable');

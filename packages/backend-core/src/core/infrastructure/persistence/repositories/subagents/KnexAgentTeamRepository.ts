@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import { sampleTeamHealth } from './teamHealth.js';
+import { TeamObserver } from './TeamObserver.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import CoreTypes from '../../../di/types.js';
 import type { AgentTeamRepository, PresetMutation } from '../../../../domain/ports/repositories/subagents/AgentTeamRepository.js';
 import { type AgentTeam, type TeamOperation, type TeamPreset, teamConflict, teamMissing } from '../../../../domain/models/subagents/AgentTeam.js';
@@ -23,7 +26,14 @@ function parse<T>(row: { data: string }): T {
 
 @injectable()
 export class KnexAgentTeamRepository implements AgentTeamRepository {
-  constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+  constructor(
+    @inject(CoreTypes.KnexClient) private readonly db: Knex,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
+  ) {}
+
+  async sampleHealth() {
+    if (this.metrics?.isEnabled?.()) await sampleTeamHealth(this.db, this.metrics);
+  }
 
   snapshot(userId: string, rootRunId: string) {
     return loadBoard(this.db, { userId, rootRunId });
@@ -38,7 +48,8 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
 
     return this.db.transaction(async trx => {
       const parent = await lockParent(trx, id);
-      const board = await reconcileBoard(trx, id, parent.status);
+      const observer = new TeamObserver(this.db, this.metrics);
+      const board = await reconcileBoard(trx, id, observer, parent.status);
       if (seen && board)
         await trx('subagent_boards').where(id).update({ seenRevision: board.revision, wakeRevision: null });
       return board;
@@ -74,7 +85,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       const board = await this.db.transaction(async trx => {
         const parent = await lockParent(trx, id);
         const before = await trx('subagent_boards').where(id).first('revision');
-        const result = await reconcileBoard(trx, id, parent.status);
+        const result = await reconcileBoard(trx, id, new TeamObserver(this.db, this.metrics, true), parent.status);
 
         return result?.revision !== before?.revision ? result : undefined;
       });
@@ -113,30 +124,31 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       const root = await trx('subagent_roots').where(id).first('admissionClosedAt');
       if (root?.admissionClosedAt) teamConflict('Team admissions have ended.');
 
-      const board = await reconcileBoard(trx, id, parent.status);
+      const observer = new TeamObserver(this.db, this.metrics);
+      const board = await reconcileBoard(trx, id, observer, parent.status);
       if (board && board.status !== 'active') teamConflict('The plan has closed.');
 
-      const commit = await this.apply(trx, op, board);
+      const commit = await this.apply(trx, op, observer, board);
       await receipt(trx, op, commit.result);
       return commit;
     });
   }
 
-  private async apply(trx: Knex.Transaction, op: TeamOperation, existing?: AgentTeam) {
+  private async apply(trx: Knex.Transaction, op: TeamOperation, observer: TeamObserver, existing?: AgentTeam) {
     const { userId, rootRunId, command, actor } = op;
     const id = { userId, rootRunId };
     const event = { actor, kind: command.kind };
 
     if (command.kind === 'plan' || command.kind === 'edit') {
       const board = planTeam(rootRunId, command, existing);
-      await saveBoard(trx, id, board, event);
+      await saveBoard(trx, id, board, observer, event);
       return { result: board, board };
     }
 
     const board = existing ?? teamMissing();
     if (command.kind === 'decide') {
       decide(board, command.key, command.decision);
-      await saveBoard(trx, id, board, {
+      await saveBoard(trx, id, board, observer, {
         ...event, taskKey: command.key, kind: command.decision.decision, reason: command.decision.reason,
       });
       return { result: board, board };
@@ -144,10 +156,15 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
 
     if (command.kind === 'assign') return teamConflict('Use transactional subagent admission.');
 
-    const notes = exchangeNotes(board, command, randomUUID(), new Date());
+    const now = new Date();
+    const queued = command.kind === 'inbox'
+      ? board.notes.filter(note => note.recipientRunId === command.runId && !note.deliveredAt)
+      : [];
+    const notes = exchangeNotes(board, command, randomUUID(), now);
+    observer.messages(trx, command.kind, queued.map(note => now.getTime() - Date.parse(note.createdAt)));
     if (!('notes' in notes) || notes.notes?.length) {
       const source = board.tasks.find(task => task.attempts.at(-1)?.childRunId === command.runId);
-      await saveBoard(trx, id, board, { ...event, taskKey: source?.key });
+      await saveBoard(trx, id, board, observer, { ...event, taskKey: source?.key });
     }
     return { result: notes, board };
   }

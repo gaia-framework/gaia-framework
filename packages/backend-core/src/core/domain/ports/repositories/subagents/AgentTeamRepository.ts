@@ -17,6 +17,7 @@ export interface AgentTeamRepository {
   /** Read-only export. Never acknowledges changes or attempts settlement. */
   snapshot(userId: string, rootRunId: string): Promise<AgentTeam | undefined>;
   get(userId: string, rootRunId: string, seen?: boolean): Promise<AgentTeam | undefined>;
+  sampleHealth?(): Promise<void>;
   reconcilePending(limit: number): Promise<AgentTeam[]>;
   events(userId: string, rootRunId: string, after: number, limit: number): Promise<{ items: unknown[]; nextCursor?: number }>;
   replay(operation: TeamOperation): Promise<unknown>;

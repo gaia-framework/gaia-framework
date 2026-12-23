@@ -46,6 +46,7 @@ export function conversationSummary(
 
     return {
       runId: row.id,
+      ...(row.team && { team: row.team }),
       status: row.status,
       createdAt: row.createdAt.toISOString(),
       completedAt: row.completedAt?.toISOString(),

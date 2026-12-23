@@ -1,4 +1,7 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import { TeamObserver } from './TeamObserver.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import type { Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import CoreTypes from '../../../di/types.js';
@@ -22,11 +25,24 @@ import { KnexSubagentScheduler } from './KnexSubagentScheduler.js';
 type Row = Record<string, unknown>;
 const decode = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
 
+function observedReadiness(row: Row, wait: SubagentWait, now: Date): Date | undefined {
+  if (row.missingClock || (row.editWake && wait.reason === 'tool_wait')) return;
+
+  const candidates = [wait.timeoutAt, row.reportAt, wait.matchMode === 'any' && row.firstUnseen,
+    !row.unfinished && row.lastCompletion].filter(Boolean).map(value => new Date(value as string | number).getTime());
+  const ready = Math.max(wait.createdAt.getTime(), Math.min(...candidates));
+
+  return ready <= now.getTime() ? new Date(ready) : undefined;
+}
+
 @injectable()
 export class KnexSubagentRepository implements SubagentRepository {
   private readonly scheduler = new KnexSubagentScheduler();
 
-  constructor(@inject(CoreTypes.KnexClient) private readonly db: Knex) {}
+  constructor(
+    @inject(CoreTypes.KnexClient) private readonly db: Knex,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
+  ) {}
 
   async assertExecutionBudgetActive(userId: string, runId: string, now: Date): Promise<void> {
     const run = await this.db('runs').where({ id: runId, userId }).first('id', 'rootRunId');
@@ -84,7 +100,7 @@ export class KnexSubagentRepository implements SubagentRepository {
 
       if (outstanding.length) return { kind: 'join', childRunIds: outstanding.map(row => String(row.runId)) };
 
-      const team = await agentTeamFinalization(trx, userId, parentRunId, now);
+      const team = await agentTeamFinalization(trx, userId, parentRunId, now, new TeamObserver(this.db, this.metrics));
       if (team) {
         const id = { userId, parentRunId };
         const prior = await trx('subagent_finalizations').where(id).first();
@@ -519,11 +535,30 @@ export class KnexSubagentRepository implements SubagentRepository {
     await this.db('subagent_waits').where({ userId, parentRunId }).del();
   }
 
-  async isWaitReady(userId: string, parentRunId: string, now: Date): Promise<boolean> {
-    const wait = await readySubagentWaits(this.db, now).where({ 'w.userId': userId, 'w.parentRunId': parentRunId }).first('w.checkpointId');
-    if (!wait?.checkpointId) return Boolean(wait);
+  async isWaitReady(userId: string, parentRunId: string, now: Date, source?: 'execution'): Promise<boolean> {
+    let observe = false;
+    recordTelemetry(() => { observe = source === 'execution' && this.metrics?.isEnabled?.() === true; });
 
-    return Boolean(await this.db('run_approval_checkpoints').where({ id: wait.checkpointId, runId: parentRunId, status: 'context_wait' }).first('id'));
+    const row = await readySubagentWaits(this.db, now, observe)
+      .where({ 'w.userId': userId, 'w.parentRunId': parentRunId })
+      .first(observe ? 'w.*' : 'w.checkpointId');
+    if (!row) return false;
+
+    if (row.checkpointId) {
+      const checkpoint = await this.db('run_approval_checkpoints')
+        .where({ id: row.checkpointId, runId: parentRunId, status: 'context_wait' }).first('id');
+      if (!checkpoint) return false;
+    }
+
+    // Polls, hints and re-dispatches can all see the same ready row. Only time the engine check.
+    if (observe) {
+      recordTelemetry(() => {
+        const ready = observedReadiness(row, this.wait(row), now);
+        if (ready) this.metrics?.recordHistogram('gaia.subagents.parent_wakeup', (now.getTime() - ready.getTime()) / 1000);
+      });
+    }
+
+    return true;
   }
 
   async listReadyWaits(now: Date, limit: number): Promise<SubagentWait[]> {
@@ -625,7 +660,7 @@ export class KnexSubagentRepository implements SubagentRepository {
       updatedAt: input.now,
     });
     const teamCommit = input.teamOperation
-      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId)
+      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId, new TeamObserver(this.db, this.metrics))
       : undefined;
 
     await this.updateSubagent(trx, row, { nextSequence: Number(row.nextSequence) + 1, latestRunId: input.runId }, input.now);

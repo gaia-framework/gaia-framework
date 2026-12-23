@@ -234,7 +234,7 @@ export class NativeRunEngine implements RunEngine {
     }
 
     if (run.statusDetail === 'waiting_for_subagents'
-      && !await this.subagents?.isReadyToResume(run.id, run.userId))
+      && !await this.subagents?.isReadyToResume(run.id, run.userId, 'execution'))
       return;
 
     if ((input.subagentCoordination || input.subagentBudget) && run.status === 'running')

@@ -30,6 +30,7 @@ interface ConversationCounts {
 }
 
 export interface ConversationTurn extends RunOverview, ConversationCounts {
+  team?: TeamTurnSummary;
   historyMessages?: number;
   inputContextTokens?: number;
 }
@@ -74,6 +75,61 @@ export interface RunDiagnostics {
   truncated: boolean;
 }
 
+export interface TeamTurnSummary {
+  status: string;
+  tasks: number;
+  accepted: number;
+  attempts: number;
+}
+
+export interface TeamInspection extends TeamTurnSummary {
+  partial: boolean;
+  startedAt?: string;
+  finishedAt?: string;
+  peakConcurrentAttempts?: number;
+  allowances: Array<{
+    resource: string;
+    limit: number;
+    used: number;
+    remaining: number;
+  }>;
+  assignments: Array<{
+    key: string;
+    role: string;
+    state: string;
+    dependsOn: string[];
+    dependencyWaitMs?: number;
+    reviews?: Array<{
+      decision: string;
+      actor: string;
+      attempt?: number;
+      decidedAt: string;
+    }>;
+    attempts: Array<{
+      attempt: number;
+      childRunId: string;
+      worker?: number;
+      role?: string;
+      status: string;
+      admittedAt?: string;
+      completedAt?: string;
+      decision?: string;
+      decidedAt?: string;
+      reviewWaitMs?: number;
+      approvalWaitMs?: number;
+      pendingApproval?: boolean;
+      revisionRequested: boolean;
+    }>;
+  }>;
+  messages: Array<{
+    senderRunId: string;
+    recipientRunId: string;
+    queuedAt: string;
+    retrievedAt?: string;
+    status: 'pending' | 'retrieved' | 'unretrieved' | 'unknown';
+  }>;
+}
+
 export interface RunInspectionUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -93,6 +149,7 @@ export type RunInspectionEvent = { at: string } & (
 
 /** Metadata from retained records for a single Run. Child usage is never rolled into parent totals. */
 export interface RunInspection extends RunOverview {
+  team?: TeamInspection;
   diagnostics?: RunDiagnostics;
   feedback?: RunFeedback;
   feedbackEnabled?: boolean;

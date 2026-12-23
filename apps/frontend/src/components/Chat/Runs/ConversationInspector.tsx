@@ -120,6 +120,12 @@ function TurnList({ data, inspect, comparison, compare }: TurnProps) {
                   </span>
                 )}
                 <small>{counts.join(' · ')}</small>
+                {turn.team && (
+                  <small className="conversation-inspector__changes">
+                    Agent team · {turn.team.status} · {turn.team.accepted}/{turn.team.tasks} accepted ·{' '}
+                    {turn.team.attempts} {turn.team.attempts === 1 ? 'attempt' : 'attempts'}
+                  </small>
+                )}
                 <TurnCost usage={usage} />
                 {changes && <small className="conversation-inspector__changes">Changed {changes}</small>}
                 <ChevronRightIcon aria-hidden="true" fontSize="small" />

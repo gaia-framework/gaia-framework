@@ -22,6 +22,16 @@ const page = {
 describe('Conversation inspector', () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it('marks only team turns and links to their run', async () => {
+    const team = { tasks: 3, accepted: 2, attempts: 4, status: 'partial' };
+    service.getConversationInspection.mockResolvedValue({ ...page, turns: [{ ...turn, team }, page.turns[1]] });
+    service.getRunInspection.mockResolvedValue({ ...turn, context: {}, gaps: [], timeline: [] });
+    render(<ConversationInspector conversationId="chat" onClose={vi.fn()} />);
+
+    fireEvent.click(await screen.findByText(/Agent team · partial · 2\/3 accepted · 4 attempts/));
+    expect(service.getRunInspection).toHaveBeenCalledWith(turn.runId, expect.any(AbortSignal));
+  });
+
   it('scopes totals and gaps to the current page and restores the comparison when returning from a run', async () => {
     service.getConversationInspection.mockResolvedValueOnce(page)
       .mockResolvedValueOnce({ ...page, turns: [], nextBefore: undefined }).mockResolvedValueOnce(page);

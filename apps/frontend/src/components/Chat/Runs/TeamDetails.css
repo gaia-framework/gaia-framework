@@ -1,0 +1,161 @@
+.run-inspector .team-detail {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.team-detail small {
+  display: block;
+  color: var(--source-muted);
+}
+
+.team-detail__tasks {
+  margin-block: 12px 6px;
+  border: 1px solid var(--source-border);
+  border-radius: 12px;
+  padding-inline: 14px;
+}
+
+.team-detail__tasks > details + details {
+  border-block-start: 1px solid var(--source-border);
+}
+
+.team-detail__tasks summary {
+  padding-block: 10px;
+}
+
+.team-detail__tasks summary span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-detail__tasks .run-inspector__outcome[data-status="accepted"] {
+  color: var(--run-success);
+}
+
+.team-detail__tasks .run-inspector__outcome[data-status="pending"],
+.team-detail__tasks .run-inspector__outcome[data-status="blocked"] {
+  color: var(--run-wait);
+}
+
+.team-detail__tasks .run-inspector__outcome {
+  max-width: 45%;
+}
+
+.team-detail__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.team-detail__list li {
+  margin-top: 12px;
+}
+
+.team-detail__attempt {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--source-border);
+}
+
+.team-detail__reviews {
+  list-style: none;
+  padding: 8px 10px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: var(--source-hover);
+  font-size: 0.81rem;
+}
+
+.team-detail__reviews li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  align-items: baseline;
+}
+
+.team-detail__reviews li + li {
+  margin-top: 4px;
+}
+
+.team-detail__reviews time {
+  margin-inline-start: auto;
+}
+
+.run-inspector .team-detail__attempt .MuiButton-root {
+  color: var(--source-accent);
+  margin-inline-start: -8px;
+}
+
+.run-inspector .team-detail__timeline-link.MuiButton-root {
+  color: var(--source-accent);
+  text-align: start;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: -8px;
+  padding-block: 5px;
+  font-size: inherit;
+}
+
+.team-detail__budget {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  gap: 2px 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  margin-top: 8px;
+}
+
+.team-detail__usage {
+  margin: 12px 0;
+}
+
+.team-detail__usage > div {
+  display: grid;
+  grid-template-columns: minmax(95px, 27%) minmax(0, 1fr);
+  gap: 3px 12px;
+  padding-block: 6px;
+}
+
+.team-detail__usage > div:last-child {
+  border-top: 1px solid var(--source-border);
+  font-weight: 600;
+}
+
+.team-detail__usage dd {
+  margin: 0;
+  color: var(--source-muted);
+}
+
+.team-detail__track {
+  margin-top: 5px;
+  border-radius: 4px;
+  background: var(--source-hover);
+  overflow: hidden;
+}
+
+.team-detail__track span {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  min-width: 2px;
+  background: var(--source-accent);
+}
+
+@container (max-width: 370px) {
+  .team-detail__usage > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .team-detail__reviews time {
+    flex-basis: 100%;
+  }
+
+  .team-detail__tasks {
+    padding-inline: 10px;
+  }
+
+  .team-detail__attempt {
+    padding-inline-start: 8px;
+  }
+}

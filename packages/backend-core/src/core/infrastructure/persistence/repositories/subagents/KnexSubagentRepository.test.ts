@@ -959,12 +959,18 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
 
     // Keep assignment construction, admission, dispatch, review and finalization real.
     // The fixture supplies the saved preferences and the worker's terminal Run result.
-    const telemetry = () => ({ incrementCounter: sinon.stub(), recordHistogram: sinon.stub() });
+    const telemetry = () => ({
+      isEnabled: () => true,
+      setGauge: sinon.stub(),
+      incrementCounter: sinon.stub(),
+      recordHistogram: sinon.stub(),
+    });
 
     function openTeam(preset?: { roles: { key: string; name: string }[] }, diagnostics = telemetry(),
       publish = sinon.stub(), enabled = true) {
-      repository = new KnexSubagentRepository(db);
-      const boards = new KnexAgentTeamRepository(db);
+      const observer = diagnostics as unknown as MetricsService;
+      repository = new KnexSubagentRepository(db, observer);
+      const boards = new KnexAgentTeamRepository(db, observer);
       const config = sinon.createStubInstance(ConfigService);
       config.getOptional.withArgs('runs.subagents.teams.messaging').returns(true);
       const runs = sinon.createStubInstance(RunRepositoryImpl);
@@ -1046,6 +1052,98 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       expect(await command(request, id)).to.deep.equal(first);
       return first;
     }
+
+    it('samples held work separately and clears the backlog after completion', async () => {
+      const metrics = telemetry();
+      const sampler = new KnexAgentTeamRepository(db, metrics as unknown as MetricsService);
+      service = openTeam(undefined, metrics);
+
+      const sample = async () => {
+        metrics.setGauge.resetHistory();
+        await sampler.sampleHealth();
+      };
+
+      const gauge = (name: string, value: number, state: string) => {
+        sinon.assert.calledWith(metrics.setGauge, 'gaia.agent_teams.' + name, value, { state });
+      };
+
+      await command(plan, 'plan');
+      await sample();
+      gauge('backlog', 1, 'ready_unpaused');
+      gauge('age_known', 1, 'ready');
+
+      await db('runs').where({ id: 'root' }).update({ statusDetail: 'waiting_for_approval' });
+      await sample();
+      gauge('backlog', 1, 'ready');
+      gauge('backlog', 0, 'ready_unpaused');
+
+      await db('runs').where({ id: 'root' }).update({ statusDetail: null });
+      const worker = await dispatch(await assignment('A'));
+      await sample();
+      gauge('workers', 1, 'running');
+      gauge('backlog', 0, 'ready');
+      gauge('backlog', 1, 'assigned');
+
+      await db('runs').where({ id: worker.childRunId }).update({ statusDetail: 'cancelling' });
+      await sample();
+      gauge('workers', 1, 'cancelling');
+      gauge('workers', 0, 'queued');
+      gauge('backlog', 0, 'queued_unpaused');
+
+      await db('runs').where({ id: worker.childRunId }).update({ statusDetail: null });
+      await settle(worker);
+      await service.repair();
+      await sample();
+      gauge('backlog', 1, 'review');
+      await review('A');
+      await sample();
+      gauge('backlog', 1, 'finalizing');
+      await repository.beginParentFinalization('owner', 'root', new Date(), {
+        eventId: 'finished', message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] },
+      });
+      await sample();
+      gauge('backlog', 1, 'finalizing');
+
+      await db('runs').where({ id: 'root' }).update({ status: 'completed' });
+      await service.repair();
+      await service.repair();
+      await sample();
+      gauge('backlog', 0, 'finalizing');
+      sinon.assert.calledWith(metrics.setGauge, 'gaia.agent_teams.active', 0);
+      expect(metrics.incrementCounter.withArgs('gaia.agent_teams.completed', 1, { outcome: 'complete' }).callCount).to.equal(1);
+      sinon.assert.calledWith(metrics.recordHistogram, 'gaia.agent_teams.phase.duration', sinon.match.number, { phase: 'finalization' });
+    });
+
+    it('reports committed note retrieval once per message and unread notes on worker completion', async () => {
+      const metrics = telemetry();
+      service = openTeam(undefined, metrics);
+      await command({
+        ...plan, tasks: tasks.slice(0, 2), roles: [...plan.roles, { key: 'B', name: 'Second' }],
+      }, 'plan');
+
+      const a = await dispatch(await assignment('A'));
+      const b = await dispatch(await assignment('B'));
+      const note = { to: 'B', text: 'Private note' };
+      await service.notes('owner', a.childRunId, 'first', note);
+      await service.notes('owner', a.childRunId, 'first', note);
+      await service.notes('owner', b.childRunId, 'check');
+      await service.notes('owner', b.childRunId, 'check');
+      await service.notes('owner', b.childRunId, 'empty');
+      await service.notes('owner', b.childRunId, 'second', { ...note, to: 'A' });
+      await settle(a);
+      await service.repair();
+
+      const messages = metrics.incrementCounter.withArgs('gaia.agent_teams.messages');
+      expect(messages.args.map(args => args.slice(1))).to.deep.equal([
+        [1, { outcome: 'queued' }],
+        [1, { outcome: 'retrieved' }],
+        [1, { outcome: 'queued' }],
+        [1, { outcome: 'unretrieved' }],
+      ]);
+      expect(metrics.incrementCounter.withArgs('gaia.agent_teams.empty_inboxes', 1).callCount).to.equal(1);
+      sinon.assert.calledWith(metrics.recordHistogram, 'gaia.agent_teams.phase.duration', sinon.match.number, { phase: 'retrieval' });
+      expect(JSON.stringify(metrics.incrementCounter.args)).not.to.contain(note.text);
+    });
 
     it('counts each committed command once across races, sequential replays and a genuine worker retry', async () => {
       const metrics = telemetry();
@@ -1841,6 +1939,17 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     expect(await repository.listReadyWaits(now, 10)).to.deep.equal([]);
     await db('runs').whereIn('id', ['run-a', 'run-b']).update({ status: 'completed' });
     expect((await repository.listReadyWaits(now, 10)).map(wait => wait.parentRunId)).to.deep.equal(['parent']);
+    const metrics = { isEnabled: () => true, recordHistogram: sinon.stub() };
+    const observed = new KnexSubagentRepository(db, metrics as unknown as MetricsService);
+    expect(await observed.isWaitReady('owner', 'parent', now, 'execution')).to.equal(true);
+    sinon.assert.notCalled(metrics.recordHistogram);
+    await db('runs').whereIn('id', ['run-a', 'run-b']).update({ completedAt: now });
+    await db('runs').where({ id: 'run-b' }).update({ completedAt: later });
+    await observed.listReadyWaits(later, 10);
+    await observed.isWaitReady('owner', 'parent', later);
+    sinon.assert.notCalled(metrics.recordHistogram);
+    await observed.isWaitReady('owner', 'parent', new Date(+later + 250), 'execution');
+    sinon.assert.calledOnceWithExactly(metrics.recordHistogram, 'gaia.subagents.parent_wakeup', 0.25);
     await repository.clearWait('owner', 'parent');
     await repository.parkWait({
       userId: 'owner',
@@ -1850,6 +1959,8 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       timeoutAt: later
     });
     expect((await repository.listReadyWaits(later, 10)).map(wait => wait.parentRunId)).to.deep.equal(['timeout']);
+    await observed.isWaitReady('owner', 'timeout', later, 'execution');
+    sinon.assert.calledWithExactly(metrics.recordHistogram, 'gaia.subagents.parent_wakeup', 0);
     await repository.clearWait('owner', 'timeout');
     expect(await db('subagent_wait_runs')).to.deep.equal([]);
   });

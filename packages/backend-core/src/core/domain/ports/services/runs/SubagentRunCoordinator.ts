@@ -18,7 +18,7 @@ export interface SubagentRunCoordinator {
   reserveModelRequest(runId: string, userId: string, maxTokens?: number, requestId?: string, reviewModel?: string): Promise<string | undefined>;
   settleModelRequest(runId: string, userId: string, reservationId: string, usage?: SubagentModelUsage): Promise<void>;
   getOutstandingChildRunIds(runId: string, userId: string): Promise<string[]>;
-  isReadyToResume(runId: string, userId: string): Promise<boolean>;
+  isReadyToResume(runId: string, userId: string, source?: 'execution'): Promise<boolean>;
   notifyWaitRegistered?(runId: string, userId: string): Promise<void>;
   park(runId: string, userId: string, childRunIds: readonly string[], reason: 'tool_wait' | 'join',
     matchMode: 'any' | 'all', checkpointId: string, authority?: RunExecutionAuthority, decisionRevision?: number): Promise<void>;

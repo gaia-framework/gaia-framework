@@ -11,7 +11,7 @@ const selectionLimit = 400;
 type Selection = Pick<SubagentWaitSelection, 'childRunIds' | 'hasMore'>;
 
 /** Shared by the dispatch sweep, per-parent readiness and persistent recovery before pagination. */
-export function readySubagentWaits(db: Knex, now: Date): Knex.QueryBuilder {
+export function readySubagentWaits(db: Knex, now: Date, observe = false): Knex.QueryBuilder {
   const children = db('subagent_wait_runs as d')
     .leftJoin('runs as child', 'child.id', 'd.childRunId')
     .whereRaw('?? = ??', ['d.parentRunId', 'w.parentRunId']);
@@ -26,10 +26,23 @@ export function readySubagentWaits(db: Knex, now: Date): Knex.QueryBuilder {
   const edits = db('subagent_boards as b').whereRaw('?? = ??', ['b.rootRunId', 'w.parentRunId'])
     .whereRaw('?? = ??', ['b.userId', 'w.userId']).whereNotNull('b.wakeRevision').where('b.status', 'active');
 
-  return db('subagent_waits as w').where(q => q.where('w.timeoutAt', '<=', now.getTime())
+  const query = db('subagent_waits as w').where(q => q.where('w.timeoutAt', '<=', now.getTime())
     .orWhereNotExists(unfinished).orWhereExists(reports)
     .orWhere(any => any.where('w.matchMode', 'any').whereExists(newResults))
     .orWhere(board => board.where('w.reason', 'tool_wait').whereExists(edits)));
+
+  if (!observe) return query;
+
+  // Only project clocks when the engine checks a single parent for resumption. Never time an edit wake from a child's clock.
+  return query.select({
+    lastCompletion: children.clone().max('child.completedAt'),
+    firstUnseen: newResults.clone().min('child.completedAt'),
+    reportAt: reports.clone().min('p.createdAt'),
+    editWake: edits.clone().select('b.wakeRevision').limit(1),
+    unfinished: unfinished.clone().select('d.childRunId').limit(1),
+    missingClock: children.clone().whereIn('child.status', terminal).whereNull('child.completedAt')
+      .select('d.childRunId').limit(1),
+  });
 }
 
 function key(request: SubagentWaitRequest) {

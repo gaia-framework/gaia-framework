@@ -41,7 +41,12 @@ async function conversationRoots(db: Knex, userId: string, conversationId: strin
   }
 
   return query.leftJoin('run_execution_snapshots as s', 's.runId', 'r.id')
+    .leftJoin('subagent_boards as board', join => join.on('board.rootRunId', 'r.id').andOn('board.userId', 'r.userId'))
     .select('r.id', 'r.status', 'r.createdAt', 'r.completedAt', 's.inspectionVersions',
+      'board.status as teamStatus',
+      field(db, 'board.data', 'observation.tasks', 'tasks'),
+      field(db, 'board.data', 'observation.accepted', 'accepted'),
+      field(db, 'board.data', 'observation.attempts', 'attempts'),
       initialContext(db),
       field(db, 's.payload', 'model', 'model'),
       field(db, 's.payload', 'trimmedMessageHistory', 'historyMessages', true))
@@ -71,6 +76,14 @@ export async function readConversation(
       inputContextTokens: counter(row.inputContextTokens),
       historyMessages: counter(row.historyMessages),
       versions: readVersions(row.inspectionVersions),
+      ...(row.teamStatus && row.tasks != null && {
+        team: {
+          status: row.teamStatus,
+          tasks: Number(row.tasks),
+          accepted: Number(row.accepted),
+          attempts: Number(row.attempts),
+        },
+      }),
     }));
     const rootIds = roots.map(row => row.id);
     const descendants = await db('runs').where({ userId }).whereIn('rootRunId', rootIds)
