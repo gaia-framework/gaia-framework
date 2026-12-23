@@ -1,4 +1,6 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
+import { KnexRunEventSequenceGenerator } from '../../../events/run-events/KnexRunEventSequenceGenerator.js';
+import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import type { Knex } from 'knex';
 import { RunEventDao } from '../RunEventDao.js';
 import { RunEvent } from '../../../../domain/models/runs/RunEvent.js';
@@ -18,6 +20,7 @@ export class KnexRunEventDao implements RunEventDao {
     @inject(CoreTypes.KnexClient) knexClient: Knex,
     @inject(CoreTypes.MediaReferenceRecorder)
     private readonly mediaReferenceRecorder: MediaReferenceRecorder,
+    @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
   ) {
     this.knexClient = knexClient;
   }
@@ -25,6 +28,24 @@ export class KnexRunEventDao implements RunEventDao {
   async findById(runId: string, eventId: string): Promise<RunEvent | null> {
     const row = await this.knexClient('run_events').where({ runId, id: eventId }).first();
     return row ? this.fromPersistenceRow(row as RunEvent) : null;
+  }
+
+  async appendOnce(event: Omit<RunEvent, 'sequence'>): Promise<RunEvent> {
+    assertNoResolvedMediaForPersistence(event.payload);
+    const { runId, id } = event;
+    const latest = await this.getLatestSequence(runId);
+    return this.knexClient.transaction(async trx => {
+      // The upsert locks the run's allocator through commit. A competing outbox
+      // publisher must see the winner before it can reserve another sequence.
+      const sequences = new KnexRunEventSequenceGenerator(trx, this.metrics);
+      await sequences.initialize(runId, latest);
+      const existing = await trx('run_events').where({ runId, id }).first();
+      if (existing) return this.fromPersistenceRow(existing as RunEvent);
+
+      const stored = { ...event, sequence: await sequences.next(runId) };
+      await this.insertWithReferences(trx, stored);
+      return stored;
+    });
   }
 
   async append(event: RunEvent): Promise<void> {
@@ -36,10 +57,12 @@ export class KnexRunEventDao implements RunEventDao {
       return;
     }
 
-    await this.knexClient.transaction(async trx => {
-      await trx('run_events').insert(this.toPersistenceRow(event));
-      await this.mediaReferenceRecorder.addReferences(trx, 'run_event', event.id, event.payload);
-    });
+    await this.knexClient.transaction(trx => this.insertWithReferences(trx, event));
+  }
+
+  private async insertWithReferences(trx: Knex.Transaction, event: RunEvent): Promise<void> {
+    await trx('run_events').insert(this.toPersistenceRow(event));
+    await this.mediaReferenceRecorder.addReferences(trx, 'run_event', event.id, event.payload);
   }
 
   async appendMany(events: RunEvent[]): Promise<void> {

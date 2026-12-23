@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { expect } from 'chai';
 import createKnex, { type Knex } from 'knex';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
@@ -59,6 +60,22 @@ describe('KnexRunEventDao', () => {
       table.unique(['mediaId', 'ownerType', 'ownerId', 'contentPathHash']);
     });
   }
+
+  it('does not consume sequence numbers on retries or failed progress writes', async () => {
+    await knex.schema.createTable('run_event_sequences', table => {
+      table.string('runId').primary();
+      table.integer('lastSequence').notNullable();
+    });
+    const input = event();
+    const repeated = await Promise.all([dao.appendOnce(input), dao.appendOnce(input)]);
+    expect(repeated.map(row => row.sequence)).to.deep.equal([1, 1]);
+    const recorder = new KnexMediaReferenceRecorder();
+    recorder.addReferences = async () => { throw new Error('failed references'); };
+    useRecorder(recorder);
+    await assert.rejects(dao.appendOnce({ ...input, id: 'retry' }), /failed references/);
+    useRecorder(new KnexMediaReferenceRecorder());
+    expect((await dao.appendOnce({ ...input, id: 'retry' })).sequence).to.equal(2);
+  });
 
   it('persists reference-free events with one atomic statement and retains sequence uniqueness', async () => {
     useRecorder(new KnexMediaReferenceRecorder());
