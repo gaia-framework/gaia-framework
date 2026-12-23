@@ -959,7 +959,10 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
 
     // Keep assignment construction, admission, dispatch, review and finalization real.
     // The fixture supplies the saved preferences and the worker's terminal Run result.
-    function openTeam(preset?: { roles: { key: string; name: string }[] }) {
+    const telemetry = () => ({ incrementCounter: sinon.stub(), recordHistogram: sinon.stub() });
+
+    function openTeam(preset?: { roles: { key: string; name: string }[] }, diagnostics = telemetry(),
+      publish = sinon.stub(), enabled = true) {
       repository = new KnexSubagentRepository(db);
       const boards = new KnexAgentTeamRepository(db);
       const config = sinon.createStubInstance(ConfigService);
@@ -967,7 +970,7 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       const runs = sinon.createStubInstance(RunRepositoryImpl);
       runs.getById.callsFake(async id => (await db('runs').where({ id }).first()) ?? null);
       const policy = sinon.createStubInstance(SubagentPolicyResolver);
-      policy.teamsEnabled.returns(true);
+      policy.teamsEnabled.returns(enabled);
       policy.teamLimits.returns(limits);
       policy.isEnabled.returns(true);
       policy.resolveWorkerLimits.returns({ maxConcurrent: 2, maxTotal: 4 });
@@ -977,10 +980,10 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       }) } as unknown as RunExecutionSnapshotRepository;
       const chat = { userId: 'owner', delegation: { enabled: true, mode: 'team' } };
       const conversations = { getConversationById: sinon.stub().resolves(chat) } as unknown as ConversationRepository;
-      const metrics = { incrementCounter: sinon.stub(), recordHistogram: sinon.stub() } as unknown as MetricsService;
+      const metrics = diagnostics as unknown as MetricsService;
       const events = { append: sinon.stub(), list: sinon.stub().resolves([]) } as unknown as RunEventRepository;
       const sequences = { initialize: sinon.stub(), next: sinon.stub().resolves(1) } as unknown as RunEventSequenceGenerator;
-      const bus = { publish: sinon.stub() } as unknown as RunEventBus;
+      const bus = { publish } as unknown as RunEventBus;
       const workers = new SubagentAppService(repository, runs, snapshots, null!, null!, config,
         events, sequences, bus, policy, metrics);
       const messages = { getMessage: sinon.stub().resolves({
@@ -1015,7 +1018,7 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
 
     async function settle({ childRunId }: TeamReceipt, status = 'completed') {
       const resultMessageId = status === 'completed' ? 'result-' + childRunId : null;
-      await db('runs').where({ id: childRunId }).update({ status, resultMessageId });
+      await db('runs').where({ id: childRunId }).update({ status, resultMessageId, completedAt: new Date() });
       await repository.settleRun('owner', childRunId, new Date());
       await repository.markObservedRunIds('owner', 'root', [childRunId]);
     }
@@ -1032,6 +1035,81 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
         },
       }, decision + '-' + key);
     }
+
+    const plan = {
+      kind: 'plan' as const, objective: 'Check ranges', tasks: [tasks[0]], roles: [{ key: 'A', name: 'Worker' }],
+    };
+
+    async function race(request: TeamRequest, id: string) {
+      const [first, second] = await Promise.all([command(request, id), command(request, id)]);
+      expect(second).to.deep.equal(first);
+      expect(await command(request, id)).to.deep.equal(first);
+      return first;
+    }
+
+    it('counts each committed command once across races, sequential replays and a genuine worker retry', async () => {
+      const metrics = telemetry();
+      const publish = sinon.stub();
+      service = openTeam(undefined, metrics, publish);
+      await race(plan, 'plan');
+      const request = await assignment('A');
+      await race(request, 'dispatch-A');
+      const first = await dispatch(request);
+      await settle(first);
+      const task = taskFor(await board(), 'A');
+      await race({ kind: 'decide', key: 'A', decision: {
+        expectedTaskRevision: task.revision, childRunId: first.childRunId, attempt: 1,
+        decision: 'revise', reason: 'Check upper bound',
+      } }, 'revise');
+      const retry = await assignment('A');
+      retry.assignment.expectedBindingRevision = 2;
+      const next = await race(retry, 'retry') as TeamReceipt;
+      expect(next.attempt).to.equal(2);
+      expect(next.subagentId).to.equal(first.subagentId);
+      expect(next.childRunId).not.to.equal(first.childRunId);
+      expect(taskFor(await board(), 'A').attempts).to.have.length(2);
+      const count = (name: string) => metrics.incrementCounter.withArgs('gaia.agent_teams.' + name).callCount;
+      expect(count('commands')).to.equal(4);
+      expect(count('decisions')).to.equal(1);
+      expect(count('retries')).to.equal(1);
+      expect(count('rejected')).to.equal(0);
+      expect(metrics.recordHistogram.withArgs('gaia.agent_teams.command.duration').callCount).to.equal(4);
+      expect(metrics.recordHistogram.withArgs('gaia.agent_teams.phase.duration').callCount).to.equal(3);
+      expect(publish.callCount).to.equal(6);
+    });
+
+    it('keeps a committed receipt available when notification and diagnostic publishing both fail', async () => {
+      const metrics = telemetry();
+      metrics.incrementCounter.throws(new Error('metrics unavailable'));
+      const publish = sinon.stub().rejects(new Error('event bus unavailable'));
+      service = openTeam(undefined, metrics, publish);
+      const saved = await command(plan, 'plan');
+      expect(await command(plan, 'plan')).to.deep.equal(saved);
+      sinon.assert.calledOnce(publish);
+      sinon.assert.calledWith(metrics.incrementCounter, 'gaia.agent_teams.notification_failures');
+    });
+
+    it('counts rejected validations and policy checks once and preserves errors when telemetry is down', async () => {
+      const metrics = telemetry();
+      metrics.incrementCounter.throws(new Error('diagnostic failure'));
+      metrics.recordHistogram.throws(new Error('diagnostic failure'));
+      service = openTeam(undefined, metrics, sinon.stub(), false);
+      await expectCode(command(plan, 'disabled'), 'team_disabled');
+      const publish = sinon.stub();
+      service = openTeam(undefined, metrics, publish);
+      await expectCode(command({ ...plan, roles: [{ key: 'A', name: 'X' }, { key: 'A', name: 'Y' }] }, 'duplicate'),
+        'invalid_team_request');
+      await command(plan, 'start');
+      const receipt = await dispatch(await assignment('A'));
+      await settle(receipt);
+      await service.repair();
+      await review('A');
+      expect(taskFor(await board(), 'A').state).to.equal('accepted');
+      await expectCode(command(plan, 'second'), 'team_revision_conflict');
+      expect(metrics.incrementCounter.withArgs('gaia.agent_teams.rejected').callCount).to.equal(3);
+      sinon.assert.calledWith(metrics.recordHistogram, 'gaia.agent_teams.phase.duration');
+      sinon.assert.called(publish);
+    });
 
     it('preserves the preset role on edits and rejects a different specialist', async () => {
       service = openTeam({ roles: [{ key: 'A', name: 'Pinned analyst' }] });

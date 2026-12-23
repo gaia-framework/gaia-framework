@@ -7,6 +7,8 @@ import type { RunExecutionSnapshotRepository } from '../../../domain/ports/repos
 import type { LoggerService } from '../../../domain/ports/services/LoggerService.js';
 import type { SubagentAppService } from './SubagentAppService.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
+import { strict as assert } from 'node:assert';
+import type { MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
 import { SubagentDispatchService } from './SubagentDispatchService.js';
 import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
 import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
@@ -14,6 +16,39 @@ import { defaultSubagentScheduling } from '../../../domain/models/subagents/Suba
 import type { StartRunInput } from '../../../domain/services/runs/RunEngine.js';
 
 describe('Subagent preparation failure settlement', () => {
+  it('dispatches and resumes even when telemetry throws and preserves the original resume error', async () => {
+    const lease = { subagent: { parentRunId: 'parent' }, admission: { createdAt: new Date() } };
+    const workers = {
+      claimNextDispatch: sinon.stub().resolves(undefined).onFirstCall().resolves(lease),
+      renewDispatch: sinon.stub().resolves(true),
+      prepareReadyForDispatch: sinon.stub().resolves(true),
+      markRunning: sinon.stub().resolves(),
+      listReadyWaits: sinon.stub().resolves(['early', 'ready'].map(parentRunId => ({ userId: 'owner', parentRunId }))),
+    };
+    const runs = { getById: sinon.stub().callsFake(async id => ({
+      id, userId: 'owner', status: 'running', statusDetail: id === 'ready' ? 'waiting_for_subagents' : undefined,
+    })) };
+    const snapshots = { getByRunId: sinon.stub().resolves({ input: { runId: 'parent' } }) };
+    const admission = {
+      prepare: sinon.stub().resolves({ runId: 'child' }), dispatch: sinon.stub().resolves(),
+      cancel: sinon.stub(), reject: sinon.stub(),
+    };
+    const metrics = { incrementCounter: sinon.stub().throws(), recordHistogram: sinon.stub().throws() };
+    const policy = sinon.createStubInstance(SubagentPolicyResolver);
+    policy.resolveScheduling.returns(defaultSubagentScheduling);
+    const dispatcher = new SubagentDispatchService(workers as unknown as SubagentRepository,
+      runs as unknown as RunRepository, snapshots as unknown as RunExecutionSnapshotRepository,
+      admission, null!, null!, null!, policy, undefined, undefined, metrics as unknown as MetricsService);
+    await dispatcher.dispatchAvailable();
+    sinon.assert.calledOnce(metrics.recordHistogram);
+    sinon.assert.calledOnce(workers.markRunning);
+    sinon.assert.calledTwice(admission.dispatch);
+    const original = new Error('queue unavailable');
+    admission.dispatch.rejects(original);
+    await assert.rejects(dispatcher.dispatchAvailable(), error => error === original);
+    sinon.assert.calledWith(metrics.incrementCounter, 'gaia.subagents.resume_failures');
+  });
+
   for (const kind of ['permanent', 'transient', 'parent_cancelled'])
     it(`settles ${kind} preparation according to canonical authority and retry policy`, async () => {
       const lease = {

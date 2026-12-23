@@ -6,7 +6,7 @@ import { MessageMoreActions } from '../MessageMoreActions';
 import { RunStatusRow } from './RunStatusRow';
 import { RunInspector } from './RunInspector';
 
-const service = vi.hoisted(() => ({ getRunInspection: vi.fn(), rateRun: vi.fn() }));
+const service = vi.hoisted(() => ({ getRunInspection: vi.fn(), getRunEvaluationSample: vi.fn(), rateRun: vi.fn() }));
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ runChatService: service }) }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 
@@ -29,6 +29,7 @@ const example: RunInspection = {
 
 describe('Run inspector', () => {
   beforeEach(() => {
+    service.getRunEvaluationSample.mockReset();
     service.getRunInspection.mockReset().mockResolvedValue(example);
   });
 
@@ -103,7 +104,24 @@ describe('Run inspector', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('copies only the selected ID and downloads a sanitized local sample', async () => {
+  it('aborts pending exports on close and never falls back to local evidence on failure', async () => {
+    service.getRunEvaluationSample.mockRejectedValueOnce(new Error('private')).mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<RunInspector runId={example.runId} onClose={vi.fn()} />);
+    const button = screen.getByRole('button', { name: 'Export evaluation sample' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText('Could not export this sample.')).toBeVisible();
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    unmount();
+    expect(service.getRunEvaluationSample.mock.calls[1][1].aborted).toBe(true);
+  });
+
+  it('copies only the selected ID and downloads a sanitized server sample', async () => {
+    service.getRunEvaluationSample.mockResolvedValueOnce({
+      version: 1, status: 'completed', durationMs: 3000, partial: false, approvals: [], children: [],
+      tools: [{ tool: 'custom_1', status: 'completed', input: 'private' }],
+    });
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, 'writeText');
     const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -118,7 +136,8 @@ describe('Run inspector', () => {
     await user.click(screen.getByRole('button', { name: 'Copy Loki query' }));
     expect(clipboard).toHaveBeenLastCalledWith('{service_name=~".+"} | gaia_run_id = "private-run"');
     await user.click(screen.getByRole('button', { name: 'Export evaluation sample' }));
-    expect(download).toHaveBeenCalledOnce();
+    expect(service.getRunEvaluationSample).toHaveBeenCalledWith(example.runId, expect.any(AbortSignal));
+    await waitFor(() => expect(download).toHaveBeenCalledOnce());
     const sample = await (url.mock.calls[0][0] as Blob).text();
     expect(sample).not.toContain('private');
     expect(sample).not.toContain(example.admissionTraceId);

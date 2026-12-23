@@ -58,6 +58,7 @@ export async function linkTeamAssignment(trx: Knex.Transaction, op: TeamOperatio
   await trx('subagent_board_pending').insert({ rootRunId, childRunId: runId });
   await saveBoard(trx, id, board, { actor, kind: 'assigned', taskKey: command.key });
   await receipt(trx, op, result);
+  return { result, board };
 }
 
 /** Authoritative Run status wins even if the worker died before publishing its settlement. */

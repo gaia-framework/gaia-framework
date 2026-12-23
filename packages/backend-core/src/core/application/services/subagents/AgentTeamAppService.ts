@@ -6,8 +6,11 @@ import type { MessageRepository } from '../../../domain/ports/repositories/conve
 import type { RunRepository } from '../../../domain/ports/repositories/runs/RunRepository.js';
 import type { MediaRepository } from '../../../domain/ports/repositories/media/MediaRepository.js';
 import type { RunExecutionSnapshotRepository } from '../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js';
-import type { AgentTeamRepository, PresetMutation, TeamReceipt } from '../../../domain/ports/repositories/subagents/AgentTeamRepository.js';
+import type { AgentTeamRepository, PresetMutation } from '../../../domain/ports/repositories/subagents/AgentTeamRepository.js';
 import type { AssistantService } from '../../../domain/services/assistants/AssistantService.js';
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import { SubagentStateError } from '../../../domain/models/subagents/Subagent.js';
+import { AppError } from '../../../../shared/types/errorTypes.js';
 import type { MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
 import { checkUnique, selectAssignment } from '../../../domain/services/subagents/AgentTeamPlan.js';
 import {
@@ -23,6 +26,12 @@ export type TeamRequest = Exclude<TeamCommand, { kind: 'plan' }> | Omit<Extract<
 
 function hash(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function rejectionCode(error: unknown) {
+  if (error instanceof TeamError || error instanceof SubagentStateError) return error.code;
+  if (error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500) return 'request_rejected';
+  return undefined;
 }
 
 @injectable()
@@ -43,7 +52,7 @@ export class AgentTeamAppService {
 
   async repair() {
     for (const board of await this.boards.reconcilePending(25)) {
-      this.metrics.incrementCounter('gaia.agent_teams.reconciled', 1, { status: board.status });
+      recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.reconciled', 1, { status: board.status }));
       if (board.status === 'active') await this.notify(board.rootRunId, board.revision);
     }
   }
@@ -101,6 +110,18 @@ export class AgentTeamAppService {
   }
 
   async command(userId: string, root: string, request: TeamRequest, key: string, actor: TeamOperation['actor'] = 'owner') {
+    try {
+      return await this.applyCommand(userId, root, request, key, actor);
+    } catch (error) {
+      const code = rejectionCode(error);
+      if (code) {
+        recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.rejected', 1, { operation: request.kind, code }));
+      }
+      throw error;
+    }
+  }
+
+  private async applyCommand(userId: string, root: string, request: TeamRequest, key: string, actor: TeamOperation['actor']) {
     const snapshot = await this.snapshots.getByRunId(root);
     if (snapshot?.input.userId !== userId) teamMissing();
     const settings = snapshot.input.agentTeam;
@@ -126,40 +147,25 @@ export class AgentTeamAppService {
       throw new TeamError('team_notes_disabled', 'Notes are not available for this assignment.');
 
     const started = performance.now();
-    const result = await this.execute(op);
+    const { result, board } = command.kind === 'assign' ? await this.assign(op, command) : await this.boards.execute(op);
+    if (!board) return result;
+
     const labels = { operation: command.kind, actor };
 
-    this.metrics.incrementCounter('gaia.agent_teams.commands', 1, labels);
-    this.metrics.recordHistogram('gaia.agent_teams.command.duration', (performance.now() - started) / 1000, labels);
+    recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.commands', 1, labels));
+    recordTelemetry(() => this.metrics.recordHistogram('gaia.agent_teams.command.duration', (performance.now() - started) / 1000, labels));
     if (command.kind === 'decide') {
-      this.metrics.incrementCounter('gaia.agent_teams.decisions', 1, { decision: command.decision.decision, actor });
+      recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.decisions', 1, { decision: command.decision.decision, actor }));
     }
 
-    // A lost notification is recoverable from the ordered event cursor and cannot roll back the command.
-    const board = command.kind === 'assign' || command.kind === 'send' || command.kind === 'inbox'
-      ? await this.boards.get(userId, root) : result as AgentTeam;
-
-    if (board) {
-      recordTeamTiming(this.metrics, board, command);
-      await this.notify(root, board.revision);
-    }
-
+    recordTelemetry(() => recordTeamTiming(this.metrics, board, command));
+    await this.notify(root, board.revision);
     return result;
-  }
-
-  private async execute(op: TeamOperation) {
-    try {
-      return await (op.command.kind === 'assign' ? this.assign(op, op.command) : this.boards.execute(op));
-    } catch (error) {
-      if (error instanceof TeamError)
-        this.metrics.incrementCounter('gaia.agent_teams.rejected', 1, { operation: op.command.kind, code: error.code });
-      throw error;
-    }
   }
 
   private async notify(root: string, revision: number) {
     await this.workers.publishTeamUpdate(root, revision).catch(() => {
-      this.metrics.incrementCounter('gaia.agent_teams.notification_failures', 1);
+      recordTelemetry(() => this.metrics.incrementCounter('gaia.agent_teams.notification_failures', 1));
     });
   }
 
@@ -221,7 +227,24 @@ export class AgentTeamAppService {
       throw new TeamError('team_evidence_missing', 'An input is no longer available. Revise the selection.');
   }
 
-  private async assign(op: TeamOperation, command: Extract<TeamCommand, { kind: 'assign' }>): Promise<TeamReceipt> {
+  private async assign(op: TeamOperation, command: Extract<TeamCommand, { kind: 'assign' }>) {
+    try {
+      const accepted = await this.admitAssignment(op, command);
+      if (accepted.teamCommit) return accepted.teamCommit;
+    } catch (error) {
+      // Another caller may have advanced the board since our initial receipt lookup.
+      if (!rejectionCode(error)) throw error;
+      const result = await this.boards.replay(op);
+      if (result === undefined) throw error;
+      return { result, board: undefined };
+    }
+
+    const result = await this.boards.replay(op);
+    if (result === undefined) teamConflict('The assignment receipt is missing. Inspect the plan before retrying.');
+    return { result, board: undefined };
+  }
+
+  private async admitAssignment(op: TeamOperation, command: Extract<TeamCommand, { kind: 'assign' }>) {
     const { userId, rootRunId, idempotencyKey } = op;
     const board = await this.boards.get(userId, rootRunId) ?? teamMissing();
     const { task, role, findings } = selectAssignment(board, command.key, command.assignment);
@@ -232,14 +255,12 @@ export class AgentTeamAppService {
     if (text.length > 32_000) teamInvalid('Shorten the assignment or select fewer findings.');
 
     if (role.subagentId) {
-      await this.workers.createRun(userId, role.subagentId, [{ type: 'text', text }], idempotencyKey, rootRunId, op, messaging);
-    } else {
-      await this.workers.spawn(userId, rootRunId, { name: role.name, assistantId: role.assistantId, task: text }, idempotencyKey, op, messaging);
+      return this.workers.admitFollowUp(userId, role.subagentId, [{ type: 'text', text }], idempotencyKey, rootRunId, op, messaging);
     }
 
-    const result = await this.boards.replay(op);
-    if (!result) teamConflict('The assignment receipt is missing. Inspect the plan before retrying.');
-    return result as TeamReceipt;
+    return this.workers.admitWorker(userId, rootRunId, {
+      name: role.name, assistantId: role.assistantId, task: text,
+    }, idempotencyKey, op, messaging);
   }
 
   private assignmentText(board: AgentTeam, key: string, instructions: string, acceptance: string, findings: TeamFinding[], messaging: boolean) {

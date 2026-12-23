@@ -25,6 +25,7 @@ export interface SubagentAdmissionResult {
   subagent: Subagent;
   admission: SubagentAdmission;
   replayed: boolean;
+  teamCommit?: import('./AgentTeamRepository.js').TeamCommit;
 }
 
 export interface SubagentDispatchLease {

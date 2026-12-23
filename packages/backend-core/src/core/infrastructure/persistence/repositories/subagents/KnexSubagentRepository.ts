@@ -624,15 +624,16 @@ export class KnexSubagentRepository implements SubagentRepository {
       createdAt: input.now,
       updatedAt: input.now,
     });
-    if (input.teamOperation) {
-      await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId);
-    }
+    const teamCommit = input.teamOperation
+      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId)
+      : undefined;
 
     await this.updateSubagent(trx, row, { nextSequence: Number(row.nextSequence) + 1, latestRunId: input.runId }, input.now);
 
     return {
       subagent: (await this.getWithin(trx, input.subagentId))!,
       admission: this.admission(admission),
+      ...(teamCommit && { teamCommit }),
       replayed: false
     };
   }

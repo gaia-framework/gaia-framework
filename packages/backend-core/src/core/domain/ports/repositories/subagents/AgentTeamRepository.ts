@@ -10,6 +10,9 @@ export interface TeamReceipt {
   attempt: number;
 }
 
+/** Only a fresh commit carries the board at its exact revision. Never part of the public receipt. */
+export type TeamCommit = { result: unknown; board: AgentTeam };
+
 export interface AgentTeamRepository {
   /** Read-only export. Never acknowledges changes or attempts settlement. */
   snapshot(userId: string, rootRunId: string): Promise<AgentTeam | undefined>;
@@ -17,7 +20,7 @@ export interface AgentTeamRepository {
   reconcilePending(limit: number): Promise<AgentTeam[]>;
   events(userId: string, rootRunId: string, after: number, limit: number): Promise<{ items: unknown[]; nextCursor?: number }>;
   replay(operation: TeamOperation): Promise<unknown>;
-  execute(operation: TeamOperation): Promise<unknown>;
+  execute(operation: TeamOperation): Promise<TeamCommit | { result: unknown; board?: never }>;
   presets(userId: string): Promise<TeamPreset[]>;
   changePreset(userId: string, key: string, hash: string, mutation: PresetMutation): Promise<TeamPreset | null>;
 }

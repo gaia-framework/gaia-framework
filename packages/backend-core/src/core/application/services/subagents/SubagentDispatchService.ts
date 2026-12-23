@@ -1,3 +1,4 @@
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@gaia-framework/config';
 import { inject, injectable, optional } from 'inversify';
@@ -76,11 +77,11 @@ export class SubagentDispatchService {
         try {
           await this.admission.dispatch(snapshot.input);
         } catch (error) {
-          this.metrics?.incrementCounter('gaia.subagents.resume_failures', 1);
+          recordTelemetry(() => this.metrics?.incrementCounter('gaia.subagents.resume_failures', 1));
           throw error;
         }
       } else {
-        this.metrics?.incrementCounter('gaia.subagents.wait_skipped', 1, { reason: snapshot ? 'not_waiting' : 'no_snapshot' });
+        recordTelemetry(() => this.metrics?.incrementCounter('gaia.subagents.wait_skipped', 1, { reason: snapshot ? 'not_waiting' : 'no_snapshot' }));
       }
     }
   }
@@ -130,7 +131,7 @@ export class SubagentDispatchService {
 
       const delay = Date.now() - lease.admission.createdAt?.getTime();
       if (Number.isFinite(delay) && delay >= 0)
-        this.metrics?.recordHistogram('gaia.subagents.admission_to_dispatch', delay / 1000);
+        recordTelemetry(() => this.metrics?.recordHistogram('gaia.subagents.admission_to_dispatch', delay / 1000));
 
       await this.admission.dispatch(input);
       await this.workers.markRunning(lease, new Date());

@@ -7,7 +7,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import CoreTypes from '../../../infrastructure/di/types.js';
-import type { SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
+import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
+import type { SubagentAdmissionResult, SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import type { RunRepository } from '../../../domain/ports/repositories/runs/RunRepository.js';
 import type { RunExecutionSnapshotRepository } from '../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js';
 import type { AssistantService } from '../../../domain/services/assistants/AssistantService.js';
@@ -90,7 +91,12 @@ export class SubagentAppService {
     @inject(CoreTypes.RunRecoveryProjectionService) @optional() private readonly projections?: RunRecoveryProjectionService,
   ) {}
 
-  async spawn(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string, teamOperation?: TeamOperation, messaging = false) {
+  async spawn(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string) {
+    const accepted = await this.admitWorker(userId, parentRunId, request, idempotencyKey);
+    return this.projectActivity(accepted.subagent);
+  }
+
+  async admitWorker(userId: string, parentRunId: string, request: SpawnSubagentRequest, idempotencyKey: string, teamOperation?: TeamOperation, messaging = false) {
     const name = typeof request.name === 'string' ? request.name.trim() : '';
 
     if (!isValidSubagentName(name)) {
@@ -101,9 +107,9 @@ export class SubagentAppService {
     const replay = await this.workers.findSpawnReplay(userId, parentRunId, idempotencyKey, requestHash);
 
     if (replay) {
-      this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'spawn', result: 'replayed' });
+      this.recordAdmission('spawn', true);
 
-      return this.projectActivity(replay.subagent);
+      return replay;
     }
 
     if (this.config.getOptional<boolean>('runs.subagents.enabled') === false
@@ -156,20 +162,24 @@ export class SubagentAppService {
       maxDepth: this.limit('maxDepth', 1),
     }));
 
-    await this.publish(accepted.subagent, 'subagent.created');
-    this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'spawn', result: 'accepted' });
-
-    return this.projectActivity(accepted.subagent);
+    if (!accepted.replayed) await this.publish(accepted.subagent, 'subagent.created');
+    this.recordAdmission('spawn', accepted.replayed);
+    return accepted;
   }
 
-  async createRun(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string, teamOperation?: TeamOperation, messaging = false) {
+  async createRun(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string) {
+    const accepted = await this.admitFollowUp(userId, subagentId, content, idempotencyKey, parentRunId);
+    return this.requireRun(userId, accepted.admission.runId);
+  }
+
+  async admitFollowUp(userId: string, subagentId: string, content: ContentItem[], idempotencyKey: string, parentRunId?: string, teamOperation?: TeamOperation, messaging = false) {
     const requestHash = this.hash(parentRunId ? { content, parentRunId } : content);
     const replay = await this.workers.findAdmissionReplay(userId, subagentId, idempotencyKey, requestHash);
 
     if (replay) {
-      this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'follow_up', result: 'replayed' });
+      this.recordAdmission('follow_up', true);
 
-      return this.requireRun(userId, replay.admission.runId);
+      return replay;
     }
 
     if (this.config.getOptional<boolean>('runs.subagents.enabled') === false
@@ -215,16 +225,21 @@ export class SubagentAppService {
       now: new Date(),
     }));
 
-    await this.publish(accepted.subagent, 'subagent.updated', parent.id);
-    this.metrics.incrementCounter('gaia.subagents.admissions', 1, { operation: 'follow_up', result: 'accepted' });
-
-    return this.requireRun(userId, accepted.admission.runId);
+    if (!accepted.replayed) await this.publish(accepted.subagent, 'subagent.updated', parent.id);
+    this.recordAdmission('follow_up', accepted.replayed);
+    return accepted;
   }
 
-  private async admitBudgetedAssignment<T>(operation: () => Promise<T>): Promise<T> {
+  private recordAdmission(operation: 'spawn' | 'follow_up', replayed: boolean) {
+    recordTelemetry(() => this.metrics.incrementCounter('gaia.subagents.admissions', 1, {
+      operation, result: replayed ? 'replayed' : 'accepted',
+    }));
+  }
+
+  private async admitBudgetedAssignment(operation: () => Promise<SubagentAdmissionResult>) {
     try {
       const result = await operation();
-      this.progress?.requestDispatch?.();
+      if (!result.replayed) this.progress?.requestDispatch?.();
       return result;
     }
     catch (error) {
@@ -362,7 +377,7 @@ export class SubagentAppService {
     const assignmentId = worker.currentRunId ?? result.latestRunId;
     const assignment = assignmentId ? await this.workers.getAdmission(userId, assignmentId) : undefined;
     await this.publishState(result, assignment?.parentRunId);
-    this.metrics.incrementCounter('gaia.subagents.closures', 1, { state: result.lifecycle });
+    recordTelemetry(() => this.metrics.incrementCounter('gaia.subagents.closures', 1, { state: result.lifecycle }));
     return this.projectActivity(result);
   }
 

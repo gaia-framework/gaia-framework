@@ -74,7 +74,20 @@ export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
   const [path, setPath] = useState([runId]);
   const current = path.at(-1) ?? runId;
   const { data, error, loading, refresh } = useInspection(current);
+  const { runChatService } = useServices();
+  const pending = useRef<AbortController | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
+
+  useEffect(() => {
+    setExporting(false);
+    setExportFailed(false);
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [current, data, loading, runChatService]);
+
   const child = path.length > 1;
 
   useEffect(() => {
@@ -86,14 +99,22 @@ export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
     setExportFailed(false);
   }
 
-  function exportSample() {
-    if (!data) return;
-
+  async function exportSample() {
+    if (!data || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setExportFailed(false);
+    setExporting(true);
     try {
-      downloadEvaluationSample(data);
-      setExportFailed(false);
+      const sample = await runChatService.getRunEvaluationSample(current, controller.signal);
+      if (!controller.signal.aborted) downloadEvaluationSample(sample);
     } catch {
-      setExportFailed(true);
+      if (!controller.signal.aborted) setExportFailed(true);
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setExporting(false);
+      }
     }
   }
 
@@ -130,9 +151,9 @@ export function RunInspector({ runId, onClose, onBack }: InspectorProps) {
       </DialogContent>
       {exportFailed && <div className="run-inspector__error" role="alert">Could not export this sample.</div>}
       <DialogActions disableSpacing>
-        <Button startIcon={<DownloadIcon />} disabled={!data || loading || !!error} onClick={exportSample}
+        <Button startIcon={<DownloadIcon />} disabled={!data || loading || !!error || exporting} onClick={exportSample}
           title="Download a JSON sample without prompts, tool arguments or identifiers">
-          Export evaluation sample
+          {exporting ? 'Exporting…' : 'Export evaluation sample'}
         </Button>
         <Button variant="contained" disableElevation onClick={onClose}>Done</Button>
       </DialogActions>

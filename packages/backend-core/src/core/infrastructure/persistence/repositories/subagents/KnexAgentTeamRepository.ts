@@ -105,7 +105,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
     return this.db.transaction(async trx => {
       const parent = await lockParent(trx, id);
       const prior = await replayTeam(trx, userId, rootRunId, op.idempotencyKey, op.hash);
-      if (prior !== undefined) return prior;
+      if (prior !== undefined) return { result: prior };
 
       if (parent.subagentId || parent.cancelRequestedAt || !['running', 'queued'].includes(parent.status))
         teamConflict('The parent Run has ended.');
@@ -116,9 +116,9 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       const board = await reconcileBoard(trx, id, parent.status);
       if (board && board.status !== 'active') teamConflict('The plan has closed.');
 
-      const result = await this.apply(trx, op, board);
-      await receipt(trx, op, result);
-      return result;
+      const commit = await this.apply(trx, op, board);
+      await receipt(trx, op, commit.result);
+      return commit;
     });
   }
 
@@ -130,7 +130,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
     if (command.kind === 'plan' || command.kind === 'edit') {
       const board = planTeam(rootRunId, command, existing);
       await saveBoard(trx, id, board, event);
-      return board;
+      return { result: board, board };
     }
 
     const board = existing ?? teamMissing();
@@ -139,7 +139,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       await saveBoard(trx, id, board, {
         ...event, taskKey: command.key, kind: command.decision.decision, reason: command.decision.reason,
       });
-      return board;
+      return { result: board, board };
     }
 
     if (command.kind === 'assign') return teamConflict('Use transactional subagent admission.');
@@ -149,7 +149,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
       const source = board.tasks.find(task => task.attempts.at(-1)?.childRunId === command.runId);
       await saveBoard(trx, id, board, { ...event, taskKey: source?.key });
     }
-    return notes;
+    return { result: notes, board };
   }
 
   async presets(userId: string): Promise<TeamPreset[]> {

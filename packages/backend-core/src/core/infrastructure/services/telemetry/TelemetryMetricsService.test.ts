@@ -45,6 +45,49 @@ describe('TelemetryMetricsService', () => {
     });
   }
 
+  it('describes team counters and separates command latency from long waits in seconds', async () => {
+    const sandbox = sinon.createSandbox();
+    const reader = new PeriodicExportingMetricReader({
+      exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE),
+    });
+    const provider = new MeterProvider({ readers: [reader] });
+    try {
+      sandbox.stub(metrics, 'getMeter').returns(provider.getMeter('test'));
+      const config = sandbox.createStubInstance(ConfigService);
+      config.getBoolean.returns(true);
+      const service = new TelemetryMetricsService(config);
+      const command = 'gaia.agent_teams.command.duration';
+      service.recordHistogram(command, 0.007);
+      service.recordHistogram('gaia.agent_teams.phase.duration', 7200);
+      service.recordHistogram('gaia.subagents.admission_to_dispatch', 7200);
+      for (const name of [
+        'gaia.agent_teams.commands', 'gaia.agent_teams.decisions', 'gaia.agent_teams.rejected',
+        'gaia.agent_teams.reconciled', 'gaia.agent_teams.notification_failures', 'gaia.agent_teams.retries',
+        'gaia.subagents.wait_skipped', 'gaia.subagents.resume_failures',
+      ]) service.incrementCounter(name, 1);
+
+      const { resourceMetrics } = await reader.collect();
+      const recorded = resourceMetrics.scopeMetrics.flatMap(scope => scope.metrics);
+      assert.equal(recorded.length, 11);
+      for (const { descriptor, dataPoints } of recorded) {
+        assert(descriptor.description && descriptor.description !== descriptor.name);
+        const value = dataPoints[0].value;
+        if (typeof value === 'number') {
+          assert.equal(descriptor.unit, '1');
+          continue;
+        }
+        assert.equal(descriptor.unit, 's');
+        assert('buckets' in value);
+        const bounds = value.buckets.boundaries;
+        assert.equal(bounds[value.buckets.counts.indexOf(1)], descriptor.name === command ? 0.01 : 21600);
+        assert.equal(bounds.at(-1), descriptor.name === command ? 3600 : 604800);
+      }
+    } finally {
+      sandbox.restore();
+      await provider.shutdown();
+    }
+  });
+
   it('resolves slow Runs and subsecond HTTP requests without overflowing the final bucket', async () => {
     const sandbox = sinon.createSandbox();
     const reader = new PeriodicExportingMetricReader({
