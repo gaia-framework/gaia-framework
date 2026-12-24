@@ -13,13 +13,10 @@ async function probe({ width, height, device, path }) {
     root + dir + '/chrome-linux64/chrome',
     [
       '--headless',
-      '--single-process',
-      '--no-zygote',
       '--num-raster-threads=1',
       '--disable-software-rasterizer',
       '--disable-extensions',
       '--disable-crash-reporter',
-      '--no-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
       '--no-first-run',
@@ -128,6 +125,7 @@ export function browserCheck(targetId, image, path, device) {
     targetId,
     name: 'Check ' + path + ' · ' + device,
     image,
+    sandbox: 'chromium',
     command,
   };
 }

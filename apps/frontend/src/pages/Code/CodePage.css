@@ -48,6 +48,15 @@
     overflow: auto;
   }
 }
+
+html[data-gaia-theme="dark"] .code-modal .btn-close {
+  filter: invert(1) grayscale(100%) brightness(1.8);
+}
+
+.code-modal #code-pair-server {
+  resize: none;
+  overflow-wrap: anywhere;
+}
 .code-shortcut {
   width: min(100%, 52rem);
   margin-inline: auto;

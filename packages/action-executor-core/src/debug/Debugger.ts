@@ -1,3 +1,4 @@
+import { BrowserServices } from './BrowserServices.js';
 import { randomInt } from 'node:crypto';
 import { allowedPath, field, requireCode } from './Guard.js';
 import { DapChannel, type Packet } from './DapChannel.js';
@@ -69,6 +70,7 @@ export class Debugger {
   private requested: ReturnType<typeof points>;
   private watchNames = new Set<string>();
   private variables = new Set<number>();
+  private readonly browser?: BrowserServices;
   private port: number;
   private busy = false;
   private filters: string[] = [];
@@ -80,8 +82,10 @@ export class Debugger {
     input: Record<string, unknown>,
     private readonly ended?: () => void,
     previous?: Debugger,
+    revision?: string,
   ) {
     const { runtime, path, mode } = launchSettings(input);
+    if (runtime === 'browser' && revision) this.browser = new BrowserServices(revision, path);
     this.test = mode === 'test';
     this.requested =
       previous?.requested.slice() ??
@@ -152,6 +156,7 @@ export class Debugger {
     if (this.done) return;
     this.clear();
     this.snapshot.state = 'ended';
+    this.browser?.close();
     for (const channel of this.channels) channel.close();
     this.ended?.();
   }
@@ -171,7 +176,14 @@ export class Debugger {
       runtime,
     );
     this.channels.push(channel);
-    const launch = configuration(runtime, path, this.test, this.assembly);
+    const launch = {
+      ...configuration(runtime, path, this.test, this.assembly),
+      // LLDB's entry stop is the platform loader, before source-level breakpoints.
+      ...((runtime === 'cpp' || runtime === 'rust') && this.requested.length
+        ? { stopOnEntry: false }
+        : {}),
+      ...(this.browser ? { services: this.browser.routes } : {}),
+    };
     const caps = await channel.request('initialize', {
       clientID: 'gaia',
       adapterID: launch.type,
@@ -216,6 +228,15 @@ export class Debugger {
   private async receive(channel: DapChannel, packet: Packet) {
     const body = packet.body || {};
     if (packet.type === 'request') {
+      if (packet.command === 'readService' && this.browser) {
+        try {
+          const result = await this.browser.read(packet.arguments?.route);
+          channel.reply(packet, true, result);
+        } catch {
+          channel.reply(packet, false);
+        }
+        return;
+      }
       const cfg = packet.arguments?.configuration as Record<string, unknown> | undefined;
       const child =
         ['node', 'typescript'].includes(this.snapshot.runtime) &&

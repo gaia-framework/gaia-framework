@@ -790,7 +790,7 @@ function Studio({
                           selected.destination &&
                           selected.commitSha &&
                           selected.pushed !== selected.commitSha &&
-                          (!selected.commitRevision || selected.commitRevision === review.revision) &&
+                          selected.commitRevision === review.revision &&
                           verified
                             ? ['push']
                             : []),

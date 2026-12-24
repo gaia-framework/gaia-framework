@@ -21,14 +21,14 @@ import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
-import { useCodeCapabilities } from './useCodeCapabilities';
+import { useCodeAccess } from './useCodeCapabilities';
 import './CodePage.css';
 
 export default function CodePage() {
   const { currentUser } = useAuth();
   const { codeService } = useServices();
   const { theme } = useTheme();
-  const caps = useCodeCapabilities();
+  const { caps, loading, failed, retry } = useCodeAccess();
   return (
     <main className="workspace-page-scroll code-page" data-bs-theme={theme}>
       <div className="workspace-page-body">
@@ -48,7 +48,24 @@ export default function CodePage() {
             caps={caps}
           />
         ) : (
-          <p role="status">Code sessions are unavailable for this account.</p>
+          <div role="status">
+            {loading ? (
+              <p>Checking repository access…</p>
+            ) : (
+              <>
+                <p>
+                  {failed
+                    ? 'Couldn’t reach GAIA Code. Retrying…'
+                    : 'Code sessions are unavailable for this account.'}
+                </p>
+                {env.CODE_PREVIEW && (
+                  <Button variant="outline-secondary" onClick={retry}>
+                    Check again
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         )}
       </div>
     </main>
@@ -414,7 +431,7 @@ export function SessionManager({
                 </>
               )}
               <ReviewActions
-                key={selected.id + selected.version}
+                key={selected.id}
                 api={api}
                 caps={caps}
                 session={selected}

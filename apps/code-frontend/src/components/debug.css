@@ -58,8 +58,40 @@
 .studio .debug-controls input[aria-label='Script path'] {
   flex: 1 1 130px;
 }
-.studio .debug-controls input[aria-label='Break at line'] {
-  width: 165px;
+.studio .debug-launch {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.studio .debug-launch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.studio .debug-launch label {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+  gap: 5px;
+  color: var(--hint);
+  font-size: 13px;
+}
+.studio .debug-launch-row label:last-child {
+  flex: 0 1 120px;
+}
+.studio .debug-controls .debug-launch input {
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--ink);
+}
+.studio .debug-controls .debug-file {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+.studio .debug-controls .ops small {
+  white-space: normal;
+  flex-basis: 100%;
 }
 
 .studio .terminal {

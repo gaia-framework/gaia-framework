@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { Debugger } from './debug/Debugger.js';
 import { catalog, launchSettings } from './debug/DebugAdapters.js';
 import { docker, requireCode, CodeError } from './debug/Guard.js';
@@ -16,6 +18,19 @@ export type DebugSource = {
   gitEnv: NodeJS.ProcessEnv;
   dockerEnv: NodeJS.ProcessEnv;
 };
+
+export async function browserPolicy() {
+  const path = process.env.GAIA_CODE_DEBUG_BROWSER_SECCOMP;
+  if (!path) return [];
+  const expected = '9110988d0eb6cf45167cc6843532bc35b266226b0467bf96c3f6b7a44a44e91e';
+  const contents = isAbsolute(path) && (await readFile(path).catch(() => null));
+  requireCode(
+    contents && createHash('sha256').update(contents).digest('hex') === expected,
+    'Provision the browser seccomp profile on this host.',
+    503,
+  );
+  return ['--security-opt', 'seccomp=' + path];
+}
 
 const active = new Set<string>();
 
@@ -90,6 +105,7 @@ export class DebugSession {
               '--read-only',
               '--cap-drop=ALL',
               '--security-opt=no-new-privileges',
+              ...(runtime === 'browser' ? await browserPolicy() : []),
               '--memory=' + (capacity + 1024) + 'm',
               '--cpus=2',
               '--pids-limit=256',
@@ -135,6 +151,7 @@ export class DebugSession {
               void cleanup();
             },
             restart ? this.current : undefined,
+            source.revision,
           );
         } catch (error) {
           await cleanup();

@@ -113,4 +113,22 @@ for optional images, launch profiles and commands to reproduce the integration c
 | Apple | 76 focused tests with the portable Swift subset and three scope checks. SwiftUI changes reviewed in source. | Xcode build, live merge and rebase, device and Mac UI tests pending for this revision. |
 | Windows Sandbox | Both desktop and Local Agent packages exercised install, upgrade, downgrade rejection, rollback after an induced upgrade failure, uninstall and preservation of independent data. | The transaction run covered 0.2.6 through 0.2.8. The later 0.2.9 UI package was inspected separately. |
 
+### Project launch and device follow-up
+
+This pass extends the baseline matrix above. All 20 execution cases across ten profiles passed. The signed Local Agent test exercised both Python and Chromium. Web lint, the production build and 15 web tests passed. The live web client restored the selected TSX frame and line after switching to the interactive terminal and back.
+
+- Browser launches verified Chromium sandbox status before visiting the app. A Vite project stopped in a separate TSX component, called an operator-mapped loopback JSON service and updated its rendered count on click. The test rejected a POST and an unmapped query. The actual GAIA Code web app also paused in Access.tsx using its own HTML entry. A model-driven run on an isolated copy changed the heading and captured the before and after views. Its project check only asserted that the HTML entry existed.
+- Windows passed 259 SDK and 62 app tests. The separate local desktop flow launched a real unpackaged WinUI test application, attached to its own approved process, stopped inside a dispatcher timer, inspected locals, stepped and detached. The window remained usable after detach. A changed executable invalidated approval. Credentialed WinUI pairing remains unverified.
+- In Windows Sandbox, the Code installer upgraded 0.2.9 to 0.2.10 and refused a downgrade. A deliberately failing 0.2.11 package rolled back to the working 0.2.10 installation. Startup and payload verification passed, followed by removal with sibling data intact.
+- A physical Android 17 phone passed 15 live scenarios, including all ten debugger profiles, project breakpoints in Vite and .NET, the GAIA Code workbench, a real merge save and a verified rebase. Thirteen controlled UI tests ran separately. App and SDK unit tests passed (37 and 49).
+- The Swift SDK exercised Chromium, conflict resolution, rebase and post-rewrite checks on Mac, iPhone and iPad. The Mac additionally exercised the separate source field with Vite and .NET. Mac app tests passed (24). The Swift suite passed 271 tests with 33 skips. Both simulator form factors passed the updated workspace tests. On each physical device, six controlled workspace tests and three editor checks passed. Protected drafts survived termination and cleared after saving. Both 90-second background checks preserved the draft but skipped the suspension verdict because iOS never reported a suspended process.
+
 Trusted distribution signing, ARM64 systemd login and independent-site failover remain separate qualification tasks.
+
+### Client review and pairing follow-up
+
+- A local QA deployment behind an HTTPS tunnel served the Assistant pairing page. The Apple SDK on a separate Mac exchanged a single-use code, read four targets and opened a saved session review before disconnecting. This used an isolated account. It does not qualify a production identity policy.
+- A managed checks routine created a review of a responsive HTML fixture. Three isolated Chromium extensions measured 390, 820 and 1440 CSS pixels. Content width matched each viewport. The file-presence check alone cannot establish this. The Apple UI tests separately cover a page wider than its test viewport and a page that fits.
+- The Swift package passed 273 tests with 33 external skips. The Mac app passed 25 tests. iPhone and iPad simulator runs covered pairing validation, conversation navigation, debugger and viewport reporting. Physical-device results above predate this UI polish.
+- The latest Android review exercised JVM tests, lint and Android 17 emulator checks. The prior physical phone checks covered the previous build.
+- Windows passed 260 SDK tests, 2676 Assistant tests and 63 Code tests. Version 0.2.13 passed payload, upgrade-rule and window startup checks. Version 0.2.10 remains the last full Sandbox upgrade and rollback target.

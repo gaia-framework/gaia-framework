@@ -1,3 +1,4 @@
+import { browserPolicy } from '@gaia-framework/action-executor-core/debug';
 import { replayBranch } from './BranchRebase.js';
 import { previewMerge, sourceTip, unresolved } from './FileMerge.js';
 import type { GitHubInstallationTokenProvider } from '../../../shared/integrations/github/GitHubInstallationTokenProvider.js';
@@ -505,7 +506,7 @@ export class Repository {
     });
   }
 
-  sandbox(name: string) {
+  sandbox(name: string, profile?: 'chromium') {
     return [
       '--name',
       name,
@@ -517,7 +518,7 @@ export class Repository {
       '--read-only',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
-      '--pids-limit=96',
+      profile === 'chromium' ? '--pids-limit=256' : '--pids-limit=96',
       '--memory=' + (checkoutCapacity() + 384) + 'm',
       '--cpus=1',
       '--tmpfs',
@@ -529,13 +530,22 @@ export class Repository {
     ];
   }
 
-  async execute(script: string, signal: AbortSignal, image = this.config.image) {
+  async execute(script: string, signal: AbortSignal, image = this.config.image, sandbox?: 'chromium') {
     const files = await this.entries();
     const name = 'gaia-code-' + randomUUID();
     try {
       const bytes = await this.transfer(
         files,
-        ['run', '--rm', '-i', ...this.sandbox(name), '--entrypoint', 'node', image],
+        [
+          'run',
+          '--rm',
+          '-i',
+          ...this.sandbox(name, sandbox),
+          ...(sandbox === 'chromium' ? await browserPolicy() : []),
+          '--entrypoint',
+          'node',
+          image,
+        ],
         script,
         signal,
       );

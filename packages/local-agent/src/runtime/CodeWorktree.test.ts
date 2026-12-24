@@ -28,10 +28,19 @@ test('signed worktree operations isolate the original, honor file revisions and 
   await git(source, ['add', 'readme.md', '.gitignore', special, 'multi.txt']);
   await writeFile(join(source, 'sample.py'), 'count = 30\nprint(count)\n');
   await git(source, ['add', 'sample.py']);
+  const browser = process.env.GAIA_CODE_TEST_LOCAL_BROWSER === '1';
+  if (browser) {
+    await writeFile(join(source, 'index.html'), '<script type="module" src="/main.ts"></script>');
+    await writeFile(
+      join(source, 'main.ts'),
+      'const count:number = 30;\ndocument.body.innerText = String(count);\n',
+    );
+    await git(source, ['add', 'index.html', 'main.ts']);
+  }
   await git(source, ['commit', '-qm', 'init']);
   await writeFile(file, 'dirty\n');
   await writeFile(join(source, 'unsaved.md'), 'private');
-  const debug = process.env.GAIA_CODE_TEST_LOCAL_DEBUG === '1';
+  const debug = browser || process.env.GAIA_CODE_TEST_LOCAL_DEBUG === '1';
   const grant = { repository: source, worktrees: dest, branch: 'develop', debug };
   await assert.rejects(configureCode(config, 'example', { ...grant, worktrees: source }));
   const revision = await configureCode(config, 'example', grant);
@@ -162,6 +171,39 @@ test('signed worktree operations isolate the original, honor file revisions and 
       assert.ok(
         state.variables.some((v: { name: string; value: string }) => v.name === 'count' && v.value === '30'),
       );
+      if (browser) {
+        let sequence = 2;
+        const command = async (action: string, options: object = {}) => {
+          const response = await debugRequest({ op: 'debug', id, sequence: sequence++, action, ...options });
+          assert.equal(response.accepted, true, action);
+          return response.result.debug;
+        };
+        await command('stop');
+        await command('start', {
+          runtime: 'browser',
+          path: 'index.html',
+          breakpointPath: 'main.ts',
+          lines: [2],
+        });
+        for (let i = 0; i < 40; i++) {
+          state = (await debugRequest({ op: 'read', id })).result.debug;
+          if (!['starting', 'running'].includes(state.state)) break;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        assert.equal(state.state, 'paused');
+        assert.equal(state.frames[0].path, 'main.ts');
+        assert.equal(state.frames[0].line, 2);
+        assert.match(state.output, /Chromium sandbox verified/);
+        await command('continue');
+        for (let i = 0; i < 8; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          state = await command('capture');
+          if (state.page === '30') break;
+        }
+        assert.equal(state.page, '30');
+        assert.match(state.screenshot, /^\/9j/);
+        await command('stop');
+      }
     } finally {
       assert.equal((await debugRequest({ op: 'close', id })).accepted, true);
       core = codeActions(config, { read: true, write: true, shell: false });

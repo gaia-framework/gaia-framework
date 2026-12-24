@@ -5,7 +5,6 @@ export function DebugToolbar({ debug, busy, send, feature, advanced }: DebugActi
   const paused = debug.state === 'paused';
   return (
     <>
-      {' '}
       <div className="ops">
         {Object.entries({
           continue: 'Continue',
@@ -64,7 +63,13 @@ export function DebugToolbar({ debug, busy, send, feature, advanced }: DebugActi
           disabled={busy || debug.state !== 'running'}
           onClick={(e) => {
             const rect = e.currentTarget.querySelector('img')!.getBoundingClientRect();
-            if (e.detail)
+            if (
+              e.detail &&
+              e.clientX >= rect.left &&
+              e.clientX < rect.right &&
+              e.clientY >= rect.top &&
+              e.clientY < rect.bottom
+            )
               send({
                 action: 'click',
                 x: Math.floor(((e.clientX - rect.left) * 1280) / rect.width),

@@ -117,9 +117,9 @@ export class DapChannel {
     this.process.stdin.write('Content-Length: ' + Buffer.byteLength(json) + '\r\n\r\n' + json);
   }
 
-  reply(packet: Packet, success: boolean) {
+  reply(packet: Packet, success: boolean, body?: object) {
     if (!this.closed)
-      this.send({ type: 'response', command: packet.command, request_seq: packet.seq, success });
+      this.send({ type: 'response', command: packet.command, request_seq: packet.seq, success, body });
   }
 
   async request(command: string, args: object = {}) {

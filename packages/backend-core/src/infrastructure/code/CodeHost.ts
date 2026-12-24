@@ -882,7 +882,12 @@ export class CodeHost {
             }
           }, 500);
           try {
-            const output = await repo.execute(selected.command, abort.signal, selected.image);
+            const output = await repo.execute(
+              selected.command,
+              abort.signal,
+              selected.image,
+              selected.sandbox,
+            );
             await confirm();
             this.extension(owner, row.targetId, b);
             this.journal.finish(owner, op, output);

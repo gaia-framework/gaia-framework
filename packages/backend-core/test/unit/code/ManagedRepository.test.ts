@@ -147,7 +147,9 @@ describe('Managed Code session', function () {
     await assert.rejects(repo.file('task.txt'));
     assert.equal(bare('show', row.commitSha + ':value.bin').toString(), 'task\0bytes');
     assert.equal((await repo.file('second.txt')).content, 'follow-up');
-    const retained = bare('rev-parse', 'refs/gaia/pre-rebase/' + preview.head).toString().trim();
+    const retained = bare('rev-parse', 'refs/gaia/pre-rebase/' + preview.head)
+      .toString()
+      .trim();
     assert.equal(retained, preview.head);
 
     row.review = await repo.review();
@@ -190,6 +192,17 @@ describe('Managed Code session', function () {
     const catalog = () => approvedRoutines(config, 'alice', ['test'], digest);
     const a = ext()[0].revision,
       b = catalog()[1].revision;
+    const withBrowser = { ...config, extensions: [{ ...extra, sandbox: 'chromium' as const }] };
+    const browser = approvedExtensions(withBrowser, 'alice', digest)[0];
+    assert.equal(browser.sandbox, 'chromium');
+    assert.notEqual(browser.revision, a);
+    assert.equal(
+      a,
+      digest(JSON.stringify([extra.id, extra.targetId, extra.image, extra.name, extra.command, grant])),
+    );
+    const invalid = { ...config, extensions: [{ ...extra, sandbox: 'invalid' }] };
+    // @ts-expect-error Operator configuration can contain an unsupported profile at runtime.
+    assert.throws(() => approvedExtensions(invalid, 'alice', digest), /Invalid sandbox/);
     grant.branch = 'develop';
     assert.notEqual(ext()[0].revision, a);
     assert.notEqual(catalog()[1].revision, b);

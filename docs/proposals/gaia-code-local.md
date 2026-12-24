@@ -518,9 +518,11 @@ node apps/code-frontend/tools/browser-check.mjs app "$PINNED_PLAYWRIGHT_IMAGE" i
 ```
 
 The browser recipe supports phone, tablet and desktop viewports. Use it only
-with trusted static fixtures. Chromium uses a single process with its internal
-sandbox disabled inside the restricted disposable container. Do not use it
-to browse hostile or remote content. A check reports the page title, layout
+with trusted static fixtures. Recreate any old recipes and provision the
+[Chromium profile](../../apps/workspace-executor/docker/debug/README.md#chromium-isolation)
+on the Docker host. The generated recipe declares `sandbox: "chromium"`
+and leaves Chromium sandboxing enabled. This profile is limited to approved
+browser checks and debugging. No general shell permissions change. A check reports the page title, layout
 width, images without alt attributes and a small capture when it fits the
 output limit. It does not certify accessibility or physical-device behavior.
 The terminal shows the exact command before execution. Removing the entry
@@ -557,3 +559,7 @@ writer offline until restore and authorization checks pass. Before claiming
 automatic cross-site recovery, exercise external fencing, independent routing,
 replicated state, isolation and failback in separate failure domains. Stopping
 a local process does not test loss of the entire host.
+
+## Debugging a Windows application
+
+In GAIA Code for Windows, choose **Debug a local Windows app**. This separate desktop flow requires explicit approval, a trusted unpackaged x64 .NET build, matching portable symbols, local source and the supported NetCoreDbg archive. Attach is restricted to the app started from that debugger window. Local builds run with the current Windows user's permissions. A remote request or a model cannot start this desktop debugger. Use the isolated Code debugger for untrusted projects. See the Windows client README for build and adapter requirements.

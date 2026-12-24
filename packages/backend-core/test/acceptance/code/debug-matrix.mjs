@@ -95,6 +95,9 @@ async function exercise(runtime, test = false, entry) {
           runtime + ' ' + state.state + ' ' + state.reason + ' ' + state.output.slice(-120),
         );
         if (state.state === 'paused') {
+          if (runtime === 'cpp' || runtime === 'rust') {
+            assert.equal(state.line, line, 'First LLDB stop must be in the requested source');
+          }
           if (state.line === line) return state;
           await send('continue');
         }

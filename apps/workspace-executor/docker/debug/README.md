@@ -37,7 +37,7 @@ After updating an image, retain the previous digest until active sessions drain.
 | Node.js | JS, MJS or CJS | Microsoft js-debug, source maps, Node test runner in the same process |
 | Python | Python file | debugpy, unittest |
 | TypeScript | TS, TSX, CTS or MTS | TypeScript emits source maps into a disposable directory. Test mode uses the Node test runner. |
-| Chromium | HTML, JS, TS, JSX or TSX | Bundled entry or default React component, guest-only development server, interactive JPEG preview and click input. The DAP bridge maps breakpoints through esbuild maps and controls Chromium over CDP. |
+| Chromium | HTML, JS, TS, JSX or TSX | HTML with Vite or a standalone script or React component with esbuild. The adapter maps source locations and controls a sandboxed Chromium page over a private pipe. |
 | .NET | C# file, executable project or compatible DLL | NetCoreDbg on Linux x64. Debug or Release. Use standalone MSTest or an executable Microsoft.Testing.Platform project for tests. A library needs a referencing executable. ASP.NET Core servers listen only inside the guest. Optimized code can omit variables and merge lines. |
 | Go | Go file | Delve, single-file build or test binary |
 | C and C++ | C, CPP, CC or CXX file | Clang and LLDB DAP, single translation unit |
@@ -46,7 +46,49 @@ After updating an image, retain the previous digest until active sessions drain.
 
 For a multi-project .NET repository, select the executable project as the launch path. In the web client use **Find projects** and choose the project, then enter the path to the referenced source under **Initial breakpoint file** and supply a line. Both paths are relative to the repository root. The launch project and breakpoint file can be different. The project integration test exercises this flow with an ASP.NET Core server and a class library.
 
-Use preinstalled dependencies and an offline build. This setup does not install packages from a project on the host. Java build systems, Cargo workspaces, external web services, arbitrary development server commands, legacy VSTest attach, GUI process attach and host device debugging require separate integrations. Chromium uses container isolation and launches with its own sandbox disabled. Use a dedicated execution environment for untrusted code. Keep debugger images off shared privileged hosts.
+Use preinstalled dependencies and an offline build. The pilot does not install project packages on the host. Java build systems, Cargo workspaces, arbitrary server commands, legacy VSTest attach and host device debugging require separate integrations. GAIA Code for Windows can independently debug an approved unpackaged x64 WinUI build on the desktop.
+
+## Chromium isolation
+
+Provision a browser-only profile on each machine running Docker for this task. Use an administrator-controlled path outside repositories, checkouts, upload directories and shared writable folders. The helper verifies a pinned upstream Moby default profile before adding the namespace operations and chroot Chromium needs. It never modifies Docker's global configuration. For offline provisioning pass a local copy of the pinned Moby file as the second argument.
+
+```sh
+node apps/workspace-executor/docker/debug/web/profile.mjs /absolute/path/gaia-chromium.json
+export GAIA_CODE_DEBUG_BROWSER_SECCOMP=/absolute/path/gaia-chromium.json
+```
+
+The host checks the profile digest before launch. If no profile is specified Docker applies its default. A compatible host must support unprivileged user namespaces. Keep all Linux capabilities dropped, the read-only root, network isolation and no-new-privileges. The browser checks PID and network namespaces and Seccomp-BPF before loading application content. It terminates on failure. Rebuild the web image, update its digest and regenerate earlier static check recipes to pick up these protections. Remove any older browser images from the configured profiles once active sessions drain.
+
+## Debug an existing web app
+
+Choose Chromium, **Find web apps** and the HTML entry. The directory containing that file becomes the Vite root. Enter a repository-relative breakpoint file and executable line, for example `apps/site/src/App.tsx` line 12. A launch can also specify `path`, `breakpointPath` and `lines` through the client API. Breakpoints in a selected stack frame use that frame's source. Checking an HTML entry differs from launching an individual component, which uses a small React root.
+
+The base image provides Vite and React. For other imports, build a dedicated derivative with reviewed, pinned dependencies under `/opt/web/node_modules`. Use an operator-owned `/opt/web/projects.json` for an alternate starting route, dependency prebundling or exact workspace imports. Each key is an entry file. Alias destinations are relative to the checkout. The configuration stays in the image. The launcher ignores repository Vite config, environment files and package scripts.
+
+```json
+{
+  "apps/site/index.html": {
+    "route": "/dashboard",
+    "alias": { "@example/ui": "packages/ui/src/index.ts" },
+    "include": ["react", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"]
+  }
+}
+```
+
+The guest never receives a host network connection. For a live read-only dependency, the operator can set `GAIA_CODE_DEBUG_BROWSER_ROUTES` to a JSON array on the debugger host. Each mapping must match the exact checkout revision and entry. Use only endpoints returning public or disposable data safe for any user with the same checkout, including the model if given debugging consent. A new revision requires a new mapping. For example, substitute the complete checkout tree ID below.
+
+```json
+[
+  {
+    "revision": "FULL_CHECKOUT_TREE_ID",
+    "entry": "apps/site/index.html",
+    "route": "/api/count",
+    "url": "https://qa.example.org/count"
+  }
+]
+```
+
+Vite forwards a matching GET through the adapter to the host. The host requests only the fixed HTTPS endpoint or a loopback HTTP test service. No caller cookies, credentials, body, redirects or query strings are forwarded. The response must be JSON of at most 128 KiB. Each debugger launch allows 32 requests, up to four concurrent, with a four-second timeout. Unlisted API routes are denied. This does not support arbitrary proxies, authenticated backends, writes or a general-purpose network connection.
 
 ## Authorization and isolation
 
@@ -64,8 +106,21 @@ With the libraries built, run the following tests from the repository root. The 
 ```sh
 node packages/backend-core/test/acceptance/code/debug-matrix.mjs
 node packages/backend-core/test/acceptance/code/debug-project.mjs
+node packages/backend-core/test/acceptance/code/debug-web-project.mjs
 node packages/backend-core/test/acceptance/code/debug-adapters.mjs
 GAIA_CODE_TEST_LOCAL_DEBUG=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```
 
-The project test needs the .NET image. The last two commands need the base image. The Local Agent test creates and removes a synthetic Git repository. Run only with Docker available.
+The project tests require the respective .NET or web image. The last two commands need the base image. The Local Agent test creates and removes a synthetic Git repository. Run only with Docker available.
+
+### Debug an existing checkout
+
+To run the GAIA Code workbench itself, add its React, editor and terminal dependencies to the optional browser image. The example `web/gaia-code/projects.json` supplies the workspace package alias and dependency list. Keep the browser seccomp profile configured as described above.
+
+```sh
+docker build --build-arg WEB=gaia-debug:web -t gaia-debug:workbench "$root/web/gaia-code"
+GAIA_CODE_DEBUG_WEB_IMAGE="$(image_id gaia-debug:workbench)" node packages/backend-core/test/acceptance/code/debug-workbench.mjs
+GAIA_CODE_TEST_LOCAL_BROWSER=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
+```
+
+The first test reads committed sources at HEAD, starts the HTML entry and pauses in the Access component. It checks a local variable and a rendered frame. The second exercises both Python and a small browser project through a signed Local Agent grant. It requires the base and web images. Rebuild and pin a new image after adapter changes. Regenerate any previously saved static screenshot commands with the updated browser-check tool.

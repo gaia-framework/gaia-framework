@@ -1,11 +1,11 @@
 // This adapter runs inside the network-disabled browser guest.
-// Its only listeners are the in-guest dev server and Chromium's loopback debugger.
+// Only the in-guest development server listens on loopback. Chromium uses a private pipe.
 const { build } = require('esbuild');
 const { SourceMapConsumer } = require('source-map-js');
-const { spawn } = require('node:child_process');
+const { chromium } = require('./chromium.cjs');
 const { createServer } = require('node:http');
 const { readFile } = require('node:fs/promises');
-const { resolve, relative, dirname } = require('node:path');
+const { resolve, relative } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 let seq = 0;
@@ -13,57 +13,60 @@ function send(message) {
   const json = JSON.stringify({ seq: ++seq, ...message });
   process.stdout.write('Content-Length: ' + Buffer.byteLength(json) + '\r\n\r\n' + json);
 }
+const servicesInFlight = new Map();
+function readService(route) {
+  if (servicesInFlight.size >= 4) return Promise.reject(Error('Too many active requests'));
+  return new Promise((resolve, reject) => {
+    const id = seq + 1;
+    const timer = setTimeout(() => {
+      servicesInFlight.delete(id);
+      reject(Error('Service timed out'));
+    }, 5000);
+    servicesInFlight.set(id, (reply) => {
+      clearTimeout(timer);
+      if (reply.success) resolve(reply.body.json);
+      else reject(Error('Service unavailable'));
+    });
+    send({ type: 'request', command: 'readService', arguments: { route } });
+  });
+}
+
 function event(event, body = {}) {
   send({ type: 'event', event, body });
 }
 
-let child, server, socket, map, origin;
+let child, server, remote, map, origin, project;
 let frames = [],
   exception = '',
-  entry,
-  commandId = 0;
+  entry;
 const objects = [],
-  pending = new Map(),
   breaks = new Map(),
+  byId = new Map(),
   scripts = new Map();
 
-function remote(method, params = {}) {
-  return new Promise((resolve, reject) => {
-    const id = ++commandId;
-    pending.set(id, { resolve, reject });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
-}
-
 async function devServer(path) {
-  const html = path.endsWith('.html');
   const wrapper = path.endsWith('.tsx') || path.endsWith('.jsx');
-  const content = html
-    ? await readFile(path)
-    : '<html><body><div id="root"></div><script src="/app.js"></script></body></html>';
-  let js, css;
-  if (!html) {
-    const result = await build({
-      stdin: {
-        contents: wrapper
-          ? 'import React from "react";import {createRoot} from "react-dom/client";import * as app from ' +
-            JSON.stringify('./' + path) +
-            ';if(app.default) createRoot(document.getElementById("root")).render(React.createElement(app.default));'
-          : 'import ' + JSON.stringify('./' + path),
-        resolveDir: '/work',
-      },
-      nodePaths: ['/opt/web/node_modules'],
-      jsx: 'automatic',
-      sourcemap: 'external',
-      outfile: '/work/app.js',
-      write: false,
-      bundle: true,
-      logLevel: 'silent',
-    });
-    css = result.outputFiles.find((f) => f.path.endsWith('.css'))?.contents;
-    js = result.outputFiles.find((f) => f.path.endsWith('.js')).contents;
-    map = new SourceMapConsumer(JSON.parse(result.outputFiles.find((f) => f.path.endsWith('.js.map')).text));
-  }
+  const content = '<html><body><div id="root"></div><script src="/app.js"></script></body></html>';
+  const result = await build({
+    stdin: {
+      contents: wrapper
+        ? 'import React from "react";import {createRoot} from "react-dom/client";import * as app from ' +
+          JSON.stringify('./' + path) +
+          ';if(app.default) createRoot(document.getElementById("root")).render(React.createElement(app.default));'
+        : 'import ' + JSON.stringify('./' + path),
+      resolveDir: '/work',
+    },
+    nodePaths: ['/opt/web/node_modules'],
+    jsx: 'automatic',
+    sourcemap: 'external',
+    outfile: '/work/app.js',
+    write: false,
+    bundle: true,
+    logLevel: 'silent',
+  });
+  const css = result.outputFiles.find((f) => f.path.endsWith('.css'))?.contents;
+  const js = result.outputFiles.find((f) => f.path.endsWith('.js')).contents;
+  map = new SourceMapConsumer(JSON.parse(result.outputFiles.find((f) => f.path.endsWith('.js.map')).text));
   server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -81,7 +84,7 @@ async function devServer(path) {
         res.setHeader('Content-Type', 'text/javascript');
         return res.end(js);
       }
-      const file = resolve('/work', html ? dirname(path) : '.', '.' + decodeURIComponent(url.pathname));
+      const file = resolve('/work', '.' + decodeURIComponent(url.pathname));
       if (!file.startsWith('/work/')) throw Error();
       if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
       if (file.endsWith('.css')) res.setHeader('Content-Type', 'text/css');
@@ -95,47 +98,30 @@ async function devServer(path) {
   origin = 'http://127.0.0.1:' + server.address().port;
 }
 
-async function launch(path) {
+async function launch(path, services) {
   entry = path;
-  await devServer(path);
-  child = spawn(
-    '/opt/chrome',
-    [
-      '--headless',
-      '--disable-gpu',
-      '--disable-dev-shm-usage',
-      '--no-sandbox',
-      '--no-first-run',
-      '--disable-background-networking',
-      '--user-data-dir=/tmp/gaia',
-      '--remote-debugging-port=9222',
-      'about:blank',
-    ],
-    { stdio: 'ignore' },
-  );
-  child.once('exit', () => process.exit());
-  let page;
-  for (let i = 0; i < 100 && !page; i++) {
-    await delay(70);
-    page = await fetch('http://127.0.0.1:9222/json/list')
-      .then((r) => r.json())
-      .then((list) => list.find((p) => p.type === 'page'))
-      .catch(() => undefined);
-  }
-  socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((ok, fail) => {
-    socket.onopen = ok;
-    socket.onerror = fail;
-  });
-  socket.onmessage = ({ data }) => {
-    const { id, result, error, method, params } = JSON.parse(data);
-    if (id) {
-      const call = pending.get(id);
-      if (error) call?.reject(Error(error.message));
-      else call?.resolve(result);
-      pending.delete(id);
-    } else if (method === 'Debugger.scriptParsed') scripts.set(params.scriptId, params.url);
-    else if (method === 'Debugger.paused') {
+  ({ child, remote } = await chromium(receive, () => {
+    event('output', {
+      category: 'stderr',
+      output: 'Browser closed. Verify the Chromium user namespace policy on the debugger host.\n',
+    });
+    process.exit(1);
+  }));
+  event('output', { category: 'console', output: 'Chromium sandbox verified (PID, network, seccomp).\n' });
+  if (path.endsWith('.html')) {
+    project = await require('./project.cjs').start(path, services, readService);
+    origin = project.origin;
+    server = project.server;
+  } else await devServer(path);
+  function receive({ method, params }) {
+    if (method === 'Debugger.scriptParsed') scripts.set(params.scriptId, params.url);
+    else if (method === 'Debugger.breakpointResolved') {
+      const breakpoint = byId.get(params.breakpointId);
+      if (breakpoint && !breakpoint.verified) {
+        breakpoint.verified = true;
+        event('breakpoint', { reason: 'changed', breakpoint });
+      }
+    } else if (method === 'Debugger.paused') {
       frames = params.callFrames.slice(0, 32);
       objects.length = 0;
       exception = params.data?.description ?? '';
@@ -157,7 +143,7 @@ async function launch(path) {
         category: 'stdout',
         output: params.args.map((v) => v.value ?? v.description).join(' ') + '\n',
       });
-  };
+  }
   await remote('Runtime.enable');
   await remote('Page.enable');
   await remote('Emulation.setDeviceMetricsOverride', {
@@ -173,6 +159,7 @@ async function launch(path) {
 function frameInfo(frame, id) {
   const { lineNumber, columnNumber, scriptId } = frame.location;
   const url = scripts.get(scriptId);
+  if (project) return project.frame(frame, id, url);
   const pos =
     map && url === origin + '/app.js'
       ? map.originalPositionFor({ line: lineNumber + 1, column: columnNumber })
@@ -189,28 +176,41 @@ function frameInfo(frame, id) {
 
 async function setPoints(args) {
   const file = relative('/work', args.source.path);
-  for (const breakpointId of breaks.get(file) ?? [])
+  for (const breakpointId of breaks.get(file) ?? []) {
+    byId.delete(breakpointId);
     await remote('Debugger.removeBreakpoint', { breakpointId });
+  }
   const ids = [];
   breaks.set(file, ids);
   const breakpoints = [];
   for (const { line, condition } of args.breakpoints) {
-    const pos = map
-      ? map.generatedPositionFor({ source: file, line, column: 0, bias: SourceMapConsumer.LEAST_UPPER_BOUND })
-      : { line, column: 0 };
-    if (!pos.line) {
+    const pos = project
+      ? await project.point(file, line)
+      : map
+        ? map.generatedPositionFor({
+            source: file,
+            line,
+            column: 0,
+            bias: SourceMapConsumer.LEAST_UPPER_BOUND,
+          })
+        : { line, column: 0 };
+    if (!pos?.line || (map && map.originalPositionFor(pos).line !== line)) {
       breakpoints.push({ verified: false, line });
       continue;
     }
-    const url = origin + (map ? '/app.js' : file === entry ? '/' : '/' + file);
-    const { breakpointId } = await remote('Debugger.setBreakpointByUrl', {
-      url,
+    const target = project ? { urlRegex: pos.urlRegex } : { url: origin + '/app.js' };
+    const { breakpointId, locations } = await remote('Debugger.setBreakpointByUrl', {
+      ...target,
       lineNumber: pos.line - 1,
       columnNumber: pos.column,
       condition,
     });
     ids.push(breakpointId);
-    breakpoints.push({ line, verified: true });
+    // A URL match registered before navigation is pending until Chromium
+    // resolves it to a script and sends a breakpointResolved event.
+    const point = { line, source: args.source, verified: locations.length > 0 };
+    byId.set(breakpointId, point);
+    breakpoints.push(point);
   }
   return { breakpoints };
 }
@@ -223,10 +223,10 @@ async function handle(cmd, a) {
         exceptionBreakpointFilters: [{ filter: 'all', label: 'All exceptions' }],
       };
     case 'launch':
-      await launch(a.path);
+      await launch(a.path, a.services);
       break;
     case 'configurationDone':
-      await remote('Page.navigate', { url: origin + '/' });
+      await remote('Page.navigate', { url: project?.url ?? origin + '/' });
       event('thread', { reason: 'started', threadId: 1 });
       break;
     case 'setBreakpoints':
@@ -234,7 +234,7 @@ async function handle(cmd, a) {
     case 'threads':
       return { threads: [{ id: 1, name: 'Page' }] };
     case 'stackTrace':
-      return { stackFrames: frames.map(frameInfo) };
+      return { stackFrames: await Promise.all(frames.map(frameInfo)) };
     case 'scopes':
       return {
         scopes: frames[a.frameId].scopeChain.map((scope) => ({
@@ -251,10 +251,10 @@ async function handle(cmd, a) {
       return {
         variables: result.slice(0, 64).map((p) => ({
           name: p.name,
-          value: String(p.value?.value ?? p.value?.description ?? p.value?.type ?? '(accessor)').slice(
-            0,
-            512,
-          ),
+          value:
+            p.value?.type === 'function'
+              ? '[Function]'
+              : String(p.value?.value ?? p.value?.description ?? p.value?.type ?? '(accessor)').slice(0, 512),
           variablesReference: p.value?.objectId ? objects.push(p.value.objectId) : 0,
         })),
       };
@@ -313,10 +313,22 @@ process.stdin.on('data', (chunk) => {
     if (buffer.length < split + 4 + length) return;
     const msg = JSON.parse(buffer.toString('utf8', split + 4, split + 4 + length));
     buffer = buffer.subarray(split + 4 + length);
+    if (msg.type === 'response') {
+      servicesInFlight.get(msg.request_seq)?.(msg);
+      servicesInFlight.delete(msg.request_seq);
+      continue;
+    }
     const response = { type: 'response', command: msg.command, request_seq: msg.seq };
     handle(msg.command, msg.arguments ?? {}).then(
       (body) => send({ ...response, success: true, body }),
-      () => send({ ...response, success: false }),
+      () => {
+        if (msg.command === 'launch')
+          event('output', {
+            category: 'stderr',
+            output: 'Check the Chromium sandbox, project entry and preinstalled dependencies.\n',
+          });
+        send({ ...response, success: false });
+      },
     );
   }
 });

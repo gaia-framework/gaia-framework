@@ -1,4 +1,4 @@
-import { scriptAllowed, position } from '../src/debugger.ts';
+import { pausedSource, scriptAllowed, position } from '../src/debugger.ts';
 import { verification, failuresFirst } from '../src/verification.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -142,4 +142,22 @@ test('debug position comes only from the paused frame for this file', () => {
   assert.equal(scriptAllowed(['.py'], 'src/example.rs'), false);
   assert.equal(scriptAllowed(['.mjs'], 'src/test.mjs'), true);
   assert.equal(scriptAllowed(['.py'], '../test.py'), false);
+});
+
+test('project stops restore the selected source, never a host or runtime path', () => {
+  const debug = {
+    state: 'paused',
+    path: 'index.html',
+    frameId: 2,
+    frames: [
+      { id: 1, path: 'src/main.tsx' },
+      { id: 2, path: 'src/App.tsx' },
+    ],
+  };
+  assert.equal(pausedSource(debug), 'src/App.tsx');
+  assert.equal(pausedSource({ ...debug, frameId: 99 }), 'src/main.tsx');
+  assert.equal(pausedSource({ ...debug, state: 'running' }), undefined);
+  for (const path of ['/host/source.cs', '../src/App.tsx', 'node:internal', 'lib.dll', '.git/config']) {
+    assert.equal(pausedSource({ ...debug, frames: [{ path }] }), undefined);
+  }
 });

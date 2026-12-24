@@ -1,3 +1,4 @@
+import { config } from '../../config/config';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
 import {
@@ -100,6 +101,7 @@ function CodeSessions({ api, close }: { api: CodeClient; close: () => void }) {
 }
 
 export function PairCode({ api }: { api: CodeClient }) {
+  const endpoint = new URL(config.apiBaseUrl + config.apiBasePath, window.location.origin).href;
   const [pair, setPair] = useState<Awaited<ReturnType<CodeClient['pair']>>>();
   const [creating, setCreating] = useState(false);
   const [manage, setManage] = useState(false);
@@ -119,7 +121,7 @@ export function PairCode({ api }: { api: CodeClient }) {
           try {
             setError(false);
             const issued = await api.pair();
-            if (!(Date.parse(issued.expiresAt) > Date.now())) throw new Error('Expired');
+            if (!issued.code || !(Date.parse(issued.expiresAt) > Date.now())) throw new Error('Expired');
             setPair(issued);
           } catch {
             setError(true);
@@ -144,16 +146,35 @@ export function PairCode({ api }: { api: CodeClient }) {
           <Modal.Title>Pair GAIA Code</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          Enter this one-time code in your own GAIA Code app before{' '}
-          <strong>{pair && new Date(pair.expiresAt).toLocaleTimeString()}</strong>. It grants access to
-          approved repositories, including editing and command execution where enabled.
-          <Form.Control
-            className="my-3 font-monospace"
-            readOnly
-            aria-label="Pairing code"
-            value={pair?.code ?? ''}
-            onFocus={(e) => e.target.select()}
-          />
+          <p>
+            In GAIA Code, choose <strong>Pair with GAIA</strong> and enter these details on your device.
+          </p>
+          <Form.Group controlId="code-pair-server" className="mb-3">
+            <Form.Label>Server address</Form.Label>
+            <Form.Control
+              as="textarea"
+              rows={2}
+              readOnly
+              value={endpoint}
+              onFocus={(e) => e.target.select()}
+            />
+          </Form.Group>
+          <Form.Group controlId="code-pair-secret" className="mb-2">
+            <Form.Label>Pairing code</Form.Label>
+            <Form.Control
+              className="font-monospace"
+              autoComplete="off"
+              spellCheck={false}
+              readOnly
+              value={pair?.code ?? ''}
+              onFocus={(e) => e.target.select()}
+            />
+          </Form.Group>
+          <p className="small text-body-secondary">
+            Use once before <strong>{pair && new Date(pair.expiresAt).toLocaleTimeString()}</strong>. Keep
+            this code private. It grants access to approved repositories, including editing and command
+            execution where enabled.
+          </p>
         </Modal.Body>
         <Modal.Footer>
           <Button onClick={() => setPair(undefined)}>Done</Button>
@@ -186,10 +207,18 @@ export function ReviewActions({
     session.state === 'review' && caps.targets.find((t) => t.id === session.targetId)?.local
       ? r?.revision
       : undefined;
-  const [state, update] = useState<LocalReviewState>();
+  const [validation, update] = useState<{ version: number; revision: string; state: LocalReviewState }>();
+  const state =
+    validation?.version === session.version && validation.revision === revision
+      ? validation.state
+      : undefined;
   useEffect(() => {
-    if (revision)
-      return watchLocalReview(api, session.id, revision, session.version, caps.worktreeStatus, update);
+    if (!revision) return;
+    const id = session.id;
+    const version = session.version;
+    return watchLocalReview(api, id, revision, version, caps.worktreeStatus, (state) =>
+      update({ version, revision, state }),
+    );
   }, [api, session.id, revision, session.version, caps.worktreeStatus]);
   const current = !revision || state === 'current';
   const notice =
@@ -269,16 +298,16 @@ export function ReviewActions({
         {!!publish &&
           session.destination &&
           session.commitSha &&
-          (!session.commitRevision || session.commitRevision === r.revision) &&
+          session.commitRevision === r.revision &&
           session.pushed !== session.commitSha &&
-          button('push', 'Push…')}
+          button('push', 'Push')}
         {session.github &&
           !!publish &&
           session.pushed &&
           session.pushed === session.commitSha &&
           session.commitRevision === r.revision &&
           !session.pullRequest &&
-          button('draft', 'Open draft PR…')}
+          button('draft', 'Open draft PR')}
         {session.pullRequest && (
           <a href={session.pullRequest} target="_blank" rel="noreferrer">
             View draft PR
@@ -305,7 +334,10 @@ export function ReviewActions({
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <strong>{hosted ? session.destination : session.repository + ' / ' + session.branch}</strong>
+          <strong className="text-break">{hosted ? session.destination : session.repository}</strong>
+          <p className="text-break mb-1">
+            Branch <code>{session.branch}</code>
+          </p>
           <p className="text-break font-monospace small">{hosted ? session.commitSha : r.revision}</p>
           {stale && (
             <Alert variant="warning">This review changed. Close and inspect the latest revision.</Alert>

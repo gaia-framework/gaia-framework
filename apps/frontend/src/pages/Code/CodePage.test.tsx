@@ -1,3 +1,5 @@
+import { PairCode, ReviewActions } from './ReviewActions';
+import { config } from '../../config/config';
 import { latestCodeDraft } from './codeDraft';
 import { Sessions } from './Sessions';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -216,4 +218,63 @@ test('keeps a manual request identity after closing the chat panel during an unc
     />,
   );
   expect(screen.getByText('Start task')).toBeDisabled();
+});
+
+test('pairing shows the configured API address and an unshared one-time code only on request', async () => {
+  const request = vi.fn(async () =>
+    Response.json({
+      code: 'one-time-fixture',
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    }),
+  );
+  render(<PairCode api={new CodeClient({ request })} />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Pair GAIA Code' }));
+  expect(((await screen.findByLabelText('Server address')) as HTMLTextAreaElement).value).toBe(
+    new URL(config.apiBaseUrl + config.apiBasePath, location.origin).href,
+  );
+  expect((screen.getByLabelText('Pairing code') as HTMLInputElement).value).toBe('one-time-fixture');
+  fireEvent.click(screen.getByText('Done'));
+  await waitFor(() => expect(screen.queryByLabelText('Pairing code')).toBeNull());
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('publication requires a matching commit and an unchanged review while confirming', async () => {
+  const request = vi.fn();
+  const api = new CodeClient({ request });
+  const review = {
+    revision: 'current',
+    diff: '+ update',
+    truncated: false,
+    files: [{ path: 'app.ts', status: 'M' }],
+    checks: [{ name: 'unit', status: 'passed' as const, output: '' }],
+  };
+  const renderActions = (commitRevision?: string, version = 1) => (
+    <ReviewActions
+      api={api}
+      caps={{ ...caps, actions: ['commit', 'push'] }}
+      session={{
+        ...row,
+        version,
+        updatedAt: '2026-12-24T12:00:00.000Z',
+        state: 'review',
+        review,
+        destination: 'origin',
+        commitSha: 'abc',
+        commitRevision,
+      }}
+      onUpdate={() => {}}
+    />
+  );
+  const { rerender } = render(renderActions());
+  expect(screen.queryByText('Push')).toBeNull();
+  rerender(renderActions('earlier'));
+  expect(screen.queryByText('Push')).toBeNull();
+  rerender(renderActions('current'));
+  fireEvent.click(screen.getByText('Push'));
+  await screen.findByText('Push this commit');
+  rerender(renderActions('current', 2));
+  expect((screen.getByText('Push this commit') as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/This review changed/)).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
 });

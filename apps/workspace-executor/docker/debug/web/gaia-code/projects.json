@@ -1,0 +1,17 @@
+{
+  "apps/code-frontend/index.html": {
+    "alias": {
+      "@gaia-framework/code-preview-client": "packages/code-preview-client/src/CodeClient.ts",
+      "@gaia-framework/code-preview-client/react": "packages/code-preview-client/src/CodeActions.tsx"
+    },
+    "include": [
+      "react",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "react-dom/client",
+      "react-icons/fi",
+      "@xterm/xterm",
+      "@xterm/addon-fit"
+    ]
+  }
+}

@@ -16,3 +16,5 @@ Bind Code access to active GAIA sign-ins, enforce deployment approval policies a
 Stream encrypted recovery checkpoints and Docker checkouts for larger repositories. Add paged path search and direct file access for approved Local Agent worktrees.
 
 Add optional isolated debug adapters, per-turn debugging consent and browser evidence. Enable signed Local Agent debugging only for opted-in worktrees. Add distributed Code worker transport, reviewed branch rebases and merge previews.
+
+Support separate program and breakpoint files for project debugging. Require verified Chromium sandboxing and allow optional read-only JSON routes scoped to a specific revision and HTML entry.

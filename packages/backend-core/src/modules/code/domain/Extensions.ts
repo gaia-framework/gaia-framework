@@ -18,7 +18,9 @@ export function approvedExtensions(config: Config, owner: string, hash: (s: stri
     requireCode(/^[a-z0-9][a-z0-9.:_/-]*@sha256:[a-f0-9]{64}$/.test(image), 'Use a pinned guest image', 503);
     const name = field(entry.name, 100),
       command = field(entry.command, 4000);
-    const revision = hash(JSON.stringify([id, targetId, image, name, command, grant]));
-    return [{ id, targetId, name, command, image, revision }];
+    requireCode(entry.sandbox === undefined || entry.sandbox === 'chromium', 'Invalid sandbox', 503);
+    const profile = entry.sandbox ? [entry.sandbox] : [];
+    const revision = hash(JSON.stringify([id, targetId, image, name, command, grant, ...profile]));
+    return [{ id, targetId, name, command, image, revision, sandbox: entry.sandbox }];
   });
 }

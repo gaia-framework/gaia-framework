@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { DebugAdapter, DebugState } from '@gaia-framework/code-preview-client';
 
-import { position, scriptAllowed } from '../debugger';
+import { pausedSource, position, scriptAllowed } from '../debugger';
 import { DebugInspector } from './DebugInspector';
 import { DebugToolbar } from './DebugToolbar';
 import './debug.css';
@@ -35,11 +35,17 @@ function preset(task: string, adapters: DebugAdapter[]) {
       adapters.some((a) => a.id === saved?.runtime && a.modes.includes(saved.mode)) &&
       typeof saved.path === 'string'
     )
-      return { runtime: String(saved.runtime), mode: String(saved.mode), path: String(saved.path) };
+      return {
+        runtime: String(saved.runtime),
+        mode: String(saved.mode),
+        path: String(saved.path),
+        source: typeof saved.source === 'string' ? saved.source : '',
+        line: typeof saved.line === 'string' ? saved.line : '',
+      };
   } catch {
     /* Browser storage can be disabled. */
   }
-  return { runtime: adapters[0]?.id ?? '', mode: 'run', path: '' };
+  return { runtime: adapters[0]?.id ?? '', mode: 'run', path: '', source: '', line: '' };
 }
 
 export function DebugControls({
@@ -64,17 +70,20 @@ export function DebugControls({
   const [path, type] = useState(debug?.path ?? initial.path);
   const [runtime, language] = useState(debug?.runtime ?? initial.runtime);
   const [mode, setMode] = useState(initial.mode);
-  const [stopLine, setStopLine] = useState('');
-  const [firstSource, setFirstSource] = useState('');
+  const [stopLine, setStopLine] = useState(initial.line);
+  const [firstSource, setFirstSource] = useState(initial.source);
+  const browser = runtime === 'browser';
+  const webProject = browser && path.endsWith('.html');
   const projectLaunch = runtime.startsWith('dotnet') && /\.(csproj|dll)$/.test(path);
-  const firstFile = projectLaunch && stopLine ? firstSource.trim() : '';
+  const firstFile = (webProject || projectLaunch) && stopLine ? firstSource.trim() : '';
   const [condition, setCondition] = useState('');
   const [file, setFile] = useState('');
   const spec = adapters.find(
     (a) => a.id === (debug && !['ended', 'error'].includes(debug.state) ? debug.runtime : runtime),
   );
   const valid =
-    (!firstFile || scriptAllowed(['.cs'], firstFile)) &&
+    (!firstFile ||
+      scriptAllowed(browser ? ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts'] : ['.cs'], firstFile)) &&
     (!stopLine || /^[1-9]\d{0,5}$/.test(stopLine)) &&
     scriptAllowed(spec?.extensions, path);
   const [source, show] = useState<{ path: string; text: string }>();
@@ -87,38 +96,37 @@ export function DebugControls({
   const at = position(debug, shown);
   const lines = debug?.points?.filter((p) => p.path === shown).map((p) => p.line) ?? debug?.breakpoints ?? [];
   const feature = (name: string) => spec?.features.includes(name);
+  const sourceRequest = useRef(0);
+
   async function openSource(name: string) {
     if (!read || !name) return;
+    const request = ++sourceRequest.current;
     try {
-      show({ path: name, text: await read(name) });
+      const text = await read(name);
+      if (sourceRequest.current !== request) return;
+      show({ path: name, text });
       warn('');
     } catch {
-      warn('Choose a source file in this revision.');
+      if (sourceRequest.current === request) warn('Choose a source file in this revision.');
     }
   }
 
-  const missingSource = active && !source && !debug.path.endsWith('.dll') ? debug.path : undefined;
+  // Follow stops across modules and reconnects. Browsing another file while
+  // paused must not cause the next status poll to switch the editor back.
+  const framePath = pausedSource(debug);
+  const restoreSource = useEffectEvent(() => {
+    const entry = debug?.path;
+    const target = framePath || (!source && !entry?.endsWith('.dll') ? entry : undefined);
+    if (target && target !== source?.path) void openSource(target);
+    return () => {
+      sourceRequest.current++;
+    };
+  });
 
   useEffect(() => {
-    if (!missingSource || !read) return;
-
-    let current = true;
-    void read(missingSource).then(
-      (text) => {
-        if (current) {
-          show({ path: missingSource, text });
-          warn('');
-        }
-      },
-      () => {
-        if (current) warn('Could not reload this script. Debugger controls are still available.');
-      },
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [missingSource, read]);
+    if (!active || !read) return;
+    return restoreSource();
+  }, [active, framePath, read]);
 
   useEffect(() => {
     const box = view.current;
@@ -130,6 +138,12 @@ export function DebugControls({
     load(true);
     warn('');
     try {
+      if (browser) {
+        const entries = (await projectFiles('.html')).filter((file) => file.endsWith('.html'));
+        setProjects(entries);
+        if (!entries.length) warn('No HTML entry found. Choose a script or React component instead.');
+        return;
+      }
       const [solutions, entries] = await Promise.all([projectFiles('.sln'), projectFiles('.csproj')]);
       const projects = entries.filter((file) => file.endsWith('.csproj'));
       setProjects([...solutions.filter((file) => /\.slnx?$/.test(file)), ...projects]);
@@ -150,7 +164,10 @@ export function DebugControls({
       else if (path.endsWith('.dll')) show(undefined);
       else show({ path, text: await read(path) });
       try {
-        localStorage.setItem('gaia.launch.' + task, JSON.stringify({ runtime, path, mode }));
+        localStorage.setItem(
+          'gaia.launch.' + task,
+          JSON.stringify({ runtime, path, mode, source: firstFile, line: stopLine }),
+        );
       } catch {
         /* optional */
       }
@@ -194,47 +211,18 @@ export function DebugControls({
           <p>
             Run in a fresh isolated snapshot. Choose an entry file. Launch settings are saved on this device.
           </p>
-          {runtime.startsWith('dotnet') && (
-            <div className="ops">
-              <button type="button" disabled={loading || busy} onClick={() => void discoverProjects()}>
-                Find projects
-              </button>
-              {projects?.length ? (
-                <select
-                  aria-label="Solution and project files"
-                  value={projects.includes(path) ? path : ''}
-                  onChange={(e) => type(e.target.value)}
-                >
-                  <option value="">Choose an executable project</option>
-                  {projects.map((file) => (
-                    <option key={file} value={file} disabled={!file.endsWith('.csproj')}>
-                      {file}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              {projectLaunch && (
-                <input
-                  aria-label="Initial breakpoint file"
-                  placeholder="Breakpoint file · src/Program.cs"
-                  value={firstSource}
-                  onChange={(event) => setFirstSource(event.target.value)}
-                  maxLength={511}
-                />
-              )}
-              {mode === 'test' && (
-                <small>
-                  Choose a standalone MSTest file or an executable Microsoft.Testing.Platform project.
-                </small>
-              )}
-            </div>
-          )}
           <div className="ops">
             <select
               aria-label="Runtime"
+              disabled={loading}
               value={runtime}
               onChange={(e) => {
                 language(e.target.value);
+                setProjects(undefined);
+                setFirstSource('');
+                setStopLine('');
+                type('');
+                warn('');
                 setMode('run');
               }}
             >
@@ -253,27 +241,95 @@ export function DebugControls({
                 ))}
               </select>
             )}
-            <input
-              aria-label="Script path"
-              value={path}
-              placeholder={'Entry file · ' + spec?.extensions.join(', ')}
-              onChange={(e) => type(e.target.value)}
-              maxLength={511}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void start();
-                }
-              }}
-            />
-            <input
-              aria-label="Break at line"
-              inputMode="numeric"
-              placeholder="Break at line (optional)"
-              value={stopLine}
-              maxLength={6}
-              onChange={(e) => setStopLine(e.target.value)}
-            />
+          </div>
+          {(runtime.startsWith('dotnet') || browser) && (
+            <div className="ops">
+              <button type="button" disabled={loading || busy} onClick={() => void discoverProjects()}>
+                {browser ? 'Find web apps' : 'Find projects'}
+              </button>
+              {projects?.length ? (
+                <select
+                  aria-label={browser ? 'HTML entry files' : 'Solution and project files'}
+                  value={projects.includes(path) ? path : ''}
+                  onChange={(e) => {
+                    type(e.target.value);
+                    setFirstSource('');
+                    setStopLine('');
+                  }}
+                >
+                  <option value="">
+                    {browser ? 'Choose an HTML entry' : 'Choose an executable project'}
+                  </option>
+                  {projects.map((file) => (
+                    <option key={file} value={file} disabled={!browser && !file.endsWith('.csproj')}>
+                      {file}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {browser && (
+                <small>
+                  Open an HTML entry with Vite or run a React component directly. Only configured API routes
+                  are available.
+                </small>
+              )}
+              {mode === 'test' && (
+                <small>
+                  Choose a standalone MSTest file or an executable Microsoft.Testing.Platform project.
+                </small>
+              )}
+            </div>
+          )}
+
+          <div className="debug-launch">
+            <label>
+              Entry file
+              <input
+                aria-label="Script path"
+                title={path}
+                value={path}
+                placeholder={'Entry file · ' + spec?.extensions.join(', ')}
+                onChange={(e) => type(e.target.value)}
+                maxLength={511}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void start();
+                  }
+                }}
+              />
+            </label>
+            <div className="debug-launch-row">
+              {(projectLaunch || webProject) && (
+                <label>
+                  Breakpoint file
+                  <input
+                    aria-label="Initial breakpoint file"
+                    placeholder={
+                      browser ? 'Breakpoint file · src/App.tsx' : 'Breakpoint file · src/Program.cs'
+                    }
+                    value={firstSource}
+                    title={firstSource}
+                    onChange={(event) => setFirstSource(event.target.value)}
+                    maxLength={511}
+                  />
+                </label>
+              )}
+
+              <label>
+                Breakpoint line
+                <input
+                  aria-label="Break at line"
+                  inputMode="numeric"
+                  placeholder="Optional"
+                  value={stopLine}
+                  maxLength={6}
+                  onChange={(e) => setStopLine(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+          <div className="ops">
             <button type="button" disabled={busy || loading || !read || !valid} onClick={start}>
               Start debugger
             </button>
@@ -285,7 +341,7 @@ export function DebugControls({
       {debug && (
         <>
           <div className="debug-heading">
-            <strong>{debug.path}</strong>
+            <strong title={paused && at ? shown : debug.path}>{paused && at ? shown : debug.path}</strong>
             <small role="status">{paused && at ? 'Paused at line ' + at : debug.state}</small>
           </div>
           {debug.state === 'error' && <small role="alert">{debug.reason}</small>}
@@ -333,7 +389,8 @@ export function DebugControls({
               )}
               {source && read && (
                 <>
-                  <small>{source.path} · Select a line number to toggle a breakpoint.</small>
+                  <small className="debug-file">{source.path}</small>
+                  <small>Select a line number to toggle a breakpoint.</small>
                   <div className="debug-code" ref={view}>
                     {source.text.split('\n').map((row, i) => (
                       <div key={i} aria-current={at === i + 1 ? 'step' : undefined}>

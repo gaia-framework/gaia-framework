@@ -28,7 +28,14 @@ export type Routine = {
 };
 
 export type Config = {
-  extensions?: { id: string; targetId: string; name: string; command: string; image: string }[];
+  extensions?: {
+    id: string;
+    targetId: string;
+    name: string;
+    command: string;
+    image: string;
+    sandbox?: 'chromium';
+  }[];
   access?: import('./CodeAccess.js').AccessPolicy;
   replicateStorage?: boolean;
   requireSynchronousReplica?: boolean;

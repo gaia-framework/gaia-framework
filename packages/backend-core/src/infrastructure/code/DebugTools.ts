@@ -10,8 +10,14 @@ const number = { type: 'integer' };
 const lines = { type: 'array', items: number };
 const controls: Record<string, [string, Record<string, object>]> = {
   start: [
-    'Launch one reviewed script in a disposable debugger. Use run or test mode and set initial breakpoints. Browser accepts a React default-export component or HTML page.',
-    { path: string, runtime: string, mode: { type: 'string', enum: ['run', 'test'] }, lines },
+    'Launch one reviewed script in a disposable debugger. Use run or test mode and set initial breakpoints. For a React component use its TSX path. For an existing Vite app launch index.html and provide the source file as breakpointPath. Use null for breakpoints in the entry file.',
+    {
+      path: string,
+      breakpointPath: { type: ['string', 'null'] },
+      runtime: string,
+      mode: { type: 'string', enum: ['run', 'test'] },
+      lines,
+    },
   ],
   set_breakpoints: ['Replace breakpoints for this file. Empty lines clears them.', { path: string, lines }],
   continue: ['Resume the paused program.', {}],

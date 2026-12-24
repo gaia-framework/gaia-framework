@@ -5,12 +5,19 @@ import { AuthContext } from '../../contexts/AuthContext';
 import { env } from '../../config/env';
 
 export function useCodeCapabilities() {
+  return useCodeAccess().caps;
+}
+
+export function useCodeAccess() {
+  const [attempt, setAttempt] = useState(0);
   const userId = useContext(AuthContext)?.currentUser?.id;
   const service = useContext(ServicesContext)?.codeService;
   const [binding, setBinding] = useState<{
     userId: string;
     service: typeof service;
     caps: CodeCapabilities | null;
+    attempt: number;
+    failed?: boolean;
   }>();
   useEffect(() => {
     if (!userId || !env.CODE_PREVIEW || !service) return;
@@ -24,9 +31,20 @@ export function useCodeCapabilities() {
       pending = true;
       try {
         const caps = await service!.capabilities({ signal: controller.signal });
-        if (!controller.signal.aborted) setBinding({ userId: userId!, service, caps });
+        if (!controller.signal.aborted) {
+          backoff = 3000;
+          setBinding({ userId: userId!, service, caps, attempt });
+        }
       } catch {
         if (!controller.signal.aborted) {
+          setBinding((previous) =>
+            previous?.service === service &&
+            previous?.userId === userId &&
+            previous?.attempt === attempt &&
+            previous.caps
+              ? previous
+              : { userId: userId!, service, caps: null, attempt, failed: true },
+          );
           timer = window.setTimeout(load, backoff);
           backoff = Math.min(30000, backoff * 2);
         }
@@ -41,12 +59,19 @@ export function useCodeCapabilities() {
       clearTimeout(timer);
       window.removeEventListener('online', load);
     };
-  }, [service, userId]);
-  return userId &&
-    userId === binding?.userId &&
+  }, [service, userId, attempt]);
+  const current =
+    userId &&
     service &&
+    userId === binding?.userId &&
     service === binding.service &&
-    binding.caps?.canReview
-    ? binding.caps
-    : null;
+    attempt === binding.attempt
+      ? binding
+      : undefined;
+  return {
+    caps: current?.caps?.canReview ? current.caps : null,
+    loading: Boolean(userId && env.CODE_PREVIEW && !current),
+    failed: Boolean(current?.failed),
+    retry: () => setAttempt((previous) => previous + 1),
+  };
 }
