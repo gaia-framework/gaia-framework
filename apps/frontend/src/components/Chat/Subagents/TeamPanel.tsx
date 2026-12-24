@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Alert, Button } from 'react-bootstrap';
+import { Alert, Button, Form } from 'react-bootstrap';
 import type { SubagentDto, TeamBoard } from '@gaia-framework/browser-sdk';
 import { useTeamBoard } from '../../../hooks/useTeamBoard';
 import type { BoardHistory } from '../../../services/AgentTeamsService';
@@ -9,6 +9,7 @@ import { TeamTaskCard, type OpenAssignment } from './TeamTaskCard';
 import { useRunInspection } from '../Runs/RunInspectionHost';
 import { TeamTaskEditor } from './TeamTaskEditor';
 import './TeamPanel.css';
+import { BoardOptions, Workspace } from './TeamCoordination';
 
 type Props = {
   group: SubagentTaskGroup;
@@ -19,12 +20,12 @@ type Props = {
   onInspect: OpenAssignment;
 };
 type TeamState = ReturnType<typeof useTeamBoard>;
-type View = 'Plan' | 'Agents' | 'Activity';
+type View = 'Plan' | 'Workspace' | 'Agents' | 'Activity';
 
 const eventLabels: Record<string, string> = {
   plan: 'Plan created', edit: 'Plan updated', assigned: 'Assigned', review: 'Ready for review',
   accept: 'Accepted', revise: 'Changes requested', block: 'Blocked', blocked: 'Blocked',
-  abandon: 'Abandoned', send: 'Note sent', inbox: 'Notes retrieved', sealed: 'Plan closed',
+  publish: 'Artifact published', ack: 'Message acknowledged', abandon: 'Abandoned', send: 'Note sent', inbox: 'Notes retrieved', sealed: 'Plan closed',
   complete: 'Completed', partial: 'Partial result', failed: 'Failed', cancelled: 'Cancelled',
 };
 
@@ -48,7 +49,7 @@ export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspe
   const canPlan = !group.team && !board && group.teamMode && !team.permissionLost;
   return <section className="team-panel" aria-label="Agent team">
     <nav className="subagent-history__navigation" aria-label="Team views">
-      {(['Plan', 'Agents', 'Activity'] as const).map(tab => <button key={tab} type="button"
+      {(['Plan', 'Agents', ...(board?.strategy ? ['Workspace' as const] : []), 'Activity'] as const).map(tab => <button key={tab} type="button"
         aria-pressed={view === tab} onClick={() => setView(tab)}>{tab}</button>)}
     </nav>
     {board?.status === 'active' && <PendingWork board={board} workers={workers} inspect={onInspect} />}
@@ -63,6 +64,7 @@ export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspe
     </TeamSummary>}
     {inspection.dialog}
     {view === 'Agents' && (board ? <TeamAgents board={board} workers={workers} inspect={onInspect} /> : agents)}
+    {view === 'Workspace' && board && <Workspace board={board} />}
     {view === 'Activity' && team.history && <TeamActivity history={team.history} inspect={onInspect} />}
     {canPlan && <p className="team-muted">This Run can use a team. The lead may answer directly.</p>}
     {(canPlan || board) && <div hidden={view !== 'Plan'}><TeamPlan anchor={anchor} key={board?.rootRunId ?? 'new'} team={team} workers={workers}
@@ -96,10 +98,11 @@ function TeamAgents({ board, workers, inspect }: { board: TeamBoard; workers: Su
     {ids.map(id => {
       const worker = workers.find(item => item.id === id);
       const items = assignments.filter(({ attempt }) => attempt.subagentId === id);
-      const role = board.roles.find(item => item.key === items[0].task.role);
-      return <section key={id} className="team-worker" aria-label={worker?.name || role?.name || items[0].task.role}>
+      const roleKey = items[0].attempt.role ?? items[0].task.role;
+      const role = board.roles.find(item => item.key === roleKey && item.subagentId === id);
+      return <section key={id} className="team-worker" aria-label={worker?.name || role?.name || roleKey}>
         <div className="team-line">
-          <strong>{worker?.name || role?.name || items[0].task.role}</strong>
+          <strong>{worker?.name || role?.name || roleKey}</strong>
           {worker?.model && <span className="team-muted">{worker.model}</span>}
         </div>
         {items.map(({ task, attempt }) => {
@@ -118,6 +121,8 @@ function TeamAgents({ board, workers, inspect }: { board: TeamBoard; workers: Su
                 </span>
               </span>
               <span className="subagent-activity__task">{attempt.instructions || task.instructions}</span>
+              {attempt.model && <span className="subagent-activity__update">{attempt.model}{attempt.fallbackReason &&
+                ' · Backup used after ' + attempt.fallbackReason.replaceAll('_', ' ')}</span>}
               {attempt.reason && <span className="subagent-activity__update">{attempt.reason}</span>}
               {current && worker.latestUpdate && <span className="subagent-activity__update">{worker.latestUpdate}</span>}
             </span>
@@ -181,6 +186,7 @@ function TeamPlan({ team, workers, followUpFor, inspect, anchor }: {
   const worker = workers.find(item => item.id === adding);
   const allowAdd = !board || (board.status === 'active' && board.tasks.length < (board.limits?.maxTasks ?? Infinity));
   return <fieldset className="team-plan" disabled={team.disabled} aria-busy={team.busy}>
+    {board?.strategy && <BoardOptions board={board} submit={team.submit} />}
     {board && board.tasks.some(item => item.dependsOn.length > 0) && <DependencyMap board={board} anchor={anchor} />}
     {allowAdd && (adding
       ? <TeamTaskEditor board={board} worker={worker} submit={team.submit}
@@ -246,7 +252,7 @@ function TeamActivity({ history, inspect }: { history: BoardHistory; inspect: Op
     </li>;
   });
   return <>
-    <PeerMessages board={board} inspect={inspect} />
+    <PeerMessages key={board.rootRunId} board={board} inspect={inspect} />
     <div>
       <h3>Plan history</h3>
       <p className="team-muted">Open an attempt for its tools, approvals and recovery history.</p>
@@ -262,6 +268,7 @@ function retrievalLabel(
   note: TeamBoard['notes'][number],
   target?: TeamBoard['tasks'][number]['attempts'][number],
 ) {
+  if (note.acknowledgedAt) return 'Acknowledged';
   if (note.deliveredAt) return 'Retrieved';
   if (['complete', 'partial', 'failed', 'cancelled'].includes(status)) return 'Not retrieved';
   if (!target) return 'Retrieval unknown';
@@ -272,13 +279,35 @@ function retrievalLabel(
 
 function PeerMessages({ board, inspect }: { board: TeamBoard; inspect: OpenAssignment }) {
   const participants = board.tasks.filter(task => task.allowMessages);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const byId = new Map(board.notes.map(note => [note.id, note]));
+  const replies = new Map<string, TeamBoard['notes'][number]>();
+  const threads = new Map<string, string>();
+  const matches = new Set<string>();
+  for (const note of board.notes) {
+    const previous = note.replyTo ? byId.get(note.replyTo) : undefined;
+    const paired = previous && previous.senderRunId === note.recipientRunId && previous.recipientRunId === note.senderRunId;
+    if (paired) replies.set(note.id, previous);
+    const thread = paired ? threads.get(previous.id) ?? previous.id : note.id;
+    threads.set(note.id, thread);
+    if (query && [note.from, note.to, note.text, note.kind].some(field => field?.toLowerCase().includes(query))) {
+      matches.add(thread);
+    }
+  }
+  const visible = query ? board.notes.filter(note => matches.has(threads.get(note.id)!)) : board.notes;
   return <section aria-label="Peer messages">
     <h3>Peer messages</h3>
     {!board.notes.length && <p className="team-muted">{board.limits?.messaging
       ? 'No messages yet. Both tasks must be running and allow peer messages.'
       : 'Peer messaging is off for this plan.'}</p>}
     {!!participants.length && <p className="team-muted">Allowed for {participants.map(task => task.key).join(', ')}</p>}
-    {board.notes.map(note => {
+    {!!board.notes.length && <Form.Control type="search" className="mb-2" aria-label="Search peer messages"
+      placeholder="Search by task, message or type" value={search} onChange={event => setSearch(event.target.value)} />}
+    {query && <p role="status" className="team-muted">{visible.length
+      ? `Showing ${visible.length} of ${board.notes.length} messages including replies.` : 'No matching messages.'}</p>}
+    {visible.map(note => {
+      const reply = replies.get(note.id);
       const receiver = board.tasks.find(task => task.key === note.to);
       const sender = board.tasks.find(task => task.key === note.from)?.attempts.find(item => item.childRunId === note.senderRunId);
       const target = receiver?.attempts.find(item => item.childRunId === note.recipientRunId);
@@ -289,9 +318,15 @@ function PeerMessages({ board, inspect }: { board: TeamBoard; inspect: OpenAssig
             {retrievalLabel(board.status, note, target)}
           </span>
         </div>
+        {note.kind && <small className="team-muted text-capitalize">{note.kind}</small>}
+        {reply && <blockquote className="team-reply">
+          <small>Reply to {reply.from}</small>
+          <p>{reply.text}</p>
+        </blockquote>}
         <p>{note.text}</p>
         <time dateTime={note.createdAt}>Sent {new Date(note.createdAt).toLocaleString()}</time>
         {note.deliveredAt && <time className="d-block" dateTime={note.deliveredAt}>Retrieved {new Date(note.deliveredAt).toLocaleString()}</time>}
+        {note.acknowledgedAt && <time className="d-block" dateTime={note.acknowledgedAt}>Acknowledged {new Date(note.acknowledgedAt).toLocaleString()}</time>}
         <div className="team-actions">
           {sender && <button className="team-open" type="button" onClick={() => inspect(sender.subagentId, sender.childRunId)}>Open sender</button>}
           {target && <button className="team-open" type="button" onClick={() => inspect(target.subagentId, target.childRunId)}>Open recipient</button>}

@@ -58,7 +58,8 @@ const LibraryPage: React.FC = () => {
   const renders = React.useSyncExternalStore(libraryRenderService.subscribe, libraryRenderService.getSnapshot);
   const [params, setParams] = useSearchParams();
   const musicId = params.get('music');
-  const linkedMediaId = musicId || params.get('video');
+  const videoId = params.get('video');
+  const linkedMediaId = musicId || videoId || params.get('media');
   const [clip, setClip] = useState<MediaDto>();
   const [clipError, setClipError] = useState('');
   useEffect(() => {
@@ -68,17 +69,18 @@ const LibraryPage: React.FC = () => {
     const request = new AbortController();
     mediaService.getMedia(linkedMediaId, request.signal).then(media => {
       if (request.signal.aborted) return;
-      if (musicId ? media.type === 'audio' : media.type === 'video') setClip(media);
+      if (musicId ? media.type === 'audio' : !videoId || media.type === 'video') setClip(media);
       else setClipError(musicId ? 'This item is not audio.' : 'This item is not a video.');
     }).catch(() => {
-      if (!request.signal.aborted) setClipError(musicId ? 'This track is unavailable.' : 'This video is unavailable.');
+      if (!request.signal.aborted) setClipError(musicId ? 'This track is unavailable.' : videoId ? 'This video is unavailable.' : 'This media item is unavailable.');
     });
     return () => request.abort();
-  }, [mediaService, linkedMediaId, musicId]);
+  }, [mediaService, linkedMediaId, musicId, videoId]);
   function closeClip() {
     const next = new URLSearchParams(params);
     next.delete('video');
     next.delete('music');
+    next.delete('media');
     setParams(next, { replace: true, preventScrollReset: true });
   }
   const [libraryRevision, setLibraryRevision] = useState(0);

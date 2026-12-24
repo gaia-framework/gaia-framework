@@ -1,3 +1,4 @@
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import { ChatHistory } from './ChatHistory';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import ProjectsSection from './ProjectsSection';
@@ -264,6 +265,16 @@ export const Sidebar: React.FC = () => {
           isActive={location.pathname === '/prompts'}
           onClick={() => {
             navigate('/prompts');
+            finishNavigation();
+          }}
+        />
+
+        <SimpleSection
+          title="Agent Teams"
+          icon={<GroupsOutlinedIcon className="section-icon" />}
+          isActive={location.pathname === '/agent-teams'}
+          onClick={() => {
+            navigate('/agent-teams');
             finishNavigation();
           }}
         />

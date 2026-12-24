@@ -363,12 +363,24 @@ describe("ModelServiceImpl", () => {
       await rejects(modelService.resolveModel("lmstudio/offline"), { code: "run_model_unavailable" });
     });
 
+    it("keeps disabled Z.ai requests from falling back to another provider", async () => {
+      sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("zai/glm-5.4"), { code: "run_model_unavailable" });
+    });
+
     it("keeps a missing Requesty route from falling back to the default provider", async () => {
       setProviderId(providerMock1, "requesty");
       sandbox.stub(modelService, "getDefaultModel").returns("openai/other");
       providerMock1.isValidModel.resolves(false);
 
       await rejects(modelService.resolveModel("requesty/azure/model@eu"), { code: "run_model_unavailable" });
+    });
+
+    it("rejects unavailable Silk Compute models without falling back", async () => {
+      setProviderId(providerMock1, "silkcompute");
+      providerMock1.isValidModel.resolves(false);
+      await rejects(modelService.resolveModel("silkcompute/retired"), { code: "run_model_unavailable" });
     });
 
     it("keeps an unavailable Abliteration route from falling back to another provider", async () => {

@@ -1,5 +1,5 @@
 const mediaTypes = new Set([
-  'input_image', 'input_file', 'input_audio', 'input_video', 'image_url',
+  'input_image', 'input_file', 'input_audio', 'input_video', 'image_url', 'video_url',
   'file', 'image', 'audio', 'video', 'document', 'output_audio', 'image_generation_call',
   'computer_screenshot', 'item_reference',
   // Keep the original video reference and both exchanges out of tool-free summaries.

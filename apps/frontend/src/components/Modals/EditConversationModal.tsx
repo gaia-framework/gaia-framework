@@ -220,7 +220,7 @@ const EditConversationModal: React.FC<EditConversationModalProps> = ({ show, onH
                 {assistantId ? 'View Assistant identity' : 'View GAIA identity'}
               </IdentityPageLink>
             </div>
-            <TeamSettings value={preference} onChange={next => {
+            <TeamSettings projectId={projectId} fresh={fresh} value={preference} onChange={next => {
               setPreference(next);
               setDelegationInherited(false);
               setDelegationChanged(true);

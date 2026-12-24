@@ -3,7 +3,7 @@ import { Button, Form } from 'react-bootstrap';
 import type { MediaDto, TeamFinding } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../../hooks/useServices';
 
-export type DraftFinding = { key: string; text: string; files: MediaDto[] };
+export type DraftFinding = { key: string; text: string; files: MediaDto[]; artifactKeys?: string[] };
 export const emptyFinding = (): DraftFinding => ({ key: '', text: '', files: [] });
 
 export function prepareFindings(drafts: DraftFinding[]) {
@@ -12,34 +12,41 @@ export function prepareFindings(drafts: DraftFinding[]) {
   for (const [index, draft] of drafts.entries()) {
     const text = draft.text.trim();
     const label = draft.key.trim();
-    if (!text && !label && !draft.files.length) continue;
+    if (!text && !label && !draft.files.length && !draft.artifactKeys?.length) continue;
     if (!text) return { error: 'Add a description to finding ' + (index + 1) + '.' };
     const key = label || 'finding' + (index + 1);
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(key))
       return { error: 'Start the finding key with a letter. Use letters, numbers, hyphens or underscores.' };
     if (keys.has(key)) return { error: 'Use a different key for each finding.' };
     keys.add(key);
-    findings.push({ key, text, ...(draft.files.length && { mediaIds: draft.files.map(item => item.id) }) });
+    findings.push({ key, text, ...(draft.artifactKeys?.length && { artifactKeys: draft.artifactKeys }), ...(draft.files.length && { mediaIds: draft.files.map(item => item.id) }) });
   }
   return { findings };
 }
 
-export function FindingEditor({ draft, index, update }: {
+export function FindingEditor({ required, artifacts, draft, index, update }: {
+  required?: boolean;
+  artifacts: string[];
   draft: DraftFinding; index: number; update: (value: DraftFinding) => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   return <div className="team-record team-fields">
     <Form.Group controlId={id + '-text'}>
-      <Form.Label>Finding {index + 1} · Optional</Form.Label>
+      <Form.Label>Finding {index + 1} · {required ? 'Required' : 'Optional'}</Form.Label>
       <Form.Control as="textarea" rows={2} value={draft.text} maxLength={2000} placeholder="What should the next worker know?"
         onChange={event => update({ ...draft, text: event.target.value })} />
     </Form.Group>
     <Form.Group controlId={id + '-key'}>
       <Form.Label>Finding key</Form.Label>
-      <Form.Control size="sm" placeholder={'finding' + (index + 1)} value={draft.key} maxLength={48}
+      <Form.Control readOnly={required} size="sm" placeholder={'finding' + (index + 1)} value={draft.key} maxLength={48}
         onChange={event => update({ ...draft, key: event.target.value })} />
     </Form.Group>
+    {artifacts.map(key => <Form.Check key={key} label={'Include ' + key} id={id + key}
+      checked={draft.artifactKeys?.includes(key) ?? false}
+      disabled={!draft.artifactKeys?.includes(key) && draft.artifactKeys?.length === 4}
+      onChange={event => update({ ...draft, artifactKeys: event.target.checked
+        ? [...draft.artifactKeys ?? [], key] : draft.artifactKeys?.filter(item => item !== key) })} />)}
     {!!draft.files.length && <ul className="team-list">
       {draft.files.map(item => <li key={item.id} className="team-line">
         <span>{item.fileName}</span>

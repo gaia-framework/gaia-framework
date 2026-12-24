@@ -16,8 +16,10 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [MiniMax](#minimax)
 - [Requesty](#requesty) and [Requesty images](#requesty-images)
 - [Perplexity](#perplexity)
+- [Silk Compute](#silk-compute)
 - [Together AI](#together-ai)
 - [OpenCode](#opencode)
+- [Z.ai](#zai)
 - [Tool calling on Cohere and Cloudflare](#tool-calling-on-cohere-and-cloudflare)
 - [Retired GitHub Models service](#retired-github-models-service)
 - [OpenAI GPT-6 models and reasoning settings](#openai-gpt-6-models-and-reasoning-settings)
@@ -61,9 +63,11 @@ Provider adapters expose language models through GAIA's shared chat and assistan
 - [Ollama Cloud](#ollama-cloud)
 - [OpenAI](#openai-gpt-6-models-and-reasoning-settings)
 - [OpenCode](#opencode)
+- [Z.ai](#zai)
 - OpenRouter
 - [Perplexity](#perplexity)
 - [Requesty](#requesty)
+- [Silk Compute](#silk-compute)
 - [Together AI](#together-ai)
 - xAI
 
@@ -81,7 +85,7 @@ The following routes are available in the bundled catalog.
 
 | Provider | Credential or endpoint | Available models |
 | --- | --- | --- |
-| Abliteration AI | `ABLITERATION_AI_API_KEY` | [Abliterated Model, Large v2, and Large Flash](#abliteration-ai) through the Responses API |
+| Abliteration AI | `ABLITERATION_AI_API_KEY` | [Arlen-1, Abliterated Model, Large v2, and Large Flash](#abliteration-ai) through the Responses API |
 | Cerebras | `CEREBRAS_API_KEY` | Qwen 3.8 27B and GPT-OSS 120B |
 | MiniMax | `MINIMAX_API_KEY` | [MiniMax models through the Responses API](../using-gaia/minimax.md#chat) |
 | Mistral | `MISTRALAI_API_KEY` | Mistral Small, Mistral Large and Ministral 8B, using the provider's `-latest` aliases |
@@ -92,6 +96,8 @@ The following routes are available in the bundled catalog.
 | NVIDIA | `NVIDIA_API_KEY` | Set `NVIDIA_LLM_PROVIDER_ENABLED=true` to discover supported hosted chat models from the [NVIDIA catalog](https://integrate.api.nvidia.com/v1/models). Select a model by its `nvidia/<vendor>/<model>` ID. Lightning, Bolt and Super VL also remain available during catalog outages. |
 | Ollama Cloud | `OLLAMA_API_KEY` | Chat models in Ollama's hosted catalog, discovered at runtime |
 | OpenCode | `OPENCODE_API_KEY` | Paid chat models available to the key's OpenCode Console workspace |
+| Silk Compute | `SILK_COMPUTE_API_KEY` | [Live catalog](#silk-compute) through the Responses API |
+| Z.ai | `Z_AI_API_KEY` | [GLM 5.4](#zai) through Z.ai Chat Completions |
 | Perplexity | `PERPLEXITY_API_KEY` | Agent API models discovered through the Responses-compatible endpoint, with optional cited web search |
 | Together AI | `TOGETHERAI_API_KEY` | GLM 5.2, GLM 5.3, GLM 5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro through the serverless Responses API |
 | OpenRouter | `OPENROUTER_API_KEY` | `openrouter/free` selects an available free model. `openrouter/nvidia/nemotron-3.5-lightning:free` selects Lightning explicitly. Free routes are subject to provider availability and rate limits. |
@@ -149,11 +155,14 @@ GAIA reads the project catalog and offers the supported models that are ready an
 
 | Model | GAIA ID | Input |
 | --- | --- | --- |
+| Arlen-1 | `abliteration/arlen-1` | Text and images |
 | Abliterated Model | `abliteration/abliterated-model` | Text and images |
 | Abliterated Large v2 | `abliteration/abliterated-model-large-v2` | Text |
 | Abliterated Large Flash | `abliteration/abliterated-model-large-flash` | Text and images |
 
-All three use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
+[Arlen-1](https://docs.abliteration.ai/models) requires a Global project key. Its 1,048,576-token context is shared between input and output. GAIA reads the output limit from your project catalog. Choose `none`, `low`, `high` (the provider default), or `max` for reasoning effort.
+
+All supported models use the stateless Responses API for chat and streaming. GAIA runs function tools and handles approvals. Reasoning effort is model-specific. Large v2 always reasons, and the base model supports up to `xhigh`. [OpenAI compatibility](https://docs.abliteration.ai/api/openai-compatibility) · [Reasoning effort](https://docs.abliteration.ai/capabilities/thinking)
 
 ## Empero
 
@@ -230,6 +239,22 @@ Pass `search_domain_filter` to limit results to domains, subdomains, paths or to
 
 Both features are disabled by default and can be enabled independently. `PERPLEXITY_API_URL` defaults to `https://api.perplexity.ai`. Set it only for a trusted HTTPS endpoint that may receive the API key.
 
+## Silk Compute
+
+Set these variables on the backend and restart it. Use the API root for the base URL.
+
+```dotenv
+SILK_COMPUTE_LLM_PROVIDER_ENABLED=true
+SILK_COMPUTE_API_KEY=your-project-key
+SILK_COMPUTE_API_URL=https://api.silkcompute.com
+```
+
+Choose **Silk Compute** in the chat model picker or specify an ID such as `silkcompute/glm-5.4-uncensored`. GAIA refreshes the [model list](https://silkcompute.com/docs/models) on demand every five minutes. It reads each model's context window, output limit and [reasoning levels](https://silkcompute.com/docs/reasoning) from the catalog. Reasoning counts toward the output budget.
+
+GAIA sends conversation history to the [stateless Responses API](https://silkcompute.com/docs/anthropic-and-responses) with `store: false`. Both buffered and streaming chat support GAIA function tools and approvals. Silk does not provide hosted tools or stored response IDs.
+
+The catalog omits input modalities. GAIA enables images for the verified Kimi K3.1 Pro variants, DeepSeek V4.1 Flash 1214 Uncensored, GLM-5.3 Flash Uncensored, GLM-5.4 Uncensored, Hy4 Uncensored and Qwen4 35B A3B Uncensored. Other routes default to text. Video is disabled because Silk drops video on Responses and still bills the request.
+
 ## Together AI
 
 Set `TOGETHERAI_API_KEY` and `TOGETHERAI_LLM_PROVIDER_ENABLED=true` on the backend. GAIA checks the live catalog for the five serverless models Together documents for its Responses API. For example, select `togetherai/zai-org/GLM-5.3-Flash` in the model picker. The ID after `togetherai/` is the case-sensitive model ID at Together. GAIA sends conversation history with each request and runs its own function tools. [Together AI Responses API](https://docs.together.ai/docs/inference/responses-api)
@@ -263,6 +288,28 @@ To test tool calling with your own key, run the following from the repository ro
 
 ```sh
 yarn workspace @gaia-framework/backend-core test:local-llm-providers --opencode
+```
+
+## Z.ai {#zai}
+
+To use [GLM 5.4](https://docs.z.ai/guides/llm/glm-5.4), set these variables on the backend and restart it.
+
+```dotenv
+Z_AI_LLM_PROVIDER_ENABLED=true
+Z_AI_API_KEY=your-zai-key
+Z_AI_API_URL=https://api.z.ai/api/paas/v4
+```
+
+Select **GLM 5.4 (Z.ai)** in the model picker or use `zai/glm-5.4` in a run. The URL is optional and defaults to the public API base shown above. GAIA appends `/chat/completions`. The provider is disabled by default and has its own credentials, timeout (`Z_AI_REQUEST_TIMEOUT_MS`, default 180000) and retry limit (`Z_AI_MAXIMUM_RETRIES`, default 1).
+
+- Reasoning is always on. Set effort to `low`, `high` or `max` (default). GLM 5.4 has a 1M context window and up to 128K output tokens.
+- GAIA supports streaming, function calls with approvals and JSON object output. Strict JSON Schema output is unavailable. GAIA preserves reasoning during tool continuations.
+- Attach JPEG or PNG images under 5 MiB each and up to 6000 pixels per side, or MP4 clips within GAIA's inline upload budget. GAIA sends the uploaded media inline to Z.ai. For documents, use GAIA's page selection. Standalone audio is unavailable.
+
+To verify your setup, run the following from the repository root. This makes billed requests with a test function, a green square and a JSON prompt. Optionally set `Z_AI_LIVE_TEST_VIDEO` to the absolute path of a synthetic MP4 showing a red screen followed by a blue screen to include video. The test sends that clip to Z.ai.
+
+```sh
+yarn workspace @gaia-framework/backend-core test:local-llm-providers --zai
 ```
 
 ## Tool calling on Cohere and Cloudflare

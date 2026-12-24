@@ -1,7 +1,43 @@
+export type TeamStrategy = 'lead' | 'hybrid' | 'automatic' | 'supervised';
+
+export interface TeamArtifact {
+  key: string;
+  version: number;
+  title: string;
+  text: string;
+  mediaIds: string[];
+  taskKey: string;
+  childRunId: string;
+  createdAt: string;
+}
+
+/** The bounded, flat subset of JSON Schema accepted by team verification. */
+interface TeamResultSchema {
+  type: 'object';
+  properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean' }>;
+  required: string[];
+}
+
+export interface TeamRequirements {
+  /** Maximum physical model requests across continuations of one attempt. */
+  maxRequests?: number;
+  resultSchema?: TeamResultSchema;
+  expectedResult?: string;
+  requiredFindings?: string[];
+  requiredArtifacts?: string[];
+  independentReview?: boolean;
+  resources?: string[];
+  readResources?: string[];
+  maxAttempts?: number;
+}
+
+export type TeamNoteKind = 'info' | 'question' | 'answer' | 'blocker' | 'handoff' | 'review' | 'broadcast' | 'assistance';
+
 export interface TeamRoleSpec {
   key: string;
   name: string;
   assistantId?: string;
+  fallbackModels?: string[];
 }
 
 export interface TeamRole extends TeamRoleSpec {
@@ -10,6 +46,12 @@ export interface TeamRole extends TeamRoleSpec {
 }
 
 export interface TeamPresetSpec {
+  strategy?: TeamStrategy;
+  tasks?: TeamTaskSpec[];
+  strictRoles?: boolean;
+  objective?: string;
+  projectId?: string;
+  shareKnowledge?: boolean;
   name: string;
   roles: TeamRoleSpec[];
 }
@@ -20,13 +62,14 @@ export interface TeamPreset extends TeamPresetSpec {
 }
 
 export interface AgentTeamsCapabilities {
+  coordinationVersion?: number;
   enabled: boolean;
   messaging: boolean;
   limits?: TeamBoard['limits'];
   presets: TeamPreset[];
 }
 
-export interface TeamTaskSpec {
+export interface TeamTaskSpec extends TeamRequirements {
   key: string;
   role: string;
   instructions: string;
@@ -36,6 +79,8 @@ export interface TeamTaskSpec {
 }
 
 export interface TeamFinding {
+  artifactKeys?: string[];
+  artifactVersions?: { key: string; version: number }[];
   key: string;
   text: string;
   mediaIds?: string[];
@@ -49,10 +94,21 @@ export interface TeamInput {
 }
 
 export interface TeamAttempt {
+  model?: string;
+  fallbackReason?: string;
+  role?: string;
+  acceptance?: string;
+  requirements?: TeamRequirements;
+  resultRef?: string;
+  resultTruncated?: boolean;
   attempt: number;
   subagentId: string;
   childRunId: string;
   status: string;
+  /** Unix times in milliseconds, when recorded by the server. */
+  admittedAt?: number;
+  completedAt?: number;
+  decidedAt?: number;
   revision?: number;
   instructions?: string;
   prerequisites?: { key: string; revision: number }[];
@@ -63,6 +119,9 @@ export interface TeamAttempt {
 }
 
 export interface TeamTask extends TeamTaskSpec {
+  pendingFallback?: string;
+  waitingSince?: number;
+  readyAt?: number;
   revision: number;
   state: 'waiting' | 'ready' | 'assigned' | 'review' | 'blocked' | 'accepted' | 'abandoned' | 'cancelled';
   reason?: string;
@@ -71,12 +130,14 @@ export interface TeamTask extends TeamTaskSpec {
 }
 
 export interface TeamPlan {
+  strategy?: TeamStrategy;
   objective: string;
   roles: TeamRole[];
   tasks: TeamTaskSpec[];
 }
 
 export interface TeamEdit {
+  strategy?: TeamStrategy;
   expectedRevision: number;
   roles?: TeamRole[];
   tasks?: TeamTaskSpec[];
@@ -105,6 +166,9 @@ export type TeamDecision = {
 } & ({ attempt: number; childRunId: string } | { attempt?: never; childRunId?: never });
 
 export interface TeamNote {
+  kind?: TeamNoteKind;
+  replyTo?: string;
+  acknowledgedAt?: string;
   id: string;
   from: string;
   to: string;
@@ -121,7 +185,20 @@ export interface TeamSummary {
   status: 'active' | 'sealed' | 'partial' | 'complete' | 'failed' | 'cancelled';
 }
 
+export interface TeamKnowledge {
+  rootRunId: string;
+  taskKey: string;
+  key: string;
+  text: string;
+  artifacts: Pick<TeamArtifact, 'key' | 'title' | 'version' | 'text'>[];
+}
+
 export interface TeamBoard extends TeamSummary {
+  coordinationVersion?: number;
+  knowledge?: TeamKnowledge[];
+  strategy?: TeamStrategy;
+  artifacts?: TeamArtifact[];
+  strictRoles?: boolean;
   rootRunId: string;
   roles: TeamRole[];
   tasks: TeamTask[];
@@ -134,6 +211,7 @@ export interface TeamBoard extends TeamSummary {
     maxAttempts: number;
     messaging: boolean;
     maxNotes: number;
+    leadRequestReserve?: number;
   };
 }
 

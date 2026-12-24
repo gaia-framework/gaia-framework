@@ -1,5 +1,6 @@
 import { getBundledSubagentPromptTemplates } from '../../../prompts/GaiaPromptTemplateLoader.js';
 import { SubagentTool } from '../../../ai/tools/implementations/subagents/SubagentTool.js';
+import { acquireClaims, refreshClaims, verifyClaims } from './TeamResourceLeases.js';
 import { KnexAgentTeamRepository } from './KnexAgentTeamRepository.js';
 import { AgentTeamAppService, type TeamRequest } from '../../../../application/services/subagents/AgentTeamAppService.js';
 import { taskFor } from '../../../../domain/services/subagents/AgentTeamPlan.js';
@@ -11,6 +12,8 @@ import type { RunEventSequenceGenerator } from '../../../../domain/services/runs
 import type { RunEventBus } from '../../../../domain/services/runs/RunEventBus.js';
 import type { TeamInput, TeamOperation } from '../../../../domain/models/subagents/AgentTeam.js';
 import { up as teamUp } from '../../db/knex/migrations/subagents/20261223000100_agent_teams.js';
+import { up as continuityUp } from '../../db/knex/migrations/subagents/20261224000200_team_continuity.js';
+import { up as teamDispatchUp } from '../../db/knex/migrations/subagents/20261224000100_team_dispatch.js';
 import { up as waitUp, down as waitDown } from '../../db/knex/migrations/subagents/20261223000200_subagent_wait_selection.js';
 import { up as inspectionUp } from '../../db/knex/migrations/runs/20261222000100_conversation_inspection.js';
 import { up as usageUp } from '../../db/knex/migrations/subagents/20261025000100_add_subagent_usage_ledger.js';
@@ -78,6 +81,7 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       table.string('conversationId');
       table.string('triggerMessageId');
       table.string('resultMessageId');
+      table.string('errorCode');
       table.string('status');
       table.string('statusDetail');
       table.string('engineType');
@@ -100,6 +104,8 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     await usageUp(db);
     await inspectionUp(db);
     await teamUp(db);
+    await teamDispatchUp(db);
+    await continuityUp(db);
     await waitUp(db);
     await db('users').insert([{ id: 'owner' }, { id: 'other' }]);
     await db('runs').insert(['root', 'another-root'].map(id => ({ id, userId: 'owner', status: 'running', createdAt: now, updatedAt: now })));
@@ -402,6 +408,19 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     await repository.extendExecutionBudget('owner', 'root', { idempotencyKey: 'first-budget', expectedRevision: 0, limits: { maxRequests: 1 }, now });
     await repository.reserveModelRequest('owner', 'root', { maxRequests: 0, outputTokens: 10, now });
     expect((await repository.getExecutionBudget('owner', 'root'))?.modelRequestCount).to.equal(1);
+  });
+
+  it('holds the last request for the lead while allowing a worker to replay its previous reservation', async () => {
+    await repository.create(child(), input(), { maxTotal: null, maxConcurrent: 3, maxDepth: 1, maxRequests: 2 });
+    const budget = { teamLeadRequestReserve: 1, requestId: 'first', outputTokens: 1, now };
+    const id = await repository.reserveModelRequest('owner', 'run-1', budget);
+    const replacement = new KnexSubagentRepository(db);
+
+    expect(await replacement.reserveModelRequest('owner', 'run-1', budget)).to.equal(id);
+    await expectCode(replacement.reserveModelRequest('owner', 'run-1', { ...budget, requestId: 'next' }), 'budget_exhausted');
+    await replacement.reserveModelRequest('owner', 'root', { outputTokens: 1, now });
+    await expectCode(replacement.reserveModelRequest('owner', 'root', { outputTokens: 1, now }), 'budget_exhausted');
+    expect((await db('subagent_roots').where({ rootRunId: 'root' }).first()).modelRequestCount).to.equal(2);
   });
 
   it('captures all delegation policy at assignment admission before the first model attempt', async () => {
@@ -890,6 +909,64 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     expect(await db.raw('PRAGMA foreign_key_check')).to.deep.equal([]);
   });
 
+  it('keeps only accepted, pinned project evidence across runs and detaches on revocation', async () => {
+    const teams = new KnexAgentTeamRepository(db);
+    const roles = [{ key: 'analyst', name: 'Analyst' }];
+    const projectId = 'project';
+    const spec = { name: 'Audit', projectId, shareKnowledge: true, roles };
+    const preset = (await teams.changePreset('owner', 'save', 'save', { preset: spec }))!;
+    const knowledgeScope = { presetId: preset.id, projectId, revision: preset.revision };
+    const base = { userId: 'owner', actor: 'owner' as const, knowledgeScope, idempotencyKey: 'plan', hash: 'plan' };
+    const command = {
+      kind: 'plan' as const, roles, objective: 'Check',
+      limits: { maxTasks: 4, maxDependencies: 3, maxAttempts: 2, messaging: false, maxNotes: 4 },
+      tasks: [{ key: 'A', role: 'analyst', instructions: 'Check', acceptance: 'Verified', dependsOn: [] }],
+    };
+    const first = await teams.execute({ ...base, rootRunId: 'root', command });
+    expect('board' in first && first.board.knowledge).to.deep.equal([]);
+    const source = {
+      rootRunId: 'root', tasks: [
+        { key: 'A', state: 'accepted', attempts: [{ childRunId: 'child' }], findings: [
+          { key: 'proof', text: 'Public finding', mediaIds: ['secret'], artifactVersions: [{ key: 'chart', version: 1 }] }] },
+        { key: 'B', state: 'blocked', findings: [{ key: 'draft', text: 'Private' }] },
+      ], notes: [{ text: 'Private' }], artifacts: [
+        { key: 'chart', version: 1, childRunId: 'child', text: 'Approved', title: 'Chart', mediaIds: ['secret'] },
+        { key: 'chart', version: 2, childRunId: 'child', text: 'Private', title: 'Chart' },
+      ],
+    };
+    await db('subagent_boards').where({ rootRunId: 'root' }).update({ status: 'complete', data: JSON.stringify(source), knowledgeAt: 100 });
+    await expectCode(teams.execute({ ...base, rootRunId: 'another-root', command,
+      knowledgeScope: { ...knowledgeScope, projectId: 'wrong' } }), 'team_revision_conflict');
+    const second = await teams.execute({ ...base, rootRunId: 'another-root', command });
+    expect('board' in second && second.board.knowledge).to.deep.equal([{ rootRunId: 'root', taskKey: 'A', key: 'proof', text: 'Public finding',
+      artifacts: [{ key: 'chart', version: 1, text: 'Approved', title: 'Chart' }] }]);
+    await teams.changePreset('owner', 'off', 'off', {
+      id: preset.id, expectedRevision: preset.revision, preset: { name: 'Audit', projectId, roles },
+    });
+    expect(await db('subagent_boards').whereNotNull('knowledgePreset')).to.have.length(0);
+  });
+
+  it('coordinates shared readers and an exclusive writer across roots with expiry and owner fencing', async () => {
+    const owner = { userId: 'owner', rootRunId: 'root' };
+    const second = { ...owner, rootRunId: 'another-root' };
+    for (const id of [owner, second])
+      await db('subagent_boards').insert({ ...id, revision: 1, status: 'active', data: '{}' });
+    await repository.create(child(), input());
+    const base = { key: 'A', role: 'tester', instructions: 'Check', acceptance: 'Pass', dependsOn: [] };
+    const reader = { ...base, readResources: ['screen'] };
+    const writer = { ...base, resources: ['screen'] };
+    const time = now.getTime();
+    await db.transaction(trx => acquireClaims(trx, owner, 'run-1', reader, time));
+    await db.transaction(trx => acquireClaims(trx, second, 'another-root', reader, time));
+    await expectCode(db.transaction(trx => acquireClaims(trx, second, 'root', writer, time)), 'team_resource_busy');
+    await refreshClaims(db, time + 70000);
+    await verifyClaims(db, 'owner', 'run-1', 1, time + 125000);
+    await expectCode(verifyClaims(db, 'other', 'run-1', 1, time + 125000), 'team_resource_lost');
+    await db.transaction(trx => acquireClaims(trx, second, 'root', writer, time + 250000));
+    await expectCode(verifyClaims(db, 'owner', 'run-1', 1, time + 250000), 'team_resource_lost');
+    await expectCode(db.transaction(trx => acquireClaims(trx, owner, 'run-1', reader, time + 250000)), 'team_resource_busy');
+  });
+
   it('commits admission with the matching plan revision and repairs a missed terminal settlement', async () => {
     const teams = new KnexAgentTeamRepository(db);
     const base = { userId: 'owner', rootRunId: 'root', actor: 'lead' as const };
@@ -952,7 +1029,7 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
 
     it('reports the active limits and rejects a preset too large to plan', async () => {
       const service = openTeam();
-      expect(await service.capabilities('owner')).to.deep.equal({ enabled: true, messaging: true, limits, presets: [] });
+      expect(await service.capabilities('owner')).to.deep.equal({ enabled: true, coordinationVersion: 2, messaging: true, limits, presets: [] });
       const roles = Array.from({ length: 5 }, (_, i) => ({ key: 'r' + i, name: 'Role ' + i }));
       await expectCode(service.preset('owner', 'large', { preset: { name: 'Large', roles } }), 'invalid_team_request');
     });
@@ -993,11 +1070,11 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       const workers = new SubagentAppService(repository, runs, snapshots, null!, null!, config,
         events, sequences, bus, policy, metrics);
       const messages = { getMessage: sinon.stub().resolves({
-        content: [{ type: 'text', text: 'Private raw result' }],
+        content: [{ type: 'reasoning_text', text: 'Metadata' }, { type: 'tool_invocation' }, { type: 'text', text: 'Private raw result' }],
       }) } as unknown as MessageRepository;
 
       return new AgentTeamAppService(boards, workers, snapshots, conversations, null!, policy, config,
-        runs, messages, null!, metrics);
+        runs, messages, null!, metrics, () => ({ getModels: async () => [{ id: 'backup', supportsTools: true }] } as unknown as import('../../../../domain/services/models/ModelService.js').ModelService));
     }
 
     let service: AgentTeamAppService;
@@ -1052,6 +1129,116 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
       expect(await command(request, id)).to.deep.equal(first);
       return first;
     }
+
+    it('replays unordered JSON field maps without treating changed types as identical', async () => {
+      service = openTeam();
+      const count = { type: 'integer' as const };
+      const ok = { type: 'boolean' as const };
+      const create = (properties: Record<string, typeof count | typeof ok>) => service.preset('owner', 'stable', {
+        preset: { name: 'Review', roles: plan.roles, tasks: [{ ...tasks[0], resultSchema: { type: 'object', properties, required: ['count'] } }] },
+      });
+      const first = await create({ ok, count });
+      expect(await create({ count, ok })).to.deep.equal(first);
+      await expectCode(create({ count: ok, ok }), 'team_idempotency_conflict');
+    });
+
+    for (const failure of ['provider_unavailable', 'provider_rate_limited', 'provider_timeout', 'provider_request_rejected', 'after_tool']) {
+      it('checks fallback eligibility on recovery for ' + failure, async () => {
+        await db.schema.createTable('tool_invocations', table => table.string('runId'));
+        const roles = [{ ...plan.roles[0], fallbackModels: ['backup'] }];
+        service = openTeam({ roles });
+        await service.command('owner', 'root', { ...plan, roles, strategy: 'hybrid' }, 'start');
+        const first = (await board()).tasks[0].attempts[0];
+        const runId = first.childRunId;
+        await db('subagent_model_requests').insert({ runId, userId: 'owner', requestCount: 1 });
+        if (failure === 'after_tool') await db('tool_invocations').insert({ runId });
+        await db('runs').where({ id: runId }).update({ errorCode: failure === 'after_tool' ? 'provider_timeout' : failure });
+        await settle({ ...first, key: 'A' }, 'failed');
+        service = openTeam({ roles });
+        await service.repair();
+        await service.repair();
+        const result = (await board()).tasks[0];
+        if (['after_tool', 'provider_request_rejected'].includes(failure)) {
+          expect(result.state).to.equal('blocked');
+          expect(result.attempts).to.have.length(1);
+        } else {
+          expect(result.attempts).to.have.length(2);
+          expect(result.attempts[1]).to.include({ model: 'backup', fallbackReason: failure });
+          expect(result.attempts[1].subagentId).to.equal(first.subagentId);
+        }
+      });
+    }
+
+    it('advances a completed exact match after a restart, without model polling', async () => {
+      service = openTeam();
+      await service.command('owner', 'root', {
+        ...plan, strategy: 'automatic', tasks: [{ ...tasks[0], expectedResult: 'Private raw result' }],
+      }, 'auto');
+      const attempt = (await board()).tasks[0].attempts[0];
+      await settle({ ...attempt, key: 'A' });
+      service = openTeam();
+      await service.repair();
+      await service.repair();
+      expect((await board()).tasks[0].state).to.equal('accepted');
+      expect(await db('subagent_boards').whereNotNull('dispatchRevision')).to.have.length(0);
+    });
+
+    it('schedules a hybrid plan once, even when the create command is replayed', async () => {
+      service = openTeam();
+      const create = { ...plan, strategy: 'hybrid' as const };
+      const first = await service.command('owner', 'root', create, 'auto');
+      const again = await service.command('owner', 'root', create, 'auto');
+      expect(again).to.deep.equal(first);
+      const actual = await board();
+      expect(actual.tasks[0].state).to.equal('assigned');
+      expect(actual.tasks[0].attempts).to.have.length(1);
+    });
+
+    it('rejects stale scheduler commands when the owner switches to lead control', async () => {
+      service = openTeam();
+      await service.command('owner', 'root', { ...plan, strategy: 'lead' }, 'manual');
+      const request = await assignment('A');
+      await expectCode(service.command('owner', 'root', request, 'late', 'scheduler'), 'team_revision_conflict');
+      expect((await board()).tasks[0].attempts).to.be.empty;
+      const receipt = await service.command('owner', 'root', request, 'manual-A') as TeamReceipt;
+      await settle(receipt);
+      const task = (await board()).tasks[0];
+      await expectCode(service.command('owner', 'root', { kind: 'decide', key: 'A', decision: {
+        expectedTaskRevision: task.revision, attempt: 1, childRunId: receipt.childRunId,
+        decision: 'accept', reason: 'Stale verification',
+      } }, 'late-review', 'scheduler'), 'team_revision_conflict');
+      expect((await board()).tasks[0].state).to.equal('review');
+    });
+
+    it('requires owner decisions in supervised mode even for an otherwise authorized lead', async () => {
+      service = openTeam();
+      await service.command('owner', 'root', { ...plan, strategy: 'supervised' }, 'supervised');
+      await expectCode(command(await assignment('A'), 'lead'), 'team_revision_conflict');
+      expect((await board()).tasks[0].attempts).to.be.empty;
+      const result = await service.command('owner', 'root', await assignment('A'), 'owner') as TeamReceipt;
+      await settle(result);
+      await expectCode(review('A'), 'team_revision_conflict');
+      expect((await board()).tasks[0].state).to.equal('review');
+    });
+
+    it('pins an artifact to the accepted revision, checks the attempt and rejects stale publication', async () => {
+      service = openTeam();
+      await command({ ...plan, tasks: [{ ...tasks[0], requiredArtifacts: ['proof'] }] }, 'plan');
+      const receipt = await dispatch(await assignment('A'));
+      const publish = { kind: 'publish' as const, runId: receipt.childRunId, key: 'proof', title: 'Evidence',
+        text: 'First', expectedVersion: 0, mediaIds: [] };
+      await service.workerCommand('owner', 'v1', publish);
+      await expectCode(service.workerCommand('owner', 'stale', publish), 'team_revision_conflict');
+      await service.workerCommand('owner', 'v2', { ...publish, expectedVersion: 1, text: 'Updated' });
+      await settle(receipt);
+      await expectCode(review('A'), 'team_evidence_missing');
+      const task = (await board()).tasks[0];
+      await command({ kind: 'decide', key: 'A', decision: {
+        decision: 'accept', reason: 'Verified', attempt: 1, childRunId: receipt.childRunId,
+        expectedTaskRevision: task.revision, findings: [{ ...finding, artifactKeys: ['proof'] }],
+      } }, 'verified');
+      expect((await board()).tasks[0].findings?.[0].artifactVersions).to.deep.equal([{ key: 'proof', version: 2 }]);
+    });
 
     it('samples held work separately and clears the backlog after completion', async () => {
       const metrics = telemetry();

@@ -433,6 +433,7 @@ import { NvidiaService } from '../ai/llm/providers/nvidia/NvidiaService.js';
 import { OllamaService } from '../ai/llm/providers/ollama/OllamaService.js';
 import { OllamaCloudService } from '../ai/llm/providers/ollama/OllamaCloudService.js';
 import { TogetherCatalog } from '../ai/llm/providers/togetherai/TogetherCatalog.js';
+import { ZaiService } from '../ai/llm/providers/zai/ZaiService.js';
 import { OpenCodeCatalog } from '../ai/llm/providers/opencode/OpenCodeCatalog.js';
 import { OpenCodeService } from '../ai/llm/providers/opencode/OpenCodeService.js';
 import { OpenAIResponsesApiService } from '../ai/llm/providers/openai/responses/OpenAIResponsesApiService.js';
@@ -726,6 +727,7 @@ export function registerCore(container: Container) {
   container.bind<OllamaService>(CoreTypes.OllamaService).to(OllamaService).inSingletonScope();
   container.bind<OllamaCloudService>(CoreTypes.OllamaCloudService).to(OllamaCloudService).inSingletonScope();
   container.bind(TogetherCatalog).toSelf().inSingletonScope();
+  container.bind<ZaiService>(CoreTypes.ZaiService).to(ZaiService).inSingletonScope();
   container.bind<OpenCodeCatalog>(CoreTypes.OpenCodeCatalog).to(OpenCodeCatalog).inSingletonScope();
   container.bind<OpenCodeService>(CoreTypes.OpenCodeService).to(OpenCodeService).inSingletonScope();
   container.bind<LMStudioService>(CoreTypes.LMStudioService).to(LMStudioService).inSingletonScope();

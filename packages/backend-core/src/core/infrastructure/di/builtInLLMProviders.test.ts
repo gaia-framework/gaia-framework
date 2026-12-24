@@ -98,6 +98,20 @@ describe('built-in language model registration', () => {
     assert.equal(container.get(CoreTypes.LLMProvider), providers[0]);
   });
 
+  it('registers Z.ai independently and resolves only its qualified model', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getOptionalBoolean.withArgs('ai.llm.providers.zai.enabled').returns(true);
+    const container = new Container();
+    container.bind(CoreTypes.ZaiService).toConstantValue({ getModels: async () => [{ id: 'zai/glm-5.4' }] });
+    container.bind(CoreTypes.LocalLLMChatProviderService).toConstantValue({});
+    registerBuiltInLLMProviders(container, config);
+    const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
+    assert.deepEqual(providers.map(provider => provider.id), ['zai']);
+    const registry = new LLMProviderRegistryImpl(() => providers);
+    assert.equal(await registry.getLlmProviderForModel('zai/glm-5.4'), providers[0]);
+    assert.equal(await providers[0].isValidModel('glm-5.4'), false);
+  });
+
   it('registers OpenCode independently and routes catalog-qualified model IDs', async () => {
     const config = sinon.createStubInstance(ConfigService);
     config.getOptionalBoolean.withArgs('ai.llm.providers.opencode.enabled').returns(true);
@@ -115,9 +129,9 @@ describe('built-in language model registration', () => {
     sinon.assert.calledOnceWithExactly(getModelInfo, model);
   });
 
-  it('registers Abliteration independently with the shared tool approval coordinator', () => {
+  for (const id of ['abliteration', 'silkcompute']) it(`registers ${id} independently with the shared tool approval coordinator`, () => {
     const config = sinon.createStubInstance(ConfigService);
-    config.getOptionalBoolean.withArgs('ai.llm.providers.abliteration.enabled').returns(true);
+    config.getOptionalBoolean.withArgs(`ai.llm.providers.${id}.enabled`).returns(true);
     const container = new Container();
     container.bind(CoreTypes.ConfigService).toConstantValue(config);
 
@@ -128,7 +142,7 @@ describe('built-in language model registration', () => {
 
     registerBuiltInLLMProviders(container, config);
     const providers = container.getAll<LLMProvider>(CoreTypes.LLMProvider);
-    assert.deepEqual(providers.map(provider => provider.id), ['abliteration']);
+    assert.deepEqual(providers.map(provider => provider.id), [id]);
     assert.equal(hasToolCoordinator(providers[0]), true);
   });
 

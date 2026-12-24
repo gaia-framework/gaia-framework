@@ -88,24 +88,32 @@ export class SubagentProgressService {
   }
 
   private async publishOnce(runId: string, id: string, type: string, payload: RunEvent['payload']): Promise<void> {
-    const previous = await this.events.list(runId);
-    let event = previous.find(item => item.id === id);
-    if (event && !samePersistedPayload(event.payload, payload))
+    const draft = { runId, id, type, payload, createdAt: new Date() };
+    const event = this.events.appendOnce ? await this.events.appendOnce(draft) : await this.appendLegacy(draft);
+    if (event.type !== type || !samePersistedPayload(event.payload, payload))
       throw new AppError(409, 'The progress invocation has already been used.', { code: 'idempotency_conflict' });
-    if (!event) {
-      await this.sequences.initialize(runId, previous.reduce((max, item) => Math.max(max, item.sequence), 0));
-      event = { id, runId, type, payload, sequence: await this.sequences.next(runId), createdAt: new Date() };
-      try {
-        await this.events.append(event);
-      } catch (error) {
-        const saved = (await this.events.list(runId)).find(item => item.id === id);
-        if (!saved || !samePersistedPayload(saved.payload, payload)) throw error;
-        event = saved;
-      }
-    }
     const run = await this.runs.getById(runId);
     if (run) await this.projections.applyEvent(run, event);
     await this.bus.publish(event);
+  }
+
+  // External event stores may implement only the original replay and append contract.
+  private async appendLegacy(draft: Omit<RunEvent, 'sequence'>): Promise<RunEvent> {
+    const { runId, id } = draft;
+    const previous = await this.events.list(runId);
+    const existing = previous.find(item => item.id === id);
+    if (existing) return existing;
+
+    await this.sequences.initialize(runId, previous.reduce((max, item) => Math.max(max, item.sequence), 0));
+    const event = { ...draft, sequence: await this.sequences.next(runId) };
+    try {
+      await this.events.append(event);
+      return event;
+    } catch (error) {
+      const saved = (await this.events.list(runId)).find(item => item.id === id);
+      if (!saved) throw error;
+      return saved;
+    }
   }
 }
 

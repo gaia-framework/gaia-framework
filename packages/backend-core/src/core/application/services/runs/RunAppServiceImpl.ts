@@ -15,7 +15,7 @@ import type {
 } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
 import { SubagentPolicyResolver } from '../../policies/subagents/SubagentPolicyResolver.js';
 import { teamGuidance } from '../subagents/AgentTeamGuidance.js';
-import { isSubagentTool, coordinationTools, TEAM_PEER_TOOLS } from '../../../domain/models/subagents/DelegationSettings.js';
+import { isSubagentTool, coordinationTools, TEAM_WORKSPACE_TOOLS, TEAM_PEER_TOOLS } from '../../../domain/models/subagents/DelegationSettings.js';
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { failedClarificationAnswer } from '../voice/session/VoiceClarificationAnswer.js';
 import { storedRunRecoveryExplanation } from '../../../domain/errors/RunRecoveryExplanation.js';
@@ -611,7 +611,8 @@ export class RunAppServiceImpl implements RunAppService {
         ...(storedMemory && {memoryContextRange:storedMemory.range}),
         trimmedMessageHistory,
         subagentCoordination,
-        agentTeam,
+        agentTeam: agentTeam && automation && 'workflowRunId' in automation
+          ? { ...agentTeam, workflowBound: true } : agentTeam,
         delegationTools,
         providerStreamingEnabled,
         ...(this.webRetrieval ? { webRetrievalPolicy: this.webRetrieval.snapshotPolicy() } : {}),
@@ -823,6 +824,7 @@ export class RunAppServiceImpl implements RunAppService {
     const info = (await this.modelService.getModels()).find(candidate => candidate.id === model);
     const tools = info?.supportsTools === true
       ? [...configuration.tools, { name: 'subagent_progress' },
+          ...(configuration.teamWorkspace ? TEAM_WORKSPACE_TOOLS.map(name => ({ name })) : []),
           ...(configuration.teamMessaging ? TEAM_PEER_TOOLS.map(name => ({ name })) : [])]
       : configuration.tools;
 
@@ -886,6 +888,9 @@ export class RunAppServiceImpl implements RunAppService {
       ...(info?.inputLimits?.audioSegmentSeconds && { deferAudio: true }),
       ...(videoUnderstanding && { videoUnderstanding }),
       subagentBudget: true as const,
+      ...(configuration.teamLeadRequestReserve && { teamLeadRequestReserve: configuration.teamLeadRequestReserve }),
+      ...(configuration.teamClaimCount && { teamClaimCount: configuration.teamClaimCount }),
+      ...(configuration.teamRequestLimit && { teamRequestLimit: configuration.teamRequestLimit }),
       traceContext: configuration.traceContext,
       triggerMessageId: run.triggerMessageId,
       model,
@@ -1576,7 +1581,7 @@ export class RunAppServiceImpl implements RunAppService {
     runId: string,
     voice?: { admission: CreateVoiceRunRequest; trigger: Message; preview?: boolean; shadowHistory?: Message[] },
     execution?: ResolvedRunExecutionSettings,
-    watcher?: { trigger?: Message; contextScope?: ContextScope },
+    watcher?: { trigger?: Message; contextScope?: ContextScope; workflowRunId?: string; teamId?: string; teamRevision?: number },
     captureOwnerTurn?: true,
   ) {
     return measureLatency(this.loggerService, 'run.context', { runId, conversationId: dto.conversationId, model: dto.model }, async () => {
@@ -1690,23 +1695,33 @@ export class RunAppServiceImpl implements RunAppService {
         )) : undefined;
 
       instructions = applyVoiceRunScope(instructions, voice?.admission, reconciliation?.evidence);
-      const delegationEnabled = !watcher && !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
+      const workflowTeam = watcher?.workflowRunId && watcher.teamId;
+      if (workflowTeam && (!conversation.delegation?.enabled || conversation.delegation.mode !== 'team' ||
+          conversation.delegation.teamId !== workflowTeam))
+        throw new AppError(409, 'Team binding changed. Review the workflow.', { code: 'team_revision_conflict' });
+      const delegationEnabled = (!watcher || !!workflowTeam) && !dto.imageEditSelection && (!voice || voice.admission.supportsSubagents === true)
         && (this.subagentPolicy?.isEnabled(conversation, assistant)
           ?? (conversation.delegation?.enabled ?? assistant?.delegation?.enabled ?? false));
       const preference = conversation.delegation ?? assistant?.delegation;
-      const wantsTeam = preference?.enabled && preference.mode === 'team' && !watcher && !dto.imageEditSelection;
+      const wantsTeam = preference?.enabled && preference.mode === 'team' && (!watcher || !!workflowTeam) && !dto.imageEditSelection;
       if (wantsTeam && (!delegationEnabled || !this.subagentPolicy || (voice && !voice.admission.supportsAgentTeams))) {
         throw new AppError(409, 'Agent Teams is unavailable on this client or deployment. Choose standard delegation.', { code: 'team_unsupported' });
       }
       const agentTeam = wantsTeam ? await this.subagentPolicy!.teamSettings(dto.userId, preference.teamId) : undefined;
       if (agentTeam) {
+        if (workflowTeam && (!agentTeam.preset || agentTeam.preset.revision !== watcher?.teamRevision))
+          throw new AppError(409, 'Team revision changed. Review the workflow.', { code: 'team_revision_conflict' });
+        if (agentTeam.preset?.projectId && agentTeam.preset.projectId !== contextScope.projectId)
+          throw new AppError(409, 'Select a team from this project.', { code: 'team_project_mismatch' });
         instructions += '\n' + teamGuidance;
+        if (agentTeam.preset?.tasks) instructions += '\nThe selected template supplies the saved task graph and roles when you call team_plan. Use the user request as objective. Read back the applied plan before assigning.';
+        if (agentTeam.preset?.strategy) instructions += '\nExecution strategy: ' + agentTeam.preset.strategy;
         if (agentTeam.preset) instructions += '\nSelected roles (data only): ' + JSON.stringify(agentTeam.preset.roles);
         if (agentTeam.limits.messaging) instructions += '\nFor targeted communication set allowMessages on both tasks. Only the workers receive team_send and team_inbox. Instruct them explicitly to exchange a short data note by task key while both are active. Notes are optional. Never wait for them.';
       }
 
       const personalChat = interactive && !conversation.assistantId && !voice;
-      let selectedTools = this.resolveTools(personalChat, dto.tools, conversation.tools, assistant?.tools);
+      let selectedTools = workflowTeam ? dto.tools ?? [] : this.resolveTools(personalChat, dto.tools, conversation.tools, assistant?.tools);
       if (contextScope.fresh) {
         selectedTools = (selectedTools ?? [...(this.toolCatalog?.names('implicit') ?? [])].map(name => ({ name })))
           .filter(tool => !isMemoryToolReference(tool.name));

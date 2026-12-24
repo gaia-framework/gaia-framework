@@ -1,5 +1,6 @@
 import { inject, injectable, optional } from 'inversify';
 import { recordTelemetry } from '../../../../domain/ports/metrics/recordTelemetry.js';
+import { verifyClaims } from './TeamResourceLeases.js';
 import { TeamObserver } from './TeamObserver.js';
 import type { MetricsService } from '../../../../domain/ports/metrics/MetricsService.js';
 import type { Knex } from 'knex';
@@ -16,7 +17,7 @@ import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunEx
 import type { SubagentWaitRequest, SubagentWaitDelivery, SubagentWaitSelection } from '../../../../domain/models/subagents/Subagent.js';
 import { assertRunExecutionFence } from '../../dao/knex/RunExecutionFence.js';
 import { readySubagentWaits, saveSubagentWaitDelivery, selectSubagentWait } from './KnexSubagentWait.js';
-import { agentTeamFinalization, linkTeamAssignment } from './agentTeamFinalization.js';
+import { loadBoard, agentTeamFinalization, linkTeamAssignment } from './agentTeamFinalization.js';
 import type { RecoverableSubagentFinalization, SubagentCompletion, SubagentFinalization } from '../../../../domain/models/subagents/Subagent.js';
 import { classifyStoredAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
 import { assertNoResolvedMediaForPersistence } from '../../../../domain/services/media/DurableMediaGuard.js';
@@ -43,6 +44,10 @@ export class KnexSubagentRepository implements SubagentRepository {
     @inject(CoreTypes.KnexClient) private readonly db: Knex,
     @inject(CoreTypes.MetricsService) @optional() private readonly metrics?: MetricsService,
   ) {}
+
+  verifyTeamClaims(userId: string, runId: string, count: number) {
+    return verifyClaims(this.db, userId, runId, count);
+  }
 
   async assertExecutionBudgetActive(userId: string, runId: string, now: Date): Promise<void> {
     const run = await this.db('runs').where({ id: runId, userId }).first('id', 'rootRunId');
@@ -515,7 +520,17 @@ export class KnexSubagentRepository implements SubagentRepository {
           .update({ decisionCheckpointId: wait.checkpointId, completion: null, decisionObservation: null });
         if (!linked) throw new SubagentStateError('parent_closed');
       }
-      const row = { ...registration, reason: wait.reason ?? 'tool_wait', matchMode: wait.matchMode ?? 'all',
+      let waitForOwner = false;
+      if (decisionRevision !== undefined) {
+        const current = await trx('subagent_boards').where({ rootRunId: wait.parentRunId, userId: wait.userId })
+          .update({ revision: trx.ref('revision') });
+        if (current) {
+          const board = await loadBoard(trx, { rootRunId: wait.parentRunId, userId: wait.userId });
+          waitForOwner = board?.strategy === 'supervised' && board.revision === decisionRevision &&
+            board.tasks.some(task => task.state !== 'accepted' && task.state !== 'abandoned');
+        }
+      }
+      const row = { ...registration, reason: waitForOwner ? 'team_owner' : wait.reason ?? 'tool_wait', matchMode: wait.matchMode ?? 'all',
         checkpointId: wait.checkpointId ?? null, childRunIds: JSON.stringify(wait.childRunIds), timeoutAt: wait.timeoutAt?.getTime() ?? null };
       await trx('subagent_waits').insert(row).onConflict('parentRunId').ignore();
       const changed = await trx('subagent_waits').where({ parentRunId: wait.parentRunId, userId: wait.userId }).update(row);
@@ -660,7 +675,7 @@ export class KnexSubagentRepository implements SubagentRepository {
       updatedAt: input.now,
     });
     const teamCommit = input.teamOperation
-      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId, new TeamObserver(this.db, this.metrics))
+      ? await linkTeamAssignment(trx, input.teamOperation, input.subagentId, input.runId, new TeamObserver(this.db, this.metrics), (input.configuration ?? decode<Subagent['configuration']>(row.configuration)).model)
       : undefined;
 
     await this.updateSubagent(trx, row, { nextSequence: Number(row.nextSequence) + 1, latestRunId: input.runId }, input.now);
@@ -782,7 +797,7 @@ export class KnexSubagentRepository implements SubagentRepository {
   private wait(row: Row): SubagentWait {
     return {
       userId: String(row.userId), parentRunId: String(row.parentRunId), childRunIds: decode(row.childRunIds),
-      reason: row.reason === 'join' ? 'join' : 'tool_wait',
+      reason: row.reason === 'join' || row.reason === 'team_owner' ? 'join' : 'tool_wait',
       matchMode: row.matchMode === 'any' ? 'any' : 'all',
       checkpointId: typeof row.checkpointId === 'string' ? row.checkpointId : undefined,
       createdAt: new Date(row.createdAt as string | Date), timeoutAt: row.timeoutAt ? new Date(Number(row.timeoutAt)) : undefined,

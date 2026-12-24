@@ -15,6 +15,10 @@ export interface SubagentConfiguration {
   tools: ToolReference[];
   instructions: string;
   teamMessaging?: boolean;
+  teamWorkspace?: boolean;
+  teamClaimCount?: number;
+  teamRequestLimit?: number;
+  teamLeadRequestReserve?: number;
 }
 
 export interface Subagent {

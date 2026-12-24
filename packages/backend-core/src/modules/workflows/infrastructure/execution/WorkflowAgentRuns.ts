@@ -21,6 +21,8 @@ export class WorkflowAgentRuns {
     signal?: AbortSignal,
   ): Promise<WorkflowEffectResult> {
     const input = agentInput.parse(command.input);
+    if (!!input.teamId !== !!input.teamRevision)
+      throw new AppError(400, 'Select a saved team and its revision.');
     const conversation = await this.conversation(command, scope, input);
     const conversationId = conversation.id!;
     await this.access.assertFunctions(command.ownerId, scope, input.tools, conversationId);
@@ -36,7 +38,7 @@ export class WorkflowAgentRuns {
         content: [{ type: 'text', text: input.prompt }],
         tools: input.tools.map((name) => ({ name })),
       },
-      identity,
+      { ...identity, teamId: input.teamId, teamRevision: input.teamRevision },
     );
     const result = await runs.getRunResult(child.runId, command.ownerId);
     if (!result || result.status === 'queued' || result.status === 'running')
@@ -109,7 +111,7 @@ export class WorkflowAgentRuns {
             model: input.model ?? models.getDefaultModel(),
             assistantId: input.assistantId,
             projectId: scope.projectId,
-            delegation: { enabled: false },
+            delegation: input.teamId ? { enabled: true, mode: 'team', teamId: input.teamId } : { enabled: false },
           },
           undefined,
           { conversationId: id },

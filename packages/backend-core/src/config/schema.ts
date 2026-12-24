@@ -1080,7 +1080,8 @@ const RunsSchema = z.object({
       maxTasks: zNum.pipe(z.number().int().min(1).max(64)).default(32),
       maxDependencies: zNum.pipe(z.number().int().min(1).max(256)).default(96),
       maxAttempts: zNum.pipe(z.number().int().min(1).max(5)).default(3),
-      maxNotes: zNum.pipe(z.number().int().min(1).max(128)).default(32),
+      leadRequestReserve: zNum.pipe(z.number().int().min(0).max(1000)).default(0),
+      maxNotes: zNum.pipe(z.number().int().min(1).max(512)).default(128),
     }).strict().optional(),
     maxConcurrent: zNum.pipe(z.number().int().min(1).max(32)).default(3),
     maxTotal: SubagentCumulativeLimitSchema.default(8),
@@ -2104,6 +2105,15 @@ const LlmProvidersSchema = z.object({
   mistral: Enabled.extend({ apiKey: z.string().optional() }).passthrough().optional(),
   minimax: MiniMaxProvider.optional(),
   empero: EmperoProvider.optional(),
+  silkcompute: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.url({ protocol: /^https$/ }).refine(value => {
+      const url = URL.parse(value);
+      return url !== null && !url.username && !url.password && !/[?#]/.test(value);
+    }, "Expected an HTTPS API base URL without credentials, query or fragment").default("https://api.silkcompute.com"),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Silk Compute is enabled",
+  }).optional(),
   abliteration: Enabled.extend({
     apiKey: z.string().optional(),
     apiUrl: z.url({ protocol: /^https$/ }).default('https://api.abliteration.ai/v1'),
@@ -2143,6 +2153,18 @@ const LlmProvidersSchema = z.object({
     apiKey: z.string().trim().default(""),
   }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
     path: ["apiKey"], message: "An API key is required when Amazon Bedrock is enabled",
+  }).optional(),
+  zai: Enabled.extend({
+    apiKey: z.string().trim().default(""),
+    apiUrl: z.string().trim().url().refine(value => {
+      if (!URL.canParse(value)) return false;
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+    }, "Expected an HTTPS API base URL without credentials, query or fragment").default("https://api.z.ai/api/paas/v4"),
+    requestTimeoutMs: LocalProviderRequestTimeout.default(180_000),
+    maximumRetries: LocalProviderRetries.default(1),
+  }).strict().refine(provider => !provider.enabled || Boolean(provider.apiKey), {
+    path: ["apiKey"], message: "An API key is required when Z.ai is enabled",
   }).optional(),
   opencode: Enabled.extend({
     apiKey: z.string().trim().default(""),

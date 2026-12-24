@@ -392,6 +392,12 @@ export const runsContract: HttpApiContract = {
                 abandoned: z.number().int().nonnegative(), attempts: z.number().int().nonnegative(),
                 retries: z.number().int().nonnegative(), dependencies: z.number().int().nonnegative(),
                 messages: z.number().int().nonnegative(), delivered: z.number().int().nonnegative(),
+                acknowledged: z.number().int().nonnegative().optional(),
+                artifactVersions: z.number().int().nonnegative().optional(),
+                evidenceTasks: z.number().int().nonnegative().optional(),
+                evidenceAccepted: z.number().int().nonnegative().optional(),
+                reviewsAccepted: z.number().int().nonnegative().optional(),
+                revisionRequests: z.number().int().nonnegative().optional(),
                 tree: z.object({
                   partial: z.boolean(), inputTokens: z.number().optional(), outputTokens: z.number().optional(),
                   reportedCostMicroUnits: z.number().optional(),

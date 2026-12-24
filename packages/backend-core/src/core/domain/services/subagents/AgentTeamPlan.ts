@@ -1,3 +1,4 @@
+import { assertAvailable, checkRequirements, pinEvidence, requirementsFor, exhausted } from './TeamEvidence.js';
 import {
   TeamError, teamConflict, teamInvalid, teamMissing, type AgentTeam, type TeamCommand,
   type TeamDecision, type TeamAssignment, type TeamTask, type TeamTaskSpec, type TeamRole,
@@ -25,6 +26,7 @@ function validateGraph(board: AgentTeam): void {
     const task = tasks.get(key) ?? teamInvalid('Unknown prerequisite ' + key);
     if (!board.roles.some(role => role.key === task.role)) teamInvalid('Unknown role ' + task.role);
     checkUnique(task.dependsOn);
+    checkRequirements(board, task);
     edges += task.dependsOn.length;
     path.push(key);
     task.dependsOn.forEach(visit);
@@ -42,6 +44,13 @@ export function refreshReadiness(board: AgentTeam): void {
   for (const task of board.tasks) {
     if (task.state !== 'waiting' && task.state !== 'ready') continue;
 
+    if (exhausted(board, task)) {
+      task.state = 'blocked';
+      task.reason = 'Attempt limit reached.';
+      delete task.readyAt;
+      task.revision++;
+      continue;
+    }
     const dependencies = task.dependsOn.map(key => taskFor(board, key));
     const abandoned = dependencies.find(item => item.state === 'abandoned');
     const next = abandoned ? 'blocked' : dependencies.every(item => item.state === 'accepted') ? 'ready' : 'waiting';
@@ -77,6 +86,8 @@ function putTask(board: AgentTeam, input: TeamTaskSpec): void {
   if (current && !['ready', 'waiting', 'blocked'].includes(current.state))
     teamConflict('Only unassigned or blocked work may be edited.');
 
+  if (current && current.attempts.length && (input.maxAttempts !== current.maxAttempts || input.maxRequests !== current.maxRequests))
+    teamConflict('Attempt limits cannot be changed after submission.');
   const task: TeamTask = {
     ...input,
     revision: (current?.revision ?? 0) + 1,
@@ -96,7 +107,10 @@ export function planTeam(rootRunId: string, command: Extract<TeamCommand, { kind
   const board: AgentTeam = command.kind === 'plan' ? {
     rootRunId,
     objective: command.objective,
+    coordinationVersion: 2,
     limits: command.limits,
+    strategy: command.strategy ?? 'lead',
+    ...(command.strictRoles !== undefined && { strictRoles: command.strictRoles }),
     revision: 0,
     sequence: 0,
     status: 'active',
@@ -105,6 +119,7 @@ export function planTeam(rootRunId: string, command: Extract<TeamCommand, { kind
     notes: [],
   } : structuredClone(existing ?? teamMissing());
 
+  if (command.strategy) board.strategy = command.strategy;
   checkUnique((command.roles ?? []).map(role => role.key));
   checkUnique((command.tasks ?? []).map(task => task.key));
   command.roles?.forEach(role => putRole(board, role));
@@ -131,10 +146,10 @@ export function decide(board: AgentTeam, key: string, input: TeamDecision): void
     if (task.state !== 'review' || attempt?.status !== 'completed')
       teamConflict('Only completed work with a result can be accepted.');
     checkUnique((input.findings ?? []).map(finding => finding.key));
-    task.findings = input.findings;
+    task.findings = pinEvidence(board, task, input.findings);
     task.state = 'accepted';
   } else if (input.decision === 'revise') {
-    if (!attempt || task.attempts.length >= board.limits.maxAttempts)
+    if (!attempt || exhausted(board, task))
       teamConflict('No further attempts are available.');
     task.instructions = input.instructions ?? task.instructions;
     delete task.readyAt;
@@ -163,9 +178,10 @@ export function selectAssignment(board: AgentTeam, key: string, input: TeamAssig
   if (task.revision !== input.expectedTaskRevision || role.bindingRevision !== input.expectedBindingRevision)
     teamConflict('Read this task again and use its latest assignWith fields. Task and binding revisions are independent.');
   if (task.state === 'waiting') throw new TeamError('team_dependencies_pending', 'Prerequisites need accepted results.');
-  if (task.state !== 'ready' || task.attempts.length >= board.limits.maxAttempts)
+  if (task.state !== 'ready' || exhausted(board, task))
     teamConflict('This task is not available for assignment.');
 
+  assertAvailable(board, task, role.subagentId);
   const findings = input.inputs.map(source => {
     const dependency = taskFor(board, source.taskKey);
     if (!task.dependsOn.includes(dependency.key) || dependency.state !== 'accepted' || dependency.revision !== source.revision)
@@ -195,6 +211,9 @@ export function recordAttempt(board: AgentTeam, key: string, input: TeamAssignme
     inputs: input.inputs,
     revision: task.revision,
     instructions: task.instructions,
+    role: task.role,
+    acceptance: task.acceptance,
+    requirements: requirementsFor(task),
     prerequisites: task.dependsOn.map(name => ({ key: name, revision: taskFor(board, name).revision })),
   });
   task.state = 'assigned';

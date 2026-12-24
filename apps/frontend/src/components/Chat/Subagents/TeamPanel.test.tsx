@@ -207,6 +207,33 @@ describe('Team inspector', () => {
     expect(inspect).toHaveBeenLastCalledWith('worker', 'child');
   });
 
+  it('matches peer replies to both original assignments and opens the published media revision', async () => {
+    const first = { ...board.notes[0], senderRunId: 'child', recipientRunId: 'original', deliveredAt: board.notes[0].createdAt };
+    const reply = { ...first, id: 'reply', from: 'B', to: 'A', text: 'Verified', replyTo: 'note',
+      senderRunId: 'successor', recipientRunId: 'child', acknowledgedAt: first.createdAt };
+    teams.history.mockResolvedValue({ board: { ...board, strategy: 'hybrid', notes: [first, reply],
+      knowledge: [{ rootRunId: 'source', taskKey: 'seats', key: 'summary', text: 'Confirmed capacity',
+        artifacts: [{ key: 'layout', title: 'Seating plan', text: 'Four spare seats', version: 2 }] }],
+      artifacts: [{ taskKey: 'A', key: 'spreadsheet', title: 'Calculations', version: 1,
+        childRunId: 'child', text: 'Report', mediaIds: ['saved-media'], createdAt: first.createdAt }] }, events: [] });
+    render(panel());
+    fireEvent.click(await screen.findByText(/2 peer messages/));
+    expect(screen.getByText('Acknowledged')).toBeVisible();
+    expect(screen.queryByText('Reply to A')).toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Search peer messages' });
+    fireEvent.change(search, { target: { value: 'verified' } });
+    expect(screen.getByText(/Showing 1 of 2 messages/)).toBeVisible();
+    fireEvent.change(search, { target: { value: 'missing phrase' } });
+    expect(screen.getByText('No matching messages.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace' }));
+    expect(screen.getByRole('link', { name: /Open attachment 1/ })).toHaveAttribute('href', '/library?media=saved-media');
+    expect(screen.getByText('Calculations')).toBeVisible();
+    fireEvent.click(screen.getByText(/seats · summary/));
+    expect(screen.getByText('Confirmed capacity')).toBeVisible();
+    fireEvent.click(screen.getByText(/Seating plan · v2/));
+    expect(screen.getByText('Four spare seats')).toBeVisible();
+  });
+
   it('attaches only selected ready file IDs and validates distinct finding keys', async () => {
     mediaService.listMedia.mockResolvedValue({ items: [
       { id: 'report', status: 'ready', type: 'document', fileName: 'report.pdf', signedUrl: 'temporary' },

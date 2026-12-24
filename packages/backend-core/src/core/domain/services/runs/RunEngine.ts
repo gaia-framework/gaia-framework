@@ -40,12 +40,16 @@ export interface StartRunInput {
   delegationTools?: ToolReference[];
   subagentCoordination?: true;
   agentTeam?: {
+    workflowBound?: boolean;
     version: 1;
     presetId?: string;
     preset?: import('../../models/subagents/AgentTeam.js').TeamPreset;
     limits: import('../../models/subagents/AgentTeam.js').TeamLimits;
   };
   subagentBudget?: true;
+  teamClaimCount?: number;
+  teamRequestLimit?: number;
+  teamLeadRequestReserve?: number;
   execution?: ResolvedRunExecutionSettings;
   workspaceIds?: string[];
   computerId?: string;

@@ -31,7 +31,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
   const mutable = board.status === 'active';
   const editable = mutable && ['waiting', 'ready', 'blocked'].includes(task.state);
   const reviewable = mutable && (editable || task.state === 'review');
-  const canAssign = task.attempts.length < (board.limits?.maxAttempts ?? Infinity);
+  const canAssign = task.attempts.length < (task.maxAttempts ?? board.limits?.maxAttempts ?? Infinity);
   const current = attempt && worker && worker.currentRunId === attempt.childRunId;
   const needsApproval = current && worker.currentRunStatusDetail === 'waiting_for_approval';
   const liveStatus = current ? worker.currentRunStatus : undefined;
@@ -54,6 +54,15 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
     <details>
       <summary>Criteria and evidence</summary>
       <p>{task.acceptance}</p>
+      {task.maxRequests && <p>Model calls per attempt · {task.maxRequests}</p>}
+      {task.readResources?.length ? <p>Shared read access · {task.readResources.join(', ')}</p> : null}
+      {task.resources?.length ? <p>Exclusive resources · {task.resources.join(', ')}</p> : null}
+      {task.independentReview && <p>Independent reviewer required</p>}
+      {task.expectedResult && <p>Exact answer · {task.expectedResult}</p>}
+      {task.resultSchema && <ul aria-label="Result fields">{Object.entries(task.resultSchema.properties).map(([name, field]) =>
+        <li key={name}>{name} · {field.type}{task.resultSchema?.required.includes(name) && ' · required'}</li>)}</ul>}
+      {!!task.requiredFindings?.length && <p>Required findings · {task.requiredFindings.join(', ')}</p>}
+      {!!task.requiredArtifacts?.length && <p>Required artifacts · {task.requiredArtifacts.join(', ')}</p>}
       {!!required.length && <p>Prerequisites · {task.dependsOn.join(', ')}</p>}
       {task.allowMessages && <p>Peer notes enabled</p>}
       {task.attempts.map(item => <section key={item.childRunId} className="team-record">
@@ -61,7 +70,10 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
           Attempt {item.attempt} · {item.status.replaceAll('_', ' ')}
         </button>
         <button className="team-open ms-2" type="button" onClick={() => inspection.inspect(item.childRunId)}>Inspect run</button>
+        {item.model && <p className="team-muted">{item.model}{item.fallbackReason &&
+          ' · Backup used after ' + item.fallbackReason.replaceAll('_', ' ')}</p>}
         {item.instructions && item.instructions !== task.instructions && <p>{item.instructions}</p>}
+        {item.acceptance && item.acceptance !== task.acceptance && <p>Original criteria · {item.acceptance}</p>}
         {item.inputs.map(input => <p key={JSON.stringify(input)}>Used {input.taskKey} · {input.findingKey} · Revision {input.revision}</p>)}
         {item.result && <p>{item.result}</p>}
         {item.decision && <p>{item.decision} · {item.reason}</p>}
@@ -69,6 +81,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
       {task.findings?.map(finding => <div key={finding.key} className="team-record">
         <strong>{finding.key} · Revision {task.revision}</strong>
         <p>{finding.text}</p>
+        {finding.artifactVersions?.map(ref => <p key={ref.key}>Artifact · {ref.key} v{ref.version}</p>)}
         {finding.mediaIds?.map(id => <p key={id}>Media · {id}</p>)}
       </div>)}
       {!attempt && <p className="team-muted">No attempts yet.</p>}
@@ -77,7 +90,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
     {mutable && task.state === 'ready' && role && (canAssign
       ? <Assignment key={task.revision + '-' + role.bindingRevision} task={task} board={board} submit={submit} />
       : <p role="status">Attempt limit reached.</p>)}
-    {reviewable && <Decision anchor={anchor} key={task.revision} task={task} canRetry={canAssign} submit={submit} />}
+    {reviewable && <Decision board={board} anchor={anchor} key={task.revision} task={task} canRetry={canAssign} submit={submit} />}
     {editable && (editing
       ? <TeamTaskEditor board={board} task={task} messaging={!!board.limits?.messaging} submit={submit} onClose={() => setEditing(false)} />
       : <button className="team-open" type="button" onClick={() => setEditing(true)}>Edit task</button>)}
@@ -90,7 +103,7 @@ function Assignment({ board, task, submit }: Pick<TaskProps, 'board' | 'task' | 
   const role = board.roles.find(item => item.key === task.role)!;
   const sources = board.tasks.filter(item => task.dependsOn.includes(item.key) && item.state === 'accepted')
     .flatMap(item => (item.findings ?? []).map(finding => ({
-      input: { taskKey: item.key, revision: item.revision, findingKey: finding.key }, text: finding.text, files: finding.mediaIds?.length ?? 0,
+      input: { taskKey: item.key, revision: item.revision, findingKey: finding.key }, text: finding.text, files: (finding.mediaIds?.length ?? 0) + (finding.artifactVersions?.length ?? 0),
     })));
   const assign = () => submit({ kind: 'assign', task: task.key, body: {
     expectedTaskRevision: task.revision, expectedBindingRevision: role.bindingRevision ?? 1, inputs: selected,
@@ -113,16 +126,22 @@ function Assignment({ board, task, submit }: Pick<TaskProps, 'board' | 'task' | 
   </details>;
 }
 
-function Decision({ task, submit, canRetry, anchor }: Pick<TaskProps, 'task' | 'submit' | 'anchor'> & { canRetry: boolean }) {
+function Decision({ board, task, submit, canRetry, anchor }: Pick<TaskProps, 'board' | 'task' | 'submit' | 'anchor'> & { canRetry: boolean }) {
   const id = useId();
   const attempt = task.attempts.at(-1);
   const [decision, setDecision] = useState<TeamDecision['decision']>();
   const [reason, setReason] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [findings, setFindings] = useState([emptyFinding()]);
+  const [findings, setFindings] = useState(() => task.requiredFindings?.length
+    ? task.requiredFindings.map(key => ({ ...emptyFinding(), key })) : [emptyFinding()]);
+  const artifacts = [...new Set(board.artifacts?.filter(item => item.childRunId === attempt?.childRunId).map(item => item.key))];
   const accept = task.state === 'review' && attempt?.status === 'completed';
   const preview = prepareFindings(findings);
-  const invalid = decision === 'accept' && !!preview.error;
+  const missing = [
+    ...task.requiredFindings?.filter(key => !preview.findings?.some(item => item.key === key)) ?? [],
+    ...task.requiredArtifacts?.filter(key => !preview.findings?.some(item => item.artifactKeys?.includes(key))) ?? [],
+  ];
+  const invalid = decision === 'accept' && (!!preview.error || missing.length > 0);
   const save = () => {
     if (!decision || !reason.trim() || invalid) return;
     const fields = {
@@ -135,6 +154,7 @@ function Decision({ task, submit, canRetry, anchor }: Pick<TaskProps, 'task' | '
   };
   return <details id={accept && attempt ? anchor + '-review-' + attempt.childRunId : undefined}>
     <summary>{accept ? 'Review result' : 'Task options'}</summary>
+    {accept && attempt?.resultTruncated && <p className="team-needs">Preview shortened. Open the assignment for the full result.</p>}
     {accept && <p>{attempt?.result || 'Open the assignment to verify the result against the criteria.'}</p>}
     <div className="team-fields">
       <Form.Select size="sm" value={decision ?? ''} aria-label={'Decision for ' + task.key}
@@ -156,9 +176,10 @@ function Decision({ task, submit, canRetry, anchor }: Pick<TaskProps, 'task' | '
       </Form.Group>}
       {decision === 'accept' && <>
         <p>Acceptance releases dependent work. Tool requests require a separate approval.</p>
-        {findings.map((draft, index) => <FindingEditor key={index} draft={draft} index={index}
+        {findings.map((draft, index) => <FindingEditor required={!!task.requiredFindings?.includes(draft.key)} artifacts={artifacts} key={index} draft={draft} index={index}
           update={value => setFindings(findings.map((item, i) => i === index ? value : item))} />)}
         {findings.length < 4 && <Button variant="outline-secondary" size="sm" onClick={() => setFindings([...findings, emptyFinding()])}>Add finding</Button>}
+        {!!missing.length && <p className="team-needs">Required evidence · {missing.join(', ')}</p>}
         {preview.error && <p role="alert" className="team-needs">{preview.error}</p>}
       </>}
       {decision === 'abandon' && <p>Dependent tasks will be blocked. The final response will identify this omission.</p>}

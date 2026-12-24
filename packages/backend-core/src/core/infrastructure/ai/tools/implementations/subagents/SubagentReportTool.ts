@@ -1,4 +1,5 @@
-import { inject, injectable } from 'inversify';
+import type { AgentTeamAppService } from '../../../../../application/services/subagents/AgentTeamAppService.js';
+import { inject, injectable, optional } from 'inversify';
 import { ConfigService } from '@gaia-framework/config';
 import { z } from 'zod';
 import CoreTypes from '../../../../di/types.js';
@@ -18,6 +19,7 @@ export class SubagentReportTool extends BaseTool {
   constructor(
     @inject(CoreTypes.SubagentProgressService) private readonly progress: SubagentProgressService,
     @inject(CoreTypes.ConfigService) _config: ConfigService,
+    @inject(CoreTypes.AgentTeamAppService) @optional() private readonly teams?: AgentTeamAppService,
   ) {
     super();
   }
@@ -48,7 +50,10 @@ export class SubagentReportTool extends BaseTool {
 
         const message = Report.parse(args).message;
         try {
-          return await this.progress.report(userId, context.runId, context.invocation.providerToolCallId, message);
+          const result = await this.progress.report(userId, context.runId, context.invocation.providerToolCallId, message);
+          if (this.teams && context.selectedFunctionNames?.includes('team_inbox'))
+            return this.teams.deliverAtCheckpoint(userId, context.runId, context.invocation.providerToolCallId, result);
+          return result;
         } catch (error) {
           if (!(error instanceof AppError) || error.code !== 'subagent_report_limit') throw error;
 

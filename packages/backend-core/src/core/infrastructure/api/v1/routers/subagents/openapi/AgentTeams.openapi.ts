@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import type { HttpApiContract } from '../../../../../../../shared/http/openapi/HttpApiContract.js';
 import { errorResponses, jsonBody, jsonResponse, pathParameter, queryParameter, readSecurity, writeSecurity } from '../../../../../../../shared/http/openapi/contractHelpers.js';
-import { Assign, Cursor, Decide, Edit, Finding, Input, Key, Plan, Preset, ReplacePreset, Role, TaskSpec } from '../../../requests/subagents/AgentTeamSchemas.js';
+import { Strategy, Requirements, NoteKind, Assign, Cursor, Decide, Edit, Finding, Input, Key, Plan, Preset, ReplacePreset, Role, TaskSpec } from '../../../requests/subagents/AgentTeamSchemas.js';
 import { SubagentIdempotencyKeyHttpSchema, subagentIds } from './SubagentSchemas.openapi.js';
 
 const roleExample = { key: 'researcher', name: 'Researcher' };
@@ -16,31 +16,47 @@ const planExample = { objective: 'Verify the draft.', roles: [roleExample], task
 const taskExample = { ...specExample, revision: 1, attempts: [], state: 'ready' };
 const boardExample = {
   ...planExample, rootRunId: subagentIds.parent, revision: 1, sequence: 1, status: 'active',
-  limits: { maxTasks: 32, maxDependencies: 96, maxAttempts: 3, messaging: false, maxNotes: 32 },
+  limits: { maxTasks: 32, maxDependencies: 96, maxAttempts: 3, messaging: false, maxNotes: 128 },
   roles: [{ ...roleExample, bindingRevision: 1 }], tasks: [taskExample], notes: [],
 };
 const attemptExample = { attempt: 1, subagentId: subagentIds.worker, childRunId: subagentIds.child };
 
 const revision = z.number().int().positive();
-const limits = z.object({ maxTasks: revision, maxDependencies: revision, maxAttempts: revision, messaging: z.boolean(), maxNotes: revision });
+const limits = z.object({ maxTasks: revision, maxDependencies: revision, maxAttempts: revision, messaging: z.boolean(), maxNotes: revision, leadRequestReserve: z.number().int().nonnegative().optional() });
 const attempt = z.object({
+  model: z.string().optional(), fallbackReason: z.string().optional(),
   attempt: revision, subagentId: z.uuid(), childRunId: z.uuid(), status: z.string(), inputs: z.array(Input),
   revision, instructions: z.string(), prerequisites: z.array(z.object({ key: Key, revision })),
   admittedAt: z.number().optional(), completedAt: z.number().optional(), decidedAt: z.number().optional(),
+  role: Key.optional(), acceptance: z.string().optional(), requirements: Requirements.optional(),
+  resultTruncated: z.boolean().optional(), resultRef: z.string().optional(),
   result: z.string().optional(), decision: z.string().optional(), reason: z.string().optional(),
 });
 const task = TaskSpec.extend({
-  waitingSince: z.number().optional(), readyAt: z.number().optional(),
-  revision, attempts: z.array(attempt), findings: z.array(Finding).optional(), reason: z.string().optional(),
+  pendingFallback: z.string().optional(), waitingSince: z.number().optional(), readyAt: z.number().optional(),
+  revision, attempts: z.array(attempt), findings: z.array(Finding.extend({
+    artifactVersions: z.array(z.object({ key: Key, version: revision })).optional(),
+  })).optional(), reason: z.string().optional(),
   state: z.enum(['waiting', 'ready', 'assigned', 'review', 'blocked', 'accepted', 'abandoned', 'cancelled']),
 }).meta({ id: 'AgentTeamTask' });
 const board = z.object({
+  coordinationVersion: revision.optional(),
+  knowledge: z.array(z.object({
+    rootRunId: z.uuid(), taskKey: Key, key: Key, text: z.string(),
+    artifacts: z.array(z.object({ key: Key, title: z.string(), version: revision, text: z.string() })),
+  })).optional(),
   rootRunId: z.uuid(), objective: z.string(), revision, sequence: revision,
   status: z.enum(['active', 'sealed', 'partial', 'complete', 'failed', 'cancelled']),
-  roles: z.array(Role), tasks: z.array(task),
+  strategy: Strategy.optional(), strictRoles: z.boolean().optional(),
+  artifacts: z.array(z.object({
+    key: Key, version: revision, title: z.string(), text: z.string(), mediaIds: z.array(z.uuid()),
+    taskKey: Key, childRunId: z.uuid(), createdAt: z.string(),
+  })).optional(),
+  roles: z.array(Role.extend({ fallbackModels: z.array(z.string()).optional() })), tasks: z.array(task),
   limits,
   notes: z.array(z.object({
     id: z.uuid(), from: Key, to: Key, text: z.string(), createdAt: z.string(), deliveredAt: z.string().optional(),
+    kind: NoteKind.optional(), replyTo: z.uuid().optional(), acknowledgedAt: z.string().optional(),
     senderRunId: z.uuid(), recipientRunId: z.uuid(),
   })),
 }).meta({ id: 'AgentTeam' });
@@ -66,7 +82,7 @@ export const agentTeamsContract: HttpApiContract = {
     '/': {
       get: {
         operationId: 'getAgentTeams', summary: 'Get team availability and reusable role presets', security: readSecurity, tags,
-        responses: { 200: jsonResponse(z.object({ enabled: z.boolean(), messaging: z.boolean(), limits: limits.optional(), presets: z.array(preset) }), 'Owner settings', { enabled: true, messaging: false, limits: boardExample.limits, presets: [savedExample] }), ...errors },
+        responses: { 200: jsonResponse(z.object({ coordinationVersion: revision.optional(), enabled: z.boolean(), messaging: z.boolean(), limits: limits.optional(), presets: z.array(preset) }), 'Owner settings', { enabled: true, messaging: false, limits: boardExample.limits, presets: [savedExample] }), ...errors },
       },
       post: {
         operationId: 'createTeamPreset', summary: 'Create a reusable team', security: writeSecurity, tags,

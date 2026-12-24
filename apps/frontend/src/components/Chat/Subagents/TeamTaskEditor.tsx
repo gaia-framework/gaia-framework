@@ -1,3 +1,5 @@
+import type { TeamRequirements, TeamStrategy } from '@gaia-framework/browser-sdk';
+import { requirementProblem, downstream, taskRequirements, Strategy, Requirements } from './TeamCoordination';
 import { useEffect, useId, useState } from 'react';
 import { Button, Form } from 'react-bootstrap';
 import type { SubagentDto, TeamBoard, TeamRole, TeamTask, TeamTaskSpec } from '@gaia-framework/browser-sdk';
@@ -22,27 +24,22 @@ type Props = {
   onClose: () => void;
 };
 
-// A task cannot depend on a task that already depends on it, even indirectly.
-function downstream(board: TeamBoard | undefined, key: string) {
-  const visited = new Set([key]);
-  for (const parent of visited) {
-    for (const task of board?.tasks ?? []) if (task.dependsOn.includes(parent)) visited.add(task.key);
-  }
-  return visited;
-}
-
 export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose }: Props) {
   const id = useId();
   const { subagentsService, assistantService } = useServices();
   const [specialist, setSpecialist] = useState('');
   const [assistants, setAssistants] = useState<Array<{ id: string; name: string }>>([]);
   const [lookupFailed, setLookupFailed] = useState(false);
+  const [continuity, setContinuity] = useState((board?.coordinationVersion ?? 0) >= 2);
+  const [advanced, setAdvanced] = useState(!!board?.strategy);
+  const [strategy, setStrategy] = useState<TeamStrategy>('lead');
+  const [requirements, setRequirements] = useState<TeamRequirements>(() => taskRequirements(task));
   const [canMessage, setCanMessage] = useState(messaging);
   useEffect(() => {
     if (board || !subagentsService.teams?.client) return;
     const controller = new AbortController();
     void subagentsService.teams.client.capabilities({ signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setCanMessage(result.enabled && result.messaging);
+      if (!controller.signal.aborted) { setAdvanced(!!result.coordinationVersion); setContinuity((result.coordinationVersion ?? 0) >= 2); setCanMessage(result.enabled && result.messaging); }
     }).catch(() => { /* Keep messaging off if this server cannot report its policy. */ });
     return () => controller.abort();
   }, [board, subagentsService]);
@@ -66,14 +63,15 @@ export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose
     }).catch(() => { if (active) setLookupFailed(true); });
     return () => { active = false; };
   }, [assistantService, roleKey, worker]);
-  const excluded = downstream(board, key);
+  const excluded = downstream(board?.tasks, key);
   const used = board?.tasks.reduce((total, t) => total + (t.key === key ? 0 : t.dependsOn.length), 0) ?? 0;
   const limit = Math.min(64, (board?.limits?.maxDependencies ?? 256) - used);
-  const canAddRole = roles.length < (board?.limits?.maxTasks ?? 64);
+  const canAddRole = !board?.strictRoles && roles.length < (board?.limits?.maxTasks ?? 64);
   const stale = revision !== board?.revision;
   const invalidDependencies = dependencies.length > limit || dependencies.some(dependency =>
     excluded.has(dependency) || !board?.tasks.some(item => item.key === dependency && item.state !== 'abandoned'));
-  const valid = !invalidDependencies && (board || objective.trim()) && (roleKey || (canAddRole && roleName.trim())) && instructions.trim() && acceptance.trim();
+  const problem = requirementProblem({ ...requirements, dependsOn: dependencies, role: roleKey }, board?.tasks, board?.limits);
+  const valid = !problem && !invalidDependencies && (board || objective.trim()) && (roleKey || (canAddRole && roleName.trim())) && instructions.trim() && acceptance.trim();
   const save = async () => {
     if (!valid || stale) return;
     const role: TeamRole = {
@@ -82,12 +80,12 @@ export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose
       ...(worker && { subagentId: worker.id, assistantId: worker.assistantId ?? undefined }),
     };
     const spec: TeamTaskSpec = {
-      key, role: roleKey || role.key, instructions: instructions.trim(), acceptance: acceptance.trim(),
+      ...requirements, key, role: roleKey || role.key, instructions: instructions.trim(), acceptance: acceptance.trim(),
       dependsOn: dependencies, ...(messages && { allowMessages: true }),
     };
     const accepted = await submit(board
       ? { kind: 'edit', body: { expectedRevision: board.revision, tasks: [spec], ...(!roleKey && { roles: [role] }) } }
-      : { kind: 'create', body: { objective: objective.trim(), roles: [role], tasks: [spec] } });
+      : { kind: 'create', body: { ...(advanced && { strategy }), objective: objective.trim(), roles: [role], tasks: [spec] } });
     if (accepted) onClose();
   };
 
@@ -146,12 +144,15 @@ export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose
       })}
       {dependencies.length >= limit && <p className="team-muted">Dependency limit reached.</p>}
     </fieldset>}
+    {advanced && !board && <Strategy value={strategy} change={setStrategy} />}
+    {advanced && <Requirements continuity={continuity} value={requirements} update={setRequirements} frozen={!!task?.attempts.length} />}
     {(canMessage || messages) && <div>
       <Form.Check type="switch" id={id + '-notes'} label="Allow peer messages"
         checked={messages} onChange={event => setMessages(event.target.checked)} />
       <p className="team-muted">Both tasks must allow messages and be running at the same time. See Activity for delivery.</p>
     </div>}
     <p className="team-muted">Once ready, this task can be assigned by you or the lead. Assignment may increase model usage.</p>
+    {problem && <p role="alert">{problem}</p>}
     {invalidDependencies && <p role="alert">Remove unavailable prerequisites or reduce the number of dependencies.</p>}
     {stale && <div role="alert" className="team-needs">
       {initialTaskRevision === task?.revision ? <>

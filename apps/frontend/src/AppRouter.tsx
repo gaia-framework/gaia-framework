@@ -23,6 +23,7 @@ const WatchersPage = lazy(() => import('./pages/Watchers/WatchersPage'));
 const DeskPage = lazy(() => import('./pages/Desk/DeskPage'));
 const ActivityPage = lazy(() => import('./pages/Activity/ActivityPage'));
 const InsightsPage = lazy(() => import('./pages/Insights/InsightsPage'));
+const AgentTeamsPage = lazy(() => import('./pages/AgentTeamsPage'));
 const WorkflowsPage = lazy(() => import('./pages/Workflows/WorkflowsPage'));
 const KnowledgePage = lazy(() => import('./pages/Knowledge/KnowledgePage'));
 const PromptsPage = lazy(() => import('./pages/Prompts/PromptsPage'));
@@ -125,6 +126,7 @@ const pageTitles: Record<string, string> = {
   '/desk/:id?': 'Desk',
   '/activity': 'Activity',
   '/insights': 'Insights',
+  '/agent-teams': 'Agent Teams',
   '/workflows': 'Workflows',
   '/workflows/:workflowId': 'Workflow designer',
   '/workflow-executions/:executionId': 'Workflow execution',
@@ -187,6 +189,7 @@ const AppRouter: React.FC = () => {
         <Route path="desk/:id?" element={<WorkspaceRoute><DeskPage /></WorkspaceRoute>} />
         <Route path="activity/:id?" element={<WorkspaceRoute><ActivityPage /></WorkspaceRoute>} />
         <Route path="insights/:id?" element={<WorkspaceRoute><InsightsPage /></WorkspaceRoute>} />
+        <Route path="agent-teams" element={<WorkspaceRoute><AgentTeamsPage /></WorkspaceRoute>} />
         <Route path="workflows" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
         <Route path="workflows/:workflowId" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
         <Route path="workflow-executions/:executionId" element={<WorkspaceRoute><WorkflowsPage /></WorkspaceRoute>} />
