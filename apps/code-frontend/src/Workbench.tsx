@@ -1,7 +1,8 @@
 import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
 import { useFilePage } from './components/useFilePage';
 import { Routines, Checks } from '@gaia-framework/code-preview-client/react';
-import { FiClock } from 'react-icons/fi';
+import { LinkedTasks } from './components/LinkedTasks';
+import { FiClock, FiGitMerge } from 'react-icons/fi';
 import {
   worktreeIssue,
   LocalStatus,
@@ -65,6 +66,7 @@ function Studio({
   light: boolean;
   toggle: () => void;
 }) {
+  const [linked, showLinked] = useState(false);
   const [routines, showRoutines] = useState(false);
   const [caps, setCaps] = useState<CodeCapabilities | null>(),
     [rows, list] = useState<CodeSummary[]>([]);
@@ -483,6 +485,21 @@ function Studio({
       : selected?.state;
   return (
     <>
+      {caps?.projects && linked && (
+        <LinkedTasks
+          api={api}
+          caps={caps}
+          rows={rows}
+          current={id}
+          close={() => showLinked(false)}
+          open={(next) => {
+            showLinked(false);
+            pick(next);
+            refreshNow();
+          }}
+          refresh={refreshNow}
+        />
+      )}
       {caps?.routines && routines && (
         <Routines
           api={api}
@@ -509,6 +526,17 @@ function Studio({
             <button className="project" disabled={busy} onClick={() => pick('')}>
               <FiPlus /> New task
             </button>
+            {caps?.projects && rows.length > 1 && (
+              <button
+                className="project"
+                style={{ marginTop: 0 }}
+                title={dirty || prompt ? 'Save or discard the draft first' : undefined}
+                disabled={busy || !!dirty || !!prompt}
+                onClick={() => showLinked(true)}
+              >
+                <FiGitMerge /> Linked tasks
+              </button>
+            )}
             {caps?.routines && (
               <button
                 className="project"

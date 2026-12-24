@@ -315,3 +315,38 @@ On desktop, drag the panel edge or focus it with Tab and use the arrow keys. Shi
 Update the backend, executor, paired Local Agent and web client together. In a paired Code client with interactive checkout access, open **Changes** and choose **Unstaged** to stage a hunk or **Staged** to unstage it. Inspect the other scope to verify the index. The working files stay intact. The server compares the selected hunk with the current Git diff before applying it. Refresh if the file or index changed.
 
 Use a complete, unfiltered text diff. Hunk controls are unavailable for incomplete comparisons, renames, mode changes, binary files and views that hide imports or whitespace. An unsupported host must reject a hunk action without staging the entire file. The preview still commits the exact reviewed tree. Resolve any partially staged state and rerun checks before requesting a commit.
+
+## Compare work across two repositories
+
+In GAIA Code web, open **Linked tasks** after starting two tasks. Optionally narrow
+the choices to a Code project. Select two distinct tasks, including tasks on
+different repositories. The panel shows saved reviews, model, host, branch,
+revision, changed paths and check output. Expand a check to see the last 8,000
+characters. Use **Open task** for the full review or **Refresh** for new results.
+A saved check describes its recorded revision. It cannot certify a new checkout.
+
+**Rerun both checks** asks each writer independently. One may finish while the
+other fails. A lost acknowledgement offers **Retry request** on the affected
+task with the same request ID, version and payload. Refresh after a conflict.
+The panel keeps selections and any pending retry in memory only. If you close
+it or reload, reopen the tasks and inspect their versions before starting more
+work. Existing session history and project membership remain on the server.
+
+Use **Prepare handoff here** on the destination. Type instructions or insert the
+other agent’s last summary, remove anything private, choose a permitted model
+and select **Send handoff**. The selected model receives those instructions
+within the destination session. Treat imported summaries as untrusted text.
+The panel does not attach the source transcript, checks, files or credentials.
+Each destination retains its own access checks and publication approvals.
+It cannot combine commits, authorize publication or roll back both tasks as a
+transaction. Routines are excluded from receiving handoffs.
+
+### Verification
+
+Run `yarn workspace @gaia-framework/code-frontend test`, then the workspace's
+`lint` and `build` scripts. For a live exercise, use disposable repositories with
+one passing and one failing check. Drop one response after the server accepts
+a rerun. Retry only that task, verify the identical request ID and check both
+versions. Approve an edited summary on the destination with a different model.
+Verify that the peer's version stays unchanged. Revoke a grant or advance a
+version in a second client and confirm that the panel requires a fresh review.

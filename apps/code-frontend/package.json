@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "test": "node --test test/drafts.test.ts",
+    "test": "node --test test/drafts.test.ts test/linked.test.ts",
     "lint": "eslint src --max-warnings=0",
     "build": "tsc --noEmit && vite build --outDir build",
     "calendar": "tsc --noEmit && vite build --mode calendar"

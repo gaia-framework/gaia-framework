@@ -1,0 +1,120 @@
+.linked {
+  width: min(950px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: clamp(12px, 2vw, 24px);
+}
+.linked::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.linked h2 {
+  font-size: 18px;
+  margin: 0 auto 0 0;
+}
+.linked p {
+  margin: 8px 0 14px;
+  color: var(--hint);
+  white-space: pre-wrap;
+}
+.link-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 14px 0 0;
+}
+.linked strong {
+  white-space: normal;
+  overflow: visible;
+}
+.linked article {
+  margin: 0;
+  width: 100%;
+  align-self: start;
+  min-width: 0;
+  font: inherit;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--side);
+  overflow-wrap: anywhere;
+}
+.linked label,
+.linked form {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.linked form {
+  gap: 10px;
+}
+.linked select,
+.linked textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 9px 32px 9px 10px;
+  text-overflow: ellipsis;
+  font: inherit;
+}
+.linked textarea {
+  padding-right: 10px;
+  resize: vertical;
+}
+.linked pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+}
+.linked button {
+  white-space: normal;
+}
+.linked summary {
+  display: list-item;
+  width: auto;
+  color: var(--ink);
+  cursor: pointer;
+  padding-block: 5px;
+}
+.linked [role='status'] {
+  color: var(--accent);
+}
+.linked [data-check='passed'] {
+  color: var(--green);
+}
+.linked [data-check='failed'] {
+  color: var(--red);
+}
+.link-evidence {
+  padding-block: 10px;
+  border-block: 1px solid var(--edge);
+  margin-block: 12px;
+}
+.link-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.linked .link-grid + .link-actions {
+  margin-top: 14px;
+}
+.linked article .link-actions {
+  margin-block: 10px;
+}
+@media (max-width: 720px) {
+  .link-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}

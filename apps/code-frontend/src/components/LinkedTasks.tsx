@@ -1,0 +1,431 @@
+import { useEffect, useRef, useState } from 'react';
+import { FiArrowRight, FiRefreshCw, FiX } from 'react-icons/fi';
+import type {
+  CodeCapabilities,
+  CodeClient,
+  CodeSession,
+  CodeSummary,
+  Organization,
+} from '@gaia-framework/code-preview-client';
+import { available, candidates, plan, runLinked, type Operation, type Result } from '../linked';
+import { useWorktreeState, worktreeIssue } from './LocalCheckout';
+import './linked.css';
+
+interface Props {
+  api: CodeClient;
+  caps: CodeCapabilities;
+  rows: CodeSummary[];
+  current: string;
+  close: () => void;
+  open: (id: string) => void;
+  refresh: () => void;
+}
+
+const messages = {
+  accepted: 'Accepted. Refresh to check progress.',
+  uncertain: 'No confirmation. Retry the same request or refresh to check progress.',
+  denied: 'Task unavailable. Check your access.',
+  outdated: 'Task changed. Refresh and review before trying again.',
+  rejected: 'Request declined. Refresh to check the task.',
+};
+
+export function LinkedTasks(props: Props) {
+  const { api, rows, current, close } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [org, loaded] = useState<Organization | null>();
+  const [project, filter] = useState('');
+  const [ids, select] = useState([current, '']);
+  const [busy, busyState] = useState(false);
+  const [editing, edit] = useState(false);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    let mounted = true;
+    api.organization().then(
+      (r) => {
+        if (mounted) loaded(r);
+      },
+      () => {
+        if (mounted) loaded(null);
+      },
+    );
+    return () => {
+      mounted = false;
+      element.close();
+    };
+  }, [api]);
+  function leave() {
+    if (!busy && (!editing || window.confirm('Discard the handoff draft?'))) close();
+  }
+  const choices = org ? candidates(rows, org, project) : [];
+  return (
+    <dialog
+      className="linked"
+      ref={dialog}
+      aria-labelledby="linked-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        leave();
+      }}
+    >
+      <div className="link-actions">
+        <h2 id="linked-title">Linked tasks</h2>
+        <button className="icon" disabled={busy} aria-label="Close linked tasks" onClick={leave}>
+          <FiX />
+        </button>
+      </div>
+      <p>
+        Compare two worktrees. Each agent runs independently. Only instructions you approve go to the other
+        task.
+      </p>
+      {!org ? (
+        <div role="status">
+          {org === null ? 'Projects unavailable. Reopen to retry.' : 'Loading projects…'}
+        </div>
+      ) : (
+        <>
+          <label>
+            Code project
+            <select
+              disabled={busy || editing}
+              value={project}
+              onChange={(e) => {
+                filter(e.target.value);
+                select(['', '']);
+              }}
+            >
+              <option value="">All active tasks</option>
+              {org.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="link-grid">
+            {ids.map((id, i) => (
+              <label key={i}>
+                Task {i + 1}
+                <select
+                  disabled={busy || editing}
+                  value={id}
+                  onChange={(e) => select(ids.map((v, n) => (n === i ? e.target.value : v)))}
+                >
+                  <option value="">Choose a task</option>
+                  {choices
+                    .filter((r) => r.id !== ids[1 - i])
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.repository} · {r.title} · {r.branch}
+                      </option>
+                    ))}
+                  {id && !choices.some((r) => r.id === id) && <option value={id}>Current task</option>}
+                </select>
+              </label>
+            ))}
+          </div>
+          {choices.length < 2 && <p>Choose a project with two tasks or use all active tasks.</p>}
+          {ids.every(Boolean) && (
+            <Pair
+              {...props}
+              key={ids.join(':')}
+              ids={ids}
+              busy={busy}
+              setBusy={busyState}
+              editing={editing}
+              edit={edit}
+            />
+          )}
+        </>
+      )}
+    </dialog>
+  );
+}
+
+type PairProps = Props & {
+  ids: string[];
+  busy: boolean;
+  setBusy: (v: boolean) => void;
+  editing: boolean;
+  edit: (v: boolean) => void;
+};
+function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: PairProps) {
+  const [data, setData] = useState<Record<string, CodeSession>>({});
+  const [results, setResults] = useState<Record<string, Result>>({});
+  const [loading, setLoading] = useState(true);
+  const [generation, reload] = useState(0);
+  const [draft, setDraft] = useState<{ id: string; prompt: string; model: string }>();
+  // Selection is immutable for this mounted pair. Capture the two IDs as primitives
+  // so a background sidebar refresh cannot overwrite a newer response.
+  const [one, two] = ids;
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    void Promise.allSettled([one, two].map((id) => api.get(id, { signal }))).then((items) => {
+      if (signal.aborted) return;
+      const next: Record<string, CodeSession> = {};
+      items.forEach((item, i) => {
+        if (item.status === 'fulfilled' && item.value.id === [one, two][i]) next[item.value.id] = item.value;
+      });
+      setData(next);
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [api, one, two, generation]);
+
+  const sending = useRef(false);
+  async function send(ops: Operation[]) {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      const updates = await runLinked(api, ops);
+      const next = { ...data },
+        out = { ...results };
+      updates.forEach((result, i) => {
+        const id = ops[i].id;
+        out[id] = result;
+        if (result.state === 'accepted') next[id] = result.session;
+        else if (result.state !== 'uncertain') delete next[id];
+      });
+      setData(next);
+      setResults(out);
+      setDraft(undefined);
+      edit(false);
+      refresh();
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  const canCheck = (id: string) =>
+    data[id] && available(data[id], caps).checks && results[id]?.state !== 'uncertain';
+  if (loading) return <p role="status">Loading reviews…</p>;
+  return (
+    <>
+      <div className="link-actions">
+        <button
+          disabled={busy || editing}
+          onClick={() => {
+            setLoading(true);
+            setResults({});
+            reload(generation + 1);
+          }}
+        >
+          <FiRefreshCw /> Refresh
+        </button>
+        <button
+          disabled={busy || editing || !ids.every(canCheck)}
+          onClick={() => send(ids.map((id) => plan(data[id], caps)))}
+        >
+          Rerun both checks
+        </button>
+      </div>
+      <div className="link-grid">
+        {ids.map((id, index) => {
+          const session = data[id],
+            peer = data[ids[1 - index]],
+            result = results[id];
+          const retry = result?.state === 'uncertain' ? result.retry : undefined;
+          return (
+            <article key={id} aria-label={'Review ' + (index + 1)}>
+              {result && <div role="status">{messages[result.state]}</div>}
+              {!session ? (
+                !result && <p role="alert">Couldn’t load this task. Refresh or check access.</p>
+              ) : (
+                <>
+                  <strong>{session.repository}</strong>
+                  <small>
+                    {session.host} · {session.branch}
+                  </small>
+                  <div>{session.title}</div>
+                  <small>
+                    {session.model} · {session.state}
+                  </small>
+                  {session.message && <p>{session.message}</p>}
+                  {session.history?.at(-1)?.summary &&
+                    session.history.at(-1)?.summary !== session.message && (
+                      <details>
+                        <summary>Last agent summary</summary>
+                        <p>{session.history.at(-1)?.summary}</p>
+                      </details>
+                    )}
+                  {session.review && <Evidence session={session} />}
+                  <div className="link-actions">
+                    <button disabled={busy || editing || !!retry} onClick={() => open(id)}>
+                      Open task
+                    </button>
+                    {retry ? (
+                      <button disabled={busy || editing} onClick={() => send([retry])}>
+                        Retry request
+                      </button>
+                    ) : (
+                      <button
+                        disabled={busy || editing || !canCheck(id)}
+                        onClick={() => send([plan(session, caps)])}
+                      >
+                        Rerun checks
+                      </button>
+                    )}
+                  </div>
+                  {peer &&
+                    !retry &&
+                    results[peer.id]?.state !== 'uncertain' &&
+                    available(session, caps).handoff && (
+                      <Handoff
+                        api={api}
+                        caps={caps}
+                        session={session}
+                        peer={peer}
+                        busy={busy}
+                        editing={editing}
+                        draft={draft?.id === id ? draft : undefined}
+                        change={(v) => {
+                          setDraft(v ? { ...v, id } : undefined);
+                          edit(!!v);
+                        }}
+                        submit={(op) => send([op])}
+                      />
+                    )}
+                </>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function Evidence({ session }: { session: CodeSession }) {
+  const review = session.review!;
+  return (
+    <div className="link-evidence">
+      <small>
+        Saved review · {review.revision.slice(0, 10)}
+        {review.truncated ? ' · Incomplete' : ''}
+      </small>
+      {review.files?.length ? (
+        <details>
+          <summary>Changed files ({review.files.length})</summary>
+          {review.files.map((f) => (
+            <div key={f.path}>
+              {f.status} · {f.path}
+            </div>
+          ))}
+        </details>
+      ) : null}
+      {review.checks.length === 0 && <small>No saved checks</small>}
+      {review.checks.map((check, i) => (
+        <details key={i}>
+          <summary>
+            <b data-check={check.status}>{check.status}</b> · {check.name}
+          </summary>
+          <pre>
+            {check.output.length > 8000
+              ? '…' + check.output.slice(-8000)
+              : check.output || 'No output recorded.'}
+          </pre>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+type Draft = { prompt: string; model: string };
+function Handoff({
+  api,
+  caps,
+  session,
+  peer,
+  busy,
+  editing,
+  draft,
+  change,
+  submit,
+}: Pick<PairProps, 'api' | 'caps' | 'busy' | 'editing'> & {
+  session: CodeSession;
+  peer: CodeSession;
+  draft?: Draft;
+  change: (v?: Draft) => void;
+  submit: (op: Operation) => void;
+}) {
+  const local = available(session, caps).local;
+  const state = useWorktreeState(
+    api,
+    session.id,
+    local && draft ? session.review?.revision : undefined,
+    0,
+    session.version,
+    caps.worktreeStatus,
+  );
+  const models = caps.turnModels && caps.models?.length ? caps.models : [session.model];
+  const summary = peer.history?.at(-1)?.summary;
+  if (!draft)
+    return (
+      <button disabled={busy || editing} onClick={() => change({ prompt: '', model: session.model })}>
+        <FiArrowRight /> Prepare handoff here
+      </button>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (state === 'current' && draft.prompt.trim() && models.includes(draft.model))
+          submit(plan(session, caps, draft));
+      }}
+    >
+      <strong>
+        Send to {session.repository} · {session.branch}
+      </strong>
+      <label>
+        Instructions
+        <textarea
+          rows={5}
+          required
+          maxLength={4000}
+          value={draft.prompt}
+          disabled={busy}
+          onChange={(e) => change({ ...draft, prompt: e.target.value })}
+        />
+      </label>
+      {peer.state === 'review' && summary && (
+        <button
+          type="button"
+          disabled={busy || !!draft.prompt || summary.length > 4000}
+          onClick={() => change({ ...draft, prompt: summary })}
+        >
+          Insert other task’s summary
+        </button>
+      )}
+      <label>
+        Agent model
+        <select
+          value={draft.model}
+          disabled={busy}
+          onChange={(e) => change({ ...draft, model: e.target.value })}
+        >
+          {models.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+      </label>
+      <p>
+        Review for private details. This starts a new turn that can edit the destination worktree and run
+        checks.
+      </p>
+      {state !== 'current' && <p role="status">{worktreeIssue(state)?.[1] ?? 'Checking worktree…'}</p>}
+      <div className="link-actions">
+        <button type="button" disabled={busy} onClick={() => change()}>
+          Cancel
+        </button>
+        <button
+          className="primary"
+          disabled={busy || state !== 'current' || !draft.prompt.trim() || !models.includes(draft.model)}
+        >
+          Send handoff
+        </button>
+      </div>
+    </form>
+  );
+}
