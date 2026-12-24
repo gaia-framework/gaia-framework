@@ -14,3 +14,4 @@ export * from "./sessions/connectedDeviceEnrollment.js";
 export * from "./sessions/createLocalAgentSession.js";
 export * from "./transport/urls.js";
 export * from "./linux-runtime/index.js";
+export {configureCode} from "./code/Grant.js";

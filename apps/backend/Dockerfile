@@ -34,6 +34,7 @@ FROM workspace AS builder
 RUN node .yarn/releases/yarn-4.12.0.cjs install --immutable
 
 COPY packages/mcp-runtime packages/mcp-runtime
+COPY packages/action-executor-core packages/action-executor-core
 COPY packages/connected-device-protocol packages/connected-device-protocol
 COPY packages/workspace-machine-protocol packages/workspace-machine-protocol
 COPY packages/backend-core packages/backend-core
@@ -44,10 +45,11 @@ COPY apps/backend apps/backend
 # Validate the assembled production images below instead of replaying that suite
 # against the builder's development dependencies.
 RUN node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/backend build \
-    && find packages/connected-device-protocol/dist packages/workspace-machine-protocol/dist -type f -name '*.test.*' -delete
+    && find packages/action-executor-core/dist packages/connected-device-protocol/dist packages/workspace-machine-protocol/dist -type f -name '*.test.*' -delete
 
 # CI can provide this layout as a named context from the tested Linux build.
 FROM scratch AS backend-build-output
+COPY --from=builder /app/packages/action-executor-core/dist /packages/action-executor-core/dist
 COPY --from=builder /app/packages/connected-device-protocol/dist /packages/connected-device-protocol/dist
 COPY --from=builder /app/packages/workspace-machine-protocol/dist /packages/workspace-machine-protocol/dist
 COPY --from=builder /app/packages/backend-core/build /packages/backend-core/build
@@ -65,7 +67,9 @@ COPY --chmod=444 LICENSE /app/LICENSE
 COPY --from=prod-deps /app/node_modules /app/node_modules
 COPY --chmod=444 package.json yarn.lock /app/
 COPY --chmod=u=rwX,go=rX .yarn/releases /app/.yarn/releases
+COPY --from=prod-deps /app/packages/action-executor-core /app/packages/action-executor-core
 COPY --from=prod-deps /app/packages/connected-device-protocol /app/packages/connected-device-protocol
+COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/action-executor-core/dist /app/packages/action-executor-core/dist
 COPY --from=backend-build-output --chmod=u=rwX,go=rX /packages/connected-device-protocol/dist /app/packages/connected-device-protocol/dist
 COPY --from=prod-deps /app/packages/mcp-runtime /app/packages/mcp-runtime
 COPY --chmod=444 packages/mcp-runtime/*.js /app/packages/mcp-runtime/

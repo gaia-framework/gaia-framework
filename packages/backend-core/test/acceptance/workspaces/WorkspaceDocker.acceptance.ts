@@ -19,6 +19,15 @@ import { clearDockerAcceptanceEnvironment } from '../support/dockerAcceptanceEnv
 import { createWorkspaceArtifactStorage } from './support/workspaceArtifactStorage.ts';
 
 assert.equal(process.env.GAIA_RUN_WORKSPACE_DOCKER_ACCEPTANCE, 'true', 'Explicit Docker acceptance opt-in is required');
+const previewPort = Number(process.env.GAIA_CODE_PREVIEW_PORT);
+const codeMode = process.env.GAIA_CODE_ACCEPTANCE;
+const discovery = !!codeMode && process.env.GAIA_CODE_DISCOVERY === 'true';
+const speech = !!codeMode && process.env.GAIA_CODE_VOICE === 'true';
+const liveKey = codeMode === 'live' || speech ? process.env.OPENAI_API_KEY : undefined;
+if (codeMode) {
+  assert(['fixture', 'live'].includes(codeMode));
+  if (codeMode === 'live' || speech) assert(liveKey);
+}
 const image = process.env.WORKSPACE_EXECUTOR_TEST_IMAGE;
 assert(image, 'Build the candidate image and set WORKSPACE_EXECUTOR_TEST_IMAGE');
 
@@ -49,7 +58,7 @@ async function finishOwnedWorkspaces(): Promise<void> {
   assert(finished.every(item => item.status === 'fulfilled'), 'Failed to finish a task-owned workspace');
 }
 
-try {
+async function runAcceptance(image: string) {
   artifactStorage = createWorkspaceArtifactStorage(directory, nonce);
   const template = await readFile(join(root, 'apps/backend/config.yaml'), 'utf8');
 
@@ -76,7 +85,7 @@ try {
     TOOL_APPROVALS_PROVIDER_CONTINUATION_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     ...artifactStorage.environment,
     ENABLE_KNOWLEDGE_GRAPH: 'false', OTEL_ENABLED: 'false', OTEL_SDK_DISABLED: 'true', LOG_LEVEL: 'error',
-    OPENAI_API_KEY: 'fixture-unused', OPENAI_LLM_PROVIDER_ENABLED: 'true',
+    OPENAI_API_KEY: liveKey ?? 'fixture-unused', OPENAI_LLM_PROVIDER_ENABLED: 'true',
     DEFAULT_MODEL: 'workspace-fixture/actions',
     AZURE_SPEECH_KEY: 'fixture-unused', AZURE_SPEECH_REGION: 'eastus',
     AWS_DEFAULT_REGION: 'us-east-1', AWS_EC2_METADATA_DISABLED: 'true',
@@ -89,6 +98,13 @@ try {
     GAIA_CONFIG_tools_capabilities_workspace_enabled: 'true',
   };
 
+  if (discovery) env.LOCAL_AGENT_TOOL_ENABLED='true';
+  if (speech) Object.assign(env, {
+    GPT_LIVE_ENABLED:'true', GPT_LIVE_CLIENT_TRANSPORT:'websocket',
+    VOICE_MEDIA_WORKER_MODE:'supervised',VOICE_MEDIA_WORKER_MAX_SESSIONS:'1',
+    GAIA_CONFIG_ai_speech_live_sessionMs:'60000',
+    GAIA_CONFIG_voiceMedia_backendModels:JSON.stringify({intent:'openai/gpt-6-luna',run:'openai/gpt-6-luna'}),
+  });
   // Choose a callback port before composition; no retained GAIA service is redirected.
   const { createServer } = await import('node:net');
   const reservation = createServer();
@@ -104,6 +120,10 @@ try {
     WORKSPACE_EXECUTOR_CALLBACK_HTTP_URL: `http://host.docker.internal:${port}/api/v1`,
     WORKSPACE_EXECUTOR_CALLBACK_WEBSOCKET_URL: `ws://host.docker.internal:${port}/runner`,
   });
+  if (codeMode) {
+    env.GAIA_CONFIG_tools_capabilities_scheduledTasks_enabled = 'true';
+    env.MEMORY_SEMANTIC_MODE = 'disabled';
+  }
   Object.assign(process.env, env);
   await writeFile(join(directory, 'config.yaml'), template);
 
@@ -195,6 +215,9 @@ try {
         assert(options.runId && options.toolExecutionContext);
         const text = options.messages.at(-1)?.content.find(item => item.type === 'text');
         assert(text?.type === 'text');
+        if (codeMode && text.text === 'fixture:provider-offline') {
+          throw new Error('Fixture provider unavailable');
+        }
         const steps = JSON.parse(text.text) as WorkspaceStep[];
         const content: MessageContentInput[] = [];
         let state: WorkspaceContinuation = { steps, index: 0, activeWorkspace: null };
@@ -241,14 +264,20 @@ try {
   const { WorkspaceTypes } = await import(new URL('../../../build/src/modules/workspaces/infrastructure/di/types.js', import.meta.url).href);
   const selectedStorage = artifactStorage;
   // Install after compiled imports: optional provider imports can perform initialization HTTP.
+  const pilot = codeMode ? await import('../code/CodePilot.ts') : undefined;
   const nativeFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (liveKey && url.origin === 'https://api.openai.com') {
+      return pilot!.vendorRequest(nativeFetch, input, init);
+    }
     assert([base, selectedStorage.deliveryOrigin].includes(url.origin), 'Only fixture API and selected artifact storage HTTP are permitted');
     return nativeFetch(input, init);
   };
   await artifactStorage.prepare();
   const backend = createGaiaBackend().addLLMProviderFactory(provider);
+  const code = pilot?.createPilot(ownedWorkspaces, getActiveContainer);
+  if (code) backend.addTool(code.tool);
   stopBackend = () => backend.shutdown();
   console.log('Starting isolated backend');
   await backend.start();
@@ -274,6 +303,25 @@ try {
     const value = await response.json() as Record<string, unknown>;
     assert(response.ok, `${route}: ${response.status} ${JSON.stringify(value)}`);
     return value;
+  }
+
+  if (code) {
+    if (discovery) {
+      const { default: types } = await import(
+        new URL('../../../build/src/core/infrastructure/di/types.js', import.meta.url).href
+      );
+      const users = getActiveContainer().get(types.UserAppService);
+      const [owner] = await users.findByRole('owner');
+      const chat = await request('/conversations', { title: 'Pairing', model: 'workspace-fixture/actions' });
+      const session = await request('/sessions/local-agent', { label: 'Calendar', conversationId: chat.id });
+      assert(typeof session.sessionId === 'string');
+      const { discover } = await import('../code/discovery.ts');
+      await discover(base, login, directory, owner.id, session.sessionId,
+        getActiveContainer().get(types.LocalAgentToolService));
+    }
+    const voice = speech ? (await import('../code/speech.ts')).speechProbe(base, login, directory) : undefined;
+    await code.prove(request, workspaceService!, codeMode === 'live', previewPort, voice);
+    return;
   }
 
   const conversation = await request('/conversations', {
@@ -411,10 +459,14 @@ try {
 
   console.log(JSON.stringify({
     durable: true, firstRun, secondRun, workspaceId, rounds: execution.consumedToolRounds,
-    artifactStorage: artifactStorage.provider, artifactBytesVerified: true,
+    artifactStorage: selectedStorage.provider, artifactBytesVerified: true,
     retainedAfterTerminal: true, explicitLaterRunAttachment: true, workingDirectoryRestored: true,
     artifactSurvivesStorageDeletion: true, actions: results.map(({ name, status }) => ({ name, status })),
   }, null, 2));
+}
+
+try {
+  await runAcceptance(image);
 } finally {
   try {
     await finishOwnedWorkspaces();

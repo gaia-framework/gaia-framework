@@ -1,0 +1,172 @@
+export type Grant = {
+  id: string;
+  name: string;
+  source?: string;
+  local?: { deviceId: string; handle: string; revision: string; keyFile: string; label: string };
+  branch: string;
+  users: string[];
+  test: string;
+  publish?: string;
+  github?: {
+    repository: string;
+    credential?: string;
+    app?: { appProfile: string; installationId: string; repositoryId: string };
+  };
+  interactive?: boolean;
+  shell?: boolean;
+};
+export type Routine = {
+  id: string;
+  name: string;
+  targetId: string;
+  model?: string;
+  kind: 'checks' | 'review' | 'maintenance';
+  prompt?: string;
+};
+export type Config = {
+  access?: import('./CodeAccess.js').AccessPolicy;
+  replicateStorage?: boolean;
+  requireSynchronousReplica?: boolean;
+  routines?: Routine[];
+  statusTools?: boolean;
+  chatDelegation?: boolean;
+  directory: string;
+  image: string;
+  model: string;
+  models?: string[];
+  coordinatorCluster?: string;
+  runTimeoutSeconds?: number;
+  targets: Grant[];
+};
+export type Check = { name: string; output: string; status: 'passed' | 'failed' };
+export type Review = {
+  revision: string;
+  base: string;
+  diff: string;
+  truncated: boolean;
+  files: { path: string; status: string }[];
+  checks: Check[];
+};
+export type Task = {
+  id: string;
+  owner: string;
+  targetId: string;
+  title: string;
+  repository: string;
+  branch: string;
+  host: string;
+  model: string;
+  version: number;
+  state: 'running' | 'review' | 'stopping' | 'blocked' | 'stopped' | 'failed';
+  updatedAt: string;
+  message: string;
+  attempt?: string;
+  routine?: { id: string; name: string; kind: Routine['kind']; revision: string };
+  queuedPrompt?: string;
+  queuedModel?: string;
+  actor?: string;
+  conversation?: string;
+  run?: string;
+  origin?: string;
+  draftId?: string;
+  policy: string;
+  interruptedBase?: string;
+  expectedBase?: string;
+  base?: string;
+  staged?: string;
+  lastTurn?: { start: string; end: string };
+  commitSha?: string;
+  commitRevision?: string;
+  pushed?: string;
+  pendingPublication?: { op: string; sha: string; action: 'push' | 'draft'; title?: string };
+  destination?: string;
+  pullRequest?: string;
+  github?: boolean;
+  review?: Review;
+  comments: { body: string; path?: string; line?: number; revision: string }[];
+  checkpoints: string[];
+  history: { model?: string; prompt: string; summary?: string }[];
+};
+export class CodeError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export function requireCode(ok: unknown, message = 'Invalid request', status = 400): asserts ok {
+  if (!ok) throw new CodeError(status, message);
+}
+export function field(value: unknown, max = 4000) {
+  requireCode(typeof value === 'string' && value.trim() && value.length <= max);
+  return value;
+}
+export function allowedPath(path: string) {
+  return (
+    typeof path === 'string' &&
+    path.length > 0 &&
+    path.length < 512 &&
+    !/[\\:\x00-\x1f]/.test(path) &&
+    path
+      .split('/')
+      .every(
+        (part) =>
+          !!part &&
+          !/^(?:\.{1,2}|\.git|\.env(?:\..*)?|\.ssh|\.npmrc|\.netrc|id_rsa|.*\.(?:key|pem|pfx|p12))$/i.test(
+            part,
+          ),
+      )
+  );
+}
+export function project(row: Task, full: boolean, includeOrigin = false) {
+  const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
+  const summary = {
+    id,
+    title,
+    repository,
+    branch,
+    host,
+    model,
+    state,
+    version,
+    updatedAt,
+    targetId,
+    origin: includeOrigin ? origin : undefined,
+    draftId: includeOrigin ? row.draftId : undefined,
+  };
+  if (!full) return summary;
+  const {
+    attempt,
+    queuedPrompt,
+    queuedModel,
+    review,
+    message,
+    comments,
+    destination,
+    commitSha,
+    commitRevision,
+    pushed,
+    history,
+    checkpoints,
+  } = row;
+  return {
+    ...summary,
+    routine: row.routine,
+    interruptedBase: row.interruptedBase,
+    github: row.github,
+    pullRequest: row.pullRequest,
+    attempt,
+    queuedPrompt,
+    queuedModel,
+    review,
+    message,
+    comments,
+    destination,
+    commitSha,
+    commitRevision,
+    pushed,
+    history,
+    checkpoints,
+  };
+}

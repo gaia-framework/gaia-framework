@@ -1,0 +1,237 @@
+.gc-routines,
+.gc-integrations,
+.gc-ci {
+  --gc-bg: var(--bg, var(--gaia-dialog-surface, var(--bs-body-bg)));
+  --gc-fg: var(--ink, var(--gaia-dialog-text, var(--bs-body-color)));
+  --gc-edge: var(--edge, var(--gaia-dialog-border, var(--bs-border-color)));
+  --gc-surface: var(--box, var(--gaia-dialog-field, var(--bs-tertiary-bg)));
+  color: var(--gc-fg);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+dialog.gc-routines {
+  margin: auto;
+  width: min(480px, calc(100% - 28px));
+  max-height: 90dvh;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--gc-edge);
+  background: var(--gc-bg);
+  border-radius: 16px;
+  box-shadow: 0 18px 60px #0004;
+}
+.gc-routines::backdrop {
+  background: #0008;
+}
+.gc-routines form {
+  display: flex;
+  max-height: calc(90dvh - 2px);
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+}
+.gc-routines .gc-body {
+  display: grid;
+  gap: 16px;
+  overflow: auto;
+  padding: 18px 21px;
+}
+.gc-routines [aria-label='Close routines'] {
+  font-size: 20px;
+  line-height: 1;
+  min-width: 36px;
+}
+.gc-routines h2 {
+  font-size: 18px;
+  letter-spacing: -0.25px;
+  margin: 0;
+  font-weight: 600;
+}
+.gc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gc-routines form > .gc-bar {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--gc-edge);
+}
+.gc-routines form > .gc-bar:last-child {
+  border-top: 1px solid var(--gc-edge);
+  border-bottom: none;
+}
+.gc-routines .gc-brief {
+  display: grid;
+  gap: 3px;
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--gc-surface);
+}
+.gc-routines p {
+  margin: 0;
+}
+.gc-routines .gc-brief p {
+  white-space: pre-wrap;
+  margin-top: 8px;
+}
+.gc-routines .gc-brief span,
+.gc-routines .gc-body > p {
+  color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));
+  font-size: 13px;
+}
+.gc-routines label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+.gc-routines select,
+.gc-routines input[type='number'],
+.gc-bar button {
+  border: 1px solid var(--gc-edge);
+  border-radius: 8px;
+  background-color: var(--gc-bg);
+  color: var(--gc-fg);
+  min-height: 36px;
+  padding: 6px 12px;
+  font: inherit;
+}
+.gc-routines select,
+.gc-routines input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.gc-routines select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%2382868c' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 11px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.gc-routines select:dir(rtl) {
+  background-position: left 11px center;
+}
+.gc-routines :is(select, input[type='number']) {
+  background-color: var(--gaia-dialog-field, var(--gc-bg));
+}
+.gc-routines :focus-visible {
+  outline: 2px solid var(--gaia-dialog-primary, var(--accent, Highlight));
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .gc-routines select {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 6px;
+  }
+}
+@media (pointer: coarse) {
+  .gc-routines :is(select, input[type='number'], button, summary, .gc-choice),
+  .gc-integrations :is(summary, button) {
+    min-height: 44px;
+  }
+  .gc-integrations [role='status'] a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-inline-start: 4px;
+  }
+  .gc-routines select,
+  .gc-routines input[type='number'] {
+    font-size: 16px;
+  }
+}
+.gc-routines .gc-choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.gc-routines input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent, var(--bs-primary));
+}
+.gc-routines .gc-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.gc-routines .gc-fields p {
+  grid-column: 1/-1;
+  font-size: 13px;
+}
+.gc-bar button:hover:not(:disabled) {
+  background-color: var(--gc-surface);
+}
+.gc-bar button.gc-primary {
+  background: var(--gaia-dialog-primary, var(--gc-fg));
+  color: var(--gaia-dialog-primary-text, var(--gc-bg));
+  font-weight: 600;
+}
+.gc-bar button.gc-primary:hover:not(:disabled) {
+  background: var(--gaia-dialog-primary, var(--gc-fg));
+  opacity: 0.9;
+}
+.gc-bar button:disabled {
+  opacity: 0.55;
+}
+.gc-ci {
+  padding: 10px 0;
+  margin: 8px 0;
+  border-block: 1px solid var(--gc-edge);
+}
+.gc-ci .gc-bar span {
+  min-width: 0;
+  max-width: 100%;
+}
+.gc-ci [role='status']:not(:empty) {
+  margin: 8px 0;
+}
+.gc-history summary,
+.gc-integrations summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.gc-history button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 6px;
+}
+.gc-history button span::first-letter {
+  text-transform: uppercase;
+}
+.gc-history time {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.gc-integrations {
+  border-top: 1px solid var(--gc-edge);
+  padding-block: 6px;
+  margin-bottom: 4px;
+}
+.gc-integrations p {
+  margin: 4px 0 10px;
+}
+.gc-integrations small {
+  display: block;
+  color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));
+  margin-top: 8px;
+}
+.gc-integrations [role='status']:not(:empty) {
+  margin-top: 8px;
+}

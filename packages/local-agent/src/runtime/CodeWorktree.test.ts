@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createHmac, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink } from 'node:fs/promises';
+import { configureCode, git, settings } from '../code/Grant.js';
+import { codeActions } from '../code/Action.js';
+
+test('signed worktree operations isolate the original, honor file revisions and revoke access', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'gaia-code-test-')));
+  t.after(async () => {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const source = join(root, 'project'),
+    dest = join(root, 'trees'),
+    config = join(root, 'grants.json');
+  await mkdir(source);
+  await mkdir(dest);
+  const file = join(source, 'readme.md');
+  await git(source, ['init', '-q', '-b', 'develop']);
+  await writeFile(file, 'original\n');
+  await writeFile(join(source, '.gitignore'), 'ignored.md\n');
+  const special = 'café notes [1].txt';
+  await writeFile(join(source, special), 'one\n');
+  const lines = Array.from({ length: 24 }, (_, i) => 'row ' + i).join('\n') + '\n';
+  await writeFile(join(source, 'multi.txt'), lines);
+  await git(source, ['add', 'readme.md', '.gitignore', special, 'multi.txt']);
+  await git(source, ['commit', '-qm', 'init']);
+  await writeFile(file, 'dirty\n');
+  await writeFile(join(source, 'unsaved.md'), 'private');
+  const grant = { repository: source, worktrees: dest, branch: 'develop' };
+  await assert.rejects(configureCode(config, 'example', { ...grant, worktrees: source }));
+  const revision = await configureCode(config, 'example', grant);
+  await assert.rejects(configureCode(config, 'example', grant));
+  const secret = await readFile((await settings(config)).grants.example.keyFile);
+  let core = codeActions(config, { read: true, write: true, shell: false });
+  const action = 'local_agent_code_workspace';
+  assert.deepEqual(core.listActions(), [action]);
+  const task = { owner: 'qa', id: randomUUID(), branch: 'develop' };
+  function sign(op: string, args: unknown[] = [], expires = Date.now() + 30000) {
+    const body = JSON.stringify({
+      handle: 'example',
+      revision,
+      op,
+      args,
+      task,
+      nonce: randomUUID(),
+      expires,
+    });
+    return { body, mac: createHmac('sha256', secret).update(body).digest('hex') };
+  }
+  async function run(payload: ReturnType<typeof sign>, allowedRoots = [source, dest]) {
+    let answer: any;
+    await core.handleMessage(
+      { id: randomUUID(), action, payload },
+      {
+        env: { rootDir: source, allowedRoots },
+        sendResp: (r) => {
+          answer = r.payload;
+        },
+      },
+    );
+    return answer;
+  }
+  const bad = sign('clone');
+  assert.equal((await run({ ...bad, mac: '0'.repeat(64) })).accepted, false);
+  assert.equal((await run(sign('clone', [], Date.now() - 1))).accepted, false);
+  assert.equal((await run(sign('clone'), [source])).accepted, false);
+  const inspection = (await run(sign('inspect'))).result;
+  assert.equal(inspection.changed, 2);
+  Object.assign(task, { expectedBase: 'a'.repeat(40) });
+  assert.equal((await run(sign('clone'))).accepted, false);
+  Object.assign(task, { expectedBase: inspection.base });
+  Object.assign(task, (await run(sign('clone'))).result);
+  const checkout = join(dest, task.id);
+  const initial = (await run(sign('tree'))).result;
+  assert.equal(initial, (await git(checkout, ['rev-parse', 'HEAD^{tree}'])).trim());
+  const reference = join(root, 'reference-index');
+  await writeFile(join(checkout, special), 'two\n');
+  await git(checkout, ['add', '--all'], reference);
+  const edited = (await run(sign('tree'))).result;
+  assert.notEqual(edited, initial);
+  assert.equal(edited, (await git(checkout, ['write-tree'], reference)).trim());
+  assert.equal((await git(checkout, ['write-tree'])).trim(), initial);
+  await writeFile(join(checkout, special), 'one\n');
+  const lock = config + '.example.lock';
+  await writeFile(lock, '', { flag: 'wx' });
+  try {
+    const page = { session: task.id, limit: 2, q: 'readme' };
+    const packet = sign('entries', [page]);
+    const concurrent = await Promise.all([run(packet), run(packet)]);
+    assert.equal(concurrent.filter((r) => r.accepted).length, 1);
+    assert.deepEqual(concurrent.find((r) => r.accepted).result.files, ['readme.md']);
+    assert.equal((await run(sign('file', ['readme.md']))).result.content, 'original\n');
+  } finally {
+    await rm(lock);
+  }
+  const read = sign('file', ['readme.md']);
+  const f = (await run(read)).result;
+  assert.equal(f.content, 'original\n');
+  core = codeActions(config, { read: true, write: true, shell: false });
+  assert.equal((await run(read)).accepted, false);
+  for (const name of ['unsaved.md', '../project/readme.md', '.git/config', '.env'])
+    assert.equal((await run(sign('file', [name]))).accepted, false);
+  assert.equal((await run(sign('edit', ['ignored.md', 'not allowed', 'new', false]))).accepted, false);
+  await assert.rejects(readFile(join(checkout, 'ignored.md')), { code: 'ENOENT' });
+  const create = await run(sign('edit', ['guide.md', 'new file', 'new', false]));
+  assert.equal(create.accepted, true);
+  const guide = (await run(sign('file', ['guide.md']))).result;
+  assert.equal((await run(sign('edit', ['guide.md', '', guide.revision, true]))).accepted, true);
+  const edit = () => run(sign('edit', ['readme.md', 'revised\n', f.revision, false]));
+  assert.equal((await edit()).accepted, true);
+  assert.equal((await edit()).accepted, false);
+  const review = (await run(sign('review'))).result;
+  assert.equal(review.files[0].path, 'readme.md');
+  assert.match(review.diff, /^-original$/m);
+  assert.match(review.diff, /^\+revised$/m);
+  const readers = await Promise.all(['file', 'file', 'file'].map((op) => run(sign(op, ['readme.md']))));
+  assert(readers.every((a) => a.result?.content === 'revised\n'));
+  Object.assign(task, { review: review.revision });
+  assert.equal((await run(sign('stage', ['readme.md', false]))).accepted, true);
+  assert.equal((await run(sign('staged'))).result.files.length, 1);
+  assert.equal((await run(sign('stage', ['readme.md', true]))).accepted, true);
+  assert.equal((await run(sign('check', [review.revision]))).accepted, false);
+  assert.equal((await run(sign('terminal', ['echo denied']))).accepted, false);
+  const editBoth = lines.replace('row 1\n', 'first\n').replace('row 22\n', 'second\n');
+  await writeFile(join(checkout, 'multi.txt'), editBoth);
+  const both = (await run(sign('review'))).result;
+  Object.assign(task, { review: both.revision });
+  const selectSecond = (diff: typeof both) =>
+    [diff.base, diff.revision, diff.diff.match(/^@@ -.*? @@/gm)[1]].join(':');
+  const scope = (await run(sign('unstaged'))).result;
+  const pick = selectSecond(scope);
+  assert.equal((await run(sign('stageHunk', ['multi.txt', false, pick]))).accepted, true);
+  assert.equal((await run(sign('stageHunk', ['multi.txt', false, pick]))).accepted, false);
+  const staged = (await run(sign('staged'))).result;
+  assert.match(staged.diff, /^\+second$/m);
+  assert.doesNotMatch(staged.diff, /^\+first$/m);
+  const undo = [staged.base, staged.revision, staged.diff.match(/^@@ -.*? @@/m)[0]].join(':');
+  assert.equal((await run(sign('stageHunk', ['multi.txt', true, undo]))).accepted, true);
+  assert.equal((await run(sign('staged'))).result.files.length, 0);
+  assert.equal(await readFile(join(checkout, 'multi.txt'), 'utf8'), editBoth);
+  await writeFile(join(checkout, 'readme.md'), 'external edit');
+  assert.equal((await run(sign('verify'))).accepted, false);
+  await symlink(source, join(checkout, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal((await run(sign('edit', ['escape/readme.md', 'bad', 'new', false]))).accepted, false);
+  assert.equal(await readFile(file, 'utf8'), 'dirty\n');
+  assert.equal(await readFile(join(source, 'unsaved.md'), 'utf8'), 'private');
+  await configureCode(config, 'example');
+  assert.equal((await run(sign('inspect'))).accepted, false);
+});

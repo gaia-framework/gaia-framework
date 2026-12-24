@@ -1,4 +1,6 @@
-import { GaiaFrameworkClient, type GaiaAuthOptions } from "@gaia-framework/browser-sdk";
+import { CodeClient } from '@gaia-framework/code-preview-client';
+import { env } from '../config/env';
+import { BrowserTransport, GaiaFrameworkClient, type GaiaAuthOptions } from "@gaia-framework/browser-sdk";
 import React, { type ReactNode, useMemo } from "react";
 import { config } from "../config/config";
 import { AssistantService } from "../services/AssistantService";
@@ -101,11 +103,24 @@ export const ServicesProvider: React.FC<ServicesProviderProps> = ({ children }) 
     };
     return { gaiaFrameworkClient, endpoint, sharedServices };
   }, []);
+  const [preview, setPreview] = React.useState<{ userId: string; client: CodeClient }>();
+  React.useEffect(() => {
+    if (!env.CODE_PREVIEW || !userId) return;
+    const transport = new BrowserTransport({
+      endpoint, auth: { session: { mode: 'cookies', clientId: 'gaia-web' } },
+    });
+    setPreview({ userId, client: new CodeClient(transport) });
+    return () => {
+      transport.clearAuth();
+      setPreview(undefined);
+    };
+  }, [endpoint, userId]);
   const services = useMemo<ServicesContextValue>(() => ({
     ...sharedServices,
+    codeService: preview?.userId === userId ? preview.client : undefined,
     libraryRenderService: new LibraryRenderService(sharedServices.mediaService),
     subagentsService: new SubagentsService(gaiaFrameworkClient, { endpoint, userId }),
-  }), [gaiaFrameworkClient, endpoint, sharedServices, userId]);
+  }), [gaiaFrameworkClient, endpoint, sharedServices, userId, preview]);
 
   React.useEffect(() => () => services.libraryRenderService.dispose(), [services]);
 

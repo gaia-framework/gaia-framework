@@ -1,0 +1,1157 @@
+import { codeDelegation } from '../../../src/infrastructure/code/CodeDelegation.js';
+import {
+  accessPolicy,
+  checkPrincipal,
+  checkRecentLogin,
+} from '../../../src/modules/code/domain/CodeAccess.js';
+import { captureVolume, restoreVolume } from '../../../src/modules/code/infrastructure/VolumeSnapshot.js';
+import { randomBytes, createCipheriv } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { codeObservation } from '../../../src/infrastructure/code/CodeObservation.js';
+import { CodeAutomation } from '../../../src/modules/code/application/CodeAutomation.js';
+import { RoutineStore } from '../../../src/modules/code/infrastructure/RoutineStore.js';
+import { approvedRoutines } from '../../../src/modules/code/domain/Routine.js';
+import { GithubPublication } from '../../../src/modules/code/infrastructure/GithubPublication.js';
+import { organize, type Organization } from '../../../src/modules/code/domain/Organization.js';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { CodeHost } from '../../../src/infrastructure/code/CodeHost.js';
+import { Journal, digest } from '../../../src/modules/code/infrastructure/Journal.js';
+import { Repository } from '../../../src/modules/code/infrastructure/Repository.js';
+import { allowedPath, project, type Task } from '../../../src/modules/code/domain/Session.js';
+
+describe('Managed Code session', function () {
+  this.timeout(30000);
+  let dir: string;
+  let row: Task;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'gaia-code-test-'));
+    row = {
+      id: 'sample',
+      owner: 'alice',
+      version: 0,
+      state: 'running',
+      updatedAt: '',
+      branch: 'main',
+      targetId: 'demo',
+      title: 'sample',
+      repository: 'sample',
+      host: 'managed',
+      model: 'test',
+      origin: 'private',
+      policy: 'v1',
+      message: 'running',
+      comments: [],
+      checkpoints: [],
+      history: [],
+    };
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  it('rejects missing or malformed replication settings before creating a local directory', async () => {
+    const directory = join(dir, 'new-volume');
+    const file = join(dir, 'code.json');
+    for (const [settings, reason] of [
+      [{ requireSynchronousReplica: 'yes' }, /Invalid Code configuration/],
+      [{ requireSynchronousReplica: true }, /requires replicated Code storage/],
+      [{ requireSynchronousReplica: true, replicateStorage: true }, /requires a coordinator/],
+    ] as const) {
+      writeFileSync(file, JSON.stringify({ enabled: true, directory, targets: [], ...settings }));
+      await assert.rejects(
+        CodeHost.open(file, async () => 'owner'),
+        reason,
+      );
+      assert(!existsSync(directory));
+    }
+  });
+
+  it('enforces production roles, authentication strength, device TTL and recent approvals', () => {
+    assert.throws(() => accessPolicy(undefined, true));
+    const input = { deploymentId: 'qa', roles: ['owner'], minimumAssurance: 'elevated' as const };
+    assert.throws(() => accessPolicy({ ...input, roles: [] }, true));
+    assert.throws(() => accessPolicy({ ...input, accessSeconds: 7200 }, true));
+    assert.throws(() => accessPolicy({ ...input, pairingSeconds: -1 }, true));
+    const policy = accessPolicy(input, true);
+    assert.throws(() => checkPrincipal(policy, 'owner', 'baseline'));
+    assert.throws(() => checkPrincipal(policy, 'admin', 'phishing_resistant'));
+    checkPrincipal(policy, 'owner', 'phishing_resistant');
+    const web = accessPolicy({ ...input, clients: ['gaia-web'] }, true);
+    assert.throws(() => accessPolicy({ ...input, clients: [] }, true));
+    assert.throws(() => checkPrincipal(web, 'owner', 'phishing_resistant', 'other'));
+    assert.throws(() => checkPrincipal(web, 'owner', 'phishing_resistant'));
+    checkPrincipal(web, 'owner', 'elevated', 'gaia-web');
+    assert.throws(() => checkRecentLogin(policy, undefined));
+    assert.throws(() => checkRecentLogin(policy, new Date(0), 900000));
+    checkRecentLogin(policy, new Date(10), 900000);
+    const j = new Journal(dir);
+    try {
+      const start = Date.now();
+      const pair = j.issue('alice', 'pair', 'policy', 'login', 15, new Date(10));
+      j.checkPair(pair.token);
+      const binding = j.credential(pair.token, 'pair');
+      assert.equal(binding.session, 'login');
+      const device = j.issue(
+        'alice',
+        'access',
+        binding.authority,
+        binding.session,
+        3600,
+        binding.authenticatedAt,
+      );
+      assert.throws(() =>
+        checkRecentLogin(policy, j.credential(device.token, 'access').authenticatedAt, 900010),
+      );
+      assert.throws(() => j.checkPair(pair.token));
+      assert.ok(
+        Date.parse(pair.expiresAt) - start >= 15000 && Date.parse(pair.expiresAt) <= Date.now() + 15000,
+      );
+    } finally {
+      j.close();
+    }
+  });
+  it('reuses unchanged pack blocks across epochs and rejects missing or substituted blocks', async () => {
+    const journal = new Journal(dir);
+    const key = randomBytes(32),
+      context = Buffer.from('after');
+    const chunks = new Map<string, Buffer>();
+    const store = {
+      put: async (id: string, seal: () => Promise<Buffer>) => {
+        if (!chunks.has(id)) chunks.set(id, await seal());
+      },
+      get: async (id: string) => chunks.get(id)!,
+    };
+    try {
+      mkdirSync(join(dir, 'test.git'));
+      const bytes = randomBytes(5 * 1024 * 1024);
+      writeFileSync(join(dir, 'test.git', 'test.pack'), bytes);
+      await captureVolume(dir, journal.db, Buffer.from('before'), key, 'v', store);
+      const first = chunks.size;
+      assert.ok(first >= 4);
+      journal.save(row);
+      const current = await captureVolume(dir, journal.db, context, key, 'v', store);
+      assert.equal(chunks.size, first + 1);
+      const target = join(dir, 'restored');
+      const [id, value] = [...chunks][1];
+      const reload = () => restoreVolume(target, current, context, key, 'v', 'next', store);
+      chunks.delete(id);
+      await assert.rejects(reload());
+      chunks.set(id, [...chunks.values()][1]);
+      await assert.rejects(reload());
+      assert.ok(!existsSync(target));
+      chunks.set(id, value);
+      await reload();
+      assert.ok(readFileSync(join(target, 'test.git', 'test.pack')).equals(bytes));
+    } finally {
+      journal.close();
+    }
+  });
+  it('restores a bounded v1 checkpoint before upgrading its format', async () => {
+    const key = randomBytes(32),
+      iv = randomBytes(12),
+      context = Buffer.from('legacy');
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(context);
+    const journal = new Journal(dir);
+    journal.save(row);
+    journal.close();
+    const records = [['sessions.db', readFileSync(join(dir, 'sessions.db')).toString('base64')]];
+    const data = Buffer.concat([
+      iv,
+      cipher.update(gzipSync(JSON.stringify(records))),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]);
+    const dest = join(dir, 'old');
+    await restoreVolume(dest, data, context, key, 'v', 'e', {
+      get: async () => assert.fail('unexpected chunk'),
+      put: async () => assert.fail('unexpected write'),
+    });
+    const restored = new Journal(dest);
+    try {
+      const interrupted = restored.get('alice', row.id);
+      assert.equal(interrupted.state, 'blocked');
+      assert.equal(interrupted.version, row.version + 1);
+      assert.equal(interrupted.title, row.title);
+    } finally {
+      restored.close();
+    }
+  });
+  it('binds storage to a volume and generation and restores WAL changes, never adjacent files', async () => {
+    const j = new Journal(dir);
+    const key = randomBytes(32),
+      context = Buffer.from('cluster-volume-epoch');
+    try {
+      row.state = 'review';
+      j.save(row);
+      writeFileSync(join(dir, 'private-config.json'), 'excluded');
+      const chunks = new Map<string, Buffer>();
+      const store = {
+        put: async (id: string, create: () => Promise<Buffer>) => {
+          chunks.set(id, await create());
+        },
+        get: async (id: string) => chunks.get(id)!,
+      };
+      const data = await captureVolume(dir, j.db, context, key, 'v', store);
+      const dest = join(dir, 'recovered');
+      await assert.rejects(restoreVolume(dest, data, Buffer.from('other'), key, 'v', 'e', store));
+      await assert.rejects(restoreVolume(dest, data, context, randomBytes(32), 'v', 'e', store));
+      const tampered = Buffer.from(data);
+      tampered[15] ^= 1;
+      await assert.rejects(restoreVolume(dest, tampered, context, key, 'v', 'e', store));
+      const part = [...chunks.values()][0];
+      part[15] ^= 1;
+      await assert.rejects(restoreVolume(dest, data, context, key, 'v', 'e', store));
+      part[15] ^= 1;
+      await restoreVolume(dest, data, context, key, 'v', 'e', store);
+      const restored = new Journal(dest);
+      try {
+        assert.deepEqual(restored.get('alice', row.id), row);
+        assert.throws(() => restored.get('other', row.id));
+        assert.equal((await import('node:fs')).existsSync(join(dest, 'private-config.json')), false);
+      } finally {
+        restored.close();
+      }
+    } finally {
+      j.close();
+    }
+  });
+  it('prepares only an editable chat draft and rechecks authorization', async () => {
+    let enabled = true;
+    const fn = codeDelegation({
+      enabled: () => enabled,
+      authority: async (owner) => {
+        if (owner !== 'alice') throw Error('unauthorized');
+        return 'granted';
+      },
+    }).functions[0];
+    const input = { task: '  Run tests  ' };
+    const context = {
+      invocation: {
+        functionName: 'prepare_code_task',
+        providerToolCallId: 'one',
+        toolInvocationId: 'server',
+      },
+    };
+    const run = (owner: string, chat?: string, scope = {}) =>
+      Promise.resolve().then(() => fn.handler(input, owner, chat, { ...context, ...scope }));
+    const draft = await run('alice', 'chat');
+    assert.equal(draft.task, 'Run tests');
+    assert.equal(draft.status, 'draft');
+    assert.equal((await run('alice', 'chat')).id, draft.id);
+    assert.notEqual((await run('alice', 'other')).id, draft.id);
+    assert.deepEqual(fn.resultDisplay!(draft), { id: draft.id, status: 'draft', task: 'Run tests' });
+    assert.match(fn.voiceAnswer!(draft)!, /No work has started/);
+    assert.equal(fn.voiceAnswer!({}), undefined);
+    await assert.rejects(run('alice'));
+    await assert.rejects(run('other', 'chat'));
+    await assert.rejects(run('alice', 'chat', { workflowOperationId: 'workflow' }));
+    await assert.rejects(run('alice', 'chat', { contextScope: { projectId: 'project' } }));
+    enabled = false;
+    await assert.rejects(run('alice', 'chat'));
+  });
+  it('limits watcher evidence to the authorized task and exact GitHub revision', async () => {
+    let enabled = true;
+    const sha = '1'.repeat(40);
+    let reads = 0;
+    const tool = codeObservation({
+      enabled: () => enabled,
+      authority: async (owner) => owner,
+      read: (owner, id) => {
+        assert.equal(owner, row.owner);
+        assert.equal(id, row.id);
+        return row;
+      },
+      ci: async () => {
+        reads++;
+        return { sha, state: 'passed' };
+      },
+    });
+    const args = { sessionId: row.id, publishedSha: '' };
+    const status = tool.functions[0].handler;
+    const invoke = async (owner = 'alice', sha = '') => status({ ...args, publishedSha: sha }, owner);
+    await assert.rejects(invoke('other'));
+    await assert.rejects(async () =>
+      status(args, 'alice', undefined, {
+        userId: 'alice',
+        contextScope: { version: 1, mode: 'project-only', projectId: 'p' },
+      }),
+    );
+    assert.deepEqual(await invoke(), { version: 0, state: 'running', savedChecks: 'unknown' });
+    row.github = true;
+    row.pushed = sha;
+    await assert.rejects(invoke('alice', '0'.repeat(40)));
+    assert.equal(reads, 0);
+    assert.deepEqual(await invoke('alice', sha), {
+      version: 0,
+      state: 'running',
+      savedChecks: 'unknown',
+      hostedChecks: 'passed',
+    });
+    enabled = false;
+    await assert.rejects(invoke());
+  });
+  it('observes only the latest authorized routine revision and keeps older updates in creation order', async () => {
+    const j = new Journal(dir);
+    try {
+      const definition = {
+        id: 'verify',
+        revision: 'v1',
+        kind: 'checks' as const,
+        name: 'Verify',
+        targetId: 'demo',
+        model: 'test',
+        prompt: 'private',
+      };
+      const store = new RoutineStore(j.db);
+      const approval = async () => 'authorized';
+      const runner = new CodeAutomation(store, {
+        catalog: (owner) => (owner === 'alice' ? [definition] : []),
+        authority: approval,
+        read: (owner, id) => j.get(owner, id),
+        launch: async () => assert.fail('observation must be read only'),
+        hash: digest,
+      });
+      const source = codeObservation({
+        enabled: () => true,
+        authority: approval,
+        read: (u, id) => j.get(u, id),
+        ci: async () => assert.fail('not a CI request'),
+        routine: (owner, id, revision) => runner.observe(owner, id, revision),
+      });
+      const observe = source.functions.find((f) => f.schema.name === 'get_code_routine_status')!.handler;
+      const args = { routineId: 'verify', revision: 'v1' };
+      assert.deepEqual(await observe(args, 'alice'), {
+        state: 'never',
+        savedChecks: 'unknown',
+        scheduled: false,
+        needsAttention: false,
+      });
+      for (let i = 0; i < 7; i++) j.save({ ...row, id: 'run' + i, routine: definition, state: 'failed' });
+      j.save({ ...row, id: 'newer', routine: { ...definition, revision: 'v2' } });
+      j.save({ ...row, id: 'unrelated', owner: 'bob', routine: definition });
+      j.save({ ...j.get('alice', 'run0'), state: 'blocked' });
+      const runs = runner.list('alice').routines[0].recentRuns;
+      assert.deepEqual(
+        runs.map((r) => r.id),
+        ['run6', 'run5', 'run4', 'run3', 'run2'],
+      );
+      assert.deepEqual(await observe(args, 'alice'), {
+        state: 'failed',
+        savedChecks: 'unknown',
+        scheduled: false,
+        needsAttention: true,
+      });
+      j.save({
+        ...row,
+        id: 'failed-check',
+        routine: definition,
+        state: 'review',
+        review: {
+          revision: 'saved',
+          base: 'base',
+          diff: 'private',
+          files: [],
+          truncated: false,
+          checks: [{ name: 'test', status: 'failed', output: 'private' }],
+        },
+      });
+      assert.deepEqual(await observe(args, 'alice'), {
+        state: 'review',
+        savedChecks: 'failed',
+        scheduled: false,
+        needsAttention: true,
+      });
+      await assert.rejects(async () => observe(args, 'bob'));
+      await assert.rejects(async () => observe({ ...args, revision: 'v2' }, 'alice'));
+      await assert.rejects(async () =>
+        observe(args, 'alice', undefined, {
+          userId: 'alice',
+          contextScope: { version: 1, mode: 'project-only', projectId: 'p' },
+        }),
+      );
+    } finally {
+      j.close();
+    }
+  });
+  it('keeps overlapping due times fair when one batch cannot verify authority', async () => {
+    const j = new Journal(dir);
+    try {
+      const store = new RoutineStore(j.db);
+      const owners = Array.from({ length: 21 }, (_, i) => 'test-' + i);
+      const config = {
+        directory: dir,
+        image: 'pinned',
+        model: 'test',
+        targets: [{ id: 'demo', name: 'Demo', users: owners, branch: 'main', test: 'fixed' }],
+        routines: [{ id: 'check', name: 'Verify', kind: 'checks' as const, targetId: 'demo' }],
+      };
+      let now = 1000000;
+      const calls: string[] = [];
+      const scheduler = new CodeAutomation(
+        store,
+        {
+          catalog: (owner) => approvedRoutines(config, owner, ['test'], digest),
+          hash: digest,
+          authority: async (owner) => {
+            if (now === 4600000 && owner !== owners.at(-1)) throw new Error('Transient directory outage');
+            return 'v1';
+          },
+          launch: async (owner) => calls.push(owner),
+        },
+        () => now,
+      );
+      const [{ id, revision }] = scheduler.list(owners[0]).routines;
+      for (const owner of owners) {
+        await scheduler.schedule(owner, { id, revision, requestId: 'op', intervalMinutes: 60, limit: 1 });
+      }
+      now += 3600000;
+      await scheduler.tick();
+      assert.deepEqual(calls, []);
+      await scheduler.tick();
+      assert.deepEqual(calls, [owners.at(-1)]);
+      assert.equal(store.get(owners[0], id)?.remaining, 1);
+      assert.equal(store.get(owners.at(-1)!, id), undefined);
+      now += 30000;
+      await scheduler.tick();
+      await scheduler.tick();
+      assert.deepEqual(calls, [owners.at(-1), ...owners.slice(0, -1)]);
+    } finally {
+      j.close();
+    }
+  });
+  it('bounds schedules, scopes routine definitions and consumes each due slot at most once', async () => {
+    const j = new Journal(dir);
+    try {
+      let now = 1000000,
+        authority = 'v1';
+      const config = {
+        directory: dir,
+        image: 'pinned',
+        model: 'test',
+        targets: [{ id: 'demo', name: 'Demo', users: ['alice'], branch: 'main', test: 'fixed' }],
+        routines: [{ id: 'check', name: 'Verify', kind: 'checks' as const, targetId: 'demo' }],
+      };
+      const calls: string[] = [];
+      const store = new RoutineStore(j.db);
+      const services = {
+        catalog: (owner: string) => approvedRoutines(config, owner, ['test'], digest),
+        hash: digest,
+        authority: async () => authority,
+        launch: async (_user: string, _item: unknown, id: string) => calls.push(id),
+      };
+      const scheduler = new CodeAutomation(store, services, () => now);
+      assert.deepEqual(scheduler.list('bob').routines, []);
+      const [{ id, revision }] = scheduler.list('alice').routines;
+      const input = { id, revision, requestId: 'op', intervalMinutes: 60, limit: 2 };
+      await assert.rejects(scheduler.schedule('alice', { ...input, limit: 31 }));
+      await assert.rejects(scheduler.schedule('alice', { ...input, intervalMinutes: 59 }));
+      await assert.rejects(scheduler.schedule('bob', input));
+      const [first] = (await scheduler.schedule('alice', input)).routines;
+      assert.deepEqual((await scheduler.schedule('alice', input)).routines, [first]);
+      await assert.rejects(scheduler.schedule('alice', { ...input, limit: 1 }));
+      await scheduler.tick();
+      assert.equal(calls.length, 0);
+      now += 9 * 3600000;
+      await Promise.all([
+        scheduler.tick(),
+        scheduler.tick(),
+        new CodeAutomation(store, services, () => now).tick(),
+      ]);
+      assert.equal(calls.length, 1);
+      assert.equal(store.get('alice', id)?.remaining, 1);
+      now += 3600000;
+      row.routine = { id, revision, name: 'Verify', kind: 'checks' };
+      j.save(row);
+      await scheduler.tick();
+      assert.equal(calls.length, 1);
+      assert.equal(store.get('alice', id), undefined);
+      await scheduler.schedule('alice', { ...input, requestId: 'two' });
+      now += 3600000;
+      authority = 'v2';
+      await scheduler.tick();
+      assert.equal(calls.length, 1);
+      assert.equal(store.get('alice', id), undefined);
+      await scheduler.schedule('alice', { ...input, requestId: 'three' });
+      await assert.rejects(
+        scheduler.schedule('alice', { id, revision, cancel: first.schedule!.id, requestId: 'cancel' }),
+      );
+      await scheduler.schedule('alice', {
+        id,
+        revision,
+        cancel: store.get('alice', id)!.id,
+        requestId: 'cancel',
+      });
+      assert.equal(store.get('alice', id), undefined);
+      config.targets[0].branch = 'other';
+      assert.throws(() => scheduler.run('alice', input, true), /changed/);
+    } finally {
+      j.close();
+    }
+  });
+
+  it('only reports passing CI for complete results on the exact published SHA', async () => {
+    const sha = 'c'.repeat(40);
+    Object.assign(row, {
+      branch: 'gaia/sample',
+      pushed: sha,
+      commitSha: sha,
+      commitRevision: 'tree',
+      review: { revision: 'tree' },
+    });
+    const grant = {
+      id: 'demo',
+      name: 'Demo',
+      users: ['alice'],
+      test: 'fixed',
+      branch: 'main',
+      github: { repository: 'example/web', credential: 'GAIA_CODE_GITHUB_CI_PROOF' },
+    };
+    const prior = process.env.GAIA_CODE_GITHUB_CI_PROOF;
+    process.env.GAIA_CODE_GITHUB_CI_PROOF = 'test-only';
+    try {
+      let head = sha,
+        total = 1,
+        state = 'success',
+        result = 'success';
+      const api: typeof fetch = async (url, init) => {
+        assert.equal(init?.method, 'GET');
+        if (String(url).includes('check-runs?'))
+          return Response.json({
+            total_count: total,
+            check_runs: [{ head_sha: sha, status: 'completed', name: 'Test', conclusion: result }],
+          });
+        if (String(url).includes('status?'))
+          return Response.json({ sha, statuses: [{ context: 'Lint', state }], total_count: 1 });
+        return Response.json({ sha: head });
+      };
+      const provider = new GithubPublication(grant, row, api);
+      assert.equal((await provider.ci()).state, 'passed');
+      state = 'pending';
+      assert.equal((await provider.ci()).state, 'pending');
+      result = 'failure';
+      assert.equal((await provider.ci()).state, 'failed');
+      state = 'success';
+      result = 'success';
+      total = 101;
+      assert.equal((await provider.ci()).state, 'unknown');
+      head = 'd'.repeat(40);
+      await assert.rejects(provider.ci(), /Remote changed/);
+    } finally {
+      if (prior === undefined) delete process.env.GAIA_CODE_GITHUB_CI_PROOF;
+      else process.env.GAIA_CODE_GITHUB_CI_PROOF = prior;
+    }
+  });
+
+  it('consumes pairing codes once, revokes sessions, and excludes chat bindings from paired views', () => {
+    const j = new Journal(dir);
+    assert.throws(() => new Journal(dir), /exclusive Code coordinator/);
+    try {
+      const stale = j.issue('alice', 'pair');
+      const fresh = j.issue('alice', 'pair');
+      assert.throws(() => j.resolve(stale.token, 'pair'));
+      assert.equal(j.resolve(fresh.token, 'pair'), 'alice');
+      assert.throws(() => j.resolve(fresh.token, 'pair'));
+      const device = j.issue('alice', 'access', 'session-v2').token;
+      assert.equal(j.credential(device, 'access').authority, 'session-v2');
+      const [item] = j.devices('alice');
+      assert.ok(item && item.id !== device && item.id !== digest(device));
+      assert.deepEqual(j.devices('bob'), []);
+      assert.throws(() => j.disconnect('bob', item.id));
+      j.disconnect('alice', item.id);
+      assert.throws(() => j.resolve(device, 'access'));
+      const token = j.issue('alice', 'access').token;
+      assert.throws(() => j.resolve(token, 'pair'));
+      j.revoke(token);
+      assert.throws(() => j.resolve(token, 'access'));
+      assert.equal(project(row, true).origin, undefined);
+      assert.equal(project(row, false, true).origin, 'private');
+    } finally {
+      j.close();
+    }
+  });
+  it('paginates tied updates with no missing, repeated or unauthorized sessions', () => {
+    const j = new Journal(dir);
+    try {
+      const insert = j.db.prepare('INSERT INTO jobs VALUES(?,?,?,?)');
+      const updatedAt = new Date().toISOString();
+      for (let i = 0; i < 215; i++) {
+        const id = 'task-' + i;
+        const owner = i === 210 ? 'bob' : 'alice';
+        insert.run(
+          id,
+          owner,
+          updatedAt,
+          JSON.stringify({ ...row, id, owner, updatedAt, origin: i % 2 === 0 ? 'chat-a' : 'chat-b' }),
+        );
+      }
+      const eligible = (t: Task) => t.id !== 'task-150';
+      const first = j.page('alice', undefined, eligible);
+      const next = j.page('alice', first.next, eligible);
+      const last = j.page('alice', next.next, eligible);
+      assert.equal(first.sessions.length, 100);
+      assert.equal(last.next, undefined);
+      const ids = new Set([...first.sessions, ...next.sessions, ...last.sessions].map((t) => t.id));
+      assert.equal(ids.size, 213);
+      assert.ok(!ids.has('task-150') && !ids.has('task-210'));
+      const chat = j.page('alice', undefined, eligible, 'chat-a');
+      const tail = j.page('alice', chat.next, eligible, 'chat-a');
+      const scoped = [...chat.sessions, ...tail.sessions];
+      assert.equal(scoped.length, 106);
+      assert.ok(scoped.every((task) => task.origin === 'chat-a' && ids.has(task.id)));
+      assert.deepEqual(j.page('alice', undefined, eligible, 'missing').sessions, []);
+      assert.throws(() => j.page('alice', ['invalid'], eligible));
+    } finally {
+      j.close();
+    }
+  });
+  it('preserves replay receipts and blocks uncertain work on restart', () => {
+    let j = new Journal(dir);
+    j.save(row);
+    j.reserve(row.owner, 'request', 'fingerprint', row.id);
+    j.close();
+    j = new Journal(dir);
+    try {
+      assert.throws(() => j.get('bob', row.id));
+      assert.deepEqual(j.list('bob'), []);
+      assert.equal(j.get('alice', row.id).state, 'blocked');
+      assert.equal(j.events(row.id, 1).length, 1);
+      assert.equal(j.prior('alice', 'request', 'fingerprint')?.id, row.id);
+      assert.throws(() => j.prior('alice', 'request', 'other'));
+      assert.equal(j.prior('bob', 'request', 'fingerprint'), undefined);
+    } finally {
+      j.close();
+    }
+  });
+  it('recovers a pending publication as blocked and commits the receipt with its confirmation', () => {
+    let j = new Journal(dir);
+    row.state = 'review';
+    row.commitSha = 'revision';
+    j.save(row);
+    const pending = { op: 'push', sha: 'revision', action: 'push' as const };
+    assert.throws(() => j.beginPublication(row, pending));
+    j.reserve(row.owner, 'push', 'hash', row.id);
+    j.beginPublication(row, pending);
+    assert.throws(() => j.beginPublication(row, pending));
+    j.close();
+    j = new Journal(dir);
+    try {
+      const interrupted = j.get(row.owner, row.id);
+      assert.equal(interrupted.state, 'blocked');
+      assert.deepEqual(interrupted.pendingPublication, pending);
+      assert.equal(j.prior(row.owner, 'push', 'hash')?.result, undefined);
+      interrupted.state = 'review';
+      interrupted.pendingPublication = undefined;
+      j.save(interrupted, ['push']);
+      assert.deepEqual(j.prior(row.owner, 'push', 'hash')?.result, { version: interrupted.version });
+    } finally {
+      j.close();
+    }
+  });
+  it('marks interrupted checkout work for inspection without replaying pending turns', () => {
+    let j = new Journal(dir);
+    row.base = 'a'.repeat(40);
+    row.history = [{ prompt: 'Task' }];
+    row.queuedPrompt = 'next';
+    row.queuedModel = 'other';
+    j.save(row);
+    j.save({ ...row, id: 'hosted', github: true });
+    j.save({ ...row, id: 'starting', base: undefined });
+    j.close();
+    j = new Journal(dir);
+    try {
+      const interrupted = j.get('alice', row.id);
+      assert.equal(interrupted.interruptedBase, row.base);
+      assert.equal(interrupted.state, 'blocked');
+      assert.equal(interrupted.queuedPrompt, undefined);
+      assert.equal(interrupted.queuedModel, undefined);
+      assert.match(interrupted.history[0].summary!, /interrupted/);
+      for (const id of ['hosted', 'starting']) assert.equal(j.get('alice', id).interruptedBase, undefined);
+    } finally {
+      j.close();
+    }
+  });
+  it('recovers interrupted edits in two explicit steps without trusting old checks or replaying actions', async () => {
+    const source = join(dir, 'source');
+    const configPath = join(dir, 'settings.json');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', ...args], {
+        cwd: dir,
+        windowsHide: true,
+      });
+    git('init', '-q', '-b', 'main', source);
+    writeFileSync(join(source, 'example.md'), 'before');
+    git('-C', source, 'add', 'example.md');
+    git('-C', source, '-c', 'user.name=QA', '-c', 'user.email=test@example.test', 'commit', '-qm', 'initial');
+    const grant = {
+      id: 'demo',
+      interactive: true,
+      name: 'Example',
+      source,
+      users: ['alice'],
+      test: 'true',
+      branch: 'main',
+    };
+    const image = 'test@sha256:' + 'a'.repeat(64);
+    writeFileSync(
+      configPath,
+      JSON.stringify({ directory: dir, image, model: row.model, enabled: true, targets: [grant] }),
+    );
+    row.policy = digest(JSON.stringify([row.model, image, grant]));
+    const before = new CodeHost(configPath);
+    try {
+      const repo = before.repository(row);
+      await repo.clone();
+      const file = await repo.file('example.md');
+      await repo.edit(file.path, 'after', file.revision);
+      row.queuedPrompt = 'Do not run';
+      before.journal.save(row);
+    } finally {
+      before.journal.close();
+    }
+    const after = new CodeHost(configPath);
+    try {
+      const interrupted = after.read('alice', row.id);
+      const inspect = {
+        requestId: 'inspect',
+        action: 'snapshot',
+        version: interrupted.version,
+        revision: row.base,
+      };
+      const send = (body: typeof inspect, paired = true) =>
+        after.mutate('alice', row.id, 'actions', body, paired);
+      await assert.rejects(send(inspect, false), /paired client/);
+      await assert.rejects(send({ ...inspect, revision: 'invalid' }), /Snapshot unavailable/);
+      await send(inspect);
+      await send(inspect);
+      const snapshot = after.read('alice', row.id);
+      assert.equal(snapshot.state, 'blocked');
+      assert.equal(snapshot.queuedPrompt, undefined);
+      assert.match(snapshot.review!.diff, /after/);
+      assert.deepEqual(snapshot.review!.checks, []);
+      const confirm = {
+        requestId: 'confirm',
+        version: snapshot.version,
+        action: 'recover',
+        revision: snapshot.review!.revision,
+      };
+      await assert.rejects(send({ ...confirm, version: interrupted.version }), /Session changed/);
+      await send(confirm);
+      const restored = after.read('alice', row.id);
+      assert.equal(restored.state, 'review');
+      assert.equal(restored.review?.revision, snapshot.review?.revision);
+      assert.deepEqual(restored.review?.checks, []);
+      await assert.rejects(
+        send({ ...confirm, version: restored.version, action: 'commit', requestId: 'unverified' }),
+        /Verify changes/,
+      );
+    } finally {
+      after.journal.close();
+    }
+  });
+  it('shares only in-flight freshness checks and reauthorizes after agent responses', async () => {
+    const path = join(dir, 'settings.json');
+    const image = 'test@sha256:' + 'a'.repeat(64);
+    const grant = {
+      id: 'demo',
+      name: 'Example',
+      users: ['alice'],
+      test: 'true',
+      branch: 'main',
+      local: { handle: 'test', label: 'QA', deviceId: 'test', keyFile: join(dir, 'key'), revision: '1' },
+    };
+    const settings = { directory: dir, image, model: row.model, enabled: true, targets: [grant] };
+    writeFileSync(path, JSON.stringify(settings));
+    row.policy = digest(JSON.stringify([row.model, image, grant]));
+    row.state = 'review';
+    row.review = { base: 'base', revision: 'saved', files: [], checks: [], diff: '', truncated: false };
+    const host = new CodeHost(path);
+    try {
+      host.journal.save(row);
+      let calls = 0;
+      let answer = 'saved';
+      const repo = new Repository(settings, grant, row);
+      repo.tree = async () => {
+        calls++;
+        if (!answer) throw Error('disconnected');
+        return answer;
+      };
+      host.repository = () => repo;
+      const check = () => host.freshness('alice', row.id);
+      const both = await Promise.all([check(), check()]);
+      assert.equal(calls, 1);
+      assert.ok(both.every((r) => r.current));
+      answer = 'changed';
+      assert.equal((await check()).current, false);
+      answer = '';
+      await assert.rejects(check(), /disconnected/);
+      answer = 'saved';
+      const pending = check();
+      host.journal.save(row);
+      await assert.rejects(pending, /Review changed/);
+      const revoked = check();
+      writeFileSync(path, JSON.stringify({ ...settings, targets: [] }));
+      await assert.rejects(revoked, /Repository unavailable/);
+      await assert.rejects(check(), /Repository unavailable/);
+      assert.equal(calls, 5);
+    } finally {
+      host.journal.close();
+    }
+  });
+  it('rejects stale project changes and unauthorized assignments, preserving pins on project removal', () => {
+    const state: Organization = { version: 0, projects: [], items: [] };
+    const apply = (action: string, data: Record<string, unknown>) =>
+      organize(state, { action, version: state.version, ...data }, (id) => assert.equal(id, 'one'));
+    apply('create', { name: 'Dev' });
+    const projectId = state.projects[0].id;
+    assert.throws(() => apply('create', { name: 'dev' }));
+    assert.throws(() => apply('rename', { projectId, name: 'old', version: 0 }));
+    assert.throws(() => apply('assign', { sessionId: 'two', projectId }));
+    apply('assign', { sessionId: 'one', projectId });
+    apply('pin', { sessionId: 'one', pinned: true });
+    apply('remove', { projectId });
+    assert.deepEqual(state.items, [{ sessionId: 'one', pinned: true }]);
+    assert.equal(state.projects.length, 0);
+    assert.throws(() => apply('archive', { sessionId: 'two', sessionVersion: 8, archived: true }));
+    apply('archive', { sessionId: 'one', sessionVersion: 8, archived: true });
+    assert.equal(state.items[0]?.archivedVersion, 8);
+    apply('archive', { sessionId: 'one', sessionVersion: 8, archived: false });
+    assert.deepEqual(state.items, [{ sessionId: 'one', pinned: true }]);
+  });
+  it('restricts each App token to one repository and the operation under review', async () => {
+    const app = { appProfile: 'interactive', installationId: '101', repositoryId: '501' };
+    const github = { repository: 'example/web', app };
+    const grant = { id: 'demo', users: ['alice'], name: 'web', test: 'true', branch: 'main', github };
+    const sha = 'e'.repeat(40);
+    Object.assign(row, {
+      branch: 'gaia/sample',
+      base: 'base',
+      commitRevision: 'tree',
+      commitSha: sha,
+      review: { revision: 'tree' },
+    });
+    const requests: unknown[] = [];
+    let expires = 60000;
+    const issuer = {
+      async createToken(request: unknown) {
+        requests.push(request);
+        return {
+          token: 'synthetic.+/~-' + requests.length + '==',
+          expiresAt: new Date(Date.now() + expires),
+        };
+      },
+    };
+    let id = 501,
+      writes = 0;
+    const api: typeof fetch = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      assert.equal(init?.redirect, 'error');
+      assert.equal(
+        new Headers(init?.headers).get('Authorization'),
+        'Bearer synthetic.+/~-' + requests.length + '==',
+      );
+      if (path === '/repos/example/web')
+        return Response.json({ id, full_name: 'example/web', archived: false, disabled: false });
+      if (path.endsWith('/pulls')) {
+        if (init?.method === 'GET') return Response.json([]);
+        writes++;
+        return Response.json({
+          number: 5,
+          state: 'open',
+          draft: true,
+          title: 'Ready',
+          head: { ref: row.branch, sha, repo: { full_name: github.repository } },
+          base: { ref: 'main', sha: 'base', repo: { full_name: github.repository } },
+        });
+      }
+      if (path.endsWith('/check-runs')) return Response.json({ total_count: 0, check_runs: [] });
+      if (path.endsWith('/status')) return Response.json({ sha, statuses: [], total_count: 0 });
+      return Response.json({ sha: path.endsWith('/main') ? 'base' : sha });
+    };
+    const publisher = new GithubPublication(grant, row, api, issuer);
+    await publisher.push(async (_url, auth) => {
+      assert.equal(auth, 'Basic ' + Buffer.from('x-access-token:synthetic.+/~-1==').toString('base64'));
+      writes++;
+    });
+    row.pushed = sha;
+    await publisher.ci();
+    await publisher.draft('Ready');
+    row.pendingPublication = { action: 'draft', sha, title: 'Ready' };
+    await assert.rejects(publisher.reconcile(), /manual review/);
+    assert.deepEqual(
+      requests,
+      [
+        { contents: 'write' },
+        { contents: 'read', checks: 'read', statuses: 'read' },
+        { contents: 'read', pull_requests: 'write' },
+        { contents: 'read', pull_requests: 'read' },
+      ].map((permissions) => ({
+        appProfile: 'interactive',
+        installationId: '101',
+        repositoryIds: ['501'],
+        permissions,
+      })),
+    );
+    const forbidden = async () => {
+      writes++;
+    };
+    id = 999;
+    await assert.rejects(publisher.push(forbidden, forbidden), /repository unavailable/);
+    expires = -1;
+    await assert.rejects(publisher.push(forbidden, forbidden), /access unavailable/);
+    await assert.rejects(new GithubPublication(grant, row, api).push(forbidden), /App unavailable/);
+    await assert.rejects(
+      new GithubPublication(grant, row, api, {
+        async createToken() {
+          throw Error('private failure');
+        },
+      }).push(forbidden),
+      /access unavailable/,
+    );
+    assert.equal(writes, 2);
+    for (const invalid of [
+      { ...github, credential: 'GAIA_CODE_GITHUB_TOKEN' },
+      { ...github, app: { ...app, repositoryId: '0' } },
+      { ...github, app: { ...app, installationId: '9999999999999999999' } },
+      { ...github, app: { ...app, appProfile: '../other' } },
+    ]) {
+      assert.throws(
+        () => new GithubPublication({ ...grant, github: invalid }, row, api, issuer),
+        /Invalid GitHub/,
+      );
+    }
+  });
+  it('pins hosted approval to repository, branch and verified commit, with a separate draft decision', async () => {
+    const grant = {
+      users: ['alice'],
+      id: 'demo',
+      name: 'test',
+      source: dir,
+      branch: 'main',
+      test: 'true',
+      github: { repository: 'example/web', credential: 'GAIA_CODE_GITHUB_TEST_ONLY' },
+    };
+    const old = process.env.GAIA_CODE_GITHUB_TEST_ONLY;
+    process.env.GAIA_CODE_GITHUB_TEST_ONLY = 'test-only';
+    try {
+      Object.assign(row, {
+        branch: 'gaia/sample',
+        base: 'base',
+        commitRevision: 'tree',
+        commitSha: 'revision',
+        review: { revision: 'tree' },
+      });
+      const draft = {
+        draft: true,
+        number: 1,
+        state: 'open',
+        title: 'Review',
+        head: { sha: 'revision', ref: row.branch, repo: { full_name: 'example/web' } },
+        base: { sha: 'base', ref: 'main', repo: { full_name: 'example/web' } },
+      };
+      let posts = 0,
+        sent = 0,
+        head = 'revision';
+      const api: typeof fetch = async (url, init) => {
+        assert.ok(String(url).startsWith('https://api.github.com/repos/example/web/'));
+        assert.equal(init?.redirect, 'error');
+        if (String(url).includes('/pulls?')) return Response.json(posts ? [draft] : []);
+        if (init?.method === 'POST') {
+          posts++;
+          assert.deepEqual(JSON.parse(String(init.body)), {
+            draft: true,
+            title: 'Review',
+            base: 'main',
+            head: 'gaia/sample',
+          });
+          throw Error('Lost response after creation');
+        }
+        return Response.json({ sha: String(url).endsWith('/main') ? 'base' : head });
+      };
+      assert.throws(() => new GithubPublication({ ...grant, users: ['bob'] }, row, api));
+      assert.throws(
+        () =>
+          new GithubPublication(
+            { ...grant, github: { ...grant.github, repository: '../example' } },
+            row,
+            api,
+          ),
+      );
+      const provider = new GithubPublication(grant, row, api);
+      await assert.rejects(provider.draft('Review'));
+      const revoked = async () => {
+        throw new Error('Access revoked');
+      };
+      await assert.rejects(
+        provider.push(async () => {
+          sent++;
+        }, revoked),
+        /Access revoked/,
+      );
+      assert.equal(sent, 0);
+      await provider.push(async (url) => {
+        sent++;
+        assert.equal(url, 'https://github.com/example/web.git');
+      });
+      assert.equal(sent, 1);
+      assert.equal(posts, 0);
+      row.pushed = row.commitSha;
+      head = 'moved';
+      await assert.rejects(provider.draft('Review'));
+      assert.equal(posts, 0);
+      head = 'revision';
+      await assert.rejects(provider.draft('Review', revoked), /Access revoked/);
+      assert.equal(posts, 0);
+      assert.equal(await provider.draft('Review'), 'https://github.com/example/web/pull/1');
+      const written = posts;
+      row.pendingPublication = { action: 'draft', title: 'Review', op: 'reconcile', sha: 'revision' };
+      await provider.reconcile();
+      assert.equal(row.pullRequest, 'https://github.com/example/web/pull/1');
+      row.pullRequest = undefined;
+      draft.head.repo.full_name = 'fork/web';
+      await assert.rejects(provider.reconcile());
+      assert.equal(posts, written);
+      row.pendingPublication = undefined;
+      await assert.rejects(provider.draft('Review'));
+      draft.head.repo.full_name = 'example/web';
+      row.pullRequest = await provider.draft('Review');
+      assert.equal(row.pullRequest, 'https://github.com/example/web/pull/1');
+      await assert.rejects(provider.draft('Review'));
+      assert.equal(posts, 1);
+    } finally {
+      if (old === undefined) delete process.env.GAIA_CODE_GITHUB_TEST_ONLY;
+      else process.env.GAIA_CODE_GITHUB_TEST_ONLY = old;
+    }
+  });
+  it('restricts paths and credentials', () => {
+    for (const path of ['../out', '.git/config', 'a/.env.local', '/file', 'C:\\file', 'x/id_rsa', 'key.pem'])
+      assert.equal(allowedPath(path), false);
+  });
+  it('stages just the selected region from the current tree and refuses stale or injected patches', async () => {
+    const source = join(dir, 'hunks');
+    execFileSync('git', ['init', '-q', '-b', 'main', source]);
+    const name = 'two changes.txt';
+    const lines = Array.from({ length: 24 }, (_, n) => 'line ' + n).join('\n') + '\n';
+    writeFileSync(join(source, name), lines);
+    execFileSync('git', ['add', name], { cwd: source });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'user.name=QA',
+        '-c',
+        'user.email=code@localhost',
+        '-c',
+        'commit.gpgSign=false',
+        'commit',
+        '-qm',
+        'base',
+      ],
+      { cwd: source },
+    );
+    const grant = { id: 'demo', name: 'sample', branch: 'main', source, users: ['alice'], test: 'true' };
+    const repo = new Repository(
+      { directory: dir, image: 'none', model: 'test', targets: [grant] },
+      grant,
+      row,
+    );
+    await repo.clone();
+    const edit = lines.replace('line 1\n', 'first\n').replace('line 20\n', 'second\n');
+    await repo.edit(name, edit, (await repo.file(name)).revision);
+    row.review = await repo.review();
+    const before = await repo.scoped('unstaged');
+    const pick = [before.base, before.revision, before.diff.match(/^@@ -.*? @@/gm)![1]].join(':');
+    await assert.rejects(repo.stage(name, false, pick + '\n+anything'));
+    await repo.stage(name, false, pick);
+    await assert.rejects(repo.stage(name, false, pick));
+    const after = await repo.scoped('staged');
+    assert.match(after.diff, /^\+second$/m);
+    assert.doesNotMatch(after.diff, /^\+first$/m);
+    await assert.rejects(repo.commit('not reviewed'), /Partial staging/);
+    await repo.stage(
+      name,
+      true,
+      [after.base, after.revision, after.diff.match(/^@@ -.*? @@/m)![0]].join(':'),
+    );
+    assert.equal((await repo.scoped('staged')).files.length, 0);
+    assert.equal((await repo.file(name)).content, edit);
+  });
+  it('isolates edits, restores evidence, and only pushes the reviewed commit to an approved local bare destination', async () => {
+    const source = join(dir, 'source'),
+      publish = join(dir, 'remote.git');
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', ...args], {
+        cwd,
+        encoding: 'utf8',
+        windowsHide: true,
+      }).trim();
+    git(dir, 'init', '-q', '-b', 'main', source);
+    git(dir, 'init', '-q', '--bare', publish);
+    writeFileSync(join(source, 'readme.md'), 'hello\n');
+    git(source, 'add', 'readme.md');
+    git(source, '-c', 'user.name=QA', '-c', 'user.email=code@localhost', 'commit', '-qm', 'base');
+    writeFileSync(join(source, 'readme.md'), 'uncommitted\n');
+    const grant = {
+      id: 'demo',
+      name: 'sample',
+      branch: 'main',
+      source,
+      publish,
+      users: ['alice'],
+      test: 'true',
+    };
+    const repo = new Repository(
+      { directory: dir, image: 'none', model: 'test', targets: [grant] },
+      grant,
+      row,
+    );
+    await repo.clone();
+    const base = await repo.tree();
+    row.checkpoints.push(base);
+    const file = await repo.file('readme.md');
+    assert.equal(file.content, 'hello\n');
+    await repo.edit(file.path, 'updated\n', file.revision);
+    await assert.rejects(repo.edit(file.path, 'stale', file.revision));
+    await repo.edit('docs/new.txt', 'added', 'new');
+    row.review = await repo.review();
+    assert.equal(row.review.files.length, 2);
+    const preview = await repo.previewRestore(base);
+    assert.equal(preview.files.length, 2);
+    assert.equal(await repo.tree(), row.review.revision);
+    await assert.rejects(repo.previewRestore('unavailable'));
+    assert.equal((await repo.scoped('unstaged')).files.length, 2);
+    await repo.stage('docs/new.txt', false);
+    assert.equal((await repo.scoped('staged')).files[0].path, 'docs/new.txt');
+    assert.equal((await repo.scoped('unstaged')).files[0].path, 'readme.md');
+    await assert.rejects(repo.commit('refuse partial staging'), /Partial staging/);
+    await repo.stage('docs/new.txt', true);
+    assert.equal((await repo.scoped('staged')).files.length, 0);
+    await assert.rejects(repo.scoped('last'));
+    assert.equal(await repo.tree(), row.review.revision);
+    await repo.verifyRetainedReview();
+    await repo.commit('reviewed');
+    assert.equal(row.commitRevision, row.review.revision);
+    await repo.restore(base);
+    await assert.rejects(repo.verifyRetainedReview());
+    await assert.rejects(repo.push());
+    assert.equal((await repo.review()).files.length, 0);
+    row.checkpoints.push(row.review.revision);
+    await repo.restore(row.review.revision);
+    // A third party creates our target ref after review. Even a fast-forward must fail.
+    const ref = 'refs/heads/' + row.branch;
+    git(source, 'push', publish, 'HEAD:' + ref);
+    const unexpected = git(publish, 'rev-parse', ref);
+    await assert.rejects(repo.push());
+    assert.equal(git(publish, 'rev-parse', ref), unexpected);
+    assert.equal(row.pushed, undefined);
+    git(publish, 'update-ref', '-d', ref, unexpected);
+    await repo.push();
+    assert.equal(git(publish, 'rev-parse', 'refs/heads/' + row.branch), row.commitSha);
+    assert.equal(git(source, 'status', '--porcelain'), 'M readme.md');
+    await repo.edit('docs/new.txt', '', (await repo.file('docs/new.txt')).revision, true);
+    assert.equal((await repo.review()).files.length, 1);
+  });
+});

@@ -1,0 +1,1591 @@
+openapi: 3.1.0
+info:
+  title: GAIA Code local preview
+  version: 1.0.0
+  license:
+    name: MIT
+    identifier: MIT
+  description: Optional combined backend router. Human session requests follow GAIA authentication and CSRF
+    requirements. Use scoped pairing for editor and shell. Confirm hosted publication only from Assistant.
+    Check capability flags before using optional operations.
+servers:
+  - url: /api/v1/code
+security:
+  - Human: []
+  - Paired: []
+paths:
+  /devices:
+    get:
+      operationId: listPairedSessions
+      summary: List the current user's active Code pairings
+      security:
+        - Human: []
+      responses:
+        "200":
+          description: Active paired sessions for this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairedSessions"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unable to verify paired sessions.
+    post:
+      operationId: disconnectPairedSession
+      summary: Revoke one Code pairing without cancelling independent runs
+      security:
+        - Human: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+                  pattern: "^[0-9a-f]{64}$"
+      responses:
+        "200":
+          description: Active paired sessions for this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairedSessions"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unable to verify paired sessions.
+  /pairings:
+    post:
+      operationId: issuePair
+      summary: Issue a single-use pairing code
+      security:
+        - Human: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pair"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /exchange:
+    post:
+      operationId: exchangePair
+      summary: Exchange a pairing code for one hour of Code access
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Exchange"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /logout:
+    post:
+      operationId: revokeCodeAccess
+      summary: Disconnect this paired client
+      security:
+        - Paired: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Empty"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /routines:
+    get:
+      operationId: listRoutines
+      summary: List routines approved for the current user
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Routines"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unconfirmed operation. Refresh the authorized state before retrying.
+    post:
+      operationId: runRoutine
+      summary: Start one routine in a fresh checkout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunRoutine"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unconfirmed operation. Refresh the authorized state before retrying.
+  /schedules:
+    post:
+      operationId: manageSchedule
+      summary: Schedule or cancel a bounded routine
+      security:
+        - Human: []
+      description: Assistant only. Cancellation does not stop running tasks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManageSchedule"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Routines"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unconfirmed operation. Refresh the authorized state before retrying.
+  /sessions/{id}/ci:
+    get:
+      operationId: readHostedChecks
+      summary: Inspect CI for the published GitHub commit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostedChecks"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Unconfirmed operation. Refresh the authorized state before retrying.
+  /capabilities:
+    get:
+      operationId: readCapabilities
+      summary: Discover the authorized Code features
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capabilities"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /repositories:
+    get:
+      operationId: listRepositories
+      summary: List approved repositories
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Targets"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /repositories/status:
+    get:
+      operationId: inspectLocalRepository
+      summary: Inspect the approved local branch before creating a worktree
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pinned base commit and a bounded list of paths left in the original checkout.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [base, changed, paths, check]
+                properties:
+                  base: { type: string }
+                  changed: { type: integer, minimum: 0 }
+                  paths:
+                    type: array
+                    maxItems: 12
+                    items: { type: string }
+                  check: { type: boolean }
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Pairing, device or grant unavailable.
+  /sessions/{id}/freshness:
+    get:
+      operationId: verifyLocalReview
+      summary: Compare the paired worktree with the saved review
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revision match at a specific session version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [current, version]
+                properties:
+                  current: { type: boolean }
+                  version: { type: integer }
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Pairing, checkout or grant unavailable.
+  /sessions/{id}/location:
+    get:
+      operationId: getLocalWorkingDirectory
+      summary: Locate the worktree on its paired host after review
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A path on the Local Agent host for an interactive client.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [directory]
+                properties:
+                  directory: { type: string }
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Pairing, checkout or grant unavailable.
+  /locations:
+    get:
+      operationId: listLocations
+      summary: List allowed execution locations
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Targets"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /projects:
+    get:
+      operationId: readProjects
+      summary: Read Code projects and preferences
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+    post:
+      operationId: updateProjects
+      summary: Update projects, pins and archive state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Organize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions:
+    get:
+      operationId: listSessions
+      summary: Page through authorized sessions
+      parameters:
+        - name: origin
+          in: query
+          description: Limit results to the specified Assistant conversation. Paired Code credentials cannot use this filter.
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+    post:
+      operationId: createSession
+      summary: Start a coding task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Create"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}:
+    get:
+      operationId: readSession
+      summary: Read the latest session snapshot
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/side:
+    get:
+      operationId: readDiscussion
+      summary: Read side chat replies
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replies"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+    post:
+      operationId: askQuestion
+      summary: Ask a read-only question about this task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Ask"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Replies"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/diff:
+    get:
+      operationId: compareChanges
+      summary: Compare revisions in the retained checkout
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - branch
+              - last
+              - committed
+              - staged
+              - unstaged
+              - uncommitted
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/events:
+    get:
+      operationId: readEvents
+      summary: Read session events after a version
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Events"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/stream:
+    get:
+      operationId: watchSession
+      summary: Subscribe to session version changes
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |+
+                  data: 12
+
+                description: Version changed. Read the session snapshot. Reconnect after 30 seconds.
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/tree:
+    get:
+      operationId: listFiles
+      summary: List editable paths
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500 }
+          description: Return a page of paths. Providing q or cursor alone defaults to 250. Without query parameters returns the entire list.
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 512 }
+          description: Case-insensitive path substring
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 128 }
+          description: Opaque next page. Restart after HTTP 409 if the tree changed.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tree"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/file:
+    get:
+      operationId: readFile
+      summary: Read one text file and its revision
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+    post:
+      operationId: editFile
+      summary: Save or delete a file at the expected revision
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Edit"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/restore-preview:
+    get:
+      operationId: previewRestore
+      summary: Preview changes before restoring a checkpoint
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: checkpoint
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/turns:
+    post:
+      operationId: continueSession
+      summary: Run a follow-up prompt
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Turn"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/queue:
+    post:
+      operationId: queueTurn
+      summary: Queue one prompt behind the current attempt
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Queue"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/stop:
+    post:
+      operationId: stopAttempt
+      summary: Stop the active attempt
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Stop"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/actions:
+    post:
+      operationId: applyDecision
+      summary: Apply an explicit decision to a reviewed revision
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Action"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/terminal:
+    post:
+      operationId: runCommand
+      summary: Run a command in an isolated copy
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Command"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Result"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/shell:
+    post:
+      operationId: accessShell
+      summary: Control an isolated interactive terminal
+      security:
+        - Paired: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Shell"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Screen"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+components:
+  responses:
+    CodeRequestRejected:
+      description: The request is invalid, the grant is unavailable, or the checkout changed. Refresh the authorized state before retrying.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+  securitySchemes:
+    Paired:
+      type: http
+      scheme: bearer
+      description: Code-only token returned by exchangePair
+    Human:
+      type: http
+      scheme: bearer
+      description: Standard GAIA human session. Service credentials are refused.
+  schemas:
+    PairedSessions:
+      type: object
+      required: [devices]
+      additionalProperties: false
+      properties:
+        devices:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, expiresAt]
+            properties:
+              id:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+              expiresAt:
+                type: string
+                format: date-time
+    Target:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        branch:
+          type: string
+        host:
+          type: string
+        local:
+          type: boolean
+          description: A host-approved Local Agent worktree with fixed checks only.
+        shell:
+          type: boolean
+        interactive:
+          type: boolean
+      required:
+        - id
+        - name
+        - branch
+        - host
+    Targets:
+      type: object
+      properties:
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Target"
+      required:
+        - targets
+    RoutineRef:
+      type: object
+      required: [id, name, kind, revision]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { enum: [checks, review, maintenance] }
+        revision: { type: string }
+    Routines:
+      type: object
+      required: [routines]
+      properties:
+        routines:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RoutineRef"
+              - type: object
+                required: [targetId, model, prompt]
+                properties:
+                  targetId: { type: string }
+                  model: { type: string }
+                  prompt: { type: string }
+                  recentRuns:
+                    type: array
+                    maxItems: 5
+                    description: Sessions created from this exact routine revision, newest first.
+                    items:
+                      type: object
+                      required: [id, state, updatedAt, savedChecks]
+                      properties:
+                        id: { type: string }
+                        state: { enum: [running, stopping, stopped, review, failed, blocked] }
+                        updatedAt: { type: string, format: date-time }
+                        savedChecks: { enum: [passed, failed, unknown] }
+                  schedule:
+                    type: object
+                    required: [id, remaining, intervalMinutes, nextAt]
+                    properties:
+                      id: { type: string }
+                      remaining: { type: integer, minimum: 1, maximum: 30 }
+                      intervalMinutes: { type: integer, minimum: 60, maximum: 10080 }
+                      nextAt: { type: string, format: date-time }
+    RunRoutine:
+      type: object
+      required: [id, revision, requestId]
+      properties:
+        id: { type: string }
+        revision: { type: string }
+        requestId: { type: string, minLength: 1, maxLength: 100 }
+    ManageSchedule:
+      allOf:
+        - $ref: "#/components/schemas/RunRoutine"
+        - oneOf:
+            - type: object
+              required: [intervalMinutes, limit]
+              properties:
+                intervalMinutes: { type: integer, minimum: 60, maximum: 10080 }
+                limit: { type: integer, minimum: 1, maximum: 30 }
+            - type: object
+              required: [cancel]
+              properties:
+                cancel: { type: string, description: Identifier of the schedule being cancelled }
+    HostedChecks:
+      type: object
+      required: [sha, state, truncated, checks]
+      properties:
+        sha: { type: string }
+        state: { enum: [passed, failed, pending, unknown] }
+        truncated: { type: boolean }
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, status]
+            properties:
+              name: { type: string }
+              status: { enum: [passed, failed, pending, skipped, unknown] }
+    Capabilities:
+      type: object
+      properties:
+        version:
+          type: integer
+          enum:
+            - 1
+        enabled:
+          type: boolean
+        routines: { type: boolean }
+        chatDelegation: { type: boolean }
+        statusTools: { type: boolean }
+        statusAlerts: { type: boolean }
+        statusWorkflows: { type: boolean }
+        ci: { type: boolean }
+        draftScope:
+          type: string
+          description: Opaque comparison value for in-memory drafts on paired clients. It cannot authorize a request.
+        canPair:
+          type: boolean
+        vt:
+          type: boolean
+        canCreate:
+          type: boolean
+        canReview:
+          type: boolean
+        projects:
+          type: boolean
+        archive:
+          type: boolean
+        reviewScopes:
+          type: boolean
+        sideChat:
+          type: boolean
+        interactive:
+          type: boolean
+        actions:
+          type: array
+          items:
+            type: string
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Target"
+        model:
+          type: string
+        turnModels: { type: boolean }
+        worktreeStatus: { type: boolean }
+        models:
+          type: array
+          items:
+            type: string
+      required:
+        - version
+        - enabled
+        - targets
+        - canCreate
+        - canReview
+    Organization:
+      type: object
+      properties:
+        version:
+          type: integer
+        projects:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              pinned:
+                type: boolean
+            required:
+              - id
+              - name
+              - pinned
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              sessionId:
+                type: string
+              pinned:
+                type: boolean
+              projectId:
+                type: string
+              archivedVersion:
+                type: integer
+            required:
+              - sessionId
+              - pinned
+      required:
+        - version
+        - projects
+        - items
+    Organize:
+      type: object
+      properties:
+        version:
+          type: integer
+        action:
+          type: string
+          enum:
+            - create
+            - rename
+            - pinProject
+            - remove
+            - assign
+            - pin
+            - archive
+        name:
+          type: string
+        projectId:
+          type:
+            - string
+            - "null"
+        sessionId:
+          type: string
+        pinned:
+          type: boolean
+        archived:
+          type: boolean
+        sessionVersion:
+          type: integer
+      required:
+        - version
+        - action
+    Review:
+      type: object
+      properties:
+        base:
+          type: string
+        revision:
+          type: string
+        diff:
+          type: string
+        truncated:
+          type: boolean
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              previous:
+                type: string
+              status:
+                type: string
+            required:
+              - path
+              - status
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              output:
+                type: string
+              status:
+                type: string
+                enum:
+                  - passed
+                  - failed
+                  - unknown
+            required:
+              - name
+              - output
+              - status
+      required:
+        - revision
+        - diff
+        - truncated
+        - files
+        - checks
+    Summary:
+      type: object
+      properties:
+        routine:
+          $ref: "#/components/schemas/RoutineRef"
+        id:
+          type: string
+        title:
+          type: string
+        repository:
+          type: string
+        targetId:
+          type: string
+        host:
+          type: string
+        branch:
+          type: string
+        origin:
+          type: string
+        draftId:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        model:
+          type: string
+        updatedAt:
+          type: string
+        state:
+          type: string
+          enum:
+            - queued
+            - running
+            - review
+            - stopped
+            - stopping
+            - blocked
+            - failed
+        version:
+          type: integer
+      required:
+        - id
+        - title
+        - repository
+        - host
+        - branch
+        - model
+        - updatedAt
+        - state
+        - version
+    Detail:
+      allOf:
+        - $ref: "#/components/schemas/Summary"
+        - type: object
+          properties:
+            attempt:
+              type: string
+            interruptedBase: { type: string }
+            queuedModel: { type: string }
+            queuedPrompt:
+              type: string
+            destination:
+              type: string
+            pullRequest:
+              type: string
+            commitSha:
+              type: string
+            commitRevision:
+              type: string
+            pushed:
+              type: string
+            message:
+              type: string
+            github:
+              type: boolean
+            review:
+              $ref: "#/components/schemas/Review"
+            comments:
+              type: array
+              items:
+                type: object
+                properties:
+                  body:
+                    type: string
+                  path:
+                    type: string
+                  revision:
+                    type: string
+                  line:
+                    type: integer
+                required:
+                  - body
+                  - revision
+            history:
+              type: array
+              items:
+                type: object
+                properties:
+                  model: { type: string }
+                  prompt:
+                    type: string
+                  summary:
+                    type: string
+                required:
+                  - prompt
+            checkpoints:
+              type: array
+              items:
+                type: string
+    Page:
+      type: object
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Summary"
+        next:
+          type: string
+          description: Opaque continuation. URL-encode when requesting the next page.
+      required:
+        - sessions
+    Create:
+      type: object
+      properties:
+        expectedBase:
+          type: string
+          description: Require this exact local branch tip when creating a worktree.
+        requestId:
+          type: string
+        targetId:
+          type: string
+        model:
+          type: string
+        prompt:
+          type: string
+        origin:
+          type: string
+      required:
+        - requestId
+        - targetId
+        - prompt
+    Turn:
+      type: object
+      properties:
+        model: { type: string }
+        version:
+          type: integer
+        requestId:
+          type: string
+        prompt:
+          type: string
+      required:
+        - requestId
+        - version
+        - prompt
+    Queue:
+      type: object
+      properties:
+        model: { type: string }
+        version:
+          type: integer
+        requestId:
+          type: string
+        prompt:
+          type: string
+        attempt:
+          type: string
+      required:
+        - requestId
+        - version
+        - prompt
+        - attempt
+    Stop:
+      type: object
+      properties:
+        version:
+          type: integer
+        requestId:
+          type: string
+        attempt:
+          type: string
+      required:
+        - requestId
+        - version
+    Action:
+      type: object
+      properties:
+        version:
+          type: integer
+        requestId:
+          type: string
+        revision:
+          type: string
+        action:
+          type: string
+          enum:
+            - comment
+            - commit
+            - push
+            - rerun
+            - restore
+            - stage
+            - unstage
+            - stageHunk
+            - unstageHunk
+            - draft
+            - snapshot
+            - recover
+        path:
+          type: string
+        body:
+          type: string
+        hunk:
+          type: string
+          maxLength: 200
+        checkpoint:
+          type: string
+        line:
+          type: integer
+      required:
+        - requestId
+        - version
+        - revision
+        - action
+    File:
+      type: object
+      properties:
+        path:
+          type: string
+        revision:
+          type: string
+        content:
+          type: string
+      required:
+        - path
+        - revision
+        - content
+    Edit:
+      type: object
+      properties:
+        version:
+          type: integer
+        requestId:
+          type: string
+        path:
+          type: string
+        revision:
+          type: string
+        content:
+          type: string
+        remove:
+          type: boolean
+      required:
+        - requestId
+        - version
+        - path
+        - content
+        - revision
+    Tree:
+      type: object
+      properties:
+        next:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+      required:
+        - files
+    Command:
+      type: object
+      properties:
+        version:
+          type: integer
+        requestId:
+          type: string
+        command:
+          type: string
+      required:
+        - requestId
+        - version
+        - command
+    Result:
+      type: object
+      properties:
+        output:
+          type: string
+        exitCode:
+          type: integer
+        session:
+          $ref: "#/components/schemas/Detail"
+      required:
+        - output
+        - exitCode
+        - session
+    Shell:
+      type: object
+      properties:
+        op:
+          type: string
+          enum:
+            - open
+            - read
+            - line
+            - keys
+            - resize
+            - interrupt
+            - close
+        id:
+          type: string
+        keys:
+          type: string
+        line:
+          type: string
+        version:
+          type: integer
+        sequence:
+          type: integer
+        offset:
+          type: integer
+        cols:
+          type: integer
+        rows:
+          type: integer
+        vt:
+          type: boolean
+      required:
+        - op
+    Screen:
+      type: object
+      properties:
+        id:
+          type: string
+        revision:
+          type: string
+        output:
+          type: string
+        data:
+          type: string
+        sequence:
+          type: integer
+        offset:
+          type: integer
+        closed:
+          type: boolean
+    Ask:
+      type: object
+      properties:
+        requestId:
+          type: string
+        question:
+          type: string
+      required:
+        - requestId
+        - question
+    Replies:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            type: object
+            properties:
+              question:
+                type: string
+              answer:
+                type: string
+            required:
+              - question
+              - answer
+      required:
+        - messages
+    Events:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              seq:
+                type: integer
+              state:
+                type: string
+              message:
+                type: string
+            required:
+              - seq
+              - state
+              - message
+        cursor:
+          type: integer
+      required:
+        - events
+        - cursor
+    Pair:
+      type: object
+      properties:
+        code:
+          type: string
+        expiresAt:
+          type: string
+      required:
+        - code
+        - expiresAt
+    Exchange:
+      type: object
+      properties:
+        code:
+          type: string
+      required:
+        - code
+    Token:
+      type: object
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+      required:
+        - token
+        - expiresAt
+    Empty:
+      type: object

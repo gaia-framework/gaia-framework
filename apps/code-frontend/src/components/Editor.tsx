@@ -1,0 +1,96 @@
+import { useEffect, useRef } from 'react';
+import {
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+  drawSelection,
+} from '@codemirror/view';
+import { Compartment, EditorState } from '@codemirror/state';
+import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands';
+import { bracketMatching, foldGutter, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
+import { javascript } from '@codemirror/lang-javascript';
+import { json } from '@codemirror/lang-json';
+import { html } from '@codemirror/lang-html';
+import { css } from '@codemirror/lang-css';
+import { yaml } from '@codemirror/lang-yaml';
+const highlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: 'var(--syntax)' },
+  { tag: [tags.string, tags.attributeValue], color: 'var(--green)' },
+  { tag: [tags.typeName, tags.number, tags.bool, tags.function(tags.variableName)], color: 'var(--accent)' },
+  { tag: tags.comment, color: 'var(--hint)', fontStyle: 'italic' },
+  { tag: tags.invalid, textDecoration: 'underline wavy var(--red)' },
+]);
+function language(path: string) {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  if (/^[mc]?[jt]sx?$/.test(ext))
+    return javascript({ jsx: ext.endsWith('x'), typescript: ext.includes('ts') });
+  if (ext === 'json') return json();
+  if (ext === 'css') return css();
+  if (ext === 'html') return html();
+  if (['yml', 'yaml'].includes(ext)) return yaml();
+  return [];
+}
+type Props = { path: string; text: string; editable: boolean; change: (v: string) => void; save: () => void };
+export default function Editor(props: Props) {
+  const root = useRef<HTMLDivElement>(null),
+    view = useRef<EditorView>(undefined),
+    latest = useRef(props);
+  const mode = useRef(new Compartment());
+  latest.current = props;
+  const { path, editable, text } = props;
+  useEffect(() => {
+    const initial = latest.current;
+    const editor = new EditorView({
+      parent: root.current!,
+      doc: initial.text,
+      extensions: [
+        EditorState.lineSeparator.of(initial.text.includes('\r\n') ? '\r\n' : '\n'),
+        mode.current.of(EditorState.readOnly.of(!initial.editable)),
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        highlightActiveLine(),
+        foldGutter(),
+        drawSelection(),
+        bracketMatching(),
+        history(),
+        language(path),
+        syntaxHighlighting(highlight),
+        EditorView.contentAttributes.of({ 'aria-label': 'File content', spellcheck: 'false' }),
+        keymap.of([
+          {
+            key: 'Mod-s',
+            run: () => {
+              if (latest.current.editable) latest.current.save();
+              return true;
+            },
+          },
+          ...defaultKeymap,
+          ...historyKeymap,
+          indentWithTab,
+        ]),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) latest.current.change(update.state.sliceDoc());
+        }),
+      ],
+    });
+    view.current = editor;
+    return () => {
+      view.current = undefined;
+      editor.destroy();
+    };
+  }, [path]);
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && editor.state.readOnly === editable)
+      editor.dispatch({ effects: mode.current.reconfigure(EditorState.readOnly.of(!editable)) });
+  }, [editable]);
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && editor.state.sliceDoc() !== text)
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+  }, [text]);
+  return <div ref={root} className="editor" />;
+}

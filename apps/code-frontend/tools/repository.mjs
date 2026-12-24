@@ -1,0 +1,135 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstatSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+
+const [action, config, id, source, branch, user, test, ...extra] = process.argv.slice(2);
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+function main() {
+  check(
+    config && id && ['grant', 'link', 'revoke', 'list'].includes(action),
+    'Use grant CONFIG ID REPO BRANCH USER CHECK, link CONFIG ID AGENT_CONFIG HANDLE USER DEVICE_ID LABEL, revoke CONFIG ID, or list CONFIG all.',
+  );
+  const path = resolve(config);
+  check(lstatSync(path).isFile(), 'Expected a regular administrator-owned configuration file.');
+  const initial = readFileSync(path, 'utf8');
+  const policy = JSON.parse(initial);
+  check(
+    policy.enabled === true && Array.isArray(policy.targets),
+    'Expected an enabled local Code configuration.',
+  );
+  if (action === 'list') {
+    for (const target of policy.targets) console.log(target.id, target.name, target.branch);
+    return;
+  }
+  check(/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id), 'Use a short lower-case repository identifier.');
+  const exists = policy.targets.some((t) => t.id === id);
+  if (action === 'revoke') {
+    check(exists && !source, 'Expected exactly one existing target identifier.');
+    policy.targets = policy.targets.filter((t) => t.id !== id);
+  } else if (action === 'link') {
+    const [deviceId, label] = [test, extra[0]];
+    check(
+      !exists && source && branch && user && deviceId && label?.trim() && extra.length === 1,
+      'Expected a new target and an existing device grant.',
+    );
+    const file = resolve(source);
+    check(lstatSync(file).isFile(), 'Select a local agent grant file.');
+    const { grants } = JSON.parse(readFileSync(file, 'utf8'));
+    check(grants && Object.hasOwn(grants, branch), 'Grant not found on this agent.');
+    const grant = grants[branch];
+    check(
+      grant.revision &&
+        grant.branch &&
+        grant.repository &&
+        lstatSync(grant.keyFile).isFile() &&
+        lstatSync(grant.keyFile).size === 32,
+      'Invalid grant. Re-create it on the host.',
+    );
+    policy.targets.push({
+      id,
+      name: basename(grant.repository),
+      users: [user],
+      branch: grant.branch,
+      test: grant.check ?? '',
+      interactive: true,
+      local: { deviceId, handle: branch, keyFile: grant.keyFile, revision: grant.revision, label },
+    });
+  } else {
+    check(!exists, 'Choose a new identifier. Existing grants cannot be overwritten.');
+    check(
+      source && user?.trim() && test?.trim() && test.length <= 2048 && !extra.length,
+      'Specify repository, branch, GAIA user and one quoted test command.',
+    );
+    check(/^[a-zA-Z0-9][\w./-]*$/.test(branch), 'Use a local branch name.');
+    const repo = realpathSync(source);
+    const git = (...args) =>
+      execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', repo, ...args], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    check(realpathSync(git('rev-parse', '--show-toplevel').trim()) === repo, 'Select the repository root.');
+    git('check-ref-format', 'refs/heads/' + branch);
+    const ref = 'refs/heads/' + branch;
+    const head = git('rev-parse', '--verify', ref + '^{commit}').trim();
+    const entries = git('ls-tree', '-r', '--long', '-z', head).split('\0').filter(Boolean);
+    let size = 0;
+    for (const entry of entries) {
+      const tab = entry.indexOf('\t');
+      const [mode, , , bytes] = entry.slice(0, tab).trim().split(/\s+/);
+      check(['100644', '100755'].includes(mode), 'Use a repository without links or submodules.');
+      check(
+        !/(^|\/)(\.env(?:\.(?!(?:[^/]+\.)?(?:example|sample)$).*)?|\.netrc|\.npmrc|\.ssh|id_rsa|[^/]+\.(key|pem|pfx|p12))(\/|$)/i.test(
+          entry.slice(tab + 1),
+        ),
+        'A tracked path may contain credentials. Review it before granting access.',
+      );
+      size += Number(bytes) + 100;
+    }
+    check(
+      entries.length && entries.length <= 5000 && size < 24 * 1024 * 1024,
+      'Choose a smaller, non-empty repository.',
+    );
+    policy.targets.push({
+      id,
+      name: basename(repo),
+      source: repo,
+      branch,
+      users: [user],
+      test,
+      interactive: true,
+      shell: true,
+    });
+  }
+  // Write a complete replacement beside the original. Do not edit jobs or repositories.
+  const tmp = path + '.' + randomUUID() + '.tmp';
+  writeFileSync(tmp, JSON.stringify(policy, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+  try {
+    check(initial === readFileSync(path, 'utf8'), 'Configuration changed. Review it and retry.');
+    renameSync(tmp, path);
+  } catch (e) {
+    unlinkSync(tmp);
+    throw e;
+  }
+  console.log(
+    action === 'link'
+      ? 'Linked a host-approved Local Agent worktree.'
+      : action === 'grant'
+        ? 'Granted a local checkout without a push destination.'
+        : 'Revoked the grant. Retained session data was not deleted.',
+  );
+}
+try {
+  main();
+} catch (e) {
+  console.error(
+    e.code || e.status !== undefined
+      ? 'Check the configuration, repository root and local branch.'
+      : e.message,
+  );
+  process.exitCode = 1;
+}

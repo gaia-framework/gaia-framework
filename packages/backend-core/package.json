@@ -139,6 +139,7 @@
     "@cerebras/cerebras_cloud_sdk": "^1.92.0",
     "@deepgram/sdk": "^5.14.0",
     "@elevenlabs/elevenlabs-js": "2.78.0",
+    "@gaia-framework/action-executor-core": "workspace:^",
     "@gaia-framework/config": "0.3.1",
     "@gaia-framework/connected-device-protocol": "workspace:^",
     "@gaia-framework/mcp-runtime": "workspace:^",

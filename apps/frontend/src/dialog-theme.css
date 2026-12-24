@@ -106,7 +106,7 @@ html[data-gaia-theme] [role="dialog"] :is(.dialog-cancel, .MuiDialogActions-root
 
 /* Limit form styling to these editors. Media viewers and canvas tools own their layout. */
 html[data-gaia-theme] :is(
-  .settings-modal, .settings-nested-modal, .settings-child-modal, .identity-dialog,
+  .code-modal, .code-sheet, .settings-modal, .settings-nested-modal, .settings-child-modal, .identity-dialog,
   .assistant-modal, .convo-modal, .edit-conversation-modal, .item-delete-dialog,
   .project-modal, .tasks-dialog, .voice-call-modal, .clone-voice-modal, .voice-test-modal,
   .connected-devices-confirm-modal, .connected-device-events-modal, .connected-device-enrollment,
@@ -204,7 +204,7 @@ html[data-gaia-theme] :is(
   }
 }
 
-html[data-gaia-theme="dark"] :is(.settings-modal, .project-modal, .tasks-dialog, .assistant-modal, .convo-modal, .edit-conversation-modal) {
+html[data-gaia-theme="dark"] :is(.code-modal, .code-sheet, .code-page, .settings-modal, .project-modal, .tasks-dialog, .assistant-modal, .convo-modal, .edit-conversation-modal) {
   & .form-select {
     color-scheme: dark;
     --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c3c7ce' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m3 6 5 5 5-5'/%3e%3c/svg%3e");

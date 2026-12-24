@@ -49,7 +49,7 @@
     "start:backend:proxy": "yarn workspace @gaia-framework/backend start:proxy",
     "start:admin-frontend": "yarn workspace @gaia-framework/admin-frontend start",
     "start:admin-frontend:proxy": "yarn workspace @gaia-framework/admin-frontend start:proxy:admin",
-    "build:backend-dependencies": "yarn workspace @gaia-framework/connected-device-protocol build && yarn workspace @gaia-framework/voice-media-runtime build && yarn workspace @gaia-framework/workspace-machine-protocol build && yarn workspace @gaia-framework/backend-core build:compile",
+    "build:backend-dependencies": "yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/connected-device-protocol build && yarn workspace @gaia-framework/voice-media-runtime build && yarn workspace @gaia-framework/workspace-machine-protocol build && yarn workspace @gaia-framework/backend-core build:compile",
     "test:sdks": "yarn workspace @gaia-framework/core-sdk test && yarn workspace @gaia-framework/node-sdk test && yarn workspace @gaia-framework/browser-sdk test",
     "test:packed-sdks": "tsc -p test/integration/sdk-packaging/tsconfig.json && node --import tsx --test test/integration/sdk-packaging/SdkPackages.test.ts",
     "test:package-artifacts": "node --import tsx --test test/integration/sdk-packaging/PackageArtifacts.test.ts",

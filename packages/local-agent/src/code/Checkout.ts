@@ -1,0 +1,441 @@
+import { stagePatch, fileWindow, type FileWindow } from '@gaia-framework/action-executor-core/checkout';
+import { createHash, randomUUID } from 'node:crypto';
+import { join, relative, dirname } from 'node:path';
+import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
+import { guard, git, verify, canonical, type LocalGrant } from './Grant.js';
+import { runCheck } from './Sandbox.js';
+
+export function allowedPath(path: string) {
+  return (
+    typeof path === 'string' &&
+    path.length > 0 &&
+    path.length < 512 &&
+    !/[\\:\x00-\x1f]/.test(path) &&
+    path
+      .split('/')
+      .every(
+        (part) =>
+          !!part &&
+          !/[. ]$/.test(part) &&
+          !/^(con|prn|aux|nul|com\d|lpt\d|git~\d)(\.|$)/i.test(part) &&
+          !/^(?:\.{1,2}|\.git|\.env(?:\..*)?|\.ssh|\.npmrc|\.netrc|id_rsa|.*\.(?:key|pem|pfx|p12))$/i.test(
+            part,
+          ),
+      )
+  );
+}
+
+type Check = { name: string; output: string; status: 'passed' | 'failed' };
+export type Scope = {
+  id: string;
+  owner: string;
+  branch: string;
+  expectedBase?: string;
+  base?: string;
+  commitSha?: string;
+  review?: string;
+  start?: string;
+  end?: string;
+  checkpoint?: string;
+};
+const valid = (hash?: string) => !!hash && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash);
+export class Checkout {
+  readonly root: string;
+  readonly index: string;
+  readonly branch: string;
+  constructor(
+    readonly grant: LocalGrant,
+    readonly task: Scope,
+    readonly ensure: () => Promise<void>,
+  ) {
+    this.root = join(grant.worktrees, task.id);
+    this.index = join(grant.worktrees, randomUUID() + '.index');
+    this.branch = 'gaia/' + task.id;
+  }
+  private git(args: string[]) {
+    return git(this.root, args);
+  }
+  private idx(args: string[]) {
+    return git(this.root, args, this.index);
+  }
+  async attach(create: boolean) {
+    const g = this.grant;
+    await verify(g.repository);
+    await canonical(g.worktrees);
+    if (create) {
+      guard(!this.task.base && this.task.branch === g.branch);
+      const base = (
+        await git(g.repository, ['rev-parse', '--verify', 'refs/heads/' + g.branch + '^{commit}'])
+      ).trim();
+      guard(valid(base) && (!this.task.expectedBase || this.task.expectedBase === base));
+      const list = await git(g.repository, ['ls-tree', '-rz', base]);
+      guard(!list.split('\0').some((line) => line && !/^100(644|755) blob /.test(line)));
+      await this.ensure();
+      await git(g.repository, ['worktree', 'add', '--no-track', '-b', this.branch, '--', this.root, base]);
+      this.task.base = base;
+    }
+    await verify(this.root);
+    const common = async (root: string) =>
+      realpath((await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim());
+    guard((await common(this.root)) === (await common(g.repository)));
+    guard((await this.git(['symbolic-ref', 'HEAD'])).trim() === 'refs/heads/' + this.branch);
+    guard(
+      valid(this.task.base) &&
+        (await this.git(['rev-parse', 'HEAD'])).trim() === (this.task.commitSha ?? this.task.base),
+    );
+    return { base: this.task.base, branch: this.branch };
+  }
+  // Re-hash actual content in bounded, read-only Git processes. Comparing
+  // timestamps would miss edits by tools preserving file size and mtime.
+  private async changedPaths(files: string[], tracked: Map<string, string>) {
+    const changed = new Set<string>();
+    const candidates: string[] = [];
+    const checked = new Set<string>();
+    for (let i = 0; i < files.length; i += 96) {
+      const batch = files.slice(i, i + 96);
+      const groups = new Set(batch.map(dirname));
+      for (const parent of groups) {
+        if (parent === '.' || checked.has(parent)) continue;
+        try {
+          await canonical(join(this.root, parent));
+          checked.add(parent);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+        }
+      }
+      await Promise.all(
+        batch.map(async (name) => {
+          const dest = join(this.root, name);
+          try {
+            const info = await lstat(dest);
+            guard(info.isFile() && info.nlink === 1 && relative(dest, await realpath(dest)) === '');
+            if (!tracked.has(name) || info.mode & 0o100) changed.add(name);
+            else candidates.push(name);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            changed.add(name);
+          }
+        }),
+      );
+    }
+    const workers = Math.min(6, Math.ceil(candidates.length / 512));
+    const batches = Array.from({ length: workers }, (_, i) =>
+      candidates.slice(
+        Math.floor((candidates.length * i) / workers),
+        Math.floor((candidates.length * (i + 1)) / workers),
+      ),
+    );
+    await Promise.all(
+      batches.map(async (batch) => {
+        // --stdin-paths accepts Git C-quoted names. Path policy rejects control
+        // characters and backslashes. Match each returned OID to the same slot.
+        const input = batch.map((name) => JSON.stringify(name)).join('\n') + '\n';
+        const output = await git(this.root, ['hash-object', '--stdin-paths'], this.index, input);
+        const ids = output.trimEnd().split('\n');
+        guard(ids.length === batch.length && ids.every(valid));
+        batch.forEach((name, i) => {
+          if (tracked.get(name) !== ids[i]) changed.add(name);
+        });
+      }),
+    );
+    return files.filter((name) => changed.has(name));
+  }
+  // Track the visible working files in a throwaway index. Do not stage IDE changes.
+  async tree() {
+    await this.idx(['read-tree', 'HEAD']);
+    const names = (await this.idx(['ls-files', '-co', '--exclude-standard', '-z']))
+      .split('\0')
+      .filter(Boolean);
+    const files = names.filter(allowedPath);
+    guard(files.every((name) => !name.includes('\uFFFD')));
+    // Exclude executable entries from the fast path so Git resolves file modes.
+    const tracked = new Map(
+      (await this.entries()).filter((e) => e.mode === '100644').map((e) => [e.path, e.hash]),
+    );
+    const paths = await this.changedPaths(files, tracked);
+    if (paths.length)
+      await git(
+        this.root,
+        ['update-index', '--add', '--remove', '-z', '--stdin'],
+        this.index,
+        paths.join('\0') + '\0',
+      );
+    const revision = (await this.idx(['write-tree'])).trim();
+    guard(valid(revision));
+    const list = await this.idx(['ls-files', '-s', '-z']);
+    guard(!list.split('\0').some((line) => line && !/^100(644|755) /.test(line)));
+    return revision;
+  }
+  // Browsing returns path names only. Bind cursors to the exact visible names,
+  // and keep content verification on reads, edits, checks and publication.
+  private async browse(page: FileWindow) {
+    await this.idx(['read-tree', 'HEAD']);
+    const deleted = new Set((await this.idx(['ls-files', '--deleted', '-z'])).split('\0'));
+    const names = (await this.idx(['ls-files', '-co', '--exclude-standard', '-z']))
+      .split('\0')
+      .filter((name) => !deleted.has(name) && allowedPath(name))
+      .sort();
+    const result = fileWindow(
+      names.map((path) => ({ path, hash: '' })),
+      page,
+    );
+    await Promise.all(result.files.map(async (name) => guard((await this.path(name)).info)));
+    return result;
+  }
+  async entries() {
+    const lines = await this.idx(['ls-files', '-s', '-z']);
+    return lines
+      .split('\0')
+      .filter(Boolean)
+      .map((line) => {
+        const [mode, hash] = line.split(' ', 2);
+        return { path: line.slice(line.indexOf('\t') + 1), mode, hash };
+      })
+      .filter((e) => allowedPath(e.path));
+  }
+  private async path(name: string, create = false) {
+    guard(allowedPath(name));
+    let dir = this.root;
+    const parts = name.split('/'),
+      last = parts.pop()!;
+    for (const part of parts) {
+      dir = join(dir, part);
+      if (create)
+        await mkdir(dir).catch((e) => {
+          if (e.code !== 'EEXIST') throw e;
+        });
+      await canonical(dir);
+    }
+    const dest = join(dir, last);
+    const info = await lstat(dest).catch((e) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+    if (info) guard(info.isFile() && info.nlink === 1 && relative(dest, await realpath(dest)) === '');
+    return { dest, info };
+  }
+  // Resolve one literal path in the same HEAD + visible files view as tree().
+  // A read or compare-and-swap edit must not hash unrelated working files.
+  private async visible(path: string) {
+    guard(allowedPath(path));
+    const { info } = await this.path(path);
+    if (!info) return false;
+    const list = await this.idx(['ls-files', '-co', '--exclude-standard', '-z', '--', path]);
+    return list.split('\0').includes(path);
+  }
+  async file(path: string) {
+    guard(await this.visible(path));
+    const { dest, info } = await this.path(path);
+    guard(info && info.size <= 256 * 1024);
+    const bytes = await readFile(dest);
+    guard(!bytes.includes(0) && Buffer.from(bytes.toString()).equals(bytes));
+    const revision = createHash('sha256').update(bytes).digest('hex');
+    return { path, content: bytes.toString(), revision };
+  }
+  async edit(path: string, content: string, revision: string, remove: boolean) {
+    guard(typeof content === 'string' && !content.includes('\0') && Buffer.byteLength(content) <= 256 * 1024);
+    const file = await this.visible(path);
+    guard((file ? (await this.file(path)).revision : 'new') === revision);
+    await this.ensure();
+    const { dest, info } = await this.path(path, !file);
+    guard(!!info === !!file);
+    if (!file) {
+      guard(!remove);
+      // git check-ignore exits 1 for a visible path and fails closed for other errors.
+      const ignored = await this.git(['check-ignore', '--no-index', '--', path]).catch((error) => {
+        if (error.code !== 1) throw error;
+        return '';
+      });
+      guard(!ignored);
+      await this.ensure();
+      await writeFile(dest, content, { flag: 'wx', mode: 0o600 });
+      return;
+    }
+    const temp = join(dirname(dest), '.gaia-' + randomUUID());
+    if (!remove) await writeFile(temp, content, { flag: 'wx', mode: info!.mode });
+    try {
+      await this.ensure();
+      const current = await this.path(path);
+      guard(current.info?.ino === info!.ino && (await this.file(path)).revision === revision);
+      if (remove) await unlink(dest);
+      else await rename(temp, dest);
+    } finally {
+      if (!remove) await rm(temp, { force: true });
+    }
+  }
+  private async compare(base: string, revision: string, checks: Check[]) {
+    guard(valid(base) && valid(revision));
+    const raw = (
+      await this.git([
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--find-renames',
+        '--name-status',
+        '-z',
+        base,
+        revision,
+      ])
+    ).split('\0');
+    const files = [];
+    let diff = '',
+      truncated = false;
+    for (let i = 0; i + 1 < raw.length;) {
+      const status = raw[i++];
+      const previous = status.startsWith('R') ? raw[i++] : undefined;
+      const path = raw[i++];
+      if (!allowedPath(path) || (previous && !allowedPath(previous)) || files.length >= 100) {
+        truncated = true;
+        continue;
+      }
+      files.push({ status, path, previous });
+      if (diff.length < 60000) {
+        const paths = previous ? [previous, path] : [path];
+        const patch = await this.git([
+          'diff',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--find-renames',
+          base,
+          revision,
+          '--',
+          ...paths,
+        ]);
+        if (!patch || patch.includes('Binary files ')) truncated = true;
+        diff += patch;
+      } else truncated = true;
+    }
+    return {
+      base,
+      revision,
+      files,
+      diff: diff.slice(0, 60000),
+      truncated: truncated || diff.length > 60000,
+      checks,
+    };
+  }
+
+  async dispatch(op: string, args: any[], signal?: AbortSignal) {
+    const t = this.task;
+    try {
+      if (op === 'inspect') {
+        guard(t.branch === this.grant.branch);
+        const source = this.grant.repository;
+        await verify(source);
+        const base = (
+          await git(source, ['rev-parse', '--verify', 'refs/heads/' + this.grant.branch + '^{commit}'])
+        ).trim();
+        const changes = (
+          await git(source, [
+            '--no-optional-locks',
+            'status',
+            '--porcelain=v1',
+            '--no-renames',
+            '-z',
+            '--untracked-files=normal',
+          ])
+        )
+          .split('\0')
+          .filter(Boolean);
+        guard(valid(base));
+        return {
+          base,
+          changed: changes.length,
+          paths: changes
+            .map((line) => line.slice(3))
+            .filter(allowedPath)
+            .slice(0, 12),
+          check: !!this.grant.check,
+        };
+      }
+      const bound = await this.attach(op === 'clone');
+      if (op === 'clone') return bound;
+      if (op === 'location') return { directory: this.root };
+      if (op === 'last') return await this.compare(t.start!, t.end!, []);
+      if (op === 'entries' && args[0]) return await this.browse(args[0]);
+      if (op === 'file' || op === 'edit') {
+        await this.idx(['read-tree', 'HEAD']);
+        if (op === 'file') return await this.file(args[0]);
+        return await this.edit(args[0], args[1], args[2], args[3]);
+      }
+      const revision = await this.tree();
+      const head = t.commitSha ?? t.base!;
+      if (op === 'tree') return revision;
+      if (op === 'entries') return await this.entries();
+      if (op === 'review') {
+        await this.git(['update-ref', 'refs/gaia/checkpoints/' + t.id + '/' + revision, revision]);
+        return await this.compare(t.base!, revision, []);
+      }
+      if (op === 'check') {
+        guard(revision === args[0]);
+        const result = await runCheck(this.grant, this.root, await this.entries(), signal);
+        guard(revision === (await this.tree()));
+        return result;
+      }
+      guard(t.review === revision);
+      const staged = (await this.git(['write-tree'])).trim();
+      switch (op) {
+        case 'verify':
+          return true;
+        case 'committed':
+          return await this.compare(t.base!, head, []);
+        case 'uncommitted':
+          return await this.compare(head, revision, []);
+        case 'unstaged':
+          return await this.compare(staged, revision, []);
+        case 'staged':
+          return await this.compare(head, staged, []);
+        case 'stageHunk': {
+          const [name, undo, selection] = args;
+          guard(allowedPath(name) && typeof undo === 'boolean' && typeof selection === 'string');
+          const changes = await this.compare(undo ? head : staged, undo ? staged : revision, []);
+          const patch = stagePatch(changes, name, selection);
+          await this.ensure();
+          guard((await this.git(['write-tree'])).trim() === staged);
+          await git(
+            this.root,
+            ['apply', '--cached', '--whitespace=nowarn', ...(undo ? ['--reverse'] : []), '-'],
+            undefined,
+            patch,
+          );
+          return (await this.git(['write-tree'])).trim();
+        }
+        case 'stage': {
+          const [name, undo] = args;
+          guard(allowedPath(name));
+          const change = (await this.compare(undo ? head : staged, undo ? staged : revision, [])).files.find(
+            (e) => e.path === name,
+          );
+          guard(change);
+          await this.ensure();
+          await this.git([
+            'restore',
+            '--staged',
+            '--source=' + (undo ? head : revision),
+            '--',
+            ...(change.previous ? [change.previous] : []),
+            name,
+          ]);
+          return (await this.git(['write-tree'])).trim();
+        }
+        case 'preview':
+          return await this.compare(revision, t.checkpoint!, []);
+        case 'commit': {
+          const message = args[0];
+          guard(typeof message === 'string' && message.length <= 500);
+          const old = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
+          guard(old !== revision && (old === staged || staged === revision));
+          const sha = (await this.git(['commit-tree', revision, '-p', head, '-m', message])).trim();
+          await this.ensure();
+          guard(valid(sha) && revision === (await this.tree()));
+          await this.git(['update-ref', 'refs/heads/' + this.branch, sha, head]);
+          if (staged !== revision) await this.git(['read-tree', revision]);
+          return sha;
+        }
+        default:
+          guard(false);
+      }
+    } finally {
+      await rm(this.index, { force: true });
+    }
+  }
+}

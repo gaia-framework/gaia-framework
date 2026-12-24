@@ -20,6 +20,7 @@ vi.mock('./hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('./pages/LoginPage/LoginPage', () => ({
   default: () => <div>Selected native sign-in</div>,
 }));
+vi.mock('./pages/Code/CodePage', () => ({ default: () => <h1>Code</h1> }));
 vi.mock('./pages/HomePage/AppShell', () => ({ default: () => <Outlet /> }));
 vi.mock('./components/Modals/Settings/integrations/IntegrationsSettings', async () => {
   await integrationsModule.promise;
@@ -86,6 +87,13 @@ it.each(['/desk', '/desk/81815bb0-b388-4f38-8d08-c0b664e3cf68'])('labels the tab
 
   expect(await screen.findByRole('heading', { name: 'Desk' })).toBeInTheDocument();
   expect(document.title).toBe('Desk · GAIA');
+});
+
+it('labels the Code tab without displaying task references', async () => {
+  render(<MemoryRouter initialEntries={['/code?session=private-reference']}><AppRouter /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Code' })).toBeInTheDocument();
+  expect(document.title).toBe('Code · GAIA');
 });
 
 it('sets the Computers tab title when its route opens', async () => {

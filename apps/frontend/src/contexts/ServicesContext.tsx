@@ -26,6 +26,7 @@ import { RealtimeMediaService } from '../services/RealtimeMediaService';
 
 export interface ServicesContextValue {
   tasksService: TasksClient;
+  codeService?: import('@gaia-framework/code-preview-client').CodeClient;
   watchersService: WatchersClient;
   activityService: ActivityClient;
   insightsService: InsightsClient;

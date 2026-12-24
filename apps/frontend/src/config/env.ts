@@ -38,6 +38,8 @@ function withoutTrailingSlashes(value: string): string {
 }
 
 export const env = {
+  CODE_ORIGIN: get("VITE_GAIA_CODE_ORIGIN", ""),
+  CODE_PREVIEW: get("VITE_GAIA_CODE_PREVIEW", "false") === "true",
   API_BASE_URL: withoutTrailingSlashes(get("VITE_API_BASE_URL", "http://localhost:3001")),
   API_BASE_PATH: withoutTrailingSlashes(get("VITE_API_BASE_PATH", "/api/v1")),
   CLIENT_ID: get("VITE_CLIENT_ID", ""),

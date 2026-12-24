@@ -124,3 +124,9 @@ export type { ClonedVoiceResult } from './core/domain/models/voices/ClonedVoiceR
 
 // Re-export Express types so external consumers do not need to add express as a direct dependency, if no custom routers are needed.
 export type { Request, Response, NextFunction, RequestHandler, Router } from "express";
+/** Add an explicitly configured single-host Code installation to a GAIA builder. */
+export async function enableCodeSessions(builder: import('./infrastructure/builders/GaiaBackendBuilder.js').GaiaBackendBuilder, configFile: string) {
+    const { registerCode } = await import('./infrastructure/code/registerCode.js');
+    const { automation } = await registerCode(builder, configFile);
+    return (server: import('node:http').Server | import('node:https').Server) => automation.start(server);
+}

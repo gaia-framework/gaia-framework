@@ -1,0 +1,104 @@
+import { execFileSync, fork } from 'node:child_process';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { Coordinator } from '../../../build/src/modules/code/infrastructure/Coordinator.js';
+import { Journal } from '../../../build/src/modules/code/infrastructure/Journal.js';
+const acquire = (dir, lost = () => {}) => Coordinator.acquire('pilot', dir, lost);
+if (process.argv[2] && process.send) {
+  const c = await acquire(process.argv[2]);
+  const j = new Journal(process.argv[2]);
+  j.save({
+    id: 'test',
+    owner: 'alice',
+    state: 'running',
+    version: 0,
+    history: [{ prompt: 'test' }],
+    base: 'base',
+    message: 'start',
+    queuedPrompt: 'do not replay',
+  });
+  j.reserve('alice', 'push', 'approved', 'test');
+  process.send('active');
+  await wait(30000);
+  process.exit(3);
+}
+if (process.argv.length > 2) throw Error('Run the disposable standalone proof without arguments');
+const dir = mkdtempSync(join(tmpdir(), 'gaia-recovery-'));
+const pw = randomUUID();
+const docker = (...args) =>
+  execFileSync('docker', args, {
+    encoding: 'utf8',
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+process.env.POSTGRES_PASSWORD = pw;
+const id = docker(
+  'run',
+  '--rm',
+  '-d',
+  '--memory',
+  '200m',
+  '-e',
+  'POSTGRES_PASSWORD',
+  '-p',
+  '127.0.0.1::5432',
+  'postgres:17-alpine',
+);
+let child;
+try {
+  const port = docker('port', id, '5432/tcp').split(':').at(-1);
+  process.env.GAIA_CODE_COORDINATOR_URL = 'postgresql://postgres:' + pw + '@127.0.0.1:' + port + '/postgres';
+  for (let n = 0; n < 60; n++) {
+    try {
+      docker('exec', id, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres');
+      break;
+    } catch {
+      await wait(500);
+    }
+  }
+  child = fork(fileURLToPath(import.meta.url), [dir], { windowsHide: true });
+  await Promise.race([
+    once(child, 'message'),
+    once(child, 'exit').then(() => {
+      throw Error('primary failed');
+    }),
+  ]);
+  await assert.rejects(acquire(dir), /Another Code coordinator/);
+  assert.throws(() => new Journal(dir), /exclusive Code coordinator/);
+  const done = once(child, 'exit');
+  child.kill();
+  await done;
+  console.log('Concurrent admission refused, owner terminated');
+  await assert.rejects(acquire(dir + '-wrong'), /volume is missing/);
+  let fenced = false;
+  const c = await acquire(dir, () => {
+    fenced = true;
+  });
+  const j = new Journal(dir);
+  const task = j.get('alice', 'test');
+  assert.equal(task.state, 'blocked');
+  assert.equal(task.interruptedBase, 'base');
+  assert.equal(task.queuedPrompt, undefined);
+  assert.equal(j.prior('alice', 'push', 'approved').result, undefined);
+  console.log('Wrong volume refused, takeover retained review base and pending receipt without replay');
+  await wait(3600);
+  c.assertActive();
+  docker('stop', '-t', '1', id);
+  for (let i = 0; i < 40 && !fenced; i++) await wait(100);
+  assert(fenced);
+  assert.throws(() => c.assertActive());
+  j.close();
+  console.log('Coordinator loss fenced active owner');
+} finally {
+  if (child?.exitCode === null && !child.killed) child.kill();
+  try {
+    docker('stop', '-t', '1', id);
+  } catch {}
+  if (dir.startsWith(join(tmpdir(), 'gaia-recovery-'))) rmSync(dir, { recursive: true, force: true });
+}

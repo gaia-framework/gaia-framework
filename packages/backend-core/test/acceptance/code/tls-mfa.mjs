@@ -1,0 +1,219 @@
+// Standalone local acceptance drill. Requires Node 24, OpenSSL 3 and built backend-core.
+import { fork, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { request } from 'node:https';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { URI } from 'otpauth';
+
+const root = mkdtempSync(join(tmpdir(), 'gaia-code-mfa-'));
+const web = 'https://assistant.gaia.test';
+const hostname = 'api.gaia.test';
+const google = await (await import('./federated-session.mjs')).fixture();
+const entra = await (await import('./entra-session.mjs')).entraFixture();
+let host;
+try {
+  mkdirSync(join(root, 'source'));
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=api.gaia.test',
+      '-addext',
+      'subjectAltName=DNS:api.gaia.test',
+      '-out',
+      'tls.crt',
+      '-keyout',
+      'tls.key',
+    ],
+    { cwd: root, stdio: 'ignore', windowsHide: true, env: { ...process.env, MSYS2_ARG_CONV_EXCL: '*' } },
+  );
+  const ca = readFileSync(join(root, 'tls.crt'));
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const port = probe.address().port;
+  await new Promise((r) => probe.close(r));
+  host = fork(new URL('./production-host.mjs', import.meta.url), [], {
+    windowsHide: true,
+    silent: true,
+    env: {
+      ...process.env,
+      LAB_PORT: String(port),
+      LAB_ROOT: root,
+      LAB_DISK: 'disk-a',
+      LAB_TLS_MFA: 'yes',
+      LAB_IDENTITY: 'sqlite',
+      LAB_MONITOR: 'no',
+      LAB_ENTRA_JWK: entra.jwk,
+      LAB_GOOGLE_PEM: google.pem,
+      GAIA_CODE_COORDINATOR_URL: '',
+      GAIA_CODE_REPLICA_KEY: '',
+    },
+  });
+  host.stdout.resume();
+  host.stderr.resume();
+  const signal = AbortSignal.timeout(180000);
+  assert.equal(
+    (await Promise.race([once(host, 'message', { signal }), once(host, 'exit', { signal })]))[0],
+    'ready',
+  );
+  console.log('Production host ready');
+  const { nonce } = JSON.parse(readFileSync(join(root, 'qa.json')));
+  const password = { email: 'workspace-' + nonce + '@example.test', password: 'Fixture-' + nonce + '!' };
+  function call(path, body, session = {}, trust = true, servername = hostname) {
+    const headers = {
+      'x-gaia-client': 'gaia-web',
+      host: hostname + ':' + port,
+      origin: web,
+      'content-type': 'application/json',
+      ...session,
+    };
+    return new Promise((resolve, reject) => {
+      const req = request(
+        {
+          hostname: '127.0.0.1',
+          servername,
+          port,
+          ca: trust ? ca : undefined,
+          agent: false,
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true,
+          headers,
+          method: body ? 'POST' : 'GET',
+          path: '/api/v1' + path,
+          signal: AbortSignal.timeout(15000),
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            console.log(path, res.statusCode);
+            const response = Buffer.concat(chunks).toString();
+            let data;
+            try {
+              data = JSON.parse(response);
+            } catch {
+              data = {};
+            }
+            resolve({ status: res.statusCode, data, cookies: res.headers['set-cookie'] ?? [] });
+          });
+          res.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  }
+  function session(response) {
+    assert.ok(response.cookies.some((c) => /;\s*Secure\b/i.test(c) && /;\s*HttpOnly\b/i.test(c)));
+    assert.ok(response.data.csrfToken);
+    return {
+      cookie: response.cookies.map((c) => c.split(';')[0]).join('; '),
+      'x-gaia-csrf': response.data.csrfToken,
+    };
+  }
+  await assert.rejects(
+    call('/auth/capabilities', undefined, {}, false),
+    (e) => e.code === 'DEPTH_ZERO_SELF_SIGNED_CERT',
+  );
+  await assert.rejects(
+    call('/auth/capabilities', undefined, {}, true, 'wrong.gaia.test'),
+    (e) => e.code === 'ERR_TLS_CERT_ALTNAME_INVALID',
+  );
+  const baseline = session(await call('/auth/login', password));
+  assert.equal((await call('/code/pairings', {}, baseline)).status, 403);
+  const enrollment = (await call('/auth/totp/enrollment/start', {}, baseline)).data;
+  assert.ok(enrollment.otpauthUri);
+  const otp = URI.parse(enrollment.otpauthUri);
+  const enroll = await call(
+    '/auth/totp/enrollment/complete',
+    { challengeToken: enrollment.challengeToken, code: otp.generate() },
+    baseline,
+  );
+  assert.ok(enroll.data.authenticatorId);
+  await call('/auth/logout', {}, baseline);
+  await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
+  const primary = await call('/auth/login', password);
+  assert.equal(primary.data.requiresTotp, true);
+  assert.ok(!primary.data.csrfToken);
+  const challenge = { challengeToken: primary.data.challengeToken, code: otp.generate() };
+  const elevated = session(await call('/auth/totp/login/complete', challenge));
+  const replay = await call('/auth/totp/login/complete', challenge);
+  assert.ok([400, 401, 403, 409].includes(replay.status));
+  for (const invalid of [
+    { ...elevated, 'x-gaia-csrf': 'invalid' },
+    { ...elevated, origin: 'https://wrong.gaia.test' },
+  ]) {
+    const refused = await call('/code/pairings', {}, invalid);
+    assert.ok([400, 401, 403].includes(refused.status));
+  }
+  // Use the same HTTPS connection policy for federated login and GAIA MFA.
+  const endpoint = 'https://' + hostname + ':' + port + '/api/v1';
+  async function transport(url, options) {
+    assert.ok(url.startsWith(endpoint + '/auth/'));
+    const r = await call(
+      url.slice(endpoint.length),
+      options.body ? JSON.parse(options.body) : undefined,
+      options.headers,
+    );
+    return { status: r.status, json: async () => r.data, cookies: r.cookies };
+  }
+  async function authorized(path, body, token) {
+    const r = await call(path, body, token ? { authorization: 'Bearer ' + token } : elevated);
+    assert.ok(r.status >= 200 && r.status < 300, 'Link request failed ' + r.status);
+    return r.data;
+  }
+  async function verifyPairing(credentials) {
+    const { code } = (await call('/code/pairings', {}, credentials)).data;
+    assert.ok(code);
+    const { token } = (await call('/code/exchange', { code })).data;
+    assert.ok(token);
+    const access = { authorization: 'Bearer ' + token };
+    assert.equal((await call('/code/capabilities', undefined, access)).status, 200);
+    assert.ok((await call('/auth/logout', {}, credentials)).status < 300);
+    assert.equal((await call('/code/capabilities', undefined, access)).status, 401);
+  }
+  const local = (await call('/code/pairings', {}, elevated)).data;
+  assert.ok(local.code);
+  const localAccess = (await call('/code/exchange', { code: local.code })).data.token;
+  assert.ok(localAccess);
+  for (const provider of [google, entra]) {
+    const login = await provider.login(endpoint, web, authorized, password.email, transport);
+    const pending = await login.json();
+    assert.equal(pending.requiresTotp, true);
+    assert.ok(pending.challengeToken && !pending.csrfToken);
+    assert.ok(!login.cookies.some((c) => /;\s*HttpOnly\b/i.test(c)));
+    await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
+    const proof = { challengeToken: pending.challengeToken, code: otp.generate() };
+    const signedIn = session(await call('/auth/totp/login/complete', proof));
+    await verifyPairing(signedIn);
+    console.log('PASS federated MFA', provider === google ? 'Google' : 'Entra');
+  }
+  assert.ok((await call('/auth/logout', {}, elevated)).status < 300);
+  assert.equal(
+    (await call('/code/capabilities', undefined, { authorization: 'Bearer ' + localAccess })).status,
+    401,
+  );
+  console.log(
+    'PASS TLS validation, secure cookie, baseline rejection, TOTP, replay denial, pairing and parent logout',
+  );
+} finally {
+  if (host?.pid && host.exitCode === null && host.signalCode === null) {
+    const ended = once(host, 'exit');
+    host.kill();
+    await ended;
+  }
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+}

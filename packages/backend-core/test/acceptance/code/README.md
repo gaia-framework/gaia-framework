@@ -1,0 +1,169 @@
+# GAIA Code · CODE-001
+
+This is a disposable acceptance host. It does not install a production Code router, change existing accounts, or enable an unrestricted coding agent. The default Workspace acceptance path remains offline. The separate web app is a single-user local review surface for this exercise.
+
+See the [local results and limitations](RESULTS.md) and [portable review example](review.v1.json).
+
+## Reproduce on Windows
+
+Use Node 24, the repository Yarn release, Docker Desktop with Linux containers, and the published or locally built Workspace Executor. Build all dependencies from the repository root.
+
+```powershell
+yarn install --immutable
+$env:NODE_OPTIONS = '--max-old-space-size=8192'
+yarn build:backend
+yarn workspace @gaia-framework/action-executor-core build
+yarn workspace @gaia-framework/local-agent build
+yarn workspace @gaia-framework/core-sdk build
+yarn workspace @gaia-framework/code-frontend calendar
+$env:GAIA_RUN_WORKSPACE_DOCKER_ACCEPTANCE = 'true'
+$env:WORKSPACE_EXECUTOR_TEST_IMAGE = 'ghcr.io/gaia-framework/gaia-workspace-executor@sha256:caa352f0660c69a9b4e63e58847b32b5bf3b0356c3291c972a5286416f617db4'
+docker pull $env:WORKSPACE_EXECUTOR_TEST_IMAGE
+$env:GAIA_CODE_ACCEPTANCE = 'fixture'
+$env:GAIA_CODE_DISCOVERY = 'true'
+node --test packages/backend-core/test/acceptance/code/CodePilot.test.ts packages/backend-core/test/acceptance/code/CalendarDocker.test.ts
+node --import tsx --test packages/code-preview-client/test/codeClient.test.ts
+node packages/backend-core/test/acceptance/workspaces/WorkspaceDocker.acceptance.ts
+```
+
+For the paid check, provide OPENAI_API_KEY through the process environment. The voice option uses Windows synthetic speech and the existing WebSocket qualification client. Both speech and model requests can incur charges. Use a new shell to return to offline defaults.
+
+```powershell
+$env:GAIA_CODE_ACCEPTANCE = 'live'
+$env:GAIA_CODE_VOICE = 'true'
+$env:TSX_TSCONFIG_PATH = 'packages/backend-core/tsconfig.json'
+$env:GAIA_CODE_PREVIEW_PORT = '24552'
+node --import tsx packages/backend-core/test/acceptance/workspaces/WorkspaceDocker.acceptance.ts
+```
+
+Omit the port to exit after validation. A preview holds two Docker volumes, a temporary SQLite database and the authenticated test backend. The executor needs its random callback port accessible to Docker. The browser preview binds only to loopback. Stop with Ctrl+C for normal cleanup. Never expose this acceptance host through a tunnel. It has no public sign-in and trusts local processes. Only synthetic inputs are appropriate.
+
+## Browser qualification
+
+With the preview already listening, use a second shell at the repository root. This creates an isolated browser profile and requests one real test rerun on the retained disposable repository. The rerun uses the fixture provider and requires Docker. No paid model request is made.
+
+```powershell
+$env:GAIA_RUN_WORKSPACE_DOCKER_ACCEPTANCE = 'true'
+$env:GAIA_CODE_PREVIEW_PORT = '24552'
+$env:PUPPETEER_EXECUTABLE_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+node --test packages/backend-core/test/acceptance/code/Browser.test.ts
+```
+
+## What this proves
+
+- A versioned profile with an explicit function grant and a single permitted target. An isolated service user owns the execution conversation. The personal owner keeps a separate visible chat and can only see the review projection through the demo. This is a test of account separation, not the final application audience policy.
+- SQLite admissions reserve the execution conversation before dispatch. Duplicate requests return the current snapshot. Version conflicts reject concurrent and stale edits. Interrupted decisions and uncertain commands cannot automatically dispatch again.
+- The agent receives a failing test and the source. The live model supplies the new Calendar function in a narrowly permitted JavaScript form. The fixture model uses a known patch. A preimage check protects the one allowed file. Git must have no remote and no staged changes. A second Run reuses retained storage after the first executor exits.
+- The check compares the original Git base and exact diff, tests the daylight-saving boundary, verifies the owner and conversation boundary, samples notification and voice catalogs, and waits for an independent scheduled message. The negative writer and conversation tests deliberately produce failed Runs in the isolated backend.
+- Optional paired discovery starts an actual Local Agent with only read access to a synthetic folder. Voice probes measure connection and non-silent output from the start of synthetic input. Neither timing is a latency guarantee.
+- The browser can inspect results, rerun the fixed check using the deterministic provider, and download a JSON snapshot for offline review. Notes are browser-local and excluded from export. No arbitrary shell, repository picker, push, PR creation or credentials are available in this preview.
+
+## Next integration boundary
+
+The Assistant navigation requires VITE_GAIA_CODE_PREVIEW=true plus a compatible server response from GET /api/v1/code/capabilities. Leave it off for normal installations. Scope the execution conversation and Code-only login on the server before enabling production routes. Use authenticated, owner-scoped APIs with CSRF, versioned mutations and durable receipts. Do not point any Assistant at the test web server or forward a personal session to it.
+
+The local review host implements only the capability, list, detail and fixed rerun subset. Creation, arbitrary turns and stop are exercised by client contract tests. Session journal reload tests cover local state only. Run the independent RunRecoveryApi and WorkspaceRecoveryDocker suites for actual worker interruption, command replay and retention behavior. A combined production Code restart still requires qualification.
+## Standby takeover
+
+After building backend-core, run `node packages/backend-core/test/acceptance/code/standby.mjs` from the workspace root with Docker available. It starts a disposable PostgreSQL 17 instance on a loopback port and uses two local processes against an isolated journal. It exercises duplicate writer exclusion, forced exit, wrong-volume rejection, takeover and coordination loss. It never connects to an existing cluster. Storage attachment, routing and supervisor behavior require separate deployment tests.
+
+### Production-mode access and replicated recovery
+
+From the repository root with Node 24, Docker, Git and a compiled backend-core, run
+
+```sh
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --with-api
+```
+
+The shorter mode exercises nested writers and a retained lease. Both use a private temporary directory and two disposable PostgreSQL 17 containers. If Docker has exhausted its bridge subnet pool, set `GAIA_TEST_DOCKER_SUBNET` to a free private subnet. Use a local Linux Docker engine with the GAIA workspace executor image cached or accessible. The test removes its own database containers, network and temporary repository.
+
+The second mode boots GAIA twice on loopback with production mode, an isolated identity database and temporary credentials. It verifies parent session revocation and policy changes, edits the checkout, waits for standby WAL replay, promotes the standby, restores into a new directory and checks the exact file revision, request receipt and schedule. It lets the approval window expire in real time, then approves a commit and push from a fresh sign-in and verifies the bare local remote. No live inference or external Git credentials are needed. This scenario does not replicate the separate identity database or exercise public TLS termination, an external IdP or automatic promotion.
+
+### Large repositories
+
+Build action-executor-core, local-agent and backend-core first. Run the tests sequentially using a local Docker engine. Use an SSD with free space for disposable Git worktrees, WAL and two database containers.
+
+```sh
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --large
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --with-api --large
+node packages/backend-core/test/acceptance/code/large-worktree.mjs
+node packages/backend-core/test/acceptance/code/large-worktree.mjs --huge
+```
+
+The first command checks a directory with 20,050 files plus a 72 MiB random binary after standby promotion. The second uses the same scale in Git and checks paged search and Docker checkout integrity as part of the production-mode flow. The Local Agent commands exercise signed operations, ignored files, stale cursors, edits, a binary and an offline check. They create 20,010 or 100,010 text files respectively. They do not exercise a hosted provider.
+
+### TLS and multifactor sign-in
+
+Run from the repository root with the compiled backend, Node 24 and OpenSSL 3 on PATH.
+
+```sh
+node packages/backend-core/test/acceptance/code/tls-mfa.mjs
+```
+
+This starts a production-mode GAIA backend with an ephemeral SQLite database, temporary TLS key and certificate and a synthetic owner. Requests go to loopback with the TLS name and Host header for `api.gaia.test`. The test trusts the ephemeral certificate only for these requests. An untrusted chain, a mismatched hostname, an unapproved origin and an invalid CSRF token must fail. It verifies a secure HttpOnly cookie, refuses password-only Code pairing, enrolls a real TOTP authenticator in memory, waits for the next period and requires a second factor at login. Replaying the challenge must fail. An elevated session can pair with Code, and Assistant logout must revoke that credential. Google and Entra fixtures use local signing keys and simulated discovery. Each federated login must issue a pending TOTP challenge without a session, then allow pairing after GAIA's second factor. Logout must invalidate the paired token. Allow several TOTP windows. The drill never uses an existing user's MFA settings. Test the deployed hostname, reverse proxy and external provider policies separately.
+
+### Synchronous replication and identity recovery
+
+```sh
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync --replicate-identity
+```
+
+The synchronous drill uses three disposable PostgreSQL containers over two promotions. It pauses replay and checks that a test commit waits in PostgreSQL's SyncRep state. With the Code host stopped, it kills the first primary. A coordinator with `requireSynchronousReplica` enabled must reject the promoted primary until a new physical standby has been seeded and `remote_apply` is in effect. The drill repeats the replay test and verifies that a downgrade fences an active coordinator. It restores the policy before the application resumes. After a second primary loss it recovers a post-promotion receipt on a fresh volume. This last step is an isolated recovery inspection with the strict guard off, and does not resume the application on an unprotected node.
+
+The second command adds the API checks and puts GAIA's identity and application tables in a separate database in the same replicated PostgreSQL cluster using `pgvector/pgvector:pg17`. It verifies an existing browser login, an existing paired token and a revoked token on the recovered host before signing in again. Both hosts share the deployment's temporary signing secrets. No hosted identity provider, public Git service or remote user data is involved. These tests run on a single Docker host with explicit promotion and fencing.
+### Federated sign-in and routine notifications
+
+Run from the repository root after compiling the backend. Use a free Docker subnet through `GAIA_TEST_DOCKER_SUBNET` when the local address pool is full.
+
+```sh
+node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync --replicate-identity --google-fixture --entra-fixture --monitor --large
+```
+
+The Google fixture generates a throwaway signing pair in the test process. Only discovery of the verification key is substituted in the isolated child. The test uses the Google library, links the QA owner through GAIA, rejects nonce mismatch and replay, exchanges a pairing, promotes PostgreSQL and checks revocation. The Microsoft Entra fixture similarly substitutes metadata and the public key in this child. It exercises the Microsoft verifier, rejects the wrong tenant and missing delegated scope, and checks a linked, paired session before and after promotion. Both fixtures use ephemeral keys. They do not call hosted identity providers. A staging tenant is still required to verify redirects, real credentials, MFA and deployed TLS. The monitor fixture uses the Assistant template with a failing Docker check, verifies a one-shot alert and a workflow notification, and checks that neither mutated the task. These flags are for the disposable acceptance server only.
+
+### Two-machine storage test
+
+Use two computers with Node 24, Git, the same compiled backend-core and its pg dependencies. Provision a disposable PostgreSQL database accessible over loopback, using authenticated SSH forwarding from the second computer. Keep the database private. Run `cross-host.mjs` from an empty temporary directory on each computer by its absolute path. Each invocation reads one JSON line on standard input with the local loopback `url`, a freshly generated random 32-byte hex `key` and a shared `cluster` of `qa_` followed by 16 lowercase hex digits. Supply the credentials through a pipe. Do not place them in shell arguments or logs.
+
+1. Run `seed` on A and keep stdin open when it prints READY.
+2. Run `blocked` on B. The second writer must be refused.
+3. For a clean handoff, write `release` followed by a newline to A and close its stdin. Wait for exit. For a separate connection-loss drill on a fresh cluster, write `disconnect` followed by a newline instead. Keep stdin open and wait for FENCED. This closes the seed process's own loopback proxy, checks that it refuses an attempted write and leaves the process alive.
+4. Run `resume` on B. It restores the journal and Git object, verifies the receipt and records a second edit. In the connection-loss drill, now send a final `release` line to A. A checks that it still cannot act as writer before exiting.
+5. Run `stale` then `verify` on A. The original volume must be refused. A fresh volume must recover both edits and receipts. Each `verify` generates a new directory name. Keep the original volume for `stale` and start `resume` in an empty location so an existing checkout cannot mask missing data.
+6. Dispose of the dedicated database and temporary test directories. The default drill checks application leadership and encrypted recovery.
+
+### Isolate a live primary from its standby
+
+Use only the disposable setup described below. Give the replication stream its own SSH forward independent of management access. After `ARMED`, stop only that forward. Confirm that the old database is still primary, there is no remaining replication sender, the replica is still in recovery and the original Code process prints `FENCED`. Run `degraded` against the unpromoted standby with synchronous mode enabled. Do not promote on heartbeat loss alone. Independently stop and verify the old primary before continuing the promotion and reseeding sequence. If the old node cannot be fenced, keep the standby read-only. This is a replication-path failure drill with operator intervention. It does not demonstrate automatic cross-site fencing.
+
+### Physical primary loss on two computers
+
+Use only disposable databases. Keep each database and its volume on a different computer. Establish synchronous physical replication with `remote_apply` and wait for the primary to report a streaming synchronous standby. Include `"synchronous":true` in the input for each application mount.
+
+After steps 1 and 2 send `primary-loss` to A instead of `disconnect`. Wait for `ARMED`. Terminate only the disposable primary database and wait for `FENCED`. The original application process remains alive and must reject writes. Confirm the old primary is down before promoting B. Before reseeding, run `degraded` on B with `"synchronous":true`. Admission must fail without creating the workspace directory. Seed a fresh standby on A from B, restore synchronous replication and confirm replay before resuming. Follow steps 4–6 with the promoted database. To check a second loss, remove B only after verifying both receipts. Promote the replacement and use a clean directory for a final isolated `verify`. If no synchronous standby remains, omit strict admission for this offline inspection only. Do not resume application writes until redundancy is restored.
+
+Promotion and host isolation are operator actions. A broken tunnel alone never proves that a primary is down. The test exercises two physical computers and cannot certify recovery from a whole-site partition.
+
+### Repeat the automatic partition exercise
+
+From the repository root after compiling backend-core, run the following checks with Node 24. The terminal test requires the same pinned executor image as the other local checks.
+
+```powershell
+node --test packages/backend-core/test/acceptance/code/partition-drill.test.mjs
+node packages/backend-core/test/acceptance/code/terminal-fence.mjs
+```
+
+The optional live drill needs a second trusted Mac running Docker Desktop with amd64 support. Use two test Docker engines with the PostgreSQL 17 images referenced by `two-computer.mjs`. Install Git and Node 24 on both machines. Configure a known SSH host with loopback forwarding in both directions. Run only on approved test machines. The script transfers compiled Code storage modules, PostgreSQL client dependencies and the synthetic test worker. It never uses the configured GAIA database.
+
+```powershell
+$env:GAIA_TEST_CODE_SSH_TARGET = 'qa-mac'
+$env:GAIA_TEST_CODE_REMOTE_NODE = '/absolute/path/to/node'
+$env:GAIA_TEST_CODE_PARTITION = 'two-disposable-hosts'
+node packages/backend-core/test/acceptance/code/two-computer.mjs
+```
+
+The remote Node path is optional when Node is already in the login path. An optional `GAIA_TEST_CODE_SSH_KEY` specifies the local identity file. PostgreSQL traffic uses separate loopback tunnels. Keep the management channel available. A random per-run name scopes the two fixture containers and cleanup.
+
+The drill interrupts replication while leaving the old primary alive. It requires the worker to refuse a write, verifies the candidate's database identity, replay position and clean checkpoint, stops and removes the exact primary container, verifies absence and rechecks the candidate before promoting it. Strict admission stays closed until a replacement is replaying. A second loss checks offline recovery on a fresh volume. Keep the deployment orchestrator separate. These checks cannot establish quorum between independent sites or isolate a host on an unreachable management network.

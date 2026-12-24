@@ -163,6 +163,7 @@ export const LocalAgentTokenSchema = z.object({
   type: z.literal('bearer'),
   access_token: z.string(),
   expires_in: z.literal(600),
+  socket_renewal: z.boolean().optional(),
 });
 const errors = Object.fromEntries(
   [400, 401, 403, 404, 429, 500].map((status) => [
@@ -276,6 +277,7 @@ export const sessionsContract: HttpApiContract = {
             type: 'bearer',
             access_token: 'synthetic-connection-token',
             expires_in: 600,
+            socket_renewal: true,
           }),
           ...errors,
         },

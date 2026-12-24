@@ -1930,7 +1930,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@codemirror/lang-html@npm:^6.4.12":
+"@codemirror/lang-html@npm:^6.0.0, @codemirror/lang-html@npm:^6.4.12":
   version: 6.4.12
   resolution: "@codemirror/lang-html@npm:6.4.12"
   dependencies:
@@ -1962,7 +1962,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@codemirror/lang-json@npm:^6.0.2":
+"@codemirror/lang-json@npm:^6.0.0, @codemirror/lang-json@npm:^6.0.2":
   version: 6.0.2
   resolution: "@codemirror/lang-json@npm:6.0.2"
   dependencies:
@@ -1983,6 +1983,21 @@ __metadata:
     "@lezer/common": "npm:^1.0.0"
     "@lezer/xml": "npm:^1.0.0"
   checksum: 10c0/14fe84cf5c8a43f1772963a0d24df55a0c8c59d253b0927a8409bc4be0e00e9cc26c378ef14879418c02504d087590bb55ccc1d09f393eef7e19852095df538a
+  languageName: node
+  linkType: hard
+
+"@codemirror/lang-yaml@npm:^6.0.0":
+  version: 6.1.4
+  resolution: "@codemirror/lang-yaml@npm:6.1.4"
+  dependencies:
+    "@codemirror/autocomplete": "npm:^6.0.0"
+    "@codemirror/language": "npm:^6.0.0"
+    "@codemirror/state": "npm:^6.0.0"
+    "@lezer/common": "npm:^1.2.0"
+    "@lezer/highlight": "npm:^1.2.0"
+    "@lezer/lr": "npm:^1.0.0"
+    "@lezer/yaml": "npm:^1.1.0"
+  checksum: 10c0/fd88830443a01a3753507af40a90320b5342f51eaf3b97be845bc15a91efea88ceb0668c7ac0027205bcb61d8ed1a467ece0c886f4ec63b68d31035cf1cb8935
   languageName: node
   linkType: hard
 
@@ -3028,6 +3043,7 @@ __metadata:
     "@deepgram/sdk": "npm:^5.14.0"
     "@elevenlabs/elevenlabs-js": "npm:2.78.0"
     "@eslint/js": "npm:^10.0.1"
+    "@gaia-framework/action-executor-core": "workspace:^"
     "@gaia-framework/config": "npm:0.3.1"
     "@gaia-framework/connected-device-protocol": "workspace:^"
     "@gaia-framework/mcp-runtime": "workspace:^"
@@ -3295,6 +3311,52 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@gaia-framework/code-frontend@workspace:apps/code-frontend":
+  version: 0.0.0-use.local
+  resolution: "@gaia-framework/code-frontend@workspace:apps/code-frontend"
+  dependencies:
+    "@codemirror/commands": "npm:^6.11.1"
+    "@codemirror/lang-css": "npm:^6.0.0"
+    "@codemirror/lang-html": "npm:^6.0.0"
+    "@codemirror/lang-javascript": "npm:^6.0.0"
+    "@codemirror/lang-json": "npm:^6.0.0"
+    "@codemirror/lang-yaml": "npm:^6.0.0"
+    "@codemirror/language": "npm:^6.13.1"
+    "@codemirror/state": "npm:^6.7.6"
+    "@codemirror/view": "npm:^6.42.0"
+    "@eslint/js": "npm:^10.0.1"
+    "@gaia-framework/code-preview-client": "workspace:^"
+    "@gaia-framework/core-sdk": "workspace:^"
+    "@lezer/highlight": "npm:^1.2.0"
+    "@types/react": "npm:^19.3.3"
+    "@types/react-dom": "npm:^19.3.0"
+    "@xterm/addon-fit": "npm:^0.11.0"
+    "@xterm/xterm": "npm:^6.0.0"
+    eslint: "npm:^10.16.0"
+    eslint-plugin-react-hooks: "npm:7.1.1"
+    react: "npm:^19.3.1"
+    react-dom: "npm:^19.3.1"
+    react-icons: "npm:5.7.0"
+    tslib: "npm:2.8.1"
+    typescript: "npm:5.9.3"
+    typescript-eslint: "npm:^8.74.0"
+    vite: "npm:^8.3.4"
+  languageName: unknown
+  linkType: soft
+
+"@gaia-framework/code-preview-client@workspace:^, @gaia-framework/code-preview-client@workspace:packages/code-preview-client":
+  version: 0.0.0-use.local
+  resolution: "@gaia-framework/code-preview-client@workspace:packages/code-preview-client"
+  dependencies:
+    "@gaia-framework/core-sdk": "workspace:^"
+  peerDependencies:
+    react: ^19.0.0
+  peerDependenciesMeta:
+    react:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
 "@gaia-framework/config@npm:0.3.1":
   version: 0.3.1
   resolution: "@gaia-framework/config@npm:0.3.1"
@@ -3427,6 +3489,7 @@ __metadata:
     "@eslint/js": "npm:^10.0.1"
     "@gaia-framework/auth-ui": "workspace:^"
     "@gaia-framework/browser-sdk": "workspace:^"
+    "@gaia-framework/code-preview-client": "workspace:^"
     "@livekit/components-react": "npm:2.9.24"
     "@livekit/components-styles": "npm:1.2.0"
     "@marsidev/react-turnstile": "npm:^1.6.2"
@@ -5527,6 +5590,17 @@ __metadata:
     "@lezer/highlight": "npm:^1.0.0"
     "@lezer/lr": "npm:^1.4.0"
   checksum: 10c0/3b93d05b00bca843954752487019b3a8a97c46756987e7867612cc52772b220b70c102c3ce59e57b318683383f3734fdd657f9f86bdd4689314e9a194aa63367
+  languageName: node
+  linkType: hard
+
+"@lezer/yaml@npm:^1.1.0":
+  version: 1.1.0
+  resolution: "@lezer/yaml@npm:1.1.0"
+  dependencies:
+    "@lezer/common": "npm:^1.2.0"
+    "@lezer/highlight": "npm:^1.0.0"
+    "@lezer/lr": "npm:^1.4.0"
+  checksum: 10c0/30be798dd5388914488a6001aa97872aebcf1a081f76897965e27795f7b8774476df08131e80ba3e0b8a608cf0486f836acc13b176973010c09433a8f292b3ea
   languageName: node
   linkType: hard
 
@@ -12138,6 +12212,20 @@ __metadata:
     node-fetch:
       optional: true
   checksum: 10c0/9640579d1c0f66e4a1f43d0240c2d53918341f22a03b9313f918e4e37d68144d8f0b889aaec24e61b245fa682bb72bee9e8cbc6ca680bb21358569b5ea2d9d69
+  languageName: node
+  linkType: hard
+
+"@xterm/addon-fit@npm:^0.11.0":
+  version: 0.11.0
+  resolution: "@xterm/addon-fit@npm:0.11.0"
+  checksum: 10c0/c0ce94f7e877d07e7197d15d041cc629ce2e853016400aadddc9810838ea8a26e836f87f325eba36df88c03feb72d9f13cd8c3bb41ee31e701f1058edb8553c3
+  languageName: node
+  linkType: hard
+
+"@xterm/xterm@npm:^6.0.0":
+  version: 6.0.0
+  resolution: "@xterm/xterm@npm:6.0.0"
+  checksum: 10c0/b99122553f323a65b708e5eba9903d4c5a1bcb59fe576d29d6e91a33002bccfd1b99403e1e839e1942f4952039db6d3d74ca9d65ed0399b4e9a0a5f35b8c12d9
   languageName: node
   linkType: hard
 

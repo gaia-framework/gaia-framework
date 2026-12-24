@@ -30,7 +30,7 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
-.App.light, .chat-desktop-modal.light {
+.App.light, .chat-desktop-modal.light, .code-sheet[data-bs-theme="light"] {
   color-scheme: light;
   --shell-canvas: #ffffff;
   --shell-navigation: #f7f7f8;
@@ -49,7 +49,7 @@ html, body {
   --text-color: var(--shell-text);
 }
 
-.App.dark, .chat-desktop-modal.dark {
+.App.dark, .chat-desktop-modal.dark, .code-sheet[data-bs-theme="dark"] {
   color-scheme: dark;
   --shell-canvas: #181818;
   --shell-navigation: #282828;

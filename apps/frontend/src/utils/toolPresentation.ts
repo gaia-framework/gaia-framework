@@ -75,6 +75,7 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
     item.type !== 'tool_invocation' ||
     isWorkspaceStart(item) ||
     isDeskPreparation(item.functionName) ||
+    item.functionName === 'prepare_code_task' ||
     isInteractiveAnswer(item) ||
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||

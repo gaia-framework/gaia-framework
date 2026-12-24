@@ -1,0 +1,16 @@
+---
+"@gaia-framework/action-executor-core": minor
+"@gaia-framework/local-agent": minor
+"@gaia-framework/backend-core": minor
+---
+
+Keep built-in Local Agent permissions consistent when targeting a device, including read-only repository discovery. Add opt-in managed GAIA Code sessions for a single combined backend. Installation requires explicit repository grants, a private journal and a pinned Docker runtime. Existing deployments remain disabled by default.
+
+Add a Code-only Local Agent mode for approved Git worktrees, fixed offline checks and review across paired clients.
+
+Support approved checks, reviews and maintenance with bounded Assistant schedules. Add commit-specific GitHub checks and an optional read-only task status tool for Watchers and Workflows. Revalidate access during runs and before publication.
+Renew scoped Local Agent socket credentials in place, recheck paired Code access against the current account and grants, and guard publication against concurrent remote updates. Support optional PostgreSQL admission for a single active Code host with a retained volume.
+
+Bind Code access to active GAIA sign-ins, enforce deployment approval policies and support encrypted PostgreSQL recovery checkpoints. Add local desktop agent packaging and signed update verification.
+
+Stream encrypted recovery checkpoints and Docker checkouts for larger repositories. Add paged path search and direct file access for approved Local Agent worktrees.

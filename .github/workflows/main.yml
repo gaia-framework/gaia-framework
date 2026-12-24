@@ -355,6 +355,13 @@ jobs:
       - name: Build frontend
         run: yarn workspace @gaia-framework/frontend build
 
+      - name: Check the Code workbench and shared client
+        run: |
+          yarn workspace @gaia-framework/code-frontend lint
+          yarn workspace @gaia-framework/code-frontend test
+          node --import tsx --test packages/code-preview-client/test/codeClient.test.ts
+          yarn workspace @gaia-framework/code-frontend build
+
       - name: Build admin frontend
         run: yarn workspace @gaia-framework/admin-frontend build
 
@@ -405,10 +412,10 @@ jobs:
 
       - name: Archive the tested backend build
         run: |
-          tar --exclude='packages/connected-device-protocol/dist/*.test.*' --exclude='packages/workspace-machine-protocol/dist/*.test.*' \
+          tar --exclude='packages/action-executor-core/dist/*.test.*' --exclude='packages/connected-device-protocol/dist/*.test.*' --exclude='packages/workspace-machine-protocol/dist/*.test.*' \
             -czf "$RUNNER_TEMP/backend-build.tar.gz" \
             apps/backend/build packages/backend-core/build \
-            packages/workspace-machine-protocol/dist packages/connected-device-protocol/dist packages/voice-media-runtime/dist
+            packages/workspace-machine-protocol/dist packages/connected-device-protocol/dist packages/voice-media-runtime/dist packages/action-executor-core/dist
 
       - name: Upload the tested backend build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

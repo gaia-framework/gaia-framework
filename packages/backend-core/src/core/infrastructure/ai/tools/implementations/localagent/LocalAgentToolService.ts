@@ -770,7 +770,12 @@ export class LocalAgentToolService implements ConnectedDeviceActionsService {
     timeout = 100000,
     deviceId?: string,
   ): Promise<T> {
-    return this.invoke<T>(userId, { action, payload, timeoutMs: timeout, deviceId });
+    // Targeted commands enter the device queue before WebSocket authorization.
+    // Carry the same permission for built-in tools through both boundaries.
+    return this.invoke<T>(userId, {
+      action, payload, timeoutMs: timeout, deviceId,
+      requiredPermission: this.permissionForAction(action),
+    });
   }
 
   private async resolveInvocationSession(

@@ -23,6 +23,21 @@ describe("LocalAgentToolService", () => {
     sandbox.restore();
   });
 
+  it("carries the built-in permission into the targeted device queue", async () => {
+    const invoke = sandbox.stub().resolves({ cwd: ".", files: [], content: "Calendar" });
+    const service = new LocalAgentToolService({} as never, { info: sandbox.stub() } as never,
+      undefined, undefined, undefined, { invoke });
+    const file = { deviceId: "pc", path: "README.md" };
+    await service.getCurrentWorkingDirectory("user", "pc");
+    await service.listFiles(file, "user");
+    await service.readFile(file, "user");
+    await service.writeFile({ ...file, content: "updated" }, "user");
+    await service.executeShellCommand({ deviceId: "pc", command: "pwd" }, "user");
+    await service.typeText({ deviceId: "pc", text: "test" }, "user");
+    expect(invoke.getCalls().map(call => call.args[1].requiredPermission))
+      .to.deep.equal(["read", "read", "read", "write", "shell", "gui"]);
+  });
+
   it("sends local actions with invocation ids and waits for results", async () => {
     sandbox.useFakeTimers({ toFake: ["Date"] });
     const coordinator = {

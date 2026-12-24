@@ -1,0 +1,213 @@
+# GAIA Local Agent on macOS
+
+Local pilot for macOS 14 or newer. The menu app launches the existing Framework
+single executable. It is independent of the Assistant and GAIA Code applications.
+The installer contains no scripts that start a service, collect credentials or
+modify login settings.
+
+## Build and verify without installing
+
+Run these commands from `apps/local-agent` on a Mac with Xcode. Build the SEA
+from this checkout first, as described in the app README. The selected host
+architecture must match the executable. Use a new output path for each build.
+
+```sh
+bash installers/macos/package.sh dist/sea/gaia-local-agent 1.0.0 /tmp/Agent.pkg
+pkgutil --expand-full /tmp/Agent.pkg /tmp/Agent-inspection
+codesign --verify --deep --strict "/tmp/Agent-inspection/Payload/GAIA Local Agent.app"
+xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" \
+  tray/macos/AgentIPC.swift tray/macos/CodeGrant.swift tray/macos/Reconnect.swift \
+  tray/macos/AgentTests.swift -o /tmp/AgentTests
+codesign -f -s - --identifier org.gaiaframework.LocalAgentProbe /tmp/AgentTests
+/tmp/AgentTests
+```
+
+Local builds use ad hoc app signatures. The package is unsigned. Tests use
+anonymous XPC endpoints with synthetic peer identities and exercise protocol
+negotiation, a mismatched user, an untrusted client and an untrusted service.
+Temporary connection tests use an in-memory vault. Validate actual Keychain
+access on a signed build separately.
+They do not register login items or use any personal credentials.
+
+The optional `--release` argument requires Developer ID Application and
+Installer identities in `GAIA_APP_IDENTITY` and `GAIA_INSTALLER_IDENTITY`, and
+an existing Keychain profile in `GAIA_NOTARY_PROFILE`. This signs the binaries,
+submits the package to Apple, staples the result and checks Gatekeeper. Use
+only in an approved release. The runtime alone receives the JIT entitlement.
+No release credentials are required for local inspection.
+
+## Rehearse payload replacement without installing
+
+Build two increasing versions in separate files, then run the following as an ordinary user from the app directory.
+
+```sh
+bash installers/macos/test-payloads.sh /tmp/Agent-0.2.0.pkg /tmp/Agent-0.2.1.pkg
+```
+
+The test creates a temporary APFS sparse image, verifies each expanded app and embedded runtime, checks the replacement, forces a version mismatch, restores the baseline and removes the app from its test location. Independent state and sibling data must survive. The image is ejected on exit. This does not register a package receipt, install a service, enable automatic rollback or verify Gatekeeper trust. Separately qualify the real Installer on a clean disposable Mac with the release identities.
+
+## User control
+
+Open **GAIA Local Agent** directly to start the menu. One host runs per
+signed-in user. **Connect read-only repository** asks you to choose a local
+Git root, enter an HTTPS API endpoint ending in `/api/v1` and provide an
+existing device key for that deployment. Confirm the resolved path and server.
+Only select a repository whose entire contents may be read, including hidden
+and untracked files. Read-only connections disable terminal, GUI and write access.
+Connections are temporary by default. Disconnecting interrupts access.
+It does not revoke the server-side device enrollment.
+
+## Reconnect on open
+
+The service retries temporary transport errors while it runs. A failed
+device key or revoked grant requires attention. Check the server and
+enrollment before retrying. No prompt, shell input or approval is replayed.
+
+On a signed build, select **Save in Keychain and reconnect on open**
+to remember one device connection after registration. This is separate
+from **Enable at login**, which controls only whether the menu starts.
+The key is kept in a nonsynchronizing, device-only Keychain item and
+requires an unlocked Mac. If Keychain is unavailable, the grant is
+revoked or reissued, or a folder has been replaced, automatic connection
+pauses. Choose **Resume saved connection** to recheck or **Forget saved
+connection** before pairing again. **Disconnect and forget** disables
+reconnect and removes the saved credential. If Keychain removal fails,
+unlock it and retry removal. Quitting alone retains the saved credential.
+
+## If the Code helper crashes
+
+For an opted-in Code connection that already registered, the menu may
+restart the helper after an unexpected crash signal. It waits 2, 8 and
+30 seconds for up to three attempts per connection. Successful automatic
+registrations do not reset that limit. Use **Cancel restart** to pause,
+then **Resume saved connection** once you have checked the host.
+
+Before each restart the menu verifies the signed package and bundled
+helper, checks the same Keychain profile and device ID, and revalidates
+the exact grant, repository, Git directory and worktree parent. Missing,
+revoked or reissued grants require review. Read-only and temporary
+connections, manual stops, normal exits, startup errors and permanent
+authentication failures do not trigger crash recovery. An interrupted
+task still requires a separate decision in GAIA Code.
+
+GAIA Code can query the agent’s version and last lifecycle
+state or request a check for a new release over XPC. Both endpoints require the
+same OS user, trusted Apple signing chain, matching team and expected signed
+bundle identifier. No file, command or token operations are exported. Manual
+and ad hoc launches remain available without the XPC service.
+
+## Code worktree grants
+
+1. With the agent disconnected, select **Grant Code repository**. Choose a
+   trusted Git root, then a separate private folder for worktrees. Enter a
+   lowercase grant name and an existing local branch. An optional fixed check
+   requires a pre-pulled Docker image pinned by SHA-256. Leave both fields
+   empty to disable commands. Never put credentials in these fields.
+2. Review the resolved paths and branch before confirming. The menu invokes
+   its packaged CLI directly. Each grant has a private configuration under
+   `~/Library/Application Support/org.gaiaframework.LocalAgent/Code/<name>/grants.json`.
+   Keep this directory and its signing keys private.
+3. Follow the [Local Agent linking steps](../../../../docs/proposals/gaia-code-local.md#work-on-a-repository-through-a-paired-local-agent)
+   with that configuration. Link the approved owner and registered device
+   on the trusted host. The preview requires a trusted local Git installation
+   and a trusted repository. Grant creation alone does not start a connection.
+4. Choose the grant in the menu, select **Connect for Code**, and review
+   the server and access again. Only signed Code actions are registered.
+   Worktree edits and approved Git changes are possible. Unrestricted shell
+   and desktop control remain unavailable.
+5. Disconnect and select **Revoke grant** to reject future operations.
+   Remove the matching backend target separately. Worktrees, signatures
+   and audit records remain on disk. Re-authorizing requires a new link.
+
+For a disposable end-to-end smoke test, pass the absolute path of a locally
+built CLI and a throwaway Git repository with a `develop` commit to
+`/tmp/AgentTests`. It creates and revokes a grant under a temporary folder.
+
+## Adopt a command-line grant
+
+Stop the CLI and its startup mechanism first. In the disconnected menu, select
+**Adopt existing Code grant**. Select a private folder that contains a single
+CLI-created grants.json with a lowercase handle. Confirm the repository,
+worktree folder, branch and optional fixed command. Connect separately.
+
+The menu registers a private reference and fingerprint under the handle. It
+keeps the original configuration, signing key, worktrees, operation lease,
+audit log and nonce journal in place. It never copies an enrollment, resets a
+journal, enables startup or saves a credential during adoption. A conflicting
+name, active grant lease, replaced key or reissued configuration fails closed.
+Revoking an adopted grant affects the CLI as well. Keep the original folder
+private. If it moves, a new registration is needed. This does not import
+another app’s device enrollment or disable administrator-managed services.
+
+## Independent updates
+
+Use the [shared release format](../UPDATE.md). For a self-updating package,
+provide all three build inputs before signing the agent app.
+
+| Variable | Value |
+| --- | --- |
+| GAIA_UPDATE_KEY | Path to the trusted public P-256 key in SPKI DER form |
+| GAIA_UPDATE_URL | Fixed HTTPS directory for the channel and Mac architecture |
+| GAIA_UPDATE_CHANNEL | stable or preview |
+
+The build embeds the public key in the signed app. Keep the private release
+key off the build host. Upload only a finalized, signed and stapled agent.pkg
+and its signed metadata when authorized. A managed installation omits all
+three inputs and uses its OS management channel exclusively. An ad hoc build
+cannot opt into a feed even if built with these inputs.
+
+Select **Check for updates** or enable **Check daily**. A signed paired desktop
+app can also ask the menu to check. Concurrent checks coalesce and background
+requests are throttled to one per five minutes. They cannot install software.
+The menu requires idle, disconnected operation and explicit confirmation.
+Stop work in other accounts before continuing. The menu rechecks the manifest,
+rejects redirects, verifies the size (up to 512 MiB), SHA-256, matching
+Developer ID Installer team and Gatekeeper assessment, then opens Apple
+Installer. The user approves installation there. Worktrees and private state
+stay outside the package. Updates do not change reconnect preferences.
+
+### Managed Mac policies
+
+The menu honors forced preferences in the `org.gaiaframework.LocalAgent`
+domain. An ordinary preference cannot enable or change a policy.
+
+| Preference | Value | Effect |
+| --- | --- | --- |
+| GAIAExternalUpdates | Boolean true | Leave checks and installation to the administrator. |
+| GAIAMinimumVersion | Three-part version, e.g. 1.0.2 | Require this version before making a grant or starting a new connection. |
+| GAIAPinnedVersion | Three-part version | Offer installation of only that exact release. |
+| GAIAMaintenanceWindow | Local HH:mm-HH:mm, e.g. 22:00-01:00 | Allow handoff to Installer from the start minute until the end minute, excluding the end. |
+
+After a maintenance window opens, choose **Check for updates** again. The menu
+rechecks policy after consent, before download and before opening Installer.
+Only the OS decides when installation completes. For managed rollouts, omit
+the update feed at build time and enforce the package version via MDM.
+The pin never authorizes a rollback. Invalid pins or windows block handoff.
+
+An authentic release can raise the minimum for future connections. The
+menu saves the signed manifest and signature in per-user preferences for
+the channel and verifies them again when offline. Expiration prevents
+installation and never lowers an existing minimum. Existing work can
+finish, and disconnect, forget and revoke remain available. A damaged
+record or a signing key change blocks new connections pending administrator
+review. The local record is advisory across account resets. Use managed
+policy or server access controls for mandatory enforcement across users.
+
+To test the verifier with a disposable unsigned package on a Mac, run
+
+~~~sh
+xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" \
+  tray/macos/AgentIPC.swift tray/macos/CodeGrant.swift tray/macos/AgentUpdate.swift \
+  tray/macos/UpdatePolicy.swift tray/macos/UpdateTests.swift -o /tmp/UpdateTests
+/tmp/UpdateTests /tmp/Agent.pkg
+~~~
+
+For the optional loopback download test, use a new private folder containing
+only agent.pkg. Serve it on 127.0.0.1, pass its port as the second argument,
+and stop the test server when finished. The probe creates ephemeral signed
+metadata and expects the unsigned installer to be rejected before handoff.
+
+Release qualification still requires a real Developer ID installation, a
+signed XPC and Keychain test, coordinated multi-user job drain and recovery
+testing. There is no automatic post-install rollback or cross-account drain
+in this pilot. Do not distribute a pilot build.

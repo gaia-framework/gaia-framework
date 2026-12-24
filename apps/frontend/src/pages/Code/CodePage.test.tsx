@@ -1,0 +1,219 @@
+import { latestCodeDraft } from './codeDraft';
+import { Sessions } from './Sessions';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { test, expect, vi } from 'vitest';
+import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
+import { SessionManager } from './CodePage';
+
+const caps: CodeCapabilities = {
+  enabled: true,
+  version: 1,
+  canCreate: true,
+  canReview: true,
+  targets: [{ id: 'calendar', name: 'Calendar', branch: 'develop', host: 'Local Docker' }],
+};
+const row = {
+  id: 'c',
+  title: 'Timezone task',
+  version: 1,
+  state: 'running',
+  branch: 'develop',
+  repository: 'Calendar',
+  host: 'Docker',
+  model: 'fixture',
+};
+
+test('starts a task, recovers the returned session and stops by version', async () => {
+  const calls: string[] = [];
+  let state = 'running';
+  const api = new CodeClient({
+    request: async (path, init) => {
+      if (init.method === 'POST') {
+        calls.push(path);
+        const body = JSON.parse(String(init.body));
+        expect(body.requestId).toBeTruthy();
+        if (path.endsWith('/stop')) {
+          expect(body.version).toBe(1);
+          state = 'stopped';
+        } else {
+          expect(body.targetId).toBe('calendar');
+          expect(body.prompt).toBe('Fix zone');
+        }
+      }
+      return Response.json(
+        init.method === 'GET' && path.endsWith('/sessions') ? { sessions: [] } : { ...row, state },
+      );
+    },
+  });
+  render(<SessionManager api={api} caps={caps} />);
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Fix zone' } });
+  fireEvent.click(screen.getByText('Start task'));
+  fireEvent.click(await screen.findByText('Stop task'));
+  await screen.findByText(/stopped ·/);
+  expect(calls).toEqual(['/code/sessions', '/code/sessions/c/stop']);
+});
+
+test('only reviewable sessions offer follow-up and uncertain requests retain their retry ID', async () => {
+  const turn = vi.fn().mockResolvedValue({ ...row, version: 3 });
+  turn.mockRejectedValueOnce(new Error('offline'));
+  const inspection = {
+    ...row,
+    state: 'review',
+    version: 2,
+    review: { diff: '+ calendar', checks: [{ name: 'DST', status: 'passed', output: 'OK' }] },
+  };
+  const api = new CodeClient({
+    request: async (path) =>
+      Response.json(path.endsWith('/sessions') ? { sessions: [inspection] } : inspection),
+  });
+  api.turn = turn;
+  render(<SessionManager api={api} caps={{ ...caps, canCreate: false }} />);
+  fireEvent.click(await screen.findByText('Timezone task'));
+  await screen.findByText('+ calendar');
+  fireEvent.change(screen.getByLabelText('Follow-up'), { target: { value: 'Check' } });
+  fireEvent.click(screen.getByRole('button', { name: /Timezone task/ }));
+  expect(screen.getByLabelText('Follow-up')).toHaveValue('Check');
+  fireEvent.click(screen.getByText('Send follow-up'));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByText('Send follow-up'));
+  await waitFor(() => expect(turn).toHaveBeenCalledTimes(2));
+  expect(turn.mock.calls[0]).toEqual(turn.mock.calls[1]);
+});
+test('follows escaped opaque cursors and keeps only the latest task', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ sessions: [row], next: '2026-12-23T00:00:00.000Z|one' }))
+    .mockResolvedValueOnce(
+      Response.json({
+        sessions: [
+          { ...row, version: 3 },
+          { ...row, id: 'd' },
+        ],
+      }),
+    );
+  const api = new CodeClient({ request });
+  expect((await api.list()).map((s) => s.version)).toEqual([3, 1]);
+  expect(request.mock.calls[1][0]).toBe('/code/sessions?cursor=2026-12-23T00%3A00%3A00.000Z%7Cone');
+  const cycle = new CodeClient({ request: async () => Response.json({ sessions: [row], next: 'same' }) });
+  await expect(cycle.list()).rejects.toThrow('cursor');
+});
+test('keeps the Assistant conversation filter across all Code pages', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ sessions: [], next: '2000|one' }))
+    .mockResolvedValueOnce(Response.json({ sessions: [row] }));
+  const api = new CodeClient({ request });
+  expect(await api.list(undefined, 'a&b')).toEqual([row]);
+  expect(request.mock.calls.map(([path]) => path)).toEqual([
+    '/code/sessions?origin=a%26b',
+    '/code/sessions?origin=a%26b&cursor=2000%7Cone',
+  ]);
+});
+test('finds archived work by Code project and returns updated tasks to active groups', () => {
+  const org = {
+    version: 1,
+    projects: [{ id: 'p', name: 'Dates', pinned: false }],
+    items: [{ sessionId: 'c', projectId: 'p', pinned: false, archivedVersion: 1 }],
+  };
+  const record = { ...row, state: 'review' as const, updatedAt: '2026-12-23T00:00:00Z' };
+  const page = (version: number) => (
+    <Sessions org={org} list={[{ ...record, version }]} select={() => {}} busy={false} />
+  );
+  const ui = render(page(1));
+  expect(screen.getByText('Archived · 1').closest('details')).not.toHaveAttribute('open');
+  fireEvent.change(screen.getByLabelText('Search Code tasks'), { target: { value: 'dates' } });
+  expect(screen.getByText('Timezone task')).toBeVisible();
+  ui.rerender(page(2));
+  expect(screen.getByText('Recent · 1')).toBeVisible();
+  expect(screen.queryByText('Archived · 1')).toBeNull();
+});
+test('reconnect restores an authorized task using reads only', async () => {
+  let offline = true;
+  const api = new CodeClient({
+    request: async (path, init) => {
+      expect(init.method).toBe('GET');
+      if (offline) return Response.json({}, { status: 503 });
+      return Response.json(path.endsWith('/sessions') ? { sessions: [row] } : { ...row, state: 'stopped' });
+    },
+  });
+  const mounted = render(<SessionManager api={api} caps={caps} initial="c" />);
+  await screen.findByText(/Retrying automatically/);
+  offline = false;
+  fireEvent(window, new Event('online'));
+  await screen.findByText(/stopped ·/);
+  expect(screen.queryByText(/Retrying automatically/)).toBeNull();
+  mounted.unmount();
+});
+
+test('offers an editable draft only from completed Code tools on the most recent turn', () => {
+  const id = 'a'.repeat(64);
+  const task = 'Fix tests';
+  const tool = {
+    type: 'tool_invocation',
+    toolInvocationId: 'call',
+    toolId: 'gaiaCodeDelegation',
+    functionName: 'prepare_code_task',
+    status: 'completed',
+    displayResult: { value: { id, status: 'draft', task } },
+  } as const;
+  const turn = { role: 'assistant', content: [tool] } as Parameters<typeof latestCodeDraft>[0][number];
+  expect(latestCodeDraft([turn])).toEqual({ id, task });
+  expect(latestCodeDraft([turn, { role: 'user', content: [] }])).toBeUndefined();
+  expect(latestCodeDraft([{ ...turn, role: 'user' }])).toBeUndefined();
+  expect(
+    latestCodeDraft([{ ...turn, content: [{ ...tool, toolId: 'other' }] }] as (typeof turn)[]),
+  ).toBeUndefined();
+});
+test('requires a target and reuses the original chat draft identity after a transport failure', async () => {
+  const draft = { id: 'b'.repeat(64), task: 'Fix tests' };
+  const create = vi.fn().mockRejectedValue(new Error('offline'));
+  const api = { list: async () => [], create } as unknown as CodeClient;
+  render(<SessionManager api={api} caps={caps} origin="chat" draft={draft} />);
+  const start = screen.getByText('Start task');
+  expect(start).toBeDisabled();
+  expect(screen.getByLabelText('Task')).toHaveValue(draft.task);
+  fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'calendar' } });
+  fireEvent.click(start);
+  await screen.findByRole('alert');
+  fireEvent.click(start);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[0][0]).toMatchObject({
+    requestId: 'draft-' + draft.id,
+    origin: 'chat',
+    targetId: 'calendar',
+    prompt: draft.task,
+  });
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+});
+
+test('keeps a manual request identity after closing the chat panel during an uncertain launch', async () => {
+  const input = { task: 'Inspect tests', targetId: 'calendar', model: 'fixture' };
+  const create = vi.fn().mockRejectedValue(new Error('network lost'));
+  const api = { list: async () => [], create } as unknown as CodeClient;
+  const request = { current: null };
+  const client = { ...caps, model: 'fixture', models: ['fixture', 'alternate'] };
+  const open = () =>
+    render(<SessionManager api={api} caps={client} manual={input} origin="chat" request={request} />);
+  const mounted = open();
+  fireEvent.click(screen.getByText('Start task'));
+  await screen.findByRole('alert');
+  mounted.unmount();
+  const again = open();
+  expect(screen.getByLabelText('Task')).toHaveValue(input.task);
+  expect(screen.getByLabelText('Repository')).toHaveValue(input.targetId);
+  fireEvent.click(screen.getByText('Start task'));
+  await screen.findByRole('alert');
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+  again.unmount();
+  render(
+    <SessionManager
+      api={api}
+      caps={{ ...client, targets: [] }}
+      manual={input}
+      origin="chat"
+      request={request}
+    />,
+  );
+  expect(screen.getByText('Start task')).toBeDisabled();
+});

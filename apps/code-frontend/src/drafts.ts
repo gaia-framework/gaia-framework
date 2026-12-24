@@ -1,0 +1,90 @@
+import type { CodeClient } from '@gaia-framework/code-preview-client';
+
+type Submission = {
+  id: string;
+  prompt: string;
+  target: string;
+  model: string;
+  version: number;
+  attempt?: string;
+  override?: string;
+  expectedBase?: string;
+};
+
+export type TaskRequest = Submission & { requestId: string };
+
+// A lost reply may outlive the run. Replay the original route and preconditions
+// so that a queued prompt can never silently become a second, independent turn.
+export function prepareTask(
+  previous: TaskRequest | undefined,
+  input: Submission,
+  newId: () => string,
+): TaskRequest {
+  if (
+    previous &&
+    previous.id === input.id &&
+    previous.target === input.target &&
+    previous.prompt === input.prompt &&
+    previous.model === input.model
+  )
+    return previous;
+  return { ...input, requestId: newId() };
+}
+
+export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
+  const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
+  if (!id)
+    return api.create({ requestId, targetId: target, expectedBase, model: model || undefined, prompt });
+  const turn = { version, requestId, prompt, model: override };
+  return attempt ? api.queue(id, { ...turn, attempt }) : api.turn(id, turn);
+}
+
+export type EditBuffer = { file: { path: string; content: string; revision: string }; value: string };
+export function modified(b: EditBuffer) {
+  return b.file.content !== b.value || b.file.revision === 'new';
+}
+
+interface WorkDraft {
+  scope?: string;
+  sessionId: string;
+  target: string;
+  model: string;
+  prompt: string;
+  files: EditBuffer[];
+  taskRequest?: TaskRequest;
+}
+
+// One tab, one interrupted workspace. No persistent storage, commands or approval state.
+export class InterruptedDraft {
+  private saved?: WorkDraft;
+  keep(input: WorkDraft) {
+    this.clear();
+    if (!input.scope || !input.target) return;
+    const files = input.sessionId ? input.files.filter(modified) : [];
+    if (input.prompt || files.length) this.saved = { ...input, files };
+  }
+  get pending() {
+    return !!this.saved;
+  }
+  clear() {
+    this.saved = undefined;
+  }
+  async recover(
+    scope: string | undefined,
+    targets: readonly string[],
+    read: (id: string) => Promise<{ targetId?: string } | undefined>,
+    signal: AbortSignal,
+  ) {
+    const saved = this.saved;
+    if (!saved || signal.aborted) return;
+    if (!scope || saved.scope !== scope || !targets.includes(saved.target)) {
+      this.clear();
+      return;
+    }
+    const session = saved.sessionId ? await read(saved.sessionId) : undefined;
+    if (signal.aborted || this.saved !== saved) return;
+    this.clear();
+    if (saved.sessionId && session?.targetId !== saved.target) return;
+    return saved;
+  }
+}

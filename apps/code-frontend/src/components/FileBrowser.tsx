@@ -1,0 +1,114 @@
+import { useMemo, useState } from 'react';
+import type { useFilePage } from './useFilePage';
+import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiList } from 'react-icons/fi';
+
+type Folder = { children: Map<string, Folder>; items: string[] };
+const folder = (): Folder => ({ children: new Map(), items: [] });
+function group(paths: string[]) {
+  const root = folder();
+  for (const path of paths) {
+    let parent = root;
+    for (const name of path.split('/').slice(0, -1)) {
+      if (!parent.children.has(name)) parent.children.set(name, folder());
+      parent = parent.children.get(name)!;
+    }
+    parent.items.push(path);
+  }
+  return root;
+}
+type Props = ReturnType<typeof useFilePage> & {
+  ready: boolean;
+  open: (p: string) => void;
+};
+export function FileBrowser({
+  files,
+  find,
+  query,
+  ready,
+  open,
+  offset,
+  loading,
+  next,
+  back,
+  error,
+  retry,
+}: Props) {
+  const [tree, toggle] = useState(true);
+  const result = useMemo(
+    () => files.filter((p) => p.toLowerCase().includes(find.toLowerCase())),
+    [files, find],
+  );
+  const root = useMemo(() => group(result), [result]);
+  const nested = tree && !find;
+  function entry(path: string) {
+    return (
+      <button disabled={!ready || loading || !!error} title={path} key={path} onClick={() => open(path)}>
+        <FiFileText />
+        <span>{nested ? path.split('/').pop() : path}</span>
+      </button>
+    );
+  }
+  function render(node: Folder) {
+    return (
+      <>
+        {Array.from(node.children, ([name, child]) => (
+          <details key={name}>
+            <summary>
+              <FiFolder />
+              {name}
+            </summary>
+            <div>{render(child)}</div>
+          </details>
+        ))}
+        {node.items.map(entry)}
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="ops file-filter">
+        <input
+          type="search"
+          aria-label="Filter files"
+          maxLength={512}
+          placeholder="Search all files"
+          value={find}
+          onChange={(e) => query(e.target.value)}
+        />
+        <button disabled={!!find} title={tree ? 'List files' : 'Show folders'} onClick={() => toggle(!tree)}>
+          {tree ? <FiList /> : <FiFolder />}
+        </button>
+      </div>
+      <nav key={offset} aria-busy={loading} aria-label="Repository files" className="file-browser">
+        {nested ? render(root) : result.map(entry)}
+        {!result.length && !error && !loading && (
+          <small>{find ? 'No matching paths' : 'No files to display'}</small>
+        )}
+      </nav>
+      {(error || loading || back || next) && (
+        <div className="ops file-pager" role="status">
+          {error ? (
+            <>
+              <small>{error}</small>
+              <button onClick={retry}>Retry</button>
+            </>
+          ) : (
+            <>
+              <button aria-label="Previous files" disabled={!back || loading} onClick={back}>
+                <FiChevronLeft />
+              </button>
+              <small>
+                {loading
+                  ? 'Loading files…'
+                  : (offset + 1).toLocaleString() + '–' + (offset + files.length).toLocaleString() + ' files'}
+              </small>
+              <button aria-label="Next files" disabled={!next || loading} onClick={next}>
+                <FiChevronRight />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

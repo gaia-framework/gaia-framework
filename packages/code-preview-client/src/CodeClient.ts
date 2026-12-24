@@ -1,0 +1,402 @@
+export * from './browserAccess';
+export * from './diff';
+export type Scope = 'branch' | 'last' | 'committed' | 'uncommitted' | 'staged' | 'unstaged';
+export interface Organization {
+  version: number;
+  projects: { id: string; name: string; pinned: boolean }[];
+  items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
+}
+export interface Discussion {
+  messages: { question: string; answer: string }[];
+}
+export interface ShellOutput {
+  id: string;
+  revision: string;
+  sequence: number;
+  output: string;
+  data?: string;
+  offset?: number;
+}
+import type { Transport, RequestOptions } from '@gaia-framework/core-sdk';
+
+export interface CodeRoutine {
+  recentRuns?: {
+    id: string;
+    state: string;
+    updatedAt: string;
+    savedChecks: 'passed' | 'failed' | 'unknown';
+  }[];
+  id: string;
+  name: string;
+  targetId: string;
+  model: string;
+  revision: string;
+  prompt: string;
+  kind: 'checks' | 'review' | 'maintenance';
+  schedule?: { id: string; nextAt: string; intervalMinutes: number; remaining: number };
+}
+export interface HostedChecks {
+  sha: string;
+  state: 'pending' | 'passed' | 'failed' | 'unknown';
+  checks: Array<{ name: string; status: 'pending' | 'passed' | 'failed' | 'unknown' | 'skipped' }>;
+  truncated: boolean;
+}
+export interface CodeCapabilities {
+  routines?: boolean;
+  chatDelegation?: boolean;
+  statusTools?: boolean;
+  statusAlerts?: boolean;
+  statusWorkflows?: boolean;
+  ci?: boolean;
+  enabled: boolean;
+  version: 1;
+  canCreate: boolean;
+  canPair?: boolean;
+  draftScope?: string;
+  interactive?: boolean;
+  model?: string;
+  models?: string[];
+  actions?: string[];
+  reviewScopes?: boolean;
+  turnModels?: boolean;
+  worktreeStatus?: boolean;
+  projects?: boolean;
+  archive?: boolean;
+  sideChat?: boolean;
+  vt?: boolean;
+  canReview: boolean;
+  targets: Array<{
+    id: string;
+    name: string;
+    host: string;
+    branch: string;
+    local?: boolean;
+    shell?: boolean;
+    interactive?: boolean;
+  }>;
+}
+export interface CodeSummary {
+  id: string;
+  title: string;
+  repository: string;
+  targetId?: string;
+  host: string;
+  branch: string;
+  origin?: string;
+  draftId?: string;
+  model: string;
+  state: 'queued' | 'running' | 'stopping' | 'review' | 'blocked' | 'failed' | 'stopped';
+  version: number;
+  updatedAt: string;
+}
+export interface CodeEvidence {
+  revision: string;
+  base?: string;
+  diff: string;
+  truncated: boolean;
+  files?: Array<{ path: string; status: string; previous?: string }>;
+  checks: Array<{ name: string; status: 'passed' | 'failed' | 'unknown'; output: string }>;
+}
+export interface CodeSession extends CodeSummary {
+  routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
+  review?: CodeEvidence;
+  attempt?: string;
+  queuedPrompt?: string;
+  queuedModel?: string;
+  interruptedBase?: string;
+  initial?: CodeEvidence;
+  destination?: string;
+  github?: boolean;
+  pullRequest?: string;
+  commitSha?: string;
+  commitRevision?: string;
+  pushed?: string;
+  history?: Array<{ model?: string; prompt: string; summary?: string }>;
+  checkpoints?: string[];
+  comments?: Array<{ body: string; path?: string; line?: number; revision: string }>;
+  message?: string;
+}
+
+function sessionPath(id: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new TypeError('Invalid session identifier');
+  return '/code/sessions/' + id;
+}
+
+export class CodeClient {
+  constructor(private readonly transport: Transport) {}
+
+  async capabilities(options?: RequestOptions): Promise<CodeCapabilities | null> {
+    const result = await this.request('/code/capabilities', undefined, options);
+    if ([401, 403, 404].includes(result.status)) return null;
+    if (!result.ok) throw new Error('Cannot check Code availability');
+    const data = await result.json();
+    return data?.enabled === true &&
+      data.version === 1 &&
+      Array.isArray(data.targets) &&
+      typeof data.canCreate === 'boolean' &&
+      typeof data.canReview === 'boolean'
+      ? data
+      : null;
+  }
+
+  async list(options?: RequestOptions, origin?: string): Promise<CodeSummary[]> {
+    const rows = new Map<string, CodeSummary>();
+    let cursor: string | undefined;
+    do {
+      const query = new URLSearchParams();
+      if (origin !== undefined) query.set('origin', origin);
+      if (cursor) query.set('cursor', cursor);
+      const path = '/code/sessions' + (query.size ? '?' + query.toString() : '');
+      const page: { sessions: CodeSummary[]; next?: string } = await this.read(path, undefined, options);
+      for (const row of page.sessions)
+        if ((rows.get(row.id)?.version ?? -1) < row.version) rows.set(row.id, row);
+      if (page.next && (typeof page.next !== 'string' || (cursor && page.next >= cursor)))
+        throw new Error('Invalid session cursor');
+      cursor = page.next;
+    } while (cursor);
+    return Array.from(rows.values());
+  }
+
+  get(id: string, options?: RequestOptions) {
+    return this.read<CodeSession>(sessionPath(id), undefined, options);
+  }
+
+  inspectLocal(target: string) {
+    return this.read<{ base: string; changed: number; paths: string[]; check: boolean }>(
+      '/code/repositories/status?target=' + encodeURIComponent(target),
+    );
+  }
+  location(id: string) {
+    return this.read<{ directory: string }>(sessionPath(id) + '/location');
+  }
+  create(
+    input: {
+      requestId: string;
+      targetId: string;
+      expectedBase?: string;
+      prompt: string;
+      model?: string;
+      origin?: string;
+    },
+    options?: RequestOptions,
+  ) {
+    return this.read<CodeSession>('/code/sessions', input, options);
+  }
+
+  freshness(id: string, signal?: AbortSignal) {
+    return this.read<{ current: boolean; version: number }>(sessionPath(id) + '/freshness', undefined, {
+      signal,
+    });
+  }
+  turn(
+    id: string,
+    input: { model?: string; requestId: string; version: number; prompt: string },
+    options?: RequestOptions,
+  ) {
+    return this.read<CodeSession>(sessionPath(id) + '/turns', input, options);
+  }
+
+  queue(
+    id: string,
+    input: { model?: string; requestId: string; version: number; attempt: string; prompt: string },
+  ) {
+    return this.read<CodeSession>(sessionPath(id) + '/queue', input);
+  }
+  async watch(id: string, signal: AbortSignal, receive: (session: CodeSession) => void) {
+    const response = await this.request(sessionPath(id) + '/stream', undefined, { signal });
+    if (!response.ok || !response.body) return;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    try {
+      while (!signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buffer += value;
+        if (!buffer.includes('\n\n')) continue;
+        buffer = buffer.slice(buffer.lastIndexOf('\n\n') + 2);
+        const current = await this.get(id, { signal });
+        if (signal.aborted) return;
+        receive(current);
+        if (current.state !== 'running') return;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+  stop(
+    id: string,
+    input: { requestId: string; version: number; attempt?: string },
+    options?: RequestOptions,
+  ) {
+    return this.read<CodeSession>(sessionPath(id) + '/stop', input, options);
+  }
+
+  organization(body?: {
+    version: number;
+    action: string;
+    sessionId?: string;
+    projectId?: string | null;
+    name?: string;
+    pinned?: boolean;
+    archived?: boolean;
+    sessionVersion?: number;
+  }) {
+    return this.read<Organization>('/code/projects', body);
+  }
+  compare(id: string, scope: Scope, signal?: AbortSignal) {
+    return this.read<CodeEvidence>(sessionPath(id) + '/diff?scope=' + encodeURIComponent(scope), undefined, {
+      signal,
+    });
+  }
+  discussion(id: string, body?: { question: string; requestId: string }) {
+    return this.read<Discussion>(sessionPath(id) + '/side', body);
+  }
+  routines() {
+    return this.read<{ routines: CodeRoutine[] }>('/code/routines');
+  }
+  runRoutine(item: CodeRoutine, requestId: string) {
+    return this.read<CodeSession>('/code/routines', { id: item.id, revision: item.revision, requestId });
+  }
+  scheduleRoutine(
+    item: CodeRoutine,
+    requestId: string,
+    decision: { intervalMinutes: number; limit: number } | { cancel: string },
+  ) {
+    return this.read<{ routines: CodeRoutine[] }>('/code/schedules', {
+      id: item.id,
+      revision: item.revision,
+      requestId,
+      ...decision,
+    });
+  }
+  async hostedChecks(id: string, sha: string) {
+    const report = await this.read<HostedChecks>(sessionPath(id) + '/ci');
+    if (report.sha !== sha) throw Error('Publication changed');
+    return report;
+  }
+  pairedSessions(disconnectId?: string) {
+    return this.read<{ devices: { id: string; expiresAt: string }[] }>(
+      '/code/devices',
+      disconnectId ? { id: disconnectId } : undefined,
+    );
+  }
+  pair() {
+    return this.read<{ code: string; expiresAt: string }>('/code/pairings', {});
+  }
+  exchange(code: string) {
+    return this.read<{ token: string; expiresAt: string }>('/code/exchange', { code });
+  }
+  logout() {
+    return this.read('/code/logout', {});
+  }
+  action(
+    id: string,
+    body: {
+      version: number;
+      requestId: string;
+      action: string;
+      revision: string;
+      body?: string;
+      path?: string;
+      line?: number;
+      hunk?: string;
+      checkpoint?: string;
+    },
+  ) {
+    return this.read<CodeSession>(sessionPath(id) + '/actions', body);
+  }
+  preview(id: string, checkpoint: string) {
+    return this.read<CodeEvidence>(
+      sessionPath(id) + '/restore-preview?checkpoint=' + encodeURIComponent(checkpoint),
+    );
+  }
+  async filePage(id: string, query: string, cursor?: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ limit: '250', q: query });
+    if (cursor) params.set('cursor', cursor);
+    const page = await this.read<{ files: string[]; next?: string }>(
+      sessionPath(id) + '/tree?' + params,
+      undefined,
+      { signal },
+    );
+    if (
+      !Array.isArray(page.files) ||
+      (page.next && (typeof page.next !== 'string' || page.next === cursor || !page.files.length))
+    )
+      throw Error('Invalid file page');
+    return page;
+  }
+  tree(id: string) {
+    return this.read<{ files: string[] }>(sessionPath(id) + '/tree');
+  }
+  file(id: string, path: string) {
+    return this.read<{ path: string; content: string; revision: string }>(
+      sessionPath(id) + '/file?path=' + encodeURIComponent(path),
+    );
+  }
+  save(
+    id: string,
+    body: {
+      version: number;
+      requestId: string;
+      path: string;
+      content: string;
+      revision: string;
+      remove?: boolean;
+    },
+  ) {
+    return this.read<CodeSession>(sessionPath(id) + '/file', body);
+  }
+  shell(
+    id: string,
+    body: {
+      op: 'open' | 'read' | 'line' | 'interrupt' | 'close' | 'keys' | 'resize';
+      keys?: string;
+      cols?: number;
+      rows?: number;
+      vt?: boolean;
+      offset?: number;
+      id?: string;
+      version?: number;
+      sequence?: number;
+      line?: string;
+    },
+  ) {
+    return this.read<ShellOutput>(sessionPath(id) + '/shell', body);
+  }
+  command(id: string, body: { version: number; requestId: string; command: string }) {
+    return this.read<{ output: string; exitCode: number; session: CodeSession }>(
+      sessionPath(id) + '/terminal',
+      body,
+    );
+  }
+
+  private async read<T>(path: string, body?: object, options?: RequestOptions): Promise<T> {
+    const response = await this.request(path, body, options);
+    if (!response.ok)
+      throw Object.assign(
+        new Error(
+          response.status === 409
+            ? 'This session changed. Refresh before trying again.'
+            : 'Code session unavailable.',
+        ),
+        { status: response.status },
+      );
+    return response.json();
+  }
+
+  private request(path: string, body?: object, options?: RequestOptions) {
+    const headers = new Headers(options?.headers);
+    if (body) headers.set('Content-Type', 'application/json');
+    return this.transport.request(
+      path,
+      {
+        method: body ? 'POST' : 'GET',
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: options?.signal,
+      },
+      options?.token,
+    );
+  }
+}
+export { watchLocalReview, type LocalReviewState } from './LocalReview';

@@ -1,4 +1,6 @@
 import { ChatHistory } from './ChatHistory';
+import CodeIcon from '@mui/icons-material/Code';
+import { useCodeCapabilities } from '../../pages/Code/useCodeCapabilities';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import ProjectsSection from './ProjectsSection';
 import MoveConversationDialog from '../../pages/Projects/MoveConversationDialog';
@@ -75,6 +77,7 @@ export const Sidebar: React.FC = () => {
   const [editingAssistantId, setEditingAssistantId] = useState<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const code = useCodeCapabilities();
   const handleCloseModal = () => setShowEditModal(false);
   const finishNavigation = () => {
     if (!isDesktop) {
@@ -207,6 +210,9 @@ export const Sidebar: React.FC = () => {
             finishNavigation();
           }}
         />
+
+        {code && <SimpleSection title="Code preview" icon={<CodeIcon className="section-icon" />}
+          isActive={location.pathname === '/code'} onClick={() => { navigate('/code'); finishNavigation(); }} />}
 
         <SimpleSection
           title="Knowledge"

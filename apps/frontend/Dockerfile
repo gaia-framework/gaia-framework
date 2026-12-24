@@ -23,6 +23,7 @@ COPY --from=workspace-manifests /manifests/ ./
 RUN node .yarn/releases/yarn-4.12.0.cjs workspaces focus @gaia-framework/frontend
 
 COPY packages/auth-ui packages/auth-ui
+COPY packages/code-preview-client/src packages/code-preview-client/src
 COPY packages/core-sdk/package.json packages/core-sdk/rollup.config.mjs packages/core-sdk/tsconfig.json packages/core-sdk/tsconfig.types.json packages/core-sdk/
 COPY packages/core-sdk/src packages/core-sdk/src
 COPY packages/browser-sdk/package.json packages/browser-sdk/rollup.config.mjs packages/browser-sdk/tsconfig.json packages/browser-sdk/tsconfig.types.json packages/browser-sdk/
