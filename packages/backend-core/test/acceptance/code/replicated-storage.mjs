@@ -13,11 +13,14 @@ import pg from 'pg';
 import { createServer } from 'node:net';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
 const large = process.argv.includes('--large');
 const synchronous = process.argv.includes('--sync');
 import { readdirSync, appendFileSync } from 'node:fs';
+
 const digestAt = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const fileCount = 20050;
+
 function populate(folder) {
   mkdirSync(folder, { recursive: true });
   for (let i = 0; i < fileCount; i++) writeFileSync(join(folder, 'item-' + i + '.txt'), 'file ' + i + '\n');
@@ -25,6 +28,7 @@ function populate(folder) {
   for (let i = 0; i < 72; i++) appendFileSync(big, randomBytes(1024 * 1024));
   return digestAt(big);
 }
+
 let checksum;
 const replicatedIdentity = process.argv.includes('--replicate-identity');
 const google = process.argv.includes('--google-fixture')
@@ -36,6 +40,7 @@ const entra = process.argv.includes('--entra-fixture')
 const monitor = process.argv.includes('--monitor');
 const withApi = !!entra || monitor || !!google || replicatedIdentity || process.argv.includes('--with-api');
 let child, port;
+
 async function start(volume) {
   if (!port) {
     const probe = createServer();
@@ -73,6 +78,7 @@ async function start(volume) {
     abort.abort();
   }
 }
+
 async function stop() {
   if (child && child.exitCode === null && !child.killed) {
     const end = once(child, 'exit');
@@ -80,6 +86,7 @@ async function stop() {
     await end;
   }
 }
+
 async function request() {
   const base = 'http://127.0.0.1:' + port,
     endpoint = base + '/api/v1',
@@ -97,6 +104,7 @@ async function request() {
   if (!login.ok) throw Error('login failed');
   return browserSession(login, endpoint, web);
 }
+
 async function browserSession(login, endpoint, web) {
   const { csrfToken } = await login.json();
   const cookie = login.headers
@@ -139,6 +147,7 @@ async function browserSession(login, endpoint, web) {
 
   return { call, paired, wait, endpoint, web };
 }
+
 async function provision() {
   const source = join(root, 'source');
   mkdirSync(join(source, 'docs'), { recursive: true });
@@ -370,6 +379,7 @@ process.env.POSTGRES_PASSWORD = pw;
 process.env.PGPASSWORD = pw;
 
 const sql = (server, statement) => docker('exec', server, 'psql', '-U', 'postgres', '-XAt', '-c', statement);
+
 async function until(test, title) {
   for (let i = 0; i < 80; i++) {
     try {
@@ -384,6 +394,7 @@ const address = (server) => {
   const port = docker('port', server, '5432/tcp').split(':').at(-1);
   process.env.GAIA_CODE_COORDINATOR_URL = 'postgresql://postgres:' + pw + '@127.0.0.1:' + port + '/postgres';
 };
+
 async function seedStandby(leader, standby) {
   docker(
     'run',
@@ -467,6 +478,7 @@ async function requireReplay(primary, secondary) {
     await client.end();
   }
 }
+
 const tryMount = (volume, enabled = true) =>
   Coordinator.acquire('lab', join(root, volume), () => {}, enabled);
 const subnetOption = process.env.GAIA_TEST_DOCKER_SUBNET;

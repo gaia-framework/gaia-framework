@@ -1,5 +1,7 @@
 # CODE-001 qualification record
 
+For the later managed and distributed pilot, see [Phase 8 qualification](PHASE-8.md). The results below cover the original Calendar exercise.
+
 Local exercise on 23 December 2026 from Framework develop at `6bdf32d4`. All data, including the Git repository, was disposable. No product release, public endpoint or production credentials were placed in the workspace.
 
 ## Live model and retained checkout

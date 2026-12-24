@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { load } from 'js-yaml';
 import Ajv from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+
 const spec = load(
   readFileSync(new URL('../../../../../docs/proposals/gaia-code-v1.openapi.yaml', import.meta.url), 'utf8'),
 );

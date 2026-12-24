@@ -1,5 +1,112 @@
+/* global process, setTimeout, clearTimeout, console */
 // Print a config entry. No repository file is read or executed on the host.
 import { pathToFileURL } from 'node:url';
+
+// This function is serialized into the bounded command sent to the guest.
+// Keep dependencies inside the function and pass configuration explicitly.
+async function probe({ width, height, device, path }) {
+  const { spawn } = await import('node:child_process');
+  const { readdirSync } = await import('node:fs');
+  const root = '/ms-playwright/';
+  const dir = readdirSync(root).find((name) => /^chromium-[0-9]+$/.test(name));
+  const child = spawn(
+    root + dir + '/chrome-linux64/chrome',
+    [
+      '--headless',
+      '--single-process',
+      '--no-zygote',
+      '--num-raster-threads=1',
+      '--disable-software-rasterizer',
+      '--disable-extensions',
+      '--disable-crash-reporter',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--no-first-run',
+      '--disable-background-networking',
+      '--user-data-dir=/tmp/probe',
+      '--remote-debugging-pipe',
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
+  );
+
+  let seq = 0;
+  let buffer = '';
+  const delimiter = String.fromCharCode(0);
+  const pending = new Map();
+
+  child.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+    buffer += chunk;
+    let end;
+    while ((end = buffer.indexOf(delimiter)) >= 0) {
+      const message = JSON.parse(buffer.slice(0, end));
+      buffer = buffer.slice(end + 1);
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+
+  function send(method, params, sessionId) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq;
+      pending.set(id, (m) => (m.error ? reject(Error(m.error.message)) : resolve(m.result)));
+      child.stdio[3].write(JSON.stringify({ id, sessionId, method, params }) + delimiter);
+    });
+  }
+
+  child.on('exit', () => {
+    if (pending.size) process.exit(2);
+  });
+  const timer = setTimeout(() => {
+    child.kill();
+    process.exit(2);
+  }, 16000);
+
+  try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const run = (method, params) => send(method, params, sessionId);
+    const url = 'file:///work/' + path;
+    await run('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      mobile: device !== 'desktop',
+      deviceScaleFactor: 1,
+    });
+    await run('Page.navigate', { url });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const { result } = await run('Runtime.evaluate', {
+      expression: `({
+        url: location.href,
+        ready: document.readyState,
+        title: document.title.slice(0, 128),
+        width: innerWidth,
+        content: document.documentElement.scrollWidth,
+        missingAlt: document.querySelectorAll("img:not([alt])").length
+      })`,
+      returnByValue: true,
+    });
+    const page = result.value;
+    if (page.url !== url || page.ready !== 'complete') throw Error('Page unavailable');
+
+    const shot = await run('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality: 55,
+      clip: { x: 0, y: 0, width, height, scale: 0.22 },
+    });
+    const jpeg = shot.data.length < 14000 ? shot.data : undefined;
+    console.log(JSON.stringify({ viewport: device, ...page, jpeg }));
+    process.exitCode = page.content > page.width || page.missingAlt ? 1 : 0;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 2;
+  } finally {
+    clearTimeout(timer);
+    child.kill();
+  }
+}
+
 export function browserCheck(targetId, image, path, device) {
   const widths = { phone: [390, 844], tablet: [820, 1180], desktop: [1440, 900] };
   if (
@@ -12,28 +119,8 @@ export function browserCheck(targetId, image, path, device) {
   )
     throw Error('Expected target, pinned image, relative HTML file and viewport');
   const [width, height] = widths[device];
-  const script = `const {spawn}=require('node:child_process'),fs=require('node:fs');
- const root='/ms-playwright/',dir=fs.readdirSync(root).find(x=>/^chromium-[0-9]+$/.test(x));
- const child=spawn(root+dir+'/chrome-linux64/chrome',['--headless','--single-process','--no-zygote','--num-raster-threads=1','--disable-software-rasterizer','--disable-extensions','--disable-crash-reporter','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir=/tmp/probe','--remote-debugging-pipe','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
- let seq=0,buf='';const queue=new Map();
- child.stdio[4].setEncoding('utf8').on('data',s=>{buf+=s;let i;while((i=buf.indexOf(String.fromCharCode(0)))>=0){
- const msg=JSON.parse(buf.slice(0,i));buf=buf.slice(i+1);if(queue.has(msg.id)){queue.get(msg.id)(msg);queue.delete(msg.id)}}});
- const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{queue.set(++seq,m=>m.error?reject(Error(m.error.message)):resolve(m.result));child.stdio[3].write(JSON.stringify({id:seq,sessionId,method,params})+String.fromCharCode(0))});
- child.on('exit',()=>{if(queue.size)process.exit(2)});
- const timer=setTimeout(()=>{child.kill();process.exit(2)},16000);
- (async()=>{
- const {targetId}=await send('Target.createTarget',{url:'about:blank'});
- const {sessionId}=await send('Target.attachToTarget',{targetId,flatten:true});
- const run=(m,p)=>send(m,p,sessionId);
- await run('Emulation.setDeviceMetricsOverride',{width:${width},height:${height},mobile:${device !== 'desktop'},deviceScaleFactor:1});
- await run('Page.navigate',{url:'file:///work/${path}'});
- await new Promise(r=>setTimeout(r,1200));
- const {result}=await run('Runtime.evaluate',{expression:'({url:location.href,ready:document.readyState,title:document.title.slice(0,128),width:innerWidth,content:document.documentElement.scrollWidth,missingAlt:document.querySelectorAll("img:not([alt])").length})',returnByValue:true});
- const v=result.value;if(v.url!=='file:///work/${path}'||v.ready!=='complete')throw Error('Page unavailable');
- const shot=await run('Page.captureScreenshot',{format:'jpeg',quality:55,clip:{x:0,y:0,width:${width},height:${height},scale:0.22}});
- console.log(JSON.stringify({viewport:'${device}',...v,jpeg:shot.data.length<14000?shot.data:undefined}));
- process.exitCode=v.content>v.width||v.missingAlt?1:0;
- })().catch(e=>{console.error(e.message);process.exitCode=2}).finally(()=>{clearTimeout(timer);child.kill()})`;
+  const settings = JSON.stringify({ width, height, device, path });
+  const script = `(${probe.toString().replace(/^ +/gm, '')})(${settings})`;
   const command = "node -e '" + script.replaceAll("'", "'\\''") + "'";
   if (command.length > 4000) throw Error('Probe exceeds command budget');
   return {
@@ -44,5 +131,6 @@ export function browserCheck(targetId, image, path, device) {
     command,
   };
 }
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   console.log(JSON.stringify(browserCheck(...process.argv.slice(2)), null, 2));

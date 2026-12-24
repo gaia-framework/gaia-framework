@@ -2,6 +2,7 @@ import type { GitHubInstallationTokenProvider } from '../../../shared/integratio
 import { requireCode, type Grant, type Task } from '../domain/Session.js';
 
 type Permissions = Readonly<Record<string, 'read' | 'write'>>;
+
 type GitHubApi = (path: string, body?: object) => Promise<Record<string, unknown>>;
 
 function validId(id: string) {
@@ -40,6 +41,7 @@ export function githubRepository(grant: Grant) {
 
 export class GithubPublication {
   private readonly repository: string;
+
   constructor(
     private grant: Grant,
     private task: Task,
@@ -56,6 +58,7 @@ export class GithubPublication {
       409,
     );
   }
+
   private async access(permissions: Permissions) {
     const { app, credential } = this.grant.github!;
     let token = credential ? process.env[credential] : undefined;
@@ -95,6 +98,7 @@ export class GithubPublication {
     }
     return { api, authorization };
   }
+
   private async api(token: string, path: string, body?: object) {
     const response = await this.request('https://api.github.com/repos/' + this.repository + path, {
       method: body ? 'POST' : 'GET',
@@ -113,6 +117,7 @@ export class GithubPublication {
     }
     return response.json() as Promise<Record<string, unknown>>;
   }
+
   async ci() {
     const sha = this.task.pushed;
     requireCode(
@@ -188,6 +193,7 @@ export class GithubPublication {
     const remote = await api('/commits/' + encodeURIComponent(branch));
     requireCode(sha && remote.sha === sha, 'Remote changed. Review the current base and head.', 409);
   }
+
   async push(send: (url: string, auth: string) => Promise<unknown>, confirm?: () => Promise<void>) {
     const { api, authorization } = await this.access({ contents: 'write' });
     await this.check(api, this.grant.branch, this.task.base);
@@ -204,6 +210,7 @@ export class GithubPublication {
       throw Error('Push needs manual confirmation');
     }
   }
+
   private confirmedDraft(value: unknown, title: string) {
     const pr = value as Record<string, unknown> | undefined;
     const matches = (side: unknown, ref: string, sha?: string) => {
@@ -227,6 +234,7 @@ export class GithubPublication {
       throw Error('Unconfirmed draft response');
     return 'https://github.com/' + this.repository + '/pull/' + pr.number;
   }
+
   private async findDraft(api: GitHubApi, title: string) {
     const query = new URLSearchParams({
       state: 'open',
@@ -238,6 +246,7 @@ export class GithubPublication {
     if (!Array.isArray(list) || list.length > 1) throw Error('Ambiguous draft response');
     return list.length ? this.confirmedDraft(list[0], title) : undefined;
   }
+
   // Read-only reconciliation after a crash or a lost acknowledgement. Missing or
   // ambiguous evidence is never treated as permission to retry the write.
   async reconcile() {
@@ -255,6 +264,7 @@ export class GithubPublication {
       this.task.pullRequest = draft;
     } else this.task.pushed = pending.sha;
   }
+
   async draft(title: string, confirm?: () => Promise<void>) {
     const t = this.task;
     requireCode(

@@ -1,3 +1,4 @@
+import { failuresFirst } from '../verification';
 import { useEffect, useRef, useState } from 'react';
 import { FiArrowRight, FiRefreshCw, FiX } from 'react-icons/fi';
 import type {
@@ -183,6 +184,7 @@ type PairProps = Props & {
   editing: boolean;
   edit: (v: boolean) => void;
 };
+
 function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org, loaded, warn }: PairProps) {
   const [data, setData] = useState<Record<string, CodeSession>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -407,8 +409,8 @@ function Evidence({ session }: { session: CodeSession }) {
           ))}
         </details>
       ) : null}
-      {review.checks.length === 0 && <small>No saved checks</small>}
-      {review.checks.map((check, i) => (
+      {review.checks.length === 0 && <small>No check results for this revision</small>}
+      {failuresFirst(review.checks).map((check, i) => (
         <details key={i}>
           <summary>
             <b data-check={check.status}>{check.status}</b> · {check.name}
@@ -425,6 +427,7 @@ function Evidence({ session }: { session: CodeSession }) {
 }
 
 type Draft = { prompt: string; model: string };
+
 function Handoff({
   api,
   caps,

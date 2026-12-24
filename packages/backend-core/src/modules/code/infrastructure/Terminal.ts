@@ -1,3 +1,4 @@
+import { DebugSession, adapters } from '@gaia-framework/action-executor-core/debug';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
@@ -12,6 +13,8 @@ interface Lease {
   repo: Repository;
   sequence: number;
   output: string;
+  dap: boolean;
+  debug: DebugSession;
   offset: number;
   process?: ChildProcessWithoutNullStreams;
   timer?: NodeJS.Timeout;
@@ -20,6 +23,7 @@ interface Lease {
 // A terminal is an isolated, disposable snapshot, never a writer on the reviewed checkout.
 export class Terminals {
   private leases = new Map<string, Lease>();
+
   constructor(private readonly signal?: AbortSignal) {
     signal?.addEventListener(
       'abort',
@@ -29,6 +33,7 @@ export class Terminals {
       { once: true },
     );
   }
+
   async disconnect(key: string) {
     await Promise.all(
       Array.from(this.leases, ([id, lease]) =>
@@ -36,13 +41,16 @@ export class Terminals {
       ),
     );
   }
+
   async close(id: string, lease: Lease) {
     if (this.leases.get(id) !== lease) return;
     this.leases.delete(id);
     clearTimeout(lease.timer);
+    lease.debug?.close();
     lease.process?.kill();
     await command('docker', ['rm', '-f', lease.name], lease.repo.root).catch(() => {});
   }
+
   async request(row: Task, key: string, repo: Repository, image: string, input: Record<string, unknown>) {
     this.signal?.throwIfAborted();
     let lease = this.leases.get(row.id);
@@ -54,6 +62,8 @@ export class Terminals {
       );
       requireCode(this.leases.size < 4, 'Terminal capacity reached', 429);
       lease = {
+        debug: new DebugSession(),
+        dap: !!adapters().length,
         id: randomUUID(),
         key,
         revision: row.review.revision,
@@ -72,7 +82,7 @@ export class Terminals {
         // The container deadline also applies if the server is killed.
         await command(
           'docker',
-          ['run', '--rm', '-d', ...repo.sandbox(lease.name), '--entrypoint', 'sleep', image, '300'],
+          ['run', '--init', '--rm', '-d', ...repo.sandbox(lease.name), '--entrypoint', 'sleep', image, '300'],
           repo.root,
         );
         if (this.signal?.aborted || this.leases.get(row.id) !== lease) {
@@ -128,7 +138,26 @@ export class Terminals {
       await this.close(row.id, lease);
       return { closed: true };
     }
-    requireCode(['open', 'read', 'line', 'interrupt', 'keys', 'resize'].includes(field(input.op)));
+    requireCode(['open', 'read', 'line', 'interrupt', 'keys', 'resize', 'debug'].includes(field(input.op)));
+    if (input.op === 'debug') {
+      requireCode(
+        lease.dap && lease.sequence === input.sequence,
+        'Debugger unavailable or stale request',
+        409,
+      );
+      lease.sequence++;
+      await lease.debug.request(
+        {
+          root: repo.root,
+          revision: lease.revision,
+          files: () => repo.entries(),
+          tree: () => repo.tree(),
+          gitEnv: runtimeEnv('git'),
+          dockerEnv: runtimeEnv('docker'),
+        },
+        input,
+      );
+    }
     if (input.op === 'resize') {
       const cols = Number(input.cols),
         rows = Number(input.rows);
@@ -171,6 +200,9 @@ export class Terminals {
       lease.process.stdin.write(input.op === 'line' ? line + '\n' : '\x03');
     }
     return {
+      dap: lease.dap,
+      adapters: adapters(),
+      debug: lease.debug?.snapshot,
       id: lease.id,
       revision: lease.revision,
       sequence: lease.sequence,

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { field, requireCode } from './Session.js';
+
 export interface Organization {
   version: number;
   linkedChecks?: { sessionId: string; version: number; revision: string; requestId: string }[];

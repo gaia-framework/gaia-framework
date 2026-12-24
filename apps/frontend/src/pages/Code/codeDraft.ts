@@ -1,7 +1,9 @@
 import type { ChatMessage } from '../../types';
 
 export type CodeInput = { task: string; targetId?: string; model?: string };
+
 export type CodeDraft = CodeInput & { id: string };
+
 export type CodeRequest = { key: string; requestId: string };
 
 // Only the latest Assistant turn can suggest a draft. Text, quoted tool output

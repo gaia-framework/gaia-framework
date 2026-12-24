@@ -1,0 +1,17 @@
+[Unit]
+Description=GAIA Code Local Agent
+ConditionPathExists=%h/.config/gaia-code/agent.env
+ConditionPathExists=%h/.config/gaia-code/grants.json
+
+[Service]
+Type=simple
+UMask=0077
+EnvironmentFile=%h/.config/gaia-code/agent.env
+ExecStart=/usr/bin/gaia-local-agent --auto-session --reconnect --require-code-only --code-config %h/.config/gaia-code/grants.json
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

@@ -7,24 +7,29 @@ import { promisify } from 'node:util';
 export function guard(ok: unknown): asserts ok {
   if (!ok) throw new Error('Code access denied. Check repository, branch and local grant.');
 }
+
 export function within(root: string, file: string) {
   const name = relative(root, file);
   return name !== '..' && !name.startsWith('..' + sep) && !isAbsolute(name);
 }
+
 export async function canonical(folder: string) {
   const actual = await realpath(folder);
   guard(isAbsolute(folder) && relative(resolve(folder), actual) === '' && (await stat(actual)).isDirectory());
   return actual;
 }
+
 export type LocalGrant = {
   repository: string;
   worktrees: string;
   branch: string;
   check?: string;
+  debug?: boolean;
   image?: string;
   keyFile: string;
   revision: string;
 };
+
 export async function git(cwd: string, args: string[], index?: string, input?: string) {
   const running = promisify(execFile)(
     'git',
@@ -72,6 +77,7 @@ export async function git(cwd: string, args: string[], index?: string, input?: s
   const { stdout } = await running;
   return stdout.toString();
 }
+
 export async function verify(root: string) {
   guard(await canonical(root));
   guard(relative(root, (await git(root, ['rev-parse', '--show-toplevel'])).trim()) === '');
@@ -87,7 +93,9 @@ export async function verify(root: string) {
     ),
   );
 }
+
 type Settings = { grants: Record<string, LocalGrant> };
+
 export async function settings(path: string): Promise<Settings> {
   guard(isAbsolute(path));
   await canonical(dirname(path));
@@ -95,6 +103,7 @@ export async function settings(path: string): Promise<Settings> {
   guard(info.isFile() && info.nlink === 1 && (process.platform === 'win32' || (info.mode & 0o077) === 0));
   return JSON.parse(await readFile(path, 'utf8'));
 }
+
 export async function configureCode(
   path: string,
   handle: string,

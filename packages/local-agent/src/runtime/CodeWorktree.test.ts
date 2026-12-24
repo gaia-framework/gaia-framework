@@ -26,10 +26,13 @@ test('signed worktree operations isolate the original, honor file revisions and 
   const lines = Array.from({ length: 24 }, (_, i) => 'row ' + i).join('\n') + '\n';
   await writeFile(join(source, 'multi.txt'), lines);
   await git(source, ['add', 'readme.md', '.gitignore', special, 'multi.txt']);
+  await writeFile(join(source, 'sample.py'), 'count = 30\nprint(count)\n');
+  await git(source, ['add', 'sample.py']);
   await git(source, ['commit', '-qm', 'init']);
   await writeFile(file, 'dirty\n');
   await writeFile(join(source, 'unsaved.md'), 'private');
-  const grant = { repository: source, worktrees: dest, branch: 'develop' };
+  const debug = process.env.GAIA_CODE_TEST_LOCAL_DEBUG === '1';
+  const grant = { repository: source, worktrees: dest, branch: 'develop', debug };
   await assert.rejects(configureCode(config, 'example', { ...grant, worktrees: source }));
   const revision = await configureCode(config, 'example', grant);
   await assert.rejects(configureCode(config, 'example', grant));
@@ -119,6 +122,51 @@ test('signed worktree operations isolate the original, honor file revisions and 
   const readers = await Promise.all(['file', 'file', 'file'].map((op) => run(sign(op, ['readme.md']))));
   assert(readers.every((a) => a.result?.content === 'revised\n'));
   Object.assign(task, { review: review.revision });
+  const key = 'a'.repeat(64);
+  const debugRequest = (payload: object) => run(sign('debug', [key, payload]));
+  assert.equal((await debugRequest({ op: 'open' })).accepted, false);
+  if (debug) {
+    core = codeActions(config, { read: true, write: true, shell: true });
+    const lease = (await debugRequest({ op: 'open' })).result;
+    assert.equal(lease.debugOnly, true);
+    const id = lease.id;
+    try {
+      assert.equal((await debugRequest({ op: 'line', id, line: 'echo forbidden' })).accepted, false);
+      const start = {
+        op: 'debug',
+        id,
+        sequence: 0,
+        action: 'start',
+        runtime: 'python',
+        path: 'sample.py',
+        lines: [2],
+      };
+      const started = await debugRequest(start);
+      assert.equal(started.accepted, true);
+      assert.equal((await debugRequest(start)).accepted, false);
+      let state;
+      for (let i = 0; i < 30; i++) {
+        state = (await debugRequest({ op: 'read', id })).result.debug;
+        if (state.state === 'paused') break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.equal(state.state, 'paused');
+      assert.equal(state.line, 1);
+      assert.equal((await debugRequest({ op: 'debug', id, sequence: 1, action: 'continue' })).accepted, true);
+      for (let i = 0; i < 30; i++) {
+        state = (await debugRequest({ op: 'read', id })).result.debug;
+        if (state.line === 2) break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.equal(state.line, 2);
+      assert.ok(
+        state.variables.some((v: { name: string; value: string }) => v.name === 'count' && v.value === '30'),
+      );
+    } finally {
+      assert.equal((await debugRequest({ op: 'close', id })).accepted, true);
+      core = codeActions(config, { read: true, write: true, shell: false });
+    }
+  }
   assert.equal((await run(sign('stage', ['readme.md', false]))).accepted, true);
   assert.equal((await run(sign('staged'))).result.files.length, 1);
   assert.equal((await run(sign('stage', ['readme.md', true]))).accepted, true);

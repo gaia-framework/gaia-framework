@@ -133,7 +133,9 @@ function Notes({ id, review }: { id: string; review: CodeEvidence }) {
 }
 
 type Pane = 'Changes' | 'Checks' | 'Notes';
+
 const panes: Pane[] = ['Changes', 'Checks', 'Notes'];
+
 function exportReview(session: CodeSession) {
   if (session.state !== 'review' || !session.review) return;
   const { id, title, repository, branch, host, state, model, version, updatedAt, review } = session;
@@ -429,4 +431,5 @@ function Workbench() {
     </div>
   );
 }
+
 createRoot(document.getElementById('root')!).render(<Workbench />);

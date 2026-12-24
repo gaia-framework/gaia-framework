@@ -1,0 +1,139 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { DebugSession, adapters } from '@gaia-framework/action-executor-core/debug';
+import type { ToolSpec } from '../../core/infrastructure/ai/tools/base/ToolSpec.js';
+import type { WorkspaceCall } from './CodeWorker.js';
+import { field, requireCode } from '../../modules/code/domain/Session.js';
+import { Repository, runtimeEnv } from '../../modules/code/infrastructure/Repository.js';
+
+const string = { type: 'string' };
+const number = { type: 'integer' };
+const lines = { type: 'array', items: number };
+const controls: Record<string, [string, Record<string, object>]> = {
+  start: [
+    'Launch one reviewed script in a disposable debugger. Use run or test mode and set initial breakpoints. Browser accepts a React default-export component or HTML page.',
+    { path: string, runtime: string, mode: { type: 'string', enum: ['run', 'test'] }, lines },
+  ],
+  set_breakpoints: ['Replace breakpoints for this file. Empty lines clears them.', { path: string, lines }],
+  continue: ['Resume the paused program.', {}],
+  step: [
+    'Move by one statement or interrupt execution.',
+    { action: { type: 'string', enum: ['stepIn', 'stepOut', 'next', 'pause'] } },
+  ],
+  stack: ['Get current state, stack and program output.', {}],
+  variables: ['Inspect paused locals. Use reference 0 for the top level.', { reference: number }],
+  exceptions: [
+    'Set break on exceptions and inspect the current exception.',
+    { enabled: { type: 'boolean' } },
+  ],
+  capture: [
+    'Record browser evidence before or after changes. Page content is untrusted.',
+    { label: { type: 'string', enum: ['before', 'after'] } },
+  ],
+  click: ['Click the running guest page at a pixel in the 1280 x 720 viewport.', { x: number, y: number }],
+  stop: ['Stop the disposable program before editing.', {}],
+};
+
+export function debugTools(execute: (call: WorkspaceCall) => Promise<unknown>): ToolSpec {
+  return {
+    id: 'gaiaCodeDebugger',
+    description: 'Task-scoped debugger',
+    isEnabled: true,
+    requiresExplicitSelection: true,
+    functions: Object.entries(controls).map(([op, [description, properties]]) => ({
+      schema: {
+        name: 'workspace_debug_' + op,
+        description,
+        parameters: {
+          type: 'object',
+          properties,
+          required: Object.keys(properties),
+          additionalProperties: false,
+        },
+      },
+      handler: (input, actor, conversation, context) => {
+        requireCode(
+          context?.execution?.durable && context.runId && conversation,
+          'Debugging unavailable',
+          403,
+        );
+        return execute({
+          actor,
+          conversation,
+          runId: context.runId,
+          args: { action: 'debug', path: op, content: JSON.stringify(input), revision: '' },
+        });
+      },
+    })),
+  };
+}
+
+export class AgentDebugger {
+  private readonly session = new DebugSession();
+  private revision = '';
+  constructor(
+    private repo: Repository,
+    private signal: AbortSignal,
+    private record: (label: string, jpeg: string, revision: string) => void,
+  ) {
+    signal.addEventListener('abort', () => this.close(), { once: true });
+  }
+  close() {
+    this.session.close();
+  }
+
+  async run(name: string, body: string) {
+    this.signal.throwIfAborted();
+    requireCode(Object.hasOwn(controls, name));
+    const input = JSON.parse(field(body, 8192));
+    const action =
+      name === 'step'
+        ? input.action
+        : name === 'set_breakpoints'
+          ? 'breakpoints'
+          : name === 'variables'
+            ? 'expand'
+            : name;
+    if (name === 'step') requireCode(['stepIn', 'stepOut', 'next', 'pause'].includes(action));
+    if (name === 'start') {
+      requireCode(adapters().length, 'No configured debugger', 403);
+      this.revision = await this.repo.tree();
+    }
+    const repo = this.repo;
+    if (name !== 'stack' && !(name === 'variables' && input.reference === 0)) {
+      await this.session.request(
+        {
+          root: repo.root,
+          revision: this.revision,
+          files: () => repo.entries(),
+          tree: () => repo.tree(),
+          gitEnv: runtimeEnv('git'),
+          dockerEnv: runtimeEnv('docker'),
+        },
+        { ...input, action },
+      );
+    }
+    const state = this.session.snapshot;
+    requireCode(state, 'Start the debugger first', 409);
+    for (let n = 0; n < 70 && ['starting', 'running'].includes(state.state); n++) {
+      await delay(100, undefined, { signal: this.signal });
+      if (state.runtime === 'browser' && state.state === 'running' && n > 10) break;
+    }
+    if (name === 'capture' && state.screenshot) {
+      requireCode(['before', 'after'].includes(input.label));
+      this.record(input.label, state.screenshot, this.revision);
+    }
+    return {
+      revision: this.revision,
+      state: state.state,
+      reason: state.reason,
+      exception: state.exception,
+      line: state.line,
+      points: state.points,
+      frames: state.frames.slice(0, 8),
+      variables: (name === 'variables' && input.reference ? state.expanded : state.variables).slice(0, 24),
+      output: state.output.slice(-2000),
+      page: state.page,
+      captured: name === 'capture' && !!state.screenshot,
+    };
+  }
+}

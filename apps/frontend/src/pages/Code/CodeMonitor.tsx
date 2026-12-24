@@ -5,6 +5,7 @@ import { useServices } from '../../hooks/useServices';
 import { monitorPlan, type MonitorSource } from './codeAutomation';
 
 type Action = 'watch' | 'draft';
+
 export function CodeMonitor({ source, caps }: { source: MonitorSource; caps: CodeCapabilities }) {
   const { watchersService, workflowsService } = useServices();
   const [pending, setPending] = useState<Action>();

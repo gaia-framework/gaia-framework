@@ -54,7 +54,9 @@ export function approvedRoutines(
     return [{ ...routine, revision: hash(JSON.stringify(binding)) }];
   });
 }
+
 export type ApprovedRoutine = ReturnType<typeof approvedRoutines>[number];
+
 export type Schedule = {
   id: string;
   owner: string;
@@ -65,6 +67,7 @@ export type Schedule = {
   remaining: number;
   authority: string;
 };
+
 export function scheduleView(s?: Schedule) {
   if (s)
     return {
@@ -74,6 +77,7 @@ export function scheduleView(s?: Schedule) {
       nextAt: new Date(s.next).toISOString(),
     };
 }
+
 export function bounded(value: unknown, min: number, max: number) {
   requireCode(
     typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max,
@@ -81,12 +85,14 @@ export function bounded(value: unknown, min: number, max: number) {
   );
   return value;
 }
+
 export function savedChecks(task: Task): 'unknown' | 'passed' | 'failed' {
   const checks = task.state === 'review' ? task.review?.checks : undefined;
   if (!checks?.length) return 'unknown';
   if (checks.some((c) => c.status === 'failed')) return 'failed';
   return checks.every((c) => c.status === 'passed') ? 'passed' : 'unknown';
 }
+
 export function runView(task: Task) {
   return { id: task.id, state: task.state, updatedAt: task.updatedAt, savedChecks: savedChecks(task) };
 }

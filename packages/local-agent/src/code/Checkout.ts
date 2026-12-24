@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
 import { guard, git, verify, canonical, type LocalGrant } from './Grant.js';
-import { runCheck } from './Sandbox.js';
+import { debugLease } from './DebugLease.js';
+import { runCheck, runtimeEnv } from './Sandbox.js';
 
 export function allowedPath(path: string) {
   return (
@@ -26,6 +27,7 @@ export function allowedPath(path: string) {
 }
 
 type Check = { name: string; output: string; status: 'passed' | 'failed' };
+
 export type Scope = {
   id: string;
   owner: string;
@@ -38,11 +40,14 @@ export type Scope = {
   end?: string;
   checkpoint?: string;
 };
+
 const valid = (hash?: string) => !!hash && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash);
+
 export class Checkout {
   readonly root: string;
   readonly index: string;
   readonly branch: string;
+
   constructor(
     readonly grant: LocalGrant,
     readonly task: Scope,
@@ -52,12 +57,15 @@ export class Checkout {
     this.index = join(grant.worktrees, randomUUID() + '.index');
     this.branch = 'gaia/' + task.id;
   }
+
   private git(args: string[]) {
     return git(this.root, args);
   }
+
   private idx(args: string[]) {
     return git(this.root, args, this.index);
   }
+
   async attach(create: boolean) {
     const g = this.grant;
     await verify(g.repository);
@@ -85,6 +93,7 @@ export class Checkout {
     );
     return { base: this.task.base, branch: this.branch };
   }
+
   // Re-hash actual content in bounded, read-only Git processes. Comparing
   // timestamps would miss edits by tools preserving file size and mtime.
   private async changedPaths(files: string[], tracked: Map<string, string>) {
@@ -140,6 +149,7 @@ export class Checkout {
     );
     return files.filter((name) => changed.has(name));
   }
+
   // Track the visible working files in a throwaway index. Do not stage IDE changes.
   async tree() {
     await this.idx(['read-tree', 'HEAD']);
@@ -166,6 +176,7 @@ export class Checkout {
     guard(!list.split('\0').some((line) => line && !/^100(644|755) /.test(line)));
     return revision;
   }
+
   // Browsing returns path names only. Bind cursors to the exact visible names,
   // and keep content verification on reads, edits, checks and publication.
   private async browse(page: FileWindow) {
@@ -182,6 +193,7 @@ export class Checkout {
     await Promise.all(result.files.map(async (name) => guard((await this.path(name)).info)));
     return result;
   }
+
   async entries() {
     const lines = await this.idx(['ls-files', '-s', '-z']);
     return lines
@@ -193,6 +205,7 @@ export class Checkout {
       })
       .filter((e) => allowedPath(e.path));
   }
+
   private async path(name: string, create = false) {
     guard(allowedPath(name));
     let dir = this.root;
@@ -213,6 +226,7 @@ export class Checkout {
     if (info) guard(info.isFile() && info.nlink === 1 && relative(dest, await realpath(dest)) === '');
     return { dest, info };
   }
+
   // Resolve one literal path in the same HEAD + visible files view as tree().
   // A read or compare-and-swap edit must not hash unrelated working files.
   private async visible(path: string) {
@@ -222,6 +236,7 @@ export class Checkout {
     const list = await this.idx(['ls-files', '-co', '--exclude-standard', '-z', '--', path]);
     return list.split('\0').includes(path);
   }
+
   async file(path: string) {
     guard(await this.visible(path));
     const { dest, info } = await this.path(path);
@@ -231,6 +246,7 @@ export class Checkout {
     const revision = createHash('sha256').update(bytes).digest('hex');
     return { path, content: bytes.toString(), revision };
   }
+
   async edit(path: string, content: string, revision: string, remove: boolean) {
     guard(typeof content === 'string' && !content.includes('\0') && Buffer.byteLength(content) <= 256 * 1024);
     const file = await this.visible(path);
@@ -262,6 +278,7 @@ export class Checkout {
       if (!remove) await rm(temp, { force: true });
     }
   }
+
   private async compare(base: string, revision: string, checks: Check[]) {
     guard(valid(base) && valid(revision));
     const raw = (
@@ -372,6 +389,23 @@ export class Checkout {
         return result;
       }
       guard(t.review === revision);
+      if (op === 'debug') {
+        guard(this.grant.debug === true);
+        return await debugLease(
+          t.id,
+          args[0],
+          args[1],
+          {
+            root: this.root,
+            revision,
+            tree: () => this.tree(),
+            files: () => this.entries(),
+            gitEnv: runtimeEnv('git'),
+            dockerEnv: runtimeEnv('docker'),
+          },
+          this.ensure,
+        );
+      }
       const staged = (await this.git(['write-tree'])).trim();
       switch (op) {
         case 'verify':

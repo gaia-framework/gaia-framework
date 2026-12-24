@@ -4,13 +4,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { requireCode, type Task } from '../domain/Session.js';
+
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+
 export class Journal {
   readonly db!: DatabaseSync;
   readonly changes = new EventEmitter();
   // A second process must win exclusive ownership before inspecting interrupted jobs.
   // Keep the lock on a separate file so a journal commit cannot accidentally release it.
   private readonly writer: DatabaseSync;
+
   constructor(dir: string) {
     this.writer = new DatabaseSync(join(dir, 'coordinator.db'));
     try {
@@ -30,10 +33,12 @@ export class Journal {
       throw error;
     }
   }
+
   close() {
     this.db.close();
     this.writer.close();
   }
+
   private initialize() {
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS organizations(owner TEXT PRIMARY KEY,data TEXT NOT NULL);
@@ -96,6 +101,7 @@ export class Journal {
       this.save(task);
     }
   }
+
   organization(owner: string, authorize: (id: string) => void | Task, input?: Record<string, unknown>) {
     const row = this.db.prepare('SELECT data FROM organizations WHERE owner=?').get(owner);
     const state: Organization = row ? JSON.parse(String(row.data)) : { version: 0, projects: [], items: [] };
@@ -125,6 +131,7 @@ export class Journal {
       }),
     };
   }
+
   discussion(id: string) {
     const messages = this.db
       .prepare(
@@ -134,14 +141,17 @@ export class Journal {
       .reverse();
     return { messages };
   }
+
   get(owner: string, id: string) {
     const row = this.db.prepare('SELECT data FROM jobs WHERE owner=? AND id=?').get(owner, id);
     requireCode(row, 'Session unavailable', 404);
     return JSON.parse(String(row.data)) as Task;
   }
+
   list(owner: string) {
     return this.page(owner, undefined, () => true).sessions;
   }
+
   page(owner: string, cursor: unknown, allowed: (task: Task) => boolean, origin?: string) {
     requireCode(
       cursor === undefined ||
@@ -175,6 +185,7 @@ export class Journal {
     }
     return { sessions };
   }
+
   // Record intent before transport. Keep the last visible review until the operation
   // settles. On restart an outstanding intent is blocked rather than dispatched again.
   beginPublication(task: Task, pending: NonNullable<Task['pendingPublication']>) {
@@ -201,6 +212,7 @@ export class Journal {
     requireCode(updated.changes === 1, 'Publication already in progress', 409);
     task.pendingPublication = pending;
   }
+
   save(task: Task, confirmedOps: string[] = []) {
     task.version++;
     task.updatedAt = new Date().toISOString();
@@ -222,25 +234,30 @@ export class Journal {
     }
     this.changes.emit(task.id, task.version);
   }
+
   events(id: string, after: number) {
     return this.db
       .prepare('SELECT seq,state,message FROM events WHERE job=? AND seq>? ORDER BY seq LIMIT 200')
       .all(id, after);
   }
+
   prior(owner: string, op: string, hash: string) {
     const row = this.db.prepare('SELECT * FROM receipts WHERE owner=? AND op=?').get(owner, op);
     if (!row) return;
     requireCode(row.fingerprint === hash, 'Request identifier already used', 409);
     return { id: String(row.job), result: row.result ? JSON.parse(String(row.result)) : undefined };
   }
+
   reserve(owner: string, op: string, hash: string, id: string) {
     this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,NULL)').run(owner, op, hash, id);
   }
+
   finish(owner: string, op: string, data: unknown) {
     this.db
       .prepare('UPDATE receipts SET result=? WHERE owner=? AND op=?')
       .run(JSON.stringify(data), owner, op);
   }
+
   issue(
     owner: string,
     kind: 'pair' | 'access',
@@ -270,9 +287,11 @@ export class Journal {
       );
     return { token, expiresAt: new Date(expiry).toISOString() };
   }
+
   resolve(token: string, kind: 'pair' | 'access') {
     return this.credential(token, kind).owner;
   }
+
   checkPair(token: string) {
     requireCode(
       this.db
@@ -282,6 +301,7 @@ export class Journal {
       401,
     );
   }
+
   credential(token: string, kind: 'pair' | 'access') {
     const query =
       kind === 'pair'
@@ -296,6 +316,7 @@ export class Journal {
       session: row.session ? String(row.session) : undefined,
     };
   }
+
   devices(owner: string) {
     return this.db
       .prepare(
@@ -307,6 +328,7 @@ export class Journal {
         expiresAt: new Date(Number(row.expiry)).toISOString(),
       }));
   }
+
   disconnect(owner: string, id: string) {
     const rows = this.db.prepare("SELECT hash FROM keys WHERE kind='access' AND owner=?").all(owner);
     const target = rows.find((row) => digest('paired-device/' + String(row.hash)) === id);
@@ -314,6 +336,7 @@ export class Journal {
     this.db.prepare("DELETE FROM keys WHERE hash=? AND kind='access' AND owner=?").run(target.hash, owner);
     return String(target.hash);
   }
+
   revoke(token: string) {
     this.db.prepare('DELETE FROM keys WHERE hash=?').run(digest(token));
   }

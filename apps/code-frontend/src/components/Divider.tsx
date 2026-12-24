@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+
 export function Divider() {
   const [width, set] = useState(Number(localStorage.getItem('code-width')) || 42);
   const frame = useRef(0);

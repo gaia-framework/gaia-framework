@@ -349,6 +349,7 @@ describe('HTTP route inventory', () => {
         ],
       }],
       ['/mcp-gateway/server.js', { count: 1, paths: Object.keys(createGatewayDocument('test').paths) }],
+      ['/infrastructure/code/CodeWorker.ts', { count: 1, paths: ['/draft-access','/workspace'] }], // Private mTLS API in docs/proposals/gaia-code-worker.openapi.yaml
       ['/infrastructure/server/server.ts', { count: 2, paths: [] }], // These listeners delegate to the fully inventoried Express app.
       [
         '/infrastructure/server/startWorkerHealthServer.ts',

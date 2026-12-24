@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { CodeReview } from '../../../src/modules/code/domain/CodeProfile.js';
 
 type State = 'running' | 'review' | 'blocked' | 'approval' | 'stopped';
+
 interface Row {
   id: string;
   owner: string;
@@ -14,6 +15,7 @@ interface Row {
   pending: string | null;
   conversation: string;
 }
+
 export type Admission = {
   owner: string;
   chat: string;
@@ -26,6 +28,7 @@ export type Admission = {
 /** Single-machine acceptance adapter. The checkout lease is independent of a UI connection. */
 export class SessionJournal {
   readonly db: DatabaseSync;
+
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec(`

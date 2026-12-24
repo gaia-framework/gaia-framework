@@ -3,6 +3,7 @@
 import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+
 export const audience = '123456-code-lab.apps.googleusercontent.com';
 
 export async function fixture() {

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
 
 export type CheckoutEntry = { path: string; mode: string; hash: string };
+
 export function checkoutCapacity() {
   const size = Number(process.env.GAIA_CODE_CHECKOUT_MIB ?? 1024);
   if (!Number.isSafeInteger(size) || size < 16 || size > 1048576)
@@ -145,8 +146,11 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
     stop.abort();
   }
 }
+
 export type FileWindow = { limit: number; q: string; cursor?: string; session: string };
+
 export type FilePage = { files: string[]; next?: string; stale?: boolean };
+
 export function fileWindow(entries: Pick<CheckoutEntry, 'path' | 'hash'>[], page: FileWindow): FilePage {
   const { limit, q, cursor, session } = page;
   if (!Number.isInteger(limit) || limit < 1 || limit > 500 || typeof q !== 'string' || q.length > 512)
@@ -188,17 +192,22 @@ export function stagePatch(
   selection: string,
 ) {
   if (!review.base || review.truncated) throw Error('Complete comparison required');
-  const file = review.files.findIndex(f => f.path === path && f.status === 'M');
+  const file = review.files.findIndex((f) => f.path === path && f.status === 'M');
   // Git separates records with LF. JS multiline anchors also match CR and
   // Unicode separators that can legitimately occur inside a changed line.
   const chunks = review.diff.split(/(?<=\n)(?=diff --git )/);
   if (file < 0 || chunks.length !== review.files.length) throw Error('File comparison changed');
   const patch = chunks[file];
   const [metadata, ...hunks] = patch.split(/(?<=\n)(?=@@ -)/);
-  if (!metadata.startsWith('diff --git ') || /^(old mode |new mode |rename |Binary )/m.test(metadata) ||
-      patch.includes('\uFFFD') || !metadata.includes('\n+++ ') || !metadata.includes('\n--- '))
+  if (
+    !metadata.startsWith('diff --git ') ||
+    /^(old mode |new mode |rename |Binary )/m.test(metadata) ||
+    patch.includes('\uFFFD') ||
+    !metadata.includes('\n+++ ') ||
+    !metadata.includes('\n--- ')
+  )
     throw Error('Use file staging for this change');
-  const selected = hunks.find(h => {
+  const selected = hunks.find((h) => {
     const range = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(h)?.[0];
     return range && selection === review.base + ':' + review.revision + ':' + range;
   });

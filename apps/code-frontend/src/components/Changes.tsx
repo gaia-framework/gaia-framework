@@ -25,6 +25,7 @@ import {
   type Patch,
   type Scope,
 } from '@gaia-framework/code-preview-client';
+
 const scopes: Record<Scope, string> = {
   branch: 'Branch',
   last: 'Last turn',
@@ -41,7 +42,9 @@ const labels = {
   whitespace: 'Hide whitespace-only edits',
   imports: 'Hide import lines',
 };
+
 type Options = typeof defaults;
+
 function Text({ line, words }: { line: DiffLine; words: boolean }) {
   if (!words || !line.partner || line.text.length > 4096 || line.partner.length > 4096)
     return <>{line.text}</>;
@@ -54,6 +57,7 @@ function Text({ line, words }: { line: DiffLine; words: boolean }) {
     </>
   );
 }
+
 function Lines({
   file,
   options,
@@ -164,6 +168,7 @@ function Lines({
     </div>
   );
 }
+
 export function Stats({ files }: { files: Patch[] }) {
   return (
     <span className="counts">
@@ -171,6 +176,7 @@ export function Stats({ files }: { files: Patch[] }) {
     </span>
   );
 }
+
 function FileTree({ files, jump }: { files: Patch[]; jump: (file: Patch) => void }) {
   const [search, filter] = useState('');
   const groups = new Map<string, Patch[]>();
@@ -204,6 +210,7 @@ function FileTree({ files, jump }: { files: Patch[]; jump: (file: Patch) => void
     </nav>
   );
 }
+
 interface Props {
   api: CodeClient;
   session: CodeSession;
@@ -217,6 +224,7 @@ interface Props {
   stage: (action: string, path: string, hunk?: string) => void;
   comment: (path: string, line?: number) => void;
 }
+
 export function Changes({
   api,
   session,

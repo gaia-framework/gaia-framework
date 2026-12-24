@@ -15,6 +15,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setTimeout as pause } from 'node:timers/promises';
 import { once } from 'node:events';
+
 const [source, output, layout = 'phone'] = process.argv.slice(2);
 if (
   !source ||

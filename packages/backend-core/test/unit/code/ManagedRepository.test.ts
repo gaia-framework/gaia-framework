@@ -71,6 +71,95 @@ describe('Managed Code session', function () {
     assert.equal(state.linkedChecks, undefined);
   });
 
+  it('replays all unpublished task commits and keeps deliberate binary and rename decisions', async () => {
+    const source = join(dir, 'source');
+    mkdirSync(source);
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'core.autocrlf=false',
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'user.name=QA',
+          '-c',
+          'user.email=qa@localhost',
+          '-c',
+          'commit.gpgSign=false',
+          ...args,
+        ],
+        { cwd: source },
+      );
+    git('init', '-b', 'main');
+    writeFileSync(join(source, 'before.txt'), 'unchanged\n');
+    writeFileSync(join(source, 'value.bin'), 'initial\0data');
+    git('add', '.');
+    git('commit', '-qm', 'initial');
+    const grant = { id: 'demo', name: 'demo', branch: 'main', source, users: ['alice'], test: 'true' };
+    const repo = new Repository(
+      { directory: dir, image: 'none', model: 'test', targets: [grant] },
+      grant,
+      row,
+    );
+    await repo.clone();
+    const bare = (...args: string[]) => execFileSync('git', args, { cwd: repo.root });
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+      cwd: repo.root,
+      input: 'task\0bytes',
+    })
+      .toString()
+      .trim();
+    bare('update-index', '--add', '--cacheinfo', '100644,' + blob + ',value.bin');
+    await repo.edit('task.txt', 'unchanged\n', 'new');
+    await repo.edit('before.txt', '', (await repo.file('before.txt')).revision, true);
+    row.state = 'review';
+    row.review = await repo.review();
+    await repo.commit('First');
+    await repo.edit('second.txt', 'follow-up', 'new');
+    row.review = await repo.review();
+    await repo.commit('Second');
+    git('mv', 'before.txt', 'target.txt');
+    writeFileSync(join(source, 'value.bin'), 'other\0data');
+    git('add', '.');
+    git('commit', '-qm', 'upstream');
+    const preview = await repo.rebase();
+    assert.equal(preview.commits, 2);
+    assert.equal(preview.ready, false);
+    assert.deepEqual(preview.conflicts.map((c) => c.kind).sort(), ['binary', 'rename']);
+    const input = {
+      ...preview,
+      version: row.version,
+      revision: row.review.revision,
+      choices: preview.conflicts.map((c) => ({ id: c.id, side: c.kind === 'binary' ? 'task' : 'target' })),
+    };
+    await assert.rejects(repo.rebase({ ...input, target: input.head }), /expired/);
+    await assert.rejects(
+      repo.rebase({ ...input, choices: [] }, async () => {}),
+      /Resolve/,
+    );
+    assert.ok((await repo.rebase(input)).ready);
+    assert.equal(await repo.tree(), input.revision);
+    await repo.rebase(input, async () => {});
+    assert.equal(row.base, preview.target);
+    assert.equal((await repo.file('target.txt')).content, 'unchanged\n');
+    await assert.rejects(repo.file('task.txt'));
+    assert.equal(bare('show', row.commitSha + ':value.bin').toString(), 'task\0bytes');
+    assert.equal((await repo.file('second.txt')).content, 'follow-up');
+    const retained = bare('rev-parse', 'refs/gaia/pre-rebase/' + preview.head).toString().trim();
+    assert.equal(retained, preview.head);
+
+    row.review = await repo.review();
+    await assert.rejects(repo.rebase(input), /expired/);
+    const current = await repo.rebase();
+    assert.equal(current.base, current.target);
+    assert.equal(current.head, row.commitSha);
+    assert.equal(current.commits, 2);
+    assert.deepEqual(current.conflicts, []);
+    assert.equal(current.ready, true);
+  });
+
   it('binds extension and routine approvals to grants, image digests and prerequisites', () => {
     const grant = {
       id: 'demo',
@@ -895,6 +984,9 @@ describe('Managed Code session', function () {
     row.review = { base: 'base', revision: 'saved', files: [], checks: [], diff: '', truncated: false };
     const host = new CodeHost(path);
     try {
+      writeFileSync(path, JSON.stringify({ ...settings, targets: [grant, grant] }));
+      assert.throws(() => host.grants('alice'), /Code disabled/);
+      writeFileSync(path, JSON.stringify(settings));
       host.journal.save(row);
       let calls = 0;
       let answer = 'saved';
@@ -1154,6 +1246,54 @@ describe('Managed Code session', function () {
   it('restricts paths and credentials', () => {
     for (const path of ['../out', '.git/config', 'a/.env.local', '/file', 'C:\\file', 'x/id_rsa', 'key.pem'])
       assert.equal(allowedPath(path), false);
+  });
+  it('compares task and target, guarding unresolved, stale and binary resolutions', async () => {
+    const source = join(dir, 'merge-source');
+    execFileSync('git', ['init', '-q', '-b', 'main', source]);
+    const path = 'three versions.txt';
+    function publish(content: string) {
+      writeFileSync(join(source, path), content);
+      const git = (args: string[]) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'core.autocrlf=false',
+            '-c',
+            'core.hooksPath=/dev/null',
+            '-c',
+            'user.name=QA',
+            '-c',
+            'user.email=code@localhost',
+            '-c',
+            'commit.gpgSign=false',
+            ...args,
+          ],
+          { cwd: source },
+        );
+      git(['add', path]);
+      git(['commit', '-qm', 'update']);
+    }
+    publish('base\n');
+    const grant = { id: 'demo', name: 'sample', branch: 'main', source, users: ['alice'], test: 'true' };
+    const repo = new Repository(
+      { directory: dir, image: 'none', model: 'test', targets: [grant] },
+      grant,
+      row,
+    );
+    await repo.clone();
+    await repo.edit(path, 'ours\n', (await repo.file(path)).revision);
+    assert.equal((await repo.mergePreview(path)).conflicts, 0);
+    publish('incoming\n');
+    const preview = await repo.mergePreview(path);
+    assert.equal(preview.conflicts, 1);
+    assert.equal(preview.theirs, 'incoming\n');
+    await assert.rejects(repo.validateResolution(preview.mergeRevision, preview.merged), /markers/);
+    await repo.validateResolution(preview.mergeRevision, 'resolved\n');
+    publish('binary\0');
+    await assert.rejects(repo.validateResolution(preview.mergeRevision, 'resolved\n'), /target branch/);
+    await assert.rejects(repo.mergePreview(path), /binary/);
+    assert.equal((await repo.file(path)).revision, preview.revision);
   });
   it('stages just the selected region from the current tree and refuses stale or injected patches', async () => {
     const source = join(dir, 'hunks');

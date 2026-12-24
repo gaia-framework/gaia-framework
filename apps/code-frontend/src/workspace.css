@@ -345,11 +345,58 @@
   overflow: auto;
 }
 
-.studio .debug-controls,.studio .guest-tools {border:1px solid var(--edge);border-radius:10px;padding:8px 12px;max-height:45dvh;overflow:auto;flex:none}
-.studio .guest-tools {margin:12px 14px 0}
-.studio :is(.debug-controls,.guest-tools) summary{display:list-item;width:100%;color:var(--ink)}
-.studio .guest-tools select{margin:8px 0;width:100%}
-.studio .guest-tools pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}
-.studio .debug-controls .ops{flex-wrap:wrap;gap:6px;margin-top:6px}
-.studio .debug-controls input{min-width:0;width:120px}
-.studio .terminal:has(.debug-controls[open]){overflow:auto}
+.studio .debug-controls,
+.studio .guest-tools {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 8px 12px;
+  max-height: 45dvh;
+  overflow: auto;
+  flex: none;
+}
+.studio .guest-tools {
+  margin: 12px 14px 0;
+}
+.studio :is(.debug-controls, .guest-tools) summary {
+  display: list-item;
+  width: 100%;
+  color: var(--ink);
+}
+.studio .guest-tools select {
+  margin: 8px 0;
+  width: 100%;
+}
+.studio .guest-tools pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow: auto;
+}
+.studio .debug-controls .ops {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.studio .debug-controls input {
+  min-width: 0;
+  width: 120px;
+}
+.studio .terminal:has(.debug-controls[open]) {
+  overflow: auto;
+}
+
+.studio .check-failed {
+  color: var(--red);
+}
+.studio .check-hint {
+  display: block;
+  color: var(--hint);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 2px 0 12px;
+}
+.studio .summary button span {
+  min-width: 0;
+  text-align: end;
+  white-space: normal;
+}

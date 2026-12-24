@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { Coordinator } from '../../../build/src/modules/code/infrastructure/Coordinator.js';
 import { Journal } from '../../../build/src/modules/code/infrastructure/Journal.js';
+
 const acquire = (dir, lost = () => {}) => Coordinator.acquire('pilot', dir, lost);
 if (process.argv[2] && process.send) {
   const c = await acquire(process.argv[2]);

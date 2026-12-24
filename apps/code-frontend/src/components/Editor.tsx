@@ -16,6 +16,7 @@ import { json } from '@codemirror/lang-json';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
 import { yaml } from '@codemirror/lang-yaml';
+
 const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: 'var(--syntax)' },
   { tag: [tags.string, tags.attributeValue], color: 'var(--green)' },
@@ -23,6 +24,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--hint)', fontStyle: 'italic' },
   { tag: tags.invalid, textDecoration: 'underline wavy var(--red)' },
 ]);
+
 function language(path: string) {
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   if (/^[mc]?[jt]sx?$/.test(ext))
@@ -33,7 +35,9 @@ function language(path: string) {
   if (['yml', 'yaml'].includes(ext)) return yaml();
   return [];
 }
+
 type Props = { path: string; text: string; editable: boolean; change: (v: string) => void; save: () => void };
+
 export default function Editor(props: Props) {
   const root = useRef<HTMLDivElement>(null),
     view = useRef<EditorView>(undefined),

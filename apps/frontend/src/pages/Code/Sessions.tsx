@@ -10,6 +10,7 @@ type Props = {
   busy: boolean;
   select: (id: string) => void;
 };
+
 export function Sessions({ list, org, selection, busy, select }: Props) {
   const [query, type] = useState('');
   const q = query.toLowerCase().trim();

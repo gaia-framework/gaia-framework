@@ -1,0 +1,147 @@
+.studio .merge-view {
+  margin: auto;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  width: min(900px, 96vw);
+  max-height: 92dvh;
+  border-radius: 16px;
+  padding: 0;
+}
+.merge-view[open] {
+  display: flex;
+  flex-direction: column;
+}
+.merge-view::backdrop {
+  background: #0009;
+}
+.merge-header,
+.merge-actions,
+.merge-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex-wrap: wrap;
+}
+.merge-header,
+.merge-view > .merge-actions {
+  padding: 14px 20px;
+  justify-content: space-between;
+}
+.merge-header {
+  border-bottom: 1px solid var(--edge);
+}
+.merge-header h2 {
+  font-size: 17px;
+}
+.merge-view > .merge-actions {
+  border-top: 1px solid var(--edge);
+}
+.merge-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.merge-pair {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.merge-pair section {
+  min-width: 0;
+}
+.merge-body pre,
+.merge-body textarea {
+  display: block;
+  box-sizing: border-box;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  background: var(--box);
+  padding: 12px;
+  width: 100%;
+  margin: 6px 0 0;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: auto;
+  color: inherit;
+  tab-size: 2;
+}
+.merge-body pre {
+  max-height: 18dvh;
+  min-height: 3em;
+  white-space: pre-wrap;
+}
+.merge-body textarea {
+  height: 24dvh;
+  min-height: 140px;
+  resize: vertical;
+}
+.merge-body small {
+  color: var(--hint);
+}
+.merge-body summary {
+  cursor: pointer;
+}
+
+.studio .merge-body > strong {
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.5;
+}
+.studio .merge-actions button:not(.primary) {
+  border: 1px solid var(--edge);
+}
+.studio .merge-body label {
+  display: block;
+}
+.studio .merge-body label textarea {
+  flex: none;
+  min-height: 160px;
+}
+@media (max-width: 480px) {
+  .merge-body {
+    padding: 14px;
+  }
+  .merge-actions {
+    gap: 6px;
+  }
+  .studio .merge-actions button {
+    padding-inline: 8px;
+  }
+}
+
+.studio .replay-view {
+  width: min(540px, 95vw);
+}
+.replay-body {
+  padding: 0 20px 16px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.replay-body fieldset {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px;
+  margin-block: 12px;
+  min-width: 0;
+}
+.replay-body fieldset code {
+  display: block;
+  margin-bottom: 8px;
+}
+.replay-body label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 8px;
+  cursor: pointer;
+}
+.studio .replay-body input[type='radio'] {
+  width: auto;
+  margin: 0;
+}

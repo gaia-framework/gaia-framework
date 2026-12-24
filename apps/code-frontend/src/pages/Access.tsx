@@ -2,7 +2,9 @@ import { InterruptedDraft } from '../drafts';
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
 import { trustedCodeOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
+
 const mark = new URL('../gaia.svg', import.meta.url).href;
+
 function makeClient(token: string) {
   return new CodeClient({
     request: async (path, init) => {
@@ -19,6 +21,7 @@ function makeClient(token: string) {
     },
   });
 }
+
 export function Access({
   Studio,
 }: {

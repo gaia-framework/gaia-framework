@@ -17,6 +17,7 @@ export class StorageReplica {
   private writers = 0;
   private queue: Promise<void> = Promise.resolve();
   private db?: DatabaseSync;
+
   private constructor(
     private client: Client,
     private cluster: string,
@@ -26,10 +27,12 @@ export class StorageReplica {
   ) {
     this.path = join(dir, 'replica.epoch');
   }
+
   private aad(epoch: string) {
     return Buffer.from(JSON.stringify(['gaia-code-v1', this.cluster, this.volume, epoch]));
   }
   private uncertain = false;
+
   // Leave a recoverable intent before changing the authoritative generation.
   // After a crash only the value matching PostgreSQL may complete admission.
   private prepare(next: string) {
@@ -38,11 +41,13 @@ export class StorageReplica {
     renameSync(temp, this.path + '.pending');
     this.uncertain = true;
   }
+
   private commitMarker(next: string) {
     renameSync(this.path + '.pending', this.path);
     this.epoch = next;
     this.uncertain = false;
   }
+
   static async mount(
     client: Client,
     cluster: string,
@@ -115,6 +120,7 @@ export class StorageReplica {
     }
     return replica;
   }
+
   private async exclusive<T>(work: () => Promise<T>) {
     const step = this.queue.then(work);
     this.queue = step.then(
@@ -123,6 +129,7 @@ export class StorageReplica {
     );
     return step;
   }
+
   private async mark() {
     this.active();
     requireCode(!this.uncertain, 'Restart the Code coordinator to confirm the volume generation', 503);
@@ -138,6 +145,7 @@ export class StorageReplica {
     this.commitMarker(next);
     this.dirty = true;
   }
+
   async attach(db: DatabaseSync) {
     this.db = db;
     await this.exclusive(async () => {
@@ -145,6 +153,7 @@ export class StorageReplica {
       await this.checkpoint();
     });
   }
+
   private chunks(used: Set<string>) {
     const db = this.client,
       cluster = this.cluster;
@@ -179,6 +188,7 @@ export class StorageReplica {
       },
     };
   }
+
   private async checkpoint() {
     this.active();
     requireCode(this.db && this.dirty, 'Replica is not writable', 503);
@@ -212,17 +222,20 @@ export class StorageReplica {
       ])
       .catch(() => console.warn('Code checkpoint cleanup deferred'));
   }
+
   // A background model turn inherits the admitted request's write generation.
   retain() {
     requireCode(this.writers > 0 && this.dirty, 'Code operation requires replica admission', 503);
     this.writers++;
     return () => this.leave();
   }
+
   private leave() {
     return this.exclusive(async () => {
       if (--this.writers === 0) await this.checkpoint();
     });
   }
+
   async write<T>(work: () => Promise<T>) {
     await this.exclusive(async () => {
       await this.mark();

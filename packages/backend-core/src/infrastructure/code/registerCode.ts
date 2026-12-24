@@ -1,3 +1,4 @@
+import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
 import { codeDelegation } from './CodeDelegation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import { checkPrincipal, checkRecentLogin } from '../../modules/code/domain/CodeAccess.js';
@@ -21,7 +22,7 @@ import { getActiveContainer } from '../runtime/runtimeContext.js';
 import { CodeHost } from './CodeHost.js';
 import { CodeError, field, requireCode, project } from '../../modules/code/domain/Session.js';
 
-/** Explicit installation into a single combined backend. Disabled unless called. */
+/** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
 export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
   const host = await CodeHost.open(configFile, authority);
   const policy = () => CodeHost.policy(host.config());
@@ -169,7 +170,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const dispatch = async () => {
         const sensitive =
           post &&
-          (path === '/pairings' ||
+          (body.allowDebug === true ||
+            (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
+            path === '/pairings' ||
             (path === '/schedules' && !body.cancel) ||
             (path.endsWith('/actions') && ['commit', 'push', 'draft', 'restore'].includes(body.action)));
         const recheck = async () => {
@@ -183,11 +186,12 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
         };
         if (post) await recheck();
-        const targets = grants.map(({ id, name, branch, interactive, shell, local }) => ({
+        const targets = grants.map(({ id, name, branch, interactive, shell, local, agentDebug }) => ({
           id,
           name,
           branch,
           shell: !!(token && interactive && shell),
+          agentDebug: !!(token && interactive && shell && !local && agentDebug === true && adapters().length),
           local: !!local,
           host: local ? 'Local Agent · ' + local.label : 'Managed Docker',
           interactive: !!interactive,
@@ -249,6 +253,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             projects: true,
             linkedChecks: !!token,
             ranges: !!token,
+            rebase: !!token && grants.some((g) => !!g.interactive && !g.local),
+            mergePreview: !!token && grants.some((g) => !!g.interactive && !g.local),
             extensions: token ? host.extensions(owner) : undefined,
             archive: true,
             reviewScopes: true,
@@ -321,7 +327,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
@@ -353,17 +359,42 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           } else send(await repo.scoped(field(req.query.scope, 30)));
           return;
         }
+        if (kind === 'rebase' && (!post || body.apply !== true)) {
+          const task = host.read(owner, id);
+          const repo = host.repository(task);
+          requireCode(
+            token && host.authorize(task).interactive && repo instanceof Repository,
+            'Paired managed checkout required',
+            403,
+          );
+          const preview = await repo.rebase(post ? body : undefined);
+          await recheck();
+          requireCode(host.read(owner, id).version === task.version, 'Session changed', 409);
+          send(preview);
+          return;
+        }
         if (post && kind === 'shell') {
           const task = host.read(owner, id);
           const grant = host.authorize(task);
           requireCode(token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
           const repo = host.repository(task);
-          requireCode(repo instanceof Repository, 'Managed terminal required', 403);
+          if (!(repo instanceof Repository)) {
+            requireCode(
+              task.state === 'review' &&
+                task.review &&
+                (body.op !== 'open' || body.version === task.version) &&
+                ['open', 'debug', 'read', 'close'].includes(field(body.op)),
+              'Only isolated debugging is supported',
+              403,
+            );
+            send(await repo.debug(digest(token), body));
+            return;
+          }
           send(await terminals.request(task, digest(token), repo, host.config().image, body));
           return;
         }
         if (post) {
-          requireCode(['turns', 'actions', 'stop', 'queue', 'file', 'terminal'].includes(kind));
+          requireCode(['turns', 'actions', 'stop', 'queue', 'file', 'terminal', 'rebase'].includes(kind));
           const bound = token ? undefined : await authority(owner, res.locals.codeSession);
           const revalidate = async () => {
             await recheck();
@@ -451,7 +482,18 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (kind === 'file') {
-          send(await repo.file(field(req.query.path, 512)));
+          const filePath = field(req.query.path, 512);
+          if (req.query.merge !== undefined) {
+            requireCode(
+              req.query.merge === 'target' && repo instanceof Repository,
+              'Managed branch comparison required',
+              403,
+            );
+            const preview = await repo.mergePreview(filePath);
+            await recheck();
+            requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
+            send(preview);
+          } else send(await repo.file(filePath));
           return;
         }
         next();
@@ -464,10 +506,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     }
   });
   const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
-    if (error instanceof CodeError) res.status(error.status).json({ error: error.message });
+    if (error instanceof CodeError || error instanceof DebugError)
+      res.status(error.status).json({ error: error.message });
     else res.status(500).json({ error: 'Code request could not be completed.' });
   };
   router.use(errors);
-  builder.addTool(host.tool).registerRouter('/code', router);
+  builder.addTool(host.tool).addTool(host.debuggerTool).registerRouter('/code', router);
   return { host, automation };
 }

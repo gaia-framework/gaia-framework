@@ -13,6 +13,7 @@ async function eventually(read) {
   }
   throw Error('Automation did not settle');
 }
+
 export async function verifyFailure(call, wait) {
   const caps = await call('/code/capabilities');
   assert.equal(caps.statusAlerts, true);

@@ -11,6 +11,7 @@ function checkStandby(expected, observed) {
   assert.equal(observed.clean, true, 'incomplete generation');
   assert.equal(observed.epoch, expected.epoch, 'stale generation');
 }
+
 export function partitionDrill(expected, control) {
   const { primary, standby, system, epoch } = expected;
   for (const id of [primary, standby]) assert.match(id, /^[a-f0-9]{64}$/);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { partitionDrill } from './partition-drill.mjs';
+
 const expected = { primary: 'a'.repeat(64), standby: 'b'.repeat(64), system: '123', epoch: 'c'.repeat(36) };
 const candidate = {
   id: expected.standby,

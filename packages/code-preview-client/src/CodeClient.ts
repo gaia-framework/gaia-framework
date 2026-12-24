@@ -1,12 +1,15 @@
 export * from './browserAccess';
 export * from './diff';
+
 export type Scope = 'branch' | 'last' | 'committed' | 'uncommitted' | 'staged' | 'unstaged';
+
 export interface LinkedCheck {
   sessionId: string;
   version: number;
   revision: string;
   requestId: string;
 }
+
 export interface CodeExtension {
   id: string;
   targetId: string;
@@ -15,16 +18,67 @@ export interface CodeExtension {
   name: string;
   revision: string;
 }
+
 export interface Organization {
   linkedChecks?: LinkedCheck[];
   version: number;
   projects: { id: string; name: string; pinned: boolean }[];
   items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
 }
+
 export interface Discussion {
   messages: { question: string; answer: string }[];
 }
+
+export interface RebasePlan {
+  head: string;
+  base: string;
+  target: string;
+  commits: number;
+  ready: boolean;
+  conflicts: { id: string; kind: 'rename' | 'text' | 'binary'; paths: string[] }[];
+}
+
+export interface DebugAdapter {
+  id: string;
+  label: string;
+  extensions: string[];
+  features: string[];
+  modes: string[];
+}
+export interface DebugVariable {
+  name: string;
+  value: string;
+  reference?: number;
+}
+
+export interface DebugState {
+  state: 'starting' | 'running' | 'paused' | 'ended' | 'error';
+  path: string;
+  runtime: string;
+  line?: number;
+  reason?: string;
+  output: string;
+  breakpoints: number[];
+  frames: { id?: number; name: string; path: string; line: number }[];
+  variables: DebugVariable[];
+  expanded?: DebugVariable[];
+  watches?: DebugVariable[];
+  points?: { path: string; line: number; condition?: string }[];
+  threads?: { id: number; name: string }[];
+  frameId?: number;
+  threadId?: number;
+  breakOnExceptions?: boolean;
+  screenshot?: string;
+  exception?: string;
+  page?: string;
+}
+
 export interface ShellOutput {
+  dap?: boolean;
+  adapters?: DebugAdapter[];
+  debugOnly?: boolean;
+  debug?: DebugState;
   id: string;
   revision: string;
   sequence: number;
@@ -52,12 +106,14 @@ export interface CodeRoutine {
   kind: 'checks' | 'review' | 'maintenance';
   schedule?: { id: string; nextAt: string; intervalMinutes: number; remaining: number };
 }
+
 export interface HostedChecks {
   sha: string;
   state: 'pending' | 'passed' | 'failed' | 'unknown';
   checks: Array<{ name: string; status: 'pending' | 'passed' | 'failed' | 'unknown' | 'skipped' }>;
   truncated: boolean;
 }
+
 export interface CodeCapabilities {
   routines?: boolean;
   chatDelegation?: boolean;
@@ -80,6 +136,8 @@ export interface CodeCapabilities {
   projects?: boolean;
   linkedChecks?: boolean;
   ranges?: boolean;
+  rebase?: boolean;
+  mergePreview?: boolean;
   extensions?: CodeExtension[];
   archive?: boolean;
   sideChat?: boolean;
@@ -92,10 +150,13 @@ export interface CodeCapabilities {
     branch: string;
     local?: boolean;
     shell?: boolean;
+    agentDebug?: boolean;
     interactive?: boolean;
   }>;
 }
+
 export interface CodeSummary {
+  debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
   title: string;
   repository: string;
@@ -109,6 +170,7 @@ export interface CodeSummary {
   version: number;
   updatedAt: string;
 }
+
 export interface CodeEvidence {
   revision: string;
   base?: string;
@@ -117,6 +179,7 @@ export interface CodeEvidence {
   files?: Array<{ path: string; status: string; previous?: string }>;
   checks: Array<{ name: string; status: 'passed' | 'failed' | 'unknown'; output: string }>;
 }
+
 export interface CodeSession extends CodeSummary {
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
@@ -186,14 +249,17 @@ export class CodeClient {
       '/code/repositories/status?target=' + encodeURIComponent(target),
     );
   }
+
   location(id: string) {
     return this.read<{ directory: string }>(sessionPath(id) + '/location');
   }
+
   create(
     input: {
       requestId: string;
       targetId: string;
       expectedBase?: string;
+      allowDebug?: boolean;
       prompt: string;
       model?: string;
       origin?: string;
@@ -208,9 +274,10 @@ export class CodeClient {
       signal,
     });
   }
+
   turn(
     id: string,
-    input: { model?: string; requestId: string; version: number; prompt: string },
+    input: { allowDebug?: boolean; model?: string; requestId: string; version: number; prompt: string },
     options?: RequestOptions,
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/turns', input, options);
@@ -222,6 +289,7 @@ export class CodeClient {
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/queue', input);
   }
+
   async watch(id: string, signal: AbortSignal, receive: (session: CodeSession) => void) {
     const response = await this.request(sessionPath(id) + '/stream', undefined, { signal });
     if (!response.ok || !response.body) return;
@@ -243,6 +311,7 @@ export class CodeClient {
       await reader.cancel().catch(() => {});
     }
   }
+
   stop(
     id: string,
     input: { requestId: string; version: number; attempt?: string },
@@ -264,24 +333,30 @@ export class CodeClient {
   }) {
     return this.read<Organization>('/code/projects', body);
   }
+
   range(id: string, from: string, to: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ scope: 'range', from, to });
     return this.read<CodeEvidence>(sessionPath(id) + '/diff?' + params, undefined, { signal });
   }
+
   compare(id: string, scope: Scope, signal?: AbortSignal) {
     return this.read<CodeEvidence>(sessionPath(id) + '/diff?scope=' + encodeURIComponent(scope), undefined, {
       signal,
     });
   }
+
   discussion(id: string, body?: { question: string; requestId: string }) {
     return this.read<Discussion>(sessionPath(id) + '/side', body);
   }
+
   routines() {
     return this.read<{ routines: CodeRoutine[] }>('/code/routines');
   }
+
   runRoutine(item: CodeRoutine, requestId: string) {
     return this.read<CodeSession>('/code/routines', { id: item.id, revision: item.revision, requestId });
   }
+
   scheduleRoutine(
     item: CodeRoutine,
     requestId: string,
@@ -294,26 +369,32 @@ export class CodeClient {
       ...decision,
     });
   }
+
   async hostedChecks(id: string, sha: string) {
     const report = await this.read<HostedChecks>(sessionPath(id) + '/ci');
     if (report.sha !== sha) throw Error('Publication changed');
     return report;
   }
+
   pairedSessions(disconnectId?: string) {
     return this.read<{ devices: { id: string; expiresAt: string }[] }>(
       '/code/devices',
       disconnectId ? { id: disconnectId } : undefined,
     );
   }
+
   pair() {
     return this.read<{ code: string; expiresAt: string }>('/code/pairings', {});
   }
+
   exchange(code: string) {
     return this.read<{ token: string; expiresAt: string }>('/code/exchange', { code });
   }
+
   logout() {
     return this.read('/code/logout', {});
   }
+
   action(
     id: string,
     body: {
@@ -330,11 +411,13 @@ export class CodeClient {
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/actions', body);
   }
+
   preview(id: string, checkpoint: string) {
     return this.read<CodeEvidence>(
       sessionPath(id) + '/restore-preview?checkpoint=' + encodeURIComponent(checkpoint),
     );
   }
+
   async filePage(id: string, query: string, cursor?: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ limit: '250', q: query });
     if (cursor) params.set('cursor', cursor);
@@ -350,14 +433,30 @@ export class CodeClient {
       throw Error('Invalid file page');
     return page;
   }
+
   tree(id: string) {
     return this.read<{ files: string[] }>(sessionPath(id) + '/tree');
   }
+
+  mergePreview(id: string, path: string, signal?: AbortSignal) {
+    return this.read<{
+      path: string;
+      revision: string;
+      mergeRevision: string;
+      base: string;
+      ours: string;
+      theirs: string;
+      merged: string;
+      conflicts: number;
+    }>(sessionPath(id) + '/file?merge=target&path=' + encodeURIComponent(path), undefined, { signal });
+  }
+
   file(id: string, path: string) {
     return this.read<{ path: string; content: string; revision: string }>(
       sessionPath(id) + '/file?path=' + encodeURIComponent(path),
     );
   }
+
   save(
     id: string,
     body: {
@@ -367,14 +466,46 @@ export class CodeClient {
       content: string;
       revision: string;
       remove?: boolean;
+      mergeRevision?: string;
     },
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/file', body);
   }
+
+  rebase(
+    id: string,
+    input?: {
+      head: string;
+      base: string;
+      target: string;
+      version: number;
+      revision: string;
+      requestId: string;
+      choices: { id: string; side: 'target' | 'task' }[];
+      apply: boolean;
+    },
+  ) {
+    return this.read<RebasePlan | CodeSession>(sessionPath(id) + '/rebase', input);
+  }
+
   shell(
     id: string,
     body: {
-      op: 'open' | 'read' | 'line' | 'interrupt' | 'close' | 'keys' | 'resize';
+      op: 'open' | 'read' | 'line' | 'interrupt' | 'close' | 'keys' | 'resize' | 'debug';
+      action?: string;
+      path?: string;
+      runtime?: string;
+      lines?: number[];
+      mode?: string;
+      breakpointPath?: string;
+      conditions?: string[];
+      frameId?: number;
+      threadId?: number;
+      reference?: number;
+      enabled?: boolean;
+      expression?: string;
+      x?: number;
+      y?: number;
       keys?: string;
       cols?: number;
       rows?: number;
@@ -388,6 +519,7 @@ export class CodeClient {
   ) {
     return this.read<ShellOutput>(sessionPath(id) + '/shell', body);
   }
+
   command(
     id: string,
     body: {

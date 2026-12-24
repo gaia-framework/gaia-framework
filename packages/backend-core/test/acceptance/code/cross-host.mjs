@@ -17,6 +17,7 @@ const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const { url, key, cluster, synchronous = false } = JSON.parse((await lines.next()).value);
 assert.equal(new URL(url).hostname, '127.0.0.1');
 assert.match(cluster, /^qa_[0-9a-f]{16}$/);
+
 // Only interrupt the test process's own PostgreSQL socket, even on a shared development host.
 async function interruptibleConnection(endpoint) {
   const route = new URL(endpoint);
@@ -49,6 +50,7 @@ async function interruptibleConnection(endpoint) {
     },
   };
 }
+
 const link = step === 'seed' ? await interruptibleConnection(url) : null;
 const fenced = Promise.withResolvers();
 process.env.GAIA_CODE_COORDINATOR_URL = link?.url ?? url;

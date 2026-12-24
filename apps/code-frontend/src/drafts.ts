@@ -1,6 +1,7 @@
 import type { CodeClient } from '@gaia-framework/code-preview-client';
 
 type Submission = {
+  allowDebug?: boolean;
   id: string;
   prompt: string;
   target: string;
@@ -25,7 +26,8 @@ export function prepareTask(
     previous.id === input.id &&
     previous.target === input.target &&
     previous.prompt === input.prompt &&
-    previous.model === input.model
+    previous.model === input.model &&
+    !!previous.allowDebug === !!input.allowDebug
   )
     return previous;
   return { ...input, requestId: newId() };
@@ -34,12 +36,22 @@ export function prepareTask(
 export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
-    return api.create({ requestId, targetId: target, expectedBase, model: model || undefined, prompt });
+    return api.create({
+      ...(task.allowDebug ? { allowDebug: true } : {}),
+      requestId,
+      targetId: target,
+      expectedBase,
+      model: model || undefined,
+      prompt,
+    });
   const turn = { version, requestId, prompt, model: override };
-  return attempt ? api.queue(id, { ...turn, attempt }) : api.turn(id, turn);
+  return attempt
+    ? api.queue(id, { ...turn, attempt })
+    : api.turn(id, task.allowDebug ? { ...turn, allowDebug: true } : turn);
 }
 
 export type EditBuffer = { file: { path: string; content: string; revision: string }; value: string };
+
 export function modified(b: EditBuffer) {
   return b.file.content !== b.value || b.file.revision === 'new';
 }
@@ -57,6 +69,7 @@ interface WorkDraft {
 // One tab, one interrupted workspace. No persistent storage, commands or approval state.
 export class InterruptedDraft {
   private saved?: WorkDraft;
+
   keep(input: WorkDraft) {
     this.clear();
     if (!input.scope || !input.target) return;
@@ -66,9 +79,11 @@ export class InterruptedDraft {
   get pending() {
     return !!this.saved;
   }
+
   clear() {
     this.saved = undefined;
   }
+
   async recover(
     scope: string | undefined,
     targets: readonly string[],

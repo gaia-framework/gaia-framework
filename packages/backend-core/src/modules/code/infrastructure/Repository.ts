@@ -1,3 +1,5 @@
+import { replayBranch } from './BranchRebase.js';
+import { previewMerge, sourceTip, unresolved } from './FileMerge.js';
 import type { GitHubInstallationTokenProvider } from '../../../shared/integrations/github/GitHubInstallationTokenProvider.js';
 import {
   stagePatch,
@@ -22,6 +24,7 @@ import {
 } from '../domain/Session.js';
 
 const limit = 256 * 1024;
+
 export function runtimeEnv(program: string) {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
@@ -50,6 +53,7 @@ export function runtimeEnv(program: string) {
     });
   return env;
 }
+
 export function command(
   program: string,
   args: string[],
@@ -58,6 +62,7 @@ export function command(
   signal?: AbortSignal,
   indexFile?: string,
   githubAuth?: string,
+  allowConflict = false,
 ) {
   const env = runtimeEnv(program);
   if (indexFile) env.GIT_INDEX_FILE = indexFile;
@@ -80,7 +85,10 @@ export function command(
         maxBuffer: 24 * 1024 * 1024,
         encoding: 'buffer',
       },
-      (err, out) => (err ? reject(new Error(program + ' operation failed')) : resolve(out)),
+      (err, out) =>
+        err && !(allowConflict && err.code === 1 && args.includes('merge-tree'))
+          ? reject(new Error(program + ' operation failed'))
+          : resolve(out),
     );
     child.stdin?.on('error', () => {});
     child.stdin?.end(input);
@@ -89,6 +97,7 @@ export function command(
 
 export class Repository {
   readonly root: string;
+
   constructor(
     private config: Config,
     private grant: Grant,
@@ -97,6 +106,7 @@ export class Repository {
   ) {
     this.root = join(config.directory, task.id + '.git');
   }
+
   private git(args: string[], input?: string) {
     return command(
       'git',
@@ -105,6 +115,7 @@ export class Repository {
       input,
     ).then((b) => b.toString());
   }
+
   async clone() {
     const g = this.grant;
     requireCode(g.source && !g.local && isAbsolute(g.source) && /^[a-zA-Z0-9][\w./-]*$/.test(g.branch));
@@ -137,9 +148,11 @@ export class Repository {
     if (g.publish) this.task.destination = g.name + ' / ' + this.task.branch;
     await this.git(['update-ref', 'refs/heads/' + this.task.branch, head]);
   }
+
   async page(input: FileWindow) {
     return fileWindow(await this.entries(), input);
   }
+
   async entries() {
     const files = (await this.git(['ls-files', '-s', '-z']))
       .split('\0')
@@ -151,6 +164,7 @@ export class Repository {
       });
     return files.filter((f) => allowedPath(f.path) && ['100644', '100755'].includes(f.mode));
   }
+
   async file(path: string) {
     requireCode(allowedPath(path));
     const entry = (await this.entries()).find((f) => f.path === path);
@@ -163,6 +177,37 @@ export class Repository {
     );
     return { path, content: bytes.toString(), revision: entry.hash };
   }
+  private readonly mergeGit = (args: string[], cwd: string) =>
+    command('git', ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args], cwd);
+
+  rebase(input?: Record<string, unknown>, confirm?: () => Promise<void>) {
+    return replayBranch(this.root, this.grant, this.task, input, confirm);
+  }
+
+  async mergePreview(path: string) {
+    return previewMerge(
+      this.mergeGit,
+      this.grant,
+      this.root,
+      this.task.base,
+      await this.file(path),
+      runtimeEnv('git'),
+    );
+  }
+
+  async validateResolution(expected: string, content: unknown) {
+    requireCode(
+      typeof content === 'string' && !unresolved(content),
+      'Resolve all conflict markers before saving',
+      409,
+    );
+    requireCode(
+      (await sourceTip(this.mergeGit, this.grant)) === expected,
+      'The target branch changed. Compare again.',
+      409,
+    );
+  }
+
   async edit(path: string, content: string, revision: string, remove = false) {
     requireCode(
       allowedPath(path) &&
@@ -183,15 +228,18 @@ export class Repository {
     const hash = (await this.git(['hash-object', '-w', '--stdin'], content)).trim();
     await this.git(['update-index', '--add', '--cacheinfo', file?.mode ?? '100644', hash, path]);
   }
+
   async tree() {
     return (await this.git(['write-tree'])).trim();
   }
+
   async review(checks: Check[] = []): Promise<Review> {
     const base = this.task.base!;
     const revision = await this.tree();
     await this.git(['update-ref', 'refs/gaia/checkpoints/' + revision, revision]);
     return this.compare(base, revision, checks);
   }
+
   async range(from: string, to: string) {
     const t = this.task;
     const choices = [t.base, t.commitSha, t.staged, t.review?.revision, ...t.checkpoints];
@@ -202,6 +250,7 @@ export class Repository {
     );
     return this.compare(from, to, []);
   }
+
   async scoped(scope: string) {
     const t = this.task;
     requireCode(t.base && t.review, 'No review available', 409);
@@ -225,6 +274,7 @@ export class Repository {
         requireCode(false, 'Unknown comparison');
     }
   }
+
   async stage(path: string, remove: boolean, selection?: string) {
     const t = this.task;
     requireCode(t.base && t.review);
@@ -265,10 +315,12 @@ export class Repository {
       await rm(index, { force: true, maxRetries: 3 });
     }
   }
+
   async previewRestore(checkpoint: string) {
     requireCode(this.task.review && this.task.checkpoints.includes(checkpoint), 'Unknown checkpoint', 404);
     return this.compare(this.task.review.revision, checkpoint, []);
   }
+
   private async compare(base: string, revision: string, checks: Check[]): Promise<Review> {
     const raw = (
       await this.git([
@@ -319,10 +371,12 @@ export class Repository {
       checks,
     };
   }
+
   async restore(tree: string) {
     requireCode(/^[0-9a-f]{40,64}$/.test(tree) && this.task.checkpoints.includes(tree));
     await this.git(['read-tree', tree]);
   }
+
   async commit(message: string, confirm?: () => Promise<void>) {
     const t = this.task,
       tree = await this.tree(),
@@ -341,6 +395,7 @@ export class Repository {
     t.commitSha = sha;
     t.commitRevision = tree;
   }
+
   async verifyRetainedReview() {
     const t = this.task;
     requireCode(t.base && t.review && t.branch === 'gaia/' + t.id, 'Missing retained checkout', 409);
@@ -376,6 +431,7 @@ export class Repository {
       if (t.pendingPublication) t.pushed = remote;
     }
   }
+
   async push(confirm?: () => Promise<void>) {
     const dest = this.grant.publish;
     const t = this.task;
@@ -431,6 +487,7 @@ export class Repository {
     if (published.toString().trim() !== t.commitSha) throw Error('Unconfirmed branch update');
     t.pushed = t.commitSha;
   }
+
   async transfer(
     entries: Awaited<ReturnType<Repository['entries']>>,
     docker: string[],
@@ -447,6 +504,7 @@ export class Repository {
       dockerEnv: runtimeEnv('docker'),
     });
   }
+
   sandbox(name: string) {
     return [
       '--name',
@@ -470,6 +528,7 @@ export class Repository {
       '/work',
     ];
   }
+
   async execute(script: string, signal: AbortSignal, image = this.config.image) {
     const files = await this.entries();
     const name = 'gaia-code-' + randomUUID();
@@ -487,6 +546,7 @@ export class Repository {
       await command('docker', ['rm', '-f', name], this.root).catch(() => {});
     }
   }
+
   async check(signal: AbortSignal): Promise<Check> {
     const r = await this.execute(this.grant.test, signal);
     return { name: this.grant.test, output: r.output, status: r.exitCode === 0 ? 'passed' : 'failed' };

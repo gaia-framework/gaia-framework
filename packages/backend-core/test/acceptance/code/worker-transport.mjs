@@ -1,0 +1,145 @@
+// Isolated process only. Requires OpenSSL 3 and built backend-core.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { request } from 'node:https';
+import assert from 'node:assert/strict';
+import {
+  codeWorkerTool,
+  codeWorkerDebugTool,
+  distributedDraftTool,
+  serveCodeWorker,
+} from '../../../build/src/infrastructure/code/CodeWorker.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'gaia-code-channel-'));
+let server;
+try {
+  const ssl = (...args) => execFileSync('openssl', args, { cwd: dir, windowsHide: true, stdio: 'ignore' });
+  ssl(
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-subj',
+    '/CN=QA Local CA',
+    '-days',
+    '2',
+    '-out',
+    'ca.pem',
+    '-keyout',
+    'ca.key',
+  );
+  for (let name of ['owner', 'worker']) {
+    writeFileSync(
+      dir + '/' + name + '.cnf',
+      'extendedKeyUsage=' + (name === 'owner' ? 'serverAuth\nsubjectAltName=IP:127.0.0.1' : 'clientAuth'),
+    );
+    ssl(
+      'req',
+      '-new',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-subj',
+      '/CN=code-' + name,
+      '-keyout',
+      name + '.key',
+      '-out',
+      name + '.csr',
+    );
+    ssl(
+      'x509',
+      '-req',
+      '-in',
+      name + '.csr',
+      '-CA',
+      'ca.pem',
+      '-CAkey',
+      'ca.key',
+      '-CAcreateserial',
+      '-days',
+      '2',
+      '-extfile',
+      name + '.cnf',
+      '-out',
+      name + '.pem',
+    );
+  }
+
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  process.env.GAIA_CODE_WORKER_PORT = String(port);
+  process.env.GAIA_CODE_WORKER_TLS_DIR = dir;
+  const args = { action: 'read', path: 'example', content: '', revision: '' };
+  const messages = [];
+  server = await serveCodeWorker(
+    async (call) => {
+      if (call.runId !== 'test') throw Error('Unbound run');
+      messages.push(call);
+      return { content: 'test' };
+    },
+    async (actor) => {
+      if (actor !== 'actor') throw Error('Access revoked');
+    },
+  );
+
+  process.env.GAIA_CODE_CHAT_DELEGATION = 'true';
+  const draft = distributedDraftTool().functions[0].handler;
+  const requestTask = { task: 'Review a test without editing the checkout.' };
+  assert.equal((await draft(requestTask, 'actor', 'chat', {})).status, 'draft');
+  await assert.rejects(draft(requestTask, 'other', 'chat', {}), /declined/);
+  await assert.rejects(
+    draft(requestTask, 'actor', 'chat', { workflowOperationId: 'scheduled' }),
+    /unavailable/,
+  );
+  process.env.GAIA_CODE_CHAT_DELEGATION = 'false';
+  await assert.rejects(draft(requestTask, 'actor', 'chat', {}), /unavailable/);
+  assert.equal(messages.length, 0);
+  const fn = codeWorkerTool().functions[0].handler;
+  const context = { userId: 'actor', execution: { durable: true }, runId: 'test' };
+  assert.deepEqual(await fn(args, 'actor', 'conversation', context), { content: 'test' });
+  await assert.rejects(fn(args, 'actor', 'conversation', { ...context, runId: 'other' }), /declined/);
+  assert.throws(() => fn(args, 'actor', 'conversation', undefined), /unavailable/);
+  await assert.rejects(
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          agent: false,
+          path: '/workspace',
+          method: 'POST',
+          ca: readFileSync(join(dir, 'ca.pem')),
+        },
+        resolve,
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify(messages[0]));
+    }),
+    (e) => /CERTIFICATE_REQUIRED|RESET/.test(e.code),
+  );
+  assert.deepEqual(messages, [{ actor: 'actor', conversation: 'conversation', runId: 'test', args }]);
+  const stack = codeWorkerDebugTool().functions.find(
+    (f) => f.schema.name === 'workspace_debug_stack',
+  ).handler;
+  assert.throws(() => stack({}, 'actor', 'conversation', undefined), /unavailable/);
+  await assert.rejects(stack({}, 'actor', 'conversation', { ...context, runId: 'other' }), /declined/);
+  assert.deepEqual(await stack({}, 'actor', 'conversation', context), { content: 'test' });
+  assert.deepEqual(messages.at(-1).args, { action: 'debug', path: 'stack', content: '{}', revision: '' });
+  await new Promise((resolve) => server.close(resolve));
+  server = undefined;
+  await assert.rejects(fn(args, 'actor', 'conversation', context), /unavailable/);
+  console.log(
+    'PASS restricted draft access, authenticated call, missing identity, unbound run, missing durable context and lost owner',
+  );
+} finally {
+  server?.close();
+  rmSync(dir, { recursive: true, force: true });
+}

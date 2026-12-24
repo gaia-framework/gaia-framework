@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Repository } from '../../../build/src/modules/code/infrastructure/Repository.js';
 import { Terminals } from '../../../build/src/modules/code/infrastructure/Terminal.js';
+
 const image =
   'ghcr.io/gaia-framework/gaia-workspace-executor@sha256:caa352f0660c69a9b4e63e58847b32b5bf3b0356c3291c972a5286416f617db4';
 const dir = mkdtempSync(join(tmpdir(), 'gaia-terminal-'));

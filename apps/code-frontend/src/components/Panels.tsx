@@ -12,6 +12,7 @@ import {
   FiArrowUp,
 } from 'react-icons/fi';
 import type { CodeClient, Discussion } from '@gaia-framework/code-preview-client';
+
 const icons = {
   Changes: FiFileText,
   Files: FiFolder,
@@ -19,7 +20,9 @@ const icons = {
   Terminal: FiTerminal,
   'Side chat': FiMessageCircle,
 };
+
 export type Pane = keyof typeof icons;
+
 type TabsProps = {
   pane: Pane;
   focus: boolean;
@@ -30,6 +33,7 @@ type TabsProps = {
   expand: (v: boolean) => void;
   file?: string;
 };
+
 export function Tabs({ pane, focus, interactive, terminal = true, chat, inspect, expand, file }: TabsProps) {
   const [open, update] = useState<Pane[]>(['Changes']),
     [menu, show] = useState(false);
@@ -122,6 +126,7 @@ export function Tabs({ pane, focus, interactive, terminal = true, chat, inspect,
     </header>
   );
 }
+
 export function SideChat({ api, id }: { api: CodeClient; id: string }) {
   const [data, read] = useState<Discussion>(),
     [error, warn] = useState(''),

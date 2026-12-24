@@ -28,6 +28,7 @@ export function discovery(env, publicKey) {
     return Response.json({ keys: [JSON.parse(publicKey)] });
   };
 }
+
 export async function entraFixture() {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = JSON.stringify({

@@ -2,6 +2,15 @@
 
 This private workspace builds the standalone host for the shared [local-agent runtime](../../packages/local-agent). Use it on the machine you intend GAIA to operate. The [Windows app](https://github.com/gaia-framework/gaia-windows) can supervise its packaged executable. Use the published `@gaia-framework/local-agent` library when writing your own host, or the user CLI’s `gaia agent start` command for an interactive session. See [local agent setup and session management](../../docs/docs/using-gaia/local-agent.mdx).
 
+## Desktop installation
+
+- [Windows MSI](installers/windows/README.md) covers packaging and installer checks.
+- [macOS package](installers/macos/README.md) covers the installer and disposable Mac rehearsal.
+- [Linux packages](installers/linux/README.md) covers DEB, RPM, Alpine APK and the optional systemd user service.
+- [Windows and macOS updates](installers/UPDATE.md) describes verification and rollback.
+
+## Running from source
+
 From the repository root, build the runtime dependencies and start the host with an existing session:
 
 ```sh
@@ -105,3 +114,14 @@ packaging or injecting a binary:
 ```sh
 yarn node node_modules/typescript/bin/tsc -p apps/local-agent/scripts/tsconfig.json
 ```
+
+
+### Optional Code debugger
+
+Use `--allow-debug` only when creating a grant for an approved repository.
+Set `interactive` and `shell` on the matching Code target. Install Docker
+and the [selected adapter images](../workspace-executor/docker/debug/README.md)
+on this machine. Restart the Agent with the image IDs in its environment.
+The debugger runs in a temporary copy of the signed worktree. It cannot
+open a general host shell. `--deny-shell` disables both checks and debugging.
+To remove access, revoke the grant and issue a new one without the flag.

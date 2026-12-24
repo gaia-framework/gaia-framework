@@ -28,6 +28,7 @@ export class Coordinator {
   private healthy = false;
   private timer?: NodeJS.Timeout;
   private lastCheck = 0;
+
   private constructor(
     private readonly client: Client,
     private readonly lost: () => void,
@@ -137,6 +138,7 @@ export class Coordinator {
     if (performance.now() - this.lastCheck > 12000) this.fence();
     requireCode(this.healthy, 'Code coordinator unavailable', 503);
   }
+
   private fence() {
     if (!this.healthy) return;
     this.healthy = false;
@@ -144,6 +146,7 @@ export class Coordinator {
     this.lost();
     void this.client.end().catch(() => {});
   }
+
   // Never authorize a new write or a publication using only a cached heartbeat.
   async verifyLeadership() {
     this.assertActive();
@@ -164,6 +167,7 @@ export class Coordinator {
       throw new CodeError(503, 'Code coordinator unavailable');
     }
   }
+
   private schedule() {
     this.timer = setTimeout(async () => {
       try {
@@ -175,6 +179,7 @@ export class Coordinator {
     }, 3000);
     this.timer.unref();
   }
+
   async close() {
     this.healthy = false;
     clearTimeout(this.timer);

@@ -1,6 +1,9 @@
+import { scriptAllowed, position } from '../src/debugger.ts';
+import { verification, failuresFirst } from '../src/verification.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { candidates, available, plan, runLinked } from '../src/linked.ts';
+
 const caps = {
   enabled: true,
   canReview: true,
@@ -107,4 +110,36 @@ test('handoff sends only reviewed text and model to a single task', async () => 
     assert.throws(() => plan(peer, { ...caps, ...changes }, { prompt: 'review', model: 'n' }));
   }
   assert.throws(() => plan(peer, caps, { prompt: ' ', model: 'm' }));
+});
+
+test('unverified revisions stay distinct from explicit failures', () => {
+  assert.equal(verification([]).kind, 'missing');
+  const checks = [{ status: 'passed' }, { status: 'unknown' }, { status: 'failed' }] as const;
+  assert.equal(verification(checks.slice(0, 1)).kind, 'passed');
+  assert.equal(verification(checks.slice(0, 2)).kind, 'incomplete');
+  assert.equal(verification(checks).kind, 'failed');
+  assert.equal(failuresFirst(checks)[0].status, 'failed');
+  assert.equal(checks[0].status, 'passed');
+});
+
+test('debug position comes only from the paused frame for this file', () => {
+  const debug = { path: 'app.py', state: 'running', output: '(Pdb) ', line: 4, frames: [{ path: 'app.py' }] };
+  assert.equal(position(debug), undefined);
+  assert.equal(position({ ...debug, state: 'paused' }), 4);
+  assert.equal(position({ ...debug, state: 'paused', path: 'other.py' }), undefined);
+  const selection = {
+    ...debug,
+    state: 'paused',
+    frameId: 42,
+    frames: [
+      { id: 1, path: 'app.py', line: 4 },
+      { id: 42, path: 'lib.py', line: 8 },
+    ],
+  };
+  assert.equal(position(selection, 'lib.py'), 8);
+  assert.equal(position(selection, 'app.py'), undefined);
+  assert.equal(scriptAllowed(['.rs'], 'src/example.rs'), true);
+  assert.equal(scriptAllowed(['.py'], 'src/example.rs'), false);
+  assert.equal(scriptAllowed(['.mjs'], 'src/test.mjs'), true);
+  assert.equal(scriptAllowed(['.py'], '../test.py'), false);
 });

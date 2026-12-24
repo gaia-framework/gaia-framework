@@ -7,9 +7,11 @@ import type {
 } from '@gaia-framework/code-preview-client';
 
 type Base = { id: string; requestId: string; version: number; targetId: string };
+
 export type Operation = Readonly<
   Base & ({ kind: 'checks'; revision: string } | { kind: 'handoff'; prompt: string; model: string })
 >;
+
 export type Result =
   | { state: 'accepted'; session: CodeSession }
   | { state: 'uncertain'; retry: Operation }

@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+
 const cluster = 'qa_' + randomBytes(8).toString('hex'),
   key = randomBytes(32).toString('hex'),
   pw = randomBytes(24).toString('hex'),
@@ -30,6 +31,7 @@ const args = [
 if (process.env.GAIA_TEST_CODE_SSH_KEY) args.push('-i', process.env.GAIA_TEST_CODE_SSH_KEY);
 const cwd = mkdtempSync(join(tmpdir(), 'gaia-site-'));
 const opt = { windowsHide: true, cwd, env: { ...process.env, PGPASSWORD: pw, POSTGRES_PASSWORD: pw } };
+
 function prepare() {
   function copy(source, dest) {
     const path = join(cwd, dest);
@@ -70,6 +72,7 @@ function prepare() {
   run('tar', ['-czf', 'seed.tgz', 'build', 'node_modules', 'test', 'package.json']);
   return readFileSync(join(cwd, 'seed.tgz'));
 }
+
 const run = (bin, a, input) =>
   execFileSync(bin, a, { ...opt, input, encoding: 'utf8', timeout: 60000, stdio: 'pipe' }).trim();
 const remote = (s, input) => run('ssh', [...args, host, 'export PATH=/usr/local/bin:$PATH; ' + s], input);

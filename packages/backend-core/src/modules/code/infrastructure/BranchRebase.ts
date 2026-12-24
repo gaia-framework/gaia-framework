@@ -1,0 +1,241 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { allowedPath, requireCode, type Task, type Grant } from '../domain/Session.js';
+import { sourceTip } from './FileMerge.js';
+import { command } from './Repository.js';
+
+type Conflict = { id: string; kind: 'binary' | 'rename' | 'text'; paths: string[] };
+
+type Input = Record<string, unknown>;
+
+const hash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+function decisions(input?: Input) {
+  const result = new Map<string, string>();
+  const choices = input?.choices ?? [];
+  requireCode(Array.isArray(choices) && choices.length <= 256);
+  for (const choice of choices) {
+    requireCode(
+      typeof choice?.id === 'string' &&
+        hash.test(choice.id) &&
+        !result.has(choice.id) &&
+        ['target', 'task'].includes(choice.side),
+    );
+    result.set(choice.id, choice.side);
+  }
+  return result;
+}
+
+// Parse the machine-readable records after the unmerged index. A rename decision
+// owns the old name and both destinations. Never infer paths from English messages.
+function conflicts(records: string[], commit: string, target: string) {
+  const separator = records.indexOf('');
+  requireCode(separator > 0, 'Invalid merge result', 409);
+  const unresolved = new Set(records.slice(0, separator).map((row) => row.slice(row.indexOf('\t') + 1)));
+  const groups: { paths: Set<string>; kind: Conflict['kind'] }[] = [];
+  let i = separator + 1;
+
+  while (records[i]) {
+    const count = Number(records[i++]);
+    requireCode(Number.isInteger(count) && count > 0 && count <= 64 && i + count + 1 < records.length);
+    const paths = records.slice(i, i + count);
+    i += count;
+    const type = records[i++];
+    i++;
+    if (!type.startsWith('CONFLICT')) continue;
+    const group = {
+      paths: new Set(paths),
+      kind: (type.includes('rename')
+        ? 'rename'
+        : type.includes('binary')
+          ? 'binary'
+          : 'text') as Conflict['kind'],
+    };
+    for (let j = groups.length - 1; j >= 0; j--) {
+      const previous = groups[j];
+      if (![...previous.paths].some((p) => group.paths.has(p))) continue;
+      previous.paths.forEach((p) => group.paths.add(p));
+      if (previous.kind === 'rename' || group.kind === 'text') group.kind = previous.kind;
+      groups.splice(j, 1);
+    }
+    groups.push(group);
+  }
+  const result = groups.map((group) => {
+    const paths = [...group.paths].sort();
+    for (const path of paths) {
+      requireCode(allowedPath(path), 'Unsupported conflict path', 422);
+      unresolved.delete(path);
+    }
+    const id = createHash('sha256')
+      .update(JSON.stringify([target, commit, paths]))
+      .digest('hex');
+    return { id, kind: group.kind, paths };
+  });
+  requireCode(!unresolved.size && result.length > 0, 'Resolve this conflict in a local checkout', 422);
+  return result;
+}
+
+export async function replayBranch(
+  root: string,
+  grant: Grant,
+  task: Task,
+  input?: Input,
+  confirm?: () => Promise<void>,
+) {
+  const { commitSha: head, base, review, branch } = task;
+  requireCode(
+    grant.source &&
+      !grant.local &&
+      !task.pushed &&
+      !task.pendingPublication &&
+      !task.pullRequest &&
+      task.state === 'review' &&
+      branch === 'gaia/' + task.id &&
+      head &&
+      base &&
+      review &&
+      !task.staged &&
+      task.commitRevision === review.revision,
+    'Rebase needs a clean, unpublished managed branch',
+    409,
+  );
+
+  const git = (args: string[], cwd = root, stdin = '', index?: string, merge = false) =>
+    command(
+      'git',
+      ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args],
+      cwd,
+      stdin,
+      undefined,
+      index,
+      undefined,
+      merge,
+    );
+  const value = async (...args: string[]) => (await git(args)).toString().trim();
+  const ref = 'refs/heads/' + branch;
+  const target = await sourceTip(git, grant);
+  requireCode(
+    !input ||
+      (input.target === target &&
+        input.head === head &&
+        input.base === base &&
+        input.version === task.version &&
+        input.revision === review.revision),
+    'Rebase preview expired',
+    409,
+  );
+  requireCode(
+    (await value('rev-parse', ref)) === head && (await value('write-tree')) === review.revision,
+    'Checkout changed',
+    409,
+  );
+
+  const choices = decisions(input);
+  const commits = (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
+  requireCode(commits.every((c) => hash.test(c)) && commits.length <= 256, 'Unsupported history', 422);
+  const plan = { head, base, target, commits: commits.length };
+  if (!input && target === base) {
+    return { ...plan, ready: true, conflicts: [] };
+  }
+
+  await git([
+    'fetch',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--no-recurse-submodules',
+    '--',
+    grant.source,
+    target,
+  ]);
+  requireCode((await value('merge-base', base, target)) === base, 'The base history was rewritten', 409);
+  const temp = await mkdtemp(join(tmpdir(), 'gaia-replay-'));
+  const index = join(temp, 'index');
+  let parent = target,
+    old = base;
+  try {
+    for (const commit of commits) {
+      requireCode(
+        (await value('show', '-s', '--format=%P', commit)) === old,
+        'Only linear task commits can be replayed',
+        422,
+      );
+      const result = await git(
+        ['merge-tree', '--write-tree', '-z', '--messages', '--merge-base=' + old, parent, commit],
+        root,
+        '',
+        undefined,
+        true,
+      );
+      requireCode(Buffer.from(result.toString()).equals(result), 'Unsupported file name', 422);
+      const [merged, ...records] = result.toString().split('\0');
+      requireCode(hash.test(merged), 'Invalid merge result', 409);
+      await git(['read-tree', merged], root, '', index);
+      if (records[0]) {
+        const pending: Conflict[] = [];
+        for (const conflict of conflicts(records, commit, target)) {
+          const side = choices.get(conflict.id);
+          if (!side) {
+            pending.push(conflict);
+            continue;
+          }
+          choices.delete(conflict.id);
+          const source = side === 'task' ? commit : parent;
+          for (const path of conflict.paths) {
+            const entry = await git(['--literal-pathspecs', 'ls-tree', '-z', source, '--', path]);
+            requireCode(
+              !entry.length || /^100(?:644|755) blob /.test(entry.toString()),
+              'Unsupported file type',
+              422,
+            );
+            await git(
+              ['update-index', '-z', '--index-info'],
+              root,
+              '0 ' + '0'.repeat(head.length) + '\t' + path + '\0',
+              index,
+            );
+            if (entry.length)
+              await git(['update-index', '-z', '--index-info'], root, entry.toString(), index);
+          }
+        }
+        if (pending.length) {
+          requireCode(!confirm, 'Resolve conflicts before applying', 409);
+          return { ...plan, ready: false, conflicts: pending };
+        }
+      }
+      const tree = (await git(['write-tree'], root, '', index)).toString().trim();
+      const message = (await git(['show', '-s', '--format=%B', commit])).toString();
+      parent = (await git(['commit-tree', tree, '-p', parent, '-F', '-'], root, message)).toString().trim();
+      old = commit;
+    }
+    requireCode(!choices.size, 'Conflict decisions expired', 409);
+    if (confirm) {
+      requireCode(
+        target !== base &&
+          (await sourceTip(git, grant)) === target &&
+          (await value('write-tree')) === review.revision,
+        'Refresh the target branch',
+        409,
+      );
+      const tree = await value('rev-parse', parent + '^{tree}');
+      await confirm();
+      await git(['update-ref', 'refs/gaia/pre-rebase/' + head, head]);
+      await git(['update-ref', ref, parent, head]);
+      try {
+        await git(['read-tree', tree]);
+      } catch (error) {
+        await git(['update-ref', ref, head, parent]);
+        throw error;
+      }
+      if (!task.checkpoints.includes(review.revision)) task.checkpoints.push(review.revision);
+      task.base = target;
+      task.commitSha = parent;
+      task.commitRevision = tree;
+      task.lastTurn = undefined;
+    }
+    return { ...plan, ready: true, conflicts: [] };
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}

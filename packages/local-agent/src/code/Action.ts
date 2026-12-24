@@ -4,6 +4,7 @@ import { readFile, open, unlink, appendFile, writeFile, rename } from 'node:fs/p
 import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/action-executor-core';
 import { guard, settings, within } from './Grant.js';
 import { Checkout } from './Checkout.js';
+
 async function acquire(lock: string, signal?: AbortSignal) {
   const end = Date.now() + 12000;
   for (;;) {
@@ -16,6 +17,7 @@ async function acquire(lock: string, signal?: AbortSignal) {
     await delay(70, undefined, { signal });
   }
 }
+
 async function withLease<T>(file: string, signal: AbortSignal | undefined, work: () => Promise<T>) {
   const lease = await acquire(file, signal);
   try {
@@ -25,6 +27,7 @@ async function withLease<T>(file: string, signal: AbortSignal | undefined, work:
     await unlink(file);
   }
 }
+
 // A restarted helper must reject the same signed packet even after the in-memory cache is lost.
 // The per-grant exclusive lease protects replacement of this small expiry journal.
 async function consumeNonce(file: string, id: string, expires: number) {
@@ -42,6 +45,7 @@ async function consumeNonce(file: string, id: string, expires: number) {
   await writeFile(tmp, JSON.stringify(active), { mode: 0o600, flag: 'wx' });
   await rename(tmp, file);
 }
+
 const readOnly = new Set([
   'inspect',
   'location',
@@ -57,6 +61,7 @@ const readOnly = new Set([
   'preview',
   'last',
 ]);
+
 export function codeActions(path: string, permissions: ActionPermissions) {
   const used = new Map<string, number>();
   const core = new ActionExecutorCore();
@@ -110,7 +115,7 @@ export function codeActions(path: string, permissions: ActionPermissions) {
               [grant.repository, grant.worktrees].every((p) => roots.some((r) => r === '*' || within(r, p))),
             );
             guard(readOnly.has(op) || permissions.write !== false);
-            if (op === 'check') guard(permissions.shell !== false);
+            if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
             const ensure = async () => {
               ctx.env.abortSignal?.throwIfAborted();
               guard((await settings(path)).grants[handle]?.revision === revision);

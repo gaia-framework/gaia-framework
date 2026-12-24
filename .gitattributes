@@ -17,3 +17,5 @@ docker/render-web-config.sh text eol=lf
 docs/docker/10-docs-listeners.sh text eol=lf
 packages/backend-core/bin/gaia-backend.js text eol=lf
 scripts/release/*.sh text eol=lf
+apps/local-agent/installers/linux/**/*.sh text eol=lf
+apps/local-agent/installers/linux/*.service text eol=lf

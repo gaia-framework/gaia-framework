@@ -22,7 +22,7 @@ test(
       const read = () =>
         page.evaluate(async () => {
           const response = await fetch('/api/v1/code/sessions', { headers: { 'X-Code-Preview': '1' } });
-          const { sessions } = await response.json() as {
+          const { sessions } = (await response.json()) as {
             sessions: Array<{ id: string; state: string; version: number; repository: string }>;
           };
           return sessions[0];

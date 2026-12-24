@@ -18,6 +18,7 @@ import { evidence, repair, reproduce, rerun, fixturePatch } from './calendar.ts'
 
 const canary = randomUUID();
 let vendorCalls = 0;
+
 export async function vendorRequest(
   send: typeof fetch,
   input: Parameters<typeof fetch>[0],

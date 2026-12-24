@@ -3,7 +3,9 @@ import type { useFilePage } from './useFilePage';
 import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiList } from 'react-icons/fi';
 
 type Folder = { children: Map<string, Folder>; items: string[] };
+
 const folder = (): Folder => ({ children: new Map(), items: [] });
+
 function group(paths: string[]) {
   const root = folder();
   for (const path of paths) {
@@ -16,10 +18,12 @@ function group(paths: string[]) {
   }
   return root;
 }
+
 type Props = ReturnType<typeof useFilePage> & {
   ready: boolean;
   open: (p: string) => void;
 };
+
 export function FileBrowser({
   files,
   find,

@@ -6,8 +6,10 @@ import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
 
 // Loopback only. Use the real tray supervisor and its adjacent SEA without enrollment.
-const executable = path.resolve(process.argv[2] ?? 'bin/Release/net10.0-windows/win-x64/publish/Gaia.Agent.Tray.exe');
-const counts = {budget: 0, disconnect: 0, revoked: 0, denied: 0, workspace: 0, migrate: 0, mismatch: 0};
+const executable = path.resolve(
+  process.argv[2] ?? 'bin/Release/net10.0-windows/win-x64/publish/Gaia.Agent.Tray.exe',
+);
+const counts = { budget: 0, disconnect: 0, revoked: 0, denied: 0, workspace: 0, migrate: 0, mismatch: 0 };
 const previous = '41c576ca-01b5-4798-a134-2160509b454e';
 const server = http.createServer((req, res) => {
   const scenario = req.headers.authorization?.match(/^Bearer gdk_test_(\w+)$/)?.[1];
@@ -17,25 +19,32 @@ const server = http.createServer((req, res) => {
   }
   if (req.url === '/api/v1/sessions/local-agent') {
     counts[scenario]++;
-    res.writeHead(201, {'content-type':'application/json'}).end(JSON.stringify({sessionId:scenario}));
+    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ sessionId: scenario }));
   } else if (req.url === '/api/v1/sessions/local-agent/verify') {
-    res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({access_token:'local-test-only'}));
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ access_token: 'local-test-only' }));
   } else res.writeHead(404).end();
 });
-const sockets = new WebSocketServer({server, path:'/local-agent'});
+const sockets = new WebSocketServer({ server, path: '/local-agent' });
 const actions = [];
 sockets.on('connection', (socket, request) => {
   socket.on('error', () => {});
   const scenario = new URL(request.url, 'http://127.0.0.1').searchParams.get('sessionId');
-  socket.on('message', data => {
+  socket.on('message', (data) => {
     const message = JSON.parse(data.toString());
     if (message.type !== 'local_agent_hello') return;
     if (scenario === 'workspace') actions.push(message.payload.supportedActions);
     if (scenario === 'migrate' || scenario === 'mismatch') assert.equal(message.payload.deviceId, previous);
-    socket.send(JSON.stringify({type:'local_agent_device_registered', payload:{deviceId:scenario === 'migrate' ? previous : 'test-only'}}));
+    socket.send(
+      JSON.stringify({
+        type: 'local_agent_device_registered',
+        payload: { deviceId: scenario === 'migrate' ? previous : 'test-only' },
+      }),
+    );
     if (scenario === 'revoked' || scenario === 'denied') {
       const reason = scenario === 'revoked' ? 'Device revoked' : 'Permission denied';
-      socket.send(JSON.stringify({type:'error', data:reason}));
+      socket.send(JSON.stringify({ type: 'error', data: reason }));
     }
   });
 });
@@ -43,14 +52,32 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
   const child = spawn(executable, ['--self-test-restart', String(server.address().port)], {
-    windowsHide:true, stdio:'ignore', env:{SystemRoot:process.env.SystemRoot, TEMP:process.env.TEMP, TMP:process.env.TMP,
-      USERPROFILE:process.env.USERPROFILE, LOCALAPPDATA:process.env.LOCALAPPDATA, APPDATA:process.env.APPDATA}
+    windowsHide: true,
+    stdio: 'ignore',
+    env: {
+      SystemRoot: process.env.SystemRoot,
+      TEMP: process.env.TEMP,
+      TMP: process.env.TMP,
+      USERPROFILE: process.env.USERPROFILE,
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      APPDATA: process.env.APPDATA,
+    },
   });
   const [exit] = await once(child, 'exit');
   assert.equal(exit, 0, 'Supervisor smoke failed with code ' + exit + ' after ' + JSON.stringify(counts));
-  assert.deepEqual(counts, {budget:4, disconnect:1, revoked:1, denied:1, workspace:2, migrate:1, mismatch:1});
+  assert.deepEqual(counts, {
+    budget: 4,
+    disconnect: 1,
+    revoked: 1,
+    denied: 1,
+    workspace: 2,
+    migrate: 1,
+    mismatch: 1,
+  });
   assert.deepEqual(actions, [['local_agent_code_workspace'], ['local_agent_code_workspace']]);
-  console.log('PASS bounded restarts, explicit disconnect, revocation, permission denial, unchanged Code-only restart, stale grant refusal, legacy identity pinning and mismatch denial');
+  console.log(
+    'PASS bounded restarts, explicit disconnect, revocation, permission denial, unchanged Code-only restart, stale grant refusal, legacy identity pinning and mismatch denial',
+  );
 } finally {
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();

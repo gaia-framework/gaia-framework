@@ -3,7 +3,15 @@ import { initializeGaiaTelemetry } from '@gaia-framework/backend-core/instrument
 
 await initializeGaiaTelemetry();
 
-const { startRunsWorker } = await import('@gaia-framework/backend-core');
+const { startRunsWorker, codeWorkerTool, codeWorkerDebugTool, distributedDraftTool } =
+  await import('@gaia-framework/backend-core');
 const { interactiveAnswerTools } = await import('../interactiveAnswers.js');
 
-await startRunsWorker({ tools: interactiveAnswerTools() });
+const tools = [...interactiveAnswerTools()];
+if (process.env.GAIA_CODE_WORKER_PORT) {
+  if (process.env.GAIA_DEPLOYMENT_MODE !== 'distributed')
+    throw new Error('Code worker requires distributed mode');
+  tools.push(codeWorkerTool(), codeWorkerDebugTool());
+  if (process.env.GAIA_CODE_CHAT_DELEGATION === 'true') tools.push(distributedDraftTool());
+}
+await startRunsWorker({ tools });

@@ -1,0 +1,468 @@
+import { randomInt } from 'node:crypto';
+import { allowedPath, field, requireCode } from './Guard.js';
+import { DapChannel, type Packet } from './DapChannel.js';
+import { buildArgs, configuration, launchSettings } from './DebugAdapters.js';
+import { docker } from './Guard.js';
+
+const list = (value: unknown) => (Array.isArray(value) ? value.slice(0, 64) : []);
+const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 512) : '');
+const identifier = /^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*){0,5}$/;
+
+function points(path: string, lines: unknown = [], conditions: unknown = []) {
+  requireCode(
+    allowedPath(path) &&
+      Array.isArray(lines) &&
+      lines.length <= 64 &&
+      new Set(lines).size === lines.length &&
+      Array.isArray(conditions) &&
+      (!conditions.length || conditions.length === lines.length),
+  );
+  return lines.map((line, i) => {
+    const condition = conditions[i] ?? '';
+    requireCode(
+      Number.isSafeInteger(line) &&
+        line > 0 &&
+        line <= 1_000_000 &&
+        typeof condition === 'string' &&
+        condition.length <= 120 &&
+        (!condition ||
+          /^[a-zA-Z_$][\w$]* *(?:==|!=|<=?|>=?) *(?:-?\d+(?:\.\d+)?|true|false|True|False|"[\w .-]*")$/.test(
+            condition,
+          )),
+      'Invalid breakpoint',
+      422,
+    );
+    return { path, line: line as number, condition: condition || undefined };
+  });
+}
+
+type Variable = { name: string; value: string; reference?: number };
+type Snapshot = {
+  state: 'starting' | 'paused' | 'running' | 'error' | 'ended';
+  path: string;
+  runtime: string;
+  line?: number;
+  reason?: string;
+  output: string;
+  breakpoints: number[];
+  points: ReturnType<typeof points>;
+  frames: { id: number; name: string; line: number; path: string }[];
+  variables: Variable[];
+  expanded: Variable[];
+  watches: Variable[];
+  threads: { id: number; name: string }[];
+  threadId?: number;
+  frameId?: number;
+  exception?: string;
+  breakOnExceptions?: boolean;
+  screenshot?: string;
+  page?: string;
+};
+
+export class Debugger {
+  readonly snapshot: Snapshot;
+  private readonly finished = new Set<DapChannel>();
+  private readonly channels: DapChannel[] = [];
+  private active?: DapChannel;
+  private thread?: number;
+  private epoch = 0;
+  private requested: ReturnType<typeof points>;
+  private watchNames = new Set<string>();
+  private variables = new Set<number>();
+  private port: number;
+  private busy = false;
+  private filters: string[] = [];
+  private readonly test: boolean;
+  private assembly?: string;
+
+  constructor(
+    private readonly container: string,
+    input: Record<string, unknown>,
+    private readonly ended?: () => void,
+    previous?: Debugger,
+  ) {
+    const { runtime, path, mode } = launchSettings(input);
+    this.test = mode === 'test';
+    this.requested =
+      previous?.requested.slice() ??
+      points(field(input.breakpointPath ?? path, 511), input.lines, input.conditions);
+    if (previous) this.watchNames = new Set(previous.watchNames);
+    this.port = ['node', 'typescript', 'go'].includes(runtime) ? randomInt(20000, 45000) : 0;
+    this.snapshot = {
+      path,
+      runtime,
+      breakOnExceptions: previous?.snapshot.breakOnExceptions,
+      state: 'starting',
+      output: '',
+      breakpoints: [],
+      points: [],
+      frames: [],
+      variables: [],
+      threads: [],
+      watches: [],
+      expanded: [],
+    };
+    void this.prepare().catch(() => this.fail());
+  }
+
+  private async prepare() {
+    const { runtime, path } = this.snapshot;
+    const build = buildArgs(runtime, path, this.test);
+    if (build) {
+      const result = await docker(['exec', '-e', 'HOME=/tmp', this.container, ...build]);
+      if (runtime.startsWith('dotnet') && !path.endsWith('.dll')) {
+        this.assembly = result.match(/\nGAIA_OUTPUT=([^/\\\r\n]+\.dll)$/)?.[1];
+        requireCode(this.assembly, 'Missing executable output', 422);
+      }
+      if (result.length) this.snapshot.output = text(result.toString());
+    }
+    if (!this.done) await this.connect();
+  }
+
+  get done() {
+    return ['ended', 'error'].includes(this.snapshot.state);
+  }
+
+  private clear() {
+    this.epoch++;
+    this.variables.clear();
+    Object.assign(this.snapshot, {
+      line: undefined,
+      frameId: undefined,
+      threadId: undefined,
+      reason: undefined,
+      frames: [],
+      variables: [],
+      expanded: [],
+      threads: [],
+      watches: [],
+      exception: undefined,
+    });
+  }
+
+  private fail() {
+    if (this.done) return;
+    this.close();
+    this.snapshot.state = 'error';
+    this.snapshot.reason =
+      'Cannot start or inspect program. Check the entry file, build dependencies and debugger image.';
+  }
+
+  close() {
+    if (this.done) return;
+    this.clear();
+    this.snapshot.state = 'ended';
+    for (const channel of this.channels) channel.close();
+    this.ended?.();
+  }
+
+  private async connect(child?: Record<string, unknown>) {
+    const { runtime, path } = this.snapshot;
+    const channel = new DapChannel(
+      this.container,
+      this.port,
+      !!child,
+      (packet) => {
+        if (!this.done) void this.receive(channel, packet).catch(() => this.fail());
+      },
+      () => {
+        if (!this.finished.has(channel)) this.fail();
+      },
+      runtime,
+    );
+    this.channels.push(channel);
+    const launch = configuration(runtime, path, this.test, this.assembly);
+    const caps = await channel.request('initialize', {
+      clientID: 'gaia',
+      adapterID: launch.type,
+      linesStartAt1: true,
+      columnsStartAt1: true,
+      pathFormat: 'path',
+      supportsStartDebuggingRequest: true,
+      supportsVariableType: true,
+    });
+    this.filters = list(caps.exceptionBreakpointFilters)
+      .map((f) => text(f.filter))
+      .filter(Boolean);
+    await channel.request(child?.request === 'attach' ? 'attach' : 'launch', child || launch);
+  }
+
+  private async configure(channel: DapChannel, path: string, next: ReturnType<typeof points>) {
+    const remaining = this.requested.filter((p) => p.path !== path);
+    requireCode(remaining.length + next.length <= 64);
+    const result = await channel.request('setBreakpoints', {
+      source: { path: '/work/' + path },
+      breakpoints: next.map(({ line, condition }) => ({ line, condition })),
+      lines: next.map((p) => p.line),
+    });
+    this.requested = [...remaining, ...next];
+    this.snapshot.points = [
+      ...this.snapshot.points.filter((p) => p.path !== path),
+      ...list(result.breakpoints).flatMap((bp, i) =>
+        bp.verified && next[i]
+          ? [{ ...next[i], line: Number.isInteger(bp.line) ? bp.line : next[i].line }]
+          : [],
+      ),
+    ];
+    this.syncLines();
+  }
+
+  private syncLines() {
+    this.snapshot.breakpoints = this.snapshot.points
+      .filter((p) => p.path === this.snapshot.path)
+      .map((p) => p.line)
+      .sort((a, b) => a - b);
+  }
+  private async receive(channel: DapChannel, packet: Packet) {
+    const body = packet.body || {};
+    if (packet.type === 'request') {
+      const cfg = packet.arguments?.configuration as Record<string, unknown> | undefined;
+      const child =
+        ['node', 'typescript'].includes(this.snapshot.runtime) &&
+        packet.command === 'startDebugging' &&
+        this.channels.length === 1 &&
+        typeof cfg?.__pendingTargetId === 'string';
+      channel.reply(packet, child);
+      if (child)
+        await this.connect({
+          type: 'pwa-node',
+          name: 'Script',
+          request: packet.arguments?.request,
+          __pendingTargetId: cfg?.__pendingTargetId,
+        });
+      return;
+    }
+    if (packet.type !== 'event') return;
+    switch (packet.event) {
+      case 'initialized':
+        this.active = channel;
+        for (const path of new Set(this.requested.map((point) => point.path))) {
+          await this.configure(
+            channel,
+            path,
+            this.requested.filter((point) => point.path === path),
+          );
+        }
+        if (this.snapshot.breakOnExceptions && this.filters.length)
+          await channel.request('setExceptionBreakpoints', { filters: this.filters });
+        await channel.request('configurationDone');
+        if (
+          this.snapshot.state === 'starting' &&
+          (!this.port || this.snapshot.runtime === 'go' || this.channels.length === 2)
+        )
+          this.snapshot.state = 'running';
+        break;
+      case 'output':
+        if (
+          ['console', 'stdout', 'stderr'].includes(String(body.category)) &&
+          typeof body.output === 'string'
+        )
+          this.snapshot.output = (this.snapshot.output + body.output).slice(-16000);
+        break;
+      case 'breakpoint': {
+        const bp = body.breakpoint as
+          { line?: number; verified?: boolean; source?: { path?: string } } | undefined;
+        const path = bp?.source?.path?.replace(/^\/work\//, '') || this.snapshot.path;
+        const point = this.requested.find((p) => p.path === path && p.line === bp?.line);
+        if (point) {
+          const keep = this.snapshot.points.filter((p) => p.line !== point.line || p.path !== path);
+          if (bp?.verified && body.reason !== 'removed') keep.push(point);
+          this.snapshot.points = keep;
+          this.syncLines();
+        }
+        break;
+      }
+      case 'thread':
+        if (body.reason === 'started' && typeof body.threadId === 'number') this.thread = body.threadId;
+        break;
+      case 'stopped':
+        if (typeof body.threadId === 'number') await this.inspect(channel, body.threadId, text(body.reason));
+        break;
+      case 'continued':
+        this.clear();
+        this.snapshot.state = 'running';
+        break;
+      case 'terminated':
+        // js-debug forwards stdout over its parent session. Disconnect the child
+        // first and wait for the parent to finish draining the launched process.
+        if (this.channels.length > 1 && channel !== this.channels[0]) {
+          this.finished.add(channel);
+          await channel.request('disconnect', {}).catch(() => undefined);
+          return;
+        }
+        this.close();
+        break;
+    }
+  }
+
+  private async inspect(channel: DapChannel, threadId: number, reason: string, frameId?: number) {
+    // A fast stop can arrive before the response to Continue. Publish paused
+    // only after the matching thread, frames, locals and watches are coherent.
+    this.snapshot.state = 'starting';
+    this.clear();
+    this.active = channel;
+    this.thread = threadId;
+    const epoch = this.epoch;
+    const stack = await channel
+      .request('stackTrace', { threadId, startFrame: 0, levels: 32 })
+      .catch((error) => {
+        if (this.snapshot.runtime === 'go' && reason === 'entry') return { stackFrames: [] };
+        throw error;
+      });
+    if (epoch !== this.epoch) return;
+    const frames = list(stack.stackFrames).map((frame) => ({
+      id: Number(frame.id),
+      name: text(frame.name),
+      path: text(frame.source?.path).replace(/^\/work\//, ''),
+      line: Number.isInteger(frame.line) ? frame.line : 0,
+    }));
+    const top = frames.find((f) => f.id === frameId) ?? frames[0];
+    const threads = list((await channel.request('threads')).threads).map((t) => ({
+      id: Number(t.id),
+      name: text(t.name),
+    }));
+    if (epoch !== this.epoch) return;
+    const scopes = top ? list((await channel.request('scopes', { frameId: top.id })).scopes) : [];
+    const local =
+      scopes.find((scope) => scope.presentationHint === 'locals' || /^(local|arguments)/i.test(scope.name)) ??
+      scopes[0];
+    const variables = local ? await this.children(channel, local.variablesReference, epoch) : [];
+    let exception: string | undefined;
+    if (reason === 'exception') {
+      const info = await channel
+        .request('exceptionInfo', { threadId })
+        .catch(() => ({ description: 'Exception' }));
+      exception = text(info.description) || 'Exception';
+    }
+    if (epoch !== this.epoch) return;
+    Object.assign(this.snapshot, {
+      frames,
+      variables,
+      threads,
+      threadId,
+      frameId: top?.id,
+      line: top?.path === this.snapshot.path ? top.line : undefined,
+      exception,
+      reason,
+    });
+    await this.refreshWatches(channel, epoch);
+    if (epoch === this.epoch) this.snapshot.state = 'paused';
+  }
+
+  private async children(channel: DapChannel, reference: number, epoch: number) {
+    const result = await channel.request('variables', { variablesReference: reference, start: 0, count: 64 });
+    if (epoch !== this.epoch) return [];
+    return list(result.variables).map((v) => {
+      const ref =
+        Number.isSafeInteger(v.variablesReference) && v.variablesReference > 0
+          ? v.variablesReference
+          : undefined;
+      if (ref) this.variables.add(ref);
+      return { name: text(v.name), value: text(v.value), reference: ref };
+    });
+  }
+
+  // Resolve watches through reported scopes. Never pass a client expression to evaluate.
+  private async refreshWatches(channel: DapChannel, epoch: number) {
+    const watches: Variable[] = [];
+    for (const name of this.watchNames) {
+      let group = this.snapshot.variables;
+      let value: Variable | undefined;
+      for (const [i, part] of name.split('.').entries()) {
+        if (i) group = value?.reference ? await this.children(channel, value.reference, epoch) : [];
+        value = group.find((v) => v.name === part);
+      }
+      if (epoch !== this.epoch) return;
+      watches.push({ name, value: value?.value ?? 'Out of scope', reference: value?.reference });
+    }
+    this.snapshot.watches = watches;
+  }
+
+  async act(input: Record<string, unknown>) {
+    const action = field(input.action, 24);
+    const channel = this.active;
+    const state = this.snapshot;
+    if (action === 'stop' && !channel) {
+      this.close();
+      return;
+    }
+    requireCode(channel && !this.done && !this.busy, 'Debugger unavailable', 409);
+    const epoch = this.epoch;
+    this.busy = true;
+    try {
+      if (action === 'stop') {
+        await channel.request('disconnect', { terminateDebuggee: true }).catch(() => undefined);
+        this.close();
+      } else if (action === 'breakpoints') {
+        const path = field(input.path ?? state.path, 511);
+        await this.configure(channel, path, points(path, input.lines, input.conditions));
+      } else if (action === 'exceptions') {
+        requireCode(
+          typeof input.enabled === 'boolean' && this.filters.length,
+          'Exception filters unavailable',
+          422,
+        );
+        await channel.request('setExceptionBreakpoints', { filters: input.enabled ? this.filters : [] });
+        state.breakOnExceptions = input.enabled;
+      } else if (action === 'capture' || action === 'click') {
+        requireCode(state.runtime === 'browser');
+        if (action === 'click') {
+          const { x, y } = input;
+          requireCode(
+            state.state === 'running' &&
+              typeof x === 'number' &&
+              Number.isInteger(x) &&
+              x >= 0 &&
+              x < 1280 &&
+              typeof y === 'number' &&
+              Number.isInteger(y) &&
+              y >= 0 &&
+              y < 720,
+          );
+          await channel.request('click', { x, y });
+        }
+        const { jpeg, page } = await channel.request('capture');
+        requireCode(typeof jpeg === 'string' && jpeg.length < 500000 && /^[a-zA-Z0-9+/=]+$/.test(jpeg));
+        state.screenshot = jpeg;
+        state.page = text(page);
+      } else if (['next', 'stepIn', 'stepOut', 'continue', 'pause'].includes(action)) {
+        requireCode(
+          action === 'pause' ? state.state === 'running' : state.state === 'paused',
+          'Invalid debugger step',
+          409,
+        );
+        await channel.request(action, { threadId: this.thread });
+        if (action !== 'pause' && epoch === this.epoch) {
+          this.clear();
+          state.state = 'running';
+        }
+      } else {
+        requireCode(state.state === 'paused' && this.thread !== undefined, 'Pause before inspecting', 409);
+        if (action === 'thread') {
+          const thread = state.threads.find((t) => t.id === input.threadId);
+          requireCode(thread);
+          await this.inspect(channel, thread.id, 'thread');
+        } else if (action === 'frame') {
+          const frame = state.frames.find((f) => f.id === input.frameId);
+          requireCode(frame);
+          await this.inspect(channel, this.thread, state.reason ?? 'frame', frame.id);
+        } else if (action === 'watch') {
+          const name = field(input.expression, 120);
+          requireCode(identifier.test(name));
+          if (!this.watchNames.delete(name)) {
+            requireCode(this.watchNames.size < 8);
+            this.watchNames.add(name);
+          }
+          await this.refreshWatches(channel, epoch);
+        } else {
+          const ref = input.reference;
+          requireCode(action === 'expand' && typeof ref === 'number' && this.variables.has(ref));
+          const children = await this.children(channel, ref, epoch);
+          if (epoch === this.epoch) state.expanded = children;
+        }
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}

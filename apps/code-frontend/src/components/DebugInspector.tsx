@@ -1,0 +1,121 @@
+import { useState } from 'react';
+import type { DebugState, DebugVariable } from '@gaia-framework/code-preview-client';
+import type { DebugRequest } from './DebugControls';
+
+export type DebugActions = {
+  debug: DebugState;
+  busy: boolean;
+  send: (value: DebugRequest) => void;
+  feature: (name: string) => boolean | undefined;
+};
+
+export function DebugInspector({
+  debug,
+  busy,
+  send,
+  feature,
+  openSource,
+}: DebugActions & { openSource: (path: string) => Promise<void> }) {
+  const [watch, setWatch] = useState('');
+  function variables(values: DebugVariable[]) {
+    return values.map((v, i) => (
+      <div key={i}>
+        {v.reference ? (
+          <button
+            type="button"
+            disabled={busy}
+            title="Inspect object"
+            onClick={() => send({ action: 'expand', reference: v.reference })}
+          >
+            ▸ {v.name}
+          </button>
+        ) : (
+          <b>{v.name}</b>
+        )}{' '}
+        {v.value}
+      </div>
+    ));
+  }
+
+  return (
+    <div className="debug-data">
+      <details open>
+        <summary>Locals ({debug.variables.length})</summary>
+        {variables(debug.variables)}
+        {debug.expanded?.length ? (
+          <>
+            <hr />
+            {variables(debug.expanded)}
+          </>
+        ) : null}
+      </details>
+      <details>
+        <summary>Stack ({debug.frames.length})</summary>
+        {debug.frames.map((f, i) => (
+          <div key={i}>
+            <button
+              type="button"
+              disabled={busy || f.id === undefined}
+              aria-pressed={debug.frameId === f.id}
+              onClick={() => {
+                send({ action: 'frame', frameId: f.id });
+                void openSource(f.path);
+              }}
+            >
+              {f.name} · {f.path}:{f.line}
+            </button>
+          </div>
+        ))}
+      </details>
+      {feature('watches') && (
+        <details>
+          <summary>Watches ({debug.watches?.length ?? 0})</summary>
+          <div className="ops">
+            <input
+              placeholder="user.name"
+              aria-label="Watch variable"
+              value={watch}
+              onChange={(e) => setWatch(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={busy || !watch}
+              onClick={() => {
+                send({ action: 'watch', expression: watch });
+                setWatch('');
+              }}
+            >
+              Watch
+            </button>
+          </div>
+          {debug.watches?.map((v) => (
+            <button
+              key={v.name}
+              type="button"
+              title="Remove watch"
+              onClick={() => send({ action: 'watch', expression: v.name })}
+            >
+              {v.name} = {v.value} ×
+            </button>
+          ))}
+        </details>
+      )}
+      {feature('threads') && (
+        <details>
+          <summary>Threads ({debug.threads?.length ?? 0})</summary>
+          {debug.threads?.map((t) => (
+            <button
+              type="button"
+              key={t.id}
+              aria-pressed={debug.threadId === t.id}
+              disabled={busy}
+              onClick={() => send({ action: 'thread', threadId: t.id })}
+            >
+              {t.name}
+            </button>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}

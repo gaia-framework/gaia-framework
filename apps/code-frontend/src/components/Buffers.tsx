@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { FiFileText, FiFolder, FiX } from 'react-icons/fi';
 import { modified, type EditBuffer as Buffer } from '../drafts';
+
 type Document = Buffer['file'];
 
 // Never persist source, edit buffers or credentials to localStorage.
@@ -43,6 +44,7 @@ export function useBuffers() {
     changed: !!current && modified(current),
   };
 }
+
 export function FileTabs({ model, busy }: { model: ReturnType<typeof useBuffers>; busy: boolean }) {
   if (!model.buffers.length) return null;
   return (

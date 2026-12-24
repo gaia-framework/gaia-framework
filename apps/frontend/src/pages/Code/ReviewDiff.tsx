@@ -7,6 +7,7 @@ import {
   type Scope,
   type CodeEvidence,
 } from '@gaia-framework/code-preview-client';
+
 export function ReviewDiff({
   api,
   session,

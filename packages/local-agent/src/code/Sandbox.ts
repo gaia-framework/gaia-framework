@@ -2,7 +2,8 @@ import { checkoutCapacity, transferCheckout } from '@gaia-framework/action-execu
 import { guard, type LocalGrant } from './Grant.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-function runtimeEnv(program: string) {
+
+export function runtimeEnv(program: string) {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot,
@@ -30,6 +31,7 @@ function runtimeEnv(program: string) {
     });
   return env;
 }
+
 function command(
   program: string,
   args: string[],

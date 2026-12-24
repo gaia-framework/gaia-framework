@@ -124,6 +124,7 @@ const issues = {
   denied: ['Access unavailable', 'Check the repository grant on the Local Agent.'],
   retry: ['Waiting for agent', 'Showing the saved review while GAIA retries verification.'],
 } as const;
+
 export function worktreeIssue(state: ReturnType<typeof useWorktreeState>) {
   if (state !== 'current' && state !== 'checking') return issues[state];
 }

@@ -10,6 +10,7 @@ const compress = promisify(gzip),
   inflate = promisify(gunzip);
 const invalid = 'Invalid or incomplete Code storage replica';
 const validRepo = /^[a-z0-9_-]{1,100}\.git$/i;
+
 function safe(name: string) {
   const parts = name.split('/');
   return (
@@ -28,7 +29,9 @@ function safe(name: string) {
       ))
   );
 }
+
 type Entry = [string, string];
+
 export function replicaKey() {
   const value = process.env.GAIA_CODE_REPLICA_KEY;
   requireCode(
@@ -45,14 +48,17 @@ export interface ChunkStore {
   put(id: string, encrypted: () => Promise<Buffer>): Promise<void>;
   get(id: string): Promise<Buffer>;
 }
+
 const blockSize = 2 * 1024 * 1024;
 const magic = Buffer.from('GAIAVOL2');
+
 function seal(raw: Buffer, context: Buffer, key: Buffer) {
   const iv = randomBytes(12),
     cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(context);
   return Buffer.concat([iv, cipher.update(raw), cipher.final(), cipher.getAuthTag()]);
 }
+
 function unseal(blob: Buffer, context: Buffer, key: Buffer) {
   requireCode(Buffer.isBuffer(blob) && blob.length > 28, invalid, 503);
   const cipher = createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12));
@@ -60,8 +66,10 @@ function unseal(blob: Buffer, context: Buffer, key: Buffer) {
   cipher.setAuthTag(blob.subarray(-16));
   return Buffer.concat([cipher.update(blob.subarray(12, -16)), cipher.final()]);
 }
+
 const blockContext = (volume: string, id: string) =>
   Buffer.from(JSON.stringify(['code-block-v2', volume, id]));
+
 function identify(volume: string, data: Buffer, key: Buffer) {
   return createHmac('sha256', key).update(blockContext(volume, '')).update(data).digest('hex');
 }

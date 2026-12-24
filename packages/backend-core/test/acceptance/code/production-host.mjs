@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createAcceptanceAuthEnvironment } from '../approvals/support/acceptanceAuthEnvironment.ts';
 import { clearDockerAcceptanceEnvironment } from '../support/dockerAcceptanceEnvironment.ts';
+
 const jwk = process.env.LAB_ENTRA_JWK;
 const monitor = process.env.LAB_MONITOR === 'yes';
 const pem = process.env.LAB_GOOGLE_PEM;

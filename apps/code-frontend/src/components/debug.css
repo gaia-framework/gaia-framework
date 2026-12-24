@@ -1,0 +1,235 @@
+.debug-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  margin: 10px 0 6px;
+}
+.debug-heading small {
+  flex: none;
+}
+.studio .debug-code {
+  position: relative;
+  max-height: 19dvh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 4px 0;
+}
+.debug-code > div {
+  display: flex;
+  align-items: baseline;
+  min-width: max-content;
+}
+.debug-code [aria-current] {
+  background: color-mix(in srgb, #e8ae30 20%, transparent);
+  box-shadow: inset 3px 0 #dda02a;
+}
+.studio .debug-code :is(button, code) {
+  white-space: pre;
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+}
+.studio .debug-code button {
+  display: block;
+  min-width: 5ch;
+  padding: 2px 8px;
+  color: var(--hint);
+  text-align: right;
+  border: none;
+  background: none;
+  margin-right: 10px;
+}
+.studio .debug-code button:is(:hover, [aria-pressed='true']) {
+  background: var(--edge);
+  color: var(--ink);
+}
+.studio .debug-controls p {
+  color: var(--hint);
+  font-size: 13px;
+  margin: 6px 0;
+}
+.studio .debug-controls .ops {
+  padding: 0;
+}
+.studio .debug-controls input[aria-label='Script path'] {
+  flex: 1 1 130px;
+}
+.studio .debug-controls input[aria-label='Break at line'] {
+  width: 165px;
+}
+
+.studio .terminal {
+  overflow: auto;
+}
+.studio .terminal > :not(pre) {
+  flex-shrink: 0;
+}
+.studio .terminal > .debug-controls[open] {
+  max-height: none;
+  overflow: visible;
+}
+.studio .terminal > .debug-controls[open] p {
+  margin: 0;
+}
+.studio .debug-controls .debug-heading strong {
+  white-space: normal;
+}
+.studio .debug-controls button {
+  min-height: 32px;
+}
+.studio .debug-controls .debug-code button {
+  min-height: auto;
+}
+.studio .terminal:has(.debug-controls[open]) {
+  gap: 6px;
+  padding-block: 8px;
+}
+.studio .debug-controls:has(.debug-code) p {
+  display: none;
+}
+.studio .debug-controls .ops button {
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+}
+.studio .debug-controls :is(input, select) {
+  padding-block: 6px;
+}
+
+.studio .debug-controls .debug-data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 10px;
+  margin-block: 10px;
+}
+.studio .debug-data details,
+.studio .debug-controls pre {
+  min-width: 0;
+  max-height: 16dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  border: 1px solid var(--edge);
+  padding: 8px;
+  border-radius: 8px;
+}
+.studio .debug-data div {
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+}
+.studio .debug-controls .debug-code button[aria-pressed='true'] {
+  color: var(--danger, #dc6552);
+}
+
+.studio .terminal .debug-controls pre {
+  min-height: 3em;
+  max-height: 14dvh;
+  overflow: auto;
+}
+
+.studio .terminal:has(.debug-controls[open]) > pre {
+  min-height: 60px;
+}
+
+.studio .debug-controls .ops {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
+}
+.studio .debug-controls :is(select, input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.studio .debug-controls .ops input {
+  flex: 1 1 130px;
+}
+.studio .debug-options {
+  margin-block: 8px;
+  color: var(--hint);
+  font-size: 13px;
+}
+.studio .debug-data button {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: 3px 5px;
+}
+.studio .debug-controls button[aria-pressed='true']:not(.debug-code button) {
+  color: var(--accent);
+  background: var(--edge);
+}
+.studio .terminal .debug-controls button.debug-preview {
+  aspect-ratio: 16 / 9;
+  max-height: none;
+  flex: none;
+  margin-block: 10px;
+  border: 1px solid var(--edge);
+  cursor: crosshair;
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.studio .terminal button.debug-preview > img,
+.studio .debug-evidence img {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  aspect-ratio: 16/9;
+  display: block;
+}
+.studio .debug-evidence {
+  margin-block: 16px;
+}
+.studio .debug-evidence figure {
+  margin: 10px 0;
+}
+.studio .debug-evidence figcaption {
+  text-transform: capitalize;
+  font-size: 13px;
+  color: var(--hint);
+}
+.studio .debug-consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  margin: 4px 0 10px;
+}
+.studio .debug-consent input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0;
+}
+.studio .debug-consent small {
+  display: block;
+  color: var(--hint);
+  margin-top: 3px;
+}
+
+.studio .debug-evidence summary {
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+.studio .debug-evidence img {
+  border-radius: 8px;
+  margin-top: 5px;
+}
+.studio .debug-controls button.debug-preview:disabled {
+  opacity: 1;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .studio .debug-controls .ops button {
+    min-height: 44px;
+  }
+}

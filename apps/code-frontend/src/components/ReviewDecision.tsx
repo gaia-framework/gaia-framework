@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CodeSession, CodeClient, CodeEvidence } from '@gaia-framework/code-preview-client';
+
 type Props = {
   api: CodeClient;
   selected: CodeSession;
@@ -14,6 +15,7 @@ type Props = {
   draft?: { path: string };
   locationHint?: { path: string; line?: number };
 };
+
 export function ReviewDecision({
   api,
   selected,

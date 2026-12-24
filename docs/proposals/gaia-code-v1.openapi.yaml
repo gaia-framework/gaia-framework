@@ -5,7 +5,7 @@ info:
   license:
     name: MIT
     identifier: MIT
-  description: Optional combined backend router. Human session requests follow GAIA authentication and CSRF
+  description: Optional backend router on the active Code owner. Human session requests follow GAIA authentication and CSRF
     requirements. Use scoped pairing for editor and shell. Confirm hosted publication only from Assistant.
     Check capability flags before using optional operations.
 servers:
@@ -600,7 +600,7 @@ paths:
   /sessions/{id}/file:
     get:
       operationId: readFile
-      summary: Read one text file and its revision
+      summary: Read a text file or preview a three-way merge with the approved local branch
       security:
         - Paired: []
       parameters:
@@ -614,13 +614,19 @@ paths:
           required: true
           schema:
             type: string
+        - name: merge
+          in: query
+          description: Preview a single tracked text file against the current configured source branch on a managed task.
+          schema: { type: string, enum: [target] }
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/File"
+                oneOf:
+                  - $ref: "#/components/schemas/File"
+                  - $ref: "#/components/schemas/MergePreview"
         "4XX":
           $ref: "#/components/responses/CodeRequestRejected"
         default:
@@ -818,6 +824,63 @@ paths:
           $ref: "#/components/responses/CodeRequestRejected"
         default:
           description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/rebase:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: previewTaskRebase
+      summary: Compare clean unpublished task commits to the approved mirror
+      security: [{ Paired: [] }]
+      responses:
+        "200":
+          description: Initial rebase plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RebasePlan" }
+        "4XX": { $ref: "#/components/responses/CodeRequestRejected" }
+        default: { description: Preview failed }
+    post:
+      operationId: resolveTaskRebase
+      summary: Preview cumulative file choices or explicitly apply the rebase
+      security: [{ Paired: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, revision, head, base, target, requestId, choices, apply]
+              properties:
+                version: { type: integer }
+                revision: { type: string }
+                head: { type: string }
+                base: { type: string }
+                target: { type: string }
+                requestId: { type: string }
+                apply: { type: boolean }
+                choices:
+                  type: array
+                  maxItems: 256
+                  items:
+                    type: object
+                    required: [id, side]
+                    properties:
+                      id: { type: string }
+                      side: { enum: [task, target] }
+      responses:
+        "200":
+          description: A new preview or the saved task after applying
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/RebasePlan" }
+                  - { $ref: "#/components/schemas/Detail" }
+        "4XX": { $ref: "#/components/responses/CodeRequestRejected" }
+        default: { description: Check task state before retrying }
   /sessions/{id}/shell:
     post:
       operationId: accessShell
@@ -899,7 +962,10 @@ components:
           type: string
         local:
           type: boolean
-          description: A host-approved Local Agent worktree with fixed checks only.
+          description: A host-approved Local Agent worktree. Optional debugging runs in an isolated snapshot.
+        agentDebug:
+          type: boolean
+          description: An interactive user can approve debugging for a single foreground turn.
         shell:
           type: boolean
         interactive:
@@ -1029,6 +1095,8 @@ components:
         archive:
           type: boolean
         ranges: { type: boolean }
+        rebase: { type: boolean }
+        mergePreview: { type: boolean }
         linkedChecks: { type: boolean }
         extensions:
           type: array
@@ -1129,6 +1197,8 @@ components:
         properties:
           action: { const: linkChecks }
       then:
+        properties:
+          sessionIds: { type: array }
         required: [sessionIds]
       properties:
         sessionIds:
@@ -1228,6 +1298,16 @@ components:
           type: string
         title:
           type: string
+        debugEvidence:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [label, revision, jpeg]
+            properties:
+              label: { enum: [before, after] }
+              revision: { type: string }
+              jpeg: { type: string, format: byte, maxLength: 500000 }
         repository:
           type: string
         targetId:
@@ -1341,6 +1421,7 @@ components:
     Create:
       type: object
       properties:
+        allowDebug: { type: boolean, default: false }
         expectedBase:
           type: string
           description: Require this exact local branch tip when creating a worktree.
@@ -1361,6 +1442,7 @@ components:
     Turn:
       type: object
       properties:
+        allowDebug: { type: boolean, default: false }
         model: { type: string }
         version:
           type: integer
@@ -1454,9 +1536,22 @@ components:
         - path
         - revision
         - content
+    MergePreview:
+      type: object
+      required: [path, revision, mergeRevision, base, ours, theirs, merged, conflicts]
+      properties:
+        path: { type: string }
+        revision: { type: string }
+        mergeRevision: { type: string, description: Source branch commit at preview time. }
+        base: { type: string }
+        ours: { type: string }
+        theirs: { type: string }
+        merged: { type: string }
+        conflicts: { type: integer, minimum: 0, maximum: 127 }
     Edit:
       type: object
       properties:
+        mergeRevision: { type: string, description: For a reviewed merge resolution the source branch must still point to this commit. }
         version:
           type: integer
         requestId:
@@ -1517,6 +1612,78 @@ components:
         - output
         - exitCode
         - session
+    RebasePlan:
+      type: object
+      required: [base, head, target, ready, commits, conflicts]
+      properties:
+        base: { type: string }
+        head: { type: string }
+        target: { type: string }
+        commits: { type: integer }
+        ready: { type: boolean }
+        conflicts:
+          type: array
+          items:
+            type: object
+            required: [id, kind, paths]
+            properties:
+              id: { type: string }
+              kind: { enum: [rename, binary, text] }
+              paths: { type: array, items: { type: string } }
+    DebugSnapshot:
+      type: object
+      required: [state, runtime, path, output, breakpoints, frames, variables]
+      properties:
+        state: { enum: [starting, running, paused, ended, error] }
+        runtime: { type: string, maxLength: 24 }
+        path: { type: string }
+        line: { type: integer }
+        reason: { type: string }
+        output: { type: string }
+        breakpoints: { type: array, items: { type: integer } }
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              line: { type: integer }
+              condition: { type: string }
+        threadId: { type: integer }
+        frameId: { type: integer }
+        threads:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+        screenshot: { type: string, format: byte, maxLength: 500000 }
+        page: { type: string }
+        exception: { type: string }
+        breakOnExceptions: { type: boolean }
+        expanded: { $ref: "#/components/schemas/DebugVariables" }
+        watches: { $ref: "#/components/schemas/DebugVariables" }
+        frames:
+          type: array
+          items:
+            type: object
+            required: [name, path, line]
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              path: { type: string }
+              line: { type: integer }
+        variables: { $ref: "#/components/schemas/DebugVariables" }
+    DebugVariables:
+      type: array
+      items:
+        type: object
+        required: [name, value]
+        properties:
+          name: { type: string }
+          value: { type: string }
+          reference: { type: integer }
     Shell:
       type: object
       properties:
@@ -1528,10 +1695,29 @@ components:
             - line
             - keys
             - resize
+            - debug
             - interrupt
             - close
         id:
           type: string
+        action:
+          enum: [start, breakpoints, next, stepIn, stepOut, continue, pause, stop, restart, frame, thread, expand, watch, exceptions, capture, click]
+        mode: { enum: [run, test] }
+        breakpointPath: { type: string, maxLength: 511, description: Source path for initial breakpoints when the entry is a project. }
+        conditions: { type: array, maxItems: 64, items: { type: string, maxLength: 120 } }
+        frameId: { type: integer }
+        threadId: { type: integer }
+        reference: { type: integer }
+        enabled: { type: boolean }
+        expression: { type: string, maxLength: 120 }
+        x: { type: integer, minimum: 0, maximum: 1279 }
+        y: { type: integer, minimum: 0, maximum: 719 }
+        runtime: { type: string, maxLength: 24 }
+        path: { type: string }
+        lines:
+          type: array
+          maxItems: 64
+          items: { type: integer, minimum: 1, maximum: 1000000 }
         keys:
           type: string
         line:
@@ -1553,6 +1739,20 @@ components:
     Screen:
       type: object
       properties:
+        dap: { type: boolean }
+        debugOnly: { type: boolean }
+        adapters:
+          type: array
+          items:
+            type: object
+            required: [id, label, extensions, features, modes]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              extensions: { type: array, items: { type: string } }
+              features: { type: array, items: { type: string } }
+              modes: { type: array, items: { type: string } }
+        debug: { $ref: "#/components/schemas/DebugSnapshot" }
         id:
           type: string
         revision:

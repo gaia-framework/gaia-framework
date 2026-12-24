@@ -1,4 +1,5 @@
 import type { CodeEvidence } from './CodeClient';
+
 export type DiffLine = {
   kind: 'context' | 'add' | 'del' | 'note' | 'hunk';
   text: string;
@@ -6,6 +7,7 @@ export type DiffLine = {
   next?: number;
   partner?: string;
 };
+
 export type Patch = {
   path: string;
   previous?: string;
@@ -60,6 +62,7 @@ function parseLines(raw: string) {
   }
   return { added, removed, lines };
 }
+
 export function parseDiff(evidence?: CodeEvidence): Patch[] {
   if (!evidence) return [];
   const chunks = evidence.diff.split(/^(?=diff --git )/m);
@@ -73,6 +76,7 @@ export function parseDiff(evidence?: CodeEvidence): Patch[] {
     return { ...file, raw, ...parseLines(raw) };
   });
 }
+
 export function changedWords(text: string, other: string) {
   const a = text.match(/\s+|\w+|[^\s\w]+/gu) ?? [],
     b = other.match(/\s+|\w+|[^\s\w]+/gu) ?? [];
@@ -87,7 +91,9 @@ export function changedWords(text: string, other: string) {
     a.slice(a.length - right).join(''),
   ];
 }
+
 export type LinePair = { before?: DiffLine; after?: DiffLine; header?: string };
+
 // Group neighboring removals and insertions. Never pair across unchanged lines or hunk boundaries.
 export function alignLines(lines: DiffLine[]) {
   const result: LinePair[] = [];
@@ -112,6 +118,7 @@ export function alignLines(lines: DiffLine[]) {
   flush();
   return result;
 }
+
 /** Export only complete patch bytes. View filters, whitespace and line wrapping never affect Git. */
 export function patchDownload(data: CodeEvidence | null | undefined, scope: string) {
   if (

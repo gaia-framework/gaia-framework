@@ -1,0 +1,78 @@
+openapi: 3.1.0
+info:
+  title: GAIA Code worker transport
+  version: 0.1.0
+  license: { name: MIT, identifier: MIT }
+  description: Internal loopback endpoint for trusted Run workers colocated with the active Code owner.
+servers:
+  - url: https://127.0.0.1:{port}
+    variables:
+      port:
+        default: '24986'
+security:
+  - workerCertificate: []
+paths:
+  /draft-access:
+    post:
+      operationId: checkCodeDraftAccess
+      summary: Verify current Assistant draft access without forwarding conversation content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor]
+              properties:
+                actor: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        '200':
+          description: The Assistant may prepare a draft for user review.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [allowed]
+                properties:
+                  allowed: { const: true }
+        '403':
+          description: Access denied or unavailable
+  /workspace:
+    post:
+      operationId: executeCodeWorkspaceCall
+      summary: Dispatch a selected tool call for the active actor, conversation and Run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, conversation, runId, args]
+              properties:
+                actor: { type: string, minLength: 1, maxLength: 512 }
+                conversation: { type: string, minLength: 1, maxLength: 512 }
+                runId: { type: string, minLength: 1, maxLength: 512 }
+                args:
+                  type: object
+                  required: [action, path, content, revision]
+                  properties:
+                    action: { type: string, enum: [list, read, write, check, diff, report, debug] }
+                    path: { type: string }
+                    content: { type: string }
+                    revision: { type: string }
+      responses:
+        '200':
+          description: Result of the workspace operation
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                  - type: array
+                    items: {}
+        '403':
+          description: Operation rejected or outcome unconfirmed. Do not replay writes.
+components:
+  securitySchemes:
+    workerCertificate:
+      type: mutualTLS

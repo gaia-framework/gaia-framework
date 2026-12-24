@@ -123,3 +123,19 @@ test('keep the reviewed local base on retry and allocate a fresh id for changed 
     assert.equal(prepareTask(prior, { ...input, ...change }, () => 'another').requestId, 'another');
   }
 });
+
+test('debug approval is scoped to the interactive submission and never sent on a queue', async () => {
+  const input = { id: '123', version: 1, target: 'repo', model: 'qa', prompt: 'review' };
+  const normal = prepareTask(undefined, input, () => 'one');
+  const approved = prepareTask(normal, { ...input, allowDebug: true }, () => 'two');
+  assert.equal(approved.requestId, 'two');
+  const api = {
+    turn: async (_id, body) => body,
+    queue: async (_id, body) => body,
+    create: async (body) => body,
+  };
+  assert.equal((await submitTask(api, approved)).allowDebug, true);
+  assert.equal((await submitTask(api, { ...approved, id: '' })).allowDebug, true);
+  assert.equal((await submitTask(api, { ...approved, attempt: 'already-running' })).allowDebug, undefined);
+  assert.equal((await submitTask(api, normal)).allowDebug, undefined);
+});

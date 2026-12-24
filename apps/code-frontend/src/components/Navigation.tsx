@@ -1,8 +1,11 @@
 import { useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
+
 type Project = Organization['projects'][number];
+
 type Change = Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'version'>;
+
 type Props = {
   api: CodeClient;
   enabled: boolean;
@@ -13,6 +16,7 @@ type Props = {
   id: string;
   pick: (id: string) => void;
 };
+
 export function Navigation({ api, enabled, archive, rows, search, busy, id, pick }: Props) {
   const [data, set] = useState<Organization>(),
     [error, warn] = useState(''),

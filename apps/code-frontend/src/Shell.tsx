@@ -1,18 +1,35 @@
-import { DebugControls } from './components/DebugControls';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { DebugControls, type DebugRequest } from './components/DebugControls';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession, ShellOutput } from '@gaia-framework/code-preview-client';
 import { FiTerminal } from 'react-icons/fi';
 
 const Console = lazy(() => import('./components/Console'));
-export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSession; vt?: boolean }) {
+
+export function Shell({
+  api,
+  session,
+  vt,
+  local,
+}: {
+  local?: boolean;
+  api: CodeClient;
+  session: CodeSession;
+  vt?: boolean;
+}) {
   const [interactive, connect] = useState(false);
   const [terminal, update] = useState<ShellOutput>(),
     [line, type] = useState(''),
     [problem, warn] = useState('');
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
   const output = useRef<HTMLPreElement>(null);
   const id = terminal?.id;
   const sessionId = session.id;
+  const readSource = useCallback(
+    async (path: string) => (await api.file(sessionId, path)).content,
+    [api, sessionId],
+  );
+
   useEffect(() => {
     if (!id || busy || interactive) return;
     let timer: number,
@@ -44,29 +61,36 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
       clearTimeout(timer);
     };
   }, [api, id, sessionId, busy, interactive]);
+
   useEffect(() => {
     if (output.current) output.current.scrollTop = output.current.scrollHeight;
   }, [terminal?.output]);
-  async function send(op: 'open' | 'close' | 'line' | 'interrupt', command?: string) {
+
+  async function send(op: 'open' | 'close' | 'line' | 'interrupt' | 'debug', command?: DebugRequest) {
     if (busy) return;
     setBusy(true);
+    setActionError('');
     warn('');
     try {
       const response = await api.shell(sessionId, {
+        ...command,
         op,
         id,
         sequence: terminal?.sequence,
-        line: op === 'line' ? (command ?? line) : undefined,
+        line: op === 'line' ? line : undefined,
         version: session.version,
       });
       update(op === 'close' ? undefined : response);
       if (!command) type('');
-    } catch {
-      warn('Could not confirm this operation. Check the output before retrying.');
+    } catch (error) {
+      if (command && (error as { status?: number }).status === 503) {
+        setActionError('The debugger is unavailable. Check Docker and the configured image on this host.');
+      } else setActionError('Could not confirm this operation. Check the output before retrying.');
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <form
       className="terminal"
@@ -76,17 +100,20 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
       }}
     >
       <strong>
-        <FiTerminal /> Interactive shell
+        <FiTerminal /> {local ? 'Local Agent debugger' : 'Interactive shell'}
       </strong>
-      <small>Five-minute isolated copy. No network. Shell edits disappear when it closes.</small>
-      {problem && <p role="alert">{problem}</p>}
+      <small>
+        Five-minute isolated copy. No network.{' '}
+        {local ? 'This grant allows debugging only.' : 'Shell edits disappear when it closes.'}
+      </small>
+      {(problem || actionError) && <p role="alert">{problem || actionError}</p>}
       {terminal ? (
         <>
           <small>
             Snapshot {terminal.revision.slice(0, 10)}
             {session.review?.revision !== terminal.revision ? ' · Earlier revision' : ''}
           </small>
-          {vt && (
+          {vt && !terminal.debugOnly && (
             <button type="button" disabled={busy} onClick={() => connect(!interactive)}>
               {interactive ? 'Return to line mode' : 'Interactive terminal'}
             </button>
@@ -97,38 +124,55 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
             </Suspense>
           ) : (
             <>
-              <DebugControls busy={busy || !!line} send={(value) => void send('line', value)} />
+              {terminal.dap && (
+                <DebugControls
+                  key={terminal.id}
+                  adapters={terminal.adapters}
+                  task={sessionId}
+                  projectFiles={async (query) => (await api.filePage(sessionId, query)).files}
+                  debug={terminal.debug}
+                  read={session.review?.revision === terminal.revision ? readSource : undefined}
+                  busy={busy || !!line}
+                  send={(value) => void send('debug', value)}
+                />
+              )}
               <pre ref={output} tabIndex={0} aria-label="Terminal output">
                 {terminal.output}
               </pre>
-              <input
-                aria-label="Shell input"
-                placeholder="Enter a command"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={2048}
-                value={line}
-                onChange={(e) => type(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.ctrlKey &&
-                    e.key === 'c' &&
-                    e.currentTarget.selectionStart === e.currentTarget.selectionEnd
-                  ) {
-                    e.preventDefault();
-                    void send('interrupt');
-                  }
-                }}
-              />
+              {!terminal.debugOnly && (
+                <input
+                  aria-label="Shell input"
+                  placeholder="Enter a command"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={2048}
+                  value={line}
+                  onChange={(e) => type(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.ctrlKey &&
+                      e.key === 'c' &&
+                      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+                    ) {
+                      e.preventDefault();
+                      void send('interrupt');
+                    }
+                  }}
+                />
+              )}
               <div className="ops">
-                <button className="primary" disabled={busy || !line.trim()}>
-                  Send
-                </button>
-                <button type="button" disabled={busy} onClick={() => send('interrupt')}>
-                  Interrupt
-                </button>
+                {!terminal.debugOnly && (
+                  <>
+                    <button className="primary" disabled={busy || !line.trim()}>
+                      Send
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => send('interrupt')}>
+                      Interrupt
+                    </button>
+                  </>
+                )}
                 <button type="button" disabled={busy} onClick={() => send('close')}>
-                  End shell
+                  {local ? 'Close debugger' : 'End shell'}
                 </button>
               </div>
             </>
@@ -136,7 +180,7 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
         </>
       ) : (
         <button type="button" onClick={() => send('open')} disabled={busy || session.state !== 'review'}>
-          {busy ? 'Connecting…' : 'Open or resume shell'}
+          {busy ? 'Connecting…' : local ? 'Open or resume debugger' : 'Open or resume shell'}
         </button>
       )}
     </form>

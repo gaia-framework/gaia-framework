@@ -1,0 +1,10 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+COPY --from=node:24.23.0-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+ADD --checksum=sha256:080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa https://github.com/Samsung/netcoredbg/releases/download/3.2.0-1092/netcoredbg-linux-amd64.tar.gz /tmp/dbg.tar.gz
+RUN tar -C /opt -xzf /tmp/dbg.tar.gz && rm /tmp/dbg.tar.gz && /opt/netcoredbg/netcoredbg --version
+ENV DOTNET_CLI_HOME=/tmp DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+ENV NUGET_PACKAGES=/opt/packages
+COPY Tests.csproj /opt/tests/
+RUN dotnet restore /opt/tests/Tests.csproj -p:NuGetAudit=false && chmod -R a+rX /opt/packages
+COPY compile.cjs /opt/compile.cjs
+USER 1000:1000

@@ -1,6 +1,7 @@
 import { requireCode } from './Session.js';
 
 import { ASSURANCE_LEVELS as levels } from '../../../core/domain/models/Assurance.js';
+
 export type AccessPolicy = {
   deploymentId: string;
   roles: string[];
@@ -47,7 +48,9 @@ export function accessPolicy(input: AccessPolicy | undefined, production: boolea
     maxApprovalAgeSeconds: seconds(p.maxApprovalAgeSeconds, production ? 900 : 0, production ? 60 : 0, 86400),
   };
 }
+
 export type EffectiveAccessPolicy = ReturnType<typeof accessPolicy>;
+
 export function checkPrincipal(
   policy: EffectiveAccessPolicy,
   role: string | undefined,
@@ -71,6 +74,7 @@ export function checkPrincipal(
     403,
   );
 }
+
 export function checkRecentLogin(
   policy: EffectiveAccessPolicy,
   authenticatedAt: Date | undefined,

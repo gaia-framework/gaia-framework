@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFil
 import { basename, resolve } from 'node:path';
 
 const [action, config, id, source, branch, user, test, ...extra] = process.argv.slice(2);
+
 function check(ok, message) {
   if (!ok) throw new Error(message);
 }
@@ -123,6 +124,7 @@ function main() {
         : 'Revoked the grant. Retained session data was not deleted.',
   );
 }
+
 try {
   main();
 } catch (e) {

@@ -1,9 +1,11 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 const dir = mkdtempSync(join(tmpdir(), 'gaia-linux-'));
 try {
   const file = join(dir, 'agent.cjs');
@@ -16,7 +18,20 @@ try {
     target: 'node24',
     format: 'cjs',
   });
-  const images = process.argv.slice(2);
+  const install = process.argv[2] === '--install';
+  const images = process.argv.slice(install ? 3 : 2);
+  if (install) {
+    copyFileSync(createRequire(import.meta.url).resolve('postject'), join(dir, 'postject.cjs'));
+    for (const name of ['package.sh', 'test-installed.sh', 'gaia-code-agent.service']) {
+      writeFileSync(
+        join(dir, name),
+        readFileSync(new URL('../installers/linux/' + name, import.meta.url), 'utf8').replaceAll(
+          '\r\n',
+          '\n',
+        ),
+      );
+    }
+  }
   if (!images.length) throw new Error('Pass the locally available Node 24 image references to qualify.');
   for (const image of images) {
     const digest = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], {
@@ -24,6 +39,27 @@ try {
     }).trim();
     if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw Error('Cannot resolve image');
     console.log(image, digest);
+    if (install) {
+      execFileSync(
+        'docker',
+        [
+          'run',
+          '--rm',
+          '--network=none',
+          '--security-opt=no-new-privileges',
+          '-e',
+          'GAIA_INSTALL_TEST=isolated',
+          '--mount',
+          'type=bind,source=' + dir + ',target=/qa,readonly',
+          '--entrypoint',
+          '/bin/sh',
+          digest,
+          '/qa/test-installed.sh',
+        ],
+        { stdio: 'inherit', timeout: 180000, windowsHide: true },
+      );
+      continue;
+    }
     execFileSync(
       'docker',
       [

@@ -2,8 +2,11 @@ import type { WatchersClient, WorkflowsClient } from '@gaia-framework/browser-sd
 
 export type MonitorSource =
   { routineId: string; revision: string } | { sessionId: string; publishedSha: string };
+
 type Watch = Parameters<WatchersClient['create']>[0];
+
 type Workflow = Parameters<WorkflowsClient['create']>[0];
+
 type Existing = Awaited<ReturnType<WatchersClient['list']>>[number];
 
 export function monitorPlan(source: MonitorSource) {

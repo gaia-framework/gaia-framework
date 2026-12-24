@@ -1,0 +1,176 @@
+import { debugTools } from './DebugTools.js';
+import { codeDelegation } from './CodeDelegation.js';
+import { createServer, request } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { join, isAbsolute } from 'node:path';
+import { requireCode } from '../../modules/code/domain/Session.js';
+import type { ToolSpec } from '../../core/infrastructure/ai/tools/base/ToolSpec.js';
+
+export type WorkspaceCall = {
+  actor: string;
+  conversation: string;
+  runId: string;
+  args: { action: string; path: string; content: string; revision: string };
+};
+
+type Execute = (call: WorkspaceCall) => Promise<unknown>;
+
+export function repositoryTool(execute: Execute): ToolSpec {
+  return {
+    id: 'gaiaCodeRepository',
+    description: 'Server-bound GAIA Code workspace',
+    isEnabled: true,
+    requiresExplicitSelection: true,
+    functions: [
+      {
+        schema: {
+          name: 'code_workspace',
+          description:
+            'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. Use empty strings for irrelevant parameters.',
+          parameters: {
+            type: 'object',
+            properties: {
+              action: { type: 'string', enum: ['list', 'read', 'write', 'check', 'diff', 'report'] },
+              path: { type: 'string' },
+              content: { type: 'string' },
+              revision: { type: 'string' },
+            },
+            required: ['action', 'path', 'content', 'revision'],
+            additionalProperties: false,
+          },
+        },
+
+        handler: (args, actor, conversation, context) => {
+          requireCode(
+            context?.execution?.durable && context.runId && conversation,
+            'Code tool unavailable',
+            403,
+          );
+          return execute({ args, actor, conversation, runId: context.runId });
+        },
+      },
+    ],
+  };
+}
+
+// Use a deployment-specific CA. Each process receives only its own key pair.
+function channel(role: 'owner' | 'worker') {
+  const dir = process.env.GAIA_CODE_WORKER_TLS_DIR;
+  const port = Number(process.env.GAIA_CODE_WORKER_PORT);
+  if (!dir || !isAbsolute(dir) || !Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error('Configure the private Code worker port and TLS directory');
+  return {
+    port,
+    host: '127.0.0.1',
+    ca: readFileSync(join(dir, 'ca.pem')),
+    cert: readFileSync(join(dir, role + '.pem')),
+    key: readFileSync(join(dir, role + '.key')),
+    rejectUnauthorized: true,
+    minVersion: 'TLSv1.3' as const,
+  };
+}
+
+async function decode(stream: AsyncIterable<Buffer>, max: number) {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > max) throw Error('Code message too large');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+export function codeWorkerDebugTool() {
+  return debugTools(transport('/workspace'));
+}
+
+export function codeWorkerTool(): ToolSpec {
+  const post = transport('/workspace');
+  return repositoryTool(post);
+}
+
+export function distributedDraftTool(): ToolSpec {
+  const verify = transport('/draft-access');
+  return codeDelegation({
+    enabled: () => process.env.GAIA_CODE_CHAT_DELEGATION === 'true',
+    async authority(actor) {
+      const result = await verify({ actor });
+      requireCode(result?.allowed === true, 'Code draft unavailable', 403);
+      return actor;
+    },
+  });
+}
+
+function transport(path: '/workspace' | '/draft-access') {
+  const options = channel('worker');
+  return (call: object) =>
+    new Promise<Record<string, unknown>>((resolve, reject) => {
+      const req = request(
+        {
+          ...options,
+          method: 'POST',
+          path,
+          agent: false,
+          signal: AbortSignal.timeout(path === '/draft-access' ? 10_000 : 180_000),
+        },
+        (response) => {
+          if (response.statusCode !== 200) {
+            response.resume();
+            reject(Error('Code owner declined the call. Check task state before retrying.'));
+            return;
+          }
+          void decode(response, 4 * 1024 * 1024).then(resolve, reject);
+        },
+      );
+      req.on('error', () => reject(Error('Code owner unavailable. Check the task before retrying.')));
+      req.end(JSON.stringify(call));
+    });
+}
+
+export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>) {
+  const options = channel('owner');
+  const server = createServer(
+    { ...options, requestCert: true, requestTimeout: 15000, headersTimeout: 8000 },
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/json');
+      try {
+        if (req.method === 'POST' && req.url === '/draft-access') {
+          const data = await decode(req, 2048);
+          requireCode(
+            draft && typeof data?.actor === 'string' && data.actor.length && data.actor.length <= 512,
+          );
+          await draft(data.actor);
+          res.end(JSON.stringify({ allowed: true }));
+          return;
+        }
+        requireCode(req.method === 'POST' && req.url === '/workspace', 'Invalid call');
+        const call: WorkspaceCall = await decode(req, 2 * 1024 * 1024);
+        requireCode(
+          call &&
+            [call.actor, call.conversation, call.runId].every(
+              (v) => typeof v === 'string' && v.length > 0 && v.length <= 512,
+            ) &&
+            call.args &&
+            [call.args.action, call.args.path, call.args.content, call.args.revision].every(
+              (v) => typeof v === 'string',
+            ),
+          'Invalid call',
+        );
+        const result = await execute(call);
+        res.end(JSON.stringify(result));
+      } catch {
+        res.writeHead(403).end('{}');
+      }
+    },
+  );
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, options.host, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  return server;
+}

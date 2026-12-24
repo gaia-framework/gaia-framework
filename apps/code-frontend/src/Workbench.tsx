@@ -1,3 +1,6 @@
+import { RebaseDialog } from './components/RebaseDialog';
+import { verification, failuresFirst } from './verification';
+import { MergeDialog } from './components/MergeDialog';
 import { Extensions } from './components/Extensions';
 import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
 import { useFilePage } from './components/useFilePage';
@@ -31,7 +34,8 @@ import {
   FiCheckCircle,
   FiColumns,
   FiFileText,
-  FiGitCommit,
+  FiXCircle,
+  FiAlertCircle,
   FiLogOut,
   FiMoon,
   FiPlay,
@@ -45,6 +49,7 @@ import {
 } from 'react-icons/fi';
 import './style.css';
 import './workspace.css';
+
 const Editor = lazy(() => import('./components/Editor'));
 const mark = new URL('./gaia.svg', import.meta.url).href;
 import './review.css';
@@ -54,6 +59,7 @@ import { Tabs, SideChat, type Pane } from './components/Panels';
 
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
+
 function Studio({
   drafts,
   api,
@@ -67,6 +73,7 @@ function Studio({
   light: boolean;
   toggle: () => void;
 }) {
+  const [merging, merge] = useState(false);
   const [linked, showLinked] = useState(false);
   const [routines, showRoutines] = useState(false);
   const [caps, setCaps] = useState<CodeCapabilities | null>(),
@@ -118,6 +125,7 @@ function Studio({
       ? choice.model
       : undefined;
   const currentModel = selected ? (override ?? selected.model) : model;
+  const [approval, approveDebug] = useState('');
   const modelPicker =
     (!id || (selected && caps?.turnModels)) && caps?.models && caps.models.length > 1 ? (
       <select
@@ -125,7 +133,11 @@ function Studio({
         disabled={busy}
         value={currentModel}
         title={id ? 'Model for the next turn' : 'Model for this task'}
-        onChange={(e) => (id ? chooseTurn({ id, model: e.target.value }) : selectModel(e.target.value))}
+        onChange={(e) => {
+          approveDebug('');
+          if (id) chooseTurn({ id, model: e.target.value });
+          else selectModel(e.target.value);
+        }}
       >
         {!caps.models.includes(currentModel) && (
           <option disabled value={currentModel}>
@@ -143,6 +155,12 @@ function Studio({
   const patches = useMemo(() => parseDiff(review), [review]);
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
+  const scope = JSON.stringify([id, target, selected?.version, currentModel]);
+  const canDebug =
+    !active &&
+    !selected?.routine &&
+    (!id || !!selected) &&
+    caps?.targets.find((t) => t.id === (selected?.targetId ?? target))?.agentDebug;
   const targetGrant = caps?.targets.find((t) => t.id === selected?.targetId);
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
@@ -191,6 +209,7 @@ function Studio({
       return;
     }
     if ((dirty || prompt) && !window.confirm('Discard the unsaved draft?')) return;
+    approveDebug('');
     taskRequest.current = undefined;
     setRecoveryNotice('');
     sessionStorage.setItem('code-selection', next);
@@ -374,6 +393,7 @@ function Studio({
           id,
           version,
           prompt,
+          allowDebug: !!(canDebug && !active && scope && approval === scope),
           model: currentModel,
           target: selected?.targetId ?? target,
           override,
@@ -427,6 +447,7 @@ function Studio({
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
       } else if (kind === 'task') {
         const value = await submitTask(api, taskRequest.current!);
+        approveDebug('');
         type('');
         edit(undefined);
         chooseTurn(undefined);
@@ -464,26 +485,33 @@ function Studio({
       working(false);
     }
   }
-  const verified =
-    worktree === 'current' &&
-    review &&
-    !review.truncated &&
-    review.checks.length > 0 &&
-    review.checks.every((check) => check.status === 'passed');
+  const checkResult = verification(review?.checks ?? []);
+  const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
+  const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
   const status =
-    selected?.state === 'review'
-      ? worktree === 'checking'
+    selected?.state !== 'review'
+      ? selected?.state
+      : worktree === 'checking'
         ? 'Verifying worktree…'
         : issue
           ? issue[0]
-          : verified
-            ? 'Checks passed'
-            : review?.truncated
-              ? 'Review incomplete'
-              : review?.checks.some((c) => c.status === 'failed')
-                ? 'Checks failed'
-                : 'Checks needed'
-      : selected?.state;
+          : review?.truncated
+            ? 'Review incomplete'
+            : checkResult.label;
+  const CheckIcon = active
+    ? FiRefreshCw
+    : verified
+      ? FiCheckCircle
+      : currentChecks && checkResult.kind === 'failed'
+        ? FiXCircle
+        : currentChecks && checkResult.kind === 'missing'
+          ? FiClock
+          : FiAlertCircle;
+  const tone = verified
+    ? 'positive'
+    : currentChecks && checkResult.kind === 'failed'
+      ? 'check-failed'
+      : 'muted';
   return (
     <>
       {caps?.projects && linked && (
@@ -649,12 +677,40 @@ function Studio({
                 <p>{turn.summary || selected.message}</p>
               </div>
             ))}
+            {!!selected?.debugEvidence?.length && (
+              <details
+                className="debug-evidence"
+                onToggle={(event) => {
+                  if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
+                }}
+              >
+                <summary>
+                  Browser evidence · {selected.debugEvidence.length}{' '}
+                  {selected.debugEvidence.length === 1 ? 'capture' : 'captures'}
+                </summary>
+                {selected.debugEvidence.map((item) => (
+                  <figure key={item.label}>
+                    <figcaption>
+                      {item.label} · {item.revision.slice(0, 10)}
+                    </figcaption>
+                    <img alt={item.label + ' browser snapshot'} src={'data:image/jpeg;base64,' + item.jpeg} />
+                  </figure>
+                ))}
+              </details>
+            )}
             {selected && (
               <>
-                <div role="status" className={verified ? 'check-state positive' : 'check-state muted'}>
-                  {active ? <FiRefreshCw /> : verified ? <FiCheckCircle /> : <FiGitCommit />} {status}{' '}
-                  {active && ' · ' + selected.message}
+                <div role="status" className={'check-state ' + tone}>
+                  <CheckIcon /> {status} {active && ' · ' + selected.message}
                 </div>
+                {currentChecks && (
+                  <small className="check-hint">
+                    Revision {review.revision.slice(0, 9)} ·{' '}
+                    {review.truncated
+                      ? 'Review all changes before publishing.'
+                      : checkResult.hint || review.checks.length + ' passed'}
+                  </small>
+                )}
                 {issue && <p role="status">{issue[1]}</p>}
                 {local && selected.state === 'review' && interactive && (
                   <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
@@ -687,8 +743,8 @@ function Studio({
                         <span>View diff</span>
                       </button>
                       <button onClick={() => inspect('Checks')}>
-                        <FiCheckCircle />
-                        Verification <span>{status}</span>
+                        <CheckIcon className={tone} />
+                        Verification <span className={tone}>{status}</span>
                       </button>
                     </div>
                     {selected.comments?.map((c, i) => (
@@ -706,8 +762,25 @@ function Studio({
                     {ready && (
                       <div className="ops">
                         <button disabled={!!dirty} onClick={() => perform('rerun')}>
-                          <FiPlay /> Rerun
+                          <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
                         </button>
+                        {caps?.rebase &&
+                          interactive &&
+                          !local &&
+                          !dirty &&
+                          selected.commitSha &&
+                          !selected.pushed &&
+                          selected.commitRevision === review.revision && (
+                            <RebaseDialog
+                              api={api}
+                              session={selected}
+                              key={selected.id}
+                              saved={(updated) => {
+                                accept(updated);
+                                edit(undefined);
+                              }}
+                            />
+                          )}
                         {[
                           'comment',
                           ...(verified && review.files?.length && selected.commitRevision !== review.revision
@@ -771,7 +844,14 @@ function Studio({
           }}
         >
           {!id && (
-            <select aria-label="Repository" value={target} onChange={(e) => choose(e.target.value)}>
+            <select
+              aria-label="Repository"
+              value={target}
+              onChange={(e) => {
+                approveDebug('');
+                choose(e.target.value);
+              }}
+            >
               {caps?.targets.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} / {t.branch} · {t.host}
@@ -830,6 +910,23 @@ function Studio({
                   }
                 }}
               />
+              {canDebug && (
+                <label className="debug-consent">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={approval === scope}
+                    onChange={(e) => approveDebug(e.target.checked ? scope : '')}
+                  />
+                  <span>
+                    Allow debugging for this turn
+                    <small>
+                      Shares isolated runtime variables, output and page text with the model. Captures stay in
+                      this review.
+                    </small>
+                  </span>
+                </label>
+              )}
               <div>
                 {modelPicker}
                 <button
@@ -861,7 +958,7 @@ function Studio({
             inspect={inspect}
             file={draft?.path}
             interactive={!!interactive}
-            terminal={!local}
+            terminal={!local || !!targetGrant?.shell}
             chat={!!caps?.sideChat}
             focus={full}
             expand={focus}
@@ -899,14 +996,16 @@ function Studio({
 
           {pane === 'Checks' &&
             (review?.checks.length ? (
-              review.checks.map((c) => (
+              failuresFirst(review.checks).map((c) => (
                 <section className="report" key={c.name}>
-                  <strong>{c.status}</strong>
+                  <strong className={c.status === 'failed' ? 'check-failed' : undefined}>
+                    {c.status} · {review.revision.slice(0, 9)}
+                  </strong>
                   <pre>{c.name + '\n' + c.output}</pre>
                 </section>
               ))
             ) : (
-              <p>Rerun checks to verify this revision.</p>
+              <p>No results for this revision. Select Run checks in the task.</p>
             ))}
           {interactive && pane === 'Files' && (
             <div className="files">
@@ -918,6 +1017,37 @@ function Studio({
                       {draft.path}
                       {changed ? ' •' : ''}
                     </strong>
+                    {caps?.mergePreview && !local && draft.revision !== 'new' && (
+                      <>
+                        <button
+                          title="Compare this file with the target branch"
+                          disabled={!ready || worktree !== 'current' || !!dirty}
+                          onClick={() => merge(true)}
+                        >
+                          <FiGitMerge /> Merge
+                        </button>
+                        {merging && (
+                          <MergeDialog
+                            key={id}
+                            api={api}
+                            id={id}
+                            version={selected.version}
+                            file={draft}
+                            dismiss={() => merge(false)}
+                            saved={(session, updated) => {
+                              accept(session);
+                              merge(false);
+                              refreshNow();
+                              if (updated) edit(updated);
+                              else {
+                                if (modelFiles.current) modelFiles.close(modelFiles.current, true);
+                                warn('Saved. Reopen the file to reload its contents.');
+                              }
+                            }}
+                          />
+                        )}
+                      </>
+                    )}
                     {draft.revision !== 'new' && (
                       <button
                         disabled={!ready || worktree !== 'current' || !!dirty}
@@ -1012,7 +1142,7 @@ function Studio({
             />
           )}
           {interactive && pane === 'Terminal' && targetGrant?.shell && (
-            <Shell vt={caps?.vt} key={'shell-' + id} session={selected} api={api} />
+            <Shell local={local} vt={caps?.vt} key={'shell-' + id} session={selected} api={api} />
           )}
           {interactive && !local && pane === 'Terminal' && !targetGrant?.shell && (
             <form
@@ -1060,4 +1190,5 @@ function Studio({
     </>
   );
 }
+
 createRoot(document.getElementById('root')!).render(<Access Studio={Studio} />);

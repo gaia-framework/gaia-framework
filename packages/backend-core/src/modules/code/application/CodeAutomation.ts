@@ -11,6 +11,7 @@ type Store = {
   advance(s: Schedule, now: number): boolean;
   remove(s: Schedule): boolean;
 };
+
 type Services = {
   read?(owner: string, id: string): Task;
   catalog(owner: string): ApprovedRoutine[];
@@ -23,11 +24,13 @@ type Services = {
 export class CodeAutomation {
   private working = false;
   private stopped = false;
+
   constructor(
     private store: Store,
     private services: Services,
     private now: () => number = Date.now,
   ) {}
+
   private history(owner: string, routine: ApprovedRoutine) {
     const read = this.services.read;
     if (!read) return [];
@@ -43,6 +46,7 @@ export class CodeAutomation {
       }
     });
   }
+
   observe(owner: string, id: unknown, revision: unknown) {
     const routine = this.select(owner, id, revision);
     const latest = this.history(owner, routine)[0];
@@ -55,6 +59,7 @@ export class CodeAutomation {
         latest?.state === 'failed' || latest?.state === 'blocked' || latest?.savedChecks === 'failed',
     };
   }
+
   private ready(owner: string, routine: ApprovedRoutine) {
     if (!routine.requiresPassing) return true;
     const source = this.services.catalog(owner).find((r) => r.id === routine.requiresPassing);
@@ -68,9 +73,11 @@ export class CodeAutomation {
       runView(task).savedChecks === 'passed'
     );
   }
+
   available(owner: string) {
     return this.services.catalog(owner).length > 0;
   }
+
   list(owner: string) {
     return {
       routines: this.services.catalog(owner).map((r) => ({
@@ -81,6 +88,7 @@ export class CodeAutomation {
       })),
     };
   }
+
   private select(owner: string, id: unknown, revision: unknown) {
     const routine = this.services.catalog(owner).find((r) => r.id === id);
     requireCode(
@@ -90,11 +98,13 @@ export class CodeAutomation {
     );
     return routine;
   }
+
   run(owner: string, input: Record<string, unknown>, paired: boolean) {
     const routine = this.select(owner, input.id, input.revision);
     requireCode(this.ready(owner, routine), 'Run the required checks first', 409);
     return this.services.launch(owner, routine, field(input.requestId, 100), paired);
   }
+
   async schedule(owner: string, input: Record<string, unknown>) {
     const authority = await this.services.authority(owner);
     const routine = this.select(owner, input.id, input.revision);
@@ -119,6 +129,7 @@ export class CodeAutomation {
     }
     return this.list(owner);
   }
+
   async tick() {
     if (this.working || this.stopped) return;
     this.working = true;
@@ -158,6 +169,7 @@ export class CodeAutomation {
       this.working = false;
     }
   }
+
   start(server: { once(event: 'close', listener: () => void): unknown }) {
     const check = () => void this.tick().catch(() => console.warn('Code schedule scan unavailable'));
     const timer = setInterval(check, 30000);

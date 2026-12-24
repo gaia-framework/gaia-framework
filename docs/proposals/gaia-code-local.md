@@ -1,6 +1,6 @@
 # GAIA Code local preview
 
-This is a local, single-process development preview. Keep it off public endpoints. The Calendar acceptance host is a separate test harness.
+This local development preview supports a combined host or distributed processes with one Code owner. Keep it off public endpoints. The Calendar acceptance host is a separate test harness.
 
 ## Enable a managed checkout
 
@@ -255,6 +255,60 @@ Set pairing lifetime to 15–120 seconds, device lifetime to 60–3600 seconds a
 
 **Run budget.** Set `runTimeoutSeconds` in the Code JSON file to an integer between 30 and 86400. The default of 600 limits a single model run. It does not shut down the agent. Other provider, command and deployment limits still apply.
 
+## Distributed APIs and Runs workers
+
+Use the standard distributed GAIA settings with PostgreSQL, Redis, BullMQ and
+shared session settings. Give the clients one origin. The ordinary API and Code
+API can be separate processes, even on the same machine.
+
+| Process | Configuration |
+| --- | --- |
+| Ordinary API instances | Start the usual API role without `GAIA_CODE_CONFIG`. Route ordinary authentication and personal requests here. |
+| One Code owner | Run `GAIA_PROCESS_ROLE=api` with `GAIA_DEPLOYMENT_MODE=distributed`, `GAIA_CODE_CONFIG`, a stable `coordinatorCluster` and a dedicated `GAIA_CODE_COORDINATOR_URL` as below. Keep `statusTools` disabled. Configure optional chat drafts as described below. Route every `/api/v1/code/` request to this API, including pair, exchange, read, edit, terminal and logout. |
+| All Runs workers serving the queue | Use the same GAIA build, model configuration and shared state. Set `GAIA_PROCESS_ROLE=worker` and enable the worker channel on each worker. Workers need no access to the journal or checkouts. |
+
+Configure `GAIA_CODE_WORKER_PORT` and `GAIA_CODE_WORKER_TLS_DIR` on the owner
+and Runs workers. Choose one unused unprivileged loopback port. Give each
+process an absolute directory with only its own certificate and key and a
+dedicated deployment trust root. The API uses `owner.pem` and `owner.key`
+with server authentication and IP SAN 127.0.0.1. A worker uses `worker.pem`
+and `worker.key` with client authentication. Both trust `ca.pem`. Keep
+private keys outside working copies, logs, models and browser configuration.
+Any client of this CA is trusted as a worker, so isolate the CA and use
+restricted filesystem permissions. Restart the processes when rotating keys.
+
+The internal [workspace call](gaia-code-worker.openapi.yaml) requires mutual
+TLS on loopback. Never publish or proxy that port. The owner checks the active
+Run, actor, conversation, permissions and task before using a tool. A worker
+cannot select a filesystem root, destination or terminal. An interrupted
+response does not prove a write failed. Inspect the resulting task before
+retrying. A second API cannot take over while the first holds the coordinator
+lock. If the owner stops, route Code requests to an unavailable response
+until a supervised replacement recovers. Other GAIA API traffic can continue.
+
+To enable personal chat drafts, set `chatDelegation: true` in the owner's
+private configuration and `GAIA_CODE_CHAT_DELEGATION=true` on the owner,
+ordinary API processes and all Runs workers. Configure worker mTLS identity
+and the worker port on those ordinary APIs as well. Restart together.
+Each user must still enable suggestions in chat. Only the authenticated
+actor ID goes to the owner for a draft access check. The user reviews the
+instructions and selects a repository before work starts. Status observation
+tools currently need a combined process.
+
+One machine can host every process. Multiple machines are useful for separating
+queue processing from API traffic. Put workers on a private network with access
+to the same PostgreSQL, Redis, required model providers and trusted owner.
+The listener binds only to loopback. Use a private authenticated tunnel between
+loopback ports when processes do not share the same network namespace.
+Keep the mTLS checks inside the tunnel. No checkout mount or public worker
+endpoint is needed. Losing the owner interrupts Code operations even if
+other workers are healthy.
+
+For a transport regression check, build backend-core and run
+`node packages/backend-core/test/acceptance/code/worker-transport.mjs`
+from the repository root with OpenSSL 3 on PATH. It creates a disposable CA,
+verifies worker identity and rejection paths, and removes the test keys.
+
 ## Active and standby recovery
 
 A combined process takes an exclusive SQLite lock before recovering any interrupted tasks. For a supervised active/passive deployment set `coordinatorCluster` to the same stable cluster name on both hosts. Configure `GAIA_CODE_COORDINATOR_URL` outside the JSON as a PostgreSQL connection URL without query parameters. Use a dedicated database and direct session connection. The role needs permission to create and access `gaia_code_coordinators`, `gaia_code_replicas` and `gaia_code_replica_chunks`. Remote connections require verified TLS. Transaction pooling is incompatible with session advisory locks.
@@ -281,7 +335,12 @@ After building backend-core, run `node packages/backend-core/test/acceptance/cod
 
 ### Desktop installation
 
-See the [Windows installer](../../apps/local-agent/installers/windows/README.md), [Mac package](../../apps/local-agent/installers/macos/README.md) and [signed update contract](../../apps/local-agent/installers/UPDATE.md). Local package tests demonstrate the refusal paths. Release signing and installed upgrades require separate qualification on trusted machines.
+See the [Windows installer](../../apps/local-agent/installers/windows/README.md),
+[Mac package](../../apps/local-agent/installers/macos/README.md),
+[Linux packages and login service](../../apps/local-agent/installers/linux/README.md)
+and [Windows and macOS update contract](../../apps/local-agent/installers/UPDATE.md).
+See [qualification results](../../packages/backend-core/test/acceptance/code/PHASE-8.md)
+for the tested platforms and remaining release checks.
 
 A trusted signature lets the installer and updater check who published a package and whether its contents have changed. This matters because the Local Agent can run commands and work on approved folders. Verify the expected Windows publisher or Apple Developer ID and notarization before distribution. These checks do not authorize repositories or replace runtime permissions, code review or the separate approval to publish Git changes.
 
@@ -362,12 +421,74 @@ version in a second client and confirm that the panel requires a fresh review.
 | Workflow | Available scope | Limits |
 | --- | --- | --- |
 | Linked reviews | Web, WinUI, SwiftUI and Android Code apps | Two independent writers. One saved pair per account. No automatic handoff or shared transcript. |
-| Revision comparison | Paired web client, interactive managed repository | In Changes select a saved range. Select two distinct retained revisions, swap direction or download the patch. Arbitrary refs, remote history, rebase and conflict resolution are outside this view. |
-| Debug controls | Web terminal on a shell-enabled managed checkout | Launch Node inspector or Python pdb against a relative script, wait for a prompt, then step, inspect the stack or set a line breakpoint. The guest image needs the runtime. This is a terminal front end, without a graphical variable inspector. Signing out or removing the pairing closes its leases. |
-| Checks before a routine | Web and shared HTTP API | Set `requiresPassing` to a checks routine ID. The latest saved run for its current definition must have passed. A missing, running or failed run blocks a manual request. A scheduled occurrence is consumed without dispatch. No backlog or automatic retries. |
-| Managed extensions | Paired web client, interactive managed target | Operator-defined commands run against a snapshot in a network-isolated guest. Results describe that revision and are untrusted. |
+| Revision comparison | Web, WinUI, SwiftUI and Android, interactive managed repositories | Select two distinct retained revisions. Arbitrary remote refs are excluded. |
+| File merge | The same Code clients, interactive managed repositories | Compare a regular text file present in the task, the common base and the configured source branch. This does not merge an entire branch. |
+| Branch rebase | All four dedicated clients on interactive managed targets | Clean unpublished linear commits only. Preview whole-file choices, then apply separately. |
+| Debug controls | Paired clients with optional debugger images | Managed guests or an opted-in Local Agent. The host advertises runtime profiles. See [installation and limits](../../apps/workspace-executor/docker/debug/README.md). |
+| Checks before a routine | All Code clients and the shared HTTP API | Set `requiresPassing` to a checks routine ID. The latest saved run for its current definition must have passed. A missing, running or failed run blocks a manual request. A scheduled occurrence is consumed without dispatch. No backlog or automatic retries. |
+| Managed extensions | Paired Code clients, interactive managed target | Operator-defined commands run against a snapshot in a network-isolated guest. Results describe that revision and are untrusted. |
 | Android WebView capture | Standalone developer tool | Static local HTML, fresh API 37 emulator and app-only PNG. No connected phones or personal AVDs. |
-| Linux agent | Local container test | Run `node apps/local-agent/scripts/qualify-linux.mjs IMAGE [IMAGE...]` with local Node 24 images. A full check requires Git. Without Git the script reports startup only. This exercises the bundled CLI and configuration, not package management or systemd. |
+| Linux agent | x86-64 Linux guests and Debian 12 ARM64 | Test DEB, RPM and APK installation, update, rollback, grant preservation, revocation and removal. See [Linux packaging](../../apps/local-agent/installers/linux/README.md). |
+
+### Reviewing changes and using the debugger
+
+The repository configuration selects a check command. It may be as narrow
+as a syntax check or run a full project test suite. In a managed task it
+runs on an isolated copy with networking disabled. Supply the toolchain
+and dependencies in the approved image. A zero exit code means the
+command succeeded. It does not certify the entire task or replace hosted CI.
+
+Checks describe the saved revision. **Checks failed** means at least one
+configured check returned a failure. Open Verification to see the command and
+output. **No check results** means there is no evidence for this revision,
+including after edits or restores. **Checks incomplete** indicates an unknown
+outcome. Only a complete review with all configured checks passing qualifies
+for the existing publication flow. Approval remains a separate step.
+
+In web Files, save your work and select **Merge**. Resolve each block with
+the current text, incoming text, both or a manual edit. Compare the base as
+needed. Saving records a file edit and retains the prior checkpoint. Reopen
+the comparison if the target tip, file or task changed. Rerun checks. The
+source is the configured local mirror, which must already be up to date.
+This operation does not fetch remote refs, push, create merge commits,
+resolve renames or handle binary files.
+
+For an entire task branch, select **Rebase** after committing the changes
+locally. The source is the operator's approved local mirror. Refresh the mirror
+before starting. Each commit is replayed onto that tip with Git merge-tree,
+using a temporary index. Choose the complete task or upstream version of a
+conflicting text file, binary file or set of related rename paths. A choice
+can discard the other side's changes. Review each round before **Apply rebase**.
+The operation retains the old head at `refs/gaia/pre-rebase/<old-sha>`.
+It rewrites the task's local commit IDs and clears verification. Rerun checks
+and review the result before any publication.
+
+Use recent Git with `merge-tree --write-tree --merge-base`. The preview
+limits replay to 256 linear commits and 256 conflict decisions. Published
+branches, rewritten upstream history, merge commits, unsafe paths and
+unsupported file types need separate review. Binary diffs still block
+automatic publication. Never force-push a rebased task.
+
+### Enabling structured debugging
+
+Follow [the debugger image guide](../../apps/workspace-executor/docker/debug/README.md)
+to install individual profiles. The standard execution image stays unchanged.
+Deploy the matching Code owner, Runs worker and Local Agent versions together.
+Only the host of the isolated checkout needs the images.
+
+On a paired target with `shell` and `interactive` enabled, choose **Terminal**
+and open the debugger. Set a relative entry file and optional first breakpoint.
+The controls follow the selected runtime. An isolated launch always starts from
+the reviewed revision. Restart keeps the session's breakpoints and watches.
+The five-minute limit is for disposable execution. A workspace check uses
+its own snapshot and never depends on debugger output.
+
+For manual agent investigations, grant `agentDebug: true` only on selected
+managed targets. Require recent authentication via your deployment policy.
+The user must also allow debugging on the current prompt. Debugger output,
+selected variables and browser text can be sent to the model. The client
+can inspect revision-labelled captures under **Browser evidence**.
+A passing test or screenshot does not authorize publication.
 
 ### Operator configuration
 

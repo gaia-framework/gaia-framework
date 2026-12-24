@@ -14,7 +14,9 @@ export type Grant = {
   };
   interactive?: boolean;
   shell?: boolean;
+  agentDebug?: boolean;
 };
+
 export type Routine = {
   id: string;
   name: string;
@@ -24,6 +26,7 @@ export type Routine = {
   kind: 'checks' | 'review' | 'maintenance';
   prompt?: string;
 };
+
 export type Config = {
   extensions?: { id: string; targetId: string; name: string; command: string; image: string }[];
   access?: import('./CodeAccess.js').AccessPolicy;
@@ -40,7 +43,9 @@ export type Config = {
   runTimeoutSeconds?: number;
   targets: Grant[];
 };
+
 export type Check = { name: string; output: string; status: 'passed' | 'failed' };
+
 export type Review = {
   revision: string;
   base: string;
@@ -49,7 +54,9 @@ export type Review = {
   files: { path: string; status: string }[];
   checks: Check[];
 };
+
 export type Task = {
+  debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
   owner: string;
   targetId: string;
@@ -89,6 +96,7 @@ export type Task = {
   checkpoints: string[];
   history: { model?: string; prompt: string; summary?: string }[];
 };
+
 export class CodeError extends Error {
   constructor(
     public status: number,
@@ -97,13 +105,16 @@ export class CodeError extends Error {
     super(message);
   }
 }
+
 export function requireCode(ok: unknown, message = 'Invalid request', status = 400): asserts ok {
   if (!ok) throw new CodeError(status, message);
 }
+
 export function field(value: unknown, max = 4000) {
   requireCode(typeof value === 'string' && value.trim() && value.length <= max);
   return value;
 }
+
 export function allowedPath(path: string) {
   return (
     typeof path === 'string' &&
@@ -122,6 +133,7 @@ export function allowedPath(path: string) {
       )
   );
 }
+
 export function project(row: Task, full: boolean, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   const summary = {
@@ -155,6 +167,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   } = row;
   return {
     ...summary,
+    debugEvidence: includeOrigin ? undefined : row.debugEvidence,
     routine: row.routine,
     interruptedBase: row.interruptedBase,
     github: row.github,

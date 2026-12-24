@@ -68,37 +68,60 @@ async function main() {
     console.log(JSON.stringify({ version: 1, signedCodeWorkspace: true, requireCodeOnly: true }));
     return;
   }
-  const codeConfig=readArg('--code-config');
+  const codeConfig = readArg("--code-config");
   if (hasArg("--require-code-only") && (!codeConfig || codeConfig.startsWith("--"))) {
     throw new Error("Code-only mode requires a private Code configuration");
   }
-  if(hasArg('--code-config')&&!codeConfig)throw Error("Missing Code configuration");
-  if(hasArg('--code-grant')||hasArg('--code-revoke')){
-    const handle=readArg('--code-grant')??readArg('--code-revoke');
-    if(!codeConfig||!handle||hasArg('--code-grant')===hasArg('--code-revoke'))throw Error("Specify a private configuration and one grant or revocation.");
-    const revision=await configureCode(codeConfig,handle,hasArg('--code-revoke')?undefined:{
-     repository:readArg('--repository')??'',worktrees:readArg('--worktrees')??'',branch:readArg('--branch')??'',check:readArg('--check'),image:readArg('--image')
-    });
-    console.log(revision?'Grant revision '+revision:'Grant revoked');
+  if (hasArg("--code-config") && !codeConfig) throw Error("Missing Code configuration");
+  if (hasArg("--code-grant") || hasArg("--code-revoke")) {
+    const handle = readArg("--code-grant") ?? readArg("--code-revoke");
+    if (!codeConfig || !handle || hasArg("--code-grant") === hasArg("--code-revoke"))
+      throw Error("Specify a private configuration and one grant or revocation.");
+    const revision = await configureCode(
+      codeConfig,
+      handle,
+      hasArg("--code-revoke")
+        ? undefined
+        : {
+            repository: readArg("--repository") ?? "",
+            worktrees: readArg("--worktrees") ?? "",
+            branch: readArg("--branch") ?? "",
+            debug: hasArg("--allow-debug"),
+            check: readArg("--check"),
+            image: readArg("--image"),
+          },
+    );
+    console.log(revision ? "Grant revision " + revision : "Grant revoked");
     return;
   }
   const autoSession = hasArg("--auto-session") || process.env.LOCAL_AGENT_AUTO_SESSION === "true";
-  const reconnectEnabled = !hasArg("--no-reconnect") && (hasArg("--reconnect") ||
-    (process.env.LOCAL_AGENT_RECONNECT === undefined ? !!codeConfig : process.env.LOCAL_AGENT_RECONNECT === "true"));
-  const sessionId = readArg("--session-id") ?? process.env.LOCAL_AGENT_SESSION_ID ?? (autoSession ? undefined : await promptForSessionId());
-  const backendApiUrl = readArg("--backend-api-url") ?? process.env.BACKEND_API_URL ?? "http://localhost:3001/api/v1";
+  const reconnectEnabled =
+    !hasArg("--no-reconnect") &&
+    (hasArg("--reconnect") ||
+      (process.env.LOCAL_AGENT_RECONNECT === undefined
+        ? !!codeConfig
+        : process.env.LOCAL_AGENT_RECONNECT === "true"));
+  const sessionId =
+    readArg("--session-id") ??
+    process.env.LOCAL_AGENT_SESSION_ID ??
+    (autoSession ? undefined : await promptForSessionId());
+  const backendApiUrl =
+    readArg("--backend-api-url") ?? process.env.BACKEND_API_URL ?? "http://localhost:3001/api/v1";
   const backendWsUrl = readArg("--backend-ws-url") ?? process.env.BACKEND_WS_URL;
   const rootDir = readArg("--root-dir") ?? process.env.LOCAL_AGENT_ROOT_DIR ?? process.cwd();
   const cliAllowedRoots = readRepeatedArg("--allow-root");
-  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS
-    ?.split(";")
-    .map(root => root.trim())
+  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS?.split(";")
+    .map((root) => root.trim())
     .filter(Boolean);
-  const allowedRoots = hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true"
-    ? ["*"]
-    : (cliAllowedRoots.length > 0 ? cliAllowedRoots : envAllowedRoots ?? [rootDir]);
+  const allowedRoots =
+    hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true"
+      ? ["*"]
+      : cliAllowedRoots.length > 0
+        ? cliAllowedRoots
+        : (envAllowedRoots ?? [rootDir]);
   const workingDirectory = readArg("--working-directory") ?? process.env.LOCAL_AGENT_WORKING_DIRECTORY;
-  const apiAccessKey = readArg("--api-key") ?? process.env.LOCAL_AGENT_API_ACCESS_TOKEN ?? process.env.API_KEY;
+  const apiAccessKey =
+    readArg("--api-key") ?? process.env.LOCAL_AGENT_API_ACCESS_TOKEN ?? process.env.API_KEY;
   const deviceKey = readArg("--device-key") ?? process.env.LOCAL_AGENT_DEVICE_KEY;
   const deviceId = readArg("--device-id") ?? process.env.LOCAL_AGENT_DEVICE_ID;
   const deviceKind = readArg("--device-kind") ?? process.env.LOCAL_AGENT_DEVICE_KIND;
@@ -125,7 +148,9 @@ async function main() {
 
   if (autoSession) {
     if (!apiAccessKey && !deviceKey) {
-      throw new Error("LOCAL_AGENT_API_ACCESS_TOKEN, LOCAL_AGENT_DEVICE_KEY, or API_KEY is required when using --auto-session");
+      throw new Error(
+        "LOCAL_AGENT_API_ACCESS_TOKEN, LOCAL_AGENT_DEVICE_KEY, or API_KEY is required when using --auto-session",
+      );
     }
 
     await startLocalAgentService({

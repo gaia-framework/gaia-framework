@@ -9,6 +9,7 @@ export class RoutineStore {
    CREATE INDEX IF NOT EXISTS code_schedules_due ON code_schedules(due);
    CREATE TABLE IF NOT EXISTS code_schedule_ops(owner TEXT,op TEXT,fingerprint TEXT,PRIMARY KEY(owner,op));`);
   }
+
   // Job updates use UPSERT. Creation order keeps a late comment on an older
   // run from moving it ahead of a newly scheduled execution.
   recent(owner: string, id: string, revision: string): string[] {
@@ -20,6 +21,7 @@ export class RoutineStore {
       .all(owner, id, revision)
       .map((r) => String(r.id));
   }
+
   get(owner: string, routine: string): Schedule | undefined {
     const row = this.db
       .prepare('SELECT data FROM code_schedules WHERE owner=? AND routine=?')
@@ -30,6 +32,7 @@ export class RoutineStore {
   // of that scan a turn before retrying it. Cursor loss on restart is safe
   // because advance() compares and consumes the exact schedule atomically.
   private cursor?: { until: number; due: number; rowId: number };
+
   due(now: number): Schedule[] {
     const batchSize = 20;
     const cursor = this.cursor;
@@ -54,6 +57,7 @@ export class RoutineStore {
         : undefined;
     return rows.map((r) => JSON.parse(String(r.data)));
   }
+
   busy(owner: string, id: string) {
     return !!this.db
       .prepare(
@@ -61,6 +65,7 @@ export class RoutineStore {
       )
       .get(owner, id);
   }
+
   change(owner: string, op: string, hash: string, routine: string, input: Schedule | string) {
     const prior = this.db
       .prepare('SELECT fingerprint FROM code_schedule_ops WHERE owner=? AND op=?')
@@ -88,6 +93,7 @@ export class RoutineStore {
       throw error;
     }
   }
+
   remove(s: Schedule) {
     return (
       this.db
@@ -95,6 +101,7 @@ export class RoutineStore {
         .run(s.owner, s.routineId, JSON.stringify(s)).changes === 1
     );
   }
+
   advance(s: Schedule, now: number) {
     if (s.remaining <= 1) return this.remove(s);
     const next = { ...s, remaining: s.remaining - 1, next: now + s.intervalMinutes * 60000 };

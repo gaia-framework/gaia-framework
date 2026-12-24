@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import type { CodeClient } from '@gaia-framework/code-preview-client';
 
 type Page = { id: string; files: string[]; next?: string; offset: number; key: string };
+
 type Navigation = {
   id: string;
   revision?: string;
@@ -10,6 +11,7 @@ type Navigation = {
   cursor?: string;
   offset: number;
 };
+
 export function useFilePage(api: CodeClient, id: string, revision: string | undefined, active: boolean) {
   const [nav, setNav] = useState<Navigation>({ id, revision, query: '', previous: [], offset: 0 });
   const [page, setPage] = useState<Page>();
