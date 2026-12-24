@@ -1,5 +1,11 @@
 # @gaia-framework/core-sdk
 
+## 2.28.0
+
+### Minor Changes
+
+- 45db453: Add versioned Agent Team templates, evidence checks, shared deliverables, peer receipts, execution strategies and workflow team selection. Coordinate shared readers and exclusive writers across backend processes with renewable leases. Let owners reuse accepted findings in a project and select ordered backup models for eligible worker failures. Correct readiness for exhausted tasks and expose truncated review previews.
+
 ## 2.28.0-rc.0
 
 ### Minor Changes
