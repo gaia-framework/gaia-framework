@@ -299,7 +299,7 @@ describe('Managed Code session', function () {
       },
     };
     const run = (owner: string, chat?: string, scope = {}) =>
-      Promise.resolve().then(() => fn.handler(input, owner, chat, { ...context, ...scope }));
+      Promise.resolve().then(() => fn.handler(input, owner, chat, { userId: owner, ...context, ...scope }));
     const draft = await run('alice', 'chat');
     assert.equal(draft.task, 'Run tests');
     assert.equal(draft.status, 'draft');
@@ -1004,7 +1004,7 @@ describe('Managed Code session', function () {
     row.pushed = sha;
     await publisher.ci();
     await publisher.draft('Ready');
-    row.pendingPublication = { action: 'draft', sha, title: 'Ready' };
+    row.pendingPublication = { op: 'draft-operation', action: 'draft', sha, title: 'Ready' };
     await assert.rejects(publisher.reconcile(), /manual review/);
     assert.deepEqual(
       requests,
