@@ -32,6 +32,7 @@ const messages = {
 export function LinkedTasks(props: Props) {
   const { api, rows, current, close } = props;
   const dialog = useRef<HTMLDialogElement>(null);
+  const [warning, warn] = useState('');
   const [org, loaded] = useState<Organization | null>();
   const [project, filter] = useState('');
   const [ids, select] = useState([current, '']);
@@ -84,6 +85,33 @@ export function LinkedTasks(props: Props) {
         </div>
       ) : (
         <>
+          {warning && <p role="alert">{warning}</p>}
+          {props.caps.linkedChecks && org.linkedChecks?.length === 2 && (
+            <div className="link-actions">
+              <button
+                disabled={busy || editing}
+                onClick={() => {
+                  filter('');
+                  select(org.linkedChecks!.map((item) => item.sessionId));
+                }}
+              >
+                Open last check pair
+              </button>
+              <button
+                disabled={busy || editing}
+                onClick={async () => {
+                  try {
+                    loaded(await api.organization({ action: 'unlinkChecks', version: org.version }));
+                    warn('');
+                  } catch {
+                    warn('Could not forget this pair. Reopen to refresh.');
+                  }
+                }}
+              >
+                Forget pair
+              </button>
+            </div>
+          )}
           <label>
             Code project
             <select
@@ -130,6 +158,9 @@ export function LinkedTasks(props: Props) {
               {...props}
               key={ids.join(':')}
               ids={ids}
+              org={org}
+              loaded={loaded}
+              warn={warn}
               busy={busy}
               setBusy={busyState}
               editing={editing}
@@ -144,12 +175,15 @@ export function LinkedTasks(props: Props) {
 
 type PairProps = Props & {
   ids: string[];
+  org: Organization;
+  loaded: (org: Organization) => void;
+  warn: (error: string) => void;
   busy: boolean;
   setBusy: (v: boolean) => void;
   editing: boolean;
   edit: (v: boolean) => void;
 };
-function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: PairProps) {
+function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org, loaded, warn }: PairProps) {
   const [data, setData] = useState<Record<string, CodeSession>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
   const [loading, setLoading] = useState(true);
@@ -174,11 +208,36 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: P
   }, [api, one, two, generation]);
 
   const sending = useRef(false);
-  async function send(ops: Operation[]) {
+  async function send(ops: Operation[], save = false) {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     try {
+      warn('');
+      if (save && caps.linkedChecks) {
+        const current = await api.organization({
+          version: org.version,
+          action: 'linkChecks',
+          sessionIds: ids,
+        });
+        loaded(current);
+        const saved = current.linkedChecks;
+        if (
+          !saved ||
+          saved.length !== 2 ||
+          !ops.every(
+            (op, i) =>
+              op.kind === 'checks' &&
+              saved[i].sessionId === op.id &&
+              op.version === saved[i].version &&
+              op.revision === saved[i].revision,
+          )
+        ) {
+          warn('The pair changed. Refresh both reviews before running checks.');
+          return;
+        }
+        ops = ops.map((op, i) => ({ ...op, requestId: saved[i].requestId }));
+      }
       const updates = await runLinked(api, ops);
       const next = { ...data },
         out = { ...results };
@@ -193,6 +252,8 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: P
       setDraft(undefined);
       edit(false);
       refresh();
+    } catch {
+      warn('Could not confirm the saved pair. Reopen linked tasks to check it before retrying.');
     } finally {
       sending.current = false;
       setBusy(false);
@@ -200,6 +261,27 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: P
   }
   const canCheck = (id: string) =>
     data[id] && available(data[id], caps).checks && results[id]?.state !== 'uncertain';
+  const recover = org.linkedChecks?.every((s, i) => s.sessionId === ids[i])
+    ? org.linkedChecks.flatMap((entry) => {
+        const row = data[entry.sessionId];
+        return row &&
+          caps.linkedChecks &&
+          row.version === entry.version &&
+          row.review?.revision === entry.revision &&
+          canCheck(row.id)
+          ? [
+              {
+                id: row.id,
+                version: row.version,
+                kind: 'checks' as const,
+                revision: entry.revision,
+                requestId: entry.requestId,
+                targetId: row.targetId!,
+              },
+            ]
+          : [];
+      })
+    : [];
   if (loading) return <p role="status">Loading reviews…</p>;
   return (
     <>
@@ -216,10 +298,20 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh }: P
         </button>
         <button
           disabled={busy || editing || !ids.every(canCheck)}
-          onClick={() => send(ids.map((id) => plan(data[id], caps)))}
+          onClick={() =>
+            send(
+              ids.map((id) => plan(data[id], caps)),
+              true,
+            )
+          }
         >
           Rerun both checks
         </button>
+        {recover.length > 0 && (
+          <button disabled={busy || editing} onClick={() => send(recover)}>
+            Resume pending checks ({recover.length})
+          </button>
+        )}
       </div>
       <div className="link-grid">
         {ids.map((id, index) => {

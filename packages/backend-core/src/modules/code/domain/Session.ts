@@ -20,10 +20,12 @@ export type Routine = {
   name: string;
   targetId: string;
   model?: string;
+  requiresPassing?: string;
   kind: 'checks' | 'review' | 'maintenance';
   prompt?: string;
 };
 export type Config = {
+  extensions?: { id: string; targetId: string; name: string; command: string; image: string }[];
   access?: import('./CodeAccess.js').AccessPolicy;
   replicateStorage?: boolean;
   requireSynchronousReplica?: boolean;

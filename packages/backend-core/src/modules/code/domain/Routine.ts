@@ -23,8 +23,35 @@ export function approvedRoutines(
     const model = kind === 'checks' ? config.model : (item.model ?? config.model);
     requireCode(models.includes(model), 'Routine model disabled', 403);
     const prompt = kind === 'checks' ? 'Run the configured checks on a fresh checkout.' : field(item.prompt);
-    const routine = { id: item.id, name: field(item.name, 100), targetId: target.id, model, kind, prompt };
-    return [{ ...routine, revision: hash(JSON.stringify([routine, target, config.image])) }];
+    const requiresPassing = item.requiresPassing;
+    if (requiresPassing !== undefined) {
+      const upstream = items.find((r) => r.id === requiresPassing);
+      requireCode(
+        upstream && upstream.kind === 'checks' && !upstream.requiresPassing && item.id !== upstream.id,
+        'Invalid check prerequisite',
+        503,
+      );
+      if (!config.targets.some((t) => t.id === upstream.targetId && t.users.includes(owner))) return [];
+    }
+    const routine = {
+      ...(requiresPassing ? { requiresPassing } : {}),
+      id: item.id,
+      name: field(item.name, 100),
+      targetId: target.id,
+      model,
+      kind,
+      prompt,
+    };
+    const binding: unknown[] = [routine, target, config.image];
+    if (requiresPassing) {
+      const upstream = items.find((r) => r.id === requiresPassing)!;
+      binding.push(
+        upstream,
+        config.targets.find((t) => t.id === upstream.targetId),
+        config.model,
+      );
+    }
+    return [{ ...routine, revision: hash(JSON.stringify(binding)) }];
   });
 }
 export type ApprovedRoutine = ReturnType<typeof approvedRoutines>[number];

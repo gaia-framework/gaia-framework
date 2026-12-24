@@ -1,0 +1,32 @@
+name: Code macOS Installer rehearsal
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/gaia-code-pilot]
+    paths:
+      - .github/workflows/code-macos-installer.yml
+      - apps/local-agent/installers/macos/**
+
+permissions:
+  contents: read
+
+jobs:
+  transactions:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - name: Build the local agent from this revision
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn build:local-agent
+          yarn workspace @gaia-framework/local-agent-app sea:build
+      - name: Install, upgrade, restore and remove the test packages
+        run: bash apps/local-agent/installers/macos/test-transactions.sh

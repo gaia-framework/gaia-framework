@@ -208,6 +208,7 @@ interface Props {
   api: CodeClient;
   session: CodeSession;
   scoped: boolean;
+  ranges?: boolean;
   edit: boolean;
   ready: boolean;
   refresh: () => void;
@@ -216,21 +217,50 @@ interface Props {
   stage: (action: string, path: string, hunk?: string) => void;
   comment: (path: string, line?: number) => void;
 }
-export function Changes({ api, session, scoped, edit, ready, refresh, open, stage, comment, hunks }: Props) {
-  const [scope, choose] = useState<Scope>('branch'),
+export function Changes({
+  api,
+  session,
+  scoped,
+  ranges,
+  edit,
+  ready,
+  refresh,
+  open,
+  stage,
+  comment,
+  hunks,
+}: Props) {
+  const [scope, choose] = useState<Scope | 'range'>('branch'),
     [tree, toggle] = useState(false),
     [settings, setOptions] = useState<Options>(defaults),
     [menu, show] = useState(false);
   const [expanded, expand] = useState<Set<string>>(),
     [revision, reload] = useState(0);
   const [result, set] = useState<{ key: string; data?: CodeEvidence; error?: string }>();
-  const key = [session.id, scope, session.version, revision].join(':');
+  const revisions = [
+    ...new Set(
+      [
+        session.review?.base,
+        ...(session.checkpoints ?? []),
+        session.commitSha,
+        session.review?.revision,
+      ].filter((v): v is string => !!v),
+    ),
+  ];
+  const [start, setStart] = useState(''),
+    [end, setEnd] = useState('');
+  const from = revisions.includes(start) ? start : revisions[0];
+  const to = end !== from && revisions.includes(end) ? end : [...revisions].reverse().find((r) => r !== from);
+  const key = [session.id, scope, session.version, revision, from, to].join(':');
   const compare = scoped && scope !== 'branch';
   useEffect(() => {
     if (!compare || session.state !== 'review') return;
     const c = new AbortController();
-    api
-      .compare(session.id, scope, c.signal)
+    if (scope === 'range' && (!ranges || !to || !from)) return;
+    (scope === 'range'
+      ? api.range(session.id, from, to!, c.signal)
+      : api.compare(session.id, scope, c.signal)
+    )
       .then((data) => {
         if (!c.signal.aborted) set({ key, data });
       })
@@ -245,7 +275,7 @@ export function Changes({ api, session, scoped, edit, ready, refresh, open, stag
           });
       });
     return () => c.abort();
-  }, [key, api, session.id, session.state, scope, compare]);
+  }, [key, api, session.id, session.state, scope, compare, from, to, ranges]);
   const current = result?.key === key ? result : undefined;
   const evidence = compare ? current?.data : session.review;
   const files = useMemo(() => parseDiff(evidence), [evidence]);
@@ -267,6 +297,41 @@ export function Changes({ api, session, scoped, edit, ready, refresh, open, stag
   }
   return (
     <div className="review">
+      {scope === 'range' && (
+        <div className="diff-tools">
+          <label>
+            From{' '}
+            <select value={from} onChange={(e) => setStart(e.target.value)}>
+              {revisions.map((r) => (
+                <option key={r} value={r}>
+                  {r.slice(0, 10)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            To{' '}
+            <select value={to} onChange={(e) => setEnd(e.target.value)}>
+              {revisions
+                .filter((r) => r !== from)
+                .map((r) => (
+                  <option key={r} value={r}>
+                    {r.slice(0, 10)}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            disabled={!to}
+            onClick={() => {
+              setStart(to!);
+              setEnd(from);
+            }}
+          >
+            Swap
+          </button>
+        </div>
+      )}
       <div className="diff-tools">
         {scoped ? (
           <select
@@ -274,10 +339,11 @@ export function Changes({ api, session, scoped, edit, ready, refresh, open, stag
             aria-label="Compare changes"
             value={scope}
             onChange={(e) => {
-              choose(e.target.value as Scope);
+              choose(e.target.value as Scope | 'range');
               expand(undefined);
             }}
           >
+            {ranges && revisions.length >= 2 && <option value="range">Revision range</option>}
             {Object.entries(scopes).map(([value, name]) => (
               <option value={value} key={value}>
                 {name}
@@ -391,11 +457,15 @@ export function Changes({ api, session, scoped, edit, ready, refresh, open, stag
                       {scope === 'staged' ? <FiMinus /> : <FiPlus />}
                     </button>
                   )}
-                  {writable && !status.startsWith('D') && scope !== 'committed' && scope !== 'staged' && (
-                    <button title={'Open ' + path} onClick={() => open(path)}>
-                      <FiExternalLink />
-                    </button>
-                  )}
+                  {writable &&
+                    !status.startsWith('D') &&
+                    scope !== 'committed' &&
+                    scope !== 'staged' &&
+                    scope !== 'range' && (
+                      <button title={'Open ' + path} onClick={() => open(path)}>
+                        <FiExternalLink />
+                      </button>
+                    )}
                 </div>
                 {isOpen(file) && (
                   <Lines

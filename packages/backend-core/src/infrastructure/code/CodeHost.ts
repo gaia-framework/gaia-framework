@@ -1,3 +1,4 @@
+import { approvedExtensions } from '../../modules/code/domain/Extensions.js';
 import type { GitHubInstallationTokenProvider } from '../../shared/integrations/github/GitHubInstallationTokenProvider.js';
 import { accessPolicy } from '../../modules/code/domain/CodeAccess.js';
 import { savedChecks, type ApprovedRoutine } from '../../modules/code/domain/Routine.js';
@@ -166,6 +167,20 @@ export class CodeHost {
       403,
     );
     return [...new Set([config.model, ...(config.models ?? [])])];
+  }
+  extensions(owner: string) {
+    return approvedExtensions(this.config(), owner, digest);
+  }
+  private extension(owner: string, targetId: string, input: Input) {
+    const extension = this.extensions(owner).find(
+      (e) => e.id === input.extensionId && e.targetId === targetId,
+    );
+    requireCode(
+      extension && extension.revision === input.extensionRevision && extension.command === input.command,
+      'Extension removed or changed',
+      403,
+    );
+    return extension;
   }
   grants(owner: string) {
     return this.config().targets.filter((g) => g.users.includes(owner));
@@ -560,6 +575,12 @@ export class CodeHost {
     revalidate?: () => Promise<void>,
   ) {
     const op = field(b.requestId, 100);
+    const extension =
+      kind === 'terminal' && (b.extensionId !== undefined || b.extensionRevision !== undefined);
+    if (extension) {
+      requireCode(interactive && id, 'Pair first', 403);
+      this.extension(owner, this.read(owner, id).targetId, b);
+    }
     const hash = digest(
       JSON.stringify(routine ? [id, kind, b, interactive, routine.revision] : [id, kind, b, interactive]),
     );
@@ -776,6 +797,29 @@ export class CodeHost {
       };
       await confirm();
       if (action === 'terminal') {
+        if (extension) {
+          requireCode(repo instanceof Repository, 'Managed checkout required', 403);
+          const selected = this.extension(owner, row.targetId, b);
+          const watchdog = setInterval(() => {
+            try {
+              this.extension(owner, row.targetId, b);
+              this.authorize(row);
+            } catch {
+              abort.abort();
+            }
+          }, 500);
+          try {
+            const output = await repo.execute(selected.command, abort.signal, selected.image);
+            await confirm();
+            this.extension(owner, row.targetId, b);
+            this.journal.finish(owner, op, output);
+            return { ...output, session: project(row, true) };
+          } catch {
+            requireCode(false, 'Extension stopped or unavailable', 409);
+          } finally {
+            clearInterval(watchdog);
+          }
+        }
         const output = await repo.execute(field(b.command), abort.signal);
         this.journal.finish(owner, op, output);
         return { ...output, session: project(row, true) };

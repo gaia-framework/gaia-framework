@@ -1,0 +1,70 @@
+import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, parse } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const dir = mkdtempSync(join(tmpdir(), 'gaia-linux-'));
+try {
+  const file = join(dir, 'agent.cjs');
+  await build({
+    absWorkingDir: parse(process.cwd()).root,
+    entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
+    outfile: file,
+    bundle: true,
+    platform: 'node',
+    target: 'node24',
+    format: 'cjs',
+  });
+  const images = process.argv.slice(2);
+  if (!images.length) throw new Error('Pass the locally available Node 24 image references to qualify.');
+  for (const image of images) {
+    const digest = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], {
+      encoding: 'utf8',
+    }).trim();
+    if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw Error('Cannot resolve image');
+    console.log(image, digest);
+    execFileSync(
+      'docker',
+      [
+        'run',
+        '--rm',
+        '--network=none',
+        '--user',
+        '1000:1000',
+        '--cap-drop=ALL',
+        '--security-opt=no-new-privileges',
+        '--read-only',
+        '--tmpfs',
+        '/tmp:rw,size=64m',
+        '--mount',
+        'type=bind,source=' + file + ',target=/agent.cjs,readonly',
+        '-e',
+        'HOME=/tmp',
+        '--entrypoint',
+        '/bin/sh',
+        digest,
+        '-ec',
+        `
+ . /etc/os-release
+ echo "$PRETTY_NAME $(uname -m)"
+ node /agent.cjs --capabilities-json | node -e 'const c=JSON.parse(require("fs").readFileSync(0));if(!c.signedCodeWorkspace||!c.requireCodeOnly)process.exit(1)'
+ if node /agent.cjs --require-code-only >/dev/null 2>&1;then exit 1;fi
+ if ! command -v git >/dev/null; then echo "Startup only. Git absent.";exit 0;fi
+ cd /tmp
+ mkdir -m 700 conf work
+ git init -q -b develop repo
+ git -C repo -c user.name=QA -c user.email=qa@example.invalid commit -qm Initial --allow-empty
+ node /agent.cjs --code-config /tmp/conf/code.json --code-grant sample --repository /tmp/repo --branch develop --worktrees /tmp/work
+ test "$(stat -c %a conf/code.json)" = 600
+ node /agent.cjs --code-config /tmp/conf/code.json --code-revoke sample
+ node -e 'if(Object.keys(require("/tmp/conf/code.json").grants).length)process.exit(1)'
+ echo "Grant and revoke passed."
+ `,
+      ],
+      { stdio: 'inherit', timeout: 60000, windowsHide: true },
+    );
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -1,7 +1,22 @@
 export * from './browserAccess';
 export * from './diff';
 export type Scope = 'branch' | 'last' | 'committed' | 'uncommitted' | 'staged' | 'unstaged';
+export interface LinkedCheck {
+  sessionId: string;
+  version: number;
+  revision: string;
+  requestId: string;
+}
+export interface CodeExtension {
+  id: string;
+  targetId: string;
+  image: string;
+  command: string;
+  name: string;
+  revision: string;
+}
 export interface Organization {
+  linkedChecks?: LinkedCheck[];
   version: number;
   projects: { id: string; name: string; pinned: boolean }[];
   items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
@@ -20,6 +35,8 @@ export interface ShellOutput {
 import type { Transport, RequestOptions } from '@gaia-framework/core-sdk';
 
 export interface CodeRoutine {
+  requiresPassing?: string;
+  prerequisiteMet?: boolean;
   recentRuns?: {
     id: string;
     state: string;
@@ -61,6 +78,9 @@ export interface CodeCapabilities {
   turnModels?: boolean;
   worktreeStatus?: boolean;
   projects?: boolean;
+  linkedChecks?: boolean;
+  ranges?: boolean;
+  extensions?: CodeExtension[];
   archive?: boolean;
   sideChat?: boolean;
   vt?: boolean;
@@ -232,6 +252,7 @@ export class CodeClient {
   }
 
   organization(body?: {
+    sessionIds?: string[];
     version: number;
     action: string;
     sessionId?: string;
@@ -242,6 +263,10 @@ export class CodeClient {
     sessionVersion?: number;
   }) {
     return this.read<Organization>('/code/projects', body);
+  }
+  range(id: string, from: string, to: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ scope: 'range', from, to });
+    return this.read<CodeEvidence>(sessionPath(id) + '/diff?' + params, undefined, { signal });
   }
   compare(id: string, scope: Scope, signal?: AbortSignal) {
     return this.read<CodeEvidence>(sessionPath(id) + '/diff?scope=' + encodeURIComponent(scope), undefined, {
@@ -363,7 +388,16 @@ export class CodeClient {
   ) {
     return this.read<ShellOutput>(sessionPath(id) + '/shell', body);
   }
-  command(id: string, body: { version: number; requestId: string; command: string }) {
+  command(
+    id: string,
+    body: {
+      version: number;
+      requestId: string;
+      command: string;
+      extensionId?: string;
+      extensionRevision?: string;
+    },
+  ) {
     return this.read<{ output: string; exitCode: number; session: CodeSession }>(
       sessionPath(id) + '/terminal',
       body,

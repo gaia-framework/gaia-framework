@@ -491,6 +491,15 @@ paths:
               - staged
               - unstaged
               - uncommitted
+              - range
+        - name: from
+          in: query
+          description: Saved starting revision. Required with range for an interactive managed task and a paired client.
+          schema: { type: string, maxLength: 64 }
+        - name: to
+          in: query
+          description: Different saved ending revision of this same task. Required with range.
+          schema: { type: string, maxLength: 64 }
       responses:
         "200":
           description: OK
@@ -932,6 +941,8 @@ components:
                   targetId: { type: string }
                   model: { type: string }
                   prompt: { type: string }
+                  requiresPassing: { type: string, description: ID of the prerequisite checks routine. }
+                  prerequisiteMet: { type: boolean, description: Whether the latest authorized prerequisite run passed. }
                   recentRuns:
                     type: array
                     maxItems: 5
@@ -1017,6 +1028,20 @@ components:
           type: boolean
         archive:
           type: boolean
+        ranges: { type: boolean }
+        linkedChecks: { type: boolean }
+        extensions:
+          type: array
+          items:
+            type: object
+            required: [id, name, targetId, image, command, revision]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              targetId: { type: string }
+              image: { type: string }
+              command: { type: string }
+              revision: { type: string }
         reviewScopes:
           type: boolean
         sideChat:
@@ -1048,6 +1073,19 @@ components:
     Organization:
       type: object
       properties:
+        linkedChecks:
+          description: Last authorized ordered pair. Explicit resume must reuse the recorded request IDs and match both version and revision for each pending task.
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            required: [sessionId, requestId, version, revision]
+            properties:
+              sessionId: { type: string }
+              requestId: { type: string, format: uuid }
+              version: { type: integer }
+              revision: { type: string }
         version:
           type: integer
         projects:
@@ -1087,7 +1125,19 @@ components:
         - items
     Organize:
       type: object
+      if:
+        properties:
+          action: { const: linkChecks }
+      then:
+        required: [sessionIds]
       properties:
+        sessionIds:
+          description: Ordered pair of distinct authorized tasks for linkChecks.
+          type: array
+          items: { type: string }
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
         version:
           type: integer
         action:
@@ -1095,6 +1145,8 @@ components:
           enum:
             - create
             - rename
+            - linkChecks
+            - unlinkChecks
             - pinProject
             - remove
             - assign
@@ -1436,7 +1488,12 @@ components:
         - files
     Command:
       type: object
+      dependentRequired:
+        extensionId: [extensionRevision]
+        extensionRevision: [extensionId]
       properties:
+        extensionId: { type: string, description: Selected extension. Command must match the approved recipe exactly. }
+        extensionRevision: { type: string, description: Current catalog revision for the target grant. }
         version:
           type: integer
         requestId:

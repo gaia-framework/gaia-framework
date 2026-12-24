@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.gaiaframework.previewcheck">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="37" />
+    <application android:debuggable="true" android:allowBackup="false"
+        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Preview" android:exported="true" />
+    </application>
+</manifest>

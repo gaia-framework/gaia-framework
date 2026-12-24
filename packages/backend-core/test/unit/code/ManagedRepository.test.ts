@@ -1,3 +1,4 @@
+import { approvedExtensions } from '../../../src/modules/code/domain/Extensions.js';
 import { codeDelegation } from '../../../src/infrastructure/code/CodeDelegation.js';
 import {
   accessPolicy,
@@ -50,6 +51,69 @@ describe('Managed Code session', function () {
     };
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  it('saves two authorized reviews with independent receipts and rejects stale updates', () => {
+    const state: Organization = { version: 0, projects: [], items: [] };
+    const pair = { action: 'linkChecks', sessionIds: ['one', 'two'], version: 0 };
+    row.state = 'review';
+    row.review = { base: 'base', revision: 'saved', files: [], checks: [], diff: '', truncated: false };
+    assert.throws(() => organize(state, { ...pair, sessionIds: ['one', 'one'] }, () => row));
+    assert.throws(() => organize(state, pair, (id) => (id === 'one' ? row : undefined)));
+    assert.equal(state.version, 0);
+    organize(state, pair, (id) => ({ ...row, id }));
+    const saved = state.linkedChecks!;
+    assert.deepEqual(
+      saved.map((e) => e.sessionId),
+      pair.sessionIds,
+    );
+    assert.notEqual(saved[0].requestId, saved[1].requestId);
+    assert.throws(() => organize(state, pair, () => row));
+    organize(state, { action: 'unlinkChecks', version: state.version }, () => row);
+    assert.equal(state.linkedChecks, undefined);
+  });
+
+  it('binds extension and routine approvals to grants, image digests and prerequisites', () => {
+    const grant = {
+      id: 'demo',
+      name: 'Demo',
+      interactive: true,
+      users: ['alice'],
+      branch: 'main',
+      test: 'node --test',
+    };
+    const extra = {
+      id: 'browser',
+      targetId: 'demo',
+      name: 'Preview',
+      image: 'browser@sha256:' + 'a'.repeat(64),
+      command: 'node probe',
+    };
+    const first = { id: 'first', name: 'Verify', kind: 'checks' as const, targetId: 'demo' };
+    const second = { ...first, id: 'second', requiresPassing: 'first' };
+    const config = {
+      directory: dir,
+      image: 'test',
+      model: 'test',
+      targets: [grant],
+      extensions: [extra],
+      routines: [first, second],
+    };
+    const ext = () => approvedExtensions(config, 'alice', digest);
+    const catalog = () => approvedRoutines(config, 'alice', ['test'], digest);
+    const a = ext()[0].revision,
+      b = catalog()[1].revision;
+    grant.branch = 'develop';
+    assert.notEqual(ext()[0].revision, a);
+    assert.notEqual(catalog()[1].revision, b);
+    assert.deepEqual(approvedExtensions(config, 'bob', digest), []);
+    grant.interactive = false;
+    assert.deepEqual(ext(), []);
+    grant.interactive = true;
+    extra.image = 'browser:latest';
+    assert.throws(ext);
+    second.requiresPassing = 'second';
+    assert.throws(catalog);
+  });
+
   it('rejects missing or malformed replication settings before creating a local directory', async () => {
     const directory = join(dir, 'new-volume');
     const file = join(dir, 'code.json');
@@ -421,6 +485,69 @@ describe('Managed Code session', function () {
       j.close();
     }
   });
+  it('consumes blocked schedule slots and dispatches only after the current prerequisite passes', async () => {
+    const j = new Journal(dir);
+    try {
+      let now = 1000000;
+      const first = { id: 'check', targetId: 'demo', kind: 'checks' as const, name: 'Verify' };
+      const config = {
+        directory: dir,
+        image: 'pinned',
+        model: 'test',
+        targets: [{ id: 'demo', name: 'Demo', users: ['alice'], branch: 'main', test: 'fixed' }],
+        routines: [first, { ...first, id: 'next', requiresPassing: 'check' }],
+      };
+      const store = new RoutineStore(j.db);
+      const calls: string[] = [];
+      const services = {
+        catalog: (owner: string) => approvedRoutines(config, owner, ['test'], digest),
+        hash: digest,
+        authority: async () => 'approved',
+        launch: async (_owner: string, _routine: unknown, id: string) => calls.push(id),
+        read: (owner: string, id: string) => j.get(owner, id)!,
+      };
+      const scheduler = new CodeAutomation(store, services, () => now);
+      const [upstream, downstream] = services.catalog('alice');
+      const input = {
+        id: downstream.id,
+        revision: downstream.revision,
+        requestId: 'op',
+        limit: 3,
+        intervalMinutes: 60,
+      };
+      assert.throws(() => scheduler.run('alice', input, true), /required checks/);
+      await scheduler.schedule('alice', input);
+      now += 3600000;
+      await scheduler.tick();
+      assert.equal(store.get('alice', 'next')?.remaining, 2);
+      row.routine = { ...first, revision: upstream.revision };
+      row.state = 'review';
+      row.review = {
+        base: 'base',
+        revision: 'saved',
+        diff: '',
+        truncated: false,
+        files: [],
+        checks: [{ name: 'test', status: 'failed', output: 'failed' }],
+      };
+      j.save(row);
+      now += 3600000;
+      await scheduler.tick();
+      assert.equal(calls.length, 0);
+      assert.equal(store.get('alice', 'next')?.remaining, 1);
+      row.review.checks[0].status = 'passed';
+      row.version++;
+      j.save(row);
+      now += 3600000;
+      const restarted = new CodeAutomation(store, services, () => now);
+      await Promise.all([scheduler.tick(), restarted.tick()]);
+      assert.equal(calls.length, 1);
+      assert.equal(store.get('alice', 'next'), undefined);
+    } finally {
+      j.close();
+    }
+  });
+
   it('bounds schedules, scopes routine definitions and consumes each due slot at most once', async () => {
     const j = new Journal(dir);
     try {
@@ -1118,6 +1245,10 @@ describe('Managed Code session', function () {
     await repo.edit('docs/new.txt', 'added', 'new');
     row.review = await repo.review();
     assert.equal(row.review.files.length, 2);
+    assert.equal((await repo.range(base, row.review.revision)).files.length, 2);
+    assert.equal((await repo.range(row.review.revision, base)).files.length, 2);
+    await assert.rejects(repo.range(base, base));
+    await assert.rejects(repo.range(base, 'HEAD'));
     const preview = await repo.previewRestore(base);
     assert.equal(preview.files.length, 2);
     assert.equal(await repo.tree(), row.review.revision);

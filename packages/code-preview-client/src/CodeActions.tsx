@@ -154,6 +154,12 @@ export function Routines({
                       routine.model}
                 </span>
                 <p>{routine.prompt}</p>
+                {routine.requiresPassing && (
+                  <p>
+                    Prerequisite · {routine.requiresPassing} ·{' '}
+                    {routine.prerequisiteMet ? 'Passed' : 'Waiting for a passing check'}
+                  </p>
+                )}
               </div>
               <p>Each run uses a separate checkout. Publishing changes requires your approval.</p>
               {!!routine.recentRuns?.length && (
@@ -234,7 +240,11 @@ export function Routines({
           <button type="button" disabled={busy} onClick={refresh}>
             Refresh
           </button>
-          <button className="gc-primary" type="submit" disabled={!target || busy}>
+          <button
+            className="gc-primary"
+            type="submit"
+            disabled={!target || busy || (mode === 'once' && routine?.prerequisiteMet === false)}
+          >
             {busy
               ? 'Working…'
               : mode === 'once'

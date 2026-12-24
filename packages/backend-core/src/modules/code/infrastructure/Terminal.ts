@@ -29,6 +29,13 @@ export class Terminals {
       { once: true },
     );
   }
+  async disconnect(key: string) {
+    await Promise.all(
+      Array.from(this.leases, ([id, lease]) =>
+        lease.key === key ? this.close(id, lease) : Promise.resolve(),
+      ),
+    );
+  }
   async close(id: string, lease: Lease) {
     if (this.leases.get(id) !== lease) return;
     this.leases.delete(id);
@@ -61,19 +68,22 @@ export class Terminals {
         const files = await repo.entries();
         requireCode((await repo.tree()) === lease.revision, 'Checkout changed', 409);
         this.signal?.throwIfAborted();
+        requireCode(this.leases.get(row.id) === lease, 'Terminal disconnected', 409);
         // The container deadline also applies if the server is killed.
         await command(
           'docker',
           ['run', '--rm', '-d', ...repo.sandbox(lease.name), '--entrypoint', 'sleep', image, '300'],
           repo.root,
         );
-        if (this.signal?.aborted) {
+        if (this.signal?.aborted || this.leases.get(row.id) !== lease) {
           // A fence during docker run can beat container creation.
           await command('docker', ['rm', '-f', lease.name], repo.root).catch(() => {});
-          this.signal.throwIfAborted();
+          this.signal?.throwIfAborted();
+          requireCode(false, 'Terminal disconnected', 409);
         }
         await repo.transfer(files, ['exec', '-i', lease.name, 'node']);
         this.signal?.throwIfAborted();
+        requireCode(this.leases.get(row.id) === lease, 'Terminal disconnected', 409);
         const child = spawn(
           'docker',
           [

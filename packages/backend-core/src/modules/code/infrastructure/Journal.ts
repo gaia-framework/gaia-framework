@@ -96,7 +96,7 @@ export class Journal {
       this.save(task);
     }
   }
-  organization(owner: string, authorize: (id: string) => void, input?: Record<string, unknown>) {
+  organization(owner: string, authorize: (id: string) => void | Task, input?: Record<string, unknown>) {
     const row = this.db.prepare('SELECT data FROM organizations WHERE owner=?').get(owner);
     const state: Organization = row ? JSON.parse(String(row.data)) : { version: 0, projects: [], items: [] };
     if (input) {
@@ -105,6 +105,16 @@ export class Journal {
     }
     return {
       ...state,
+      linkedChecks: state.linkedChecks?.every((item) => {
+        try {
+          authorize(item.sessionId);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+        ? state.linkedChecks
+        : undefined,
       items: state.items.filter((i) => {
         try {
           authorize(i.sessionId);
@@ -302,6 +312,7 @@ export class Journal {
     const target = rows.find((row) => digest('paired-device/' + String(row.hash)) === id);
     requireCode(target, 'Pairing no longer active', 404);
     this.db.prepare("DELETE FROM keys WHERE hash=? AND kind='access' AND owner=?").run(target.hash, owner);
+    return String(target.hash);
   }
   revoke(token: string) {
     this.db.prepare('DELETE FROM keys WHERE hash=?').run(digest(token));

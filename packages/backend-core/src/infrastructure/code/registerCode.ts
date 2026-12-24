@@ -194,12 +194,13 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }));
         if (post && path === '/logout' && token) {
           host.journal.revoke(token);
+          await terminals.disconnect(digest(token));
           send({});
           return;
         }
         if (path === '/devices') {
           requireCode(!token, 'Manage paired sessions in Assistant', 403);
-          if (post) host.journal.disconnect(owner, field(body.id, 64));
+          if (post) await terminals.disconnect(host.journal.disconnect(owner, field(body.id, 64)));
           send({ devices: host.journal.devices(owner) });
           return;
         }
@@ -246,6 +247,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             canCreate: true,
             canReview: true,
             projects: true,
+            linkedChecks: !!token,
+            ranges: !!token,
+            extensions: token ? host.extensions(owner) : undefined,
             archive: true,
             reviewScopes: true,
             turnModels: true,
@@ -278,6 +282,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (path === '/projects') {
+          if (post && ['linkChecks', 'unlinkChecks'].includes(body.action))
+            requireCode(token, 'Pair first', 403);
           if (post && body.action === 'archive') {
             const session = host.read(owner, field(body.sessionId, 80));
             requireCode(
@@ -286,15 +292,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               409,
             );
           }
-          send(
-            host.journal.organization(
-              owner,
-              (id) => {
-                host.read(owner, id);
-              },
-              post ? body : undefined,
-            ),
-          );
+          send(host.journal.organization(owner, (id) => host.read(owner, id), post ? body : undefined));
           return;
         }
         if (path === '/sessions') {
@@ -344,7 +342,15 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         if (!post && kind === 'diff') {
           const task = host.read(owner, id);
           requireCode(task.state === 'review', 'Checkout unavailable', 409);
-          send(await host.repository(task).scoped(field(req.query.scope, 30)));
+          const repo = host.repository(task);
+          if (req.query.scope === 'range') {
+            requireCode(
+              token && repo instanceof Repository && host.authorize(task).interactive,
+              'Managed access required',
+              403,
+            );
+            send(await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
+          } else send(await repo.scoped(field(req.query.scope, 30)));
           return;
         }
         if (post && kind === 'shell') {

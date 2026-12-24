@@ -328,9 +328,14 @@ A saved check describes its recorded revision. It cannot certify a new checkout.
 **Rerun both checks** asks each writer independently. One may finish while the
 other fails. A lost acknowledgement offers **Retry request** on the affected
 task with the same request ID, version and payload. Refresh after a conflict.
-The panel keeps selections and any pending retry in memory only. If you close
-it or reload, reopen the tasks and inspect their versions before starting more
-work. Existing session history and project membership remain on the server.
+When the paired server advertises `linkedChecks`, it saves the latest ordered
+pair for this account before dispatch. The record contains two task IDs,
+versions, review revisions and independent request IDs. Reopen **Linked tasks**
+and choose **Open last check pair** after a restart. **Resume pending checks**
+reuses the original IDs only for unchanged, authorized reviews. Completed or
+advanced tasks are excluded. Opening the pair never submits anything. Forgetting
+a pair clears the record and leaves both tasks running. A new pair replaces
+the previous record. Older servers keep retries in the open panel only.
 
 Use **Prepare handoff here** on the destination. Type instructions or insert the
 other agent’s last summary, remove anything private, choose a permitted model
@@ -350,3 +355,84 @@ a rerun. Retry only that task, verify the identical request ID and check both
 versions. Approve an edited summary on the destination with a different model.
 Verify that the peer's version stays unchanged. Revoke a grant or advance a
 version in a second client and confirm that the panel requires a fresh review.
+
+
+## Advanced workflows in the local preview
+
+| Workflow | Available scope | Limits |
+| --- | --- | --- |
+| Linked reviews | Web, WinUI, SwiftUI and Android Code apps | Two independent writers. One saved pair per account. No automatic handoff or shared transcript. |
+| Revision comparison | Paired web client, interactive managed repository | In Changes select a saved range. Select two distinct retained revisions, swap direction or download the patch. Arbitrary refs, remote history, rebase and conflict resolution are outside this view. |
+| Debug controls | Web terminal on a shell-enabled managed checkout | Launch Node inspector or Python pdb against a relative script, wait for a prompt, then step, inspect the stack or set a line breakpoint. The guest image needs the runtime. This is a terminal front end, without a graphical variable inspector. Signing out or removing the pairing closes its leases. |
+| Checks before a routine | Web and shared HTTP API | Set `requiresPassing` to a checks routine ID. The latest saved run for its current definition must have passed. A missing, running or failed run blocks a manual request. A scheduled occurrence is consumed without dispatch. No backlog or automatic retries. |
+| Managed extensions | Paired web client, interactive managed target | Operator-defined commands run against a snapshot in a network-isolated guest. Results describe that revision and are untrusted. |
+| Android WebView capture | Standalone developer tool | Static local HTML, fresh API 37 emulator and app-only PNG. No connected phones or personal AVDs. |
+| Linux agent | Local container test | Run `node apps/local-agent/scripts/qualify-linux.mjs IMAGE [IMAGE...]` with local Node 24 images. A full check requires Git. Without Git the script reports startup only. This exercises the bundled CLI and configuration, not package management or systemd. |
+
+### Operator configuration
+
+Add `requiresPassing` to the downstream routine. Both targets must be granted
+to the same account. The prerequisite must be an independent checks routine
+without a prerequisite of its own. The result describes the saved upstream
+revision, which may differ from its current remote branch tip. Publishing
+still requires a separate decision.
+
+```json
+{
+  "routines": [
+    { "id": "library", "name": "Test library", "targetId": "lib", "kind": "checks" },
+    { "id": "app", "name": "Test app", "targetId": "app", "kind": "checks", "requiresPassing": "library" }
+  ]
+}
+```
+
+For an extension, add an entry to `extensions` in the Code configuration.
+Use a trusted image with Node, a shell and any required tools, pinned as
+`registry/repository@sha256:<64 lowercase hex digits>`. Never put credentials
+in a recipe. Authorized users can read its command. A configuration example
+can be generated with the following command from the Framework root.
+
+```sh
+node apps/code-frontend/tools/browser-check.mjs app "$PINNED_PLAYWRIGHT_IMAGE" index.html phone
+```
+
+The browser recipe supports phone, tablet and desktop viewports. Use it only
+with trusted static fixtures. Chromium uses a single process with its internal
+sandbox disabled inside the restricted disposable container. Do not use it
+to browse hostile or remote content. A check reports the page title, layout
+width, images without alt attributes and a small capture when it fits the
+output limit. It does not certify accessibility or physical-device behavior.
+The terminal shows the exact command before execution. Removing the entry
+or changing its command, image or target grant invalidates the extension
+revision. The host rechecks running extensions every 500 ms and before
+returning output. Removal does not revoke ordinary terminal access, which
+is a separate grant.
+
+For a separate native rendering check, set `ANDROID_HOME` and `JAVA_HOME`
+to the Android SDK and JDK 17 or later. Install platform 37.0, build tools
+37.0.0, emulator, platform tools and the Google Play x86_64 API 37.0 image.
+Run from a trusted checkout with Node 24. Supply one self-contained HTML file
+up to 256 KiB and a new output filename. The tool disables JavaScript,
+file access and network loads, and records hashes for the input and PNG.
+Use a local disk with room for a fresh AVD. Set `GAIA_PREVIEW_TEMP` to choose
+a scratch directory.
+
+```sh
+node apps/code-frontend/tools/android-check/capture.mjs example.html phone.png phone
+node apps/code-frontend/tools/android-check/capture.mjs example.html tablet.png tablet
+```
+
+### Installer and availability boundaries
+
+The manual `code-macos-installer.yml` workflow builds two ad hoc test versions
+from the same revision on a GitHub-hosted Mac. It checks the receipt, app version
+and embedded helper after each Installer transaction, simulates failed validation,
+restores the earlier package and removes it. Use a disposable hosted guest.
+For a developer Mac use `test-payloads.sh` on an isolated sparse APFS image.
+Neither rehearsal qualifies Developer ID trust, notarization or a real user upgrade.
+
+A standalone deployment can use backups and manual recovery. Keep the previous
+writer offline until restore and authorization checks pass. Before claiming
+automatic cross-site recovery, exercise external fencing, independent routing,
+replicated state, isolation and failback in separate failure domains. Stopping
+a local process does not test loss of the entire host.

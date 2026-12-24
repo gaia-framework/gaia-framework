@@ -1,3 +1,4 @@
+import { DebugControls } from './components/DebugControls';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession, ShellOutput } from '@gaia-framework/code-preview-client';
 import { FiTerminal } from 'react-icons/fi';
@@ -46,7 +47,7 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
   useEffect(() => {
     if (output.current) output.current.scrollTop = output.current.scrollHeight;
   }, [terminal?.output]);
-  async function send(op: 'open' | 'close' | 'line' | 'interrupt') {
+  async function send(op: 'open' | 'close' | 'line' | 'interrupt', command?: string) {
     if (busy) return;
     setBusy(true);
     warn('');
@@ -55,11 +56,11 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
         op,
         id,
         sequence: terminal?.sequence,
-        line: op === 'line' ? line : undefined,
+        line: op === 'line' ? (command ?? line) : undefined,
         version: session.version,
       });
       update(op === 'close' ? undefined : response);
-      type('');
+      if (!command) type('');
     } catch {
       warn('Could not confirm this operation. Check the output before retrying.');
     } finally {
@@ -96,6 +97,7 @@ export function Shell({ api, session, vt }: { api: CodeClient; session: CodeSess
             </Suspense>
           ) : (
             <>
+              <DebugControls busy={busy || !!line} send={(value) => void send('line', value)} />
               <pre ref={output} tabIndex={0} aria-label="Terminal output">
                 {terminal.output}
               </pre>

@@ -1,0 +1,125 @@
+import { useState } from 'react';
+import type { CodeClient, CodeExtension, CodeSession } from '@gaia-framework/code-preview-client';
+
+function Report({ output }: { output: string }) {
+  try {
+    const r = JSON.parse(output);
+    if (
+      ['phone', 'tablet', 'desktop'].includes(r.viewport) &&
+      Number.isFinite(r.width) &&
+      Number.isFinite(r.content) &&
+      Number.isFinite(r.missingAlt) &&
+      typeof r.title === 'string' &&
+      typeof r.url === 'string' &&
+      r.url.startsWith('file:///work/')
+    ) {
+      return (
+        <div>
+          <strong>
+            {r.title} · {r.viewport}
+          </strong>
+          <p>
+            {r.width}px viewport · {r.content}px content · {r.missingAlt} images without alt text
+          </p>
+          {typeof r.jpeg === 'string' && r.jpeg.startsWith('/9j/') && /^[A-Za-z0-9+/]+=*$/.test(r.jpeg) && (
+            <img
+              style={{ width: 'auto', maxWidth: '100%', height: 'auto' }}
+              src={'data:image/jpeg;base64,' + r.jpeg}
+              alt="Isolated guest capture"
+            />
+          )}
+        </div>
+      );
+    }
+  } catch {
+    /* Regular command output */
+  }
+  return <pre>{output}</pre>;
+}
+
+export function Extensions({
+  api,
+  session,
+  options,
+  ready,
+}: {
+  api: CodeClient;
+  session: CodeSession;
+  options: CodeExtension[];
+  ready: boolean;
+}) {
+  const [id, select] = useState('');
+  const [busy, running] = useState(false),
+    [error, warn] = useState('');
+  const [result, show] = useState<{ exitCode: number; output: string; name: string; revision: string }>();
+  const selected = options.find((o) => o.revision === id);
+  async function run(extension: CodeExtension) {
+    if (!ready || busy || !session.review) return;
+    running(true);
+    show(undefined);
+    warn('');
+    try {
+      const response = await api.command(session.id, {
+        version: session.version,
+        requestId: crypto.randomUUID(),
+        extensionId: extension.id,
+        extensionRevision: extension.revision,
+        command: extension.command,
+      });
+      show({
+        name: extension.name,
+        revision: session.review.revision,
+        output: response.output,
+        exitCode: response.exitCode,
+      });
+    } catch {
+      warn('The extension changed, stopped or could not be confirmed. Refresh before running again.');
+    } finally {
+      running(false);
+    }
+  }
+  if (!options.length && !result && !error) return null;
+  return (
+    <details className="guest-tools">
+      <summary>Workspace extensions</summary>
+      <small>Isolated snapshot · No network · Output is untrusted</small>
+      <select
+        aria-label="Workspace extension"
+        disabled={busy}
+        value={id}
+        onChange={(e) => {
+          select(e.target.value);
+          show(undefined);
+          warn('');
+        }}
+      >
+        <option value="">Choose an extension</option>
+        {options.map((e) => (
+          <option key={e.revision} value={e.revision}>
+            {e.name}
+          </option>
+        ))}
+      </select>
+      {selected && (
+        <>
+          <details>
+            <summary>Review image and command</summary>
+            <pre>{selected.image + '\n' + selected.command}</pre>
+          </details>
+          <button disabled={!ready || busy} onClick={() => run(selected)}>
+            {busy ? 'Running…' : 'Run extension'}
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <div role="status">
+          <small>
+            {result.name} · {result.revision.slice(0, 10)} · Exit {result.exitCode}
+          </small>
+          <Report output={result.output} />
+        </div>
+      )}
+    </details>
+  );
+}

@@ -1,3 +1,4 @@
+import { Extensions } from './components/Extensions';
 import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
 import { useFilePage } from './components/useFilePage';
 import { Routines, Checks } from '@gaia-framework/code-preview-client/react';
@@ -874,6 +875,7 @@ function Studio({
               edit={!!interactive}
               ready={ready && !dirty && worktree === 'current'}
               scoped={!!caps?.reviewScopes}
+              ranges={!!(caps?.ranges && interactive && !local)}
               refresh={refreshNow}
               open={(path) => {
                 inspect('Files');
@@ -999,6 +1001,15 @@ function Studio({
                 </>
               )}
             </div>
+          )}
+          {interactive && !local && pane === 'Terminal' && (
+            <Extensions
+              key={id + ':extensions'}
+              api={api}
+              session={selected}
+              ready={ready && !dirty}
+              options={caps?.extensions?.filter((e) => e.targetId === selected.targetId) ?? []}
+            />
           )}
           {interactive && pane === 'Terminal' && targetGrant?.shell && (
             <Shell vt={caps?.vt} key={'shell-' + id} session={selected} api={api} />

@@ -193,6 +193,16 @@ export class Repository {
     await this.git(['update-ref', 'refs/gaia/checkpoints/' + revision, revision]);
     return this.compare(base, revision, checks);
   }
+  async range(from: string, to: string) {
+    const t = this.task;
+    const choices = [t.base, t.commitSha, t.staged, t.review?.revision, ...t.checkpoints];
+    requireCode(
+      from !== to && choices.includes(from) && choices.includes(to),
+      'Choose two saved revisions',
+      409,
+    );
+    return this.compare(from, to, []);
+  }
   async scoped(scope: string) {
     const t = this.task;
     requireCode(t.base && t.review, 'No review available', 409);
@@ -461,13 +471,13 @@ export class Repository {
       '/work',
     ];
   }
-  async execute(script: string, signal: AbortSignal) {
+  async execute(script: string, signal: AbortSignal, image = this.config.image) {
     const files = await this.entries();
     const name = 'gaia-code-' + randomUUID();
     try {
       const bytes = await this.transfer(
         files,
-        ['run', '--rm', '-i', ...this.sandbox(name), '--entrypoint', 'node', this.config.image],
+        ['run', '--rm', '-i', ...this.sandbox(name), '--entrypoint', 'node', image],
         script,
         signal,
       );

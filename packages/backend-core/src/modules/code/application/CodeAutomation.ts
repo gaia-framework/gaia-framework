@@ -55,18 +55,30 @@ export class CodeAutomation {
         latest?.state === 'failed' || latest?.state === 'blocked' || latest?.savedChecks === 'failed',
     };
   }
+  private ready(owner: string, routine: ApprovedRoutine) {
+    if (!routine.requiresPassing) return true;
+    const source = this.services.catalog(owner).find((r) => r.id === routine.requiresPassing);
+    if (!source || !this.services.read) return false;
+    const [id] = this.store.recent(owner, source.id, source.revision);
+    if (!id) return false;
+    const task = this.services.read(owner, id);
+    return (
+      task.routine?.revision === source.revision &&
+      task.routine.id === source.id &&
+      runView(task).savedChecks === 'passed'
+    );
+  }
   available(owner: string) {
     return this.services.catalog(owner).length > 0;
   }
   list(owner: string) {
     return {
-      routines: this.services
-        .catalog(owner)
-        .map((r) => ({
-          ...r,
-          recentRuns: this.history(owner, r),
-          schedule: scheduleView(this.store.get(owner, r.id)),
-        })),
+      routines: this.services.catalog(owner).map((r) => ({
+        ...r,
+        prerequisiteMet: r.requiresPassing ? this.ready(owner, r) : undefined,
+        recentRuns: this.history(owner, r),
+        schedule: scheduleView(this.store.get(owner, r.id)),
+      })),
     };
   }
   private select(owner: string, id: unknown, revision: unknown) {
@@ -80,6 +92,7 @@ export class CodeAutomation {
   }
   run(owner: string, input: Record<string, unknown>, paired: boolean) {
     const routine = this.select(owner, input.id, input.revision);
+    requireCode(this.ready(owner, routine), 'Run the required checks first', 409);
     return this.services.launch(owner, routine, field(input.requestId, 100), paired);
   }
   async schedule(owner: string, input: Record<string, unknown>) {
@@ -125,6 +138,7 @@ export class CodeAutomation {
             const routine = this.select(entry.owner, entry.routineId, entry.revision);
             // Claim before dispatch. Never replay an uncertain command or catch up a backlog.
             if (!this.store.advance(entry, this.now()) || this.store.busy(entry.owner, routine.id)) continue;
+            if (!this.ready(entry.owner, routine)) continue;
             await this.services.launch(
               entry.owner,
               routine,

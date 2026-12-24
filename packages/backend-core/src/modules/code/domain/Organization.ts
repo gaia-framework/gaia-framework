@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { field, requireCode } from './Session.js';
 export interface Organization {
   version: number;
+  linkedChecks?: { sessionId: string; version: number; revision: string; requestId: string }[];
   projects: { id: string; name: string; pinned: boolean }[];
   items: { sessionId: string; pinned: boolean; projectId?: string; archivedVersion?: number }[];
 }
@@ -9,12 +10,27 @@ export interface Organization {
 export function organize(
   state: Organization,
   input: Record<string, unknown>,
-  authorize: (id: string) => void,
+  authorize: (id: string) => void | import('./Session.js').Task,
 ) {
   requireCode(state.version === input.version, 'Organization changed. Refresh and try again.', 409);
   const { action, pinned } = input;
   const project = state.projects.find((p) => p.id === input.projectId);
-  if (action === 'create' || action === 'rename') {
+  if (action === 'linkChecks') {
+    const ids = input.sessionIds;
+    requireCode(Array.isArray(ids) && ids.length === 2 && ids[0] !== ids[1]);
+    state.linkedChecks = ids.map((id) => {
+      const sessionId = field(id, 80);
+      const row = authorize(sessionId);
+      requireCode(
+        row && row.state === 'review' && row.review && !row.queuedPrompt,
+        'Refresh both reviews',
+        409,
+      );
+      return { sessionId, version: row.version, revision: row.review.revision, requestId: randomUUID() };
+    });
+  } else if (action === 'unlinkChecks') {
+    delete state.linkedChecks;
+  } else if (action === 'create' || action === 'rename') {
     const name = field(input.name, 80).trim();
     requireCode(
       !state.projects.some(
