@@ -20,7 +20,6 @@ import {
   type Check,
   type Review,
 } from '../domain/Session.js';
-import { digest } from './Journal.js';
 
 const limit = 256 * 1024;
 export function runtimeEnv(program: string) {

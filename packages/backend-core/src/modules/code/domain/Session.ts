@@ -109,7 +109,8 @@ export function allowedPath(path: string) {
     typeof path === 'string' &&
     path.length > 0 &&
     path.length < 512 &&
-    !/[\\:\x00-\x1f]/.test(path) &&
+    !/[\\:]/.test(path) &&
+    !Array.from(path).some((c) => c.charCodeAt(0) < 32) &&
     path
       .split('/')
       .every(

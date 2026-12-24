@@ -21,7 +21,8 @@ function safe(name: string) {
           p !== '.' &&
           p !== '..' &&
           p.length > 0 &&
-          !/[\\:\x00-\x1f]/.test(p) &&
+          !/[\\:]/.test(p) &&
+          !Array.from(p).some((c) => c.charCodeAt(0) < 32) &&
           !/[. ]$/.test(p) &&
           !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(p),
       ))

@@ -70,7 +70,10 @@ codesign -f "${sign[@]}" --options runtime --entitlements "$root/Runtime.entitle
 codesign -f "${sign[@]}" --options runtime "$app"
 codesign --verify --deep --strict "$app"
 # Staging first prevents a failed notarization from leaving a release at the requested path.
-pkgbuild --root "$tmp/payload" --identifier org.gaiaframework.LocalAgent.pkg \
+# A quarantined copy with the same bundle ID must never become the upgrade destination.
+pkgbuild --analyze --root "$tmp/payload" "$tmp/components.plist"
+plutil -replace 0.BundleIsRelocatable -bool false "$tmp/components.plist"
+pkgbuild --root "$tmp/payload" --component-plist "$tmp/components.plist" --identifier org.gaiaframework.LocalAgent.pkg \
     --version "$version" --install-location /Applications --ownership recommended \
     ${pkg[@]+"${pkg[@]}"} "$tmp/Agent.pkg"
 if [[ $# -eq 4 ]]; then

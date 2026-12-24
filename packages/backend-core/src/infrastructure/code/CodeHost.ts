@@ -480,16 +480,15 @@ export class CodeHost {
       const nextModel = row.queuedModel;
       row.queuedModel = undefined;
       row.queuedPrompt = undefined;
-      if (row.state === 'review' && next) {
-        if (!nextModel || this.models().includes(nextModel)) {
-          this.launch(row, repo, next, nextModel, false, job.authority);
-          return;
-        }
-        row.message = 'Queued model is no longer enabled. Resubmit your follow-up with another model.';
+      if (row.state === 'review' && next && (!nextModel || this.models().includes(nextModel))) {
+        this.launch(row, repo, next, nextModel, false, job.authority);
+      } else {
+        if (row.state === 'review' && next)
+          row.message = 'Queued model is no longer enabled. Resubmit your follow-up with another model.';
+        this.journal.save(row);
+        if (row.state !== 'stopped')
+          void this.notifyOwner(row).catch(() => console.warn('Code task notification unavailable'));
       }
-      this.journal.save(row);
-      if (row.state !== 'stopped')
-        void this.notifyOwner(row).catch(() => console.warn('Code task notification unavailable'));
     }
   }
   private async notifyOwner(row: Task) {

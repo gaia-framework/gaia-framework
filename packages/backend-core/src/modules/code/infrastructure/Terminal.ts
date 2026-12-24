@@ -161,7 +161,7 @@ export class Terminals {
     if (input.op === 'line' || input.op === 'interrupt') {
       requireCode(lease.sequence === input.sequence, 'Input already submitted. Refresh terminal.', 409);
       const line = input.op === 'line' ? field(input.line, 2048) : '';
-      requireCode(!/[\x00-\x1f\x7f]/.test(line));
+      requireCode(!Array.from(line).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127));
       requireCode(
         lease.process.stdin.writable && lease.process.stdin.writableLength < 8192,
         'Terminal busy',

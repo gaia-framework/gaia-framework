@@ -17,7 +17,7 @@ bash "$root/test-payloads.sh" "$work/1.0.0.pkg" "$work/1.0.1.pkg"
 
 verify() {
     local version="$1" caps
-    [[ -d "$app" && ! -L "$app" ]] || return 1
+    [[ -d "$app" && ! -L "$app" ]] || { echo "Expected app missing from /Applications"; return 1; }
     codesign --verify --deep --strict "$app" || return 1
     [[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$version" ]] || return 1
     [[ "$(pkgutil --pkg-info-plist "$receipt" | plutil -extract pkg-version raw -)" == "$version" ]] || return 1
@@ -29,6 +29,7 @@ verify() {
 install_version() {
     sudo -n /usr/sbin/installer -pkg "$work/$1.pkg" -target /
     verify "$1"
+    echo "PASS installed app and receipt $1"
 }
 remove_version() {
     verify "$1"
@@ -42,6 +43,8 @@ install_version 1.0.1
 # Simulate failed post-install health verification and restore the last known package.
 if verify 1.0.0; then exit 1; fi
 remove_version 1.0.1 rejected
+# The previous bundle stays on disk during recovery to catch relocation errors.
 install_version 1.0.0
+[[ "$(plutil -extract CFBundleVersion raw "$work/rejected.app/Contents/Info.plist")" == 1.0.1 ]]
 remove_version 1.0.0 recovered
 echo 'PASS installed versions, receipt checks, recovery by reinstall and removal'
