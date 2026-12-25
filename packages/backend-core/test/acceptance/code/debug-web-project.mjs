@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
 
+const authenticated = process.argv.includes('--authenticated');
+const serviceScope = { sessionId: 'fixture', owner: 'test' };
+const fixtureToken = 'short-lived-browser-fixture';
+if (authenticated) process.env.GAIA_CODE_BROWSER_TOKEN_FIXTURE = fixtureToken;
 const calls = [];
 const api = createServer((req, res) => {
   calls.push({
@@ -17,15 +21,39 @@ const api = createServer((req, res) => {
     authorization: req.headers.authorization,
     cookie: req.headers.cookie,
   });
+  if (authenticated && req.headers.authorization !== 'Bearer ' + fixtureToken) {
+    res.writeHead(401);
+    return res.end();
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ count: calls.length + 2 }));
 });
 const debug = new DebugSession();
 const root = mkdtempSync(join(tmpdir(), 'gaia-web-'));
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+const git = (...args) =>
+  execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  }).trim();
 const entry = 'frontend/index.html';
-const component = 'frontend/src/Counter.tsx';
-const files = {
+const plain = process.argv.includes('--vanilla');
+const component = plain ? 'frontend/src/counter.ts' : 'frontend/src/Counter.tsx';
+const vanillaFiles = {
+  [entry]:
+    '<button id="run" style="width:120px;height:80px">Loading</button><script type="module" src="./src/counter.ts"></script>',
+  [component]: `const button = document.querySelector<HTMLButtonElement>('#run')!;
+button.addEventListener('click', refresh);
+void refresh();
+async function refresh() {
+  const denied = await fetch('/api/count?other=1');
+  const write = await fetch('/api/count', {method: 'POST'});
+  const response = await fetch('/api/count?page=1&size=10', {headers: {Authorization:'must stay in guest'}});
+  const n: number = (await response.json()).count;
+  button.textContent = [n, denied.status, write.status].join(' ');
+}`,
+};
+const reactFiles = {
   [entry]: '<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
   'frontend/src/main.tsx': `import {createRoot} from 'react-dom/client';
 import Counter from './Counter';
@@ -38,7 +66,7 @@ export default function Counter() {
   async function refresh() {
     const denied = await fetch('/api/count?other=1');
     const write = await fetch('/api/count', {method: 'POST'});
-    const response = await fetch('/api/count', {headers: {Authorization:'must stay in guest'}});
+    const response = await fetch('/api/count?page=1&size=10', {headers: {Authorization:'must stay in guest'}});
     const n: number = (await response.json()).count;
     setValue([n, denied.status, write.status].join(' '));
   }
@@ -46,6 +74,7 @@ export default function Counter() {
   return <button onClick={refresh}>{value}</button>;
 }`,
 };
+const files = plain ? vanillaFiles : reactFiles;
 try {
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
   git('init', '-q');
@@ -59,20 +88,45 @@ try {
       revision,
       entry,
       route: '/api/count',
+      url: 'http://127.0.0.1:' + api.address().port + '/unused',
+    },
+    {
+      revision,
+      entry,
+      route: '/api/count?page=1&size=10',
+      ...(authenticated
+        ? {
+            bearer: {
+              ...serviceScope,
+              name: 'FIXTURE',
+              expiresAt: new Date(Date.now() + 120000).toISOString(),
+            },
+          }
+        : {}),
       url: 'http://127.0.0.1:' + api.address().port + '/count',
     },
   ]);
   const source = {
+    serviceScope,
     root,
     revision,
     tree: async () => git('write-tree'),
     files: async () =>
-      Object.keys(files).map((path) => ({ path, mode: '100644', hash: git('rev-parse', ':' + path) })),
+      Object.keys(files).map((path) => ({
+        path,
+        mode: '100644',
+        hash: git('rev-parse', ':' + path),
+      })),
     gitEnv: process.env,
     dockerEnv: process.env,
   };
   const send = (action, args = {}) => debug.request(source, { action, ...args });
-  await send('start', { runtime: 'browser', path: entry, breakpointPath: component, lines: [9] });
+  await send('start', {
+    runtime: 'browser',
+    path: entry,
+    breakpointPath: component,
+    lines: [9],
+  });
   const state = debug.snapshot;
   for (let i = 0; i < 180 && ['starting', 'running'].includes(state.state); i++) await wait(100);
   assert.equal(state.state, 'paused', state.output.slice(-750));
@@ -100,11 +154,16 @@ try {
   }
   assert.equal(state.page, '4 403 405');
   assert.notEqual(before, state.screenshot);
-  const expected = { method: 'GET', path: '/count', authorization: undefined, cookie: undefined };
+  const expected = {
+    method: 'GET',
+    path: '/count',
+    authorization: authenticated ? 'Bearer ' + fixtureToken : undefined,
+    cookie: undefined,
+  };
   assert.deepEqual(calls, [expected, expected]);
   await send('stop');
   console.log(
-    'PASS Chromium sandbox, Vite TSX mapping, locals, GET allowlist, method and query rejection, capture and click',
+    `PASS Chromium sandbox, ${component} mapping, locals, GET allowlist, method and query rejection, capture and click`,
   );
 } finally {
   debug.close();

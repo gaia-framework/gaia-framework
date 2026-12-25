@@ -448,6 +448,16 @@ div.review,
   min-height: 0;
   padding: 10px 0;
 }
+.studio .files .tab-draft {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.studio .files .tab-draft small {
+  flex: 1 1 18rem;
+  padding-inline: 8px;
+  white-space: normal;
+  color: var(--hint);
+}
 .files:has(.editor) .ops {
   padding-inline: 10px;
 }

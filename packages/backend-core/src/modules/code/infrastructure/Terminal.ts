@@ -149,6 +149,7 @@ export class Terminals {
       await lease.debug.request(
         {
           root: repo.root,
+          serviceScope: { sessionId: row.id, owner: row.owner },
           revision: lease.revision,
           files: () => repo.entries(),
           tree: () => repo.tree(),

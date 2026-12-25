@@ -1,3 +1,4 @@
+import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
 import { verification, failuresFirst } from './verification';
 import { MergeDialog } from './components/MergeDialog';
@@ -1010,6 +1011,19 @@ function Studio({
           {interactive && pane === 'Files' && (
             <div className="files">
               <FileTabs model={modelFiles} busy={busy} />
+              {caps?.draftScope && selected.targetId && (
+                <TabDraft
+                  key={id}
+                  api={api}
+                  scope={caps.draftScope}
+                  target={selected.targetId}
+                  id={id}
+                  ready={ready && worktree === 'current'}
+                  buffers={buffers}
+                  restore={restore}
+                  working={working}
+                />
+              )}
               {draft ? (
                 <>
                   <div className="ops">

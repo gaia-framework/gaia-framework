@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { field, requireCode } from './Session.js';
 
+export interface CheckReceipt {
+  sessionId: string;
+  version: number;
+  revision: string;
+  requestId: string;
+}
+
 export interface Organization {
   version: number;
-  linkedChecks?: { sessionId: string; version: number; revision: string; requestId: string }[];
+  linkedChecks?: CheckReceipt[];
+  checkBatch?: CheckReceipt[];
   projects: { id: string; name: string; pinned: boolean }[];
   items: { sessionId: string; pinned: boolean; projectId?: string; archivedVersion?: number }[];
 }
@@ -16,7 +24,28 @@ export function organize(
   requireCode(state.version === input.version, 'Organization changed. Refresh and try again.', 409);
   const { action, pinned } = input;
   const project = state.projects.find((p) => p.id === input.projectId);
-  if (action === 'linkChecks') {
+  if (action === 'saveCheckBatch') {
+    const entries = input.reviews;
+    requireCode(Array.isArray(entries) && entries.length >= 2 && entries.length <= 8);
+    const seen = new Set<string>();
+    // Capture all preconditions before replacing the previous batch. A reviewer
+    // cannot authorize checks against a revision they have never seen.
+    state.checkBatch = entries.map((entry) => {
+      const sessionId = field(entry?.sessionId, 80);
+      requireCode(!seen.has(sessionId));
+      seen.add(sessionId);
+      const row = authorize(sessionId);
+      requireCode(
+        row && row.id === sessionId && row.state === 'review' && !row.queuedPrompt &&
+          row.version === entry.version && row.review && row.review.revision === entry.revision,
+        'A review changed. Refresh the tasks and try again.',
+        409,
+      );
+      return { sessionId, version: row.version, revision: row.review.revision, requestId: randomUUID() };
+    });
+  } else if (action === 'forgetCheckBatch') {
+    delete state.checkBatch;
+  } else if (action === 'linkChecks') {
     const ids = input.sessionIds;
     requireCode(Array.isArray(ids) && ids.length === 2 && ids[0] !== ids[1]);
     state.linkedChecks = ids.map((id) => {

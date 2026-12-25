@@ -83,3 +83,38 @@ Optional administrator policy under `HKLM\SOFTWARE\Policies\GAIA\LocalAgent` use
 ## Removing the helper
 
 Finish work, disconnect and revoke the device and grants through GAIA if no longer wanted. Exit the tray and uninstall **GAIA Local Agent Preview** in Installed apps. Removal clears only the tray's own matching startup entry and installed components. It does not revoke server access, delete grant files, modify repositories or remove either client. Shared or remote sessions remain accessible through a client. Never distribute the unsigned developer build.
+
+## Optional public signing
+
+The release operator needs an approved Azure Artifact Signing public trust
+certificate profile and the Certificate Profile Signer role on that profile.
+Use a dedicated Windows release environment with PowerShell 7, Azure CLI,
+the Windows SDK and the matching x64 Microsoft.Trusted.Signing.Client.
+Verify the NuGet package and keep its dependencies next to the DLL.
+
+Use `Invoke-ArtifactSigning.ps1` on one **unsigned first-party** binary at a
+time, after all executable modifications and before packaging. Use it again
+on the completed MSI. Never overwrite vendor signatures. In PowerShell, with
+the release parameters supplied by your own environment, run
+
+```powershell
+$options = @{
+    SignTool = $env:SIGNTOOL_PATH
+    Dlib = $env:AZURE_SIGNING_DLIB
+    Tenant = $env:AZURE_TENANT_ID
+    Subscription = $env:AZURE_SUBSCRIPTION_ID
+    Endpoint = $env:AZURE_SIGNING_ENDPOINT
+    Account = $env:AZURE_SIGNING_ACCOUNT
+    Profile = $env:AZURE_SIGNING_PROFILE
+    Publisher = $env:AZURE_SIGNING_PUBLISHER
+}
+./Invoke-ArtifactSigning.ps1 @options -File $artifact
+```
+
+This preflight checks the input, Microsoft tools and requested CLI subscription.
+It does not contact the profile or sign. For an approved release, verify the
+active Azure CLI identity and select the same tenant and subscription. Repeat
+with `-Sign` for a billable signature. The script signs a temporary copy and
+checks the timestamp, trust chain and exact publisher simple name before replacing
+the input. Record the final SHA-256 before update metadata or distribution.
+Do not store credentials in release artifacts or source control.

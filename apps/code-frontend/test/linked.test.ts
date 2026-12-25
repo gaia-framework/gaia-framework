@@ -2,7 +2,7 @@ import { pausedSource, scriptAllowed, position } from '../src/debugger.ts';
 import { verification, failuresFirst } from '../src/verification.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidates, available, plan, runLinked } from '../src/linked.ts';
+import { candidates, available, plan, runLinked, pendingChecks, runCheckBatch } from '../src/linked.ts';
 
 const caps = {
   enabled: true,
@@ -160,4 +160,56 @@ test('project stops restore the selected source, never a host or runtime path', 
   for (const path of ['/host/source.cs', '../src/App.tsx', 'node:internal', 'lib.dll', '.git/config']) {
     assert.equal(pausedSource({ ...debug, frames: [{ path }] }), undefined);
   }
+});
+
+test('recover unchanged work across repositories and keep the original request identifiers', async () => {
+  const sessions = Array.from({ length: 6 }, (_, i) => ({ ...row, id: String(i) }));
+  const batch = sessions.map(({ id }) => ({
+    sessionId: id,
+    revision: 'abc',
+    version: 5,
+    requestId: 'original-' + id,
+  }));
+  const grants = { ...caps, checkBatches: true };
+  sessions[0].version++;
+  sessions[2].review = { revision: 'new' };
+  const ops = pendingChecks(batch, sessions, grants);
+  assert.deepEqual(
+    ops.map((item) => item.id),
+    ['1', '3', '4', '5'],
+  );
+  let active = 0,
+    peak = 0;
+  const result = await runCheckBatch(
+    {
+      action: async (id, args) => {
+        assert.equal(args.requestId, 'original-' + id);
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active--;
+        if (id === '3') throw { status: 503 };
+        return sessions[Number(id)];
+      },
+    },
+    ops,
+  );
+  assert.equal(peak, 2);
+  assert.equal(result[1].retry.requestId, 'original-3');
+  assert.deepEqual(
+    result.map((item) => item.state),
+    ['accepted', 'uncertain', 'accepted', 'accepted'],
+  );
+  assert.deepEqual(pendingChecks(batch, sessions, caps), []);
+  assert.deepEqual(pendingChecks([...batch, batch[1]], sessions, grants), []);
+  const denied = await runCheckBatch(
+    {
+      action: async () => {
+        throw { status: 403 };
+      },
+    },
+    ops,
+  );
+  assert.equal(denied.length, 2);
+  await assert.rejects(runCheckBatch({}, [ops[0], ops[0]]));
+  await assert.rejects(runCheckBatch({}, [{ ...ops[0], kind: 'handoff' }]));
 });

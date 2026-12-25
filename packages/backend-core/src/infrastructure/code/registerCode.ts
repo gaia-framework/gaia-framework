@@ -252,6 +252,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             canReview: true,
             projects: true,
             linkedChecks: !!token,
+            checkBatches: !!token,
             ranges: !!token,
             rebase: !!token && grants.some((g) => !!g.interactive && !g.local),
             mergePreview: !!token && grants.some((g) => !!g.interactive && !g.local),
@@ -288,7 +289,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (path === '/projects') {
-          if (post && ['linkChecks', 'unlinkChecks'].includes(body.action))
+          if (post && ['linkChecks', 'unlinkChecks', 'saveCheckBatch', 'forgetCheckBatch'].includes(body.action))
             requireCode(token, 'Pair first', 403);
           if (post && body.action === 'archive') {
             const session = host.read(owner, field(body.sessionId, 80));

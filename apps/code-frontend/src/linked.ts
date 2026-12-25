@@ -103,3 +103,57 @@ export function runLinked(api: Pick<CodeClient, 'action' | 'turn'>, ops: Operati
     throw new Error('Choose distinct tasks for checks or a single handoff.');
   return Promise.all(ops.map((op) => dispatch(api, op)));
 }
+
+export function pendingChecks(
+  batch: NonNullable<Organization['checkBatch']>,
+  rows: CodeSession[],
+  caps: CodeCapabilities,
+) {
+  const operations: Operation[] = [];
+  if (
+    !caps.checkBatches ||
+    batch.length < 2 ||
+    batch.length > 8 ||
+    new Set(batch.map((item) => item.sessionId)).size !== batch.length ||
+    new Set(batch.map((item) => item.requestId)).size !== batch.length
+  )
+    return operations;
+  for (const receipt of batch) {
+    const row = rows.find((item) => item.id === receipt.sessionId);
+    if (
+      !row?.targetId ||
+      !available(row, caps).checks ||
+      !receipt.requestId ||
+      row.version !== receipt.version ||
+      row.review?.revision !== receipt.revision
+    )
+      continue;
+    operations.push({
+      id: row.id,
+      version: receipt.version,
+      targetId: row.targetId,
+      kind: 'checks',
+      revision: receipt.revision,
+      requestId: receipt.requestId,
+    });
+  }
+  return operations;
+}
+
+// Keep the existing two-writer concurrency ceiling for larger selections.
+// The server-issued receipt survives a closed tab or a lost acknowledgement.
+export async function runCheckBatch(api: Pick<CodeClient, 'action' | 'turn'>, ops: Operation[]) {
+  if (
+    ops.length > 8 ||
+    ops.some((op) => op.kind !== 'checks') ||
+    new Set(ops.map((op) => op.id)).size !== ops.length
+  )
+    throw Error('Choose up to eight different tasks for checks.');
+  const results: Result[] = [];
+  for (let i = 0; i < ops.length; i += 2) {
+    const pair = await runLinked(api, ops.slice(i, i + 2));
+    results.push(...pair);
+    if (pair.some((result) => result.state === 'denied')) break;
+  }
+  return results;
+}

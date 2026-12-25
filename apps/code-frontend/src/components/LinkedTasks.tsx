@@ -1,3 +1,4 @@
+import { CheckBatch } from './CheckBatch';
 import { failuresFirst } from '../verification';
 import { useEffect, useRef, useState } from 'react';
 import { FiArrowRight, FiRefreshCw, FiX } from 'react-icons/fi';
@@ -77,8 +78,8 @@ export function LinkedTasks(props: Props) {
         </button>
       </div>
       <p>
-        Compare two worktrees. Each agent runs independently. Only instructions you approve go to the other
-        task.
+        Compare two worktrees or check several tasks together. Each agent works independently. Only approved
+        handoff instructions go to another task.
       </p>
       {!org ? (
         <div role="status">
@@ -131,6 +132,20 @@ export function LinkedTasks(props: Props) {
               ))}
             </select>
           </label>
+          {props.caps.checkBatches && (
+            <CheckBatch
+              key={project}
+              api={api}
+              caps={props.caps}
+              org={org}
+              rows={choices}
+              open={props.open}
+              busy={busy || editing}
+              setBusy={busyState}
+              loaded={loaded}
+              refresh={props.refresh}
+            />
+          )}
           <div className="link-grid">
             {ids.map((id, i) => (
               <label key={i}>

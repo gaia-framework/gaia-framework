@@ -221,6 +221,10 @@ The API checks the current account status, human identity, role, authentication 
 
 **Unsent changes in Code web.** When a pairing ends unexpectedly, the tab hides the workspace and keeps the current prompt and unsaved file buffers in memory. Reconnect from the same tab. The client checks the account and grant scope, the repository and access to the original task before showing the draft. A different scope or a denied task discards it. A connection failure during that check allows another attempt. The original file revision still applies, so reread conflicting edits before saving. Reconnecting never submits the prompt, runs a command or approves publication. Reloading or closing the tab loses the in-memory draft. Explicit disconnect discards it.
 
+**Keeping existing file edits through a reload.** In Files, choose **Keep draft in tab**. The web app keeps one explicit snapshot of changed, existing files per task. Use **Update tab draft** after further editing. Browser storage limits apply. New files, the merge dialog, prompts, commands and approval decisions are excluded. After reloading in the same paired tab, open Files and choose **Restore tab draft**. Restore requires a fresh authorized read of each original file and an exact match of its path, revision and content. It changes only editor buffers. Save each file separately. **Discard tab draft** removes the snapshot and retains open buffers.
+
+The snapshot is encrypted with a key derived from this pairing and task context. It uses session storage on secure origins with Web Crypto. A page script with access to the pairing in that tab can also read its edits. Disconnecting or losing the grant clears these snapshots. Closing the tab or switching browsers is outside this recovery path.
+
 If the connection fails after sending a task, check the session before retrying. In the same tab an unchanged retry retains the request ID and original submission, including the reviewed base or queued attempt. Editing the request or selecting another model creates a new submission. A conflict requires reviewing current state first.
 
 For Google sign-in, register the Assistant origin that renders the sign-in button in the Google web client. A separate Code origin goes in the GAIA pairing configuration. See [Google sign-in setup](../docs/deployment/google-sign-in.md). A Google `400 origin_mismatch` happens before account selection. Check scheme, hostname and port before investigating account permissions.
@@ -563,3 +567,17 @@ a local process does not test loss of the entire host.
 ## Debugging a Windows application
 
 In GAIA Code for Windows, choose **Debug a local Windows app**. This separate desktop flow requires explicit approval, a trusted unpackaged x64 .NET build, matching portable symbols, local source and the supported NetCoreDbg archive. Attach is restricted to the app started from that debugger window. Local builds run with the current Windows user's permissions. A remote request or a model cannot start this desktop debugger. Use the isolated Code debugger for untrusted projects. See the Windows client README for build and adapter requirements.
+
+## Saved check groups
+
+On a server advertising `checkBatches`, open **Linked tasks → Check a group of tasks** in GAIA Code web. Choose two to eight reviews. The server validates all selected versions and revisions before replacing the previous group. The saved group belongs to the current user. It is separate from paired handoffs and is hidden as a whole if a member becomes inaccessible.
+
+The web client sends checks in pairs. An accepted request can still produce a failed test. Open the individual tasks for their results. Closing the app leaves accepted operations running. Resume uses the original request IDs for unchanged reviews only. A changed review requires a fresh selection. Forgetting a group does not cancel work. This is a bounded manual workflow and requires an open client for pending submissions.
+
+## Capturing a review on an isolated Android emulator
+
+On a trusted workstation with the Android capture prerequisites, run
+`node apps/code-frontend/tools/android-check/session.mjs <API-base> <task-id> index.html phone new.png`
+with one fresh pairing code on redirected standard input. Use the full HTTPS URL ending in `/api/v1` or HTTP on loopback. Use `tablet` for the larger layout. Never include the code in the command line, environment, repository or logs.
+
+The tool reads an authorized HTML file up to 256 KiB. It launches a new temporary emulator, then rechecks the task and file before writing the PNG and adjacent JSON receipt. A stale review invalidates the result. Keep both files private. This is a static WebView check without JavaScript, network or access to existing devices. It does not exercise a native APK or upload evidence. For interactive web apps use the sandboxed browser debugger and its [operator-approved service routes](../../apps/workspace-executor/docker/debug/README.md).

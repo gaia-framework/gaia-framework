@@ -21,6 +21,7 @@ export interface CodeExtension {
 
 export interface Organization {
   linkedChecks?: LinkedCheck[];
+  checkBatch?: LinkedCheck[];
   version: number;
   projects: { id: string; name: string; pinned: boolean }[];
   items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
@@ -135,6 +136,7 @@ export interface CodeCapabilities {
   worktreeStatus?: boolean;
   projects?: boolean;
   linkedChecks?: boolean;
+  checkBatches?: boolean;
   ranges?: boolean;
   rebase?: boolean;
   mergePreview?: boolean;
@@ -322,6 +324,7 @@ export class CodeClient {
 
   organization(body?: {
     sessionIds?: string[];
+    reviews?: Omit<LinkedCheck, 'requestId'>[];
     version: number;
     action: string;
     sessionId?: string;

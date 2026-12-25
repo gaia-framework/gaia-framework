@@ -29,15 +29,17 @@ also passed using a native ARM64 Linux container on Apple silicon.
 
 ### Login, logout and second login
 
-On x86-64 use the disposable QEMU guest under `lifecycle`. Supply the absolute
-path to a locally built x86-64 Debian package. The guest boots a real kernel,
+Use the disposable QEMU guest under `lifecycle`. Supply the absolute
+path to a matching Debian package. The default architecture is amd64. The guest boots a real kernel,
 uses PAM and systemd-logind, verifies a new agent process after a second
 login and checks that disabling the user unit stops the process. The dummy
 device points to an unused guest loopback port. This tests service lifecycle,
 not device enrollment. Never run the guest bootstrap on your host.
 
 ```sh
-docker build -t gaia-code-login:qa apps/local-agent/installers/linux/lifecycle
+# Set arch=arm64 for an ARM64 Debian package, or use amd64 for x86-64.
+arch=amd64
+docker build --build-arg GUEST_ARCH="$arch" -t gaia-code-login:qa apps/local-agent/installers/linux/lifecycle
 docker run --rm --network none --mount "type=bind,source=$DEB,target=/qa/test.deb,readonly" gaia-code-login:qa
 ```
 

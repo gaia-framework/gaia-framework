@@ -12,6 +12,7 @@ export const adapters = () => catalog().map((item) => item.descriptor);
 
 export type DebugSource = {
   root: string;
+  serviceScope?: import('./debug/BrowserServices.js').ServiceScope;
   revision: string;
   files: () => Promise<CheckoutEntry[]>;
   tree: () => Promise<string>;
@@ -152,6 +153,7 @@ export class DebugSession {
             },
             restart ? this.current : undefined,
             source.revision,
+            source.serviceScope,
           );
         } catch (error) {
           await cleanup();

@@ -109,26 +109,19 @@ export class Journal {
       organize(state, input, authorize);
       this.db.prepare('INSERT OR REPLACE INTO organizations VALUES(?,?)').run(owner, JSON.stringify(state));
     }
+    const visible = (item: { sessionId: string }) => {
+      try {
+        authorize(item.sessionId);
+        return true;
+      } catch {
+        return false;
+      }
+    };
     return {
       ...state,
-      linkedChecks: state.linkedChecks?.every((item) => {
-        try {
-          authorize(item.sessionId);
-          return true;
-        } catch {
-          return false;
-        }
-      })
-        ? state.linkedChecks
-        : undefined,
-      items: state.items.filter((i) => {
-        try {
-          authorize(i.sessionId);
-          return true;
-        } catch {
-          return false;
-        }
-      }),
+      linkedChecks: state.linkedChecks?.every(visible) ? state.linkedChecks : undefined,
+      checkBatch: state.checkBatch?.every(visible) ? state.checkBatch : undefined,
+      items: state.items.filter(visible),
     };
   }
 

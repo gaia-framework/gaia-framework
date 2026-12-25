@@ -75,6 +75,12 @@ The base image provides Vite and React. For other imports, build a dedicated der
 }
 ```
 
+An application can also use an exact query such as `/api/count?page=1&size=10`.
+Map this string to a fixed upstream path. The guest must supply the same
+keys, values and order. There are no wildcards. Up to eight distinct
+ASCII key/value pairs are supported without URL encoding. Never use secrets
+in these selectors. Nothing from the query is appended to the upstream URL.
+
 The guest never receives a host network connection. For a live read-only dependency, the operator can set `GAIA_CODE_DEBUG_BROWSER_ROUTES` to a JSON array on the debugger host. Each mapping must match the exact checkout revision and entry. Use only endpoints returning public or disposable data safe for any user with the same checkout, including the model if given debugging consent. A new revision requires a new mapping. For example, substitute the complete checkout tree ID below.
 
 ```json
@@ -88,7 +94,24 @@ The guest never receives a host network connection. For a live read-only depende
 ]
 ```
 
-Vite forwards a matching GET through the adapter to the host. The host requests only the fixed HTTPS endpoint or a loopback HTTP test service. No caller cookies, credentials, body, redirects or query strings are forwarded. The response must be JSON of at most 128 KiB. Each debugger launch allows 32 requests, up to four concurrent, with a four-second timeout. Unlisted API routes are denied. This does not support arbitrary proxies, authenticated backends, writes or a general-purpose network connection.
+Vite forwards a matching GET through the adapter to the host. The host requests only the fixed HTTPS endpoint or a loopback HTTP test service. No caller cookies, credentials, body, redirects or query strings are forwarded. The response must be JSON of at most 128 KiB. Each debugger launch allows 32 requests, up to four concurrent, with a four-second timeout. Unlisted API routes are denied. A route can include up to eight exact, distinct query selectors (for example `/api/count?page=1&size=10`). Query selectors never become upstream parameters. The URL remains fixed. Writes and general network access are disabled.
+
+For a service that requires authentication, add this optional property to **one** trusted route, replacing every placeholder:
+
+```json
+{
+  "bearer": {
+    "name": "COUNT_QA",
+    "sessionId": "EXACT_CODE_TASK_ID",
+    "owner": "EXACT_TASK_OWNER_ID",
+    "expiresAt": "REPLACE_WITH_SHORT_UTC_EXPIRY"
+  }
+}
+```
+
+Provide the scoped read-only credential through `GAIA_CODE_BROWSER_TOKEN_COUNT_QA` on the debugger host. Keep it out of the JSON, guest, repository and launch arguments. The managed backend supplies the owner and task from its authorized session. Launches without that scope cannot see the route. The host checks the expiry again on each read and rejects a direct token echo. Never point this at endpoints that echo headers, return private records or mutate state on GET. All response data is visible to the untrusted project. Restrict credentials and responses to synthetic QA data, prefer HTTPS, and revoke at the provider to end access immediately. Restart the executor after deployment configuration changes.
+
+Run `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated` from a configured checkout for the synthetic React service test. The test requires the pinned browser image and sandbox policy. It does not access a production account.
 
 ## Authorization and isolation
 
@@ -107,6 +130,7 @@ With the libraries built, run the following tests from the repository root. The 
 node packages/backend-core/test/acceptance/code/debug-matrix.mjs
 node packages/backend-core/test/acceptance/code/debug-project.mjs
 node packages/backend-core/test/acceptance/code/debug-web-project.mjs
+node packages/backend-core/test/acceptance/code/debug-web-project.mjs --vanilla
 node packages/backend-core/test/acceptance/code/debug-adapters.mjs
 GAIA_CODE_TEST_LOCAL_DEBUG=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```

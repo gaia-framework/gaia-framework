@@ -1,4 +1,4 @@
-import { BrowserServices } from './BrowserServices.js';
+import { BrowserServices, type ServiceScope } from './BrowserServices.js';
 import { randomInt } from 'node:crypto';
 import { allowedPath, field, requireCode } from './Guard.js';
 import { DapChannel, type Packet } from './DapChannel.js';
@@ -83,9 +83,10 @@ export class Debugger {
     private readonly ended?: () => void,
     previous?: Debugger,
     revision?: string,
+    scope?: ServiceScope,
   ) {
     const { runtime, path, mode } = launchSettings(input);
-    if (runtime === 'browser' && revision) this.browser = new BrowserServices(revision, path);
+    if (runtime === 'browser' && revision) this.browser = new BrowserServices(revision, path, scope);
     this.test = mode === 'test';
     this.requested =
       previous?.requested.slice() ??

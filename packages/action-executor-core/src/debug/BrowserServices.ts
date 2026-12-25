@@ -1,14 +1,35 @@
 import { requireCode } from './Guard.js';
 
+// Match the original request target exactly. Query values are selectors for
+// operator-configured routes and are never copied into the upstream URL.
+function validRoute(route: unknown): route is string {
+  if (typeof route !== 'string' || route.length > 256) return false;
+  const [path, query, extra] = route.split('?');
+  if (extra !== undefined || !/^\/api\/[\w-]+(?:\/[\w-]+)*$/.test(path)) return false;
+  if (query === undefined) return true;
+  const keys = new Set<string>();
+  const pairs = query.split('&');
+  if (pairs.length > 8) return false;
+  return pairs.every((pair) => {
+    const match = /^([\w.-]+)=([\w.~-]+)$/.exec(pair);
+    if (!match || keys.has(match[1])) return false;
+    keys.add(match[1]);
+    return true;
+  });
+}
+
+export type ServiceScope = { sessionId: string; owner: string };
+type Route = { endpoint: URL; grant?: { variable: string; expires: number } };
+
 // Only operators choose a URL. A project can request one named route, but
 // cannot provide headers, redirect the request, or append query parameters.
 export class BrowserServices {
-  private readonly endpoints = new Map<string, URL>();
+  private readonly endpoints = new Map<string, Route>();
   private readonly closing = new AbortController();
   private remaining = 32;
   private pending = 0;
 
-  constructor(revision: string, entry: string) {
+  constructor(revision: string, entry: string, scope?: ServiceScope) {
     const config = process.env.GAIA_CODE_DEBUG_BROWSER_ROUTES;
     if (!config) return;
     try {
@@ -16,6 +37,23 @@ export class BrowserServices {
       if (!Array.isArray(rules) || rules.length > 64) throw Error();
       for (const rule of rules) {
         if (rule.revision !== revision || rule.entry !== entry) continue;
+        let grant: Route['grant'];
+        if (rule.bearer !== undefined) {
+          const { sessionId, owner, name, expiresAt } = rule.bearer;
+          if (!scope || scope.sessionId !== sessionId || scope.owner !== owner) continue;
+          if (
+            !sessionId ||
+            !owner ||
+            typeof name !== 'string' ||
+            !/^[A-Z][A-Z0-9_]{0,47}$/.test(name) ||
+            typeof expiresAt !== 'string' ||
+            !Number.isFinite(Date.parse(expiresAt))
+          )
+            throw Error();
+          const expires = Date.parse(expiresAt);
+          if (expires <= Date.now()) continue;
+          grant = { variable: 'GAIA_CODE_BROWSER_TOKEN_' + name, expires };
+        }
         const endpoint = new URL(rule.url);
         const local = endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(endpoint.hostname);
         if (
@@ -24,13 +62,11 @@ export class BrowserServices {
           endpoint.password ||
           endpoint.search ||
           endpoint.hash ||
-          typeof rule.route !== 'string' ||
-          !/^\/api\/[\w-]+(?:\/[\w-]+)*$/.test(rule.route) ||
-          rule.route.length > 256 ||
+          !validRoute(rule.route) ||
           this.endpoints.has(rule.route)
         )
           throw Error();
-        this.endpoints.set(rule.route, endpoint);
+        this.endpoints.set(rule.route, { endpoint, grant });
       }
     } catch {
       throw Error('Invalid browser service policy');
@@ -46,9 +82,9 @@ export class BrowserServices {
   }
 
   async read(route: unknown) {
-    const endpoint = typeof route === 'string' && this.endpoints.get(route);
+    const service = typeof route === 'string' && this.endpoints.get(route);
     requireCode(
-      endpoint && this.remaining > 0 && this.pending < 4 && !this.closing.signal.aborted,
+      service && this.remaining > 0 && this.pending < 4 && !this.closing.signal.aborted,
       'Browser service unavailable',
       403,
     );
@@ -56,9 +92,20 @@ export class BrowserServices {
     this.pending++;
     const cancel = new AbortController();
     try {
+      const { endpoint, grant } = service;
+      const headers: Record<string, string> = { accept: 'application/json' };
+      const token = grant ? process.env[grant.variable] : undefined;
+      if (grant) {
+        requireCode(
+          grant.expires > Date.now() && token && /^[A-Za-z0-9._~+/-]{16,4096}={0,2}$/.test(token),
+          'Browser service unavailable',
+          403,
+        );
+        headers.authorization = 'Bearer ' + token;
+      }
       const response = await fetch(endpoint, {
         method: 'GET',
-        headers: { accept: 'application/json' },
+        headers,
         redirect: 'error',
         credentials: 'omit',
         signal: AbortSignal.any([cancel.signal, this.closing.signal, AbortSignal.timeout(4000)]),
@@ -77,7 +124,24 @@ export class BrowserServices {
         chunks.push(chunk);
       }
       const json = Buffer.concat(chunks).toString('utf8');
-      JSON.parse(json);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(json);
+      } catch {
+        // Never let a parser diagnostic include part of an upstream response.
+        throw Error('Invalid browser service response');
+      }
+      // An authenticated route must return only data safe for the guest.
+      if (grant) {
+        requireCode(
+          grant.expires > Date.now() &&
+            process.env[grant.variable] === token &&
+            !json.includes(token!) &&
+            !JSON.stringify(parsed).includes(token!),
+          'Browser service unavailable',
+          403,
+        );
+      }
       return { json };
     } finally {
       cancel.abort();

@@ -3,13 +3,19 @@
 set -eu
 test -f /.dockerenv && test -f /qa/test.deb || exit 64
 cd /guest
-test -f boot/vmlinuz-*-cloud-amd64 || exit 64
+arch=$(dpkg-deb -f /qa/test.deb Architecture)
+case "$arch" in
+  amd64) emulator=(qemu-system-x86_64); tty=ttyS0 ;;
+  arm64) emulator=(qemu-system-aarch64 -machine virt -cpu cortex-a72); tty=ttyAMA0 ;;
+  *) exit 64 ;;
+esac
+test -f boot/vmlinuz-*-cloud-"$arch" || exit 64
 mountpoint -q dev && exit 1
 cp /qa/test.deb /guest/test.deb
 chroot . dpkg -i /test.deb
 chroot . useradd -m -s /bin/bash testuser
-mkdir -p etc/systemd/system/serial-getty@ttyS0.service.d home/testuser/.config/systemd/user/default.target.wants home/testuser/.config/gaia-code
-cat > etc/systemd/system/serial-getty@ttyS0.service.d/qa.conf <<'END'
+mkdir -p "etc/systemd/system/serial-getty@$tty.service.d" home/testuser/.config/systemd/user/default.target.wants home/testuser/.config/gaia-code
+cat > "etc/systemd/system/serial-getty@$tty.service.d"/qa.conf <<'END'
 [Service]
 ExecStart=
 ExecStart=-/sbin/agetty --autologin testuser --noclear %I 115200 linux
@@ -38,7 +44,7 @@ systemctl --user --no-pager status gaia-code-agent || :
 pid=$(systemctl --user show gaia-code-agent -p MainPID --value)
 test "$pid" -gt 1
 if [ -f ~/prev ]; then
-  ! kill -0 "$(cat ~/prev)" 2>/dev/null
+  if kill -0 "$(cat ~/prev)" 2>/dev/null; then exit 1; fi
   test "$(cat ~/prev)" != "$pid"
   systemctl --user disable --now gaia-code-agent
   test "$(systemctl --user show gaia-code-agent -p MainPID --value)" = 0
@@ -56,12 +62,12 @@ chown -R 1000:1000 home/testuser
 cd /
 truncate -s 2600M /disk
 mkfs.ext4 -q -d /guest /disk
-timeout 260 qemu-system-x86_64 -accel tcg -smp 2 -m 1100 \
+timeout 420 "${emulator[@]}" -accel tcg -smp 2 -m 1100 \
   -kernel /guest/boot/vmlinuz-* -initrd /guest/boot/initrd.img-* \
   -drive file=/disk,format=raw,if=virtio \
-  -append 'root=/dev/vda rw console=ttyS0 quiet systemd.show_status=false' \
+  -append "root=/dev/vda rw console=$tty quiet systemd.show_status=false" \
   -nographic -no-reboot -nic none > /serial.log 2>&1 || { tail -50 /serial.log; exit 1; }
 
 grep -q '^first login passed' /serial.log
 grep -q '^PASS second login and disable' /serial.log
-echo 'PASS Debian systemd user service started, logged out, restarted on login and disabled.'
+echo "PASS Debian $arch systemd user service started, logged out, restarted on login and disabled."
