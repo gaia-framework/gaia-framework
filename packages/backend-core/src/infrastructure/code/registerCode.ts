@@ -6,6 +6,8 @@ import type { AuthenticatedRequest } from '../../shared/types/authTypes.js';
 import type { AuthorizationSessionService } from '../../modules/auth/application/services/sessions/AuthorizationSessionService.js';
 import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
 import { codeObservation } from './CodeObservation.js';
+import { WorkflowRunner } from '../../modules/code/application/WorkflowRunner.js';
+import { WorkflowStore } from '../../modules/code/infrastructure/WorkflowStore.js';
 import { CodeAutomation } from '../../modules/code/application/CodeAutomation.js';
 import { approvedRoutines } from '../../modules/code/domain/Routine.js';
 import { RoutineStore } from '../../modules/code/infrastructure/RoutineStore.js';
@@ -63,7 +65,24 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     requireCode(current.version === row.version && current.pushed === data.sha, 'Publication changed', 409);
     return data;
   }
-  const automation = new CodeAutomation(new RoutineStore(host.journal.db), {
+  const routines = new RoutineStore(host.journal.db);
+  const workflows = new WorkflowRunner(new WorkflowStore(host.journal.db), {
+    latest: (owner, id, revision) => routines.recent(owner, id, revision)[0],
+    authority,
+    read: (owner, id) => host.read(owner, id),
+    hash: digest,
+    write: (work) => host.write(work),
+    catalog: (owner) => approvedRoutines(host.config(), owner, host.models(), digest),
+    launch: (owner, routine, requestId) =>
+      host.mutate(owner, undefined, 'create', {
+        targetId: routine.targetId,
+        model: routine.model,
+        prompt: routine.prompt,
+        requestId,
+      }, true, routine),
+  });
+  const automation = new CodeAutomation(routines, {
+    workflows,
     authority,
     read: (owner, id) => host.read(owner, id),
     hash: digest,
@@ -173,6 +192,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           (body.allowDebug === true ||
             (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
             path === '/pairings' ||
+            (path === '/workflow' && !body.cancel) ||
             (path === '/schedules' && !body.cancel) ||
             (path.endsWith('/actions') && ['commit', 'push', 'draft', 'restore'].includes(body.action)));
         const recheck = async () => {
@@ -221,6 +241,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           send({ code, expiresAt });
           return;
         }
+        if (path === '/workflow') {
+          requireCode(token, 'Pair first', 403);
+          send(workflows.request(owner, digest(token), post ? body : undefined));
+          return;
+        }
         if (path === '/routines') {
           res.status(post ? 202 : 200);
           send(post ? await automation.run(owner, body, !!token) : automation.list(owner));
@@ -247,6 +272,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             statusWorkflows: statusTools && config?.getOptionalBoolean('workflows.enabled') !== false,
             ci: grants.some((g) => !!g.github),
             routines: automation.available(owner),
+            workflows: !!token && automation.available(owner),
             vt: !!token && targets.some((t) => t.interactive && t.shell),
             canCreate: true,
             canReview: true,

@@ -13,6 +13,7 @@ type Store = {
 };
 
 type Services = {
+  workflows?: { start(server: { once(event: 'close', listener: () => void): unknown }): void };
   read?(owner: string, id: string): Task;
   catalog(owner: string): ApprovedRoutine[];
   authority(owner: string): Promise<string>;
@@ -171,6 +172,7 @@ export class CodeAutomation {
   }
 
   start(server: { once(event: 'close', listener: () => void): unknown }) {
+    this.services.workflows?.start(server);
     const check = () => void this.tick().catch(() => console.warn('Code schedule scan unavailable'));
     const timer = setInterval(check, 30000);
     timer.unref();

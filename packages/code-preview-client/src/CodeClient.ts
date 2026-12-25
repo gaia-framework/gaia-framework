@@ -108,6 +108,16 @@ export interface CodeRoutine {
   schedule?: { id: string; nextAt: string; intervalMinutes: number; remaining: number };
 }
 
+export type WorkflowStep = Pick<CodeRoutine, 'id' | 'revision'> & { after: string[] };
+export interface CodeWorkflow {
+  id: string;
+  state: 'running' | 'complete' | 'cancelled' | 'blocked';
+  steps: (WorkflowStep & {
+    state: 'waiting' | 'running' | 'passed' | 'failed' | 'blocked';
+    taskId?: string;
+  })[];
+}
+
 export interface HostedChecks {
   sha: string;
   state: 'pending' | 'passed' | 'failed' | 'unknown';
@@ -117,6 +127,7 @@ export interface HostedChecks {
 
 export interface CodeCapabilities {
   routines?: boolean;
+  workflows?: boolean;
   chatDelegation?: boolean;
   statusTools?: boolean;
   statusAlerts?: boolean;
@@ -350,6 +361,10 @@ export class CodeClient {
 
   discussion(id: string, body?: { question: string; requestId: string }) {
     return this.read<Discussion>(sessionPath(id) + '/side', body);
+  }
+
+  workflow(input?: { requestId: string; steps: WorkflowStep[] } | { cancel: string }) {
+    return this.read<{ workflow?: CodeWorkflow }>('/code/workflow', input);
   }
 
   routines() {

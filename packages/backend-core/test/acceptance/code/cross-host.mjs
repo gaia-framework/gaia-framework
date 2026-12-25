@@ -11,6 +11,8 @@ import { resolve } from 'node:path';
 import { Coordinator } from '../../../build/src/modules/code/infrastructure/Coordinator.js';
 import { Journal } from '../../../build/src/modules/code/infrastructure/Journal.js';
 
+import { WorkflowStore } from '../../../build/src/modules/code/infrastructure/WorkflowStore.js';
+
 const step = process.argv[2];
 assert.ok(['seed', 'blocked', 'resume', 'stale', 'verify', 'degraded'].includes(step));
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -91,6 +93,7 @@ if (step === 'degraded') {
           input,
           windowsHide: true,
         }).trim();
+      const workflows = new WorkflowStore(journal.db);
       await lease.replica.attach(journal.db);
       if (step === 'seed') {
         await lease.replica.write(async () => {
@@ -99,6 +102,21 @@ if (step === 'degraded') {
           git(['update-ref', 'refs/qa/review', oid]);
           journal.reserve('owner', 'draft', cluster, 'session');
           journal.finish('owner', 'draft', { revision: oid });
+          workflows.create(
+            {
+              owner: 'owner',
+              id: cluster,
+              state: 'running',
+              expires: Date.now() + 3600000,
+              grant: 'fixture',
+              steps: [
+                { id: 'build', revision: 'v1', after: [], operation: 'draft', state: 'running' },
+                { id: 'review', revision: 'v1', after: ['build'], operation: 'resumed', state: 'waiting' },
+              ],
+            },
+            'workflow-request',
+            cluster,
+          );
         });
         console.log('READY');
         // Keep the live lease until the independent host probes it.
@@ -136,14 +154,23 @@ if (step === 'degraded') {
           id: 'session',
           result: { revision: oid },
         });
+        const plan = workflows.prior('owner', 'workflow-request', cluster);
+        assert.equal(plan.id, cluster);
+        assert.equal(workflows.receipt('owner', plan.steps[0].operation), 'session');
         if (step === 'resume')
           await lease.replica.write(async () => {
+            assert.equal(plan.steps[1].state, 'waiting');
+            plan.steps[0].state = 'passed';
+            plan.steps[1].state = 'running';
+            workflows.save(plan);
             const updated = git(['hash-object', '-w', '--stdin'], 'resumed edit\n');
             git(['update-ref', 'refs/qa/resumed', updated]);
             journal.reserve('owner', 'resumed', cluster, 'session');
             journal.finish('owner', 'resumed', { revision: updated });
           });
         if (step === 'verify') {
+          assert.equal(plan.steps[1].state, 'running');
+          assert.equal(workflows.receipt('owner', plan.steps[1].operation), 'session');
           const resumed = git(['rev-parse', 'refs/qa/resumed']);
           assert.equal(git(['cat-file', 'blob', resumed]), 'resumed edit');
           assert.equal(journal.prior('owner', 'resumed', cluster).result.revision, resumed);

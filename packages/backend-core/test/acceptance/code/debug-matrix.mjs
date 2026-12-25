@@ -55,8 +55,28 @@ const tests = {
     5,
   ],
 };
+tests['dotnet-release'] = tests.dotnet;
+
+const buttonScript = [
+  'const button = document.createElement("button");',
+  'const n = 3;',
+  'button.textContent = String(n);',
+  'button.onclick = () => { button.textContent = "Fixed"; };',
+  'document.body.appendChild(button);',
+].join('\n');
+
 const extraEntries = {
-  cpp: [['demo.c', '#include<stdio.h>\nint main(){\n int n=3;\n printf("%d",n);\n}\n', 4]],
+  node: ['.cjs', '.mjs'].map((ext) => ['demo' + ext, fixtures.node[1], 2]),
+  browser: [
+    ['App.jsx', fixtures.browser[1].replace('n:number', 'n'), 4],
+    ['demo.js', buttonScript, 3],
+    ['demo.ts', buttonScript, 3],
+  ],
+  cpp: [
+    ['demo.c', '#include<stdio.h>\nint main(){\n int n=3;\n printf("%d",n);\n}\n', 4],
+    ['demo.cc', fixtures.cpp[1], 4],
+    ['demo.cxx', fixtures.cpp[1], 4],
+  ],
   typescript: ['.cts', '.mts', '.tsx'].map((ext) => [
     'demo' + ext,
     'const n:number=3;\nconsole.log(n);\n',

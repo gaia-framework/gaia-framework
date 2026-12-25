@@ -68,9 +68,10 @@ try {
     [IO.File]::Copy($artifact.FullName, $copy)
     & $tool.FullName sign /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $library.FullName /dmdf $metadata $copy
     if ($LASTEXITCODE -ne 0) { throw 'Artifact Signing failed.' }
-    & $tool.FullName verify /pa /all /v $copy
-    if ($LASTEXITCODE -ne 0) { throw 'WinTrust verification failed.' }
     $signature = Get-AuthenticodeSignature -LiteralPath $copy
+    & "$PSScriptRoot/Test-PublisherSubject.ps1" -Subject $signature.SignerCertificate.SubjectName
+    & $tool.FullName verify /pa /all $copy
+    if ($LASTEXITCODE -ne 0) { throw 'WinTrust verification failed.' }
     if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
         $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $Publisher) {
         throw 'Unexpected publisher, missing timestamp or invalid signature.'

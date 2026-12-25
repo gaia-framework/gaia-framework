@@ -1,7 +1,7 @@
 import { BrowserServices, type ServiceScope } from './BrowserServices.js';
 import { randomInt } from 'node:crypto';
 import { allowedPath, field, requireCode } from './Guard.js';
-import { DapChannel, type Packet } from './DapChannel.js';
+import { AdapterDeclined, DapChannel, type Packet } from './DapChannel.js';
 import { buildArgs, configuration, launchSettings } from './DebugAdapters.js';
 import { docker } from './Guard.js';
 
@@ -69,6 +69,8 @@ export class Debugger {
   private epoch = 0;
   private requested: ReturnType<typeof points>;
   private watchNames = new Set<string>();
+  private localsUnavailable = false;
+  private warnedAboutLocals = false;
   private variables = new Set<number>();
   private readonly browser?: BrowserServices;
   private port: number;
@@ -114,12 +116,17 @@ export class Debugger {
     const { runtime, path } = this.snapshot;
     const build = buildArgs(runtime, path, this.test);
     if (build) {
-      const result = await docker(['exec', '-e', 'HOME=/tmp', this.container, ...build]);
+      let result = await docker(['exec', '-e', 'HOME=/tmp', this.container, ...build]);
       if (runtime.startsWith('dotnet') && !path.endsWith('.dll')) {
-        this.assembly = result.match(/\nGAIA_OUTPUT=([^/\\\r\n]+\.dll)$/)?.[1];
-        requireCode(this.assembly, 'Missing executable output', 422);
+        const marker = /\nGAIA_OUTPUT=([^/\\\r\n]+\.dll)$/.exec(result);
+        requireCode(marker, 'Missing executable output', 422);
+        this.assembly = marker[1];
+        result = result.slice(0, marker.index);
       }
-      if (result.length) this.snapshot.output = text(result.toString());
+      // Keep the adapter's assembly name out of the console and separate build
+      // diagnostics from the program's first line, even for a truncated build.
+      const diagnostics = text(result).trimEnd();
+      if (diagnostics) this.snapshot.output = diagnostics + '\n';
     }
     if (!this.done) await this.connect();
   }
@@ -131,6 +138,7 @@ export class Debugger {
   private clear() {
     this.epoch++;
     this.variables.clear();
+    this.localsUnavailable = false;
     Object.assign(this.snapshot, {
       line: undefined,
       frameId: undefined,
@@ -348,7 +356,24 @@ export class Debugger {
     const local =
       scopes.find((scope) => scope.presentationHint === 'locals' || /^(local|arguments)/i.test(scope.name)) ??
       scopes[0];
-    const variables = local ? await this.children(channel, local.variablesReference, epoch) : [];
+    // Optimized .NET frames can have usable source and stack information
+    // while the adapter rejects a locals request. Preserve the stopped frame.
+    let variables: Variable[] = [];
+    if (local) {
+      try {
+        variables = await this.children(channel, local.variablesReference, epoch);
+      } catch (error) {
+        if (epoch !== this.epoch) return;
+        if (this.snapshot.runtime !== 'dotnet-release' || !(error instanceof AdapterDeclined)) throw error;
+        this.localsUnavailable = true;
+        if (!this.warnedAboutLocals) {
+          this.warnedAboutLocals = true;
+          this.snapshot.output = (
+            this.snapshot.output + '\nGAIA Code: Locals unavailable for this Release frame. Try a Debug build.\n'
+          ).slice(-16000);
+        }
+      }
+    }
     let exception: string | undefined;
     if (reason === 'exception') {
       const info = await channel
@@ -395,7 +420,8 @@ export class Debugger {
         value = group.find((v) => v.name === part);
       }
       if (epoch !== this.epoch) return;
-      watches.push({ name, value: value?.value ?? 'Out of scope', reference: value?.reference });
+      const missing = this.localsUnavailable ? 'Locals unavailable' : 'Out of scope';
+      watches.push({ name, value: value?.value ?? missing, reference: value?.reference });
     }
     this.snapshot.watches = watches;
   }

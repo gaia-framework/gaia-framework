@@ -25,6 +25,10 @@ export function Shell({
   const output = useRef<HTMLPreElement>(null);
   const id = terminal?.id;
   const sessionId = session.id;
+  const projectFiles = useCallback(
+    (query: string, cursor?: string, signal?: AbortSignal) => api.filePage(sessionId, query, cursor, signal),
+    [api, sessionId],
+  );
   const readSource = useCallback(
     async (path: string) => (await api.file(sessionId, path)).content,
     [api, sessionId],
@@ -129,7 +133,7 @@ export function Shell({
                   key={terminal.id}
                   adapters={terminal.adapters}
                   task={sessionId}
-                  projectFiles={async (query) => (await api.filePage(sessionId, query)).files}
+                  projectFiles={projectFiles}
                   debug={terminal.debug}
                   read={session.review?.revision === terminal.revision ? readSource : undefined}
                   busy={busy || !!line}

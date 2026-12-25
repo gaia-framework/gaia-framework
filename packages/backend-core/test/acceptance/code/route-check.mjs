@@ -1,0 +1,71 @@
+// Probe only anonymous routes. Never read browser state, fetch response bodies or follow redirects.
+import { request } from 'node:https';
+
+function parseEndpoint(value) {
+  const url = URL.parse(value);
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw Error('Use HTTPS URLs without credentials, queries or fragments.');
+  }
+  return url;
+}
+
+function probe(url, origin, { ca, lookup }) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      url,
+      {
+        ca,
+        lookup,
+        agent: false,
+        minVersion: 'TLSv1.2',
+        rejectUnauthorized: true,
+        headers: { origin },
+        signal: AbortSignal.timeout(15000),
+      },
+      (response) => {
+        const { statusCode, headers } = response;
+        response.destroy();
+        const cors =
+          url.origin === origin ||
+          (headers['access-control-allow-origin'] === origin &&
+            headers['access-control-allow-credentials'] === 'true');
+        resolve({ statusCode, cors });
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+export async function checkRoutes(api, frontend, transport = {}) {
+  const base = parseEndpoint(api);
+  const web = parseEndpoint(frontend);
+  if (web.pathname !== '/') throw Error('Provide just the frontend origin.');
+  const failures = [];
+  for (const route of ['/auth/verify', '/code/capabilities']) {
+    const url = new URL(base);
+    url.pathname = base.pathname.replace(/\/+$/, '') + route;
+    const { statusCode, cors } = await probe(url, web.origin, transport);
+    console.log(route, statusCode, cors ? 'origin accepted' : 'credentialed origin missing');
+    if (statusCode !== 401) failures.push(route + ' expected HTTP 401, received ' + statusCode);
+    if (!cors) failures.push(route + ' needs credentialed CORS for the specified origin');
+  }
+  if (failures.length) throw Error(failures.join('\n'));
+}
+
+if (import.meta.main) {
+  try {
+    await checkRoutes(...process.argv.slice(2, 4));
+    console.log('PASS anonymous route checks. Authenticated MFA and pairing still need testing.');
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

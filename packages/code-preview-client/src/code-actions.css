@@ -77,6 +77,36 @@ dialog.gc-routines {
   white-space: pre-wrap;
   margin-top: 8px;
 }
+
+.gc-routines .gc-switch,
+.gc-routines .gc-flow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.gc-routines .gc-switch {
+  padding: 12px 21px 0;
+}
+.gc-routines .gc-switch button[aria-pressed="true"] {
+  background: var(--gc-surface);
+  border-color: currentColor;
+}
+.gc-routines .gc-flow-row {
+  justify-content: space-between;
+}
+.gc-routines .gc-flow {
+  overflow-wrap: anywhere;
+}
+.gc-routines .gc-flow fieldset {
+  min-width: 0;
+  margin: 8px 0 0;
+  border: 1px solid var(--gc-edge);
+  border-radius: 8px;
+}
+.gc-routines .gc-flow legend {
+  font-size: 13px;
+}
 .gc-routines .gc-brief span,
 .gc-routines .gc-body > p {
   color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));

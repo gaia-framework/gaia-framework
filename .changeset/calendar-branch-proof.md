@@ -20,3 +20,11 @@ Add optional isolated debug adapters, per-turn debugging consent and browser evi
 Support separate program and breakpoint files for project debugging. Require verified Chromium sandboxing and allow optional read-only JSON routes scoped to a specific revision and HTML entry.
 
 Add optional saved Code check groups and tightly scoped, read-only browser debugger service routes. Include a Windows release signing preflight for the Local Agent.
+
+Add paired Code workflows with reviewed dependencies, bounded parallel launches, cancellation and recovery from task receipts.
+
+Preserve the selected file contents when a single side renames a file during branch replay. Browse repository files for debugger entry points and project breakpoints.
+
+Omit street address and postal code from the Windows Public Trust profile template and check the signed certificate before replacing a release file.
+
+Keep optimized .NET debugging usable when the adapter declines locals, block stale indirect workflow dependencies and verify signed Windows installer payloads. Allow separate Local Agent build directories for installer rehearsals.

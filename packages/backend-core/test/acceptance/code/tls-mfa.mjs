@@ -9,6 +9,7 @@ import { request } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { URI } from 'otpauth';
+import { checkRoutes } from './route-check.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'gaia-code-mfa-'));
 const web = 'https://assistant.gaia.test';
@@ -132,6 +133,15 @@ try {
     call('/auth/capabilities', undefined, {}, true, 'wrong.gaia.test'),
     (e) => e.code === 'ERR_TLS_CERT_ALTNAME_INVALID',
   );
+  const loopback = {
+    ca,
+    lookup(name, options, callback) {
+      assert.equal(name, hostname);
+      if (options.all) callback(null, [{ address: '127.0.0.1', family: 4 }]);
+      else callback(null, '127.0.0.1', 4);
+    },
+  };
+  await checkRoutes('https://' + hostname + ':' + port + '/api/v1/', web, loopback);
   const baseline = session(await call('/auth/login', password));
   assert.equal((await call('/code/pairings', {}, baseline)).status, 403);
   const enrollment = (await call('/auth/totp/enrollment/start', {}, baseline)).data;

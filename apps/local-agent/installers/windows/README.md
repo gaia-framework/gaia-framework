@@ -1,6 +1,6 @@
 # Windows Local Agent Preview
 
-This developer build packages the existing Windows Node SEA and a self-contained .NET 10 desktop tray as a separate per-user x64 MSI. It leaves the Assistant-owned helper and the current signed ZIP release flow unchanged. The preview is unsigned. Use only a local build you control. This MSI has no publishing or automatic installation step.
+This developer build packages the existing Windows Node SEA and a self-contained .NET 10 desktop tray as a separate per-user x64 MSI. It leaves the Assistant-owned helper and the current signed ZIP release flow unchanged. Local builds are unsigned by default. Use only a local build you control. This MSI has no publishing or automatic installation step.
 
 ## Build and test without installing
 
@@ -92,6 +92,27 @@ Use a dedicated Windows release environment with PowerShell 7, Azure CLI,
 the Windows SDK and the matching x64 Microsoft.Trusted.Signing.Client.
 Verify the NuGet package and keep its dependencies next to the DLL.
 
+### Public certificate privacy
+
+Use the organization's verified business address for identity validation. Once
+the identity is approved, create the Public Trust profile in the same subscription.
+Leave **Include street address** and **Include postal code** unchecked and inspect
+the certificate subject preview. The validation record can still contain both fields.
+
+[PublicTrustProfile.json](PublicTrustProfile.json) defines the profile with both
+fields disabled. Supply the existing account name, a new profile name and the
+approved identity validation ID as deployment parameters. Use the signing
+account's resource group and incremental mode. Review the deployment preview
+before creating a profile. The template does not create the account, submit
+validation, accept legal terms or grant access.
+
+Run `./Test-SigningPrivacy.ps1` offline to check the template and certificate
+subject filter. The signing helper checks the leaf certificate by attribute ID
+before replacing any file. A rejected signature can still consume quota. Fix the
+profile before retrying.
+
+### Sign and verify release files
+
 Use `Invoke-ArtifactSigning.ps1` on one **unsigned first-party** binary at a
 time, after all executable modifications and before packaging. Use it again
 on the completed MSI. Never overwrite vendor signatures. In PowerShell, with
@@ -118,3 +139,25 @@ with `-Sign` for a billable signature. The script signs a temporary copy and
 checks the timestamp, trust chain and exact publisher simple name before replacing
 the input. Record the final SHA-256 before update metadata or distribution.
 Do not store credentials in release artifacts or source control.
+
+### Check the finished packages
+
+Sign the final Local Agent and tray executables before running WiX. For Code,
+sign GaiaCode.exe, GaiaCode.dll, GaiaCode.Shared.dll and Gaia.Sdk.dll before
+packaging. Leave vendor files alone. After the build and MSI normalization,
+sign the two installers and inspect their embedded payloads on Windows.
+
+```powershell
+$publisher = $env:AZURE_SIGNING_PUBLISHER
+./Test-SignedInstaller.ps1 -Product Agent -Package $agentMsi -Publisher $publisher
+./Test-SignedInstaller.ps1 -Product Code -Package $codeMsi -Publisher $publisher
+```
+
+The check uses WiX 5.0.2 by default. It verifies trust, timestamp, exact
+publisher and certificate privacy on a private copy of each MSI and its
+required first-party files. It prints SHA-256 receipts without installing
+or using the signing service. Keep receipts with the tested builds.
+Repeat for both versions before the Sandbox rehearsal. Leave the intentionally
+broken rollback MSI unsigned and keep it out of distribution. Use the signed
+publish directories when checking extracted file hashes. An Authenticode
+signature does not replace the separate signed update manifest.

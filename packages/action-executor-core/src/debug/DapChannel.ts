@@ -66,6 +66,9 @@ type Pending = {
   finish: (packet?: Packet) => void;
 };
 
+// A negative reply can be recoverable. Timeouts and disconnections are not replies.
+export class AdapterDeclined extends Error {}
+
 export class DapChannel {
   private next = 1;
   private readonly process: ChildProcessWithoutNullStreams;
@@ -132,7 +135,8 @@ export class DapChannel {
           this.waiting.delete(seq);
           clearTimeout(timer);
           if (packet?.success) resolve(packet.body ?? {});
-          else reject(Error('Adapter declined ' + command));
+          else if (packet?.success === false) reject(new AdapterDeclined('Adapter declined ' + command));
+          else reject(Error('Adapter did not answer ' + command));
         },
       });
       this.send({ type: 'request', command, arguments: args });

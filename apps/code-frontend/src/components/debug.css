@@ -265,3 +265,41 @@
     min-height: 44px;
   }
 }
+
+.studio .debug-path {
+  display: flex;
+  flex: 1 1 220px;
+  gap: 6px;
+  align-items: end;
+  min-width: 0;
+}
+.studio .debug-controls .debug-picker {
+  box-sizing: border-box;
+  width: min(94vw, 520px);
+  max-height: 85dvh;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.debug-picker::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.studio .debug-picker .debug-heading {
+  margin: 0 0 10px;
+}
+.studio .debug-picker .debug-matches {
+  max-height: 48dvh;
+  overflow: auto;
+  margin: 10px 0;
+}
+.studio .debug-picker .debug-matches button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+}

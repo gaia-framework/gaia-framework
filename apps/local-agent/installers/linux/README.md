@@ -27,6 +27,20 @@ with an existing output directory. Packages are local candidates. Release
 signing and package feeds remain separate. The Debian 12 package cycle
 also passed using a native ARM64 Linux container on Apple silicon.
 
+### Native ARM64 guest validation
+
+On Apple silicon, use a disposable ARM64 Debian guest with Apple Virtualization,
+mounts disabled and no container runtime. Check `uname -m` for `aarch64` and
+`systemd-detect-virt` for `apple`. Install Git and the ARM64 DEB inside the guest.
+Use a fresh unprivileged test account with lingering disabled. Configure the
+synthetic loopback device and empty grants as in `lifecycle/boot.sh`. Sign in
+through PAM over guest-local SSH. Enable the unit, record its MainPID and close
+the last login. Wait for systemd-logind to stop the user manager, then verify
+the process is gone. Log back in and check that the unit starts under a new
+PID. Disable it, remove the DEB and confirm that the private grants remain.
+This exercises native ARM instructions and Linux service management in a VM.
+Bare-metal Linux boot and hardware integration need a separate host.
+
 ### Login, logout and second login
 
 Use the disposable QEMU guest under `lifecycle`. Supply the absolute

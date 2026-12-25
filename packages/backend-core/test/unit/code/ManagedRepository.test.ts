@@ -52,23 +52,30 @@ describe('Managed Code session', function () {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
   it('binds a separate check batch to authorized reviews and rejects partial replacement', () => {
-    const state: Organization = {version:0,items:[],projects:[]};
-    row.state='review';
-    row.review={base:'base',revision:'r',files:[],checks:[],diff:'',truncated:false};
-    const read = (id:string)=>({...row,id});
-    const reviews=['a','b','c'].map(sessionId=>({sessionId,revision:'r',version:row.version}));
-    const save = {action:'saveCheckBatch',reviews,version:0};
-    organize(state,save,read);
+    const state: Organization = { version: 0, items: [], projects: [] };
+    row.state = 'review';
+    row.review = { base: 'base', revision: 'r', files: [], checks: [], diff: '', truncated: false };
+    const read = (id: string) => ({ ...row, id });
+    const reviews = ['a', 'b', 'c'].map((sessionId) => ({ sessionId, revision: 'r', version: row.version }));
+    const save = { action: 'saveCheckBatch', reviews, version: 0 };
+    organize(state, save, read);
     const original = state.checkBatch!;
-    assert.equal(new Set(original.map(item=>item.requestId)).size,3);
-    for (const invalid of [[reviews[0]], [...reviews,reviews[0]], [...reviews,{sessionId:'d',revision:'other',version:row.version}], Array(9).fill(reviews[0])]) {
-      assert.throws(()=>organize(state,{...save,version:1,reviews:invalid},read));
+    assert.equal(new Set(original.map((item) => item.requestId)).size, 3);
+    for (const invalid of [
+      [reviews[0]],
+      [...reviews, reviews[0]],
+      [...reviews, { sessionId: 'd', revision: 'other', version: row.version }],
+      Array(9).fill(reviews[0]),
+    ]) {
+      assert.throws(() => organize(state, { ...save, version: 1, reviews: invalid }, read));
     }
-    assert.throws(()=>organize(state,{...save,version:1},id=>id==='c'?undefined:read(id)));
-    assert.equal(state.version,1);
-    assert.equal(state.checkBatch,original);
-    organize(state,{action:'forgetCheckBatch',version:1},read);
-    assert.equal(state.checkBatch,undefined);
+    assert.throws(() =>
+      organize(state, { ...save, version: 1 }, (id) => (id === 'c' ? undefined : read(id))),
+    );
+    assert.equal(state.version, 1);
+    assert.equal(state.checkBatch, original);
+    organize(state, { action: 'forgetCheckBatch', version: 1 }, read);
+    assert.equal(state.checkBatch, undefined);
   });
 
   it('saves two authorized reviews with independent receipts and rejects stale updates', () => {
@@ -113,6 +120,11 @@ describe('Managed Code session', function () {
         { cwd: source },
       );
     git('init', '-b', 'main');
+    // Each side renames a different file. The other side edits it under its original name.
+    const upstreamRename = 'renamed upstream\n'.repeat(15);
+    const taskRename = 'renamed by the task\n'.repeat(15);
+    writeFileSync(join(source, 'upstream-old.txt'), upstreamRename + 'base\n');
+    writeFileSync(join(source, 'task-old.txt'), taskRename + 'base\n');
     writeFileSync(join(source, 'before.txt'), 'unchanged\n');
     writeFileSync(join(source, 'value.bin'), 'initial\0data');
     git('add', '.');
@@ -132,6 +144,13 @@ describe('Managed Code session', function () {
       .toString()
       .trim();
     bare('update-index', '--add', '--cacheinfo', '100644,' + blob + ',value.bin');
+    await repo.edit(
+      'upstream-old.txt',
+      upstreamRename + 'task\n',
+      (await repo.file('upstream-old.txt')).revision,
+    );
+    await repo.edit('task-new.txt', taskRename + 'task\n', 'new');
+    await repo.edit('task-old.txt', '', (await repo.file('task-old.txt')).revision, true);
     await repo.edit('task.txt', 'unchanged\n', 'new');
     await repo.edit('before.txt', '', (await repo.file('before.txt')).revision, true);
     row.state = 'review';
@@ -140,6 +159,9 @@ describe('Managed Code session', function () {
     await repo.edit('second.txt', 'follow-up', 'new');
     row.review = await repo.review();
     await repo.commit('Second');
+    git('mv', 'upstream-old.txt', 'upstream-new.txt');
+    writeFileSync(join(source, 'upstream-new.txt'), upstreamRename + 'upstream\n');
+    writeFileSync(join(source, 'task-old.txt'), taskRename + 'upstream\n');
     git('mv', 'before.txt', 'target.txt');
     writeFileSync(join(source, 'value.bin'), 'other\0data');
     git('add', '.');
@@ -147,12 +169,15 @@ describe('Managed Code session', function () {
     const preview = await repo.rebase();
     assert.equal(preview.commits, 2);
     assert.equal(preview.ready, false);
-    assert.deepEqual(preview.conflicts.map((c) => c.kind).sort(), ['binary', 'rename']);
+    assert.deepEqual(preview.conflicts.map((c) => c.kind).sort(), ['binary', 'rename', 'text', 'text']);
     const input = {
       ...preview,
       version: row.version,
       revision: row.review.revision,
-      choices: preview.conflicts.map((c) => ({ id: c.id, side: c.kind === 'binary' ? 'task' : 'target' })),
+      choices: preview.conflicts.map((c) => ({
+        id: c.id,
+        side: c.kind === 'binary' || c.paths.includes('upstream-new.txt') ? 'task' : 'target',
+      })),
     };
     await assert.rejects(repo.rebase({ ...input, target: input.head }), /expired/);
     await assert.rejects(
@@ -163,6 +188,10 @@ describe('Managed Code session', function () {
     assert.equal(await repo.tree(), input.revision);
     await repo.rebase(input, async () => {});
     assert.equal(row.base, preview.target);
+    assert.equal((await repo.file('upstream-new.txt')).content, upstreamRename + 'task\n');
+    assert.equal((await repo.file('task-new.txt')).content, taskRename + 'upstream\n');
+    await assert.rejects(repo.file('upstream-old.txt'));
+    await assert.rejects(repo.file('task-old.txt'));
     assert.equal((await repo.file('target.txt')).content, 'unchanged\n');
     await assert.rejects(repo.file('task.txt'));
     assert.equal(bare('show', row.commitSha + ':value.bin').toString(), 'task\0bytes');

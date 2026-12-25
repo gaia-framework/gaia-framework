@@ -93,6 +93,30 @@ node packages/backend-core/test/acceptance/code/large-worktree.mjs --huge
 
 The first command checks a directory with 20,050 files plus a 72 MiB random binary after standby promotion. The second uses the same scale in Git and checks paged search and Docker checkout integrity as part of the production-mode flow. The Local Agent commands exercise signed operations, ignored files, stale cursors, edits, a binary and an offline check. They create 20,010 or 100,010 text files respectively. They do not exercise a hosted provider.
 
+### Debugger runtime and project coverage
+
+Configure the optional debugger images by immutable ID, including the Chromium
+sandbox policy for browser tests. Run only against disposable checkouts and
+the local test service. The browser tests use an ephemeral loopback service
+and synthetic token.
+
+```sh
+node packages/backend-core/test/acceptance/code/debug-matrix.mjs
+node packages/backend-core/test/acceptance/code/debug-project.mjs
+node packages/backend-core/test/acceptance/code/debug-project.mjs --release
+node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated
+node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated --vanilla
+```
+
+The matrix runs configured adapters only. Check the printed runtime and file
+names before claiming coverage. Project checks launch ASP.NET and stop in a
+referenced class library. For cross-file stops, use the selected frame's path
+and line. The session line is scoped to the original entry file. Release
+optimization can remove a statement or make locals unavailable even when the
+adapter binds a breakpoint. The test uses a runtime computation followed by
+an observable call. A rejected locals request in a Release frame must leave
+the stack and Continue available. Use Debug when inspecting local values.
+
 ### TLS and multifactor sign-in
 
 Run from the repository root with the compiled backend, Node 24 and OpenSSL 3 on PATH.
@@ -102,6 +126,22 @@ node packages/backend-core/test/acceptance/code/tls-mfa.mjs
 ```
 
 This starts a production-mode GAIA backend with an ephemeral SQLite database, temporary TLS key and certificate and a synthetic owner. Requests go to loopback with the TLS name and Host header for `api.gaia.test`. The test trusts the ephemeral certificate only for these requests. An untrusted chain, a mismatched hostname, an unapproved origin and an invalid CSRF token must fail. It verifies a secure HttpOnly cookie, refuses password-only Code pairing, enrolls a real TOTP authenticator in memory, waits for the next period and requires a second factor at login. Replaying the challenge must fail. An elevated session can pair with Code, and Assistant logout must revoke that credential. Google and Entra fixtures use local signing keys and simulated discovery. Each federated login must issue a pending TOTP challenge without a session, then allow pairing after GAIA's second factor. Logout must invalidate the paired token. Allow several TOTP windows. The drill never uses an existing user's MFA settings. Test the deployed hostname, reverse proxy and external provider policies separately.
+
+Before using a real account, check the deployed API base URL (including its
+version prefix) and Assistant web origin. For example, run
+
+```sh
+node packages/backend-core/test/acceptance/code/route-check.mjs https://api.example.org/v1 https://chat.example.org
+```
+
+This reads only anonymous response headers over HTTPS. It expects HTTP 401 on
+both `/auth/verify` and `/code/capabilities`, plus credentialed CORS for a
+cross-origin frontend. It sends no credentials and follows no redirects. If only
+Code returns 404, check the deployed backend version, `GAIA_CODE_CONFIG` and
+reverse proxy routing before troubleshooting identity providers. A gateway
+can return 401 without reaching GAIA. Follow a passing probe with an actual
+login, second factor, pairing, authorized capabilities request and logout
+revocation test on the deployment.
 
 ### Synchronous replication and identity recovery
 
@@ -124,6 +164,8 @@ node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync --
 The Google fixture generates a throwaway signing pair in the test process. Only discovery of the verification key is substituted in the isolated child. The test uses the Google library, links the QA owner through GAIA, rejects nonce mismatch and replay, exchanges a pairing, promotes PostgreSQL and checks revocation. The Microsoft Entra fixture similarly substitutes metadata and the public key in this child. It exercises the Microsoft verifier, rejects the wrong tenant and missing delegated scope, and checks a linked, paired session before and after promotion. Both fixtures use ephemeral keys. They do not call hosted identity providers. A staging tenant is still required to verify redirects, real credentials, MFA and deployed TLS. The monitor fixture uses the Assistant template with a failing Docker check, verifies a one-shot alert and a workflow notification, and checks that neither mutated the task. These flags are for the disposable acceptance server only.
 
 ### Two-machine storage test
+
+The cross-host drill records a workflow with an accepted task and a dependent step. Recovery checks the original submission ID, advances the next step and verifies both receipts on a fresh volume. The fixture does not launch a real agent. The drill covers database promotion and coordinator fencing. Site routing, quorum and external identity availability require separate infrastructure.
 
 Use two computers with Node 24, Git, the same compiled backend-core and its pg dependencies. Provision a disposable PostgreSQL database accessible over loopback, using authenticated SSH forwarding from the second computer. Keep the database private. Run `cross-host.mjs` from an empty temporary directory on each computer by its absolute path. Each invocation reads one JSON line on standard input with the local loopback `url`, a freshly generated random 32-byte hex `key` and a shared `cluster` of `qa_` followed by 16 lowercase hex digits. Supply the credentials through a pipe. Do not place them in shell arguments or logs.
 

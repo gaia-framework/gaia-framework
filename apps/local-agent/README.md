@@ -53,6 +53,11 @@ Outputs:
 - Windows: `apps/local-agent/dist/sea/gaia-local-agent.exe`
 - macOS/Linux: `apps/local-agent/dist/sea/gaia-local-agent`
 
+For side-by-side builds, append `--output-dir <absolute-path>` to the command.
+Use a fresh directory with an existing parent. The build refuses to reuse a
+custom directory, so rebuilding cannot replace a signed binary there.
+The default build still refreshes `dist/sea`.
+
 The executable is a packaging artifact for desktop installers and service hosts. It should not replace the normal TypeScript build or workspace package flow.
 
 ## How `scripts/build-sea.ts` Works

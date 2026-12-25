@@ -41,7 +41,15 @@ export function DebugInspector({
     <div className="debug-data">
       <details open>
         <summary>Locals ({debug.variables.length})</summary>
-        {variables(debug.variables)}
+        {debug.variables.length ? (
+          variables(debug.variables)
+        ) : (
+          <small>
+            {debug.runtime === 'dotnet-release'
+              ? 'Release builds can omit locals. Try .NET · Debug.'
+              : 'No local variables reported for this frame.'}
+          </small>
+        )}
         {debug.expanded?.length ? (
           <>
             <hr />

@@ -3,11 +3,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(appRoot, "..", "..");
-const outDir = path.join(appRoot, "dist", "sea");
+const { values } = parseArgs({ options: { "output-dir": { type: "string" } } });
+const destination = values["output-dir"];
+const outDir = destination === undefined ? path.join(appRoot, "dist", "sea") : path.resolve(destination);
 const executableName = process.platform === "win32" ? "gaia-local-agent.exe" : "gaia-local-agent";
 const bundlePath = path.join(outDir, "local-agent.bundle.cjs");
 const executablePath = path.join(outDir, executableName);
@@ -15,13 +18,20 @@ const blobPath = path.join(outDir, "gaia-local-agent.blob");
 const configPath = path.join(outDir, "sea-config.json");
 const sentinelFuse = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2";
 
-await fs.rm(outDir, { recursive: true, force: true });
-
-await fs.mkdir(outDir, { recursive: true });
+if (destination === undefined) {
+    await fs.rm(outDir, { recursive: true, force: true });
+    await fs.mkdir(outDir, { recursive: true });
+} else {
+    // A versioned release directory may already contain signed files. Never clear or reuse it.
+    await fs.mkdir(outDir);
+}
 
 console.log("Bundling local agent for Node SEA...");
 
 await build({
+    // Our node-modules workspace can sit below an unrelated Yarn PnP project.
+    // Start manifest discovery at the volume root and resolve from absolute entry paths.
+    absWorkingDir: path.parse(appRoot).root,
     entryPoints: [path.join(appRoot, "src", "index.ts")],
     outfile: bundlePath,
     bundle: true,

@@ -33,7 +33,20 @@ function decisions(input?: Input) {
 function conflicts(records: string[], commit: string, target: string) {
   const separator = records.indexOf('');
   requireCode(separator > 0, 'Invalid merge result', 409);
-  const unresolved = new Set(records.slice(0, separator).map((row) => row.slice(row.indexOf('\t') + 1)));
+  // Git aligns both blobs to the destination of a one-sided rename. Looking up
+  // the new path in the unrenamed commit would silently interpret it as deleted.
+  const stages = new Map<string, Map<string, string>>();
+  for (const record of records.slice(0, separator)) {
+    const tab = record.indexOf('\t');
+    const [mode, oid, stage] = record.slice(0, tab).split(' ');
+    const path = record.slice(tab + 1);
+    requireCode(tab > 0 && hash.test(oid) && /^[123]$/.test(stage), 'Invalid merge stage', 409);
+    const entries = stages.get(path) ?? new Map<string, string>();
+    requireCode(!entries.has(stage), 'Duplicate merge stage', 409);
+    entries.set(stage, mode + ' blob ' + oid + '\t' + path + '\0');
+    stages.set(path, entries);
+  }
+  const unresolved = new Set(stages.keys());
   const groups: { paths: Set<string>; kind: Conflict['kind'] }[] = [];
   let i = separator + 1;
 
@@ -74,7 +87,7 @@ function conflicts(records: string[], commit: string, target: string) {
     return { id, kind: group.kind, paths };
   });
   requireCode(!unresolved.size && result.length > 0, 'Resolve this conflict in a local checkout', 422);
-  return result;
+  return { groups: result, stages };
 }
 
 export async function replayBranch(
@@ -174,7 +187,8 @@ export async function replayBranch(
       await git(['read-tree', merged], root, '', index);
       if (records[0]) {
         const pending: Conflict[] = [];
-        for (const conflict of conflicts(records, commit, target)) {
+        const { groups, stages } = conflicts(records, commit, target);
+        for (const conflict of groups) {
           const side = choices.get(conflict.id);
           if (!side) {
             pending.push(conflict);
@@ -183,20 +197,20 @@ export async function replayBranch(
           choices.delete(conflict.id);
           const source = side === 'task' ? commit : parent;
           for (const path of conflict.paths) {
-            const entry = await git(['--literal-pathspecs', 'ls-tree', '-z', source, '--', path]);
-            requireCode(
-              !entry.length || /^100(?:644|755) blob /.test(entry.toString()),
-              'Unsupported file type',
-              422,
-            );
+            const single = conflict.paths.length === 1 && conflict.kind !== 'rename';
+            const entries = stages.get(path);
+            requireCode(!single || entries, 'Missing conflict stages', 409);
+            const entry = single
+              ? (entries?.get(side === 'task' ? '3' : '2') ?? '')
+              : (await git(['--literal-pathspecs', 'ls-tree', '-z', source, '--', path])).toString();
+            requireCode(!entry.length || /^100(?:644|755) blob /.test(entry), 'Unsupported file type', 422);
             await git(
               ['update-index', '-z', '--index-info'],
               root,
               '0 ' + '0'.repeat(head.length) + '\t' + path + '\0',
               index,
             );
-            if (entry.length)
-              await git(['update-index', '-z', '--index-info'], root, entry.toString(), index);
+            if (entry.length) await git(['update-index', '-z', '--index-info'], root, entry, index);
           }
         }
         if (pending.length) {

@@ -570,9 +570,19 @@ In GAIA Code for Windows, choose **Debug a local Windows app**. This separate de
 
 ## Saved check groups
 
-On a server advertising `checkBatches`, open **Linked tasks → Check a group of tasks** in GAIA Code web. Choose two to eight reviews. The server validates all selected versions and revisions before replacing the previous group. The saved group belongs to the current user. It is separate from paired handoffs and is hidden as a whole if a member becomes inaccessible.
+On a server advertising `checkBatches`, open **Linked tasks → Check a group of tasks** in GAIA Code web or the corresponding Linked tasks view on Windows, Apple and Android. Choose two to eight reviews. The server validates all selected versions and revisions before replacing the previous group. The saved group belongs to the current user. It is separate from paired handoffs and is hidden as a whole if a member becomes inaccessible.
 
-The web client sends checks in pairs. An accepted request can still produce a failed test. Open the individual tasks for their results. Closing the app leaves accepted operations running. Resume uses the original request IDs for unchanged reviews only. A changed review requires a fresh selection. Forgetting a group does not cancel work. This is a bounded manual workflow and requires an open client for pending submissions.
+Clients submit checks in small batches. An accepted request can still produce a failed test. Open the individual tasks for their results. Closing the app leaves accepted operations running. Resume uses the original request IDs for unchanged reviews only. A changed review requires a fresh selection. Forgetting a group does not cancel work. The client must stay open for pending submissions. To start independent work on fresh checkouts, use a server workflow.
+
+## Approved routine workflows
+
+In a paired GAIA Code client, open **Routines → Workflow**. The server must advertise `workflows`. Add two to eight different operator-approved routines in execution order. For each step, choose earlier steps that must pass. A required check from the routine definition always applies. Review each repository, host, instructions, mode and model before starting. A review agent can inspect a checkout. A maintenance agent can edit its own checkout. Neither receives another task's transcript, secrets or publication approval.
+
+One plan per owner can be active. The server starts up to two tasks concurrently. It accepts a dependent step only after its prerequisites have saved passing checks. A superseded required check, missing result or changed task version blocks pending work that depends on that result, including indirect dependencies. For example, if Build changes after Review starts, Review keeps its actual result but cannot unlock a pending Verify step that depends on it. Independent branches can still finish. **Complete** means scheduling has finished. Inspect the per-step status and open a task for its logs or changes.
+
+Closing the workflow panel leaves the dispatcher active. New launches require the originating pairing, parent session, authority, repository access and routine definitions to remain valid and stop after one hour at the latest. Signing out or revoking the grant blocks pending launches. **Cancel pending** only prevents additional starts. Stop already accepted tasks individually.
+
+A paired client reads the latest plan via `GET /code/workflow`. To submit, use `POST /code/workflow` with a unique `requestId` and ordered `steps` containing `id`, `revision` and `after` (routine IDs). Send `{ "cancel": "<workflow-id>" }` to stop pending starts. Reuse the request ID only with the original plan. The coordinator persists the launch intent before each submission and recovers from the task receipt. If the receipt is missing after interruption, the step is blocked for review. Inspect the existing tasks before approving a new plan.
 
 ## Capturing a review on an isolated Android emulator
 
