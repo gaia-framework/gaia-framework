@@ -188,7 +188,7 @@ const { createGaiaBackend } = await import('../../../build/src/index.js');
 const { registerCode } = await import('../../../build/src/infrastructure/code/registerCode.js');
 const { getActiveContainer } = await import('../../../build/src/infrastructure/runtime/runtimeContext.js');
 const backend = createGaiaBackend();
-const { automation } = await registerCode(backend, filename);
+const code = process.argv.includes('--without-code') ? undefined : await registerCode(backend, filename);
 const server = await backend.start();
 const users = getActiveContainer().get(Symbol.for('UserAppService'));
 const [owner] = await users.findByRole('owner');
@@ -204,5 +204,5 @@ if (monitor) {
   });
 }
 await writeFile(filename, JSON.stringify(settings, null, 2));
-automation.start(server);
+code?.automation.start(server);
 process.send('ready');

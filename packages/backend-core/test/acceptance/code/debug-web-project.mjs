@@ -49,7 +49,7 @@ async function refresh() {
   const denied = await fetch('/api/count?other=1');
   const write = await fetch('/api/count', {method: 'POST'});
   const response = await fetch('/api/count?page=1&size=10', {headers: {Authorization:'must stay in guest'}});
-  const n: number = (await response.json()).count;
+  const n: number = response.ok ? (await response.json()).count : response.status;
   button.textContent = [n, denied.status, write.status].join(' ');
 }`,
 };
@@ -67,7 +67,7 @@ export default function Counter() {
     const denied = await fetch('/api/count?other=1');
     const write = await fetch('/api/count', {method: 'POST'});
     const response = await fetch('/api/count?page=1&size=10', {headers: {Authorization:'must stay in guest'}});
-    const n: number = (await response.json()).count;
+    const n: number = response.ok ? (await response.json()).count : response.status;
     setValue([n, denied.status, write.status].join(' '));
   }
   useEffect(() => { void refresh(); }, []);
@@ -147,12 +147,15 @@ try {
   }
   assert.equal(state.page, '3 403 405');
   const before = state.screenshot;
-  await send('click', { x: 21, y: 21 });
-  for (let i = 0; i < 15 && state.page !== '4 403 405'; i++) {
-    await wait(150);
-    await send('capture');
+  async function refresh(expectedPage) {
+    await send('click', { x: 21, y: 21 });
+    for (let i = 0; i < 20 && state.page !== expectedPage; i++) {
+      await wait(150);
+      await send('capture');
+    }
+    assert.equal(state.page, expectedPage);
   }
-  assert.equal(state.page, '4 403 405');
+  await refresh('4 403 405');
   assert.notEqual(before, state.screenshot);
   const expected = {
     method: 'GET',
@@ -161,6 +164,18 @@ try {
     cookie: undefined,
   };
   assert.deepEqual(calls, [expected, expected]);
+  if (authenticated) {
+    // Revoke while Chromium is still running. The broker must withhold the
+    // request instead of falling back to the guest's Authorization header.
+    delete process.env.GAIA_CODE_BROWSER_TOKEN_FIXTURE;
+    await refresh('502 403 405');
+    assert.equal(calls.length, 2);
+    process.env.GAIA_CODE_BROWSER_TOKEN_FIXTURE = fixtureToken;
+    await refresh('5 403 405');
+    assert.deepEqual(calls, [expected, expected, expected]);
+    assert.ok(!state.output.includes(fixtureToken));
+    console.log('PASS live service credential withdrawal and recovery');
+  }
   await send('stop');
   console.log(
     `PASS Chromium sandbox, ${component} mapping, locals, GET allowlist, method and query rejection, capture and click`,

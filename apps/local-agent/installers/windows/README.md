@@ -111,6 +111,90 @@ subject filter. The signing helper checks the leaf certificate by attribute ID
 before replacing any file. A rejected signature can still consume quota. Fix the
 profile before retrying.
 
+### Check signing access
+
+Use the release identity to check the target before packaging. Profile management,
+identity validation and signing are separate operations. Grant the
+[Artifact Signing Certificate Profile Signer role](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles)
+at the intended profile only. A temporary grant can be removed after a manual
+release. A subsequent build needs access again. Verification of a signed MSI
+does not require this role.
+
+```powershell
+$access = @{
+    Tenant = $env:AZURE_TENANT_ID
+    Subscription = $env:AZURE_SUBSCRIPTION_ID
+    ResourceGroup = $env:AZURE_SIGNING_RESOURCE_GROUP
+    Endpoint = $env:AZURE_SIGNING_ENDPOINT
+    Account = $env:AZURE_SIGNING_ACCOUNT
+    Profile = $env:AZURE_SIGNING_PROFILE
+}
+./Test-ArtifactSigningAccess.ps1 @access -RequireReady
+```
+
+This reads the selected Azure CLI identity's effective permissions and the
+account and profile metadata. It requires management read access to those
+resources. It checks the regional endpoint, active Public Trust profile,
+address exclusions and signing data action. It does not switch subscriptions,
+grant roles, submit a file or consume signatures. Omit `-RequireReady` to
+inspect a missing or conditional grant. Review indeterminate results with the
+profile administrator. Even a passing check needs verification of the signed
+output. Run `./Test-ArtifactSigningAccessGuards.ps1` and `./Test-WindowsReleaseSigningGuards.ps1` for offline regression tests.
+
+### Automated and manual signing
+
+Use `Invoke-WindowsReleaseSigning.ps1` for a batch. Keep the signing workspace
+separate from the build and run only reviewed signing scripts. The script
+does not build, publish or install software. It uses the CLI login and the
+environment variables in the examples above and below. Never source those
+variables or a signing command from an untrusted artifact.
+
+For automation, set `AZURE_CLIENT_ID` to the dedicated release identity's
+application ID. Authenticate to Azure CLI as that service principal on a
+dedicated worker. The active login and the selected subscription must agree.
+A user's existing login is rejected. Give the release identity the profile
+signer role only. It cannot read the parent account. Verify the regional
+endpoint once using an administrator's manual preflight and pin it in the
+protected release configuration. The automated check reports that endpoint
+as configured, with no claim that it read the parent account.
+
+For GitHub Actions, use [Azure login with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect).
+Before authorizing federation, protect the release environment with required
+review and deployment branch restrictions. Pin the exact
+[repository subject](https://docs.github.com/en/actions/reference/security/oidc)
+including immutable IDs if enabled and the protected environment. Avoid
+granting a build or pull request job signing access. An Azure role assignment
+alone does not enable a GitHub runner to authenticate.
+
+Use a fresh staging folder for each stage and a separately approved JSON
+object mapping exact filenames to their unsigned SHA-256 digests. For Code,
+stage the four first-party files listed below. For Agent, stage
+`gaia-local-agent.exe` and `Gaia.Agent.Tray.exe` together. Do not generate
+the approval manifest from the files on the signing worker.
+
+```powershell
+$batch = @{
+    Product = 'Code'
+    Stage = 'Payload'
+    Directory = $stagedFiles
+    ApprovedManifest = $reviewedPayloadHashes
+}
+./Invoke-WindowsReleaseSigning.ps1 @batch
+# After approval, run the same command with -Sign.
+```
+
+An interactive operator can add `-Manual` for their own CLI login outside CI.
+Both modes default to checking only. With `-Sign`, each successful signature
+replaces one file in the staging folder. If a later file fails, retain receipts
+and start again from clean inputs after review. Never ship a partial batch.
+
+Return the signed payloads to their packaging locations and run WiX. Review
+the resulting MSI and supply a separate, one-entry manifest for
+`GaiaCode-preview-x64.msi` or `GaiaLocalAgent-preview-x64.msi`.
+Repeat with `-Stage Installer` and the matching product. The signed installer
+check requires WiX 5.0.2. Verify the extracted hashes against the signed payload
+receipts before distribution.
+
 ### Sign and verify release files
 
 Use `Invoke-ArtifactSigning.ps1` on one **unsigned first-party** binary at a

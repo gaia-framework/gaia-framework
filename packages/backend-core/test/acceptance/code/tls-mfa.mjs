@@ -16,6 +16,7 @@ const web = 'https://assistant.gaia.test';
 const hostname = 'api.gaia.test';
 const google = await (await import('./federated-session.mjs')).fixture();
 const entra = await (await import('./entra-session.mjs')).entraFixture();
+const withoutCode = process.argv.includes('--without-code');
 let host;
 try {
   mkdirSync(join(root, 'source'));
@@ -46,7 +47,8 @@ try {
   await once(probe, 'listening');
   const port = probe.address().port;
   await new Promise((r) => probe.close(r));
-  host = fork(new URL('./production-host.mjs', import.meta.url), [], {
+  const args = withoutCode ? ['--without-code'] : [];
+  host = fork(new URL('./production-host.mjs', import.meta.url), args, {
     windowsHide: true,
     silent: true,
     env: {
@@ -141,84 +143,101 @@ try {
       else callback(null, '127.0.0.1', 4);
     },
   };
-  await checkRoutes('https://' + hostname + ':' + port + '/api/v1/', web, loopback);
-  const baseline = session(await call('/auth/login', password));
-  assert.equal((await call('/code/pairings', {}, baseline)).status, 403);
-  const enrollment = (await call('/auth/totp/enrollment/start', {}, baseline)).data;
-  assert.ok(enrollment.otpauthUri);
-  const otp = URI.parse(enrollment.otpauthUri);
-  const enroll = await call(
-    '/auth/totp/enrollment/complete',
-    { challengeToken: enrollment.challengeToken, code: otp.generate() },
-    baseline,
-  );
-  assert.ok(enroll.data.authenticatorId);
-  await call('/auth/logout', {}, baseline);
-  await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
-  const primary = await call('/auth/login', password);
-  assert.equal(primary.data.requiresTotp, true);
-  assert.ok(!primary.data.csrfToken);
-  const challenge = { challengeToken: primary.data.challengeToken, code: otp.generate() };
-  const elevated = session(await call('/auth/totp/login/complete', challenge));
-  const replay = await call('/auth/totp/login/complete', challenge);
-  assert.ok([400, 401, 403, 409].includes(replay.status));
-  for (const invalid of [
-    { ...elevated, 'x-gaia-csrf': 'invalid' },
-    { ...elevated, origin: 'https://wrong.gaia.test' },
-  ]) {
-    const refused = await call('/code/pairings', {}, invalid);
-    assert.ok([400, 401, 403].includes(refused.status));
+  const api = 'https://' + hostname + ':' + port + '/api/v1/';
+  if (withoutCode) {
+    // Without a registered Code module, a valid Assistant session must still
+    // see a missing route. The anonymous release gate must reject this host.
+    await assert.rejects(checkRoutes(api, web, loopback), {
+      message: '/code/capabilities expected HTTP 401, received 404',
+    });
+    const assistant = session(await call('/auth/login', password));
+    assert.equal((await call('/code/capabilities', undefined, assistant)).status, 404);
+    await call('/auth/logout', {}, assistant);
+    console.log('PASS Assistant-only host rejected by Code route check');
+  } else {
+    await verifyMfa();
   }
-  // Use the same HTTPS connection policy for federated login and GAIA MFA.
-  const endpoint = 'https://' + hostname + ':' + port + '/api/v1';
-  async function transport(url, options) {
-    assert.ok(url.startsWith(endpoint + '/auth/'));
-    const r = await call(
-      url.slice(endpoint.length),
-      options.body ? JSON.parse(options.body) : undefined,
-      options.headers,
+
+  async function verifyMfa() {
+    await checkRoutes(api, web, loopback);
+    const baseline = session(await call('/auth/login', password));
+    assert.equal((await call('/code/pairings', {}, baseline)).status, 403);
+    const enrollment = (await call('/auth/totp/enrollment/start', {}, baseline)).data;
+    assert.ok(enrollment.otpauthUri);
+    const otp = URI.parse(enrollment.otpauthUri);
+    const enroll = await call(
+      '/auth/totp/enrollment/complete',
+      { challengeToken: enrollment.challengeToken, code: otp.generate() },
+      baseline,
     );
-    return { status: r.status, json: async () => r.data, cookies: r.cookies };
-  }
-  async function authorized(path, body, token) {
-    const r = await call(path, body, token ? { authorization: 'Bearer ' + token } : elevated);
-    assert.ok(r.status >= 200 && r.status < 300, 'Link request failed ' + r.status);
-    return r.data;
-  }
-  async function verifyPairing(credentials) {
-    const { code } = (await call('/code/pairings', {}, credentials)).data;
-    assert.ok(code);
-    const { token } = (await call('/code/exchange', { code })).data;
-    assert.ok(token);
-    const access = { authorization: 'Bearer ' + token };
-    assert.equal((await call('/code/capabilities', undefined, access)).status, 200);
-    assert.ok((await call('/auth/logout', {}, credentials)).status < 300);
-    assert.equal((await call('/code/capabilities', undefined, access)).status, 401);
-  }
-  const local = (await call('/code/pairings', {}, elevated)).data;
-  assert.ok(local.code);
-  const localAccess = (await call('/code/exchange', { code: local.code })).data.token;
-  assert.ok(localAccess);
-  for (const provider of [google, entra]) {
-    const login = await provider.login(endpoint, web, authorized, password.email, transport);
-    const pending = await login.json();
-    assert.equal(pending.requiresTotp, true);
-    assert.ok(pending.challengeToken && !pending.csrfToken);
-    assert.ok(!login.cookies.some((c) => /;\s*HttpOnly\b/i.test(c)));
+    assert.ok(enroll.data.authenticatorId);
+    await call('/auth/logout', {}, baseline);
     await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
-    const proof = { challengeToken: pending.challengeToken, code: otp.generate() };
-    const signedIn = session(await call('/auth/totp/login/complete', proof));
-    await verifyPairing(signedIn);
-    console.log('PASS federated MFA', provider === google ? 'Google' : 'Entra');
+    const primary = await call('/auth/login', password);
+    assert.equal(primary.data.requiresTotp, true);
+    assert.ok(!primary.data.csrfToken);
+    const challenge = { challengeToken: primary.data.challengeToken, code: otp.generate() };
+    const elevated = session(await call('/auth/totp/login/complete', challenge));
+    const replay = await call('/auth/totp/login/complete', challenge);
+    assert.ok([400, 401, 403, 409].includes(replay.status));
+    for (const invalid of [
+      { ...elevated, 'x-gaia-csrf': 'invalid' },
+      { ...elevated, origin: 'https://wrong.gaia.test' },
+    ]) {
+      const refused = await call('/code/pairings', {}, invalid);
+      assert.ok([400, 401, 403].includes(refused.status));
+    }
+    // Use the same HTTPS connection policy for federated login and GAIA MFA.
+    const endpoint = 'https://' + hostname + ':' + port + '/api/v1';
+    async function transport(url, options) {
+      assert.ok(url.startsWith(endpoint + '/auth/'));
+      const r = await call(
+        url.slice(endpoint.length),
+        options.body ? JSON.parse(options.body) : undefined,
+        options.headers,
+      );
+      return { status: r.status, json: async () => r.data, cookies: r.cookies };
+    }
+    async function authorized(path, body, token) {
+      const r = await call(path, body, token ? { authorization: 'Bearer ' + token } : elevated);
+      assert.ok(r.status >= 200 && r.status < 300, 'Link request failed ' + r.status);
+      return r.data;
+    }
+    async function verifyPairing(credentials) {
+      const { code } = (await call('/code/pairings', {}, credentials)).data;
+      assert.ok(code);
+      const { token } = (await call('/code/exchange', { code })).data;
+      assert.ok(token);
+      const access = { authorization: 'Bearer ' + token };
+      assert.equal((await call('/code/capabilities', undefined, access)).status, 200);
+      assert.ok((await call('/auth/logout', {}, credentials)).status < 300);
+      assert.equal((await call('/code/capabilities', undefined, access)).status, 401);
+    }
+    const local = (await call('/code/pairings', {}, elevated)).data;
+    assert.ok(local.code);
+    const localAccess = (await call('/code/exchange', { code: local.code })).data.token;
+    assert.ok(localAccess);
+    for (const provider of [google, entra]) {
+      const login = await provider.login(endpoint, web, authorized, password.email, transport);
+      const pending = await login.json();
+      assert.equal(pending.requiresTotp, true);
+      assert.ok(pending.challengeToken && !pending.csrfToken);
+      assert.ok(!login.cookies.some((c) => /;\s*HttpOnly\b/i.test(c)));
+      await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
+      const proof = { challengeToken: pending.challengeToken, code: otp.generate() };
+      const signedIn = session(await call('/auth/totp/login/complete', proof));
+      await verifyPairing(signedIn);
+      console.log('PASS federated MFA', provider === google ? 'Google' : 'Entra');
+    }
+    assert.ok((await call('/auth/logout', {}, elevated)).status < 300);
+    assert.equal(
+      (await call('/code/capabilities', undefined, { authorization: 'Bearer ' + localAccess })).status,
+      401,
+    );
+    console.log(
+      'PASS TLS validation, secure cookie, baseline rejection, TOTP, replay denial, pairing and parent logout',
+    );
   }
-  assert.ok((await call('/auth/logout', {}, elevated)).status < 300);
-  assert.equal(
-    (await call('/code/capabilities', undefined, { authorization: 'Bearer ' + localAccess })).status,
-    401,
-  );
-  console.log(
-    'PASS TLS validation, secure cookie, baseline rejection, TOTP, replay denial, pairing and parent logout',
-  );
 } finally {
   if (host?.pid && host.exitCode === null && host.signalCode === null) {
     const ended = once(host, 'exit');

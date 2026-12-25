@@ -98,7 +98,10 @@ The first command checks a directory with 20,050 files plus a 72 MiB random bina
 Configure the optional debugger images by immutable ID, including the Chromium
 sandbox policy for browser tests. Run only against disposable checkouts and
 the local test service. The browser tests use an ephemeral loopback service
-and synthetic token.
+and synthetic token. In authenticated runs the test withdraws that token while
+Chromium is open. The guest must see a service failure without an upstream
+request. Restoring the token must allow another click to fetch fresh data in
+the same session. This runs against both React and plain TypeScript.
 
 ```sh
 node packages/backend-core/test/acceptance/code/debug-matrix.mjs
@@ -126,6 +129,12 @@ node packages/backend-core/test/acceptance/code/tls-mfa.mjs
 ```
 
 This starts a production-mode GAIA backend with an ephemeral SQLite database, temporary TLS key and certificate and a synthetic owner. Requests go to loopback with the TLS name and Host header for `api.gaia.test`. The test trusts the ephemeral certificate only for these requests. An untrusted chain, a mismatched hostname, an unapproved origin and an invalid CSRF token must fail. It verifies a secure HttpOnly cookie, refuses password-only Code pairing, enrolls a real TOTP authenticator in memory, waits for the next period and requires a second factor at login. Replaying the challenge must fail. An elevated session can pair with Code, and Assistant logout must revoke that credential. Google and Entra fixtures use local signing keys and simulated discovery. Each federated login must issue a pending TOTP challenge without a session, then allow pairing after GAIA's second factor. Logout must invalidate the paired token. Allow several TOTP windows. The drill never uses an existing user's MFA settings. Test the deployed hostname, reverse proxy and external provider policies separately.
+
+As a negative control, run the same command with `--without-code`. This
+starts an Assistant-only backend. The anonymous probe must reject the missing
+Code route while ordinary login succeeds. The authenticated request must
+also return 404. This distinguishes absent registration from a failed login.
+Run the normal drill separately to exercise the actual MFA flow.
 
 Before using a real account, check the deployed API base URL (including its
 version prefix) and Assistant web origin. For example, run
