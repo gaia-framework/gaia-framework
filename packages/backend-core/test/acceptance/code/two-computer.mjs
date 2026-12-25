@@ -61,6 +61,7 @@ function prepare() {
     'domain/Session',
     'infrastructure/Coordinator',
     'infrastructure/Journal',
+    'infrastructure/WorkflowStore',
     'infrastructure/StorageReplica',
     'infrastructure/VolumeSnapshot',
   ]) {
