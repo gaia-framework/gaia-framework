@@ -37,10 +37,12 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
         void respond(value.trim());
       }}
     >
-      <strong className="ops">{icon} Question</strong>
-      <div aria-live="polite">{question.text}</div>
+      <strong className="question-label">{icon} Question</strong>
+      <div className="question-text" aria-live="polite">
+        {question.text}
+      </div>
       {question.options.length > 0 && (
-        <div className="ops">
+        <div className="ops question-options">
           {question.options.map((label) => (
             <button
               key={label}
@@ -54,7 +56,7 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
           ))}
         </div>
       )}
-      <div className="ops">
+      <div className="ops question-reply">
         <input
           aria-label="Reply to GAIA"
           placeholder="Reply…"
@@ -66,11 +68,23 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
         <button type="button" disabled={pending} onClick={() => void respond(null)}>
           Skip
         </button>
-        <button className="primary" disabled={pending || !value.trim()}>
-          Send
+        <button className="primary" aria-label="Send" title="Send reply" disabled={pending || !value.trim()}>
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 20V4m-7 7 7-7 7 7" />
+          </svg>
         </button>
       </div>
-      <small>Replies received after the task finishes start a follow-up.</small>
+      <small className="question-note">If the task finishes first, your reply starts a follow-up.</small>
       {problem && <div role="alert">{problem}</div>}
     </form>
   );

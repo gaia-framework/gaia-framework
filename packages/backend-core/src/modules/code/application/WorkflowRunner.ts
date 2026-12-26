@@ -51,7 +51,11 @@ export class WorkflowRunner {
     return { workflow: workflowView(plan) };
   }
 
-  request(owner: string, grant: string, input?: Record<string, unknown>) {
+  request(
+    owner: string,
+    grant: string,
+    input?: Record<string, unknown>,
+  ): { workflow?: ReturnType<typeof workflowView> } {
     const current = this.store.read(owner);
     if (!input) {
       if (!current) return {};

@@ -5,7 +5,19 @@ import { MergeDialog } from './components/MergeDialog';
 import { Extensions } from './components/Extensions';
 import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
 import { useFilePage } from './components/useFilePage';
-import { Routines, Checks, QuestionCard } from '@gaia-framework/code-preview-client/react';
+import {
+  Routines,
+  Checks,
+  ApprovalCard,
+  ModelPicker,
+  TurnPopover,
+  QuestionCard,
+  TurnActivity,
+  ContextMeter,
+  useCodeReasoning,
+  reasoningLabel,
+  TurnText,
+} from '@gaia-framework/code-preview-client/react';
 import { LinkedTasks } from './components/LinkedTasks';
 import {
   worktreeIssue,
@@ -33,8 +45,12 @@ import {
 } from '@gaia-framework/code-preview-client';
 import {
   FiArrowUp,
+  FiCornerDownLeft,
+  FiSquare,
   FiCheckCircle,
   FiClock,
+  FiGitBranch,
+  FiShield,
   FiColumns,
   FiFileText,
   FiGitMerge,
@@ -56,6 +72,7 @@ import './workspace.css';
 
 const mark = new URL('./gaia.svg', import.meta.url).href;
 import './review.css';
+import './conversation.css';
 import { Stats, Changes } from './components/Changes';
 import { Navigation } from './components/Navigation';
 import { CheckReports, Tabs, SideChat, type Pane } from './components/Panels';
@@ -64,12 +81,16 @@ const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].incl
 const requestId = () => crypto.randomUUID();
 
 function Studio({
+  expiryWarning,
+  running,
   drafts,
   api,
   logout,
   light,
   toggle,
 }: {
+  expiryWarning?: number;
+  running: (value: boolean) => void;
   drafts: InterruptedDraft;
   api: CodeClient;
   logout: () => void;
@@ -147,36 +168,39 @@ function Studio({
       ? choice.model
       : undefined;
   const currentModel = selected ? (override ?? selected.model) : model;
+  const reasoning = useCodeReasoning(caps, currentModel, selected);
+  const { restoreEffort } = reasoning;
   const [approval, approveDebug] = useState('');
-  const modelPicker =
-    (!id || (selected && caps?.turnModels)) && caps?.models && caps.models.length > 1 ? (
-      <select
-        aria-label="GAIA model"
-        disabled={busy}
-        value={currentModel}
-        title={id ? 'Model for the next turn' : 'Model for this task'}
-        onChange={(e) => {
-          approveDebug('');
-          if (id) chooseTurn({ id, model: e.target.value });
-          else selectModel(e.target.value);
-        }}
-      >
-        {!caps.models.includes(currentModel) && (
-          <option disabled value={currentModel}>
-            {currentModel}
-          </option>
-        )}
-        {caps.models.map((m) => (
-          <option key={m}>{m}</option>
-        ))}
-      </select>
-    ) : (
-      <small>{selected?.model ?? caps?.model}</small>
-    );
+  const modelPicker = (
+    <ModelPicker
+      models={(!id || (selected && caps?.turnModels)) && caps?.models?.length ? caps.models : [currentModel]}
+      model={currentModel}
+      disabled={busy}
+      reasoning={reasoning}
+      onEffortChange={() => approveDebug('')}
+      onModel={(value) => {
+        approveDebug('');
+        if (id) chooseTurn({ id, model: value });
+        else selectModel(value);
+      }}
+    />
+  );
   const review = selected?.review;
   const transcript = useRef<HTMLDivElement>(null);
   const newestTurn = useRef<HTMLDivElement>(null);
   const turnCount = selected?.history?.length ?? 0;
+  const currentActivity = selected?.history?.at(-1)?.activity;
+  const context =
+    currentModel === (selected?.history?.at(-1)?.model ?? selected?.model)
+      ? currentActivity?.context
+      : undefined;
+  const reportedStop =
+    selected?.state === 'stopped' &&
+    currentActivity?.status === 'stopped' &&
+    selected.history?.at(-1)?.summary === selected.message;
+  const hasCompaction = selected?.history?.some((turn) =>
+    turn.activity?.entries.some((item) => item.kind === 'compaction' && item.at === selected.compaction?.at),
+  );
   useLayoutEffect(() => {
     const viewport = transcript.current;
     if (!viewport) return;
@@ -191,12 +215,13 @@ function Studio({
   const patches = useMemo(() => parseDiff(review), [review]);
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
-  const scope = JSON.stringify([id, target, selected?.version, currentModel]);
-  const canDebug =
-    !active &&
-    !selected?.routine &&
-    (!id || !!selected) &&
-    caps?.targets.find((t) => t.id === (selected?.targetId ?? target))?.agentDebug;
+  useEffect(() => {
+    running(!!active);
+    return () => running(false);
+  }, [active, running]);
+  const scope = JSON.stringify([id, target, selected?.version, currentModel, reasoning.requested]);
+  const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
+  const canDebug = !active && !selected?.routine && (!id || !!selected) && destination?.agentDebug;
   const targetGrant = caps?.targets.find((t) => t.id === selected?.targetId);
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
@@ -219,6 +244,7 @@ function Studio({
         sessionId: id,
         target: id ? (selected?.targetId ?? '') : target,
         model: currentModel,
+        reasoningEffort: reasoning.requested,
         prompt,
         files: buffers,
         taskRequest: taskRequest.current,
@@ -226,15 +252,48 @@ function Studio({
     };
     window.addEventListener('code-access-ended', saveDraft);
     return () => window.removeEventListener('code-access-ended', saveDraft);
-  }, [drafts, caps, id, selected?.targetId, target, currentModel, prompt, buffers]);
+  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers]);
   const watch = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
   useEffect(() => {
     if (!watch) return;
-    const controller = new AbortController();
-    void api.watch(watch, controller.signal, accept).catch(() => {
-      /* snapshot polling continues */
-    });
-    return () => controller.abort();
+    let controller: AbortController | undefined;
+    let timer: number | undefined;
+    let backoff = 1000;
+    // A stream is a short-lived notification channel. A reconnect reads a fresh
+    // snapshot of the same task. It never creates or resubmits a turn.
+    function connect() {
+      controller?.abort();
+      window.clearTimeout(timer);
+      if (!watch || document.hidden || !navigator.onLine) return;
+      const next = new AbortController();
+      controller = next;
+      void api
+        .watch(watch, next.signal, (item) => {
+          if (!next.signal.aborted) {
+            backoff = 1000;
+            accept(item);
+          }
+        })
+        .catch(() => {
+          // Snapshot polling continues while the stream is unavailable.
+        })
+        .finally(() => {
+          if (next.signal.aborted) return;
+          timer = window.setTimeout(connect, backoff);
+          backoff = Math.min(backoff * 2, 15000);
+        });
+    }
+    connect();
+    window.addEventListener('online', connect);
+    window.addEventListener('offline', connect);
+    document.addEventListener('visibilitychange', connect);
+    return () => {
+      controller?.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener('online', connect);
+      window.removeEventListener('offline', connect);
+      document.removeEventListener('visibilitychange', connect);
+    };
   }, [api, watch]);
   const pending = useRef<{ key: string; requestId: string } | undefined>(undefined);
   const refreshNow = () => refresh((n) => n + 1);
@@ -311,6 +370,7 @@ function Studio({
             choose(saved.target);
             if (c.models?.includes(saved.model)) {
               selectModel(saved.model);
+              restoreEffort(saved.model, saved.reasoningEffort);
               if (saved.sessionId) chooseTurn({ id: saved.sessionId, model: saved.model });
             }
             type(saved.prompt);
@@ -322,7 +382,9 @@ function Studio({
                 restore(saved.files);
                 show('Files');
               }
-              setRecoveryNotice('Draft recovered. Review any changes before saving.');
+              if (saved.prompt || saved.files.length) {
+                setRecoveryNotice('Draft recovered. Review any changes before saving.');
+              }
               return;
             }
             setRecoveryNotice('Draft recovered. Review before sending.');
@@ -381,7 +443,7 @@ function Studio({
       window.removeEventListener('online', reconnect);
       document.removeEventListener('visibilitychange', reconnect);
     };
-  }, [api, id, reload, edit, drafts, restore]);
+  }, [api, id, reload, edit, drafts, restore, restoreEffort]);
   const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
   const openingFile = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => openingFile.current?.abort(), [id]);
@@ -460,6 +522,7 @@ function Studio({
           prompt,
           allowDebug: !!(canDebug && !active && scope && approval === scope),
           model: currentModel,
+          reasoningEffort: reasoning.requested,
           target: selected?.targetId ?? target,
           override,
           attempt: selected?.state === 'running' ? selected.attempt : undefined,
@@ -661,7 +724,9 @@ function Studio({
               archive={caps?.archive}
               canRename={caps?.renameSessions}
               refresh={refreshNow}
-              rows={rows}
+              rows={rows.map((row) =>
+                selected?.id === row.id && selected.version > row.version ? selected : row,
+              )}
               search={search}
               id={id}
               busy={busy}
@@ -725,7 +790,13 @@ function Studio({
             </button>
           )}
         </header>
-        <div className="scroll" ref={transcript}>
+        <div
+          className="scroll"
+          ref={transcript}
+          tabIndex={0}
+          role="region"
+          aria-label={id ? 'Task conversation' : 'New task instructions'}
+        >
           <article>
             {recoveryNotice && <p role="status">{recoveryNotice}</p>}
             {error && <p role="alert">{error}</p>}
@@ -741,22 +812,43 @@ function Studio({
               <h2 className="routine-title">{selected.title}</h2>
             )}
             {selected?.history?.map((turn, i) => (
-              <div key={i} ref={i === turnCount - 1 ? newestTurn : undefined}>
+              <div
+                className="conversation-turn"
+                key={selected.id + ':' + i}
+                ref={i === turnCount - 1 ? newestTurn : undefined}
+              >
                 <div className="ask">{turn.prompt}</div>
-                <div className="brand">
-                  <img src={mark} alt="" />
-                  GAIA <small>{turn.model ?? selected.model} · Task summary</small>
-                </div>
-                <p>{turn.summary || selected.message}</p>
+                <TurnActivity
+                  api={api}
+                  sessionId={selected.id}
+                  openFile={
+                    ready
+                      ? (path) => {
+                          inspect('Files');
+                          void perform('open', path);
+                        }
+                      : undefined
+                  }
+                  activity={turn.activity}
+                  model={turn.model ?? selected.model}
+                  reasoningEffort={turn.reasoningEffort}
+                  summary={turn.summary}
+                  message={i === turnCount - 1 ? selected.message : undefined}
+                />
                 {turn.clarifications?.map((item, index) => (
                   <blockquote className="clarification" key={index}>
                     <div>{item.question}</div>
                     <strong>{item.answer ?? 'Skipped'}</strong>
                   </blockquote>
                 ))}
+                {turn.summary && (
+                  <p className="agent-answer">
+                    <TurnText text={turn.summary} />
+                  </p>
+                )}
               </div>
             ))}
-            {selected?.compaction && (
+            {selected?.compaction && !hasCompaction && (
               <small
                 className="context-progress"
                 role="status"
@@ -793,9 +885,12 @@ function Studio({
             )}
             {selected && (
               <>
-                <div role="status" className={'check-state ' + tone}>
-                  <CheckIcon /> {status} {active && ' · ' + selected.message}
-                </div>
+                {!reportedStop &&
+                  (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
+                    <div role="status" className={'check-state ' + tone}>
+                      <CheckIcon /> {status} {active && ' · ' + selected.message}
+                    </div>
+                  )}
                 {selected.routine?.kind === 'checks' &&
                   !selected.history?.length &&
                   !active &&
@@ -935,73 +1030,148 @@ function Studio({
             )}
           </article>
         </div>
-        {caps?.questions && selected?.question && (
-          <QuestionCard
-            icon={<FiHelpCircle />}
-            key={selected.question.id}
+        {caps?.toolApprovals && selected?.approval ? (
+          <ApprovalCard
+            key={selected.approval.id}
             api={api}
             id={selected.id}
-            question={selected.question}
+            approval={selected.approval}
             refresh={refreshNow}
           />
+        ) : (
+          caps?.questions &&
+          selected?.question && (
+            <QuestionCard
+              icon={<FiHelpCircle />}
+              key={selected.question.id}
+              api={api}
+              id={selected.id}
+              question={selected.question}
+              refresh={refreshNow}
+            />
+          )
         )}
         <form
-          className="composer"
+          className={active ? 'composer active-composer' : 'composer'}
           onSubmit={(e) => {
             e.preventDefault();
+            if (active && (!selected?.attempt || selected.queuedPrompt || selected.state !== 'running'))
+              return;
             if (!inspecting || inspection.data) void perform('task');
           }}
         >
+          {expiryWarning && (
+            <small className="pairing-notice" role="status">
+              Pair again after{' '}
+              {new Date(expiryWarning).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to
+              continue here. Tasks keep running.
+            </small>
+          )}
           {!id && (
-            <select
-              aria-label="Repository"
-              value={target}
-              onChange={(e) => {
-                approveDebug('');
-                choose(e.target.value);
-              }}
-            >
-              {caps?.targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} / {t.branch} · {t.host}
-                </option>
-              ))}
-            </select>
+            <div className="code-destination">
+              <label>
+                Repository
+                <select
+                  aria-label="Repository"
+                  value={target}
+                  disabled={busy}
+                  onChange={(e) => {
+                    approveDebug('');
+                    choose(e.target.value);
+                  }}
+                >
+                  {caps?.targets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                      {caps.targets.some((other) => other.id !== t.id && other.name === t.name)
+                        ? ' · ' + t.branch + ' · ' + t.host
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {destination && (
+                <span className="code-host" role="status">
+                  <FiGitBranch aria-hidden="true" />
+                  <span>
+                    Base <b>{destination.branch}</b>
+                  </span>
+                  <span>
+                    Host <b>{destination.host}</b>
+                  </span>
+                </span>
+              )}
+            </div>
           )}
           {inspecting && <LocalStatus status={inspection} />}
           {active ? (
-            <div>
-              <span>Running in the background</span>
+            <>
               {selected?.queuedPrompt ? (
-                <p>
-                  Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
-                </p>
+                <div className="queued-followup" role="status">
+                  <small>
+                    <FiClock /> Up next · {selected.queuedModel ?? selected.model}
+                    {selected.queuedReasoningEffort && ' · ' + reasoningLabel(selected.queuedReasoningEffort)}
+                  </small>
+                  <p>{selected.queuedPrompt}</p>
+                </div>
               ) : (
                 selected?.state === 'running' &&
                 selected.attempt && (
-                  <>
-                    <textarea
-                      aria-label="Follow-up"
-                      rows={2}
-                      placeholder="Queue a follow-up…"
-                      maxLength={4000}
-                      disabled={busy}
-                      value={prompt}
-                      onChange={(e) => type(e.target.value)}
-                    />
-                    {modelPicker}
-                    <button disabled={!prompt.trim() || busy}>Queue follow-up</button>
-                  </>
+                  <textarea
+                    aria-label="Follow-up"
+                    rows={1}
+                    placeholder="Queue a follow-up…"
+                    maxLength={4000}
+                    disabled={busy}
+                    value={prompt}
+                    onChange={(e) => type(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                  />
                 )
               )}
-              <button
-                type="button"
-                disabled={busy || selected?.state === 'stopping'}
-                onClick={() => perform('stop')}
-              >
-                Stop task
-              </button>
-            </div>
+              <div className="composer-actions">
+                {selected?.state === 'stopping' ? (
+                  <small>Stopping…</small>
+                ) : selected?.queuedPrompt ? (
+                  <small>Queued</small>
+                ) : (
+                  modelPicker
+                )}
+                <span className="composer-buttons">
+                  <ContextMeter usage={context} />
+                  {selected?.state === 'running' &&
+                    selected.attempt &&
+                    !selected.queuedPrompt &&
+                    prompt.trim() && (
+                      <button
+                        type="submit"
+                        className="queue-action"
+                        aria-label="Queue follow-up"
+                        title="Queue follow-up (Ctrl + Enter)"
+                        disabled={busy || !!dirty}
+                      >
+                        <FiCornerDownLeft aria-hidden="true" />
+                        <span>Queue</span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    className="stop-action"
+                    title="Stop task"
+                    aria-label="Stop task"
+                    disabled={busy || selected?.state === 'stopping'}
+                    onClick={() => perform('stop')}
+                  >
+                    <FiSquare fill="currentColor" />
+                  </button>
+                </span>
+              </div>
+            </>
           ) : (
             <>
               <textarea
@@ -1019,40 +1189,59 @@ function Studio({
                   }
                 }}
               />
-              {canDebug && (
-                <label className="debug-consent">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={approval === scope}
-                    onChange={(e) => approveDebug(e.target.checked ? scope : '')}
-                  />
-                  <span>
-                    Allow debugging for this turn
-                    <small>
-                      Shares isolated runtime variables, output and page text with the model. Captures stay in
-                      this review.
-                    </small>
-                  </span>
-                </label>
-              )}
-              <div>
-                {modelPicker}
-                <button
-                  className="primary"
-                  title="Send task"
-                  disabled={
-                    busy ||
-                    !!dirty ||
-                    !prompt.trim() ||
-                    (!id && !target) ||
-                    (inspecting && !inspection.data) ||
-                    !!(id && !selected) ||
-                    selected?.state === 'blocked'
-                  }
-                >
-                  <FiArrowUp />
-                </button>
+              <div className="composer-actions">
+                <span className="turn-settings">
+                  {canDebug && (
+                    <TurnPopover
+                      label={approval === scope ? 'Turn permissions · Debugging enabled' : 'Turn permissions'}
+                      disabled={busy}
+                      enabled={approval === scope}
+                      trigger={
+                        <>
+                          <FiShield aria-hidden="true" />
+                          {approval === scope && <span>Debug</span>}
+                        </>
+                      }
+                    >
+                      <div className="code-choice-heading">Permissions for this turn</div>
+                      <label className="debug-consent">
+                        <input
+                          type="checkbox"
+                          disabled={busy}
+                          checked={approval === scope}
+                          onChange={(e) => approveDebug(e.target.checked ? scope : '')}
+                        />
+                        <span>
+                          Allow isolated debugging
+                          <small>
+                            Shares runtime variables, output and page text with the model for this turn only.
+                            Captures stay in this review.
+                          </small>
+                        </span>
+                      </label>
+                    </TurnPopover>
+                  )}
+                  {modelPicker}
+                </span>
+                <span className="composer-buttons">
+                  <ContextMeter usage={context} />
+                  <button
+                    className="primary"
+                    title="Send task"
+                    aria-label="Send task"
+                    disabled={
+                      busy ||
+                      !!dirty ||
+                      !prompt.trim() ||
+                      (!id && !target) ||
+                      (inspecting && !inspection.data) ||
+                      !!(id && !selected) ||
+                      selected?.state === 'blocked'
+                    }
+                  >
+                    <FiArrowUp />
+                  </button>
+                </span>
               </div>
             </>
           )}

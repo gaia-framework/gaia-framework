@@ -24,6 +24,7 @@ describe('OpenAIResponsesContextAdapter', () => {
     const adapter = new OpenAIResponsesContextAdapter(client, 'azure-deployment', 64000, 2048, 'Keep the objective', undefined, estimateResponsesRequestTokens);
     const input: ResponseInputItem[] = [{ role: 'user', content: 'Original task' }];
     const initialEstimate = await adapter.countTokens(input);
+    assert.equal(adapter.countAccuracy, 'estimated');
     assert.ok(initialEstimate > 64);
     assert.equal(paths.length, 0);
     const compacted = await adapter.compact(input, 1000);
@@ -66,6 +67,7 @@ describe('OpenAIResponsesContextAdapter', () => {
     const input: ResponseInputItem[] = [{ role: 'user', content: 'History' }, { role: 'assistant', content: 'Earlier answer' }];
 
     assert.equal(await adapter.countTokens(input), 123);
+    assert.equal(adapter.countAccuracy, 'measured');
     assert.deepEqual(await adapter.compact(input, 4000), canonical);
     assert.deepEqual(requests[0].body.tools, tools);
     for (const [key, value] of Object.entries(countOptions)) assert.deepEqual(requests[0].body[key], value);

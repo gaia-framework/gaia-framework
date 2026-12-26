@@ -381,9 +381,13 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
     try {
       read(await api.discussion(id, last.current));
       last.current = undefined;
-    } catch {
+    } catch (error) {
       type(question);
-      warn('No answer received. Check this discussion before asking again.');
+      warn(
+        (error as { status?: number }).status === 422
+          ? 'This tool needs approval. Ask in the main task to review the request.'
+          : 'No answer received. Check this discussion before asking again.',
+      );
     } finally {
       set('');
     }

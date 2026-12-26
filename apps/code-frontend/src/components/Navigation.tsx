@@ -152,7 +152,7 @@ export function Navigation({
               {s.repository}
               {repeated && ' · ' + branch}
             </span>
-            <span>{s.question ? 'Question' : s.state}</span>
+            <span>{s.approval ? 'Approval' : s.question ? 'Question' : s.state}</span>
           </small>
         </button>
         {data && (

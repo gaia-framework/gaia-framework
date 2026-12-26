@@ -9,6 +9,7 @@ type Submission = {
   version: number;
   attempt?: string;
   override?: string;
+  reasoningEffort?: string | null;
   expectedBase?: string;
 };
 
@@ -27,6 +28,7 @@ export function prepareTask(
     previous.target === input.target &&
     previous.prompt === input.prompt &&
     previous.model === input.model &&
+    previous.reasoningEffort === input.reasoningEffort &&
     !!previous.allowDebug === !!input.allowDebug
   )
     return previous;
@@ -34,6 +36,7 @@ export function prepareTask(
 }
 
 export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
+  const settings = task.reasoningEffort === undefined ? {} : { reasoningEffort: task.reasoningEffort };
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
     return api.create({
@@ -42,9 +45,10 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
       targetId: target,
       expectedBase,
       model: model || undefined,
+      ...settings,
       prompt,
     });
-  const turn = { version, requestId, prompt, model: override };
+  const turn = { version, requestId, prompt, model: override, ...settings };
   return attempt
     ? api.queue(id, { ...turn, attempt })
     : api.turn(id, task.allowDebug ? { ...turn, allowDebug: true } : turn);
@@ -61,6 +65,7 @@ interface WorkDraft {
   sessionId: string;
   target: string;
   model: string;
+  reasoningEffort?: string | null;
   prompt: string;
   files: EditBuffer[];
   taskRequest?: TaskRequest;
@@ -74,7 +79,10 @@ export class InterruptedDraft {
     this.clear();
     if (!input.scope || !input.target) return;
     const files = input.sessionId ? input.files.filter(modified) : [];
-    if (input.prompt || files.length) this.saved = { ...input, files };
+    if (input.prompt || files.length || input.sessionId) this.saved = { ...input, files };
+  }
+  get hasEdits() {
+    return !!(this.saved?.prompt || this.saved?.files.length);
   }
   get pending() {
     return !!this.saved;

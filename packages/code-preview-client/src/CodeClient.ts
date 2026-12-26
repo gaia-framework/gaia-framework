@@ -145,6 +145,7 @@ export interface CodeCapabilities {
   interactive?: boolean;
   model?: string;
   models?: string[];
+  reasoningEfforts?: Record<string, string[]>;
   actions?: string[];
   reviewScopes?: boolean;
   turnModels?: boolean;
@@ -152,6 +153,7 @@ export interface CodeCapabilities {
   projects?: boolean;
   renameSessions?: boolean;
   questions?: boolean;
+  toolApprovals?: boolean;
   linkedChecks?: boolean;
   checkBatches?: boolean;
   ranges?: boolean;
@@ -175,6 +177,12 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  approval?: {
+    id: string;
+    summary: string;
+    createdAt: string;
+    tools: { name: string; summary: string; detail?: string }[];
+  };
   question?: { id: string; text: string; options: string[] };
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
@@ -187,6 +195,7 @@ export interface CodeSummary {
   origin?: string;
   draftId?: string;
   model: string;
+  reasoningEffort?: string;
   state: 'queued' | 'running' | 'stopping' | 'review' | 'blocked' | 'failed' | 'stopped';
   version: number;
   updatedAt: string;
@@ -201,12 +210,52 @@ export interface CodeEvidence {
   checks: Array<{ name: string; status: 'passed' | 'failed' | 'unknown'; output: string }>;
 }
 
+export interface ContextUsage {
+  inputTokens: number;
+  windowTokens: number;
+  reservedOutputTokens: number;
+  usableTokens: number;
+  accuracy: 'measured' | 'estimated';
+  at: string;
+}
+
+export interface CodeActivityDetail {
+  patch?: string;
+  output?: string;
+  truncated: boolean;
+}
+
+export interface CodeActivity {
+  context?: ContextUsage;
+  id: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  entries: Array<{
+    kind: 'progress' | 'tool' | 'reasoning' | 'compaction';
+    id?: string;
+    operation?: 'list' | 'read' | 'edit' | 'create' | 'diff' | 'check' | 'debug' | 'report' | 'verify';
+    state?: 'running' | 'completed' | 'failed' | 'stopped';
+    command?: string;
+    path?: string;
+    additions?: number;
+    deletions?: number;
+    hasDetail?: boolean;
+    text: string;
+    at: string;
+  }>;
+  omitted?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 export interface CodeSession extends CodeSummary {
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
   attempt?: string;
   queuedPrompt?: string;
   queuedModel?: string;
+  queuedReasoningEffort?: string;
   interruptedBase?: string;
   initial?: CodeEvidence;
   destination?: string;
@@ -217,7 +266,9 @@ export interface CodeSession extends CodeSummary {
   pushed?: string;
   hasLastTurn?: boolean;
   history?: Array<{
+    activity?: CodeActivity;
     model?: string;
+    reasoningEffort?: string;
     prompt: string;
     summary?: string;
     clarifications?: Array<{ question: string; answer?: string }>;
@@ -305,6 +356,7 @@ export class CodeClient {
       allowDebug?: boolean;
       prompt: string;
       model?: string;
+      reasoningEffort?: string | null;
       origin?: string;
     },
     options?: RequestOptions,
@@ -320,7 +372,14 @@ export class CodeClient {
 
   turn(
     id: string,
-    input: { allowDebug?: boolean; model?: string; requestId: string; version: number; prompt: string },
+    input: {
+      allowDebug?: boolean;
+      model?: string;
+      reasoningEffort?: string | null;
+      requestId: string;
+      version: number;
+      prompt: string;
+    },
     options?: RequestOptions,
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/turns', input, options);
@@ -330,6 +389,10 @@ export class CodeClient {
     return this.read<CodeSession>(sessionPath(id) + '/rename', { previousTitle, title });
   }
 
+  decideApproval(id: string, approvalId: string, decision: 'approve' | 'reject') {
+    return this.read<CodeSession>(sessionPath(id) + '/approval', { approvalId, decision });
+  }
+
   answer(id: string, questionId: string, answer: string | null) {
     const body = answer === null ? { questionId, skip: true } : { questionId, answer };
     return this.read<CodeSession>(sessionPath(id) + '/answer', body);
@@ -337,7 +400,14 @@ export class CodeClient {
 
   queue(
     id: string,
-    input: { model?: string; requestId: string; version: number; attempt: string; prompt: string },
+    input: {
+      model?: string;
+      reasoningEffort?: string | null;
+      requestId: string;
+      version: number;
+      attempt: string;
+      prompt: string;
+    },
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/queue', input);
   }
@@ -445,7 +515,19 @@ export class CodeClient {
   }
 
   exchange(code: string) {
-    return this.read<{ token: string; expiresAt: string }>('/code/exchange', { code });
+    return this.read<{ token: string; expiresAt: string; renewable?: boolean }>('/code/exchange', { code });
+  }
+
+  renew(signal?: AbortSignal) {
+    return this.read<{ expiresAt: string; renewable: boolean }>('/code/renew', {}, { signal });
+  }
+
+  activityDetail(id: string, entryId: string, signal?: AbortSignal) {
+    return this.read<CodeActivityDetail>(
+      sessionPath(id) + '/activity/' + encodeURIComponent(entryId),
+      undefined,
+      { signal },
+    );
   }
 
   logout() {

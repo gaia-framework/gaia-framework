@@ -97,6 +97,7 @@ export async function runCheck(
       docker: ['run', '--rm', '-i', ...isolation, '--entrypoint', 'node', grant.image],
       root,
       command: grant.check,
+      checkHost: 'local',
       signal,
       gitEnv: runtimeEnv('git'),
       dockerEnv: runtimeEnv('docker'),

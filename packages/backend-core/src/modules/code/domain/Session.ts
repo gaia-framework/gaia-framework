@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from '../../../core/domain/models/llms/LLMSettings.js';
+
 export type Grant = {
   id: string;
   name: string;
@@ -48,7 +50,15 @@ export type Config = {
   models?: string[];
   coordinatorCluster?: string;
   runTimeoutSeconds?: number;
+  accessRenewalSeconds?: number;
   targets: Grant[];
+};
+
+export type CodeApproval = {
+  id: string;
+  summary: string;
+  createdAt: string;
+  tools: Array<{ name: string; summary: string; detail?: string }>;
 };
 
 export type Check = { name: string; output: string; status: 'passed' | 'failed' };
@@ -74,6 +84,7 @@ export type Task = {
   branch: string;
   host: string;
   model: string;
+  reasoningEffort?: ReasoningEffort;
   version: number;
   state: 'running' | 'review' | 'stopping' | 'blocked' | 'stopped' | 'failed';
   updatedAt: string;
@@ -82,6 +93,8 @@ export type Task = {
   routine?: { id: string; name: string; kind: Routine['kind']; revision: string };
   queuedPrompt?: string;
   queuedModel?: string;
+  queuedReasoningEffort?: ReasoningEffort;
+  approval?: CodeApproval;
   actor?: string;
   conversation?: string;
   run?: string;
@@ -104,7 +117,9 @@ export type Task = {
   comments: { body: string; path?: string; line?: number; revision: string }[];
   checkpoints: string[];
   history: {
+    activity?: import('./Activity.js').TurnActivity;
     model?: string;
+    reasoningEffort?: ReasoningEffort;
     prompt: string;
     summary?: string;
     clarifications?: { question: string; answer?: string }[];
@@ -151,6 +166,7 @@ export function allowedPath(path: string) {
 export function project(row: Task, full: boolean, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   const summary = {
+    approval: row.state === 'running' ? row.approval : undefined,
     question: row.question,
     compaction: row.compaction,
     id,
@@ -159,6 +175,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     branch,
     host,
     model,
+    reasoningEffort: row.reasoningEffort,
     state,
     version,
     updatedAt,
@@ -171,6 +188,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     attempt,
     queuedPrompt,
     queuedModel,
+    queuedReasoningEffort,
     review,
     message,
     comments,
@@ -192,6 +210,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     attempt,
     queuedPrompt,
     queuedModel,
+    queuedReasoningEffort,
     review,
     message,
     comments,

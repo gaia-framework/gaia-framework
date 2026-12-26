@@ -394,6 +394,7 @@ export class AnthropicLLMProvider extends BaseLLMProvider {
       anthropicContextCodec,
       {
         mediaRetrievalAvailable: this.anthropicService.canRetrieveContextMedia(model, tools),
+        countAccuracy: 'measured',
         countTokens: (items, signal) => this.anthropicService.countTokens(items, model, tools, instructions, signal),
         maxSummaryOutputTokens: contextSummaryOutputCap(model.maxOutputTokens, maxTokens, context),
         countSummaryTokens: (history, signal) => this.anthropicService.countTokens(

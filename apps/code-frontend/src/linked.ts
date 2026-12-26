@@ -9,7 +9,11 @@ import type {
 type Base = { id: string; requestId: string; version: number; targetId: string };
 
 export type Operation = Readonly<
-  Base & ({ kind: 'checks'; revision: string } | { kind: 'handoff'; prompt: string; model: string })
+  Base &
+    (
+      | { kind: 'checks'; revision: string }
+      | { kind: 'handoff'; prompt: string; model: string; reasoningEffort?: string | null }
+    )
 >;
 
 export type Result =
@@ -47,7 +51,7 @@ export function available(session: CodeSession, caps: CodeCapabilities) {
 export function plan(
   session: CodeSession,
   caps: CodeCapabilities,
-  handoff?: { prompt: string; model: string },
+  handoff?: { prompt: string; model: string; reasoningEffort?: string | null },
 ): Operation {
   const actions = available(session, caps);
   if (!session.targetId || !session.review) throw new Error('Review unavailable');
@@ -69,7 +73,10 @@ export function plan(
     (caps.models && !caps.models.includes(handoff.model))
   )
     throw new Error('Review the destination, instructions and model.');
-  return Object.freeze({ ...base, kind: 'handoff', prompt, model: handoff.model });
+  const reasoningEffort = handoff.reasoningEffort;
+  if (reasoningEffort != null && !caps.reasoningEfforts?.[handoff.model]?.includes(reasoningEffort))
+    throw new Error('Choose a reasoning level supported by the destination model.');
+  return Object.freeze({ ...base, kind: 'handoff', prompt, model: handoff.model, reasoningEffort });
 }
 
 // Send only the approved operation to each existing writer. Never synthesize a new
@@ -80,7 +87,13 @@ export async function dispatch(api: Pick<CodeClient, 'action' | 'turn'>, op: Ope
     const session =
       op.kind === 'checks'
         ? await api.action(id, { action: 'rerun', revision: op.revision, requestId, version })
-        : await api.turn(id, { prompt: op.prompt, model: op.model, requestId, version });
+        : await api.turn(id, {
+            prompt: op.prompt,
+            model: op.model,
+            ...(op.reasoningEffort !== undefined && { reasoningEffort: op.reasoningEffort }),
+            requestId,
+            version,
+          });
     if (session.id !== id || session.targetId !== op.targetId) return { state: 'denied' };
     return { state: 'accepted', session };
   } catch (error) {

@@ -732,6 +732,7 @@ export class OpenAIResponsesApiService {
     // the same deployment and continuation identity with its own ledger admission.
     const portable = new PortableContextAdapter(windowTokens, native.reservedOutputTokens, responsesContextCodec, {
       mediaRetrievalAvailable: hasMediaRetrievalTools(createParams.tools),
+      get countAccuracy() { return native.countAccuracy; },
       countTokens: (items, signal) => native.countTokens(items, signal),
       countSummaryTokens: (history, signal) => summaryCounter.countTokens(summaryInput(history), signal),
       maxSummaryInputTokens: modelInfo.maxInputTokens,
@@ -909,7 +910,8 @@ export class OpenAIResponsesApiService {
     return definition;
   }
 
-  private buildResponsesTools(
+  // Portable estimators must include the same serialized definitions as generation.
+  buildResponsesTools(
     tools: readonly ToolReference[] | null | undefined,
     model: string,
     providerModel: string,

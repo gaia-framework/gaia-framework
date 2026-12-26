@@ -5,6 +5,21 @@ import { pipeline } from 'node:stream/promises';
 
 export type CheckoutEntry = { path: string; mode: string; hash: string };
 
+export const checkoutTransferMs = 180_000;
+
+// Only a repository's approved verification command gets the build budget.
+// Leave room for checkout and cleanup within the Local Agent's seven-minute dispatch lease.
+export function checkTimeoutMs(
+  host: 'managed' | 'local',
+  seconds = Number(process.env.GAIA_CODE_CHECK_TIMEOUT_SECONDS ?? 120),
+) {
+  const maximum = host === 'local' ? 180 : 86_400;
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > maximum) {
+    throw Error(`GAIA_CODE_CHECK_TIMEOUT_SECONDS must be between 1 and ${maximum} on this host`);
+  }
+  return seconds * 1000;
+}
+
 export function checkoutCapacity() {
   const size = Number(process.env.GAIA_CODE_CHECKOUT_MIB ?? 1024);
   if (!Number.isSafeInteger(size) || size < 16 || size > 1048576)
@@ -49,7 +64,7 @@ function copy(length,consume){
 const header=Buffer.alloc(Number(line()));
 let at=0;
 copy(header.length,b=>{b.copy(header,at);at+=b.length});
-const {entries,command}=JSON.parse(header.toString());
+const {entries,command,timeout}=JSON.parse(header.toString());
 for(const {path:file,mode,hash} of entries){
   const [oid,type,len]=line().split(' ');
   if(oid!==hash||type!=='blob'||!len||path.isAbsolute(file)||file.split('/').some(p=>!p||p==='..'||p==='.'||p==='.git'))throw Error('Invalid source');
@@ -60,8 +75,21 @@ for(const {path:file,mode,hash} of entries){
 }
 if(line()!=='complete')throw Error('Transfer aborted');
 if(command!==undefined) {
- const r=cp.spawnSync('/bin/sh',['-c',command],{encoding:'utf8',timeout:30000,killSignal:'SIGKILL',maxBuffer:128*1024,env:{HOME:'/tmp',PATH:process.env.PATH,CI:'true',TERM:'dumb'}});
- process.stdout.write(JSON.stringify({output:((r.stdout||'')+(r.stderr||'')+(r.error?'\nCommand stopped at limit':'')).slice(-16000),exitCode:r.status??1}));
+  const result = cp.spawnSync('/bin/sh', ['-c', command], {
+    encoding: 'utf8',
+    timeout,
+    killSignal: 'SIGKILL',
+    maxBuffer: 128 * 1024,
+    env: { HOME: '/tmp', PATH: process.env.PATH, CI: 'true', TERM: 'dumb' },
+  });
+  let message = '';
+  if (result.error?.code === 'ETIMEDOUT') message = '\nCommand timed out after ' + timeout / 1000 + ' seconds.';
+  else if (result.error?.code === 'ENOBUFS') message = '\nCommand exceeded the output limit.';
+  else if (result.error) message = '\nUnable to run command.';
+  process.stdout.write(JSON.stringify({
+    output: ((result.stdout || '') + (result.stderr || '') + message).slice(-16000),
+    exitCode: result.error ? 1 : result.status ?? 1,
+  }));
 }
 `;
 
@@ -69,6 +97,7 @@ type Transfer = {
   root: string;
   entries: CheckoutEntry[];
   command?: string;
+  checkHost?: 'managed' | 'local';
   docker: string[];
   gitEnv: NodeJS.ProcessEnv;
   dockerEnv: NodeJS.ProcessEnv;
@@ -84,7 +113,8 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(entry.hash) || !/^100(?:644|755)$/.test(entry.mode))
       throw Error('Invalid checkout entry');
   }
-  const manifest = Buffer.from(JSON.stringify({ entries, command }));
+  const timeout = options.checkHost ? checkTimeoutMs(options.checkHost) : 30_000;
+  const manifest = Buffer.from(JSON.stringify({ entries, command, timeout }));
   const stop = new AbortController();
   const common = {
     cwd,
@@ -102,7 +132,7 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
   const dest = execFile('docker', [...options.docker, '-e', receiver], {
     ...common,
     env: options.dockerEnv,
-    timeout: 180000,
+    timeout: checkoutTransferMs + (options.checkHost ? timeout : 0),
     maxBuffer: 512 * 1024,
     encoding: 'buffer',
   });

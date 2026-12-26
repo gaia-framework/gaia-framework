@@ -18,6 +18,33 @@ import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMP
 describe('Together AI serverless chat', () => {
   afterEach(() => sinon.restore());
 
+  it('includes the actual tool definitions in the context estimate', async () => {
+    const config = sinon.createStubInstance(ConfigService);
+    config.getString.returns('fixture');
+    const catalog = sinon.createStubInstance(TogetherCatalog);
+    const model = 'togetherai/fixture';
+    catalog.getModels.resolves([{
+      id: model, providerModel: 'fixture', maxOutputTokens: 8192, maxContextLength: 65536,
+    } as Awaited<ReturnType<TogetherCatalog['getModels']>>[number]]);
+    const responses = sinon.createStubInstance(OpenAIResponsesApiService);
+    responses.getContinuationIdentity.returns('fixture');
+    responses.buildResponsesTools.returns([{
+      type: 'function', name: 'read', description: 'Read a named file. '.repeat(150),
+      parameters: { type: 'object', properties: {} }, strict: true,
+    }]);
+    const provider = new TogetherLLMProvider(config, catalog, responses, null!, null!, null!);
+    sinon.stub(provider as unknown as { transformAndMapMessages: () => Promise<unknown[]> },
+      'transformAndMapMessages').resolves([]);
+    const estimate = async (tools: { name: string }[]) => {
+      const { transport } = await provider['prepare']({ model, messages: [], tools } as unknown as LLMResponseOptions);
+      const adapter = transport.contextAdapter;
+      assert.equal(adapter.countAccuracy, 'estimated');
+      return adapter.countTokens([]);
+    };
+    assert.ok(await estimate([{ name: 'read' }]) > await estimate([]));
+    sinon.assert.calledOnce(responses.buildResponsesTools);
+  });
+
   for (const signal of [
     new SubagentWaitSuspended(['child'], 'tool_wait', undefined, 'any'),
     new SubagentBudgetAdmissionSuspended('budget_exhausted'),

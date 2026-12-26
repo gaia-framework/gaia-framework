@@ -1,4 +1,4 @@
-import type { RunContextAdapter } from '../../ports/ai/llm/RunContextAdapter.js';
+import type { ContextBudgetSnapshot, RunContextAdapter } from '../../ports/ai/llm/RunContextAdapter.js';
 import type { RunApprovalProvider } from '../../models/runs/RunApproval.js';
 import type { RunExecutionAuthority } from '../../models/runs/RunExecutionSettings.js';
 import type { ToolRoundBudget } from './ToolRoundBudget.js';
@@ -47,6 +47,7 @@ export interface RunExecutionSession {
 
 export interface RunExecutionSessionFactory {
   create(input: {
+    onContextUsage?: (usage: ContextBudgetSnapshot | null) => Promise<void>;
     onCompaction?: (state: 'compacting' | 'compacted' | 'skipped') => Promise<void>;
     authority: RunExecutionAuthority;
     userId: string;

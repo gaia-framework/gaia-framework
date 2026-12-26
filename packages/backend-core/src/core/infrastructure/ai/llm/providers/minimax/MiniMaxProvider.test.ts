@@ -131,6 +131,7 @@ describe('MiniMax Responses', () => {
     session.prepareRequest = async (_binding, items, adapter) => {
       assert.equal(adapter?.reservedOutputTokens, 256_000);
       assert.equal(await adapter?.countTokens(items), 275);
+      assert.equal(adapter?.countAccuracy, 'measured');
       return [...items];
     };
     const image = 'data:image/png;base64,abc';

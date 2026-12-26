@@ -21,6 +21,7 @@ import type { RunApprovalCheckpoint, RunApprovalJsonValue, RunApprovalProviderCo
 import { ToolRoundBudget } from '../../../domain/services/runs/ToolRoundBudget.js';
 import { RunRecoveryRequiredError } from '../../../domain/errors/RunRecoveryRequiredError.js';
 import { RunContextManager, type PreparedRunContext } from './RunContextManager.js';
+import type { RunContextAdapter } from '../../../domain/ports/ai/llm/RunContextAdapter.js';
 import { RunToolResultBudget } from './RunToolResultBudget.js';
 import type { RetainedRunToolResult } from '../../../domain/services/runs/RunToolResultContext.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
@@ -43,7 +44,9 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
   ) { }
 
-  async create({ authority, userId, settings, signal, onCompaction }: Parameters<RunExecutionSessionFactory['create']>[0]) {
+  async create({
+    authority, userId, settings, signal, onCompaction, onContextUsage,
+  }: Parameters<RunExecutionSessionFactory['create']>[0]) {
     if (settings.version !== undefined && settings.version !== 1) throw new RunRecoveryRequiredError();
 
     const readCurrent = () => Promise.all([this.repository.get(authority.runId), this.approvals.getActiveCheckpointForRun(authority.runId)]);
@@ -62,6 +65,29 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         await onCompaction?.(state);
       } catch {
         this.logger?.warn('Context progress unavailable', { runId: authority.runId });
+      }
+    };
+    const reportBudget = async <T>(prepared: PreparedRunContext<T>, adapter?: RunContextAdapter<T>) => {
+      if (!onContextUsage) return;
+      try {
+        const configured = settings.context?.contextWindowTokens;
+        const limit = adapter?.contextWindowTokens;
+        const windowTokens = configured === undefined ? limit : Math.min(configured, limit ?? configured);
+        const inputTokens = prepared.inputTokens;
+        if (!adapter || !windowTokens || prepared.countingSkipped || inputTokens === undefined) {
+          await onContextUsage(null);
+          return;
+        }
+        const reservedOutputTokens = adapter.reservedOutputTokens;
+        await onContextUsage({
+          inputTokens,
+          windowTokens,
+          reservedOutputTokens,
+          usableTokens: windowTokens - reservedOutputTokens,
+          accuracy: adapter.countAccuracy ?? 'estimated',
+        });
+      } catch {
+        this.logger?.warn('Context measurement unavailable', { runId: authority.runId });
       }
     };
     const manager = new RunContextManager(onCompaction ? () => notify('compacting') : undefined);
@@ -173,7 +199,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           throw new RunRecoveryRequiredError();
         }
       },
-      prepareRequest: async <T>(binding: RunExecutionBinding, input: readonly T[], adapter?: import('../../../domain/ports/ai/llm/RunContextAdapter.js').RunContextAdapter<T>) => {
+      prepareRequest: async <T>(binding: RunExecutionBinding, input: readonly T[], adapter?: RunContextAdapter<T>) => {
         // Local providers and SQLite can complete whole rounds in microtasks. Let lease
         // heartbeats and cancellation run before starting another model request.
         await yieldToEventLoop(undefined, { signal });
@@ -273,6 +299,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           });
         }
         if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
+        await reportBudget(prepared, adapter);
         recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));
 
         firstRequest = false;
@@ -304,6 +331,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             contextCountingSkips: (latest.contextCountingSkips ?? 0) + Number(reduced.countingSkipped !== undefined),
           }, authority, saved.stored);
           if (compacting || reduced.compacted) await notify(reduced.compacted ? 'compacted' : 'skipped');
+          await reportBudget(reduced, adapter);
           recordTelemetry(() => this.recordContextMetrics(binding.provider, reduced, 0, recoveryElapsed));
           preparedInput = reduced.items;
 

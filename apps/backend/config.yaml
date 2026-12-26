@@ -1351,6 +1351,7 @@ ai:
     stagingBucket: ${VERTEX_STAGING_BUCKET:-""}
   llm:
     options:
+      # Legacy loop fallback. Durable task runs use the execution policy below.
       maxToolCallIterations: ${GAIA_MAX_TOOL_CALL_ITERATIONS:-100}
       # Used when a chat model has no known output limit or its maximum leaves no room for input.
       fallbackOutputTokens: ${GAIA_FALLBACK_OUTPUT_TOKENS:-8192}

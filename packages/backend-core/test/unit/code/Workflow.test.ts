@@ -53,7 +53,25 @@ describe('Code workflow dispatcher', () => {
           const id = routine.id;
           calls.push(id);
           journal.reserve(user, operation, digest(id), id);
-          tasks.set(id, { id, version: 1, routine, state: 'running' } as Task);
+          tasks.set(id, {
+            id,
+            owner: user,
+            version: 1,
+            routine,
+            state: 'running',
+            title: routine.name,
+            targetId: routine.targetId,
+            repository: routine.targetId,
+            branch: 'main',
+            host: 'managed',
+            model: routine.model,
+            updatedAt: new Date().toISOString(),
+            message: '',
+            policy: 'test',
+            history: [{ prompt: routine.prompt }],
+            comments: [],
+            checkpoints: [],
+          });
           latest.set(id, id);
         },
       });
@@ -64,8 +82,20 @@ describe('Code workflow dispatcher', () => {
       after: id === 'verify' ? ['review'] : [],
     }));
     const input = { requestId: 'group', steps };
-    const finish = (id: string, status = 'passed') =>
-      Object.assign(tasks.get(id)!, { state: 'review', version: 2, review: { checks: [{ status }] } });
+    const finish = (id: string, status: 'passed' | 'failed' = 'passed') => {
+      const task = tasks.get(id)!;
+      task.state = 'review';
+      task.version++;
+      task.review = {
+        revision: 'head',
+        base: 'main',
+        diff: '',
+        truncated: false,
+        files: [],
+        checks: [{ name: id, status, output: '' }],
+      };
+    };
+
     const state = () => runner.request(owner, key).workflow!;
     return { runner, open, catalog, tasks, calls, latest, input, finish, state, writes: () => writes };
   }

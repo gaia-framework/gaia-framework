@@ -1,3 +1,4 @@
+import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
 import { debugTools } from './DebugTools.js';
 import { codeDelegation } from './CodeDelegation.js';
 import { createServer, request } from 'node:https';
@@ -27,13 +28,14 @@ export function repositoryTool(execute: Execute): ToolSpec {
           name: 'code_workspace',
           description:
             'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
-            'In an interactive main task, ask sends a nonblocking clarification in content with optional JSON array of up to five short choices in path. Continue independent work, then use pollAnswer before dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
+            'In an interactive main task, use progress for brief user-facing milestones in content while you continue working. Do not include internal reasoning, source code or sensitive data. ' +
+            'Ask sends a nonblocking clarification in content with optional JSON array of up to five short choices in path. Continue independent work, then use pollAnswer before dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
           parameters: {
             type: 'object',
             properties: {
               action: {
                 type: 'string',
-                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'pollAnswer', 'report'],
+                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'pollAnswer', 'progress', 'report'],
               },
               path: { type: 'string' },
               content: { type: 'string' },
@@ -116,7 +118,7 @@ function transport(path: '/workspace' | '/draft-access') {
           method: 'POST',
           path,
           agent: false,
-          signal: AbortSignal.timeout(path === '/draft-access' ? 10_000 : 180_000),
+          signal: AbortSignal.timeout(transportTimeout(path, call)),
         },
         (response) => {
           if (response.statusCode !== 200) {
@@ -130,6 +132,14 @@ function transport(path: '/workspace' | '/draft-access') {
       req.on('error', () => reject(Error('Code owner unavailable. Check the task before retrying.')));
       req.end(JSON.stringify(call));
     });
+}
+
+function transportTimeout(path: '/workspace' | '/draft-access', call: object) {
+  if (path === '/draft-access') return 10_000;
+  const { args } = call as Partial<WorkspaceCall>;
+  if (args?.action !== 'check') return 180_000;
+  // The owner may dispatch a local check or run a managed build after transferring the worktree.
+  return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;
 }
 
 export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>) {

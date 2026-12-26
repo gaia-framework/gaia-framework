@@ -1,0 +1,276 @@
+.studio .conversation-turn .ask {
+  margin-bottom: 19px;
+}
+
+.studio .conversation-turn + .conversation-turn {
+  margin-top: 26px;
+}
+
+.studio .agent-answer {
+  margin: 6px 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.studio .agent-question {
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-radius: 18px;
+}
+
+.studio .question-label svg {
+  font-size: 14px;
+}
+
+.studio .agent-question .question-options button {
+  white-space: pre-wrap;
+  padding: 5px 12px;
+  border-radius: 24px;
+  font-size: 13px;
+}
+
+.studio .question-options button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--box));
+}
+
+.studio .question-reply {
+  background: var(--bg);
+  border-radius: 24px;
+  border: 1px solid var(--edge);
+  padding: 4px;
+  gap: 3px;
+}
+
+.studio .question-reply:focus-within {
+  border-color: var(--accent);
+}
+
+.studio .question-reply input {
+  padding: 6px 10px;
+  flex: 1 1 55px;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.studio .question-reply button:not(.primary) {
+  font-size: 13px;
+  border: 0;
+  border-radius: 16px;
+}
+
+.studio main > .composer {
+  padding: 10px 12px;
+}
+
+.studio main > .composer textarea {
+  padding: 4px 6px;
+  min-height: 38px;
+}
+
+.studio main > .active-composer textarea {
+  resize: none;
+  field-sizing: content;
+  max-height: 17dvh;
+}
+
+.studio .composer-actions .turn-settings {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.studio .turn-settings > small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.studio button.code-choice[data-enabled] {
+  flex: none;
+}
+
+.studio .composer > .code-destination {
+  justify-content: flex-start;
+  gap: 6px 16px;
+  padding: 0 6px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13px;
+}
+
+.studio .code-destination label,
+.studio .code-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hint);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.studio .code-host {
+  gap: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.studio .code-host b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.studio .code-host span + span {
+  padding-inline-start: 10px;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--edge);
+}
+
+.studio .code-destination select {
+  padding-block: 5px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.studio .composer-buttons button.primary {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  width: 36px;
+  height: 36px;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.studio .composer-buttons button.primary svg {
+  width: 20px;
+  height: 20px;
+}
+
+.studio .composer > .composer-actions {
+  container-type: inline-size;
+  flex-wrap: nowrap;
+  column-gap: 6px;
+}
+
+@container (max-width: 380px) {
+  .studio button.code-choice {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .studio .composer .composer-buttons {
+    gap: 4px;
+  }
+  .studio .composer .composer-buttons .queue-action {
+    display: inline-grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+    padding: 0;
+  }
+  .studio .composer .queue-action span {
+    display: none;
+  }
+  .studio .composer .queue-action svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@container (max-width: 316px) {
+  .studio .composer .turn-settings button.code-choice[data-enabled] span {
+    display: none;
+  }
+}
+
+.studio .composer-buttons {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  gap: 8px;
+}
+
+.studio .composer .stop-action {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: var(--red);
+  color: var(--bg);
+  padding: 0;
+  border-radius: 50%;
+  width: 35px;
+  height: 35px;
+}
+
+.studio .composer .stop-action svg {
+  width: 13px;
+  height: 13px;
+}
+
+.studio .composer .stop-action:hover {
+  background: color-mix(in srgb, var(--red) 82%, var(--ink));
+}
+
+.studio .composer .queue-action {
+  font-size: 13px;
+  padding: 6px 11px;
+  border-radius: 22px;
+  background: var(--box);
+}
+
+.studio .composer .queue-action:hover {
+  border-color: var(--accent);
+}
+
+.studio .composer .queued-followup {
+  display: block;
+  padding: 4px 6px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+
+.studio .composer .queued-followup p {
+  white-space: pre-wrap;
+  max-height: 14dvh;
+  overflow: auto;
+  margin: 3px 0;
+}
+
+@media (max-height: 380px) {
+  .studio main article:has(.intro) {
+    padding-block: 5px;
+  }
+
+  .studio main .intro {
+    max-width: 540px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .studio main .intro h1 {
+    font-size: 18px;
+    margin-bottom: 4px;
+  }
+}
+
+@media (max-height: 620px) {
+  .studio main > .agent-question {
+    max-height: 43dvh;
+    margin-block: 4px;
+  }
+  .studio main > .agent-question + .composer {
+    margin-bottom: 6px;
+    padding-block: 5px;
+    max-height: 28dvh;
+  }
+  .studio main > .agent-question + .composer textarea {
+    height: 34px;
+    margin: 0;
+  }
+}

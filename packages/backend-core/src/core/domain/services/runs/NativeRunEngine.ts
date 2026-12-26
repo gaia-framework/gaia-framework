@@ -2024,10 +2024,15 @@ export class NativeRunEngine implements RunEngine {
     await this.reconcileWorkspaceActions(input, signal);
     await this.assertNoUncertainActions(input);
 
+    const coding = input.tools?.some((tool) => tool.name === 'gaiaCodeRepository');
     return this.executionSessions.create({
       authority: { runId: input.runId, ownerId: input.executionControl.ownerId },
       userId: input.userId, settings: input.execution, signal,
-      onCompaction: input.tools?.some((tool) => tool.name === 'gaiaCodeRepository')
+      onContextUsage: coding ? async (usage) => {
+        const payload = { event: 'run.context.usage', usage };
+        await this.appendAndPublish(await this.createSequencedExecutionEvent(input.runId, payload));
+      } : undefined,
+      onCompaction: coding
         ? async (state) => {
             const event = await this.createSequencedExecutionEvent(input.runId, {
               event: 'run.context.' + state,

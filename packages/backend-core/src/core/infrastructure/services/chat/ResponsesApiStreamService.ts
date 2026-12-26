@@ -1048,6 +1048,7 @@ export class ResponsesApiStreamService {
     return [{
       event: "message.reasoning_text.done",
       type: "message.reasoning_text.done",
+      summarySource: "responses",
       contentItemId,
       text: event.text,
       sequence_number: state.sequence_number++,

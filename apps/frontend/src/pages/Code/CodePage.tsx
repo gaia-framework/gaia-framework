@@ -1,6 +1,16 @@
 import type { CodeDraft, CodeInput, CodeRequest } from './codeDraft';
 import { CodeMonitor } from './CodeMonitor';
-import { Routines, Checks, QuestionCard } from '@gaia-framework/code-preview-client/react';
+import {
+  Routines,
+  Checks,
+  ContextMeter,
+  QuestionCard,
+  TurnActivity,
+  TurnText,
+  useCodeReasoning,
+  ApprovalCard,
+  ModelPicker,
+} from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './AuthorizeCode';
 import { Sessions } from './Sessions';
 import type { Organization } from '@gaia-framework/code-preview-client';
@@ -16,7 +26,7 @@ import type {
   CodeSummary,
 } from '@gaia-framework/code-preview-client';
 import { Button, Form, Alert } from 'react-bootstrap';
-import { FiCode, FiGitBranch, FiLock, FiPlay } from 'react-icons/fi';
+import { FiArrowUp, FiCode, FiGitBranch, FiLock, FiPlay, FiSquare } from 'react-icons/fi';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useServices } from '../../hooks/useServices';
@@ -233,6 +243,11 @@ export function SessionManager({
       ? choice.model
       : undefined;
   const destination = !selection && caps.targets.find((item) => item.id === target);
+  const turnModel = override ?? selected?.model ?? model ?? caps.models?.[0] ?? '';
+  const reasoning = useCodeReasoning(caps, turnModel, selected);
+  const settings = reasoning.requested === undefined ? {} : { reasoningEffort: reasoning.requested };
+  const lastTurn = selected?.history?.at(-1);
+  const usage = turnModel === (lastTurn?.model ?? selected?.model) ? lastTurn?.activity?.context : undefined;
   const showModel = (!selection || (selected && caps.turnModels)) && (caps.models?.length ?? 0) > 1;
   const singleForm = pendingDraft || (origin && caps.canCreate && !list.length && !selection && !connection);
   const queueable = selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
@@ -241,7 +256,7 @@ export function SessionManager({
     if (sending.current || (selection && !selected)) return;
     if (stop && (!selected || !['queued', 'running'].includes(selected.state))) return;
     if (!stop && (!prompt.trim() || (selected ? !canContinue : !caps.canCreate || !target))) return;
-    const key = JSON.stringify([selection, selected?.version, target, model, override, prompt, stop]);
+    const key = JSON.stringify([selection, selected?.version, target, model, override, settings, prompt, stop]);
     if (operation.current?.key !== key)
       operation.current = {
         key,
@@ -261,15 +276,17 @@ export function SessionManager({
                   version: selected.version,
                   attempt: selected.attempt!,
                   model: override,
+                  ...settings,
                   prompt: prompt.trim(),
                 })
               : api.turn(selected.id, {
                   requestId,
                   model: override,
+                  ...settings,
                   version: selected.version,
                   prompt: prompt.trim(),
                 }))
-        : await api.create({ requestId, targetId: target, model, prompt: prompt.trim(), origin });
+        : await api.create({ requestId, targetId: target, model, ...settings, prompt: prompt.trim(), origin });
       choose(undefined);
       if (pendingDraft && !selected) {
         onSubmitted?.(pendingDraft.id);
@@ -374,9 +391,11 @@ export function SessionManager({
                 {selected.repository} / {selected.branch} · {selected.host}
               </p>
               <p role="status">
-                {selected.state} · {selected.model}
+                {selected.state}{!selected.history?.length && ' · ' + selected.model}
               </p>
-              {selected.compaction && (
+              {selected.compaction && !selected.history?.some((turn) =>
+                turn.activity?.entries.some((entry) => entry.kind === 'compaction' && entry.at === selected.compaction?.at)
+              ) && (
                 <p role="status" className="small text-body-secondary">
                   {selected.compaction.state === 'compacting'
                     ? 'Compacting context…'
@@ -385,7 +404,15 @@ export function SessionManager({
                       : 'Context compaction was interrupted'}
                 </p>
               )}
-              {caps.questions && selected.question && (
+              {caps.toolApprovals && selected.approval ? (
+                <ApprovalCard
+                  key={selected.approval.id}
+                  id={selected.id}
+                  api={api}
+                  approval={selected.approval}
+                  refresh={() => setReload((n) => n + 1)}
+                />
+              ) : caps.questions && selected.question && (
                 <QuestionCard
                   key={selected.question.id}
                   id={selected.id}
@@ -404,12 +431,22 @@ export function SessionManager({
                   source={{ sessionId: selected.id, publishedSha: selected.pushed }}
                 />
               )}
-              {selected.history?.map((turn, i) => (
-                <details key={i}>
-                  <summary>{turn.prompt.slice(0, 80)}</summary>
+              {selected.history?.map((turn, i, turns) => (
+                <details key={selected.id + ':' + i} open={i === turns.length - 1}>
+                  <summary>{i === turns.length - 1 ? 'Current turn' : turn.prompt.slice(0, 80)}</summary>
                   <p>{turn.prompt}</p>
-                  <small>{turn.model ?? selected.model}</small>
-                  <p>{turn.summary}</p>
+                  <TurnActivity
+                    api={api}
+                    sessionId={selected.id}
+                    activity={turn.activity}
+                    summary={turn.summary}
+                    model={turn.model ?? selected.model}
+                    reasoningEffort={turn.reasoningEffort}
+                    message={selected.message}
+                  />
+                  {turn.summary && (
+                    <p><TurnText text={turn.summary} /></p>
+                  )}
                   {turn.clarifications?.map((item, index) => (
                     <blockquote key={index} className="border-start ps-3">
                       {item.question}
@@ -418,7 +455,8 @@ export function SessionManager({
                   ))}
                 </details>
               ))}
-              {selected.message && <p>{selected.message}</p>}
+              {selected.message && selected.message !== selected.history?.at(-1)?.summary &&
+                selected.history?.at(-1)?.activity?.status !== 'running' && <p>{selected.message}</p>}
               {selected.queuedPrompt && (
                 <Alert variant="info">
                   Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
@@ -466,12 +504,14 @@ export function SessionManager({
               />
               {['running', 'queued'].includes(selected.state) && (
                 <Button
-                  className="mt-3"
-                  variant="outline-danger"
+                  className="mt-3 code-round-action"
+                  variant="danger"
+                  title="Stop task"
                   disabled={busy}
                   onClick={() => void submit(true)}
                 >
-                  Stop task
+                  <FiSquare fill="currentColor" aria-hidden="true" />
+                  <span className="visually-hidden">Stop task</span>
                 </Button>
               )}
             </>
@@ -534,30 +574,17 @@ export function SessionManager({
                     )}
                   </div>
                 )}
-                {showModel && (
-                  <div className="code-target-field">
-                    <Form.Label className="mb-0" htmlFor="code-model">
-                      Coding model
-                    </Form.Label>
-                    {caps.models && (
-                      <Form.Select
-                        id="code-model"
-                        aria-label="GAIA model"
-                        disabled={busy}
-                        value={override ?? selected?.model ?? model}
-                        onChange={(event) =>
-                          selected
-                            ? choose({ id: selected.id, model: event.target.value })
-                            : setModel(event.target.value)
-                        }
-                      >
-                        {caps.models.map((value) => (
-                          <option value={value} key={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </Form.Select>
-                    )}
+                {(showModel || reasoning.available) && (
+                  <div className="code-turn-options">
+                    <ModelPicker
+                      models={showModel && caps.models ? caps.models : [turnModel]}
+                      model={turnModel}
+                      disabled={busy}
+                      reasoning={reasoning}
+                      onModel={(value) =>
+                        selected ? choose({ id: selected.id, model: value }) : setModel(value)
+                      }
+                    />
                   </div>
                 )}
               </div>
@@ -568,7 +595,9 @@ export function SessionManager({
                 as="textarea"
                 rows={pendingDraft ? 8 : singleForm ? 7 : 3}
                 placeholder={
-                  selection
+                  queueable
+                    ? 'Queue a follow-up…'
+                    : selection
                     ? 'Ask for another change or a check…'
                     : 'Describe what you want to change, investigate or test…'
                 }
@@ -579,15 +608,26 @@ export function SessionManager({
                 maxLength={4000}
               />
               <div className="code-submit">
+                <ContextMeter usage={usage} />
                 {origin && !selection && (
                   <span className="code-privacy text-body-secondary">
                     <FiLock aria-hidden="true" />
                     Only task instructions are shared from this chat.
                   </span>
                 )}
-                <Button type="submit" disabled={busy || !prompt.trim() || (!selection && !target)}>
+                <Button
+                  type="submit"
+                  className={selection && !queueable ? 'code-round-action' : undefined}
+                  title={selection && !queueable ? 'Send follow-up' : undefined}
+                  disabled={busy || !prompt.trim() || (!selection && !target)}
+                >
                   {origin && !selection && <FiPlay aria-hidden="true" />}
-                  {queueable ? 'Queue follow-up' : selection ? 'Send follow-up' : 'Start task'}
+                  {queueable ? 'Queue follow-up' : selection ? (
+                    <>
+                      <FiArrowUp aria-hidden="true" />
+                      <span className="visually-hidden">Send follow-up</span>
+                    </>
+                  ) : 'Start task'}
                 </Button>
               </div>
             </Form>

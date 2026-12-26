@@ -1,3 +1,4 @@
+import { ModelPicker, useCodeReasoning } from '@gaia-framework/code-preview-client/react';
 import { CheckBatch } from './CheckBatch';
 import { failuresFirst } from '../verification';
 import { useEffect, useRef, useState } from 'react';
@@ -470,6 +471,7 @@ function Handoff({
     caps.worktreeStatus,
   );
   const models = caps.turnModels && caps.models?.length ? caps.models : [session.model];
+  const reasoning = useCodeReasoning(caps, draft?.model, session);
   const summary = peer.history?.at(-1)?.summary;
   if (!draft)
     return (
@@ -482,7 +484,7 @@ function Handoff({
       onSubmit={(e) => {
         e.preventDefault();
         if (state === 'current' && draft.prompt.trim() && models.includes(draft.model))
-          submit(plan(session, caps, draft));
+          submit(plan(session, caps, { ...draft, reasoningEffort: reasoning.requested }));
       }}
     >
       <strong>
@@ -508,18 +510,13 @@ function Handoff({
           Insert other task’s summary
         </button>
       )}
-      <label>
-        Agent model
-        <select
-          value={draft.model}
-          disabled={busy}
-          onChange={(e) => change({ ...draft, model: e.target.value })}
-        >
-          {models.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </select>
-      </label>
+      <ModelPicker
+        model={draft.model}
+        models={models}
+        reasoning={reasoning}
+        disabled={busy}
+        onModel={(model) => change({ ...draft, model })}
+      />
       <p>
         Review for private details. This starts a new turn that can edit the destination worktree and run
         checks.

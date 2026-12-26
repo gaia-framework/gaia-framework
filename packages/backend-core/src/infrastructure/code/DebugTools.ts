@@ -46,6 +46,11 @@ const controls: Record<string, [string, Record<string, object>]> = {
   stop: ['Stop the disposable program before editing.', {}],
 };
 
+export function isDebugToolName(name: string) {
+  const prefix = 'workspace_debug_';
+  return name.startsWith(prefix) && Object.hasOwn(controls, name.slice(prefix.length));
+}
+
 export function debugTools(execute: (call: WorkspaceCall) => Promise<unknown>): ToolSpec {
   return {
     id: 'gaiaCodeDebugger',

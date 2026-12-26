@@ -1,5 +1,15 @@
+export type ContextBudgetSnapshot = {
+  inputTokens: number;
+  windowTokens: number;
+  reservedOutputTokens: number;
+  usableTokens: number;
+  accuracy: 'measured' | 'estimated';
+};
+
 /** Provider-owned operations on the model's working input, never conversation history. */
 export interface RunContextAdapter<T> {
+  /** Provenance of the last count. Conservative when a counter may fall back. */
+  readonly countAccuracy?: ContextBudgetSnapshot['accuracy'];
   /** Present only for portable input; never expose a canonical native compacted window here. */
   readonly mediaContext?: {
     /** True only when this request exposes both authorized retrieval functions. */

@@ -1,4 +1,5 @@
 import { approvedExtensions } from '../../../src/modules/code/domain/Extensions.js';
+import { startActivity } from '../../../src/modules/code/domain/Activity.js';
 import { codeDelegation } from '../../../src/infrastructure/code/CodeDelegation.js';
 import {
   accessPolicy,
@@ -52,6 +53,34 @@ describe('Managed Code session', function () {
     };
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('keeps past and queued reasoning choices separate from the current model on refresh', () => {
+    row.model = 'fixture/second';
+    row.reasoningEffort = 'low';
+    row.history = [
+      { prompt: 'Investigate', model: 'fixture/first', reasoningEffort: 'xhigh' },
+      { prompt: 'Summarize', model: row.model, reasoningEffort: row.reasoningEffort },
+    ];
+    row.queuedPrompt = 'Check';
+    row.queuedModel = 'fixture/first';
+    row.queuedReasoningEffort = 'high';
+
+    const summary = project(row, false);
+    assert.equal(summary.reasoningEffort, 'low');
+    assert.equal('queuedReasoningEffort' in summary, false);
+    const detail = project(row, true);
+    assert.ok('history' in detail);
+    assert.deepEqual(
+      detail.history.map(({ model, reasoningEffort }) => [model, reasoningEffort]),
+      [
+        ['fixture/first', 'xhigh'],
+        ['fixture/second', 'low'],
+      ],
+    );
+    assert.equal(detail.queuedReasoningEffort, 'high');
+    row.queuedReasoningEffort = undefined;
+    assert.equal('queuedReasoningEffort' in JSON.parse(JSON.stringify(project(row, true))), false);
+  });
 
   it('reports comparison availability independently of retained chat history', () => {
     function hasComparison() {
@@ -161,11 +190,15 @@ describe('Managed Code session', function () {
       });
     try {
       await assert.rejects(tool('ask', '', 'another-run'), /Run mismatch/);
+      row.history[0].activity = startActivity('attempt');
       job.side = true;
+      await assert.rejects(tool('progress'), /Updates unavailable/);
       await assert.rejects(tool('ask'), /Questions unavailable/);
       job.side = false;
+      await tool('progress');
+      assert.equal(host.read('alice', row.id).history[0].activity?.entries[0].kind, 'progress');
       await assert.rejects(tool('ask', '["A","A"]'));
-      await tool('ask', '["West","East"]');
+      await tool('ask', ['West', 'East'] as unknown as string);
       const question = host.read('alice', row.id).question!;
       assert.deepEqual(question.options, ['West', 'East']);
       await tool('ask');
@@ -189,6 +222,8 @@ describe('Managed Code session', function () {
       assert.equal(row.state, 'running');
       assert.equal(row.history.length, 1);
       assert.equal(row.history[0].clarifications?.[0].answer, 'Central');
+      await tool('ask', '["One","Two"]');
+      assert.deepEqual(host.read('alice', row.id).question?.options, ['One', 'Two']);
     } finally {
       host.journal.close();
     }
@@ -1114,6 +1149,7 @@ describe('Managed Code session', function () {
     row.history = [{ prompt: 'Task' }];
     row.queuedPrompt = 'next';
     row.queuedModel = 'other';
+    row.queuedReasoningEffort = 'medium';
     j.save(row);
     j.save({ ...row, id: 'hosted', github: true });
     j.save({ ...row, id: 'starting', base: undefined });
@@ -1125,6 +1161,7 @@ describe('Managed Code session', function () {
       assert.equal(interrupted.state, 'blocked');
       assert.equal(interrupted.queuedPrompt, undefined);
       assert.equal(interrupted.queuedModel, undefined);
+      assert.equal(interrupted.queuedReasoningEffort, undefined);
       assert.match(interrupted.history[0].summary!, /interrupted/);
       for (const id of ['hosted', 'starting']) assert.equal(j.get('alice', id).interruptedBase, undefined);
     } finally {

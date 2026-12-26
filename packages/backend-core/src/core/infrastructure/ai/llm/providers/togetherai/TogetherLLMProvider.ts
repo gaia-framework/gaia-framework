@@ -76,6 +76,9 @@ export class TogetherLLMProvider extends BaseLLMProvider {
         model: model.providerModel,
         input: [...items],
         instructions: input.instructions ?? '',
+        tools: options.tools?.length
+          ? this.responses.buildResponsesTools(options.tools, options.model, model.providerModel)
+          : undefined,
       })),
       countSummaryTokens: items => Promise.resolve(estimateResponsesRequestTokens({
         model: model.providerModel,

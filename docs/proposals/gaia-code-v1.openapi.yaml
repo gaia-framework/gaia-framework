@@ -78,7 +78,7 @@ paths:
   /exchange:
     post:
       operationId: exchangePair
-      summary: Exchange a pairing code for one hour of Code access
+      summary: Exchange a pairing code for scoped Code access
       security: []
       requestBody:
         required: true
@@ -97,6 +97,25 @@ paths:
           $ref: "#/components/responses/CodeRequestRejected"
         default:
           description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /renew:
+    post:
+      operationId: renewCodeAccess
+      summary: Extend a valid paired session within its original renewal horizon
+      security:
+        - Paired: []
+      responses:
+        "200":
+          description: Current deadline for this bearer. Authentication age is unchanged.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt, renewable]
+                properties:
+                  expiresAt: { type: string, format: date-time }
+                  renewable: { type: boolean }
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
   /logout:
     post:
       operationId: revokeCodeAccess
@@ -422,6 +441,27 @@ paths:
           $ref: "#/components/responses/CodeRequestRejected"
         default:
           description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/activity/{entryId}:
+    get:
+      operationId: readCodeActivityDetail
+      summary: Read the output of a configured check or the patch for one recorded edit
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Display preview. Read the current review before approving changes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [truncated]
+                properties:
+                  patch: { type: string }
+                  output: { type: string }
+                  truncated: { type: boolean }
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
   /sessions/{id}/side:
     get:
       operationId: readDiscussion
@@ -714,6 +754,32 @@ paths:
           $ref: "#/components/responses/CodeRequestRejected"
         default:
           description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/approval:
+    post:
+      operationId: decideCodeToolApproval
+      summary: Resolve one pending tool proposal for the current interactive run
+      description: The decision covers all displayed actions. Approving requires recent sign-in when configured. Re-read the task after conflicts or an uncertain response. Never replay a decision automatically.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approvalId, decision]
+              properties:
+                approvalId: { type: string, minLength: 1, maxLength: 160 }
+                decision: { type: string, enum: [approve, reject] }
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
   /sessions/{id}/answer:
     post:
       operationId: answerCodeQuestion
@@ -1158,6 +1224,7 @@ components:
           type: boolean
         renameSessions: { type: boolean }
         questions: { type: boolean }
+        toolApprovals: { type: boolean, description: Supports pending tool decisions when required by the run policy. }
         ranges: { type: boolean }
         rebase: { type: boolean }
         mergePreview: { type: boolean }
@@ -1191,6 +1258,13 @@ components:
         model:
           type: string
         turnModels: { type: boolean }
+        reasoningEfforts:
+          type: object
+          description: Available reasoning levels keyed by exact model ID. Omit models without selectable levels.
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            items: { type: string }
         worktreeStatus: { type: boolean }
         models:
           type: array
@@ -1356,6 +1430,23 @@ components:
     Summary:
       type: object
       properties:
+        approval:
+          type: object
+          required: [id, summary, createdAt, tools]
+          properties:
+            id: { type: string }
+            summary: { type: string }
+            createdAt: { type: string, format: date-time }
+            tools:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [name, summary]
+                properties:
+                  name: { type: string }
+                  summary: { type: string }
+                  detail: { type: string, description: Selected fields of the public argument preview. }
         question:
           type: object
           required: [id, text, options]
@@ -1404,6 +1495,7 @@ components:
           pattern: '^[a-f0-9]{64}$'
         model:
           type: string
+        reasoningEffort: { type: string }
         updatedAt:
           type: string
         state:
@@ -1428,6 +1520,46 @@ components:
         - updatedAt
         - state
         - version
+    TurnActivity:
+      type: object
+      description: Public Code turn updates. Token totals are omitted for incomplete reports.
+      required: [id, startedAt, status, entries]
+      properties:
+        id: { type: string, description: Opaque Code run identifier }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        status: { type: string, enum: [running, completed, failed, stopped] }
+        omitted: { type: integer, minimum: 0 }
+        inputTokens: { type: integer, minimum: 0 }
+        outputTokens: { type: integer, minimum: 0 }
+        context:
+          type: object
+          description: Last prepared request. Divide inputTokens by usableTokens. Omit for unavailable counts.
+          required: [at, accuracy, inputTokens, usableTokens, windowTokens, reservedOutputTokens]
+          properties:
+            at: { type: string, format: date-time }
+            accuracy: { type: string, enum: [measured, estimated] }
+            inputTokens: { type: integer, minimum: 0 }
+            usableTokens: { type: integer, minimum: 1 }
+            windowTokens: { type: integer, minimum: 1 }
+            reservedOutputTokens: { type: integer, minimum: 0 }
+        entries:
+          type: array
+          items:
+            type: object
+            required: [kind, text, at]
+            properties:
+              kind: { type: string, enum: [tool, progress, reasoning, compaction] }
+              id: { type: string, format: uuid }
+              operation: { type: string, enum: [list, read, edit, create, diff, check, debug, report, verify] }
+              state: { type: string, enum: [running, completed, failed, stopped] }
+              path: { type: string }
+              command: { type: string }
+              additions: { type: integer, minimum: 0 }
+              deletions: { type: integer, minimum: 0 }
+              hasDetail: { type: boolean }
+              text: { type: string }
+              at: { type: string, format: date-time }
     Detail:
       allOf:
         - $ref: "#/components/schemas/Summary"
@@ -1437,6 +1569,7 @@ components:
               type: string
             interruptedBase: { type: string }
             queuedModel: { type: string }
+            queuedReasoningEffort: { type: string }
             queuedPrompt:
               type: string
             destination:
@@ -1480,6 +1613,9 @@ components:
                 type: object
                 properties:
                   model: { type: string }
+                  reasoningEffort: { type: string }
+                  activity:
+                    $ref: "#/components/schemas/TurnActivity"
                   prompt:
                     type: string
                   summary:
@@ -1523,6 +1659,8 @@ components:
           type: string
         model:
           type: string
+        reasoningEffort:
+          $ref: "#/components/schemas/ReasoningSelection"
         prompt:
           type: string
         origin:
@@ -1531,11 +1669,16 @@ components:
         - requestId
         - targetId
         - prompt
+    ReasoningSelection:
+      type: [string, "null"]
+      description: A supported level for this model, or null for Auto. Omission preserves the current level on same-model follow-ups.
     Turn:
       type: object
       properties:
         allowDebug: { type: boolean, default: false }
         model: { type: string }
+        reasoningEffort:
+          $ref: "#/components/schemas/ReasoningSelection"
         version:
           type: integer
         requestId:
@@ -1550,6 +1693,8 @@ components:
       type: object
       properties:
         model: { type: string }
+        reasoningEffort:
+          $ref: "#/components/schemas/ReasoningSelection"
         version:
           type: integer
         requestId:
@@ -1941,6 +2086,7 @@ components:
     Token:
       type: object
       properties:
+        renewable: { type: boolean }
         token:
           type: string
         expiresAt:

@@ -1,3 +1,12 @@
+.code-grid .code-round-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+}
 .code-grid .agent-question {
   display: grid;
   gap: 0.65rem;
@@ -494,6 +503,26 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   gap: 1rem;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
+}
+.code-turn-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 0.75rem;
+}
+.code-turn-options > label {
+  font-weight: 600;
+}
+.code-turn-options > label select {
+  font-weight: 400;
+}
+@container (min-width: 480px) {
+  .code-turn-options:has(> label) {
+    grid-template-columns: minmax(0, 1fr) minmax(9rem, auto);
+  }
+  .code-draft .code-target-fields:has(.code-turn-options > label) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .code-target-field {
   display: grid;

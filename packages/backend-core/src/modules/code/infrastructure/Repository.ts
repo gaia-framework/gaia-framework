@@ -511,12 +511,14 @@ export class Repository {
     docker: string[],
     command?: string,
     signal?: AbortSignal,
+    checkHost?: 'managed',
   ) {
     return transferCheckout({
       entries,
       docker,
       root: this.root,
       command,
+      checkHost,
       signal,
       gitEnv: runtimeEnv('git'),
       dockerEnv: runtimeEnv('docker'),
@@ -548,6 +550,16 @@ export class Repository {
   }
 
   async execute(script: string, signal: AbortSignal, image = this.config.image, sandbox?: 'chromium') {
+    return this.runCommand(script, signal, image, sandbox);
+  }
+
+  private async runCommand(
+    script: string,
+    signal: AbortSignal,
+    image: string,
+    mode?: 'chromium' | 'check',
+  ) {
+    const sandbox = mode === 'chromium' ? mode : undefined;
     const files = await this.entries();
     const name = 'gaia-code-' + randomUUID();
     try {
@@ -565,6 +577,7 @@ export class Repository {
         ],
         script,
         signal,
+        mode === 'check' ? 'managed' : undefined,
       );
       const result = JSON.parse(bytes.toString());
       requireCode(typeof result.output === 'string' && Number.isInteger(result.exitCode));
@@ -575,7 +588,7 @@ export class Repository {
   }
 
   async check(signal: AbortSignal): Promise<Check> {
-    const r = await this.execute(this.grant.test, signal);
+    const r = await this.runCommand(this.grant.test, signal, this.config.image, 'check');
     return { name: this.grant.test, output: r.output, status: r.exitCode === 0 ? 'passed' : 'failed' };
   }
 }

@@ -156,6 +156,46 @@ Set the named environment variable on the backend with an expiring repository-sc
 
 ## API and verification
 
+### Run details and progress
+
+Each new agent turn records an optional `history[].activity` in the authorized
+session detail. The Code run ID identifies the turn attempt, including checkout
+preparation and verification. Timers use its server timestamps. Older turns
+retain their original model and answer without invented timings.
+
+Open **Worked for** for the ordered timeline or choose **Inspect run** from
+the message menu. The timeline records public milestones, general tool
+descriptions and completed context compactions. The main agent may send a
+brief update via `code_workspace` with `action: "progress"` and `content`.
+This does not pause the task. **Show reasoning** is available for completed
+provider summaries marked by the Responses adapter for OpenAI and Azure.
+Expand an activity group to see the operations the workspace tool actually ran.
+Each successful edit can include a unified patch against the immediately preceding
+file. An open-file action reads the current checkout, which may have changed.
+Only configured checks expose command text and output. Debugger arguments,
+private reasoning, file reads and manual terminal keystrokes are excluded.
+Clients load detail previews only on demand from the owner-scoped activity route.
+Common credential patterns are masked, but patches and output can contain
+sensitive code. Protect the journal and its backups as you would the checkout.
+The preview flags truncation at 60,000 characters. A diff that exceeds the
+computation budget keeps its activity row without invented counts.
+
+Each turn keeps up to 120 updates and 24,000 characters, with an omission count
+if older activity is trimmed. This limit applies to diagnostics only. Reported
+input and output totals are per run across model requests. They are omitted if
+the usage records are missing or incomplete. They cannot determine remaining
+context capacity. Polling clients can miss a brief live status, so read the
+saved activity after reconnecting.
+
+The composer shows the latest prepared input as a fraction of the effective
+context window minus reserved output. The counter runs during preparation.
+An adapter that estimates all or part of the request must mark it estimated.
+If the window or count is unavailable, the client hides the meter. After
+compaction, the new count comes from the reduced request. The inspector's
+per-run billing totals remain separate from this snapshot.
+
+### Questions and task organization
+
 When `questions` is enabled, interactive coding runs may call `code_workspace` with
 `ask` and continue independent work. Only the main run may ask. Use `pollAnswer`
 to consume a reply once. The server accepts one pending question at a time per task.
@@ -166,8 +206,8 @@ before acting. Do not automatically resubmit an answer.
 
 Clients can watch the existing version stream and refresh the session snapshot.
 `compaction.state` describes the latest context operation. Success follows the
-durable context write. Token counts and intermediate inputs stay out of the public
-session payload. A client that reconnects can see the completed state without
+durable context write. Context window measurements and intermediate inputs stay
+out of the session payload. A client that reconnects can see the completed state without
 receiving the start event. The Local Agent only executes scoped workspace requests.
 
 When `renameSessions` is enabled, send the exact previous title and a new single-line
@@ -287,7 +327,88 @@ Set pairing lifetime to 15–120 seconds, device lifetime to 60–3600 seconds a
 
 **After a network outage.** Code mode enables service reconnect by default. Use `--no-reconnect` or `LOCAL_AGENT_RECONNECT=false` to opt out. With `--auto-session`, use a supported device credential and the same device ID and private Code configuration on restart. An explicit session ID can only resume while that session remains valid. If the helper has stopped, start it again with those settings or reconnect from the tray. Replace revoked or expired credentials through the approved sign-in flow. Once online, refresh the saved review. Inspect any changed checkout and run checks before publishing. Clients must never resend a pending write on reconnect.
 
-**Run budget.** Set `runTimeoutSeconds` in the Code JSON file to an integer between 30 and 86400. The default of 600 limits a single model run. It does not shut down the agent. Other provider, command and deployment limits still apply.
+**Active pairing.** The optional top-level `accessRenewalSeconds` is an absolute
+renewal horizon from exchange, up to 86400 seconds. Zero disables extension.
+Production and explicitly configured device lifetimes default to no renewal.
+Development with the default device lifetime allows renewal for eight hours.
+Active clients can request an extension before expiry. The API checks the
+original GAIA session, account, role and grants again without refreshing MFA
+age. Disconnect, revocation and expiry still require a fresh pairing.
+
+**Task lifetime.** A Code session stores a conversation and its workspace. Each
+turn uses a durable GAIA run. The enrolled Local Agent serves approved
+repositories on its host across tasks. Closing a tab or rotating a live event
+stream does not end the run. Clients refresh the task from the server when
+they reconnect. If access has expired, pair again and reopen the task.
+Do not resubmit a prompt to recover a dropped connection.
+
+### Model, reasoning and permissions
+
+The repository picker identifies the approved checkout source, its base branch
+and the host that runs work. Projects group sessions and play no part in
+granting repository access. Set `models` to the allowed provider/model IDs
+and include the default `model`. Clients offer effort choices from
+`reasoningEfforts[model]`. Auto uses the model default. None is an explicit
+level when available. The server revalidates a saved choice before launching
+queued work. The number in **Show reasoning** counts available summaries for
+that turn. A single summary has no count.
+
+The permissions control lets the user share isolated debugger variables,
+output and page text with the model for one interactive turn. A change of
+target or model clears consent. Queued work cannot inherit consent. An
+operator can also require a decision before the model starts a debugger.
+For example, add the following to the backend YAML override.
+
+```yaml
+toolApprovals:
+  enabled: true
+  functions:
+    workspace_debug_start:
+      mode: always
+      approvalCategory: debugging
+      summary: Start an isolated debugger for this turn
+```
+
+The `toolApprovals` capability identifies support for approval decisions.
+It does not grant access. A pending request appears on a running task and
+blocks the proposed calls. Show every listed call and ask the owner to
+approve once or reject the batch. Both decisions recheck access and the
+current request. Approval also enforces any recent sign-in policy. Read the
+latest session on an uncertain result or HTTP 409. A clarification answer
+cannot approve an action. Publishing still requires separate approval.
+
+To gate **every** workspace tool call, configure `code_workspace` with
+`mode: always`. That includes reads, progress, questions and reports. In
+that mode the host skips implicit verification. A task owner can run checks
+from the review. A read-only side chat that needs approval stops and directs
+the user to the main task. Enable gated tools only with compatible clients.
+
+### Execution limits
+
+**Run budget.** Leave `runTimeoutSeconds` unset to use the Assistant's durable
+execution policy. Code adds no default wall-clock, inactivity or tool-round
+cutoff. An operator can configure a per-run limit in whole seconds (minimum
+30). Provider, command, authorization, budget and deployment limits still
+apply. Temporary failures while observing a run retry the read only. If
+the coordinator restarts with an uncertain write, inspect the workspace
+before continuing. Recovery will not silently repeat the write.
+
+**Repository checks.** Each approved verification command has a separate
+120-second default. Set `GAIA_CODE_CHECK_TIMEOUT_SECONDS` on the executing
+host to change it. Use whole seconds, 1–86400 for managed Docker checks
+and 1–180 on a Local Agent. Set the same managed value on distributed
+Runs workers and the owner. The Local Agent's dispatch window must also
+cover checkout and cleanup. An individual check can fail while the run
+continues. Ad hoc commands still have their own 30-second execution limit.
+
+**Reasoning effort.** The capabilities response lists the supported levels
+by exact model ID in `reasoningEfforts`. Hide the selector when the model
+has no advertised levels. Send `reasoningEffort: null` for Auto (the model
+default). The string `none` explicitly requests no reasoning on models that
+support it. Omission on a same-model follow-up preserves its prior setting.
+Switching models never implicitly transfers an effort. Queued follow-ups
+keep their own selection. Inspect run shows the requested level for each
+turn. Provider summaries and context usage are separate from this setting.
 
 ## Distributed APIs and Runs workers
 

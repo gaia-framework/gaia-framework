@@ -1,3 +1,4 @@
+import { finishActivity, type ActivityDetail } from '../domain/Activity.js';
 import { organize, type Organization } from '../domain/Organization.js';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -44,6 +45,7 @@ export class Journal {
  CREATE TABLE IF NOT EXISTS organizations(owner TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS discussions(job TEXT,op TEXT,question TEXT,answer TEXT,PRIMARY KEY(job,op));
  CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, owner TEXT NOT NULL, updated TEXT, data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS activity_details(job TEXT NOT NULL, entry TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(job,entry));
  CREATE INDEX IF NOT EXISTS owner_jobs ON jobs(owner,updated);
  CREATE INDEX IF NOT EXISTS owner_pages ON jobs(owner,updated,id);
  CREATE INDEX IF NOT EXISTS owner_chat_pages ON jobs(owner,json_extract(data,'$.origin'),updated,id) WHERE json_extract(data,'$.origin') IS NOT NULL;
@@ -74,6 +76,13 @@ export class Journal {
     ) {
       this.db.exec('ALTER TABLE keys ADD COLUMN authenticated INTEGER');
     }
+    if (
+      !this.db
+        .prepare('PRAGMA table_info(keys)')
+        .all()
+        .some((c) => c.name === 'renewUntil')
+    )
+      this.db.exec('ALTER TABLE keys ADD COLUMN renewUntil INTEGER');
     // Single combined host. Never redispatch an uncertain command after a crash.
     for (const item of this.db
       .prepare(
@@ -96,11 +105,14 @@ export class Journal {
       if (!task.github && task.base && !task.review) task.interruptedBase = task.base;
       task.queuedPrompt = undefined;
       task.queuedModel = undefined;
+      task.queuedReasoningEffort = undefined;
+      task.approval = undefined;
       task.message =
         task.interruptedBase || task.review
           ? 'Execution interrupted. Inspect the retained changes before continuing. Pending follow-ups were cancelled.'
           : 'Execution interrupted. Verify the checkout with the host administrator before starting a new task.';
       const last = task.history.at(-1);
+      finishActivity(last?.activity, 'failed');
       if (last && !last.summary) last.summary = 'This turn was interrupted. No result was confirmed.';
       this.save(task);
     }
@@ -210,7 +222,25 @@ export class Journal {
     task.pendingPublication = pending;
   }
 
-  save(task: Task, confirmedOps: string[] = [], preserveArchive = false) {
+  activityDetail(task: Task, entry: string): ActivityDetail {
+    requireCode(
+      task.history.some((turn) => turn.activity?.entries.some((item) => item.id === entry && item.hasDetail)),
+      'Detail unavailable',
+      404,
+    );
+    const row = this.db
+      .prepare('SELECT body FROM activity_details WHERE job=? AND entry=?')
+      .get(task.id, entry);
+    requireCode(row, 'Detail unavailable', 404);
+    return JSON.parse(String(row.body));
+  }
+
+  save(
+    task: Task,
+    confirmedOps: string[] = [],
+    preserveArchive = false,
+    detail?: { entry: string; body: ActivityDetail },
+  ) {
     task.version++;
     task.updatedAt = new Date().toISOString();
     this.db.exec('BEGIN IMMEDIATE');
@@ -220,6 +250,21 @@ export class Journal {
           'INSERT INTO jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated',
         )
         .run(task.id, task.owner, task.updatedAt, JSON.stringify(task));
+      if (detail) {
+        this.db
+          .prepare('INSERT INTO activity_details(job,entry,body) VALUES(?,?,?)')
+          .run(task.id, detail.entry, JSON.stringify(detail.body));
+      }
+      if (task.history?.at(-1)?.activity?.omitted) {
+        const ids = task.history.flatMap(
+          (turn) => turn.activity?.entries.filter((item) => item.hasDetail).map((item) => item.id) ?? [],
+        );
+        this.db
+          .prepare(
+            'DELETE FROM activity_details WHERE job=? AND entry NOT IN (SELECT value FROM json_each(?))',
+          )
+          .run(task.id, JSON.stringify(ids));
+      }
       this.db
         .prepare('INSERT INTO events VALUES(?,?,?,?)')
         .run(task.id, task.version, task.state, task.message);
@@ -276,16 +321,20 @@ export class Journal {
     session?: string,
     lifetime?: number,
     authenticatedAt?: Date,
+    renewalSeconds = 0,
   ) {
     const token =
       (kind === 'pair' ? 'pair_' : 'gc_') + randomBytes(kind === 'pair' ? 16 : 32).toString('base64url');
-    const expiry = Date.now() + (lifetime ?? (kind === 'pair' ? 120 : 3600)) * 1000;
+    const now = Date.now();
+    const expiry = now + (lifetime ?? (kind === 'pair' ? 120 : 3600)) * 1000;
+    const until =
+      kind === 'access' && now + renewalSeconds * 1000 > expiry ? now + renewalSeconds * 1000 : null;
     this.db
       .prepare('DELETE FROM keys WHERE expiry<=? OR (owner=? AND kind=? AND kind=?)')
       .run(Date.now(), owner, kind, 'pair');
     this.db
       .prepare(
-        'INSERT INTO keys(hash,owner,kind,expiry,authority,session,authenticated) VALUES(?,?,?,?,?,?,?)',
+        'INSERT INTO keys(hash,owner,kind,expiry,authority,session,authenticated,renewUntil) VALUES(?,?,?,?,?,?,?,?)',
       )
       .run(
         digest(token),
@@ -295,8 +344,26 @@ export class Journal {
         authority,
         session ?? null,
         authenticatedAt?.getTime() ?? null,
+        until,
       );
-    return { token, expiresAt: new Date(expiry).toISOString() };
+    return { token, expiresAt: new Date(expiry).toISOString(), ...(until ? { renewable: true } : {}) };
+  }
+
+  renew(token: string, lifetime: number, enabled: boolean) {
+    const now = Date.now();
+    // Never change proof age, session binding or the original absolute limit.
+    const row = this.db
+      .prepare(
+        `UPDATE keys SET expiry=CASE
+      WHEN renewUntil IS NOT NULL AND ?=1 THEN MAX(expiry, MIN(renewUntil, ?)) ELSE expiry END
+      WHERE hash=? AND kind='access' AND expiry>? RETURNING expiry,renewUntil`,
+      )
+      .get(enabled ? 1 : 0, now + lifetime * 1000, digest(token), now);
+    requireCode(row, 'Reconnect to continue', 401);
+    return {
+      expiresAt: new Date(Number(row.expiry)).toISOString(),
+      renewable: enabled && Number(row.renewUntil) > Number(row.expiry),
+    };
   }
 
   resolve(token: string, kind: 'pair' | 'access') {

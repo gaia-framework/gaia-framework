@@ -69,6 +69,7 @@ describe('Groq durable context', () => {
     expect(adapter.reservedOutputTokens).to.equal(8_192);
     expect(inputBudget + adapter.reservedOutputTokens).to.equal(adapter.contextWindowTokens);
     expect(await adapter.countTokens(input)).to.be.at.most(inputBudget);
+    expect(adapter.countAccuracy).to.equal('estimated');
     expect(prepared.compacted).to.equal(true);
     sinon.assert.calledOnce(summarize);
     expect(prepared.items[0].content).to.include('Recall the orchard');

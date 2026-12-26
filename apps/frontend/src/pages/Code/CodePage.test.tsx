@@ -5,6 +5,7 @@ import { Sessions } from './Sessions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
+import { ApprovalCard, ContextMeter, TurnActivity } from '@gaia-framework/code-preview-client/react';
 import { SessionManager } from './CodePage';
 import { codeAccessMessage } from './codeAccessMessage';
 import { PairingDialog } from './PairingDialog';
@@ -26,6 +27,160 @@ const row = {
   host: 'Docker',
   model: 'fixture',
 };
+
+test('reviews the whole proposal and never replays an uncertain decision', async () => {
+  const request = vi.fn(async () => Response.json({}, { status: 409 }));
+  const api = new CodeClient({ request });
+  const refresh = vi.fn();
+  const approval = {
+    id: 'pending',
+    summary: 'Review the task',
+    createdAt: '2026-01-01T00:00:00Z',
+    tools: [
+      { name: 'code_workspace', summary: 'Read', detail: 'path: "hello.js"' },
+      { name: 'workspace_debug_start', summary: 'Start the debugger' },
+    ],
+  };
+  render(<ApprovalCard api={api} id="session" approval={approval} refresh={refresh} />);
+  expect(screen.getByText('path: "hello.js"')).toBeDefined();
+  expect(screen.getByText('Start the debugger')).toBeDefined();
+  const approve = screen.getByRole('button', { name: 'Approve once (2 actions)' });
+  fireEvent.click(approve);
+  fireEvent.click(approve);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(
+    '/code/sessions/session/approval',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ approvalId: 'pending', decision: 'approve' }),
+    }),
+    undefined,
+  );
+  expect(screen.getByText(/request changed/)).toBeDefined();
+});
+
+test('offers only model-specific efforts and clears unsupported levels when changing models', async () => {
+  const options = {
+    ...caps,
+    model: 'fixture/fast',
+    models: ['fixture/fast', 'fixture/full', 'fixture/other'],
+    reasoningEfforts: { 'fixture/fast': ['low', 'high'], 'fixture/full': ['high', 'xhigh'] },
+  };
+  const create = vi.fn().mockResolvedValue(row);
+  const api = new CodeClient({ request: async () => Response.json({ sessions: [] }) });
+  api.create = create;
+  render(<SessionManager api={api} caps={options} />);
+  const model = (name: string) => fireEvent.click(screen.getByText(name));
+  const current = (name: string) => screen.getByText(name, { selector: 'button[aria-pressed="true"]' });
+  await screen.findByRole('button', { name: /Model and reasoning/ });
+  expect(current('Auto')).toBeDefined();
+  expect(screen.queryByText('Extra high')).toBeNull();
+  model('full');
+  fireEvent.click(screen.getByText('Extra high', { selector: 'button' }));
+  model('fast');
+  expect(current('Auto')).toBeDefined();
+  model('other');
+  expect(screen.queryByLabelText('Reasoning effort')).toBeNull();
+  model('full');
+  expect(current('Extra high')).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Use the selected level' } });
+  fireEvent.click(screen.getByText('Start task'));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ model: 'fixture/full', reasoningEffort: 'xhigh' }),
+  ));
+  localStorage.removeItem('gaia.code.reasoning:fixture/full');
+});
+
+test('separates a measured context budget from estimates and hides unavailable counts', () => {
+  const usage = {
+    windowTokens: 120, reservedOutputTokens: 20, usableTokens: 100, inputTokens: 27,
+    accuracy: 'measured' as const, at: '2026-01-01T00:00:00Z',
+  };
+  const { rerender } = render(<ContextMeter usage={usage} />);
+  expect(screen.getByRole('button', { name: /27% used · 27 \/ 100 input tokens/ })).toBeDefined();
+  rerender(<ContextMeter usage={{ ...usage, accuracy:'estimated' }} />);
+  expect(screen.getByRole('button', { name: /About 27%/ })).toBeDefined();
+  rerender(<ContextMeter usage={{ ...usage, usableTokens:120 }} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(<ContextMeter />);
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('expands only the requested edit and cancels its read on collapse', async () => {
+  const at = '2026-01-01T00:00:00Z';
+  const detail = vi.fn().mockResolvedValue({patch: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-old\n+fresh\n',truncated:false});
+  const api = {activityDetail:detail} as unknown as CodeClient;
+  const open = vi.fn();
+  render(<TurnActivity model="fixture" api={api} sessionId="s" openFile={open} activity={{
+    id:'run', startedAt:at, finishedAt:at, status:'completed', entries:[
+      {id:'first', kind:'tool', state:'completed', operation:'edit', path:'a.js', additions:1, deletions:1, at, text:'Editing', hasDetail:true},
+      {id:'second', kind:'tool', state:'failed', operation:'check', command:'node test', at, text:'Running', hasDetail:true},
+    ],
+  }} />);
+  fireEvent.click(screen.getByRole('button',{name:/1 edit · 1 command · 1 failed/}));
+  expect(detail).not.toHaveBeenCalled();
+  const button=screen.getByRole('button',{name:/Edited a.js/});
+  fireEvent.click(button);
+  expect(await screen.findByText('fresh')).toBeDefined();
+  expect(detail).toHaveBeenCalledTimes(1);
+  expect(detail).toHaveBeenCalledWith('s','first',expect.any(AbortSignal));
+  fireEvent.click(button);
+  expect(detail.mock.calls[0][2].aborted).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Open current file a.js'}));
+  expect(open).toHaveBeenCalledWith('a.js');
+});
+
+test('discloses the saved timeline and provider summaries separately', async () => {
+  const at = '2026-01-01T00:00:00Z';
+  const { rerender } = render(
+    <TurnActivity
+      model="fixture"
+      summary="Done"
+      activity={{
+        id: 'first',
+        startedAt: at,
+        finishedAt: '2026-01-01T00:03:08Z',
+        status: 'completed',
+        entries: [
+          { kind: 'progress', at, text: 'Checking mobile layout' },
+          { kind: 'reasoning', at, text: 'Mobile summary' },
+          { kind: 'reasoning', at, text: 'Desktop summary' },
+          { kind: 'compaction', at, text: 'Context automatically compacted' },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText('Context automatically compacted')).toBeVisible();
+  expect(screen.queryByText('Checking mobile layout')).toBeNull();
+  expect(screen.queryByText('Mobile summary')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for 3m 8s/ }));
+  expect(screen.getByText('Checking mobile layout')).toBeVisible();
+  fireEvent.click(screen.getByText('Show reasoning (2)'));
+  expect(await screen.findByText('Mobile summary')).toBeVisible();
+  expect(screen.getByText('Desktop summary')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Message actions' }));
+  expect(screen.getByRole('button', { name: 'Inspect run' })).toBeVisible();
+  rerender(<TurnActivity model="fixture" />);
+  expect(screen.queryByText(/Worked for/)).toBeNull();
+  expect(screen.queryByText(/Show reasoning/)).toBeNull();
+});
+
+test('shows a stopped subsecond run without rounding it down to zero', () => {
+  render(
+    <TurnActivity
+      model="fixture"
+      activity={{
+        id: 'stopped',
+        startedAt: '2026-01-01T00:00:00Z',
+        finishedAt: '2026-01-01T00:00:00.200Z',
+        status: 'stopped',
+        entries: [],
+      }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Worked for <1s' })).toBeVisible();
+});
 
 test('shows a pending Code question and refreshes a compacted session after replying', async () => {
   const requests: unknown[] = [];

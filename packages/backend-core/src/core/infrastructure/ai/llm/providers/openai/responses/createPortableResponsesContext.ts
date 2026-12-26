@@ -14,21 +14,30 @@ export function createPortableResponsesContext(
   models: LLMInfo[], info: LLMInfo,
   counting: 'estimate' | 'native' = 'estimate',
 ) {
+  let accuracy: 'estimated' | 'measured' = 'estimated';
   const makeCounter = (request: typeof params) => {
     // MiniMax supports native token counting and uses portable context summaries.
     if (counting === 'native') {
       const adapter = responses.createContextAdapter({ ...request, toolExecutionContext: undefined }, transport, models);
-      return (items: readonly ResponseInputItem[], signal?: AbortSignal) => adapter.countTokens(items, signal);
+      return async (items: readonly ResponseInputItem[], signal?: AbortSignal) => {
+        const tokens = await adapter.countTokens(items, signal);
+        if (request === params) accuracy = adapter.countAccuracy ?? 'estimated';
+        return tokens;
+      };
     }
 
     return (items: readonly ResponseInputItem[]) => Promise.resolve(estimateResponsesRequestTokens({
       model: request.model,
       input: [...items],
       instructions: request.instructions ?? '',
+      tools: request.tools?.length
+        ? responses.buildResponsesTools(request.tools, request.model, info.providerModel)
+        : undefined,
     }));
   };
   const reservedOutput = providerOutputTokens(info, params.settings?.maxTokens, params.toolExecutionContext);
   const portable = new PortableContextAdapter(info.maxContextLength, reservedOutput, responsesContextCodec, {
+    get countAccuracy() { return accuracy; },
     maxSummaryOutputTokens: contextSummaryOutputCap(info.maxOutputTokens, reservedOutput, params.toolExecutionContext),
     countTokens: makeCounter(params),
     countSummaryTokens: makeCounter({ ...params, instructions: CONTEXT_SUMMARY_INSTRUCTIONS, tools: [] }),

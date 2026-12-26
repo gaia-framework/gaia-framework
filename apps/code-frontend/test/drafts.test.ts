@@ -22,6 +22,28 @@ const read = async (id: string) => {
 const unexpected = async () => {
   throw Error('should not read a session');
 };
+
+test('a recovered prompt keeps both explicit effort and Auto scoped to the draft', async () => {
+  const held = new InterruptedDraft();
+  for (const reasoningEffort of ['high', null]) {
+    held.keep({ ...draft, reasoningEffort });
+    const restored = await held.recover('granted', [draft.target], read, signal);
+    assert.equal(restored?.reasoningEffort, reasoningEffort);
+    assert.equal(held.pending, false);
+  }
+});
+
+test('restores the selected task after re-pairing without inventing an unsaved draft', async () => {
+  const held = new InterruptedDraft();
+  held.keep({ ...draft, prompt: '', files: [draft.files[1]] });
+  assert.ok(held.pending);
+  assert.equal(held.hasEdits, false);
+  const result = await held.recover('granted', ['web'], read, signal);
+  assert.equal(result?.sessionId, 'one');
+  assert.deepEqual(result?.files, []);
+  assert.equal(held.pending, false);
+});
+
 test('only brings back unsaved buffers after fresh access and keeps the original edit preconditions', async () => {
   const held = new InterruptedDraft();
   held.keep(draft);
@@ -138,4 +160,20 @@ test('debug approval is scoped to the interactive submission and never sent on a
   assert.equal((await submitTask(api, { ...approved, id: '' })).allowDebug, true);
   assert.equal((await submitTask(api, { ...approved, attempt: 'already-running' })).allowDebug, undefined);
   assert.equal((await submitTask(api, normal)).allowDebug, undefined);
+});
+test('turn, create and queue pin the reasoning choice to the request and retry identity', async () => {
+  const input = { id: 'one', version: 2, target: 'repo', model: 'qa', prompt: 'Investigate' };
+  const first = prepareTask(undefined, { ...input, reasoningEffort: 'xhigh' }, () => 'first');
+  const retry = prepareTask(first, { ...input, reasoningEffort: 'xhigh', version: 3 }, () => 'retry');
+  assert.equal(retry, first);
+  const reset = prepareTask(retry, { ...input, reasoningEffort: null }, () => 'reset');
+  assert.equal(reset.requestId, 'reset');
+  const api = {
+    turn: async (_id, body) => body,
+    queue: async (_id, body) => body,
+    create: async (body) => body,
+  };
+  assert.equal((await submitTask(api, { ...first, id: '' })).reasoningEffort, 'xhigh');
+  assert.equal((await submitTask(api, { ...first, attempt: 'running' })).reasoningEffort, 'xhigh');
+  assert.equal((await submitTask(api, reset)).reasoningEffort, null);
 });

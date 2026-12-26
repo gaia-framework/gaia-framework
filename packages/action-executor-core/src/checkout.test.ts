@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stagePatch } from './checkout.js';
+import { checkTimeoutMs, checkoutTransferMs, stagePatch } from './checkout.js';
+
+test('configured checks retain checkout time and fit the device dispatch lease', () => {
+  assert.equal(checkTimeoutMs('managed', 3600), 3_600_000);
+  assert.equal(checkTimeoutMs('local', 120), 120_000);
+  assert.ok(checkoutTransferMs + checkTimeoutMs('local', 180) < 420_000);
+  assert.throws(() => checkTimeoutMs('local', 181));
+  for (const invalid of [0, -1, 0.5, NaN, Infinity, 86401]) {
+    assert.throws(() => checkTimeoutMs('managed', invalid));
+  }
+});
 
 const header = 'diff --git a/doc b/doc\nindex 1111111..2222222 100644\n--- a/doc\n+++ b/doc\n';
 const first = '@@ -1 +1 @@\n-old\n+new\n';

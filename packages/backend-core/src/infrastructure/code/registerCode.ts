@@ -151,6 +151,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             binding.session,
             policy().accessSeconds,
             binding.authenticatedAt,
+            CodeHost.renewalSeconds(host.config()),
           );
         });
         res.json(token);
@@ -201,6 +202,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const sensitive =
           post &&
           (body.allowDebug === true ||
+            (path.endsWith('/approval') && body.decision === 'approve') ||
             (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
             path === '/pairings' ||
             (path === '/workflow' && !body.cancel) ||
@@ -227,6 +229,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           host: local ? 'Local Agent · ' + local.label : 'Managed Docker',
           interactive: !!interactive,
         }));
+        if (post && path === '/renew' && token) {
+          send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
+          return;
+        }
         if (post && path === '/logout' && token) {
           host.journal.revoke(token);
           await terminals.disconnect(digest(token));
@@ -268,6 +274,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (!post && path === '/capabilities') {
+          const models = host.models();
           const statusTools = !token && registeredStatusTools && host.config().statusTools === true;
           const config = statusTools
             ? getActiveContainer().get<ConfigService>(Types.ConfigService)
@@ -277,6 +284,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             version: 1,
             canPair: !token,
             questions: true,
+            toolApprovals: true,
             renameSessions: true,
             draftScope: res.locals.draftScope,
             chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
@@ -314,7 +322,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             ],
             targets,
             model: host.config().model,
-            models: host.models(),
+            models,
+            reasoningEfforts: await host.reasoning.capabilities(models),
           });
           return;
         }
@@ -369,12 +378,21 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
           return;
         }
+        const detail = /^\/sessions\/([a-zA-Z0-9_-]+)\/activity\/([a-f0-9-]{36})$/.exec(path);
+        if (!post && detail) {
+          send(host.journal.activityDetail(host.read(owner, detail[1]), detail[2]));
+          return;
+        }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|approval|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
         const [, id, kind] = match;
+        if (post && kind === 'approval') {
+          send(await host.decideApproval(owner, id, body, recheck));
+          return;
+        }
         if (post && (kind === 'rename' || kind === 'answer')) {
           await recheck();
           send(host.updateConversation(owner, id, kind, body));

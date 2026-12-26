@@ -1,6 +1,6 @@
 import { clearTabEdits } from '../tabDraft';
 import { InterruptedDraft } from '../drafts';
-import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
 import { trustedCodeOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
 
@@ -14,7 +14,8 @@ function makeClient(token: string) {
       const res = await fetch('/api/v1' + path, { ...init, headers, credentials: 'omit', redirect: 'error' });
       if (
         token &&
-        (res.status === 401 || (res.status === 403 && path === '/code/capabilities')) &&
+        (res.status === 401 ||
+          (res.status === 403 && (path === '/code/capabilities' || path === '/code/renew'))) &&
         token === sessionStorage.getItem('gaia-code')
       )
         window.dispatchEvent(new Event('code-access-ended'));
@@ -23,11 +24,24 @@ function makeClient(token: string) {
   });
 }
 
+function storeExpiry({ expiresAt, renewable }: { expiresAt: string; renewable?: boolean }) {
+  const expires = Date.parse(expiresAt);
+  sessionStorage.setItem('code-expiry', String(expires));
+  if (renewable) {
+    const lead = Math.min(300000, (expires - Date.now()) / 2);
+    sessionStorage.setItem('code-renew-at', String(expires - lead));
+  } else {
+    sessionStorage.removeItem('code-renew-at');
+  }
+}
+
 export function Access({
   Studio,
 }: {
   Studio: ComponentType<{
     drafts: InterruptedDraft;
+    expiryWarning?: number;
+    running: (value: boolean) => void;
     api: CodeClient;
     logout: () => void;
     toggle: () => void;
@@ -39,18 +53,83 @@ export function Access({
   const [discarded, discard] = useState(false);
   const [expired, ended] = useState(false);
   const [expiryWarning, alertSoon] = useState<number>();
-  useEffect(() => {
-    if (!token) return;
-    const expires = Number(sessionStorage.getItem('code-expiry'));
-    if (!Number.isFinite(expires) || !expires) return;
-    const timer = setTimeout(() => alertSoon(expires), Math.max(0, expires - Date.now() - 300000));
-    return () => clearTimeout(timer);
-  }, [token]);
+  const taskActive = useRef(false);
+  const running = useCallback((value: boolean) => {
+    taskActive.current = value;
+  }, []);
   const [code, input] = useState(''),
     [error, warn] = useState(false),
     [busy, setBusy] = useState(false);
   const [light, theme] = useState(localStorage.getItem('code-theme') === 'light');
   const api = useMemo(() => makeClient(token), [token]);
+  useEffect(() => {
+    if (!token) return;
+    let activeAt = Date.now();
+    let nextAttempt = 0;
+    let pending = false;
+    let timer: number;
+    const request = new AbortController();
+    const valid = () => !request.signal.aborted && sessionStorage.getItem('gaia-code') === token;
+    async function check() {
+      if (!valid() || pending) return;
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const expires = Number(sessionStorage.getItem('code-expiry'));
+      if (!Number.isFinite(expires) || !expires) return;
+      if (expires <= now) {
+        window.dispatchEvent(new Event('code-access-ended'));
+        return;
+      }
+      const renewAt = Number(sessionStorage.getItem('code-renew-at'));
+      const eligible = taskActive.current || (document.visibilityState === 'visible' && now - activeAt < 300000);
+      if (eligible && renewAt && now >= Math.max(renewAt, nextAttempt)) {
+        pending = true;
+        nextAttempt = now + 15000;
+        try {
+          const result = await api.renew(AbortSignal.any([request.signal, AbortSignal.timeout(10000)]));
+          if (!valid()) return;
+          storeExpiry(result);
+          alertSoon(undefined);
+        } catch {
+          // A connection failure is not a sign-out. Retry only the idempotent extension.
+        } finally {
+          pending = false;
+        }
+        if (valid()) timer = window.setTimeout(check, 1000);
+        return;
+      }
+      alertSoon(expires - now <= 120000 && (!renewAt || nextAttempt > now) ? expires : undefined);
+      timer = window.setTimeout(check, Math.min(10000, expires - now));
+    }
+    function interact() {
+      const idle = Date.now() - activeAt >= 300000;
+      activeAt = Date.now();
+      if (idle) void check();
+    }
+    function resume() {
+      if (document.hidden) return;
+      activeAt = Date.now();
+      nextAttempt = 0;
+      void check();
+    }
+    document.addEventListener('pointerdown', interact);
+    document.addEventListener('keydown', interact);
+    document.addEventListener('wheel', interact, { passive: true });
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    window.addEventListener('focus', resume);
+    void check();
+    return () => {
+      request.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('pointerdown', interact);
+      document.removeEventListener('keydown', interact);
+      document.removeEventListener('wheel', interact);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('focus', resume);
+    };
+  }, [api, token]);
   const origin = trustedCodeOrigin(import.meta.env.VITE_GAIA_ASSISTANT_ORIGIN);
   const [popup, setPopup] = useState<{ peer: Window; state: string }>();
   const [popupError, setPopupError] = useState(false);
@@ -74,7 +153,10 @@ export function Access({
     if (t) sessionStorage.setItem('gaia-code', t);
     else sessionStorage.removeItem('gaia-code');
     alertSoon(undefined);
-    if (!t) sessionStorage.removeItem('code-expiry');
+    if (!t) {
+      sessionStorage.removeItem('code-expiry');
+      sessionStorage.removeItem('code-renew-at');
+    }
     set(t);
     input('');
     warn(false);
@@ -84,7 +166,7 @@ export function Access({
       setBusy(true);
       try {
         const result = await api.exchange(value);
-        sessionStorage.setItem('code-expiry', String(Date.parse(result.expiresAt)));
+        storeExpiry(result);
         login(result.token);
       } catch {
         warn(true);
@@ -136,13 +218,9 @@ export function Access({
     <div className={'app studio ' + (light ? 'light' : '')}>
       {token ? (
         <>
-          {expiryWarning !== undefined && (
-            <div className="expiry-notice" role="alert">
-              Session ends at {new Date(expiryWarning).toLocaleTimeString()}. Save your edits before
-              reconnecting.
-            </div>
-          )}
           <Studio
+            expiryWarning={expiryWarning}
+            running={running}
             drafts={drafts}
             api={api}
             logout={() => {
@@ -168,10 +246,8 @@ export function Access({
         >
           <img src={mark} alt="" />
           <h1>{expired ? 'Reconnect GAIA Code' : 'Connect GAIA Code'}</h1>
-          {expired && (
-            <p role="status">This session has ended. Pair again to continue. Your tasks are saved.</p>
-          )}
-          {expired && drafts.pending && !discarded && (
+          {expired && <p role="status">Pair again to return to your workspace. Your tasks are saved.</p>}
+          {expired && drafts.hasEdits && !discarded && (
             <>
               <p>
                 Unsaved edits are held in this tab. Reconnect with the same account and access to recover

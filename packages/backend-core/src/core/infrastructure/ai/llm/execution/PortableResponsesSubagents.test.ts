@@ -35,6 +35,7 @@ describe('Portable Responses delegated execution', () => {
       const responses = {
         getResponseEvents: suspended,
         getContinuationIdentity: () => 'saved-transport',
+        buildResponsesTools: () => [{ type: 'function', name: 'subagent_wait' }],
         createContextAdapter: () => ({ countTokens: async () => 7 }),
       } as unknown as OpenAIResponsesApiService;
       const provider = new Provider(config, responses,
@@ -62,6 +63,8 @@ describe('Portable Responses delegated execution', () => {
         assert.equal(transport.maxRetries, 0);
         assert.equal(transport.contextAdapter.reservedOutputTokens, 512);
         assert.equal(transport.contextAdapter.continuationIdentity, 'saved-transport');
+        assert.ok(await transport.contextAdapter.countTokens([]) > 0);
+        assert.equal(transport.contextAdapter.countAccuracy, 'estimated');
         const payload = transport.requestPolicy({
           model: 'model', input: [], max_output_tokens: 512, tools: [{ name: 'subagent_wait', type: 'function' }],
         });
