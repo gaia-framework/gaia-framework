@@ -92,6 +92,7 @@ export interface ShellOutput {
   offset?: number;
 }
 import type { Transport, RequestOptions } from '@gaia-framework/core-sdk';
+import { stopCodeAttempt } from './stopCodeAttempt';
 
 export interface CodeRoutine {
   requiresPassing?: string;
@@ -481,7 +482,13 @@ export class CodeClient {
     input: { requestId: string; version: number; attempt?: string },
     options?: RequestOptions,
   ) {
-    return this.read<CodeSession>(sessionPath(id) + '/stop', input, options);
+    return stopCodeAttempt(
+      id,
+      input,
+      (signal) => this.read<CodeSession>(sessionPath(id) + '/stop', input, { ...options, signal }),
+      (signal) => this.get(id, { ...options, signal }),
+      options?.signal,
+    );
   }
 
   organization(body?: {

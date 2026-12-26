@@ -64,6 +64,21 @@
   border-radius: 18px;
 }
 
+/* Keep the reply field and actions reachable while long choices scroll. */
+.studio .agent-question:has(.question-content) {
+  grid-template-rows: minmax(52px, 1fr) auto;
+  max-height: max(200px, 40dvh);
+}
+
+.studio .question-content {
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: -3px;
+}
+
 .studio .question-label svg {
   font-size: 14px;
 }
@@ -351,9 +366,16 @@
     height: 34px;
     margin: 0;
   }
+  .studio main > .agent-question:has(.question-content) {
+    max-height: min(60dvh, calc(100dvh - 178px));
+  }
 }
 
 @media (max-height: 480px) {
+  .studio .agent-question .question-note {
+    font-size: 11px;
+    line-height: 1.3;
+  }
   .studio main > .agent-question .question-options {
     gap: 4px;
   }

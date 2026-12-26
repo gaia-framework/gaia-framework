@@ -119,10 +119,11 @@ export class Repository {
     ).then((b) => b.toString());
   }
 
-  async clone() {
+  async clone(signal?: AbortSignal) {
     const g = this.grant;
     requireCode(g.source && !g.local && isAbsolute(g.source) && /^[a-zA-Z0-9][\w./-]*$/.test(g.branch));
     const location = await realpath(g.source);
+    signal?.throwIfAborted();
     await command(
       'git',
       [
@@ -138,6 +139,8 @@ export class Repository {
         this.root,
       ],
       this.config.directory,
+      undefined,
+      signal,
     );
     const head = (await this.git(['rev-parse', 'HEAD'])).trim();
     await this.git(['read-tree', head]);

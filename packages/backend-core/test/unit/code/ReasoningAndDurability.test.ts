@@ -3,8 +3,42 @@ import sinon from 'sinon';
 import { resolveRunExecutionSettings } from '../../../src/core/application/services/runs/ResolveRunExecutionSettings.js';
 import { ToolRoundBudget } from '../../../src/core/domain/services/runs/ToolRoundBudget.js';
 import { CodeReasoning } from '../../../src/infrastructure/code/CodeReasoning.js';
-import { RunPausedError, waitForCodeRun } from '../../../src/infrastructure/code/WaitForCodeRun.js';
+import {
+  cancelCodeRun,
+  RunPausedError,
+  waitForCodeRun,
+} from '../../../src/infrastructure/code/WaitForCodeRun.js';
 import type { LLMInfo } from '../../../src/core/domain/models/llms/LLMInfo.js';
+
+describe('Code cancellation confirmation', () => {
+  const accepted = async () => ({ runId: 'original', status: 'cancelling' as const });
+
+  it('keeps stopping while the durable worker is still active', async () => {
+    const read = sinon.stub();
+    read.onFirstCall().resolves({ id: 'original', status: 'running' });
+    read.onSecondCall().resolves({ id: 'original', status: 'cancelled' });
+
+    assert.equal(await cancelCodeRun('original', accepted, read), true);
+    assert.equal(read.callCount, 2);
+  });
+
+  it('checks the durable state if both cancellation receipts were lost', async () => {
+    const cancel = sinon.stub().rejects(new Error('Lost receipt'));
+    const read = sinon.stub().resolves({ id: 'original', status: 'cancelled' });
+
+    assert.equal(await cancelCodeRun('original', cancel, read), true);
+    assert.equal(cancel.callCount, 2);
+    assert.equal(read.callCount, 1);
+  });
+
+  it('cannot confirm a different run or a stalled read', async () => {
+    const other = sinon.stub().resolves({ id: 'next', status: 'cancelled' });
+    assert.equal(await cancelCodeRun('original', accepted, other), false);
+
+    const stalled = () => new Promise<never>(() => {});
+    assert.equal(await cancelCodeRun('original', accepted, stalled, AbortSignal.timeout(50)), false);
+  });
+});
 
 describe('Code reasoning selection', () => {
   const choices: Record<string, LLMInfo['supportedReasoningEfforts']> = {

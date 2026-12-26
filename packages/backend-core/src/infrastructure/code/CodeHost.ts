@@ -4,7 +4,7 @@ import { finalCodeAnswer, RunActivity } from './RunActivity.js';
 import { configuredToolApprovalPolicy } from '../../core/infrastructure/services/runs/approval/resolveToolApprovalPolicy.js';
 import { ToolTrace } from './ToolActivity.js';
 import { CodeReasoning } from './CodeReasoning.js';
-import { RunPausedError, waitForCodeRun } from './WaitForCodeRun.js';
+import { cancelCodeRun, RunPausedError, waitForCodeRun } from './WaitForCodeRun.js';
 import { projectCodeApproval, sessionPermissions, sessionTools } from './CodeApproval.js';
 import type { PendingRunApproval } from '../../core/domain/models/runs/RunApproval.js';
 import type { ToolRegistry } from '../../core/infrastructure/ai/tools/registry/ToolRegistry.js';
@@ -58,6 +58,7 @@ type Job = {
   row: Task;
   repo: Repository | LocalRepository;
   abort: AbortController;
+  cancellation?: Promise<boolean>;
   writing?: boolean;
   evidence?: { revision: string; check: Awaited<ReturnType<Repository['check']>> };
   summary?: string;
@@ -375,6 +376,7 @@ export class CodeHost {
   private readonly inspections = new Map<string, Promise<string>>();
 
   private async validateJob(job: Job) {
+    job.abort.signal.throwIfAborted();
     const current = await this.accountAuthority?.(job.row.owner);
     job.authority ??= current;
     requireCode(current === job.authority, 'Account permissions changed', 403);
@@ -663,10 +665,10 @@ export class CodeHost {
       }
     };
     // The worker can start before the subscription, or finish before the final event arrives.
-    await replay();
+    if (!job.abort.signal.aborted) await replay();
     return async () => {
       unsubscribe?.();
-      await replay();
+      if (!job.abort.signal.aborted) await replay();
     };
   }
 
@@ -792,6 +794,7 @@ export class CodeHost {
 
   private async observeRun(job: Job, runId: string, actor: string) {
     const run = await this.runs.getRun(runId, actor);
+    job.abort.signal.throwIfAborted();
     const { row } = job;
     if (job.deciding) return run;
     const waiting = run?.statusDetail === 'waiting_for_approval';
@@ -833,6 +836,7 @@ export class CodeHost {
 
   private async agent(job: Job, prompt: string) {
     const { row, abort } = job;
+    abort.signal.throwIfAborted();
     if (!row.actor) {
       const users = getActiveContainer().get<UserAppService>(Types.UserAppService);
       const user = await users.createUser({
@@ -844,6 +848,7 @@ export class CodeHost {
       });
       row.actor = user.id;
       if (!job.side) this.journal.save(row);
+      abort.signal.throwIfAborted();
     }
     if (!row.conversation) {
       const chat = await this.conversations.createConversation(
@@ -897,6 +902,7 @@ export class CodeHost {
     });
     row.run = created.runId;
     if (!job.side) this.journal.save(row);
+    abort.signal.throwIfAborted();
     const finishWatching = await this.watchActivity(job, created.runId, row.actor);
     try {
       const actor = row.actor;
@@ -928,6 +934,18 @@ export class CodeHost {
     }
   }
 
+  // Interrupt the durable worker without waiting on an in-flight observation.
+  // Cleanup joins the same request, including when a run was created mid-stop.
+  private cancelModel(job: Job) {
+    const { run, actor } = job.row;
+    if (!run || !actor) return Promise.resolve(true);
+    return (job.cancellation ??= cancelCodeRun(
+      run,
+      () => this.runs.cancelRun(run, actor),
+      () => this.runs.getRun(run, actor),
+    ));
+  }
+
   private async perform(job: Job, prompt?: string) {
     const { row, repo, abort } = job;
     try {
@@ -944,8 +962,10 @@ export class CodeHost {
         }
       }
       await this.validateJob(job);
-      if (!row.base) await repo.clone();
+      if (!row.base) await repo.clone(abort.signal);
+      abort.signal.throwIfAborted();
       const start = await repo.tree();
+      abort.signal.throwIfAborted();
       if (!row.checkpoints.includes(start)) row.checkpoints.push(start);
       if (prompt) await this.agent(job, prompt);
       abort.signal.throwIfAborted();
@@ -981,16 +1001,18 @@ export class CodeHost {
       if (prompt) row.history.at(-1)!.summary = row.message;
       row.state = 'review';
     } catch (error) {
-      if (row.run && row.actor) await this.runs.cancelRun(row.run, row.actor).catch(() => {});
-      row.state = abort.signal.aborted ? 'stopped' : 'failed';
-      row.message = abort.signal.aborted
-        ? 'Task stopped.'
-        : error instanceof RunPausedError || (repo instanceof LocalRepository && error instanceof CodeError)
-          ? error.message
-          : 'Task failed. Check the model, repository and test configuration.';
+      const cancelled = await this.cancelModel(job);
+      row.state = abort.signal.aborted && cancelled ? 'stopped' : 'failed';
+      row.message = !cancelled
+        ? 'Workspace access ended. The model service did not confirm cancellation. Check the run before retrying.'
+        : abort.signal.aborted
+          ? 'Task stopped.'
+          : error instanceof RunPausedError || (repo instanceof LocalRepository && error instanceof CodeError)
+            ? error.message
+            : 'Task failed. Check the model, repository and test configuration.';
       const last = row.history.at(-1);
       if (prompt && last && !last.summary) last.summary = row.message;
-      if (row.base)
+      if (row.base && !abort.signal.aborted)
         row.review = await this.validateJob(job)
           .then(() => repo.review())
           .catch(() => undefined);
@@ -1185,6 +1207,9 @@ export class CodeHost {
       )
         requireCode(prior.result, 'Operation pending or unconfirmed. Refresh before proceeding.', 409);
       const existing = this.read(owner, prior.id);
+      if (kind === 'stop' && b.attempt !== undefined) {
+        requireCode(existing.attempt === b.attempt, 'Task changed', 409);
+      }
       if (kind === 'terminal') {
         requireCode(interactive && this.authorize(existing).interactive, 'Paired access required', 403);
         requireCode(prior.result, 'Check command state before continuing', 409);
@@ -1195,8 +1220,13 @@ export class CodeHost {
     let row: Task;
     if (id) {
       row = this.read(owner, id);
-      const sameAttempt = (kind === 'stop' || kind === 'queue') && row.attempt && row.attempt === b.attempt;
-      requireCode(sameAttempt || row.version === b.version, 'Session changed', 409);
+      // Streaming progress changes the version, but never the attempt. A fresh
+      // version must not authorize a delayed stop intended for a different turn.
+      if ((kind === 'stop' || kind === 'queue') && b.attempt !== undefined) {
+        requireCode(row.attempt && row.attempt === b.attempt, 'Task changed', 409);
+      } else {
+        requireCode(row.version === b.version, 'Session changed', 409);
+      }
     } else {
       const target = this.grant(owner, field(b.targetId));
       const config = this.config();
@@ -1244,6 +1274,26 @@ export class CodeHost {
       if (duplicate) return project(this.read(owner, duplicate.id), true);
     }
     const current = this.jobs.get(row.id);
+    if (kind === 'stop') {
+      if (row.state === 'stopping' || row.state === 'stopped') return project(row, true);
+      requireCode(
+        current && current.row.state === 'running' && current.row.attempt === row.attempt,
+        'No active job',
+        409,
+      );
+      this.journal.reserve(owner, op, hash, row.id);
+      current.row.state = 'stopping';
+      current.row.message = 'Stopping';
+      current.row.question = undefined;
+      current.row.approval = undefined;
+      current.row.queuedPrompt = undefined;
+      current.row.queuedModel = undefined;
+      current.row.queuedReasoningEffort = undefined;
+      current.abort.abort();
+      void this.cancelModel(current);
+      this.journal.save(current.row);
+      return project(current.row, true);
+    }
     const repo = this.repository(row);
     const reserve = () => this.journal.reserve(owner, op, hash, row.id);
     if (kind === 'actions' && b.action === 'snapshot') {
@@ -1339,15 +1389,6 @@ export class CodeHost {
           : undefined;
       current.row.queuedModel = turnModel;
       current.row.queuedReasoningEffort = reasoningEffort;
-      this.journal.save(current.row);
-      return project(current.row, true);
-    }
-    if (kind === 'stop') {
-      requireCode(current && current.row.state === 'running', 'No active job', 409);
-      reserve();
-      current.row.state = 'stopping';
-      current.row.message = 'Stopping';
-      current.abort.abort();
       this.journal.save(current.row);
       return project(current.row, true);
     }

@@ -38,6 +38,21 @@ body {
   --red: #b3312a;
   --accent: #125f9c;
 }
+
+@media (forced-colors: active) {
+  .app {
+    --bg: Canvas;
+    --side: Canvas;
+    --box: Canvas;
+    --edge: ButtonBorder;
+    --ink: CanvasText;
+    --hint: CanvasText;
+    --green: CanvasText;
+    --red: CanvasText;
+    --accent: LinkText;
+  }
+}
+
 button,
 textarea {
   font: inherit;

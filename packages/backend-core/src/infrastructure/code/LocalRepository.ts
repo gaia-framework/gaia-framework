@@ -115,8 +115,8 @@ export class LocalRepository extends LocalChannel<Task> {
     return this.send<{ directory: string }>('location');
   }
 
-  async clone() {
-    const data = await this.send<{ base: string; branch: string }>('clone');
+  async clone(signal?: AbortSignal) {
+    const data = await this.send<{ base: string; branch: string }>('clone', [], signal);
     requireCode(data.branch === 'gaia/' + this.task.id && /^[a-f0-9]{40,64}$/.test(data.base));
     this.task.base = data.base;
     this.task.branch = data.branch;

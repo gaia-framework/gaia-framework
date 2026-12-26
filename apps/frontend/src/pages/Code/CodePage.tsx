@@ -295,10 +295,14 @@ export function SessionManager({
       onSelection?.(value.id);
       if (!selected && !pendingDraft) onManualChange?.();
       receive(value);
-      setPrompt('');
+      if (!stop) setPrompt('');
       operation.current = null;
-    } catch {
-      setNotice('Could not confirm the request. Check the latest status before retrying.');
+    } catch (error) {
+      setNotice(
+        stop && error instanceof Error
+          ? error.message
+          : 'Could not confirm the request. Check the latest status before retrying.',
+      );
     } finally {
       sending.current = false;
       setBusy(false);

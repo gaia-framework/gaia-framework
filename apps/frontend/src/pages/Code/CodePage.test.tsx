@@ -241,6 +241,7 @@ test('discloses the saved timeline and provider summaries separately', async () 
         status: 'completed',
         entries: [
           { kind: 'progress', at, text: 'Checking mobile layout' },
+          { kind: 'reasoning', at, text: '  ' },
           { kind: 'reasoning', at, text: 'Mobile summary' },
           { kind: 'progress', at, text: 'Switching viewport' },
           { kind: 'reasoning', at, text: 'Desktop summary' },
@@ -254,7 +255,8 @@ test('discloses the saved timeline and provider summaries separately', async () 
   expect(screen.queryByText('Mobile summary')).toBeNull();
   const toggle = screen.getByRole('button', { name: 'Show reasoning (2)' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  const arrow = toggle.querySelector('svg[aria-hidden="true"] path');
+  expect(toggle).toHaveTextContent('Reasoning (2)');
+  const arrow = toggle.querySelector('.run-chevron path');
   expect(arrow).not.toBeNull();
   const collapsed = arrow?.getAttribute('d');
   fireEvent.click(toggle);
@@ -262,16 +264,29 @@ test('discloses the saved timeline and provider summaries separately', async () 
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(arrow?.getAttribute('d')).not.toEqual(collapsed);
   expect(screen.getByText('Reasoning summary 2 of 2')).toBeVisible();
+  const firstSummary = screen.getByRole('button', { name: 'Reasoning summary 1 of 2' });
+  fireEvent.click(firstSummary);
+  expect(firstSummary).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Mobile summary')).toBeNull();
+  expect(screen.getByText('Desktop summary')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for 3m 8s/ }));
+  expect(screen.getByText('Switching viewport')).toBeVisible();
+  expect(screen.queryByText('Mobile summary')).toBeNull();
+  expect(screen.getByText('Desktop summary')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for 3m 8s/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reasoning summary 1 of 2' }));
   expect(screen.queryByText('Switching viewport')).toBeNull();
-  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: 'Hide reasoning (2)' }));
   expect(screen.queryByText('Mobile summary')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Worked for 3m 8s/ }));
   expect(screen.getByText('Checking mobile layout')).toBeVisible();
-  fireEvent.click(screen.getByText('Show reasoning (2)'));
+  fireEvent.click(screen.getByRole('button', { name: 'Show reasoning (2)' }));
   expect(await screen.findByText('Mobile summary')).toBeVisible();
   expect(screen.getByText('Desktop summary')).toBeVisible();
   const first = screen.getByText('Mobile summary');
   const middle = screen.getByText('Switching viewport');
+  expect(screen.getByRole('group', { name: 'Reasoning summary 1 of 2' })).toContainElement(first);
+  expect(middle.closest('.run-reasoning')).toBeNull();
   const last = screen.getByText('Desktop summary');
   expect(first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(middle.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

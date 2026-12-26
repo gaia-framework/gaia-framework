@@ -98,11 +98,37 @@ function DisclosureChevron({ open }: { open: boolean }) {
   );
 }
 
-function ReasoningButton({ count, open, toggle }: { count: number; open: boolean; toggle: () => void }) {
+function ReasoningIcon() {
   return (
-    <button type="button" className="run-reasoning-toggle" aria-expanded={open} onClick={toggle}>
-      {open ? 'Hide reasoning' : 'Show reasoning'}
-      {count > 1 ? ' (' + count + ')' : ''}
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 16c0-3-4-3.7-4-8a7 7 0 0 1 14 0c0 4.3-4 5-4 8H9Zm0 3h6m-5 3h4" />
+    </svg>
+  );
+}
+
+function ReasoningButton({ count, open, toggle }: { count: number; open: boolean; toggle: () => void }) {
+  const total = count > 1 ? ' (' + count + ')' : '';
+  return (
+    <button
+      type="button"
+      className="run-reasoning-toggle"
+      aria-label={(open ? 'Hide reasoning' : 'Show reasoning') + total}
+      aria-expanded={open}
+      title={open ? 'Hide reasoning summaries' : 'Show reasoning summaries'}
+      onClick={toggle}
+    >
+      <ReasoningIcon />
+      Reasoning{total}
       <DisclosureChevron open={open} />
     </button>
   );
@@ -316,18 +342,46 @@ function SummaryRow({
   entry,
   number,
   count,
+  collapsed,
+  toggle,
 }: {
   entry: CodeActivity['entries'][number];
   number: number;
   count: number;
+  collapsed: boolean;
+  toggle: () => void;
 }) {
-  return (
-    <div className="run-entry run-reasoning">
+  const label = 'Reasoning summary' + (count > 1 ? ' ' + number + ' of ' + count : '');
+  const heading = (
+    <>
+      <small>
+        <ReasoningIcon />
+        {label}
+      </small>
       <time dateTime={entry.at}>{timestamp(entry.at)}</time>
-      <span>
-        <small>Reasoning summary{count > 1 ? ' ' + number + ' of ' + count : ''}</small>
-        <TurnText text={entry.text} />
-      </span>
+    </>
+  );
+  return (
+    <div className="run-reasoning" role="group" aria-label={label}>
+      {count > 1 ? (
+        <button
+          type="button"
+          className="reasoning-heading"
+          aria-label={label}
+          aria-expanded={!collapsed}
+          onClick={toggle}
+        >
+          {heading}
+          <DisclosureChevron open={!collapsed} />
+        </button>
+      ) : (
+        <div className="reasoning-heading">{heading}</div>
+      )}
+      {!collapsed && (
+        <span>
+          <TurnText text={entry.text} />
+        </span>
+      )}
     </div>
   );
 }
@@ -336,28 +390,58 @@ function Timeline({
   activity,
   compact,
   ...source
-}: ActivitySource & { activity: CodeActivity; compact?: CodeActivity['entries'] }) {
+}: ActivitySource & { activity: CodeActivity; compact?: boolean }) {
   const [visible, show] = useState(false);
-  // Keep the disclosure state when switching between the summary and timeline.
-  // Compact turns already collected the summaries and need no activity grouping.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const summaries = activity.entries.filter((entry) => entry.kind === 'reasoning' && entry.text.trim());
+  const count = summaries.length;
+
+  // Keep each disclosure stable when the user switches views. Multiple entries
+  // can arrive with the same timestamp, including in replayed sessions.
+  const keys: string[] = [];
+  if (visible) {
+    const occurrences = new Map<string, number>();
+    for (const entry of summaries) {
+      const occurrence = (occurrences.get(entry.at) ?? 0) + 1;
+      occurrences.set(entry.at, occurrence);
+      keys.push(entry.id ?? entry.at + '/' + occurrence);
+    }
+  }
+
+  function toggleSummary(key: string) {
+    setFolded((previous) => {
+      // Drop stale keys as a long run advances past its retained events.
+      const next = new Set(keys.filter((id) => previous.has(id)));
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function summaryRow(entry: CodeActivity['entries'][number], index: number) {
+    const key = keys[index];
+    return (
+      <SummaryRow
+        key={key}
+        entry={entry}
+        number={index + 1}
+        count={count}
+        collapsed={count > 1 && folded.has(key)}
+        toggle={() => toggleSummary(key)}
+      />
+    );
+  }
+
   if (compact) {
-    const count = compact.length;
     if (!count) return null;
     return (
       <div className="reasoning-notes">
         <ReasoningButton count={count} open={visible} toggle={() => show(!visible)} />
-        {visible && (
-          <div className="code-run-timeline">
-            {compact.map((entry, i) => (
-              <SummaryRow key={i} entry={entry} number={i + 1} count={count} />
-            ))}
-          </div>
-        )}
+        {visible && <div className="code-run-timeline">{summaries.map(summaryRow)}</div>}
       </div>
     );
   }
   const notes = groupEntries(activity);
-  const count = activity.entries.reduce((n, item) => (item.kind === 'reasoning' ? n + 1 : n), 0);
   let ordinal = 0;
   return (
     <div className="code-run-timeline">
@@ -367,16 +451,7 @@ function Timeline({
         const item = items[0];
         if (item.kind === 'reasoning') {
           if (!visible) return null;
-          const start = ordinal;
-          ordinal += items.length;
-          return items.map((entry, offset) => (
-            <SummaryRow
-              key={'summary-' + (start + offset)}
-              entry={entry}
-              number={start + offset + 1}
-              count={count}
-            />
-          ));
+          return items.map((entry) => (entry.text.trim() ? summaryRow(entry, ordinal++) : null));
         }
         return item.operation ? (
           <ToolGroup key={item.id} items={items} {...source} />
@@ -405,12 +480,10 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
   let latest: CodeActivity['entries'][number] | undefined;
   let compacted: CodeActivity['entries'][number] | undefined;
   const lastGroup: CodeActivity['entries'] = [];
-  const summaries: CodeActivity['entries'] = [];
   if (!expanded) {
     for (const item of entries) {
       if (item.kind === 'progress' || item.kind === 'tool') latest = item;
       if (item.kind === 'compaction') compacted = item;
-      if (item.kind === 'reasoning') summaries.push(item);
       if (item.operation) lastGroup.push(item);
     }
   }
@@ -439,7 +512,7 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
       )}
       {!expanded && lastGroup[0] && <ToolGroup key={lastGroup[0].id} items={lastGroup} {...source} />}
       {activity && activity.entries.length > 0 && (
-        <Timeline activity={activity} compact={expanded ? undefined : summaries} {...source} />
+        <Timeline activity={activity} compact={!expanded} {...source} />
       )}
       {expanded && activity && !activity.entries.length && (
         <small>{live ? message : 'No intermediate updates recorded.'}</small>

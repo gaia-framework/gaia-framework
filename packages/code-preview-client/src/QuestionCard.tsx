@@ -37,25 +37,27 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
         void respond(value.trim());
       }}
     >
-      <strong className="question-label">{icon} Question</strong>
-      <div className="question-text" aria-live="polite">
-        {question.text}
-      </div>
-      {question.options.length > 0 && (
-        <div className="ops question-options">
-          {question.options.map((label) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={value === label}
-              disabled={pending}
-              onClick={() => edit(label)}
-            >
-              {label}
-            </button>
-          ))}
+      <div className="question-content">
+        <strong className="question-label">{icon} Question</strong>
+        <div className="question-text" aria-live="polite">
+          {question.text}
         </div>
-      )}
+        {question.options.length > 0 && (
+          <div className="ops question-options">
+            {question.options.map((label) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={value === label}
+                disabled={pending}
+                onClick={() => edit(label)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="ops question-reply">
         <input
           aria-label="Reply to GAIA"

@@ -120,6 +120,121 @@ describe('Managed Code session', function () {
     return host;
   }
 
+  it('stops the selected attempt during a pending model read and drops queued work', async () => {
+    const host = conversationHost();
+    const repo = host.repository(row);
+    const abort = new AbortController();
+    Object.assign(row, {
+      actor: 'actor',
+      conversation: 'chat',
+      base: 'base',
+      attempt: 'first',
+      state: 'running',
+      queuedPrompt: 'Must never start',
+      question: { id: 'question', text: 'Continue?', options: [] },
+    });
+    row.history[0].activity = startActivity('first');
+    host.journal.save(row);
+    const initial = row.version;
+    const job = { row, repo, abort };
+    host['jobs'].set(row.id, job);
+    repo.tree = async () => 'tree';
+    host['watchActivity'] = async () => undefined;
+    let observing!: () => void;
+    const started = new Promise<void>((resolve) => {
+      observing = resolve;
+    });
+    const cancelled: string[] = [];
+    Object.defineProperty(host, 'runs', {
+      value: {
+        createRun: async () => ({ runId: 'run' }),
+        getRun: async () => {
+          observing();
+          return new Promise(() => {});
+        },
+        cancelRun: async (run: string, actor: string) => {
+          cancelled.push(run + '/' + actor);
+          return { runId: run, status: 'cancelled' };
+        },
+      },
+    });
+    const stop = (attempt: string, version: number, requestId: string) =>
+      host.mutate('alice', row.id, 'stop', { requestId, version, attempt }, true);
+    const work = host['perform'](job, 'Investigate');
+    try {
+      await started;
+      assert.ok(row.version > initial);
+      await assert.rejects(stop('older', row.version, 'wrong'), { status: 409 });
+      await assert.rejects(
+        host.mutate('bob', row.id, 'stop', { requestId: 'wrong-owner', attempt: 'first' }, true),
+      );
+      assert.equal(abort.signal.aborted, false);
+
+      const receipt = await stop('first', initial, 'stop-first');
+      assert.equal(receipt.state, 'stopping');
+      assert.equal(receipt.attempt, 'first');
+      assert.equal(receipt.queuedPrompt, undefined);
+      assert.equal(receipt.question, undefined);
+      assert.equal(abort.signal.aborted, true);
+      await work;
+      assert.deepEqual(cancelled, ['run/actor']);
+      assert.equal(host.read('alice', row.id).state, 'stopped');
+      assert.equal(row.history[0].activity.status, 'stopped');
+      assert.equal(host['jobs'].size, 0);
+
+      for (const id of ['stop-first', 'second-device']) {
+        assert.equal((await stop('first', initial, id)).state, 'stopped');
+      }
+      row.state = 'running';
+      row.attempt = 'next';
+      host.journal.save(row);
+      await assert.rejects(stop('first', initial, 'stop-first'), { status: 409 });
+      await assert.rejects(stop('first', row.version, 'new-request'), { status: 409 });
+      assert.equal(host.read('alice', row.id).state, 'running');
+    } finally {
+      abort.abort();
+      await work;
+      host.journal.close();
+    }
+  });
+
+  it('keeps version-only clients safe and signals cancellation during checkout', async () => {
+    const host = conversationHost();
+    const repo = host.repository(row);
+    const abort = new AbortController();
+    row.state = 'running';
+    row.attempt = 'checking-out';
+    const job = { row, repo, abort };
+    host['jobs'].set(row.id, job);
+    host.journal.save(row);
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    repo.clone = async (signal) => {
+      assert.equal(signal, abort.signal);
+      entered();
+      await new Promise<void>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    };
+    const work = host['perform'](job, 'Inspect');
+    try {
+      await started;
+      const stop = (version: number) =>
+        host.mutate('alice', row.id, 'stop', { version, requestId: 'stop' }, true);
+      await assert.rejects(stop(row.version - 1), { status: 409 });
+      await stop(row.version);
+      await work;
+      assert.equal(host.read('alice', row.id).state, 'stopped');
+      assert.equal(row.actor, undefined);
+    } finally {
+      abort.abort();
+      await work;
+      host.journal.close();
+    }
+  });
+
   it('only lets the owner revoke explicit session grants at the current version', () => {
     row.permissions = { debug: true, autoApprove: true };
     row.autoApprovalScope = ['code_workspace'];
