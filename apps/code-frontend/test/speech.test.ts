@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { choose, bytes, preferences, savePreferences } from '../src/speech/Preferences.ts';
-import { callGroups, isTaskStatus, mergeTranscript, transcriptText } from '../src/speech/mergeTranscript.ts';
+import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/mergeTranscript.ts';
+import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
 
 test('receipts cannot take another call’s clip and provider speech cannot impersonate status', () => {
   const at = '2026-01-01T01:00:00Z';
@@ -15,9 +16,9 @@ test('receipts cannot take another call’s clip and provider speech cannot impe
   };
   const reply = { ...receipt, kind: 'speech', callId: 'b', text: 'Started', id: 'two', clip: true };
   const ordinary = { ...receipt, kind: 'speech', id: 'three' };
-  const lines = mergeTranscript([receipt, reply], [ordinary]);
+  const groups = transcriptGroups([receipt, reply], [ordinary]);
 
-  assert.deepEqual(callGroups(lines), [[receipt, ordinary], [reply]]);
+  assert.deepEqual(groups, [[receipt, ordinary], [reply]]);
   assert.equal(isTaskStatus(ordinary), false);
   assert.equal(transcriptText(ordinary), 'Code · Started');
   assert.equal(transcriptText(receipt), 'Started');
@@ -29,12 +30,11 @@ test('replayed history merges an identical spoken update without losing its clip
   const clip = { id: '2', speaker: 'assistant', at, clip: true, text: 'Approved this one request.' };
   const other = { ...clip, id: '3', text: 'Rejected this request.' };
   const user = { ...saved, speaker: 'user', id: '4' };
-  const result = mergeTranscript([saved, clip], [saved, clip, other, user]);
+  const [result] = transcriptGroups([saved, clip], [saved, clip, other, user]);
 
   assert.deepEqual(result, [{ ...saved, id: '2', clip: true }, other, user]);
-  assert.equal(mergeTranscript([saved], [{ ...clip, at: '2026-12-26T08:05:00Z' }]).length, 2);
+  assert.equal(transcriptGroups([saved], [{ ...clip, at: '2026-12-26T08:05:00Z' }])[0].length, 2);
 });
-import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
 
 const voices = [
   { id: 'sky', label: 'Sky' },
@@ -97,24 +97,33 @@ test('places late speech before its answer and associates a spoken status despit
     id: 'three',
     at: '2026-01-01T01:00:00Z',
   };
-  const [group] = callGroups(mergeTranscript([receipt, reply], [user]));
+  const [group] = transcriptGroups([receipt, reply], [user]);
   assert.deepEqual(group, [user, { ...receipt, clip: true, id: 'two' }]);
 });
 
 test('matches a delayed recording across statuses but never across a new speaker turn', () => {
   const first = {
-    id: 's', callId: 'call', at: '2026-01-01T01:00:00Z', kind: 'status',
-    speaker: 'assistant', text: 'Code · Started',
+    id: 's',
+    callId: 'call',
+    at: '2026-01-01T01:00:00Z',
+    kind: 'status',
+    speaker: 'assistant',
+    text: 'Code · Started',
   };
   const next = { ...first, id: 't', text: 'Code · In progress' };
   const clip = {
-    ...first, kind: 'speech', text: 'Started', id: 'audio', clip: true, at: '2026-01-01T01:00:04Z',
+    ...first,
+    kind: 'speech',
+    text: 'Started',
+    id: 'audio',
+    clip: true,
+    at: '2026-01-01T01:00:04Z',
   };
   const user = { ...first, speaker: 'user', kind: 'speech', id: 'u', at: '2026-01-01T01:00:02Z' };
-  assert.deepEqual(mergeTranscript([first, next], [clip]), [{ ...first, id: 'audio', clip: true }, next]);
-  assert.deepEqual(mergeTranscript([first, next, clip], [user]), [first, next, user, clip]);
+  assert.deepEqual(transcriptGroups([first, next], [clip]), [[{ ...first, id: 'audio', clip: true }, next]]);
+  assert.deepEqual(transcriptGroups([first, next, clip], [user]), [[first, next, user, clip]]);
   const different = { ...user, speaker: 'assistant', text: 'Another reply', clip: true };
-  assert.deepEqual(mergeTranscript([first, different], [clip]), [first, different, clip]);
+  assert.deepEqual(transcriptGroups([first, different], [clip]), [[first, different, clip]]);
 });
 
 test('decode signed little endian PCM samples without changing the data', () => {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { endOf, extendWindow, refreshWindow, tailOf } from '../src/components/turnWindow.ts';
+import {
+  endOf,
+  extendWindow,
+  refreshWindow,
+  tailOf,
+} from '../../../packages/code-preview-client/src/history/turnWindow.ts';
 
 test('reads every turn in a long legacy conversation without accumulating rendered rows', () => {
   const history = Array.from({ length: 100003 }, (_, i) => ({ prompt: String(i) }));

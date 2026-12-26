@@ -1,37 +1,9 @@
-.studio .history-nav,
-.studio .history-nav form {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin: 0;
-}
-
-.studio .history-nav {
-  flex: none;
-  padding: 2px 8px;
-  font-variant-numeric: tabular-nums;
-  border-block-end: 1px solid var(--edge);
-}
-
-.studio .history-nav button {
-  font-size: 12px;
-  min-height: 32px;
-  padding-inline: 8px;
-  color: var(--hint);
-  background: transparent;
-  border: 0;
-}
-
-.studio .history-nav button:is(:hover, :focus-visible) {
-  color: var(--ink);
-  background: var(--box);
-}
-
-.studio .history-nav input {
-  max-width: 8em;
-  min-height: 30px;
-  font-size: 14px;
+.studio .history-retry {
+  display: block;
+  margin: 12px auto;
+  max-width: 100%;
+  white-space: normal;
+  color: var(--accent);
 }
 
 .studio .current-work:not([hidden]) {
@@ -66,8 +38,9 @@
 
 /* Keep the reply field and actions reachable while long choices scroll. */
 .studio .agent-question:has(.question-content) {
-  grid-template-rows: minmax(52px, 1fr) auto;
-  max-height: max(200px, 40dvh);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(55dvh, 480px);
 }
 
 .studio .question-content {
@@ -75,8 +48,31 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 3px;
-  margin: -3px;
+}
+
+.studio .question-dialog {
+  width: min(680px, calc(100% - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  color: inherit;
+  background: var(--side);
+  border: 0;
+  border-radius: 18px;
+  padding: 0;
+}
+
+.studio .question-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.studio .question-dialog .agent-question {
+  width: 100%;
+  margin: 0;
+  max-height: calc(100dvh - 16px);
+}
+
+.studio .question-dialog .question-content {
+  padding-inline-end: 4px;
 }
 
 .studio .question-label svg {
@@ -316,7 +312,7 @@
   .studio .composer-actions button.code-choice,
   .studio .composer-actions .voice-open,
   .studio .composer .composer-buttons :is(.primary, .queue-action, .stop-action),
-  .studio .history-nav button,
+  .studio .history-retry,
   .studio .agent-question button {
     min-width: 44px;
     min-height: 44px;
@@ -367,11 +363,15 @@
     margin: 0;
   }
   .studio main > .agent-question:has(.question-content) {
-    max-height: min(60dvh, calc(100dvh - 178px));
+    max-height: min(64dvh, max(140px, calc(100dvh - 164px)));
   }
 }
 
 @media (max-height: 480px) {
+  .studio main:has(> .agent-question:not([hidden])) {
+    container: conversation / inline-size;
+  }
+
   .studio .agent-question .question-note {
     font-size: 11px;
     line-height: 1.3;
@@ -384,5 +384,99 @@
   }
   .studio main > .agent-question .question-reply {
     margin: 0;
+  }
+
+  /* In landscape the prompt needs the full line. Put the short hint next to
+     the reply and keep the separate follow-up composer on one row. */
+  .studio main:has(> .agent-question:not([hidden])) > header {
+    height: 44px;
+  }
+
+  .studio main > .agent-question:has(.question-content) {
+    padding-block: 6px;
+    line-height: 1.35;
+  }
+
+  @container conversation (min-width: 420px) {
+    .studio main > .agent-question:has(.question-content) {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      max-height: max(142px, calc(100dvh - 118px));
+      column-gap: 12px;
+    }
+
+    .studio main > .agent-question :is(.question-label, .question-content, [role='alert']) {
+      grid-column: 1 / -1;
+    }
+
+    .studio main > .agent-question + .active-composer:has(> textarea) {
+      display: grid;
+      grid-template-columns: minmax(154px, 1fr) minmax(0, min(60%, 330px));
+      align-items: center;
+      gap: 4px;
+    }
+
+    .studio main > .agent-question + .active-composer > .pairing-notice {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container conversation (420px <= width < 520px) {
+    .studio main > .agent-question + .active-composer .code-choice-effort {
+      display: none;
+    }
+  }
+}
+
+@media (max-height: 340px) and (pointer: coarse) {
+  /* Preserve the touch targets when landscape or a keyboard leaves only
+     a few lines. Reclaim room from the surrounding padding instead. */
+  @container conversation (min-width: 420px) {
+    .studio main > .agent-question:has(.question-content) {
+      max-height: max(142px, calc(100dvh - 112px));
+      padding-block: 3px;
+      gap: 3px 12px;
+    }
+
+    .studio main > .agent-question .question-reply {
+      padding-block: 2px;
+    }
+
+    .studio main > .agent-question + .composer {
+      padding-block: 2px;
+    }
+  }
+}
+
+@media (max-height: 380px) {
+  @container conversation (max-width: 419px) {
+    .studio main > .agent-question:has(.question-content) {
+      max-height: max(146px, calc(100dvh - 140px));
+      padding: 4px 10px;
+      gap: 4px;
+    }
+
+    .studio main > .agent-question + .composer {
+      padding-block: 2px;
+    }
+
+    .studio main > .agent-question .question-label svg {
+      display: none;
+    }
+
+    /* Keep the hint in the heading on the smallest screens. The full
+       question and the input get their own rows. */
+    .studio main > .agent-question:has(.question-content):not(:has(.request-switch)) {
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: 8px;
+    }
+
+    .studio main > .agent-question:not(:has(.request-switch)) .question-note {
+      grid-area: 1 / 2;
+      align-self: center;
+    }
+
+    .studio main > .agent-question :is(.question-content, .question-reply, [role='alert']) {
+      grid-column: 1 / -1;
+    }
   }
 }

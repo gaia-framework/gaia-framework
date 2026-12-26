@@ -359,12 +359,12 @@ describe('Managed Code session', function () {
     host['jobs'].set('conversation', job);
     host['jobs'].set(row.id, job);
     host.journal.save(row);
-    const tool = (action: string, path = '', runId = 'run') =>
+    const tool = (action: string, path = '', runId = 'run', content = 'Which region?') =>
       host['executeWorkspace']({
         actor: 'agent',
         conversation: 'conversation',
         runId,
-        args: { action, content: 'Which region?', path, revision: '' },
+        args: { action, content, path, revision: '' },
       });
     try {
       await assert.rejects(tool('ask', '', 'another-run'), /Run mismatch/);
@@ -378,8 +378,14 @@ describe('Managed Code session', function () {
       await tool('ask', ['West', 'East'] as unknown as string);
       const question = host.read('alice', row.id).question!;
       assert.deepEqual(question.options, ['West', 'East']);
-      await tool('ask');
-      assert.equal(host.read('alice', row.id).question?.id, question.id);
+      assert.partialDeepStrictEqual(await tool('ask'), { status: 'pending', accepted: true });
+      const second = await tool('ask', '', 'run', 'Which format?');
+      assert.partialDeepStrictEqual(second, {
+        status: 'pending',
+        accepted: false,
+        question: 'Which region?',
+      });
+      assert.deepEqual(host.read('alice', row.id).question, question);
       assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
       host.updateConversation('alice', row.id, 'rename', { title: 'Regions', previousTitle: 'sample' });
       const reply = () =>
@@ -399,7 +405,10 @@ describe('Managed Code session', function () {
       assert.equal(row.state, 'running');
       assert.equal(row.history.length, 1);
       assert.equal(row.history[0].clarifications?.[0].answer, 'Central');
-      await tool('ask', '["One","Two"]');
+      await tool('ask', '["One","Two"]', 'run', 'Which format?');
+      assert.equal(host.read('alice', row.id).question?.text, 'Which format?');
+      assert.notEqual(host.read('alice', row.id).question?.id, question.id);
+      assert.throws(reply);
       assert.deepEqual(host.read('alice', row.id).question?.options, ['One', 'Two']);
       host.updateConversation('alice', row.id, 'answer', {
         questionId: row.question!.id,

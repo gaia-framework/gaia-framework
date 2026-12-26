@@ -15,7 +15,7 @@ export function transcriptText(line: CallLine) {
     : line.text;
 }
 
-export function callGroups(lines: CallLine[]) {
+function callGroups(lines: CallLine[]) {
   const groups = new Map<string | undefined, CallLine[]>();
   for (const line of lines) {
     const group = groups.get(line.callId);
@@ -32,8 +32,7 @@ export function callGroups(lines: CallLine[]) {
 
 // Keep server receipts visible immediately, then attach the original audio
 // when the voice model says the same thing. Never combine decisions by time alone.
-export function mergeTranscript(saved: CallLine[], incoming: CallLine[]) {
-  const rows: CallLine[] = [];
+export function transcriptGroups(saved: CallLine[], incoming: CallLine[]) {
   const seen = new Set<string>();
   const unique = [];
   for (const line of [...saved, ...incoming]) {
@@ -44,7 +43,8 @@ export function mergeTranscript(saved: CallLine[], incoming: CallLine[]) {
 
   // A delayed caller caption can divide two previously adjacent messages.
   // Establish speech order before looking up matching receipts in each turn.
-  for (const group of callGroups(unique)) {
+  return callGroups(unique).map((group) => {
+    const rows: CallLine[] = [];
     const receipts = new Map<string, number>();
     for (const line of group) {
       const key = transcriptText(line).trim().replace(/\s+/gu, ' ');
@@ -69,6 +69,6 @@ export function mergeTranscript(saved: CallLine[], incoming: CallLine[]) {
       }
       rows.push(line);
     }
-  }
-  return rows;
+    return rows;
+  });
 }

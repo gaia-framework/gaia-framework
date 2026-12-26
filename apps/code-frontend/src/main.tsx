@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { CodeClient, type CodeSession, type CodeEvidence } from '@gaia-framework/code-preview-client';
 import {
   FiCheck,
-  FiCheckCircle,
   FiChevronDown,
   FiColumns,
   FiCopy,
@@ -238,16 +237,14 @@ function Workbench() {
     review.checks.every((check) => check.status === 'passed');
   const phase = busy
     ? 'Running checks'
-    : passed
-      ? 'Ready for review'
-      : session?.state === 'blocked'
-        ? 'The run outcome is unknown. Further changes are paused.'
-        : review
-          ? 'Review the check output'
-          : 'Checking status';
+    : session?.state === 'blocked'
+      ? 'The run outcome is unknown. Further changes are paused.'
+      : review
+        ? 'Review the check output'
+        : 'Checking status';
   const status = (
-    <span className={busy ? 'spin' : passed ? 'positive' : 'muted'}>
-      {busy ? <FiRefreshCw /> : passed ? <FiCheckCircle /> : session && <FiXCircle />}
+    <span className={busy ? 'spin' : 'muted'}>
+      {busy ? <FiRefreshCw /> : session && <FiXCircle />}
       {phase}
     </span>
   );
@@ -377,9 +374,11 @@ function Workbench() {
                     </button>
                   </div>
                 )}
-                <div className="result" role="status">
-                  {status}
-                </div>
+                {!passed && (
+                  <div className="result" role="status">
+                    {status}
+                  </div>
+                )}
                 {passed && (
                   <p className="muted">
                     The same patch passed after compute restarted. The checkout is retained for review.

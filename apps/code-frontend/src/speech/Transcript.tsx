@@ -1,9 +1,9 @@
-import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { FiChevronRight, FiHeadphones } from 'react-icons/fi';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FiChevronRight, FiHeadphones, FiPhone } from 'react-icons/fi';
 import type { CallLine } from '@gaia-framework/code-preview-client';
 import { TurnText } from '@gaia-framework/code-preview-client/react';
 import { SpeechContext, VoiceActions } from './AnswerActions';
-import { callGroups, isTaskStatus, mergeTranscript, transcriptText } from './mergeTranscript';
+import { isTaskStatus, transcriptGroups, transcriptText } from './mergeTranscript';
 
 type Props = {
   id: string;
@@ -11,15 +11,18 @@ type Props = {
   incoming: CallLine[];
 };
 
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 function timestamp(at: string, showDate = false) {
   const value = new Date(at);
   if (!Number.isFinite(value.getTime())) return '';
-  return showDate && value.toDateString() !== new Date().toDateString()
-    ? date.format(value) + ' · ' + time.format(value)
-    : time.format(value);
+  if (!showDate) return time.format(value);
+  const now = new Date();
+  const formatter = value.getFullYear() === now.getFullYear() ? date : fullDate;
+  const day = value.toDateString() === now.toDateString() ? 'Today' : formatter.format(value);
+  return day + ' · ' + time.format(value);
 }
 
 export const Transcript = memo(function Transcript({ id, active, incoming }: Props) {
@@ -31,19 +34,28 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
   const [loading, setLoading] = useState(false);
   const [error, warn] = useState(false);
   const [attempt, retry] = useState(0);
+  const [browsing, browse] = useState(false);
+  const archive = useRef<HTMLDivElement>(null);
+  const loaded = useRef<'before' | 'after' | undefined>(undefined);
 
   useEffect(() => {
-    if (active) go(undefined);
+    if (active) {
+      go(undefined);
+      browse(false);
+    }
   }, [active]);
 
   useEffect(() => {
-    if (!id) return;
+    // Live captions arrive over the call connection. Refresh saved messages
+    // once at hangup instead of fetching past calls on every call start.
+    if (!id || active) return;
     const controller = new AbortController();
     setLoading(true);
     void sound.api
-      .history(id, controller.signal, active ? undefined : cursor)
+      .history(id, controller.signal, cursor)
       .then((page) => {
         if (!controller.signal.aborted) {
+          if (cursor) loaded.current = 'before' in cursor ? 'before' : 'after';
           update(page);
           warn(false);
         }
@@ -57,44 +69,63 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
     return () => controller.abort();
   }, [id, sound.api, active, attempt, cursor]);
 
+  useLayoutEffect(() => {
+    const edge = loaded.current;
+    loaded.current = undefined;
+    const view = archive.current;
+    if (!edge || !view) return;
+
+    // A single call may straddle pages. Continue at the adjoining message
+    // instead of leaving the viewport halfway through a different exchange.
+    const earlier = edge === 'before';
+    const call = view.querySelector(earlier ? 'details:first-of-type' : 'details:last-of-type');
+    const entry = call?.querySelector<HTMLElement>(
+      earlier ? '.call-line:last-child' : '.call-line:first-child',
+    );
+    const target = entry ?? call?.querySelector('summary');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: entry && earlier ? 'end' : 'start' });
+  }, [saved]);
+
   const groups = useMemo(
-    () => callGroups(mergeTranscript(saved.messages, saved.after ? [] : incoming)),
-    [saved, incoming],
+    () => transcriptGroups(active ? [] : saved.messages, !active && saved.after ? [] : incoming),
+    [active, saved, incoming],
   );
-  const latest = saved.after ? undefined : incoming.at(-1);
+  const latest = incoming.at(-1);
+  const live = active && latest ? groups.find((lines) => lines[0].callId === latest.callId) : undefined;
+  const paged = !!(saved.before || saved.after);
+  const single = groups.length === 1 && !paged;
 
   function navigate(next?: typeof cursor) {
-    sound.stop();
+    if (sound.playing && groups.some((lines) => lines.some((line) => line.id === sound.playing))) {
+      sound.stop();
+    }
     go(next);
   }
 
-  const [browsing, browse] = useState(false);
-  const last = !saved.after ? groups.at(-1) : undefined;
-  const earlier = last ? groups.slice(0, -1) : groups;
-  const showEarlier = !!(earlier.length || saved.before || saved.after);
-  const visible = browsing && showEarlier && !active;
+  const warning = error && !active && (
+    <div role="status" className="speech-warning">
+      Couldn’t refresh call history.{' '}
+      <button type="button" disabled={loading} onClick={() => retry((n) => n + 1)}>
+        Retry
+      </button>
+    </div>
+  );
+  const retryEarlier = browsing && cursor && 'before' in cursor;
+
   return (
     <>
-      {error && (
-        <div role="status" className="speech-warning">
-          Couldn’t refresh call history.{' '}
-          <button type="button" onClick={() => retry((n) => n + 1)}>
-            Retry
-          </button>
-        </div>
-      )}
-      {showEarlier && !active && (
+      {!retryEarlier && warning}
+      {live && <CallTranscript key="live" id={id} lines={live} active label="Current call" />}
+      {!active && single && <CallTranscript key="saved" id={id} lines={groups[0]} label="Call history" />}
+      {!active && !single && (groups.length > 0 || paged) && (
         <details
           className="call-history past-calls"
-          open={visible}
+          open={browsing}
           onToggle={(event) => {
-            browse(event.currentTarget.open);
-            if (!event.currentTarget.open && cursor) navigate();
-            else if (
-              !event.currentTarget.open &&
-              earlier.some((lines) => lines.some((line) => line.id === sound.playing))
-            )
-              sound.stop();
+            const open = event.currentTarget.open;
+            browse(open);
+            if (!open) navigate();
           }}
         >
           <summary>
@@ -102,44 +133,34 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
             Call history
             <FiChevronRight aria-hidden="true" />
           </summary>
-          {visible && (
-            <>
-              {(saved.before || saved.after) && (
-                <nav className="voice-pages" aria-label="Voice history">
-                  <button
-                    disabled={loading || !saved.before}
-                    onClick={() => navigate({ before: saved.before! })}
-                  >
-                    Earlier voice messages
-                  </button>
-                  {saved.after && (
-                    <>
-                      <button disabled={loading} onClick={() => navigate({ after: saved.after! })}>
-                        Newer
-                      </button>
-                      <button disabled={loading} onClick={() => navigate()}>
-                        Latest
-                      </button>
-                    </>
-                  )}
-                </nav>
+          {browsing && (
+            <div className="saved-calls" ref={archive} aria-busy={loading}>
+              {saved.after && (!warning || retryEarlier) && (
+                <button type="button" disabled={loading} onClick={() => navigate({ after: saved.after! })}>
+                  Later messages
+                </button>
               )}
-              {earlier.map((lines) => (
-                <CallTranscript key={lines[0].callId ?? 'history'} id={id} lines={lines} active={false} />
-              ))}
-            </>
+              {groups
+                .slice()
+                .reverse()
+                .map((lines) => (
+                  <CallTranscript
+                    key={lines[0].callId ?? 'history'}
+                    id={id}
+                    lines={lines}
+                    label={lines[0].callId ? 'Voice call' : 'Saved messages'}
+                    preview={lines.find((line) => line.speaker === 'user')?.text.trim()}
+                  />
+                ))}
+              {retryEarlier && warning}
+              {saved.before && !(retryEarlier && warning) && (
+                <button type="button" disabled={loading} onClick={() => navigate({ before: saved.before! })}>
+                  Earlier messages
+                </button>
+              )}
+            </div>
           )}
         </details>
-      )}
-      {last && (
-        <CallTranscript
-          key={last[0].callId ?? 'history'}
-          id={id}
-          active={active}
-          lines={last}
-          recent
-          latest={latest && latest.callId === last[0].callId ? latest.id : undefined}
-        />
       )}
     </>
   );
@@ -147,36 +168,29 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
 
 function CallTranscript({
   id,
-  active,
+  active = false,
   lines,
-  latest,
-  recent,
+  label,
+  preview,
 }: {
   id: string;
-  active: boolean;
+  active?: boolean;
   lines: CallLine[];
-  latest?: string;
-  recent?: boolean;
+  label: string;
+  preview?: string;
 }) {
   const sound = useContext(SpeechContext)!;
   const first = lines[0];
-  const [expanded, expand] = useState(!!latest);
+  const [expanded, expand] = useState(active);
   const newest = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const receiving = active && !!latest;
-  const label =
-    !first.callId && !latest ? 'Call history' : recent && !receiving ? 'Last voice call' : 'Voice call';
-
-  useEffect(() => {
-    if (receiving) expand(true);
-  }, [receiving]);
 
   // Follow the live transcript, not the review controls below it. Scrolling
   // back to a previous reply suspends automatic following for the reader.
   useEffect(() => {
     const log = newest.current;
     const view = log?.closest('.scroll');
-    if (!view || !log || !receiving || !expanded) return;
+    if (!view || !log || !active || !expanded) return;
     follow.current = true;
     const track = () => {
       follow.current = log.getBoundingClientRect().bottom <= view.getBoundingClientRect().bottom + 48;
@@ -191,7 +205,7 @@ function CallTranscript({
       resize.disconnect();
       view.removeEventListener('scroll', track);
     };
-  }, [receiving, expanded]);
+  }, [active, expanded]);
 
   return (
     <details
@@ -206,22 +220,36 @@ function CallTranscript({
       }}
     >
       <summary>
-        <FiHeadphones aria-hidden="true" />
-        {label}
-        {first.callId && <time dateTime={first.at}>{timestamp(first.at, true)}</time>}
+        {preview ? <FiPhone aria-hidden="true" /> : <FiHeadphones aria-hidden="true" />}
+        <span className="call-title">
+          <span className="call-heading">{label}</span>
+          {first.callId && <time dateTime={first.at}>{timestamp(first.at, !active)}</time>}
+        </span>
+        {!expanded && preview && (
+          <span className="call-preview" title={preview}>
+            {preview}
+          </span>
+        )}
         <FiChevronRight aria-hidden="true" />
       </summary>
       {expanded && (
-        <div role="log" aria-label="Call transcript" aria-live={receiving ? 'polite' : 'off'} ref={newest}>
-          {lines.map((line) => {
+        <div role="log" aria-label="Call transcript" aria-live={active ? 'polite' : 'off'} ref={newest}>
+          {lines.map((line, index) => {
             const status = isTaskStatus(line);
             const content = transcriptText(line);
+            const newDay =
+              index > 0 && new Date(line.at).toDateString() !== new Date(lines[index - 1].at).toDateString();
             return (
-              <div key={line.id} className="call-line" data-speaker={status ? 'status' : line.speaker}>
+              <div
+                key={line.id}
+                tabIndex={-1}
+                className="call-line"
+                data-speaker={status ? 'status' : line.speaker}
+              >
                 <span>
                   {line.speaker === 'user' ? 'You' : status ? 'Task status' : 'Voice assistant'}
                   {' · '}
-                  <time dateTime={line.at}>{timestamp(line.at, !first.callId)}</time>
+                  <time dateTime={line.at}>{timestamp(line.at, !first.callId || newDay)}</time>
                 </span>
                 <div className="call-content">{status ? <TurnText text={content} /> : content}</div>
                 {(line.speaker === 'assistant' || !active) && (

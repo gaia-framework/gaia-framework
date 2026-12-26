@@ -5,9 +5,8 @@ import {
   Routines,
   Checks,
   ContextMeter,
-  QuestionCard,
+  TaskRequests,
   useCodeReasoning,
-  ApprovalCard,
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './AuthorizeCode';
@@ -407,23 +406,14 @@ export function SessionManager({
                       : 'Context compaction was interrupted'}
                 </p>
               )}
-              {caps.toolApprovals && selected.approval ? (
-                <ApprovalCard
-                  key={selected.approval.id}
-                  id={selected.id}
-                  api={api}
-                  approval={selected.approval}
-                  refresh={() => setReload((n) => n + 1)}
-                />
-              ) : caps.questions && selected.question && (
-                <QuestionCard
-                  key={selected.question.id}
-                  id={selected.id}
-                  api={api}
-                  question={selected.question}
-                  refresh={() => setReload((n) => n + 1)}
-                />
-              )}
+              <TaskRequests
+                key={selected.id}
+                id={selected.id}
+                api={api}
+                approval={caps.toolApprovals ? selected.approval : undefined}
+                question={caps.questions ? selected.question : undefined}
+                refresh={() => setReload((n) => n + 1)}
+              />
               {caps.ci && selected.github && selected.pushed && (
                 <Checks key={selected.id + selected.pushed} api={api} session={selected} />
               )}

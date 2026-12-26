@@ -18,9 +18,12 @@ describe('Live Code transcripts', () => {
     };
     let emit!: (event: VoiceProviderEvent) => void;
     const transport = { appendContext: sinon.spy(), close: sinon.stub().resolves() };
-    const gate = Promise.withResolvers<void>();
+    let signalReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      signalReady = resolve;
+    });
     const media = {
-      ready: sinon.stub().returns(gate.promise),
+      ready: sinon.stub().returns(ready),
       close: sinon.stub().resolves(),
       session: {},
     } as unknown as ManagedCall;
@@ -42,7 +45,7 @@ describe('Live Code transcripts', () => {
         voice: 'voice',
       });
       sinon.assert.notCalled(sink.ready);
-      gate.resolve();
+      signalReady();
       await clock.tickAsync(0);
       sinon.assert.calledOnce(sink.ready);
       emit({ type: 'delegation', id: 'remote', offsetMs: 2 });

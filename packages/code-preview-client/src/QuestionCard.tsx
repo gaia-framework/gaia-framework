@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSummary } from './CodeClient';
 
 type Props = {
@@ -7,15 +7,49 @@ type Props = {
   question: NonNullable<CodeSummary['question']>;
   refresh: () => void;
   icon?: React.ReactNode;
+  hidden?: boolean;
+  alternate?: React.ReactNode;
 };
 
-export function QuestionCard({ api, id, question, refresh, icon }: Props) {
+export function QuestionCard({ api, id, question, refresh, icon, hidden, alternate }: Props) {
   const [value, edit] = useState('');
   const [pending, lock] = useState(false);
   const [problem, warn] = useState('');
+  const [overflow, setOverflow] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const promptId = useId();
+  const content = useRef<HTMLDivElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const restoreFocus = useRef(false);
+
+  useLayoutEffect(() => {
+    if (hidden) {
+      setExpanded(false);
+      return;
+    }
+    if (expanded) {
+      dialog.current?.showModal();
+      content.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (restoreFocus.current) {
+      expandButton.current?.focus({ preventScroll: true });
+      restoreFocus.current = false;
+    }
+
+    const view = content.current;
+    if (!view || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setOverflow(view.scrollHeight > view.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    for (const child of view.children) observer.observe(child);
+    measure();
+    return () => observer.disconnect();
+  }, [hidden, expanded, question.text, question.options.length]);
 
   async function respond(answer: string | null) {
-    if (pending || answer === '') return;
+    if (hidden || pending || answer === '') return;
     lock(true);
     warn('');
     try {
@@ -28,18 +62,44 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
     }
   }
 
-  return (
+  const form = (
     <form
       className="agent-question"
+      hidden={hidden}
       aria-label="Question from GAIA"
       onSubmit={(event) => {
         event.preventDefault();
         void respond(value.trim());
       }}
     >
-      <div className="question-content">
-        <strong className="question-label">{icon} Question</strong>
-        <div className="question-text" aria-live="polite">
+      <div className="question-label">
+        {icon}
+        <strong>Question</strong>
+        {alternate}
+        {(expanded || overflow) && (
+          <button
+            type="button"
+            className="question-expand"
+            ref={expandButton}
+            aria-haspopup={expanded ? undefined : 'dialog'}
+            aria-label={expanded ? 'Close expanded question' : 'Expand full question'}
+            onClick={() => {
+              if (expanded) dialog.current?.close();
+              else setExpanded(true);
+            }}
+          >
+            {expanded ? 'Close' : 'Expand'}
+          </button>
+        )}
+      </div>
+      <div
+        className="question-content"
+        ref={content}
+        tabIndex={expanded || overflow ? 0 : undefined}
+        role={expanded || overflow ? 'region' : undefined}
+        aria-label={expanded || overflow ? 'Question and suggested answers' : undefined}
+      >
+        <div className="question-text" aria-live="polite" id={promptId}>
           {question.text}
         </div>
         {question.options.length > 0 && (
@@ -61,6 +121,7 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
       <div className="ops question-reply">
         <input
           aria-label="Reply to GAIA"
+          aria-describedby={promptId}
           placeholder="Reply…"
           maxLength={4000}
           disabled={pending}
@@ -86,8 +147,27 @@ export function QuestionCard({ api, id, question, refresh, icon }: Props) {
           </svg>
         </button>
       </div>
-      <small className="question-note">If the task finishes first, your reply starts a follow-up.</small>
+      <small className="question-note">
+        {alternate
+          ? 'Replying won’t approve the action.'
+          : 'If the task finishes first, your reply starts a follow-up.'}
+      </small>
       {problem && <div role="alert">{problem}</div>}
     </form>
+  );
+
+  if (!expanded || hidden) return form;
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="Full question"
+      className="question-dialog"
+      onClose={() => {
+        restoreFocus.current = true;
+        setExpanded(false);
+      }}
+    >
+      {form}
+    </dialog>
   );
 }

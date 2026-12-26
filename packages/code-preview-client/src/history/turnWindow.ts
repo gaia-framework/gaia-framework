@@ -1,4 +1,4 @@
-import type { CodeHistoryPage, CodeSession } from '@gaia-framework/code-preview-client';
+import type { CodeHistoryPage, CodeSession } from '../CodeClient';
 
 export type TurnWindow = Pick<CodeHistoryPage, 'historyStart' | 'history'>;
 export type Direction = 'earlier' | 'later';

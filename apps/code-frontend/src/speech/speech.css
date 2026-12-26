@@ -222,16 +222,13 @@
   color: var(--hint);
   margin: 6px 0 0;
 }
-.studio .voice-pages {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin: 10px 0 6px;
+.studio .saved-calls {
+  margin-block-start: 4px;
 }
-.studio .voice-pages button {
+.studio .saved-calls > button {
   font-size: 13px;
-  color: var(--hint);
+  color: var(--accent);
+  margin-block: 4px;
 }
 .studio .call-history {
   text-align: start;
@@ -244,13 +241,13 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
   min-height: 34px;
   cursor: pointer;
   list-style: none;
   width: fit-content;
+  max-width: 100%;
   padding: 4px 6px;
-  margin-left: -6px;
+  margin-inline-start: -6px;
   border-radius: 8px;
   color: var(--hint);
 }
@@ -258,7 +255,19 @@
   background: var(--box);
   color: var(--ink);
 }
-.studio .call-history summary time {
+.studio .call-history summary svg {
+  flex: none;
+  color: var(--hint);
+}
+.studio .call-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  min-width: 0;
+}
+.studio .call-title time {
+  color: var(--hint);
   font-size: 12px;
 }
 .studio .call-history summary::-webkit-details-marker {
@@ -266,6 +275,62 @@
 }
 .studio .past-calls .call-history {
   margin-block: 0 4px;
+}
+.studio .saved-calls .call-history > summary {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 9px;
+  min-height: 48px;
+  padding-block: 7px;
+  color: var(--ink);
+}
+.studio .saved-calls .call-history > summary svg {
+  grid-row: 1 / 3;
+}
+.studio .saved-calls .call-history > summary svg:last-child {
+  grid-column: 3;
+}
+.studio .saved-calls .call-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.studio .saved-calls .call-title time {
+  font-weight: 400;
+}
+.studio .saved-calls .call-history:not([open]) .call-title:has(+ .call-preview) .call-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.studio .call-preview {
+  grid-column: 2;
+  grid-row: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.studio .saved-calls .call-history[open] > summary {
+  min-height: 40px;
+  color: var(--accent);
+}
+.studio .saved-calls .call-history[open] .call-title {
+  grid-row: 1 / 3;
+}
+.studio .saved-calls .call-history[open] > [role='log'] {
+  border-inline-start: 1px solid var(--edge);
+  margin-inline-start: 6px;
+  padding-inline-start: 14px;
+  margin-block-end: 16px;
+}
+@media (pointer: coarse) {
+  .studio .call-history summary {
+    min-height: 44px;
+  }
 }
 .studio .call-history[open] > summary svg:last-child {
   transform: rotate(90deg);
@@ -277,21 +342,27 @@
   margin: 4px 0 0;
 }
 .studio .call-line {
-  margin: 10px 0;
+  margin: 14px 0;
   scroll-margin-block: 10px;
   max-width: 95%;
   width: fit-content;
   overflow-wrap: anywhere;
 }
 .studio .call-line > span {
+  display: block;
+  margin-block-end: 2px;
   color: var(--hint);
   font-size: 12px;
 }
+.studio .call-content {
+  white-space: pre-wrap;
+}
 .studio .call-line[data-speaker='user'] {
+  max-width: 92%;
   margin-inline-start: auto;
   background: var(--box);
-  padding: 8px 12px;
-  border-radius: 14px;
+  padding: 10px 14px 7px;
+  border-radius: 16px 16px 4px 16px;
 }
 .studio .call-line[data-speaker='status'] > div:first-of-type {
   font-size: 13px;

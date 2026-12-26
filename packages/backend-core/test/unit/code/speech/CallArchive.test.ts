@@ -46,6 +46,15 @@ describe('Code voice archive', () => {
     assert.deepEqual(restored.slice(1), [first.message, second.message]);
   });
 
+  it('keeps unknown optional metadata out of the transcript and rejects an invalid speaker', () => {
+    archive.save('owner', 'one', [line('test', 'user')]);
+    db.exec("UPDATE code_voice_messages SET kind='unknown',call_id='' WHERE id='test'");
+    assert.deepEqual(archive.history('owner', 'one').messages, [line('test', 'user').message]);
+
+    db.exec("UPDATE code_voice_messages SET speaker='unknown' WHERE id='test'");
+    assert.throws(() => archive.history('owner', 'one'), { status: 500 });
+  });
+
   it('preserves order and replays only the original assistant audio as mono PCM16 WAV', () => {
     const pcm = Buffer.from([4, 3, 2, 1]);
     archive.save('owner', 'one', [

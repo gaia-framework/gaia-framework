@@ -5,10 +5,12 @@ import './code-actions.css';
 
 export { QuestionCard } from './QuestionCard';
 export { ApprovalCard } from './ApprovalCard';
+export { TaskRequests } from './TaskRequests';
 export { TurnPopover, ModelPicker } from './ModelPicker';
 export { TurnActivity, TurnText, Inspector as RunInspector } from './TurnActivity';
 export { useCodeReasoning, reasoningLabel } from './Reasoning';
 export { ContextMeter } from './ContextMeter';
+export { useTurnPages } from './history/useTurnPages';
 
 export function Routines({
   api,

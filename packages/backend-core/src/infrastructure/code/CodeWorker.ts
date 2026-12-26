@@ -29,7 +29,7 @@ export function repositoryTool(execute: Execute): ToolSpec {
           description:
             'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
             'In an interactive main task, use progress for brief user-facing milestones in content while you continue working. Do not include internal reasoning, source code or sensitive data. ' +
-            'For ask, always put the nonblocking question in content. Set path to an empty string or a JSON array of up to five suggested answers. Continue independent work, then use pollAnswer before dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
+            'For ask, put one nonblocking question in content. Set path to an empty string or a JSON array of up to five suggested answers. Each task can have one open question. Continue independent work, then use pollAnswer before asking another question, dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
           parameters: {
             type: 'object',
             properties: {

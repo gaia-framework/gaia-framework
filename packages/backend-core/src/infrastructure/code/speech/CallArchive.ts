@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Recording } from './VoiceCall.js';
 import { requireCode } from '../../../modules/code/domain/Session.js';
-import { wave } from './CallEvents.js';
+import { type ClipMessage, wave } from './CallEvents.js';
 
 export class CallArchive {
   constructor(private readonly db: DatabaseSync) {
@@ -77,12 +77,25 @@ export class CallArchive {
     const more = rows.length > Number(limit);
     if (more) rows.pop();
     if (after === undefined) rows.reverse();
-    const messages = rows.map(({ callId, kind, ...row }) => ({
-      ...row,
-      clip: !!row.clip,
-      ...(callId && { callId }),
-      ...(kind && { kind }),
-    }));
+    const messages = rows.map(({ id, speaker, text, at, clip, callId, kind }): ClipMessage => {
+      requireCode(
+        typeof id === 'string' &&
+          (speaker === 'user' || speaker === 'assistant') &&
+          typeof text === 'string' &&
+          typeof at === 'string',
+        'Invalid saved transcript',
+        500,
+      );
+      return {
+        id,
+        speaker,
+        text,
+        at,
+        clip: !!clip,
+        ...(typeof callId === 'string' && callId && { callId }),
+        ...((kind === 'speech' || kind === 'status') && { kind }),
+      };
+    });
     return {
       messages,
       ...(rows.length && (after !== undefined || more) ? { before: String(rows[0].id) } : {}),

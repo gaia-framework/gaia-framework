@@ -100,7 +100,8 @@ describe('Code conversation history', function () {
     const activity = startActivity('a');
     activity.entries.push({ id: 'read', kind: 'tool', at: task.updatedAt, text: 'Inspect', hasDetail: true });
     task.history[0].activity = activity;
-    journal.save(task, [], false, { entry: 'read', body: { output: 'Hello' } });
+    const body = { output: 'Hello', truncated: false };
+    journal.save(task, [], false, { entry: 'read', body });
     task.history.push({ prompt: 'next', activity: { ...startActivity('b'), omitted: 1 } });
     journal.db.exec(
       "CREATE TRIGGER fail_save BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT, 'interrupted'); END",
@@ -116,7 +117,7 @@ describe('Code conversation history', function () {
     journal.save(task);
     assert.equal(task.version, version + 1);
     assert.equal(task.history.length, 40);
-    assert.deepEqual(journal.activityDetail(task, 'read'), { output: 'Hello' });
+    assert.deepEqual(journal.activityDetail(task, 'read'), body);
     journal.db.prepare('DELETE FROM jobs WHERE id=?').run(task.id);
     assert.equal(journal.turns.at(task, 0), undefined);
     assert.throws(() => journal.activityDetail(task, 'read'), { status: 404 });

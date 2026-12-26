@@ -4,13 +4,23 @@ This React client uses a scoped Code pairing from GAIA Assistant. The API and th
 
 ## Questions and task names
 
-The coding agent can ask a question while continuing independent work. Choose a suggestion or type your own reply and press **Send**. A question stays open when you switch tasks. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+The coding agent can ask a question while continuing independent work. Each task can have one open question at a time. Choose a suggestion or type your own reply and press **Send**. A question stays open when you switch tasks. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+
+If a tool also needs a decision, use **View question** and **View approval** to switch between the two requests. Your unfinished reply stays in the question field while you review the action. Sending a reply leaves the tool approval pending.
 
 If work has already finished, a reply starts a follow-up in the same checkout. If work is still active, the agent can read the answer during its current turn. An unread reply runs as a follow-up after successful verification. A reply never approves a debugger, a commit or publication. Stopping or interrupting the task cancels pending work.
 
 Right-click a task or use its **…** button to rename, move, pin or archive it. Right-click a project name to rename or pin the project. Renaming a task preserves the original instructions and archive status.
 
 When the provider supports automatic compaction, the conversation can show **Compacting context…** and **Context automatically compacted**. A fast compaction can finish between refreshes. The saved history still shows earlier turns. The indicator reports the latest known operation, and only confirms a reduction after the working context has been saved.
+
+## Conversation and calls
+
+Conversations open at the latest message. Scroll up to read older messages and down to return to the latest work. The client loads nearby messages as you scroll and keeps a bounded set of turns on screen. If a page fails to load, use **Retry** at that edge of the conversation. Your draft stays in the composer.
+
+During a voice call, the live transcript appears in the conversation. After you hang up, open **Call history** to review saved messages or replay a recorded response. When several calls are available, the newest comes first. A call shows its time and a preview of your spoken request. Expand it to see the transcript in speaking order. Use **Earlier messages** and **Later messages** to continue through longer calls.
+
+The speaker plays the original audio when a recording is available. **Add to draft** copies a transcript into the composer for editing. It never sends the message.
 
 ## Working with files
 

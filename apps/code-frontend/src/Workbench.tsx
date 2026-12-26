@@ -2,9 +2,6 @@ import { useSpeech } from './speech/useSpeech';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/Preferences';
 import { ConversationTurns } from './components/ConversationTurns';
-import { HistoryNavigation } from './components/HistoryNavigation';
-import { useTurnPages } from './components/useTurnPages';
-import { pageSize } from './components/turnWindow';
 import { SessionAccess, type AccessChoice } from './components/SessionAccess';
 import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
@@ -16,11 +13,11 @@ import { useFilePage } from './components/useFilePage';
 import {
   Routines,
   Checks,
-  ApprovalCard,
+  TaskRequests,
   ModelPicker,
-  QuestionCard,
   ContextMeter,
   useCodeReasoning,
+  useTurnPages,
   reasoningLabel,
 } from '@gaia-framework/code-preview-client/react';
 import { LinkedTasks } from './components/LinkedTasks';
@@ -733,9 +730,7 @@ function Studio({
   }, []);
 
   const speech = useSpeech({
-    showLatest: () => {
-      if (turnCount > pageSize) void pages.move(turnCount - 1);
-    },
+    showLatest: pages.follow,
     addTranscript,
     api,
     id,
@@ -940,10 +935,10 @@ function Studio({
           )}
         </header>
         {speech.inline}
-        {turnCount > pageSize && <HistoryNavigation key={selected?.id} viewport={transcript} pages={pages} />}
         <div
           className="scroll"
           ref={transcript}
+          aria-busy={pages.loading}
           tabIndex={0}
           role="region"
           aria-label={id ? 'Task conversation' : 'New task instructions'}
@@ -962,6 +957,11 @@ function Studio({
             {selected?.routine?.kind === 'checks' && !selected.history?.length && (
               <h2 className="routine-title">{selected.title}</h2>
             )}
+            {pages.failed === 'earlier' && (
+              <button className="history-retry" onClick={pages.retry}>
+                Couldn’t load earlier messages · Retry
+              </button>
+            )}
             {selected?.history && (
               <ConversationTurns
                 key={selected.id}
@@ -975,6 +975,11 @@ function Studio({
                 newestTurn={newestTurn}
                 openFile={ready ? openTurnFile : undefined}
               />
+            )}
+            {pages.failed === 'later' && (
+              <button className="history-retry" onClick={pages.retry}>
+                Couldn’t load newer messages · Retry
+              </button>
             )}
             <div className="current-work" hidden={!pages.latest}>
               {speech.transcript}
@@ -1168,26 +1173,16 @@ function Studio({
             </div>
           </article>
         </div>
-        {caps?.toolApprovals && selected?.approval ? (
-          <ApprovalCard
-            key={selected.approval.id}
+        {selected && (
+          <TaskRequests
+            key={selected.id}
             api={api}
             id={selected.id}
-            approval={selected.approval}
+            icon={<FiHelpCircle />}
+            approval={caps?.toolApprovals ? selected.approval : undefined}
+            question={caps?.questions ? selected.question : undefined}
             refresh={refreshNow}
           />
-        ) : (
-          caps?.questions &&
-          selected?.question && (
-            <QuestionCard
-              icon={<FiHelpCircle />}
-              key={selected.question.id}
-              api={api}
-              id={selected.id}
-              question={selected.question}
-              refresh={refreshNow}
-            />
-          )
         )}
         <form
           className={active ? 'composer active-composer' : 'composer'}

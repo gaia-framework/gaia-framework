@@ -149,7 +149,7 @@ export function useSpeech(options: Options) {
     inCall: opened,
     mount,
     transcript:
-      (id || opened) && (catalog?.calls.length || incoming.length) ? (
+      (id || opened) && (catalog || incoming.length) ? (
         <Transcript
           key={'voice:' + id}
           id={id}

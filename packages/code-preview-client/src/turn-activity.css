@@ -359,16 +359,40 @@
 
 .agent-question .question-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: inherit;
   min-width: 0;
+  min-height: 0;
+}
+
+.studio .agent-question[hidden],
+.code-grid .agent-question[hidden] {
+  display: none;
 }
 
 .agent-question .question-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 13px;
   font-weight: 500;
+}
+
+.agent-question .question-label :is(.request-switch, .question-expand) {
+  margin-inline-start: auto;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.agent-question .request-switch + .question-expand {
+  margin-inline-start: 0;
+}
+
+.agent-question .question-label strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .agent-question .question-text {

@@ -506,8 +506,16 @@ export class CodeHost {
           return { status: row.question ? 'pending' : 'none' };
         }
         if (job.reply) return { status: 'reply_available', next: 'pollAnswer' };
+        const question = workspaceQuestion(content, path);
+        if (row.question && row.question.text !== question?.text) {
+          return {
+            status: 'pending',
+            accepted: false,
+            question: row.question.text,
+            next: 'Only the existing question is open. Continue independent work, then pollAnswer once. Ask the new question after the existing one is answered or skipped.',
+          };
+        }
         if (!row.question) {
-          const question = workspaceQuestion(content, path);
           if (!question) {
             return {
               status: 'invalid',
@@ -519,6 +527,7 @@ export class CodeHost {
         }
         return {
           status: 'pending',
+          accepted: true,
           question: row.question.text,
           next: 'Continue independent work, then pollAnswer once.',
         };

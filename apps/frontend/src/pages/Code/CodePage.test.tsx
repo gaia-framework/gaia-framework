@@ -7,6 +7,7 @@ import { test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
 import {
   ApprovalCard,
+  TaskRequests,
   ContextMeter,
   TurnActivity,
   TurnText,
@@ -34,14 +35,7 @@ const row = {
   model: 'fixture',
 };
 
-test('keeps earlier Code turns available from the Assistant review without relabeling them as current', async () => {
-  const request = vi.fn(async () =>
-    Response.json({
-      historyStart: 0,
-      historyTotal: 41,
-      history: [{ prompt: 'First instruction', summary: 'Earlier response' }],
-    }),
-  );
+function renderPagedHistory(request: (path: string) => Promise<Response>, start = 1) {
   const api = new CodeClient({ request });
   render(
     <CodeHistory
@@ -50,18 +44,199 @@ test('keeps earlier Code turns available from the Assistant review without relab
         ...row,
         state: 'review',
         updatedAt: new Date().toISOString(),
-        historyStart: 1,
-        historyTotal: 41,
-        history: Array.from({ length: 40 }, (_, i) => ({ prompt: 'Review ' + (i + 2) })),
+        historyStart: start,
+        historyTotal: start + 40,
+        history: Array.from({ length: 40 }, (_, i) => ({ prompt: 'Review ' + (start + i + 1) })),
       }}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
-  await screen.findByText('Earlier response');
+  const view = screen.getByRole('region', { name: 'Task conversation' });
+  expect(screen.queryByRole('navigation', { name: 'Conversation history' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Earlier' })).toBeNull();
+  Object.defineProperties(view, {
+    clientHeight: { value: 672 },
+    scrollHeight: { value: 1920 },
+  });
+  const anchor = view.querySelector<HTMLElement>('[data-turn]')!;
+  simulateRowPosition(view, anchor);
+  return { view, anchor };
+}
+
+// Forty compact summaries fit close enough to the opposite edge to trigger
+// prefetch when the browser restores the position after prepending a page.
+function simulateRowPosition(view: HTMLElement, row: HTMLElement) {
+  vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+    const index = Array.from(view.querySelectorAll('[data-turn]')).indexOf(row);
+    const top = index * 24 - view.scrollTop;
+    return { top, bottom: top + 24 } as DOMRect;
+  });
+}
+
+test('restoring a compact page does not fetch in reverse until the reader scrolls down', async () => {
+  const request = vi.fn(async (url: string) => {
+    const query = new URL(url, 'https://example.org').searchParams;
+    const start = query.has('before') ? Number(query.get('before')) - 40 : Number(query.get('start'));
+    return Response.json({
+      historyStart: start,
+      historyTotal: 120,
+      history: Array.from({ length: 40 }, (_, i) => ({ prompt: 'Review ' + (start + i + 1) })),
+    });
+  });
+  const { view } = renderPagedHistory(request, 80);
+  fireEvent.scroll(view);
+  await screen.findByText('Review 41', { selector: 'summary' });
+  simulateRowPosition(view, view.querySelector<HTMLElement>('[data-turn="40"]')!);
+  view.scrollTop = 0;
+  fireEvent.scroll(view);
+  await screen.findByText('Review 1', { selector: 'summary' });
+  expect(view.scrollTop).toBe(960);
+  fireEvent.scroll(view);
+  expect(request).toHaveBeenCalledTimes(2);
   expect(screen.queryByText('Current turn')).toBeNull();
+
+  // The latest page is already in the session snapshot.
+  view.scrollTop += 10;
+  fireEvent.scroll(view);
+  await screen.findByText('Current turn');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test('keeps earlier Code turns available from the Assistant review without relabeling them as current', async () => {
+  const request = vi.fn(async () =>
+    Response.json({
+      historyStart: 0,
+      historyTotal: 41,
+      history: [{ prompt: 'First instruction', summary: 'Earlier response' }],
+    }),
+  );
+  const { view, anchor } = renderPagedHistory(request);
+  fireEvent.scroll(view);
+  await screen.findByText('Earlier response');
+  expect(view.querySelector('[data-turn="1"]')).toBe(anchor);
+  expect(view.querySelector('[data-turn="0"] summary')).toHaveTextContent('First instruction');
   expect(request.mock.calls[0]).toContain('/code/sessions/c/history?before=1');
-  fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
-  expect(screen.getByText('Current turn')).toBeDefined();
+  expect(screen.getByText('Current turn').parentElement).toHaveAttribute('data-turn', '40');
+});
+
+test('retries a failed history page at the same edge without replacing the current turn', async () => {
+  const request = vi.fn(async () =>
+    Response.json({
+      historyStart: 0,
+      historyTotal: 41,
+      history: [{ prompt: 'Original request', summary: 'Original answer' }],
+    }),
+  );
+  request.mockResolvedValueOnce(Response.json({ error: 'Temporarily unavailable' }, { status: 503 }));
+  const { view } = renderPagedHistory(request);
+  const current = screen.getByText('Current turn');
+  fireEvent.scroll(view);
+  const retry = await screen.findByRole('button', { name: /load earlier messages/ });
+  fireEvent.scroll(view);
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  await screen.findByText('Original answer');
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]).toContain('/code/sessions/c/history?before=1');
+  expect(screen.getByText('Current turn')).toBe(current);
+  expect(retry).not.toBeInTheDocument();
+});
+
+test('keeps an unfinished clarification through approvals and sends only the intended reply', async () => {
+  const request = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({}));
+  const api = new CodeClient({ request });
+  const refresh = vi.fn();
+  const props = {
+    id: 'task',
+    api,
+    refresh,
+    question: { id: 'question', text: 'Which region?', options: ['East', 'West'] },
+  };
+  const approval = {
+    id: 'permission',
+    summary: 'Inspect calendar',
+    createdAt: '2026-01-01T00:00:00Z',
+    tools: [{ name: 'code_workspace', summary: 'Read a file' }],
+  };
+  const { rerender } = render(<TaskRequests {...props} />);
+  const reply = screen.getByRole('textbox', { name: 'Reply to GAIA' });
+  fireEvent.change(reply, { target: { value: 'Central' } });
+  rerender(<TaskRequests {...props} approval={approval} />);
+  expect(reply).not.toBeVisible();
+  const approve = screen.getByRole('button', { name: 'Approve once' });
+  fireEvent.click(screen.getByRole('button', { name: 'View question' }));
+  expect(reply).toHaveValue('Central');
+  expect(screen.getByText('Replying won’t approve the action.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'View approval' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull();
+  fireEvent.click(approve);
+  fireEvent.click(screen.getByRole('button', { name: 'View approval' }));
+  expect(request).not.toHaveBeenCalled();
+  rerender(<TaskRequests {...props} />);
+  expect(reply).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    questionId: 'question',
+    answer: 'Central',
+  });
+  rerender(<TaskRequests {...props} question={{ ...props.question, id: 'next' }} />);
+  expect(screen.getByRole('textbox')).toHaveValue('');
+});
+
+test('offers the full question only when needed and retains the reply across expansion', () => {
+  let resize = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const text = 'Which calendar should determine the date?\n' + 'timezone_'.repeat(90);
+  const request = vi.fn();
+  // jsdom has no native modal top layer. Chrome exercises the actual focus trap.
+  const prototype = HTMLDialogElement.prototype;
+  const previous = Object.getOwnPropertyDescriptor(prototype, 'showModal');
+  const showModal = vi.fn();
+  Object.defineProperty(prototype, 'showModal', { configurable: true, value: showModal });
+  try {
+    const { container, unmount } = render(
+      <TaskRequests
+        id="task"
+        api={new CodeClient({ request })}
+        refresh={vi.fn()}
+        question={{ id: 'long', text, options: ['Local time', 'UTC'] }}
+      />,
+    );
+    const expand = () => screen.queryByRole('button', { name: 'Expand full question' });
+    const reply = () => screen.getByRole('textbox', { name: 'Reply to GAIA' });
+    expect(expand()).toBeNull();
+    fireEvent.change(reply(), { target: { value: 'Follow the organizer' } });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(450);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(140);
+    act(() => resize());
+    fireEvent.click(expand()!);
+    expect(showModal).toHaveBeenCalledOnce();
+    const sheet = container.querySelector('dialog')!;
+    expect(sheet.querySelector('.question-text')?.textContent).toBe(text);
+    expect(sheet.querySelector('input')).toHaveValue('Follow the organizer');
+    fireEvent(sheet, new Event('close'));
+    expect(expand()).toHaveFocus();
+    expect(reply()).toHaveValue('Follow the organizer');
+    expect(request).not.toHaveBeenCalled();
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    if (previous) Object.defineProperty(prototype, 'showModal', previous);
+    else Reflect.deleteProperty(prototype, 'showModal');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });
 
 test('reviews the whole proposal and never replays an uncertain decision', async () => {
