@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import type { CodeActivity } from './CodeClient';
 import { reasoningLabel } from './Reasoning';
 import { contextLabel, groupEntries, ToolGroup, type ActivitySource } from './ToolGroup';
@@ -15,6 +15,40 @@ type Props = ActivitySource & {
 // Keep activity inert. Render short spans of emphasis and code without parsing
 // links, images or HTML from a model response into interactive elements.
 export function TurnText({ text }: { text: string }) {
+  // A fenced snippet is literal text, including any markup inside it.
+  if (!text.includes('```')) return <InlineText text={text} />;
+  // Use a single pass, including on partial replies with an unfinished fence.
+  const lines = text.split(/\r?\n/);
+  const blocks: string[] = [];
+  let start = 0;
+  let opening = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (opening < 0) {
+      if (/^\x60{3}[^\x60]*$/.test(lines[i])) opening = i;
+    } else if (/^\x60{3}[ \t]*$/.test(lines[i])) {
+      blocks.push(lines.slice(start, opening).join('\n').trimEnd(), lines.slice(opening + 1, i).join('\n'));
+      start = i + 1;
+      opening = -1;
+      while (start < lines.length && !lines[start].trim()) start++;
+    }
+  }
+  blocks.push(lines.slice(start).join('\n'));
+  return (
+    <>
+      {blocks.map((block, index) =>
+        index % 2 === 0 ? (
+          <InlineText text={block} key={index} />
+        ) : (
+          <code className="turn-code-block" key={index}>
+            {block}
+          </code>
+        ),
+      )}
+    </>
+  );
+}
+
+function InlineText({ text }: { text: string }) {
   const spans = text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g);
   return (
     <>
@@ -31,12 +65,45 @@ export function TurnText({ text }: { text: string }) {
   );
 }
 
+const clock = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
 function timestamp(at: string) {
-  return new Date(at).toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  const value = Date.parse(at);
+  return Number.isFinite(value) ? clock.format(value) : '';
+}
+
+function DisclosureChevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      className="run-chevron"
+      aria-hidden="true"
+      focusable="false"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={open ? 'M3 6l5 5 5-5' : 'M6 3l5 5-5 5'} />
+    </svg>
+  );
+}
+
+function ReasoningButton({ count, open, toggle }: { count: number; open: boolean; toggle: () => void }) {
+  return (
+    <button type="button" className="run-reasoning-toggle" aria-expanded={open} onClick={toggle}>
+      {open ? 'Hide reasoning' : 'Show reasoning'}
+      {count > 1 ? ' (' + count + ')' : ''}
+      <DisclosureChevron open={open} />
+    </button>
+  );
 }
 
 function duration(activity: CodeActivity, now: number) {
@@ -51,8 +118,35 @@ function duration(activity: CodeActivity, now: number) {
     .join(' ');
 }
 
+// Keep the ticking clock independent of the transcript and expanded tool output.
+function RunDuration({ activity }: { activity: CodeActivity }) {
+  const live = activity.status === 'running';
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!live) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(Date.now());
+    const syncVisibility = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = setInterval(tick, 1000);
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncVisibility);
+    };
+  }, [live]);
+  return (
+    <>
+      {live ? 'Working for' : 'Worked for'} {duration(activity, now)}
+    </>
+  );
+}
+
 function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Props) {
-  const context = contextLabel(activity?.context);
   const dialog = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -60,6 +154,17 @@ function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }
   const [inspecting, inspect] = useState(false);
   const [feedback, setFeedback] = useState('');
   const heading = useId();
+  const context = inspecting ? contextLabel(activity?.context) : undefined;
+  useLayoutEffect(() => {
+    if (inspecting) dialog.current?.showModal();
+  }, [inspecting]);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -120,7 +225,6 @@ function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }
             onClick={() => {
               closeMenu();
               inspect(true);
-              dialog.current?.showModal();
             }}
           >
             Inspect run
@@ -132,90 +236,146 @@ function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }
           )}
         </div>
       )}
-      <dialog
-        ref={dialog}
-        aria-labelledby={heading}
-        className="code-inspection"
-        onClose={() => inspect(false)}
-      >
-        <div className="code-inspection-title">
-          <h2 id={heading}>Run details</h2>
-          <button type="button" aria-label="Close run details" onClick={() => dialog.current?.close()}>
-            ×
-          </button>
-        </div>
-        {inspecting && (
-          <>
-            <dl>
-              <dt>Model</dt>
-              <dd>{model}</dd>
-              {reasoningEffort && (
-                <>
-                  <dt>Reasoning effort</dt>
-                  <dd>{reasoningLabel(reasoningEffort)}</dd>
-                </>
-              )}
-              {activity && (
-                <>
-                  <dt>Status</dt>
-                  <dd className="run-state">{activity.status}</dd>
-                  <dt>Started</dt>
-                  <dd>{new Date(activity.startedAt).toLocaleString()}</dd>
-                  {activity.finishedAt && (
-                    <>
-                      <dt>Finished</dt>
-                      <dd>{new Date(activity.finishedAt).toLocaleString()}</dd>
-                    </>
-                  )}
-                  {activity.inputTokens != null && (
-                    <>
-                      <dt>Input tokens</dt>
-                      <dd>{activity.inputTokens.toLocaleString()}</dd>
-                    </>
-                  )}
-                  {activity.outputTokens != null && (
-                    <>
-                      <dt>Output tokens</dt>
-                      <dd>{activity.outputTokens.toLocaleString()}</dd>
-                    </>
-                  )}
-                  {context && (
-                    <>
-                      <dt>Last input</dt>
-                      <dd>
-                        {context.text} · {context.tokens} ({activity.context?.accuracy})
-                      </dd>
-                    </>
-                  )}
-                  <dt>Code run ID</dt>
-                  <dd>
-                    <code>{activity.id}</code>
-                  </dd>
-                </>
-              )}
-            </dl>
-            {!activity && <p>This turn was saved without a run timeline.</p>}
-            {activity?.inputTokens != null && (
-              <small>Token totals include all model requests in this run.</small>
+      {inspecting && (
+        <dialog
+          ref={dialog}
+          aria-labelledby={heading}
+          className="code-inspection"
+          onClose={() => inspect(false)}
+        >
+          <div className="code-inspection-title">
+            <h2 id={heading}>Run details</h2>
+            <button type="button" aria-label="Close run details" onClick={() => dialog.current?.close()}>
+              ×
+            </button>
+          </div>
+          <dl>
+            <dt>Model</dt>
+            <dd>{model}</dd>
+            {reasoningEffort && (
+              <>
+                <dt>Reasoning effort</dt>
+                <dd>{reasoningLabel(reasoningEffort)}</dd>
+              </>
             )}
-            {activity && activity.entries.length > 0 && (
-              <Timeline activity={activity} api={api} sessionId={sessionId} />
+            {activity && (
+              <>
+                <dt>Status</dt>
+                <dd className="run-state">{activity.status}</dd>
+                <dt>Started</dt>
+                <dd>{new Date(activity.startedAt).toLocaleString()}</dd>
+                {activity.finishedAt && (
+                  <>
+                    <dt>Finished</dt>
+                    <dd>{new Date(activity.finishedAt).toLocaleString()}</dd>
+                  </>
+                )}
+                {activity.inputTokens != null && (
+                  <>
+                    <dt>Input tokens</dt>
+                    <dd>{activity.inputTokens.toLocaleString()}</dd>
+                  </>
+                )}
+                {activity.outputTokens != null && (
+                  <>
+                    <dt>Output tokens</dt>
+                    <dd>{activity.outputTokens.toLocaleString()}</dd>
+                  </>
+                )}
+                {context && (
+                  <>
+                    <dt>Last input</dt>
+                    <dd>
+                      {context.text} · {context.tokens} ({activity.context?.accuracy})
+                    </dd>
+                  </>
+                )}
+                <dt>Code run ID</dt>
+                <dd>
+                  <code>{activity.id}</code>
+                </dd>
+              </>
             )}
-            {activity && <Reasoning activity={activity} />}
-          </>
-        )}
-      </dialog>
+          </dl>
+          {!activity && <p>This turn was saved without a run timeline.</p>}
+          {activity?.inputTokens != null && (
+            <small>Token totals include all model requests in this run.</small>
+          )}
+          {activity && activity.entries.length > 0 && (
+            <Timeline key={activity.id} activity={activity} api={api} sessionId={sessionId} />
+          )}
+        </dialog>
+      )}
     </div>
   );
 }
 
-function Timeline({ activity, ...source }: ActivitySource & { activity: CodeActivity }) {
+function SummaryRow({
+  entry,
+  number,
+  count,
+}: {
+  entry: CodeActivity['entries'][number];
+  number: number;
+  count: number;
+}) {
+  return (
+    <div className="run-entry run-reasoning">
+      <time dateTime={entry.at}>{timestamp(entry.at)}</time>
+      <span>
+        <small>Reasoning summary{count > 1 ? ' ' + number + ' of ' + count : ''}</small>
+        <TurnText text={entry.text} />
+      </span>
+    </div>
+  );
+}
+
+function Timeline({
+  activity,
+  compact,
+  ...source
+}: ActivitySource & { activity: CodeActivity; compact?: CodeActivity['entries'] }) {
+  const [visible, show] = useState(false);
+  // Keep the disclosure state when switching between the summary and timeline.
+  // Compact turns already collected the summaries and need no activity grouping.
+  if (compact) {
+    const count = compact.length;
+    if (!count) return null;
+    return (
+      <div className="reasoning-notes">
+        <ReasoningButton count={count} open={visible} toggle={() => show(!visible)} />
+        {visible && (
+          <div className="code-run-timeline">
+            {compact.map((entry, i) => (
+              <SummaryRow key={i} entry={entry} number={i + 1} count={count} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
   const notes = groupEntries(activity);
+  const count = activity.entries.reduce((n, item) => (item.kind === 'reasoning' ? n + 1 : n), 0);
+  let ordinal = 0;
   return (
     <div className="code-run-timeline">
+      {count > 0 && <ReasoningButton count={count} open={visible} toggle={() => show(!visible)} />}
       {!!activity.omitted && <small>{activity.omitted} earlier updates omitted</small>}
       {notes.map((items, i) => {
         const item = items[0];
+        if (item.kind === 'reasoning') {
+          if (!visible) return null;
+          const start = ordinal;
+          ordinal += items.length;
+          return items.map((entry, offset) => (
+            <SummaryRow
+              key={'summary-' + (start + offset)}
+              entry={entry}
+              number={start + offset + 1}
+              count={count}
+            />
+          ));
+        }
         return item.operation ? (
           <ToolGroup key={item.id} items={items} {...source} />
         ) : (
@@ -231,50 +391,27 @@ function Timeline({ activity, ...source }: ActivitySource & { activity: CodeActi
   );
 }
 
-function Reasoning({ activity }: { activity: CodeActivity }) {
-  const notes = activity.entries.filter((item) => item.kind === 'reasoning');
-  const count = notes.length;
-  const [reading, read] = useState(false);
-  if (!count) return null;
-  return (
-    <details className="reasoning-notes" onToggle={(event) => read(event.currentTarget.open)}>
-      <summary>
-        {reading ? 'Hide reasoning' : 'Show reasoning'}
-        {count > 1 ? ' (' + count + ')' : ''}
-      </summary>
-      <small>Summaries from this turn</small>
-      {reading &&
-        notes.map((item, i) => (
-          <div className="run-entry" key={i}>
-            <time dateTime={item.at}>
-              {count > 1 && i + 1 + ' · '}
-              {timestamp(item.at)}
-            </time>
-            <span>
-              <TurnText text={item.text} />
-            </span>
-          </div>
-        ))}
-    </details>
-  );
+export function TurnActivity(props: Props) {
+  // Remount disclosures only when a turn belongs to a different run.
+  return <RunActivity key={props.activity?.id} {...props} />;
 }
 
-export function TurnActivity({ activity, message, summary, model, ...source }: Props) {
+function RunActivity({ activity, message, summary, model, ...source }: Props) {
   const live = activity?.status === 'running';
-  const [now, setNow] = useState(Date.now);
   const [expanded, expand] = useState(false);
-  useEffect(() => {
-    if (!live) return;
-    const refresh = () => setNow(Date.now());
-    const timer = setInterval(refresh, 1000);
-    return () => clearInterval(timer);
-  }, [live]);
-  const label = live ? 'Working for' : 'Worked for';
-  const latest = live
-    ? [...activity.entries].reverse().find((item) => item.kind === 'progress' || item.kind === 'tool')
-    : undefined;
-  const compacted = activity?.entries.filter((item) => item.kind === 'compaction').at(-1);
-  const lastGroup = activity && !expanded ? activity.entries.filter((item) => item.operation) : [];
+  const entries = activity?.entries ?? [];
+  let latest: CodeActivity['entries'][number] | undefined;
+  let compacted: CodeActivity['entries'][number] | undefined;
+  const lastGroup: CodeActivity['entries'] = [];
+  const summaries: CodeActivity['entries'] = [];
+  if (!expanded) {
+    for (const item of entries) {
+      if (item.kind === 'progress' || item.kind === 'tool') latest = item;
+      if (item.kind === 'compaction') compacted = item;
+      if (item.kind === 'reasoning') summaries.push(item);
+      if (item.operation) lastGroup.push(item);
+    }
+  }
 
   return (
     <div className="code-run">
@@ -287,18 +424,8 @@ export function TurnActivity({ activity, message, summary, model, ...source }: P
             onClick={() => expand(!expanded)}
           >
             {live && <span className="code-run-dot" />}
-            {label} {duration(activity, now)}
-            <svg
-              aria-hidden="true"
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            >
-              <path d={expanded ? 'M3 6l5 5 5-5' : 'M6 3l5 5-5 5'} />
-            </svg>
+            <RunDuration activity={activity} />
+            <DisclosureChevron open={expanded} />
           </button>
         )}
         <Inspector activity={activity} model={model} summary={summary} {...source} />
@@ -309,14 +436,12 @@ export function TurnActivity({ activity, message, summary, model, ...source }: P
         </div>
       )}
       {!expanded && lastGroup[0] && <ToolGroup key={lastGroup[0].id} items={lastGroup} {...source} />}
-      {expanded &&
-        activity &&
-        (activity.entries.some((entry) => entry.kind !== 'reasoning') ? (
-          <Timeline activity={activity} {...source} />
-        ) : (
-          <small>{live ? message : 'No intermediate updates recorded.'}</small>
-        ))}
-      {activity && <Reasoning activity={activity} />}
+      {activity && activity.entries.length > 0 && (
+        <Timeline activity={activity} compact={expanded ? undefined : summaries} {...source} />
+      )}
+      {expanded && activity && !activity.entries.length && (
+        <small>{live ? message : 'No intermediate updates recorded.'}</small>
+      )}
       {compacted && !expanded && (
         <div className="code-context-event" title={new Date(compacted.at).toLocaleString()}>
           {compacted.text}

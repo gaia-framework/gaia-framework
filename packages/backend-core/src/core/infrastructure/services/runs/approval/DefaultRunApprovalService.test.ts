@@ -210,6 +210,24 @@ describe("DefaultRunApprovalService", () => {
     sinon.assert.calledWithExactly(f.lifecycle.publishCheckpointResults, stored, ['call']);
   });
 
+  it('requires a manual decision for a mandatory checkpoint even if Code delegates the session', async () => {
+    const { service, repository } = makeService();
+    repository.getRequestById.resolves({
+      id: 'request',
+      runId: 'run',
+      userId: 'owner',
+      checkpointId: 'standard',
+      status: 'pending',
+      gatedToolCalls: [],
+      metadata: { mandatoryConfirmation: true },
+    });
+    await assert.rejects(
+      service.approve('run', 'request', 'owner', { source: 'system', clientClass: 'gaia-code-session' }),
+      /human decision/,
+    );
+    sinon.assert.notCalled(repository.markRequestDecided);
+  });
+
   for (const status of ['approved', 'rejected'] as const)
     it(`forwards internal child ${status} authority without serializing it into decision audit`, async () => {
       const { service, repository } = makeService();

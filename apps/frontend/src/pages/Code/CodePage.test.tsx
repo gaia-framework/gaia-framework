@@ -5,7 +5,12 @@ import { Sessions } from './Sessions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
-import { ApprovalCard, ContextMeter, TurnActivity } from '@gaia-framework/code-preview-client/react';
+import {
+  ApprovalCard,
+  ContextMeter,
+  TurnActivity,
+  TurnText,
+} from '@gaia-framework/code-preview-client/react';
 import { SessionManager } from './CodePage';
 import { codeAccessMessage } from './codeAccessMessage';
 import { PairingDialog } from './PairingDialog';
@@ -76,6 +81,15 @@ test('offers only model-specific efforts and clears unsupported levels when chan
   await screen.findByRole('button', { name: /Model and reasoning/ });
   expect(current('Auto')).toBeDefined();
   expect(screen.queryByText('Extra high')).toBeNull();
+  const search = screen.getByLabelText('Search models or providers');
+  fireEvent.change(search, { target: { value: 'FULL fixture' } });
+  expect(screen.queryByText('other')).toBeNull();
+  expect(screen.queryByLabelText('Reasoning effort')).toBeNull();
+  fireEvent.change(search, { target: { value: 'no_such_model' } });
+  expect(screen.getByText('No matching models')).toBeDefined();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(search, { target: { value: '' } });
   model('full');
   fireEvent.click(screen.getByText('Extra high', { selector: 'button' }));
   model('fast');
@@ -86,22 +100,32 @@ test('offers only model-specific efforts and clears unsupported levels when chan
   expect(current('Extra high')).toBeDefined();
   fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Use the selected level' } });
   fireEvent.click(screen.getByText('Start task'));
-  await waitFor(() => expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ model: 'fixture/full', reasoningEffort: 'xhigh' }),
-  ));
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'fixture/full', reasoningEffort: 'xhigh' }),
+    ),
+  );
   localStorage.removeItem('gaia.code.reasoning:fixture/full');
 });
 
 test('separates a measured context budget from estimates and hides unavailable counts', () => {
   const usage = {
-    windowTokens: 120, reservedOutputTokens: 20, usableTokens: 100, inputTokens: 27,
-    accuracy: 'measured' as const, at: '2026-01-01T00:00:00Z',
+    windowTokens: 120,
+    reservedOutputTokens: 20,
+    usableTokens: 100,
+    inputTokens: 27,
+    accuracy: 'measured' as const,
+    at: '2026-01-01T00:00:00Z',
   };
   const { rerender } = render(<ContextMeter usage={usage} />);
   expect(screen.getByRole('button', { name: /27% used · 27 \/ 100 input tokens/ })).toBeDefined();
-  rerender(<ContextMeter usage={{ ...usage, accuracy:'estimated' }} />);
+  rerender(<ContextMeter usage={{ ...usage, accuracy: 'estimated' }} />);
   expect(screen.getByRole('button', { name: /About 27%/ })).toBeDefined();
-  rerender(<ContextMeter usage={{ ...usage, usableTokens:120 }} />);
+  rerender(<ContextMeter usage={{ ...usage, at: 'invalid' }} />);
+  expect(screen.queryByRole('button', { name: /Context window/ })).toBeNull();
+  rerender(<ContextMeter usage={{ ...usage, inputTokens: 999, usableTokens: 1000, windowTokens: 1020 }} />);
+  expect(screen.getByRole('button', { name: />99% used/ })).toBeDefined();
+  rerender(<ContextMeter usage={{ ...usage, usableTokens: 120 }} />);
   expect(screen.queryByRole('button')).toBeNull();
   rerender(<ContextMeter />);
   expect(screen.queryByRole('button')).toBeNull();
@@ -109,25 +133,59 @@ test('separates a measured context budget from estimates and hides unavailable c
 
 test('expands only the requested edit and cancels its read on collapse', async () => {
   const at = '2026-01-01T00:00:00Z';
-  const detail = vi.fn().mockResolvedValue({patch: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-old\n+fresh\n',truncated:false});
-  const api = {activityDetail:detail} as unknown as CodeClient;
+  const detail = vi
+    .fn()
+    .mockResolvedValue({ patch: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-old\n+fresh\n', truncated: false });
+  const api = { activityDetail: detail } as unknown as CodeClient;
   const open = vi.fn();
-  render(<TurnActivity model="fixture" api={api} sessionId="s" openFile={open} activity={{
-    id:'run', startedAt:at, finishedAt:at, status:'completed', entries:[
-      {id:'first', kind:'tool', state:'completed', operation:'edit', path:'a.js', additions:1, deletions:1, at, text:'Editing', hasDetail:true},
-      {id:'second', kind:'tool', state:'failed', operation:'check', command:'node test', at, text:'Running', hasDetail:true},
-    ],
-  }} />);
-  fireEvent.click(screen.getByRole('button',{name:/1 edit · 1 command · 1 failed/}));
+  render(
+    <TurnActivity
+      model="fixture"
+      api={api}
+      sessionId="s"
+      openFile={open}
+      activity={{
+        id: 'run',
+        startedAt: at,
+        finishedAt: at,
+        status: 'completed',
+        entries: [
+          {
+            id: 'first',
+            kind: 'tool',
+            state: 'completed',
+            operation: 'edit',
+            path: 'a.js',
+            additions: 1,
+            deletions: 1,
+            at,
+            text: 'Editing',
+            hasDetail: true,
+          },
+          {
+            id: 'second',
+            kind: 'tool',
+            state: 'failed',
+            operation: 'check',
+            command: 'node test',
+            at,
+            text: 'Running',
+            hasDetail: true,
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /1 edit · 1 command · 1 failed/ }));
   expect(detail).not.toHaveBeenCalled();
-  const button=screen.getByRole('button',{name:/Edited a.js/});
+  const button = screen.getByRole('button', { name: /Edited a.js/ });
   fireEvent.click(button);
   expect(await screen.findByText('fresh')).toBeDefined();
   expect(detail).toHaveBeenCalledTimes(1);
-  expect(detail).toHaveBeenCalledWith('s','first',expect.any(AbortSignal));
+  expect(detail).toHaveBeenCalledWith('s', 'first', expect.any(AbortSignal));
   fireEvent.click(button);
   expect(detail.mock.calls[0][2].aborted).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:'Open current file a.js'}));
+  fireEvent.click(screen.getByRole('button', { name: 'Open current file a.js' }));
   expect(open).toHaveBeenCalledWith('a.js');
 });
 
@@ -145,6 +203,7 @@ test('discloses the saved timeline and provider summaries separately', async () 
         entries: [
           { kind: 'progress', at, text: 'Checking mobile layout' },
           { kind: 'reasoning', at, text: 'Mobile summary' },
+          { kind: 'progress', at, text: 'Switching viewport' },
           { kind: 'reasoning', at, text: 'Desktop summary' },
           { kind: 'compaction', at, text: 'Context automatically compacted' },
         ],
@@ -154,16 +213,101 @@ test('discloses the saved timeline and provider summaries separately', async () 
   expect(screen.getByText('Context automatically compacted')).toBeVisible();
   expect(screen.queryByText('Checking mobile layout')).toBeNull();
   expect(screen.queryByText('Mobile summary')).toBeNull();
+  const toggle = screen.getByRole('button', { name: 'Show reasoning (2)' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const arrow = toggle.querySelector('svg[aria-hidden="true"] path');
+  expect(arrow).not.toBeNull();
+  const collapsed = arrow?.getAttribute('d');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName('Hide reasoning (2)');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(arrow?.getAttribute('d')).not.toEqual(collapsed);
+  expect(screen.getByText('Reasoning summary 2 of 2')).toBeVisible();
+  expect(screen.queryByText('Switching viewport')).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.queryByText('Mobile summary')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Worked for 3m 8s/ }));
   expect(screen.getByText('Checking mobile layout')).toBeVisible();
   fireEvent.click(screen.getByText('Show reasoning (2)'));
   expect(await screen.findByText('Mobile summary')).toBeVisible();
   expect(screen.getByText('Desktop summary')).toBeVisible();
+  const first = screen.getByText('Mobile summary');
+  const middle = screen.getByText('Switching viewport');
+  const last = screen.getByText('Desktop summary');
+  expect(first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(middle.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Message actions' }));
   expect(screen.getByRole('button', { name: 'Inspect run' })).toBeVisible();
   rerender(<TurnActivity model="fixture" />);
   expect(screen.queryByText(/Worked for/)).toBeNull();
   expect(screen.queryByText(/Show reasoning/)).toBeNull();
+});
+
+test('keeps the disclosure state scoped to one run, including single summaries', () => {
+  const at = '2026-01-01T00:00:00Z';
+  const run = (id: string) => (
+    <TurnActivity
+      model="fixture"
+      activity={{
+        id,
+        startedAt: at,
+        finishedAt: at,
+        status: 'completed',
+        entries: [{ kind: 'reasoning', at, text: 'Summary of ' + id }],
+      }}
+    />
+  );
+  const { rerender } = render(run('first'));
+  fireEvent.click(screen.getByRole('button', { name: 'Show reasoning' }));
+  rerender(run('first'));
+  expect(screen.getByText('Summary of first')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for/ }));
+  expect(screen.getByRole('button', { name: 'Hide reasoning' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Summary of first')).toBeVisible();
+  rerender(run('next'));
+  expect(screen.queryByText('Summary of next')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Show reasoning' })).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('only ticks the elapsed time while a live run is visible', () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    const at = new Date().toISOString();
+    const run = (status: 'running' | 'completed') => (
+      <TurnActivity model="fixture" activity={{ id: 'timed', startedAt: at, status, entries: [] }} />
+    );
+    const baseline = vi.getTimerCount();
+    const { rerender, unmount } = render(run('running'));
+    expect(vi.getTimerCount()).toBe(baseline + 1);
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(vi.getTimerCount()).toBe(baseline);
+    act(() => vi.advanceTimersByTime(60000));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByRole('button', { name: 'Working for 1m 0s' })).toBeVisible();
+    rerender(run('completed'));
+    expect(vi.getTimerCount()).toBe(baseline);
+    unmount();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(vi.getTimerCount()).toBe(baseline);
+  } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test('displays code fences literally without creating active HTML or formatting inside code', () => {
+  const snippet = '<img src="example"> **literal**';
+  const { container } = render(
+    <p>
+      <TurnText text={['**Example**', '```html', snippet, '```'].join('\n')} />
+    </p>,
+  );
+  expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelector('code')?.textContent).toEqual(snippet);
+  expect(container.querySelector('strong')?.textContent).toBe('Example');
 });
 
 test('shows a stopped subsecond run without rounding it down to zero', () => {
@@ -453,16 +597,21 @@ test.each([
   [403, 'unknown', 'does not have access'],
   [404, undefined, 'unavailable on this server'],
   [401, undefined, 'session has ended'],
-] as const)('explains denied access for %s %s without displaying server text', async (status, reason, note) => {
-  const request = vi.fn(async () => Response.json({ reason, error: 'internal details' }, { status }));
-  const client = new CodeClient({ request });
-  let message = '';
-  expect(await client.capabilities({}, (code, action) => {
-    message = codeAccessMessage(code, action);
-  })).toBeNull();
-  expect(message).toContain(note);
-  expect(message).not.toContain('internal details');
-});
+] as const)(
+  'explains denied access for %s %s without displaying server text',
+  async (status, reason, note) => {
+    const request = vi.fn(async () => Response.json({ reason, error: 'internal details' }, { status }));
+    const client = new CodeClient({ request });
+    let message = '';
+    expect(
+      await client.capabilities({}, (code, action) => {
+        message = codeAccessMessage(code, action);
+      }),
+    ).toBeNull();
+    expect(message).toContain(note);
+    expect(message).not.toContain('internal details');
+  },
+);
 
 test('an old login cannot generate a code and is given a specific recovery action', async () => {
   const request = vi.fn(async () => Response.json({ reason: 'recent_login' }, { status: 403 }));

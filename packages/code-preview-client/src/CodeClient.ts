@@ -154,6 +154,7 @@ export interface CodeCapabilities {
   renameSessions?: boolean;
   questions?: boolean;
   toolApprovals?: boolean;
+  sessionPermissions?: boolean;
   linkedChecks?: boolean;
   checkBatches?: boolean;
   ranges?: boolean;
@@ -172,11 +173,13 @@ export interface CodeCapabilities {
     local?: boolean;
     shell?: boolean;
     agentDebug?: boolean;
+    autoApproveTools?: string[];
     interactive?: boolean;
   }>;
 }
 
 export interface CodeSummary {
+  permissions?: { debug: boolean; autoApprove: boolean };
   approval?: {
     id: string;
     summary: string;
@@ -354,6 +357,7 @@ export class CodeClient {
       targetId: string;
       expectedBase?: string;
       allowDebug?: boolean;
+      permissions?: CodeSummary['permissions'];
       prompt: string;
       model?: string;
       reasoningEffort?: string | null;
@@ -374,6 +378,7 @@ export class CodeClient {
     id: string,
     input: {
       allowDebug?: boolean;
+      permissions?: CodeSummary['permissions'];
       model?: string;
       reasoningEffort?: string | null;
       requestId: string;
@@ -387,6 +392,13 @@ export class CodeClient {
 
   renameSession(id: string, previousTitle: string, title: string) {
     return this.read<CodeSession>(sessionPath(id) + '/rename', { previousTitle, title });
+  }
+
+  revokePermissions(id: string, version: number) {
+    return this.read<CodeSession>(sessionPath(id) + '/permissions', {
+      version,
+      permissions: { debug: false, autoApprove: false },
+    });
   }
 
   decideApproval(id: string, approvalId: string, decision: 'approve' | 'reject') {

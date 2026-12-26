@@ -4,7 +4,9 @@ import { configuredToolApprovalPolicy } from '../../core/infrastructure/services
 import { ToolTrace } from './ToolActivity.js';
 import { CodeReasoning } from './CodeReasoning.js';
 import { RunPausedError, waitForCodeRun } from './WaitForCodeRun.js';
-import { projectCodeApproval } from './CodeApproval.js';
+import { projectCodeApproval, sessionPermissions, sessionTools } from './CodeApproval.js';
+import type { PendingRunApproval } from '../../core/domain/models/runs/RunApproval.js';
+import type { ToolRegistry } from '../../core/infrastructure/ai/tools/registry/ToolRegistry.js';
 import type { ModelService } from '../../core/domain/services/models/ModelService.js';
 import { RunInspectionService } from '../../core/application/services/runs/RunInspectionService.js';
 import { adapters } from '@gaia-framework/action-executor-core/debug';
@@ -44,6 +46,10 @@ import {
 } from '../../modules/code/domain/Session.js';
 
 type Job = {
+  consent?: SessionConsent;
+  queuedConsent?: SessionConsent;
+  debuggerRevoked?: boolean;
+  attemptedApproval?: string;
   deciding?: boolean;
   declined?: boolean;
   reply?: { question: string; answer?: string };
@@ -57,6 +63,11 @@ type Job = {
   side?: boolean;
   reviewOnly?: boolean;
   authority?: string;
+};
+
+type SessionConsent = {
+  verify: () => Promise<void>;
+  tools: string[];
 };
 
 type Input = Record<string, unknown>;
@@ -285,6 +296,54 @@ export class CodeHost {
     return row;
   }
 
+  sessionTools(grant: Grant) {
+    if (!grant.interactive) return [];
+    const debug = !!(
+      grant.agentDebug &&
+      grant.shell &&
+      grant.interactive &&
+      !grant.local &&
+      adapters().length
+    );
+    return sessionTools(this.config().sessionAutoApproveTools, debug, (name) => {
+      const registry = getActiveContainer().get<ToolRegistry>(Types.ToolRegistry);
+      const declared = registry.getApprovalPolicyForFunction(name);
+      if (declared?.mandatory || declared?.mandatoryWhen) return undefined;
+      return configuredToolApprovalPolicy(getActiveConfigService(), name, declared);
+    });
+  }
+
+  revokePermissions(owner: string, id: string, body: Input) {
+    const saved = this.read(owner, id);
+    const job = this.jobs.get(id);
+    const row = job?.row ?? saved;
+    requireCode(
+      body.permissions !== undefined && !sessionPermissions(body.permissions),
+      'Only revocation is allowed',
+    );
+    requireCode(
+      row.owner === owner &&
+        row.version === body.version &&
+        (!job || (row.state === 'running' && !job.deciding && !job.side)),
+      'Task changed. Refresh before revoking permissions.',
+      409,
+    );
+    if (job) {
+      job.consent = undefined;
+      job.queuedConsent = undefined;
+      if (row.permissions?.debug) {
+        job.debuggerRevoked = true;
+        if (row.approval?.tools.some((tool) => tool.name !== 'code_workspace')) row.approval = undefined;
+        job.debug?.close();
+        job.debug = undefined;
+      }
+    }
+    row.permissions = undefined;
+    row.autoApprovalScope = undefined;
+    this.journal.save(row);
+    return project(row, true);
+  }
+
   updateConversation(owner: string, id: string, kind: 'rename' | 'answer', body: Input) {
     const saved = this.read(owner, id);
     const job = this.jobs.get(id);
@@ -317,6 +376,8 @@ export class CodeHost {
       if (turn) (turn.clarifications ??= []).push(reply);
       if (job) job.reply = reply;
       if (!job && answer) {
+        row.permissions = undefined;
+        row.autoApprovalScope = undefined;
         this.launch(row, this.repository(row), clarificationPrompt(question.text, answer), {
           reasoningEffort: row.reasoningEffort,
         });
@@ -506,6 +567,11 @@ export class CodeHost {
         );
       }
       if (action === 'debug') {
+        const controller = job.debug;
+        if (row.permissions?.debug) {
+          requireCode(job.consent, 'Debugger permission expired', 403);
+          await job.consent.verify();
+        }
         requireCode(
           job.debug &&
             !job.side &&
@@ -517,6 +583,9 @@ export class CodeHost {
         );
         const result = await job.debug.run(path, content);
         await this.validateJob(job);
+        requireCode(controller === job.debug, 'Debugger permission revoked', 403);
+        if (row.permissions?.debug) await job.consent?.verify();
+        requireCode(controller === job.debug, 'Debugger permission revoked', 403);
         return result;
       }
       if (action === 'list') return (await repo.page({ session: row.id, q: path, limit: 300 })).files;
@@ -630,7 +699,7 @@ export class CodeHost {
     try {
       const pending = await this.runs.getPendingRunApproval(run, actor);
       requireCode(pending?.approvalRequestId === approvalId, conflict, 409);
-      projectCodeApproval(pending, !!job.debug);
+      projectCodeApproval(pending, !!job.debug || (decision === 'reject' && !!job.debuggerRevoked));
       await this.validateJob(job);
       await recheck();
       requireCode(
@@ -660,6 +729,57 @@ export class CodeHost {
     }
   }
 
+  // Only a new proposal can use delegated consent. A stale, uncertain or partial
+  // decision always goes back to the user. Never retry a decision on a status poll.
+  private async trySessionApproval(job: Job, pending: PendingRunApproval) {
+    const { row, consent } = job;
+    const { actor, run } = row;
+    if (
+      !row.permissions?.autoApprove ||
+      !consent ||
+      !actor ||
+      !run ||
+      job.attemptedApproval === pending.approvalRequestId
+    )
+      return false;
+    job.attemptedApproval = pending.approvalRequestId;
+    job.deciding = true;
+    try {
+      const proposal = projectCodeApproval(pending, !!job.debug);
+      await this.validateJob(job);
+      await consent.verify();
+      await this.coordinator?.verifyLeadership();
+      const eligible = this.sessionTools(this.authorize(row));
+      if (
+        this.jobs.get(row.id) !== job ||
+        row.state !== 'running' ||
+        run !== row.run ||
+        job.abort.signal.aborted ||
+        job.consent !== consent ||
+        !proposal.tools.every(({ name }) => consent.tools.includes(name) && eligible.includes(name))
+      )
+        return false;
+      await this.runs.approveRunApproval(run, proposal.id, actor, {
+        source: 'system',
+        clientClass: 'gaia-code-session',
+      });
+      if (row.state === 'running' && this.jobs.get(row.id) === job) {
+        addActivity(
+          row.history.at(-1)?.activity,
+          'progress',
+          'Auto-approved for this session · ' + proposal.tools.map(({ name }) => name).join(', '),
+        );
+        row.approval = undefined;
+        this.journal.save(row);
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      job.deciding = false;
+    }
+  }
+
   private async observeRun(job: Job, runId: string, actor: string) {
     const run = await this.runs.getRun(runId, actor);
     const { row } = job;
@@ -682,6 +802,19 @@ export class CodeHost {
     )
       return run;
     if (row.approval?.id !== pending?.approvalRequestId) {
+      if (pending && (await this.trySessionApproval(job, pending))) return run;
+      if (row.run !== runId || job.abort.signal.aborted || row.state !== 'running') return run;
+      if (job.debuggerRevoked && pending?.gatedToolCalls.some((call) => call.toolName !== 'code_workspace')) {
+        // Decline a debugger proposal that was already pending when the user revoked access.
+        row.approval = projectCodeApproval(pending, true);
+        await this.decideApproval(
+          row.owner,
+          row.id,
+          { approvalId: row.approval.id, decision: 'reject' },
+          async () => {},
+        );
+        return run;
+      }
       row.approval = pending ? projectCodeApproval(pending, !!job.debug) : undefined;
       this.journal.save(row);
     }
@@ -788,6 +921,18 @@ export class CodeHost {
   private async perform(job: Job, prompt?: string) {
     const { row, repo, abort } = job;
     try {
+      if (job.consent) {
+        try {
+          await job.consent.verify();
+        } catch {
+          // A queued turn may outlive its paired device. Never reuse a stale grant.
+          row.permissions = undefined;
+          row.autoApprovalScope = undefined;
+          job.consent = undefined;
+          job.debug?.close();
+          job.debug = undefined;
+        }
+      }
       await this.validateJob(job);
       if (!row.base) await repo.clone();
       const start = await repo.tree();
@@ -865,10 +1010,17 @@ export class CodeHost {
       row.queuedReasoningEffort = undefined;
       row.queuedPrompt = undefined;
       if (row.state === 'review' && next && (!nextModel || this.models().includes(nextModel))) {
+        const consent = job.reply?.answer ? undefined : job.queuedConsent;
+        if (!consent) {
+          row.permissions = undefined;
+          row.autoApprovalScope = undefined;
+        }
         this.launch(row, repo, next, {
           model: nextModel,
           reasoningEffort: nextEffort,
           authority: job.authority,
+          consent: row.permissions ? consent : undefined,
+          debug: !!(row.permissions?.debug && consent),
         });
       } else {
         if (row.state === 'review' && next)
@@ -903,6 +1055,7 @@ export class CodeHost {
       model?: string;
       reasoningEffort?: Task['reasoningEffort'];
       reviewOnly?: boolean;
+      consent?: SessionConsent;
       authority?: string;
       debug?: boolean;
     },
@@ -927,7 +1080,14 @@ export class CodeHost {
         activity: startActivity(row.attempt),
       });
     }
-    const job: Job = { row, repo, abort: new AbortController(), reviewOnly, authority };
+    const job: Job = {
+      row,
+      repo,
+      abort: new AbortController(),
+      reviewOnly,
+      authority,
+      consent: options.consent,
+    };
     if (prompt) row.debugEvidence = undefined;
     if (debug && repo instanceof Repository) {
       job.debug = new AgentDebugger(repo, job.abort.signal, (label, jpeg, revision) => {
@@ -992,6 +1152,7 @@ export class CodeHost {
     interactive: boolean,
     routine?: ApprovedRoutine,
     revalidate?: () => Promise<void>,
+    verifySession?: () => Promise<void>,
   ) {
     const op = field(b.requestId, 100);
     const extension =
@@ -1162,6 +1323,10 @@ export class CodeHost {
       const prompt = field(b.prompt).trim();
       reserve();
       current.row.queuedPrompt = prompt;
+      current.queuedConsent =
+        interactive && verifySession && current.consent
+          ? { verify: verifySession, tools: current.consent.tools }
+          : undefined;
       current.row.queuedModel = turnModel;
       current.row.queuedReasoningEffort = reasoningEffort;
       this.journal.save(current.row);
@@ -1197,7 +1362,38 @@ export class CodeHost {
     }
     if (['create', 'turns', 'rerun'].includes(action)) {
       const prompt = action === 'rerun' || routine?.kind === 'checks' ? undefined : field(b.prompt).trim();
-      const debug = b.allowDebug === true;
+      const permissions = sessionPermissions(b.permissions);
+      const debug = b.allowDebug === true || !!permissions?.debug;
+      let consent: SessionConsent | undefined;
+      if (permissions) {
+        requireCode(
+          interactive && verifySession && prompt && !routine && !row.routine,
+          'Paired interactive turn required',
+          403,
+        );
+        requireCode(!(permissions.debug && b.allowDebug === true), 'Select one debugger permission');
+        const tools = this.sessionTools(this.authorize(row));
+        requireCode(!permissions.autoApprove || tools.length, 'Session auto-approval is unavailable', 403);
+        if (permissions.autoApprove && row.permissions?.autoApprove) {
+          requireCode(
+            tools.every((name) => row.autoApprovalScope?.includes(name)),
+            'Allowed tools changed. Revoke permissions and review the new list before enabling Auto again.',
+            409,
+          );
+        }
+        await verifySession();
+        if (id) {
+          requireCode(
+            !this.jobs.has(id) && this.read(owner, id).version === row.version,
+            'Session changed',
+            409,
+          );
+        } else {
+          const replay = this.journal.prior(owner, op, hash);
+          if (replay) return project(this.read(owner, replay.id), true);
+        }
+        consent = { verify: verifySession, tools };
+      }
       if (debug) {
         const grant = this.authorize(row);
         requireCode(
@@ -1215,7 +1411,12 @@ export class CodeHost {
         );
       }
       reserve();
+      if (prompt) {
+        row.permissions = permissions;
+        row.autoApprovalScope = permissions?.autoApprove ? consent?.tools : undefined;
+      }
       this.launch(row, repo, prompt, {
+        consent,
         model: turnModel,
         reasoningEffort,
         reviewOnly: routine?.kind === 'review',

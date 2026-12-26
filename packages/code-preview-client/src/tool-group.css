@@ -153,9 +153,6 @@
   flex-shrink: 0;
 }
 @media (max-width: 640px) {
-  .code-run .run-entry {
-    flex-direction: column;
-  }
   .code-run .trace-toggle {
     min-height: 40px;
   }

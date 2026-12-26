@@ -350,13 +350,16 @@ granting repository access. Set `models` to the allowed provider/model IDs
 and include the default `model`. Clients offer effort choices from
 `reasoningEfforts[model]`. Auto uses the model default. None is an explicit
 level when available. The server revalidates a saved choice before launching
-queued work. The number in **Show reasoning** counts available summaries for
-that turn. A single summary has no count.
+queued work. Search by model or provider. A search changes the list, keeping
+the selected model until you choose another one. The number in **Show reasoning**
+counts available summaries for that turn. A single summary has no count.
+Expand the timeline to see summaries in order alongside updates and tool calls.
 
-The permissions control lets the user share isolated debugger variables,
-output and page text with the model for one interactive turn. A change of
-target or model clears consent. Queued work cannot inherit consent. An
-operator can also require a decision before the model starts a debugger.
+The shield controls two separate permissions. Isolated debugging can share
+variables, output and page text with the model. **Off** is the default.
+**This turn** ends with the current request and excludes queued work.
+**Session** applies to follow-ups in this task, including its queue.
+The operator can independently require a decision before a debugger starts.
 For example, add the following to the backend YAML override.
 
 ```yaml
@@ -376,6 +379,49 @@ approve once or reject the batch. Both decisions recheck access and the
 current request. Approval also enforces any recent sign-in policy. Read the
 latest session on an uncertain result or HTTP 409. A clarification answer
 cannot approve an action. Publishing still requires separate approval.
+
+**Optional session delegation.** Ask when required follows the ordinary tool
+policy. To offer automatic decisions for the debugger example above, add
+the following top-level property to the Code host JSON file.
+
+```json
+{
+  "sessionAutoApproveTools": ["workspace_debug_start"]
+}
+```
+
+Only exact names of eligible Code tools with an ordinary `always` policy
+are offered on interactive repositories. The default list is empty.
+Paired clients use `sessionPermissions` and the target's `autoApproveTools`
+list. Choosing **Auto for session** authorizes just that list for this task.
+It does not enable debugging by itself. Adding `code_workspace` delegates
+**all** its workspace actions, including file writes and configured checks.
+Do so only when that entire scope is appropriate. Mandatory confirmation,
+other tools, side chats, automated routines and publication stay separate.
+
+For example, an operator can require a prompt for every debugger start
+with `mode: always` and offer the delegation above. In **Ask when required**
+the user confirms each launch. In **Auto for session** the host can approve
+those launches after the user also enables debugger access. Setting
+`mandatory` or defining `mandatoryWhen` excludes the tool from session
+delegation, even if its name appears in the list. A user preference cannot
+change the host's policy or expand repository access.
+
+A paired create or turn can include
+`"permissions": {"debug": true, "autoApprove": false}`. Send both flags
+on each interactive follow-up that should retain access. Never combine
+`debug: true` with the one-turn `allowDebug` flag. A queue cannot grant
+access. The host checks the original task, current tool policy, paired
+device and login requirements before an automatic decision. Every gated
+call in a batch must qualify. Decisions use the regular checkpoint and
+audit path. A failed check leaves the request for manual review.
+
+Use **Revoke session permissions** to remove both grants immediately. The
+paired endpoint `POST /sessions/{id}/permissions` accepts the current
+`version` and both flags set to false. Refresh after a conflict. Revoking
+affects future use, including queued work. It cannot undo a completed call.
+After the operator expands the eligible list, revoke and review before
+enabling Auto again.
 
 To gate **every** workspace tool call, configure `code_workspace` with
 `mode: always`. That includes reads, progress, questions and reports. In
@@ -697,7 +743,7 @@ its own snapshot and never depends on debugger output.
 
 For manual agent investigations, grant `agentDebug: true` only on selected
 managed targets. Require recent authentication via your deployment policy.
-The user must also allow debugging on the current prompt. Debugger output,
+The user must also allow debugging for this turn or session. Debugger output,
 selected variables and browser text can be sent to the model. The client
 can inspect revision-labelled captures under **Browser evidence**.
 A passing test or screenshot does not authorize publication.

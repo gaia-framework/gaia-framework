@@ -68,7 +68,8 @@ export function addActivity(
   const text = trimmed.length > 3000 ? Array.from(trimmed).slice(0, 2999).join('') + '…' : trimmed;
   const { entries } = activity;
   const last = entries.at(-1);
-  if (last?.kind === kind && last.text === text && kind !== 'compaction' && kind !== 'tool') return false;
+  // Distinct summary items may repeat verbatim. RunActivity de-duplicates their event and content IDs.
+  if (kind === 'progress' && last?.kind === kind && last.text === text) return false;
   const entry = { kind, text, at, ...tool };
   if (sequence !== undefined) replayOrder.set(entry, sequence);
   const index = entries.findIndex(

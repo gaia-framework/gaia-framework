@@ -8,10 +8,11 @@ type PopoverProps = {
   children: ReactNode;
   disabled: boolean;
   enabled?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 // Native popovers escape the scrolling composer while staying inside a modal's focus scope.
-export function TurnPopover({ label, trigger, disabled, enabled, children }: PopoverProps) {
+export function TurnPopover({ label, trigger, disabled, enabled, children, onOpenChange }: PopoverProps) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -73,7 +74,11 @@ export function TurnPopover({ label, trigger, disabled, enabled, children }: Pop
         role="group"
         aria-label={label}
         ref={panel}
-        onToggle={(event) => setOpen(event.newState === 'open')}
+        onToggle={(event) => {
+          const shown = event.newState === 'open';
+          setOpen(shown);
+          onOpenChange?.(shown);
+        }}
       >
         {children}
       </div>
@@ -95,6 +100,10 @@ function modelName(model: string) {
 }
 
 export function ModelPicker({ models, model, reasoning, disabled, onModel, onEffortChange }: PickerProps) {
+  const [query, search] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  const matches = models.filter((id) => terms.every((term) => id.toLowerCase().includes(term)));
   const level = reasoning.available ? reasoningLabel(reasoning.effort ?? '') : '';
   const duplicate = models.some((id) => id !== model && modelName(id) === modelName(model));
   const label = duplicate ? model : modelName(model);
@@ -102,6 +111,11 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
   return (
     <TurnPopover
       label={'Model and reasoning · ' + model + (level ? ' · ' + level : '')}
+      onOpenChange={(open) => {
+        if (!open) search('');
+        else if (window.matchMedia?.('(pointer: fine)').matches)
+          field.current?.focus({ preventScroll: true });
+      }}
       disabled={disabled}
       trigger={
         <>
@@ -114,14 +128,42 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
       }
     >
       <div className="code-choice-heading">Model</div>
+      {models.length > 1 && (
+        <input
+          className="code-model-search"
+          type="search"
+          placeholder="Search models or providers"
+          aria-label="Search models or providers"
+          ref={field}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(event) => search(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing) return;
+            const first = event.currentTarget.nextElementSibling?.querySelector('button');
+            if (event.key === 'Enter' && matches.length === 1) first?.click();
+            first?.focus();
+          }}
+        />
+      )}
       <div className="code-model-list" role="group" aria-label="GAIA model">
-        {models.map((id) => (
+        {!matches.length && (
+          <div role="status" className="code-choice-heading">
+            No matching models
+          </div>
+        )}
+        {matches.map((id) => (
           <button
             type="button"
             key={id}
             aria-pressed={id === model}
             onClick={() => {
               if (id !== model) onModel(id);
+              search('');
             }}
           >
             <span>{modelName(id)}</span>
@@ -130,7 +172,7 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
           </button>
         ))}
       </div>
-      {level && (
+      {level && matches.includes(model) && (
         <>
           <div className="code-choice-heading">Reasoning effort</div>
           <div className="code-effort-hint">Auto uses the model’s default.</div>

@@ -161,6 +161,23 @@ test('debug approval is scoped to the interactive submission and never sent on a
   assert.equal((await submitTask(api, { ...approved, attempt: 'already-running' })).allowDebug, undefined);
   assert.equal((await submitTask(api, normal)).allowDebug, undefined);
 });
+test('session access is explicit on interactive turns and cannot be granted by queuing', async () => {
+  const input = { id: 'one', version: 1, target: 'repo', model: 'qa', prompt: 'review' };
+  const permissions = { debug: true, autoApprove: true };
+  const basic = prepareTask(undefined, input, () => 'a');
+  const elevated = prepareTask(basic, { ...input, permissions }, () => 'b');
+  assert.equal(elevated.requestId, 'b');
+  assert.equal(prepareTask(elevated, input, () => 'c').requestId, 'c');
+  const api = {
+    turn: async (_id, body) => body,
+    queue: async (_id, body) => body,
+    create: async (body) => body,
+  };
+  assert.deepEqual((await submitTask(api, elevated)).permissions, permissions);
+  assert.deepEqual((await submitTask(api, { ...elevated, id: '' })).permissions, permissions);
+  assert.equal((await submitTask(api, { ...elevated, attempt: 'active' })).permissions, undefined);
+});
+
 test('turn, create and queue pin the reasoning choice to the request and retry identity', async () => {
   const input = { id: 'one', version: 2, target: 'repo', model: 'qa', prompt: 'Investigate' };
   const first = prepareTask(undefined, { ...input, reasoningEffort: 'xhigh' }, () => 'first');

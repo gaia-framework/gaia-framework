@@ -186,6 +186,18 @@ describe('Public coding turn activity', () => {
     assert.deepEqual(activity.entries, []);
   });
 
+  it('preserves separate summaries with identical text while ignoring replays', () => {
+    const { send, activity } = fixture('openai/demo');
+    const event = { contentItemId: 'gaia_reasoning_1', text: 'Checking.', summarySource: 'responses' };
+    assert.equal(send(1, 'message.reasoning_text.done', event), true);
+    assert.equal(send(2, 'message.reasoning_text.done', event), false);
+    assert.equal(
+      send(3, 'message.reasoning_text.done', { ...event, contentItemId: 'gaia_reasoning_2' }),
+      true,
+    );
+    assert.equal(activity.entries.length, 2);
+  });
+
   it('requires a Responses summary from a supported provider, including Azure', () => {
     const { send, activity, task } = fixture('azure/model');
     const item = { contentItemId: 'gaia_reasoning_1', text: 'Checked both layouts.' };

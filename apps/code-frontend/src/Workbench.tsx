@@ -1,3 +1,5 @@
+import { ConversationTurns } from './components/ConversationTurns';
+import { SessionAccess, type AccessChoice } from './components/SessionAccess';
 import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
 import { verification } from './verification';
@@ -10,13 +12,10 @@ import {
   Checks,
   ApprovalCard,
   ModelPicker,
-  TurnPopover,
   QuestionCard,
-  TurnActivity,
   ContextMeter,
   useCodeReasoning,
   reasoningLabel,
-  TurnText,
 } from '@gaia-framework/code-preview-client/react';
 import { LinkedTasks } from './components/LinkedTasks';
 import {
@@ -34,7 +33,7 @@ import { FileDocument } from './preview/FileDocument';
 import { Divider } from './components/Divider';
 import { Shell } from './Shell';
 import { LiveBrowser } from './browser/LiveBrowser';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   parseDiff,
@@ -50,7 +49,6 @@ import {
   FiCheckCircle,
   FiClock,
   FiGitBranch,
-  FiShield,
   FiColumns,
   FiFileText,
   FiGitMerge,
@@ -170,16 +168,23 @@ function Studio({
   const currentModel = selected ? (override ?? selected.model) : model;
   const reasoning = useCodeReasoning(caps, currentModel, selected);
   const { restoreEffort } = reasoning;
-  const [approval, approveDebug] = useState('');
+  const [access, setAccess] = useState<{ scope: string; value: AccessChoice }>();
+  const resetSingleTurn = () => {
+    setAccess((previous) =>
+      previous?.value.debugging === 'turn'
+        ? { ...previous, value: { ...previous.value, debugging: 'off' } }
+        : previous,
+    );
+  };
   const modelPicker = (
     <ModelPicker
       models={(!id || (selected && caps?.turnModels)) && caps?.models?.length ? caps.models : [currentModel]}
       model={currentModel}
       disabled={busy}
       reasoning={reasoning}
-      onEffortChange={() => approveDebug('')}
+      onEffortChange={resetSingleTurn}
       onModel={(value) => {
-        approveDebug('');
+        resetSingleTurn();
         if (id) chooseTurn({ id, model: value });
         else selectModel(value);
       }}
@@ -198,9 +203,26 @@ function Studio({
     selected?.state === 'stopped' &&
     currentActivity?.status === 'stopped' &&
     selected.history?.at(-1)?.summary === selected.message;
-  const hasCompaction = selected?.history?.some((turn) =>
-    turn.activity?.entries.some((item) => item.kind === 'compaction' && item.at === selected.compaction?.at),
+  const hasCompaction = useMemo(
+    () =>
+      selected?.compaction &&
+      selected.history?.some((turn) =>
+        turn.activity?.entries.some(
+          (item) => item.kind === 'compaction' && item.at === selected.compaction?.at,
+        ),
+      ),
+    [selected?.compaction, selected?.history],
   );
+  // File actions need the latest checkout and dirty-buffer checks, including
+  // when the user has been typing since this transcript was rendered.
+  const fileAction = useRef<(path: string) => void>(undefined);
+  useLayoutEffect(() => {
+    fileAction.current = (path) => {
+      inspect('Files');
+      void perform('open', path);
+    };
+  });
+  const openTurnFile = useCallback((path: string) => fileAction.current?.(path), []);
   useLayoutEffect(() => {
     const viewport = transcript.current;
     if (!viewport) return;
@@ -219,9 +241,20 @@ function Studio({
     running(!!active);
     return () => running(false);
   }, [active, running]);
-  const scope = JSON.stringify([id, target, selected?.version, currentModel, reasoning.requested]);
+  const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
-  const canDebug = !active && !selected?.routine && (!id || !!selected) && destination?.agentDebug;
+  const canConfigure = !selected?.routine && (!id || !!selected);
+  const canDebug = !!(canConfigure && destination?.agentDebug);
+  const sessionAccess = !!(caps?.sessionPermissions && canConfigure);
+  const tools = sessionAccess ? (destination?.autoApproveTools ?? []) : [];
+  const saved = sessionAccess ? selected?.permissions : undefined;
+  const permissions: AccessChoice =
+    !active && access?.scope === scope
+      ? access.value
+      : {
+          debugging: saved?.debug && canDebug ? 'session' : 'off',
+          autoApprove: !!saved?.autoApprove && tools.length > 0,
+        };
   const targetGrant = caps?.targets.find((t) => t.id === selected?.targetId);
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
@@ -304,7 +337,7 @@ function Studio({
       return;
     }
     if ((dirty || prompt) && !window.confirm('Discard the unsaved draft?')) return;
-    approveDebug('');
+    setAccess(undefined);
     taskRequest.current = undefined;
     setRecoveryNotice('');
     sessionStorage.setItem('code-selection', next);
@@ -520,7 +553,14 @@ function Studio({
           id,
           version,
           prompt,
-          allowDebug: !!(canDebug && !active && scope && approval === scope),
+          allowDebug: canDebug && !active && permissions.debugging === 'turn',
+          permissions:
+            sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
+              ? {
+                  debug: canDebug && permissions.debugging === 'session',
+                  autoApprove: permissions.autoApprove && tools.length > 0,
+                }
+              : undefined,
           model: currentModel,
           reasoningEffort: reasoning.requested,
           target: selected?.targetId ?? target,
@@ -572,7 +612,7 @@ function Studio({
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
       } else if (kind === 'task') {
         const value = await submitTask(api, taskRequest.current!);
-        approveDebug('');
+        setAccess(undefined);
         type('');
         edit(undefined);
         chooseTurn(undefined);
@@ -811,43 +851,18 @@ function Studio({
             {selected?.routine?.kind === 'checks' && !selected.history?.length && (
               <h2 className="routine-title">{selected.title}</h2>
             )}
-            {selected?.history?.map((turn, i) => (
-              <div
-                className="conversation-turn"
-                key={selected.id + ':' + i}
-                ref={i === turnCount - 1 ? newestTurn : undefined}
-              >
-                <div className="ask">{turn.prompt}</div>
-                <TurnActivity
-                  api={api}
-                  sessionId={selected.id}
-                  openFile={
-                    ready
-                      ? (path) => {
-                          inspect('Files');
-                          void perform('open', path);
-                        }
-                      : undefined
-                  }
-                  activity={turn.activity}
-                  model={turn.model ?? selected.model}
-                  reasoningEffort={turn.reasoningEffort}
-                  summary={turn.summary}
-                  message={i === turnCount - 1 ? selected.message : undefined}
-                />
-                {turn.clarifications?.map((item, index) => (
-                  <blockquote className="clarification" key={index}>
-                    <div>{item.question}</div>
-                    <strong>{item.answer ?? 'Skipped'}</strong>
-                  </blockquote>
-                ))}
-                {turn.summary && (
-                  <p className="agent-answer">
-                    <TurnText text={turn.summary} />
-                  </p>
-                )}
-              </div>
-            ))}
+            {selected?.history && (
+              <ConversationTurns
+                key={selected.id}
+                id={selected.id}
+                model={selected.model}
+                message={selected.message}
+                history={selected.history}
+                api={api}
+                newestTurn={newestTurn}
+                openFile={ready ? openTurnFile : undefined}
+              />
+            )}
             {selected?.compaction && !hasCompaction && (
               <small
                 className="context-progress"
@@ -1076,7 +1091,7 @@ function Studio({
                   value={target}
                   disabled={busy}
                   onChange={(e) => {
-                    approveDebug('');
+                    setAccess(undefined);
                     choose(e.target.value);
                   }}
                 >
@@ -1191,35 +1206,30 @@ function Studio({
               />
               <div className="composer-actions">
                 <span className="turn-settings">
-                  {canDebug && (
-                    <TurnPopover
-                      label={approval === scope ? 'Turn permissions · Debugging enabled' : 'Turn permissions'}
-                      disabled={busy}
-                      enabled={approval === scope}
-                      trigger={
-                        <>
-                          <FiShield aria-hidden="true" />
-                          {approval === scope && <span>Debug</span>}
-                        </>
+                  {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
+                    <SessionAccess
+                      busy={busy}
+                      debug={canDebug}
+                      tools={tools}
+                      supportsSessions={sessionAccess}
+                      active={!!active}
+                      value={permissions}
+                      onChange={(value) => setAccess({ scope, value })}
+                      revoke={
+                        saved && selected
+                          ? async () => {
+                              try {
+                                await api.revokePermissions(selected.id, selected.version);
+                                setAccess(undefined);
+                              } catch {
+                                warn('Unable to revoke permissions. Refresh and try again.');
+                              } finally {
+                                refreshNow();
+                              }
+                            }
+                          : undefined
                       }
-                    >
-                      <div className="code-choice-heading">Permissions for this turn</div>
-                      <label className="debug-consent">
-                        <input
-                          type="checkbox"
-                          disabled={busy}
-                          checked={approval === scope}
-                          onChange={(e) => approveDebug(e.target.checked ? scope : '')}
-                        />
-                        <span>
-                          Allow isolated debugging
-                          <small>
-                            Shares runtime variables, output and page text with the model for this turn only.
-                            Captures stay in this review.
-                          </small>
-                        </span>
-                      </label>
-                    </TurnPopover>
+                    />
                   )}
                   {modelPicker}
                 </span>

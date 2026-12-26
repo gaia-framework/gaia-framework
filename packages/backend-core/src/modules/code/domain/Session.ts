@@ -50,6 +50,7 @@ export type Config = {
   models?: string[];
   coordinatorCluster?: string;
   runTimeoutSeconds?: number;
+  sessionAutoApproveTools?: string[];
   accessRenewalSeconds?: number;
   targets: Grant[];
 };
@@ -72,7 +73,12 @@ export type Review = {
   checks: Check[];
 };
 
+export type SessionPermissions = { debug: boolean; autoApprove: boolean };
+
 export type Task = {
+  permissions?: SessionPermissions;
+  // Pinned to the operator list at consent. Never silently broaden an existing session.
+  autoApprovalScope?: string[];
   question?: { id: string; text: string; options: string[] };
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
@@ -166,6 +172,7 @@ export function allowedPath(path: string) {
 export function project(row: Task, full: boolean, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   const summary = {
+    permissions: row.permissions,
     approval: row.state === 'running' ? row.approval : undefined,
     question: row.question,
     compaction: row.compaction,

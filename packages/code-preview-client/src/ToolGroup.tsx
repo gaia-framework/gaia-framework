@@ -13,9 +13,9 @@ export type ActivitySource = {
 export function groupEntries(activity: CodeActivity) {
   const groups: Entry[][] = [];
   for (const item of activity.entries) {
-    if (item.kind === 'reasoning') continue;
     const last = groups.at(-1);
-    if (item.operation && last?.[0].operation) last.push(item);
+    if (item.kind === 'reasoning' && last?.[0].kind === 'reasoning') last.push(item);
+    else if (item.operation && last?.[0].operation) last.push(item);
     else groups.push([item]);
   }
   return groups;
@@ -287,7 +287,8 @@ export function contextLabel(usage?: ContextUsage) {
     usableTokens < 1 ||
     windowTokens - reservedOutputTokens !== usableTokens ||
     inputTokens > usableTokens ||
-    (accuracy !== 'estimated' && accuracy !== 'measured')
+    (accuracy !== 'estimated' && accuracy !== 'measured') ||
+    !Number.isFinite(Date.parse(usage.at))
   )
     return;
   const percent = Math.round((100 * inputTokens) / usableTokens);
@@ -393,8 +394,8 @@ export function ContextMeter({ usage }: { usage?: ContextUsage }) {
         </p>
         <small>
           {usage.accuracy === 'estimated' ? 'Estimated' : 'Measured'} input budget at{' '}
-          {new Date(usage.at).toLocaleTimeString()}. Includes instructions, tools and any allowance for
-          compaction.
+          {new Date(usage.at).toLocaleTimeString()}. The last prepared request includes instructions, tools
+          and any compaction allowance. Unsent edits are excluded.
         </small>
       </div>
     </span>

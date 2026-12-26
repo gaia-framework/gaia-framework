@@ -1,3 +1,9 @@
+.studio .session-tool-list {
+  padding-inline-start: 18px;
+  margin-block: 6px;
+  color: var(--ink);
+}
+
 .studio .conversation-turn .ask {
   margin-bottom: 19px;
 }

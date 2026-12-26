@@ -1,6 +1,7 @@
 import type { CodeClient } from '@gaia-framework/code-preview-client';
 
 type Submission = {
+  permissions?: { debug: boolean; autoApprove: boolean };
   allowDebug?: boolean;
   id: string;
   prompt: string;
@@ -29,6 +30,8 @@ export function prepareTask(
     previous.prompt === input.prompt &&
     previous.model === input.model &&
     previous.reasoningEffort === input.reasoningEffort &&
+    previous.permissions?.debug === input.permissions?.debug &&
+    previous.permissions?.autoApprove === input.permissions?.autoApprove &&
     !!previous.allowDebug === !!input.allowDebug
   )
     return previous;
@@ -40,6 +43,7 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
     return api.create({
+      ...(task.permissions ? { permissions: task.permissions } : {}),
       ...(task.allowDebug ? { allowDebug: true } : {}),
       requestId,
       targetId: target,
@@ -51,7 +55,11 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
   const turn = { version, requestId, prompt, model: override, ...settings };
   return attempt
     ? api.queue(id, { ...turn, attempt })
-    : api.turn(id, task.allowDebug ? { ...turn, allowDebug: true } : turn);
+    : api.turn(id, {
+        ...turn,
+        ...(task.permissions ? { permissions: task.permissions } : {}),
+        ...(task.allowDebug ? { allowDebug: true } : {}),
+      });
 }
 
 export type EditBuffer = { file: { path: string; content: string; revision: string }; value: string };

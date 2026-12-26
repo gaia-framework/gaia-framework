@@ -1,6 +1,30 @@
 import type { PendingRunApproval } from '../../core/domain/models/runs/RunApproval.js';
 import { requireCode, type CodeApproval } from '../../modules/code/domain/Session.js';
 import { isDebugToolName } from './DebugTools.js';
+import type { ToolApprovalPolicy } from '../../core/domain/services/runs/RunApprovalService.js';
+import type { SessionPermissions } from '../../modules/code/domain/Session.js';
+
+export function sessionTools(
+  configured: string[] | undefined,
+  debugAvailable: boolean,
+  policy: (name: string) => ToolApprovalPolicy | undefined,
+) {
+  if (!Array.isArray(configured)) return [];
+  return [...new Set(configured)].filter((name) => {
+    if (typeof name !== 'string') return false;
+    if (name !== 'code_workspace' && !(debugAvailable && isDebugToolName(name))) return false;
+    const rule = policy(name);
+    return rule?.mode === 'always' && !rule.mandatory && !rule.mandatoryWhen;
+  });
+}
+
+export function sessionPermissions(input: unknown): SessionPermissions | undefined {
+  if (input === undefined) return undefined;
+  requireCode(input && typeof input === 'object' && !Array.isArray(input), 'Invalid session permissions');
+  const { debug, autoApprove } = input as Record<string, unknown>;
+  requireCode(typeof debug === 'boolean' && typeof autoApprove === 'boolean', 'Invalid session permissions');
+  return debug || autoApprove ? { debug, autoApprove } : undefined;
+}
 
 type Call = PendingRunApproval['gatedToolCalls'][number];
 

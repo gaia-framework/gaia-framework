@@ -381,11 +381,20 @@ export class Journal {
   }
 
   credential(token: string, kind: 'pair' | 'access') {
+    return this.credentialByHash(digest(token), kind);
+  }
+
+  // A running job can recheck the device binding without retaining its bearer token.
+  activeDevice(hash: string) {
+    return this.credentialByHash(hash, 'access');
+  }
+
+  private credentialByHash(hash: string, kind: 'pair' | 'access') {
     const query =
       kind === 'pair'
         ? 'DELETE FROM keys WHERE hash=? AND kind=? AND expiry>? RETURNING owner,authority,session,authenticated'
         : 'SELECT owner,authority,session,authenticated FROM keys WHERE hash=? AND kind=? AND expiry>?';
-    const row = this.db.prepare(query).get(digest(token), kind, Date.now());
+    const row = this.db.prepare(query).get(hash, kind, Date.now());
     requireCode(row, 'Code session expired', 401);
     return {
       owner: String(row.owner),

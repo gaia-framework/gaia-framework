@@ -1,7 +1,46 @@
 import assert from 'node:assert/strict';
 import type { PendingRunApproval } from '../../../src/core/domain/models/runs/RunApproval.js';
-import { projectCodeApproval } from '../../../src/infrastructure/code/CodeApproval.js';
+import {
+  projectCodeApproval,
+  sessionPermissions,
+  sessionTools,
+} from '../../../src/infrastructure/code/CodeApproval.js';
 import { finalCodeAnswer } from '../../../src/infrastructure/code/RunActivity.js';
+
+describe('Code session permissions', () => {
+  it('only delegates explicitly listed, available, non-mandatory Code operations', () => {
+    const tools = ['code_workspace', 'workspace_debug_start', 'code_workspace', 'publish', '*'];
+    const eligible = () => ({ mode: 'always' }) as const;
+    assert.deepEqual(sessionTools(undefined, true, eligible), []);
+    assert.deepEqual(sessionTools(tools, true, eligible), tools.slice(0, 2));
+    assert.deepEqual(sessionTools(tools, false, eligible), ['code_workspace']);
+    assert.deepEqual(
+      sessionTools(tools, true, () => ({ mode: 'always', mandatory: true })),
+      [],
+    );
+    assert.deepEqual(
+      sessionTools(tools, true, () => ({ mode: 'always', mandatoryWhen: () => true })),
+      [],
+    );
+    assert.deepEqual(
+      sessionTools(tools, true, () => ({ mode: 'allow' })),
+      [],
+    );
+    assert.deepEqual(
+      sessionTools(tools, true, () => undefined),
+      [],
+    );
+  });
+
+  it('requires explicit boolean grants and supports revoking both', () => {
+    assert.equal(sessionPermissions(undefined), undefined);
+    assert.equal(sessionPermissions({ debug: false, autoApprove: false }), undefined);
+    assert.throws(() => sessionPermissions({ autoApprove: true }));
+    assert.throws(() => sessionPermissions({ debug: 'true', autoApprove: true }));
+    const grant = { debug: false, autoApprove: true };
+    assert.deepEqual(sessionPermissions(grant), grant);
+  });
+});
 
 function pending(toolName = 'code_workspace'): PendingRunApproval {
   return {

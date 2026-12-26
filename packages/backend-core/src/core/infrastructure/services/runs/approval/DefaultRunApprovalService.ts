@@ -347,7 +347,9 @@ export class DefaultRunApprovalService implements RunApprovalService {
       gatedToolCalls,
       status: 'pending',
       summary,
-      metadata: approvalCategories.length > 0 ? { approvalCategories } : null,
+      metadata: hasMandatoryCall
+        ? { approvalCategories, mandatoryConfirmation: true }
+        : approvalCategories.length > 0 ? { approvalCategories } : null,
       createdAt: now,
       decidedAt: null,
       decidedByUserId: null,
@@ -914,6 +916,10 @@ export class DefaultRunApprovalService implements RunApprovalService {
 
     if (request.status !== 'pending') {
       throw new Error(`Approval request is already ${request.status}`);
+    }
+
+    if (status === 'approved' && audit?.clientClass === 'gaia-code-session' && request.metadata?.mandatoryConfirmation) {
+      throw new Error('This action requires a human decision');
     }
 
     const checkpoint = await this.runApprovalRepository.getCheckpointById(request.checkpointId);

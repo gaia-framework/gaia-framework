@@ -120,6 +120,31 @@ describe('Managed Code session', function () {
     return host;
   }
 
+  it('only lets the owner revoke explicit session grants at the current version', () => {
+    row.permissions = { debug: true, autoApprove: true };
+    row.autoApprovalScope = ['code_workspace'];
+    const host = conversationHost();
+    try {
+      const { version } = host.read('alice', row.id);
+      const revoke = { version, permissions: { debug: false, autoApprove: false } };
+      assert.throws(() => host.revokePermissions('bob', row.id, revoke));
+      assert.throws(() => host.revokePermissions('alice', row.id, { ...revoke, version: version - 1 }));
+      assert.throws(() => host.revokePermissions('alice', row.id, { version, permissions: row.permissions }));
+      const before = project(host.read('alice', row.id), true);
+      assert.deepEqual(before.permissions, row.permissions);
+      assert.equal('autoApprovalScope' in before, false);
+      const updated = host.revokePermissions('alice', row.id, revoke);
+      assert.ok(updated.version > version);
+      assert.equal(updated.permissions, undefined);
+      const persisted = host.read('alice', row.id);
+      assert.equal(persisted.permissions, undefined);
+      assert.equal(persisted.autoApprovalScope, undefined);
+      assert.throws(() => host.revokePermissions('alice', row.id, revoke));
+    } finally {
+      host.journal.close();
+    }
+  });
+
   it('renames a task without changing its prompt or reviving it from the archive', () => {
     const host = conversationHost();
     try {
@@ -1049,11 +1074,13 @@ describe('Managed Code session', function () {
       assert.throws(() => j.resolve(fresh.token, 'pair'));
       const device = j.issue('alice', 'access', 'session-v2').token;
       assert.equal(j.credential(device, 'access').authority, 'session-v2');
+      assert.equal(j.activeDevice(digest(device)).authority, 'session-v2');
       const [item] = j.devices('alice');
       assert.ok(item && item.id !== device && item.id !== digest(device));
       assert.deepEqual(j.devices('bob'), []);
       assert.throws(() => j.disconnect('bob', item.id));
       j.disconnect('alice', item.id);
+      assert.throws(() => j.activeDevice(digest(device)));
       assert.throws(() => j.resolve(device, 'access'));
       const token = j.issue('alice', 'access').token;
       assert.throws(() => j.resolve(token, 'pair'));

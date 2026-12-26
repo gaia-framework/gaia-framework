@@ -61,6 +61,21 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     if (kind === 'access') host.journal.resolve(token, kind);
     return binding;
   }
+  function sessionVerifier(token: string, owner: string) {
+    const hash = digest(token);
+    return async () => {
+      const binding = host.journal.activeDevice(hash);
+      requireCode(binding.owner === owner && binding.session, 'Reconnect to Code', 401);
+      requireCode(
+        binding.authority === (await authority(owner, binding.session)),
+        'Code access changed',
+        401,
+      );
+      host.journal.activeDevice(hash);
+      checkRecentLogin(policy(), binding.authenticatedAt);
+    };
+  }
+
   async function hostedChecks(owner: string, id: string) {
     const row = host.read(owner, id);
     requireCode(row.github && row.pushed, 'No hosted publication', 409);
@@ -219,16 +234,28 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
         };
         if (post) await recheck();
-        const targets = grants.map(({ id, name, branch, interactive, shell, local, agentDebug }) => ({
-          id,
-          name,
-          branch,
-          shell: !!(token && interactive && shell),
-          agentDebug: !!(token && interactive && shell && !local && agentDebug === true && adapters().length),
-          local: !!local,
-          host: local ? 'Local Agent · ' + local.label : 'Managed Docker',
-          interactive: !!interactive,
-        }));
+        const verifySession = token ? sessionVerifier(token, owner) : undefined;
+        const targets = grants.map((grant) => {
+          const { id, name, branch, interactive, shell, local, agentDebug } = grant;
+          return {
+            autoApproveTools: token && path === '/capabilities' ? host.sessionTools(grant) : undefined,
+            id,
+            name,
+            branch,
+            shell: !!(token && interactive && shell),
+            agentDebug: !!(
+              token &&
+              interactive &&
+              shell &&
+              !local &&
+              agentDebug === true &&
+              adapters().length
+            ),
+            local: !!local,
+            host: local ? 'Local Agent · ' + local.label : 'Managed Docker',
+            interactive: !!interactive,
+          };
+        });
         if (post && path === '/renew' && token) {
           send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
           return;
@@ -285,6 +312,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             canPair: !token,
             questions: true,
             toolApprovals: true,
+            sessionPermissions: !!token,
             renameSessions: true,
             draftScope: res.locals.draftScope,
             chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
@@ -356,7 +384,18 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         if (path === '/sessions') {
           if (post) {
             res.status(202);
-            send(await host.mutate(owner, undefined, 'create', body, !!token));
+            send(
+              await host.mutate(
+                owner,
+                undefined,
+                'create',
+                body,
+                !!token,
+                undefined,
+                undefined,
+                verifySession,
+              ),
+            );
             return;
           }
           // A paired Code credential cannot probe private Assistant conversation bindings.
@@ -384,11 +423,16 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|approval|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
         const [, id, kind] = match;
+        if (post && kind === 'permissions') {
+          requireCode(token, 'Paired access required', 403);
+          send(host.revokePermissions(owner, id, body));
+          return;
+        }
         if (post && kind === 'approval') {
           send(await host.decideApproval(owner, id, body, recheck));
           return;
@@ -471,7 +515,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 403,
               );
           };
-          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate));
+          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession));
           return;
         }
         const row = host.read(owner, id);
