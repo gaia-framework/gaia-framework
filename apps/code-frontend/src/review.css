@@ -243,19 +243,29 @@
   background: var(--box);
 }
 @container (max-width: 460px) {
-  .studio .tabs .tab-strip > div:not(.current) {
-    display: none;
-  }
   .studio .tabs .tab-strip {
     flex: 1;
+    min-width: 0;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
   }
-  .studio .tabs .tab-strip > .current,
-  .studio .tabs .tab-strip > .current button:first-child {
+  .studio .tabs .tab-strip > div {
     max-width: 100%;
     min-width: 0;
   }
   .studio .tabs .tab-strip + button + .spacer {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .studio .right header.tabs button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .studio .tabs .tab-strip button:first-child {
+    min-width: 0;
+    padding-inline: 10px 0;
   }
 }
 .spacer {

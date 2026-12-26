@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import type { CodeActivity } from './CodeClient';
 import { reasoningLabel } from './Reasoning';
-import { contextLabel, groupEntries, ToolGroup, type ActivitySource } from './ToolGroup';
+import { contextLabel } from './ContextMeter';
+import { groupEntries, ToolGroup, type ActivitySource } from './ToolGroup';
 import './turn-activity.css';
 
 type Props = ActivitySource & {

@@ -1,3 +1,43 @@
+.studio .history-nav,
+.studio .history-nav form {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.studio .history-nav {
+  flex: none;
+  padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+  border-block-end: 1px solid var(--edge);
+}
+
+.studio .history-nav button {
+  font-size: 12px;
+  min-height: 32px;
+  padding-inline: 8px;
+  color: var(--hint);
+  background: transparent;
+  border: 0;
+}
+
+.studio .history-nav button:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--box);
+}
+
+.studio .history-nav input {
+  max-width: 8em;
+  min-height: 30px;
+  font-size: 14px;
+}
+
+.studio .current-work:not([hidden]) {
+  display: contents;
+}
+
 .studio .session-tool-list {
   padding-inline-start: 18px;
   margin-block: 6px;
@@ -164,13 +204,16 @@
   column-gap: 6px;
 }
 
+@container (max-width: 450px) {
+  .studio .composer .composer-buttons {
+    gap: 4px;
+  }
+}
+
 @container (max-width: 380px) {
   .studio button.code-choice {
     gap: 4px;
     padding-inline: 5px;
-  }
-  .studio .composer .composer-buttons {
-    gap: 4px;
   }
   .studio .composer .composer-buttons .queue-action {
     display: inline-grid;
@@ -189,9 +232,15 @@
 }
 
 @container (max-width: 316px) {
-  .studio .composer .turn-settings button.code-choice[data-enabled] span {
+  .studio .composer .turn-settings button.code-choice[data-enabled] span,
+  .studio .turn-settings:has(button[data-enabled]) .code-choice-effort,
+  .studio .composer-actions:has(.queue-action) .code-choice-effort {
     display: none;
   }
+}
+
+.studio .composer .code-choice-name {
+  flex: 1 1 auto;
 }
 
 .studio .composer-buttons {
@@ -248,6 +297,27 @@
   margin: 3px 0;
 }
 
+@media (pointer: coarse) {
+  .studio .composer-actions button.code-choice,
+  .studio .composer-actions .voice-open,
+  .studio .composer .composer-buttons :is(.primary, .queue-action, .stop-action),
+  .studio .history-nav button,
+  .studio .agent-question button {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .studio .composer-actions button.code-choice[data-enabled] {
+    padding-inline: 6px;
+  }
+
+  .studio .composer-actions button.code-choice[data-enabled] svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
 @media (max-height: 380px) {
   .studio main article:has(.intro) {
     padding-block: 5px;
@@ -267,16 +337,30 @@
 
 @media (max-height: 620px) {
   .studio main > .agent-question {
-    max-height: 43dvh;
+    max-height: 48dvh;
     margin-block: 4px;
+    gap: 5px;
+    padding-block: 8px;
   }
   .studio main > .agent-question + .composer {
     margin-bottom: 6px;
     padding-block: 5px;
-    max-height: 28dvh;
+    max-height: max(98px, 28dvh);
   }
   .studio main > .agent-question + .composer textarea {
     height: 34px;
+    margin: 0;
+  }
+}
+
+@media (max-height: 480px) {
+  .studio main > .agent-question .question-options {
+    gap: 4px;
+  }
+  .studio main > .agent-question .question-options button {
+    padding-inline: 9px;
+  }
+  .studio main > .agent-question .question-reply {
     margin: 0;
   }
 }

@@ -440,6 +440,12 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
           return;
         }
+        const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
+        if (!post && history) {
+          const task = host.read(owner, history[1]);
+          send(host.journal.turns.page(task, req.query));
+          return;
+        }
         const detail = /^\/sessions\/([a-zA-Z0-9_-]+)\/activity\/([a-f0-9-]{36})$/.exec(path);
         if (!post && detail) {
           send(host.journal.activityDetail(host.read(owner, detail[1]), detail[2]));

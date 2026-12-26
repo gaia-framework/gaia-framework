@@ -8,7 +8,7 @@ export { ApprovalCard } from './ApprovalCard';
 export { TurnPopover, ModelPicker } from './ModelPicker';
 export { TurnActivity, TurnText, Inspector as RunInspector } from './TurnActivity';
 export { useCodeReasoning, reasoningLabel } from './Reasoning';
-export { ContextMeter } from './ToolGroup';
+export { ContextMeter } from './ContextMeter';
 
 export function Routines({
   api,

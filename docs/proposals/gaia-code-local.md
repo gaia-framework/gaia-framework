@@ -458,6 +458,28 @@ Switching models never implicitly transfers an effort. Queued follow-ups
 keep their own selection. Inspect run shows the requested level for each
 turn. Provider summaries and context usage are separate from this setting.
 
+## Reading long conversations
+
+The session snapshot contains the newest 40 turns. A turn includes a request,
+its activity and the reply. `historyStart` is the zero-based index of the first
+turn in the snapshot and `historyTotal` is the number of turns in the session.
+Use absolute turn numbers for read aloud, including when browsing older pages.
+
+- `GET /code/sessions/{id}/history?start=400` starts at turn index 400.
+- `GET /code/sessions/{id}/history?before=400` ends immediately before index 400.
+- Omit both parameters for the most recent page. Each page holds up to 40 turns.
+- `GET /code/voice/history?sessionId={id}` returns the latest voice messages.
+  Pass the first message ID as `before` for older messages or the last as
+  `after` for newer ones. The default and maximum page size is 80 messages.
+
+Update the clients with the server. Older clients that only read the session
+snapshot will display the most recent turns. Back up the session database
+before upgrading. At startup the server moves older turns and their tool
+details into indexed tables in the same database, one session per transaction.
+This can take longer on the first startup. Ordinary progress updates then
+write a bounded number of turns. Use a compatible backup if reverting to a
+server that predates this storage format.
+
 ## Distributed APIs and Runs workers
 
 Use the standard distributed GAIA settings with PostgreSQL, Redis, BullMQ and

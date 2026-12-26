@@ -6,6 +6,8 @@ import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-previ
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   api: CodeClient;
   history: NonNullable<CodeSession['history']>;
+  start: number;
+  latest: boolean;
   newestTurn: RefObject<HTMLDivElement | null>;
   openFile?: (path: string) => void;
 };
@@ -14,6 +16,8 @@ type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
 export const ConversationTurns = memo(function ConversationTurns({
   api,
   history,
+  start,
+  latest,
   id,
   model,
   message,
@@ -23,48 +27,76 @@ export const ConversationTurns = memo(function ConversationTurns({
   return (
     <>
       {history.map((turn, i) => (
-        <div
-          className="conversation-turn"
-          key={id + ':' + i}
-          ref={i === history.length - 1 ? newestTurn : undefined}
-        >
-          <div className="ask">{turn.prompt}</div>
-          <TurnActivity
-            api={api}
-            sessionId={id}
-            openFile={openFile}
-            activity={turn.activity}
-            model={turn.model ?? model}
-            reasoningEffort={turn.reasoningEffort}
-            actionsBelow={!!turn.summary}
-            summary={turn.summary}
-            message={i === history.length - 1 ? message : undefined}
-          />
-          {turn.clarifications?.map((item, index) => (
-            <blockquote className="clarification" key={index}>
-              <div>{item.question}</div>
-              <strong>{item.answer ?? 'Skipped'}</strong>
-            </blockquote>
-          ))}
-          {turn.summary && (
-            <>
-              <p className="agent-answer">
-                <TurnText text={turn.summary} />
-              </p>
-              <div className="code-run answer-actions" role="group" aria-label="Assistant response">
-                <AnswerActions id={id} turn={i} text={turn.summary} />
-                <RunInspector
-                  sessionId={id}
-                  api={api}
-                  activity={turn.activity}
-                  model={turn.model ?? model}
-                  reasoningEffort={turn.reasoningEffort}
-                />
-              </div>
-            </>
-          )}
-        </div>
+        <TurnRow
+          key={id + ':' + (start + i)}
+          id={id}
+          index={start + i}
+          turn={turn}
+          model={model}
+          api={api}
+          message={latest && i === history.length - 1 ? message : undefined}
+          openFile={openFile}
+          newestTurn={latest && i === history.length - 1 ? newestTurn : undefined}
+        />
       ))}
     </>
+  );
+});
+
+type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile'> & {
+  index: number;
+  turn: Props['history'][number];
+  newestTurn?: Props['newestTurn'];
+};
+
+// Reuse the retained rows, including expanded tool panels, when the window slides.
+const TurnRow = memo(function TurnRow({
+  api,
+  id,
+  turn,
+  index,
+  model,
+  message,
+  newestTurn,
+  openFile,
+}: RowProps) {
+  return (
+    <div className="conversation-turn" data-turn={index} ref={newestTurn}>
+      <div className="ask">{turn.prompt}</div>
+      <TurnActivity
+        api={api}
+        sessionId={id}
+        openFile={openFile}
+        activity={turn.activity}
+        model={turn.model ?? model}
+        reasoningEffort={turn.reasoningEffort}
+        actionsBelow={!!turn.summary}
+        summary={turn.summary}
+        message={message}
+      />
+      {turn.clarifications?.map((item, index) => (
+        <blockquote className="clarification" key={index}>
+          <div>{item.question}</div>
+          <strong>{item.answer ?? 'Skipped'}</strong>
+        </blockquote>
+      ))}
+      {turn.summary && (
+        <>
+          <p className="agent-answer">
+            <TurnText text={turn.summary} />
+          </p>
+          <div className="code-run answer-actions" role="group" aria-label="Assistant response">
+            <AnswerActions id={id} turn={index} text={turn.summary} />
+            <RunInspector
+              sessionId={id}
+              api={api}
+              activity={turn.activity}
+              model={turn.model ?? model}
+              reasoningEffort={turn.reasoningEffort}
+            />
+          </div>
+        </>
+      )}
+    </div>
   );
 });

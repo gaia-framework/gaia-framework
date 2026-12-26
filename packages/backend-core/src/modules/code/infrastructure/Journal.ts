@@ -5,11 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { requireCode, type Task } from '../domain/Session.js';
+import { TurnArchive } from './TurnArchive.js';
 
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export class Journal {
   readonly db!: DatabaseSync;
+  readonly turns: TurnArchive;
   readonly changes = new EventEmitter();
   // A second process must win exclusive ownership before inspecting interrupted jobs.
   // Keep the lock on a separate file so a journal commit cannot accidentally release it.
@@ -28,6 +30,8 @@ export class Journal {
     try {
       this.db = new DatabaseSync(join(dir, 'sessions.db'));
       this.initialize();
+      this.turns = new TurnArchive(this.db);
+      this.recover();
     } catch (error) {
       this.db?.close();
       this.writer.close();
@@ -83,6 +87,9 @@ export class Journal {
         .some((c) => c.name === 'renewUntil')
     )
       this.db.exec('ALTER TABLE keys ADD COLUMN renewUntil INTEGER');
+  }
+
+  private recover() {
     // Single combined host. Never redispatch an uncertain command after a crash.
     for (const item of this.db
       .prepare(
@@ -223,6 +230,8 @@ export class Journal {
   }
 
   activityDetail(task: Task, entry: string): ActivityDetail {
+    const archived = this.turns.detail(task, entry);
+    if (archived) return archived;
     requireCode(
       task.history.some((turn) => turn.activity?.entries.some((item) => item.id === entry && item.hasDetail)),
       'Detail unavailable',
@@ -241,22 +250,24 @@ export class Journal {
     preserveArchive = false,
     detail?: { entry: string; body: ActivityDetail },
   ) {
-    task.version++;
-    task.updatedAt = new Date().toISOString();
+    const { version, updatedAt } = task;
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      task.version++;
+      task.updatedAt = new Date().toISOString();
+      const stored = this.turns.stage(task);
       this.db
         .prepare(
           'INSERT INTO jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated',
         )
-        .run(task.id, task.owner, task.updatedAt, JSON.stringify(task));
+        .run(task.id, task.owner, task.updatedAt, JSON.stringify(stored));
       if (detail) {
         this.db
           .prepare('INSERT INTO activity_details(job,entry,body) VALUES(?,?,?)')
           .run(task.id, detail.entry, JSON.stringify(detail.body));
       }
       if (task.history?.at(-1)?.activity?.omitted) {
-        const ids = task.history.flatMap(
+        const ids = stored.history.flatMap(
           (turn) => turn.activity?.entries.filter((item) => item.hasDetail).map((item) => item.id) ?? [],
         );
         this.db
@@ -284,7 +295,13 @@ export class Journal {
       }
       for (const op of confirmedOps) this.finish(task.owner, op, { version: task.version });
       this.db.exec('COMMIT');
+      if (stored !== task) {
+        task.history = stored.history;
+        task.historyStart = stored.historyStart;
+      }
     } catch (e) {
+      task.version = version;
+      task.updatedAt = updatedAt;
       this.db.exec('ROLLBACK');
       throw e;
     }

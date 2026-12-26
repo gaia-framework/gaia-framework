@@ -124,6 +124,8 @@ export type Task = {
   review?: Review;
   comments: { body: string; path?: string; line?: number; revision: string }[];
   checkpoints: string[];
+  /** Absolute index of the first turn in the live tail. Earlier turns are in the journal. */
+  historyStart?: number;
   history: {
     activity?: import('./Activity.js').TurnActivity;
     model?: string;
@@ -228,6 +230,8 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     commitRevision,
     pushed,
     history,
+    historyStart: row.historyStart ?? 0,
+    historyTotal: (row.historyStart ?? 0) + history.length,
     checkpoints,
   };
 }

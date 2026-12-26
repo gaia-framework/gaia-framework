@@ -1,0 +1,117 @@
+.trace-budget {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--hint, var(--bs-secondary-color));
+}
+.trace-budget button,
+.studio .composer .trace-budget button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+}
+.trace-budget button:hover,
+.studio .composer .trace-budget button:hover {
+  color: var(--ink, var(--bs-body-color));
+  background: var(--box, var(--bs-tertiary-bg));
+}
+.trace-budget [popover] {
+  position: fixed;
+  inset: auto;
+  visibility: hidden;
+  box-sizing: border-box;
+  background: var(--side, var(--bs-body-bg));
+  color: var(--ink, var(--bs-body-color));
+  border: 1px solid var(--edge, var(--bs-border-color));
+  border-radius: 14px;
+  width: min(348px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  padding: 16px 18px;
+  margin: 0;
+  text-align: start;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 6px 24px #0002;
+  font-variant-numeric: tabular-nums;
+}
+.trace-budget [popover][style] {
+  visibility: visible;
+}
+.trace-budget [popover] > button {
+  position: absolute;
+  inset: 8px 10px auto auto;
+}
+.trace-budget [popover] button[aria-label] {
+  font-size: 20px;
+  line-height: 1;
+}
+.trace-budget .context-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.trace-budget .context-amount strong {
+  font-size: 16px;
+}
+.trace-budget dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  font-size: 13px;
+  margin: 10px 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--edge, var(--bs-border-color));
+}
+.trace-budget dt {
+  font-weight: normal;
+  color: var(--hint, var(--bs-secondary-color));
+}
+.trace-budget dd {
+  text-align: end;
+  margin: 0;
+}
+.trace-budget progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--accent, var(--bs-primary));
+  height: 12px;
+}
+.trace-budget small {
+  color: var(--hint, var(--bs-secondary-color));
+}
+
+@media (max-height: 400px) {
+  .trace-budget [popover] {
+    padding-block: 12px;
+  }
+  .trace-budget .context-amount {
+    margin-block: 10px 2px;
+  }
+  .trace-budget dl {
+    margin-block: 6px;
+    padding-bottom: 6px;
+  }
+}
+
+@media (pointer: coarse) {
+  .trace-budget button,
+  .studio .composer .trace-budget button {
+    width: 44px;
+    height: 44px;
+  }
+}

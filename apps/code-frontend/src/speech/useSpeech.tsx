@@ -23,6 +23,7 @@ type Options = {
   newTask?: VoiceTarget;
   finish: () => void;
   follow: (id: string) => void;
+  showLatest: () => void;
   disabled: boolean;
   addTranscript: (text: string) => string;
 };
@@ -171,7 +172,7 @@ export function useSpeech(options: Options) {
           target.current = task;
           options.follow(task);
         }}
-        line={(line) => receive((previous) => [...previous, line])}
+        line={(line) => receive((previous) => [...previous.slice(-79), line])}
         finish={finish}
         settings={() => {
           stop();
@@ -205,6 +206,7 @@ export function useSpeech(options: Options) {
           onClick={() => {
             stop();
             receive([]);
+            options.showLatest();
             show('call');
           }}
         >

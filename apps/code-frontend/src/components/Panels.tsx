@@ -36,6 +36,8 @@ export type Pane = keyof typeof icons;
 
 type TabsProps = {
   pane: Pane;
+  open: Pane[];
+  update: (value: Pane[]) => void;
   focus: boolean;
   interactive: boolean;
   terminal?: boolean;
@@ -118,6 +120,8 @@ function OpenFiles({ current, buffers, busy, select }: OpenFilesProps) {
 
 export function Tabs({
   pane,
+  open,
+  update,
   focus,
   interactive,
   terminal = true,
@@ -128,8 +132,7 @@ export function Tabs({
   files,
   busy,
 }: TabsProps) {
-  const [open, update] = useState<Pane[]>(['Changes']),
-    [menu, show] = useState(false);
+  const [menu, show] = useState(false);
   const allowed = (Object.keys(icons) as Pane[]).filter((p) => {
     if (p === 'Browser') return interactive && browser;
     if (p === 'Terminal') return interactive && terminal;
@@ -148,7 +151,6 @@ export function Tabs({
   const menuButton = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    update((prev) => (prev.includes(pane) ? prev : [...prev, pane]));
     show(false);
   }, [pane]);
   useEffect(() => {
@@ -200,7 +202,30 @@ export function Tabs({
   }, [menu, expand]);
   return (
     <header className="tabs">
-      <div className="tab-strip" ref={strip}>
+      <div
+        className="tab-strip"
+        ref={strip}
+        role="group"
+        aria-label="Open workspace tabs"
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          const buttons = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('button[aria-pressed]:enabled'),
+          );
+          const index = buttons.indexOf(event.target as HTMLButtonElement);
+          if (index < 0) return;
+          event.preventDefault();
+          const distance = event.key === 'ArrowRight' ? 1 : -1;
+          const next =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? buttons.length - 1
+                : (index + distance + buttons.length) % buttons.length;
+          buttons[next].focus();
+          buttons[next].click();
+        }}
+      >
         {active.map((p) => {
           const Icon = icons[p];
           const selected = p === pane && !file;
@@ -216,7 +241,7 @@ export function Tabs({
                   onClick={() => {
                     const keep = active.filter((t) => t !== p);
                     update(keep);
-                    if (p === pane) inspect(keep.at(-1));
+                    if (p === pane) inspect(keep[active.indexOf(p)] ?? keep.at(-1));
                   }}
                 >
                   <FiX />
@@ -285,6 +310,7 @@ export function Tabs({
             return (
               <button
                 key={p}
+                aria-pressed={p === pane && !file}
                 onClick={() => {
                   show(false);
                   menuButton.current?.focus();

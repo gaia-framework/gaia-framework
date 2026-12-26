@@ -1,3 +1,4 @@
+import { CodeHistory } from './CodeHistory';
 import type { CodeDraft, CodeInput, CodeRequest } from './codeDraft';
 import { CodeMonitor } from './CodeMonitor';
 import {
@@ -5,8 +6,6 @@ import {
   Checks,
   ContextMeter,
   QuestionCard,
-  TurnActivity,
-  TurnText,
   useCodeReasoning,
   ApprovalCard,
   ModelPicker,
@@ -431,30 +430,7 @@ export function SessionManager({
                   source={{ sessionId: selected.id, publishedSha: selected.pushed }}
                 />
               )}
-              {selected.history?.map((turn, i, turns) => (
-                <details key={selected.id + ':' + i} open={i === turns.length - 1}>
-                  <summary>{i === turns.length - 1 ? 'Current turn' : turn.prompt.slice(0, 80)}</summary>
-                  <p>{turn.prompt}</p>
-                  <TurnActivity
-                    api={api}
-                    sessionId={selected.id}
-                    activity={turn.activity}
-                    summary={turn.summary}
-                    model={turn.model ?? selected.model}
-                    reasoningEffort={turn.reasoningEffort}
-                    message={selected.message}
-                  />
-                  {turn.summary && (
-                    <p><TurnText text={turn.summary} /></p>
-                  )}
-                  {turn.clarifications?.map((item, index) => (
-                    <blockquote key={index} className="border-start ps-3">
-                      {item.question}
-                      <div>{item.answer ?? 'Skipped'}</div>
-                    </blockquote>
-                  ))}
-                </details>
-              ))}
+              <CodeHistory key={selected.id} selected={selected} api={api} />
               {selected.message && selected.message !== selected.history?.at(-1)?.summary &&
                 selected.history?.at(-1)?.activity?.status !== 'running' && <p>{selected.message}</p>}
               {selected.queuedPrompt && (

@@ -17,7 +17,7 @@ export class CallArchive {
         call_id TEXT,
         kind TEXT
       );
-      CREATE INDEX IF NOT EXISTS code_voice_task ON code_voice_messages(owner,job);
+      CREATE INDEX IF NOT EXISTS code_voice_order ON code_voice_messages(owner,job,created);
       CREATE TRIGGER IF NOT EXISTS code_voice_cleanup AFTER DELETE ON jobs
         BEGIN DELETE FROM code_voice_messages WHERE job=OLD.id AND owner=OLD.owner; END;
     `);
@@ -51,20 +51,45 @@ export class CallArchive {
     }
   }
 
-  history(owner: string, task: string) {
+  history(owner: string, task: string, query: { before?: unknown; limit?: unknown; after?: unknown } = {}) {
+    const { before, after, limit = '80' } = query;
+    requireCode(typeof limit === 'string' && /^[1-9]\d?$/.test(limit) && Number(limit) <= 80);
+    requireCode(after === undefined || before === undefined);
+    const cursor = after === undefined ? before : after;
+    const params: (string | number)[] = [owner, task];
+    let bounds = '';
+    if (cursor !== undefined) {
+      requireCode(typeof cursor === 'string' && cursor.length > 0 && cursor.length <= 64);
+      const marker = this.db
+        .prepare('SELECT created,rowid FROM code_voice_messages WHERE id=? AND owner=? AND job=?')
+        .get(cursor, owner, task);
+      requireCode(marker, 'Recording position unavailable', 404);
+      bounds = after === undefined ? 'AND (created,rowid)<(?,?)' : 'AND (created,rowid)>(?,?)';
+      params.push(String(marker.created), Number(marker.rowid));
+    }
+    const order = after === undefined ? 'created DESC,rowid DESC' : 'created,rowid';
     const rows = this.db
       .prepare(
         `SELECT id,speaker,text,created as at,audio IS NOT NULL as clip,call_id as callId,kind
-      FROM code_voice_messages WHERE owner=? AND job=? ORDER BY created, rowid`,
+       FROM code_voice_messages WHERE owner=? AND job=? ${bounds} ORDER BY ${order} LIMIT ?`,
       )
-      .all(owner, task);
+      .all(...params, Number(limit) + 1);
+    const more = rows.length > Number(limit);
+    if (more) rows.pop();
+    if (after === undefined) rows.reverse();
     const messages = rows.map(({ callId, kind, ...row }) => ({
       ...row,
       clip: !!row.clip,
       ...(callId && { callId }),
       ...(kind && { kind }),
     }));
-    return { messages };
+    return {
+      messages,
+      ...(rows.length && (after !== undefined || more) ? { before: String(rows[0].id) } : {}),
+      ...(rows.length && (before !== undefined || (more && after !== undefined))
+        ? { after: String(rows.at(-1)!.id) }
+        : {}),
+    };
   }
 
   replay(owner: string, task: string, id: string) {

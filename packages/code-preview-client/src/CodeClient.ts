@@ -268,6 +268,8 @@ export interface CodeSession extends CodeSummary {
   commitRevision?: string;
   pushed?: string;
   hasLastTurn?: boolean;
+  historyStart?: number;
+  historyTotal?: number;
   history?: Array<{
     activity?: CodeActivity;
     model?: string;
@@ -280,6 +282,8 @@ export interface CodeSession extends CodeSummary {
   comments?: Array<{ body: string; path?: string; line?: number; revision: string }>;
   message?: string;
 }
+
+export type CodeHistoryPage = Required<Pick<CodeSession, 'historyStart' | 'historyTotal' | 'history'>>;
 
 function sessionPath(id: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new TypeError('Invalid session identifier');
@@ -343,6 +347,28 @@ export class CodeClient {
 
   get(id: string, options?: RequestOptions) {
     return this.read<CodeSession>(sessionPath(id), undefined, options);
+  }
+
+  async history(id: string, position: { start: number } | { before: number }, options?: RequestOptions) {
+    const kind = 'start' in position ? 'start' : 'before';
+    const index = 'start' in position ? position.start : position.before;
+    if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('Invalid turn number');
+    const page = await this.read<CodeHistoryPage>(
+      sessionPath(id) + '/history?' + kind + '=' + index,
+      undefined,
+      options,
+    );
+    const { historyStart, historyTotal, history } = page;
+    if (
+      !Number.isSafeInteger(historyStart) ||
+      historyStart < 0 ||
+      !Number.isSafeInteger(historyTotal) ||
+      !Array.isArray(history) ||
+      historyStart + history.length > historyTotal ||
+      (kind === 'before' ? historyStart + history.length !== index : historyStart !== index)
+    )
+      throw new Error('Invalid conversation page');
+    return page;
   }
 
   inspectLocal(target: string) {

@@ -14,6 +14,7 @@ import {
 import { SessionManager } from './CodePage';
 import { codeAccessMessage } from './codeAccessMessage';
 import { PairingDialog } from './PairingDialog';
+import { CodeHistory } from './CodeHistory';
 
 const caps: CodeCapabilities = {
   enabled: true,
@@ -32,6 +33,36 @@ const row = {
   host: 'Docker',
   model: 'fixture',
 };
+
+test('keeps earlier Code turns available from the Assistant review without relabeling them as current', async () => {
+  const request = vi.fn(async () =>
+    Response.json({
+      historyStart: 0,
+      historyTotal: 41,
+      history: [{ prompt: 'First instruction', summary: 'Earlier response' }],
+    }),
+  );
+  const api = new CodeClient({ request });
+  render(
+    <CodeHistory
+      api={api}
+      selected={{
+        ...row,
+        state: 'review',
+        updatedAt: new Date().toISOString(),
+        historyStart: 1,
+        historyTotal: 41,
+        history: Array.from({ length: 40 }, (_, i) => ({ prompt: 'Review ' + (i + 2) })),
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+  await screen.findByText('Earlier response');
+  expect(screen.queryByText('Current turn')).toBeNull();
+  expect(request.mock.calls[0]).toContain('/code/sessions/c/history?before=1');
+  fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+  expect(screen.getByText('Current turn')).toBeDefined();
+});
 
 test('reviews the whole proposal and never replays an uncertain decision', async () => {
   const request = vi.fn(async () => Response.json({}, { status: 409 }));
@@ -118,9 +149,17 @@ test('separates a measured context budget from estimates and hides unavailable c
     at: '2026-01-01T00:00:00Z',
   };
   const { rerender } = render(<ContextMeter usage={usage} />);
-  expect(screen.getByRole('button', { name: /27% used · 27 \/ 100 input tokens/ })).toBeDefined();
+  const meter = screen.getByRole('button', { name: /27% used · 27 \/ 100 input tokens/ });
+  expect(meter.textContent).toBe('');
+  expect(meter.title).toBe('Context window');
+  expect(meter.querySelector('svg')).toBeTruthy();
+  const details = document.getElementById(meter.getAttribute('popovertarget')!);
+  expect(details?.textContent).toContain('27% used');
+  expect(details?.textContent).toContain('27 / 100 input tokens');
   rerender(<ContextMeter usage={{ ...usage, accuracy: 'estimated' }} />);
   expect(screen.getByRole('button', { name: /About 27%/ })).toBeDefined();
+  expect(meter.textContent).toBe('');
+  expect(details?.textContent).toContain('About 27% used');
   rerender(<ContextMeter usage={{ ...usage, at: 'invalid' }} />);
   expect(screen.queryByRole('button', { name: /Context window/ })).toBeNull();
   rerender(<ContextMeter usage={{ ...usage, inputTokens: 999, usableTokens: 1000, windowTokens: 1020 }} />);

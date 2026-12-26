@@ -2,6 +2,9 @@ import { useSpeech } from './speech/useSpeech';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/Preferences';
 import { ConversationTurns } from './components/ConversationTurns';
+import { HistoryNavigation } from './components/HistoryNavigation';
+import { useTurnPages } from './components/useTurnPages';
+import { pageSize } from './components/turnWindow';
 import { SessionAccess, type AccessChoice } from './components/SessionAccess';
 import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
@@ -114,6 +117,20 @@ function Studio({
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
     [pane, show] = useState<Pane | undefined>(innerWidth >= 1000 ? 'Changes' : undefined);
+  const [openTools, setOpenTools] = useState<Pane[]>(['Changes']);
+  const lastPane = useRef<Pane>('Changes');
+  const tabSession = useRef(id);
+  useEffect(() => {
+    if (tabSession.current !== id) {
+      tabSession.current = id;
+      lastPane.current = pane ?? 'Changes';
+      setOpenTools(pane && pane !== 'Changes' ? ['Changes', pane] : ['Changes']);
+      return;
+    }
+    if (!pane) return;
+    lastPane.current = pane;
+    setOpenTools((previous) => (previous.includes(pane) ? previous : [...previous, pane]));
+  }, [id, pane]);
   const navButton = useRef<HTMLButtonElement>(null);
   const hideButton = useRef<HTMLButtonElement>(null);
   const drawerOpen = side && overlay;
@@ -163,6 +180,19 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const selected = session?.id === id ? session : undefined;
+  const conversation = useRef<HTMLElement>(null);
+  const workspaceOnly = !!pane && !!selected && (stacked || full);
+  const conversationCovered = drawerOpen || workspaceOnly;
+
+  // A native popover lives above the rest of the app. Dismiss it when a
+  // breakpoint change moves the conversation behind the workspace.
+  useLayoutEffect(() => {
+    if (!conversationCovered) return;
+    conversation.current?.querySelectorAll<HTMLElement>('[popover]').forEach((popup) => {
+      if (typeof popup.hidePopover === 'function' && popup.matches(':popover-open')) popup.hidePopover();
+    });
+  }, [conversationCovered]);
+
   const [choice, chooseTurn] = useState<{ id: string; model: string }>();
   const override =
     selected && caps?.turnModels && choice?.id === id && caps.models?.includes(choice.model)
@@ -196,7 +226,8 @@ function Studio({
   const review = selected?.review;
   const transcript = useRef<HTMLDivElement>(null);
   const newestTurn = useRef<HTMLDivElement>(null);
-  const turnCount = selected?.history?.length ?? 0;
+  const pages = useTurnPages(api, selected, transcript);
+  const turnCount = pages.total;
   const currentActivity = selected?.history?.at(-1)?.activity;
   const context =
     currentModel === (selected?.history?.at(-1)?.model ?? selected?.model)
@@ -230,6 +261,7 @@ function Studio({
     const viewport = transcript.current;
     if (!viewport) return;
     const latest = newestTurn.current;
+    if (turnCount && !latest) return;
     // Move only on task changes and new turns. Streaming and polling must not
     // pull someone away from an earlier message they are reading.
     viewport.scrollTop =
@@ -618,6 +650,7 @@ function Studio({
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
       } else if (kind === 'task') {
         const value = await submitTask(api, taskRequest.current!);
+        pages.follow();
         setAccess(undefined);
         type('');
         edit(undefined);
@@ -700,6 +733,9 @@ function Studio({
   }, []);
 
   const speech = useSpeech({
+    showLatest: () => {
+      if (turnCount > pageSize) void pages.move(turnCount - 1);
+    },
     addTranscript,
     api,
     id,
@@ -733,6 +769,19 @@ function Studio({
     },
     finish: refreshNow,
   });
+  const { playing, stop } = speech.sound;
+  useEffect(() => {
+    if (!playing || !selected) return;
+    const prefix = selected.id + ':';
+    const index = playing.startsWith(prefix) ? Number(playing.slice(prefix.length)) : undefined;
+    const { historyStart, history } = pages.page;
+    // Don't leave audio playing with its Stop control on an evicted page.
+    if (
+      index === undefined ? !pages.latest : index < historyStart || index >= historyStart + history.length
+    ) {
+      stop();
+    }
+  }, [pages.latest, pages.page, playing, selected, stop]);
   useEffect(() => {
     running(!!active || speech.inCall);
     return () => running(false);
@@ -846,7 +895,7 @@ function Studio({
           </aside>
         </>
       )}
-      <main inert={drawerOpen || (stacked && !!pane && !!selected)} hidden={!!pane && !!selected && full}>
+      <main ref={conversation} inert={conversationCovered} hidden={workspaceOnly && full}>
         <header>
           <button
             ref={navButton}
@@ -880,13 +929,18 @@ function Studio({
             <button
               className="icon"
               title="Toggle review"
-              onClick={() => inspect(pane ? undefined : 'Changes')}
+              onClick={() =>
+                inspect(
+                  pane ? undefined : openTools.includes(lastPane.current) ? lastPane.current : 'Changes',
+                )
+              }
             >
               <FiColumns />
             </button>
           )}
         </header>
         {speech.inline}
+        {turnCount > pageSize && <HistoryNavigation key={selected?.id} viewport={transcript} pages={pages} />}
         <div
           className="scroll"
           ref={transcript}
@@ -914,193 +968,204 @@ function Studio({
                 id={selected.id}
                 model={selected.model}
                 message={selected.message}
-                history={selected.history}
+                history={pages.page.history}
+                start={pages.page.historyStart}
+                latest={pages.latest}
                 api={api}
                 newestTurn={newestTurn}
                 openFile={ready ? openTurnFile : undefined}
               />
             )}
-            {speech.transcript}
-            {selected?.compaction && !hasCompaction && (
-              <small
-                className="context-progress"
-                role="status"
-                title={new Date(selected.compaction.at).toLocaleString()}
-              >
-                <FiRefreshCw aria-hidden="true" />
-                {selected.compaction.state === 'compacting'
-                  ? 'Compacting context…'
-                  : selected.compaction.state === 'compacted'
-                    ? 'Context automatically compacted'
-                    : 'Context compaction was interrupted'}
-              </small>
-            )}
-            {!!selected?.debugEvidence?.length && (
-              <details
-                className="debug-evidence"
-                onToggle={(event) => {
-                  if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
-                }}
-              >
-                <summary>
-                  Browser evidence · {selected.debugEvidence.length}{' '}
-                  {selected.debugEvidence.length === 1 ? 'capture' : 'captures'}
-                </summary>
-                {selected.debugEvidence.map((item) => (
-                  <figure key={item.label}>
-                    <figcaption>
-                      {item.label} · {item.revision.slice(0, 10)}
-                    </figcaption>
-                    <img alt={item.label + ' browser snapshot'} src={'data:image/jpeg;base64,' + item.jpeg} />
-                  </figure>
-                ))}
-              </details>
-            )}
-            {selected && (
-              <>
-                {!reportedStop &&
-                  (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
-                    <div role="status" className={'check-state ' + tone}>
-                      <CheckIcon /> {status} {active && ' · ' + selected.message}
-                    </div>
-                  )}
-                {selected.routine?.kind === 'checks' &&
-                  !selected.history?.length &&
-                  !active &&
-                  selected.state !== 'blocked' &&
-                  selected.message &&
-                  selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
-                {currentChecks && (
-                  <small className="check-hint">
-                    Revision {review.revision.slice(0, 9)} ·{' '}
-                    {review.truncated
-                      ? 'Review all changes before publishing.'
-                      : checkResult.hint || review.checks.length + ' passed'}
-                  </small>
-                )}
-                {issue && <p role="status">{issue[1]}</p>}
-                {local && selected.state === 'review' && interactive && (
-                  <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
-                )}
-                {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
-                {selected.state === 'blocked' &&
-                  !review &&
-                  interactive &&
-                  selected.interruptedBase &&
-                  caps?.actions?.includes('snapshot') && (
-                    <button disabled={busy} onClick={() => perform('snapshot')}>
-                      Inspect retained changes
-                    </button>
-                  )}
-                {selected.state === 'blocked' &&
-                  review &&
-                  interactive &&
-                  caps?.actions?.includes('recover') && (
-                    <button disabled={busy} onClick={() => perform('recover')}>
-                      Verify retained checkout
-                    </button>
-                  )}
-                {review && (
-                  <>
-                    <div className="summary">
-                      <button onClick={() => inspect('Changes')}>
-                        <FiFileText />
-                        {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
-                        {!!patches.length && !review.truncated && <Stats files={patches} />}
-                        <span>View diff</span>
-                      </button>
-                      <button onClick={() => inspect('Checks')}>
-                        <CheckIcon className={tone} />
-                        Verification <span className={tone}>{status}</span>
-                      </button>
-                    </div>
-                    {selected.comments?.map((c, i) => (
-                      <blockquote key={i}>
-                        {c.path && (
-                          <small>
-                            {c.path}
-                            {c.line ? ' · Line ' + c.line : ''}
-                          </small>
-                        )}
-                        {c.body}
-                        <small>{c.revision === review.revision ? 'This revision' : 'Earlier revision'}</small>
-                      </blockquote>
-                    ))}
-                    {ready && (
-                      <div className="ops">
-                        <button disabled={!!dirty} onClick={() => perform('rerun')}>
-                          <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
-                        </button>
-                        {caps?.rebase &&
-                          interactive &&
-                          !local &&
-                          !dirty &&
-                          selected.commitSha &&
-                          !selected.pushed &&
-                          selected.commitRevision === review.revision && (
-                            <RebaseDialog
-                              api={api}
-                              session={selected}
-                              key={selected.id}
-                              saved={(updated) => {
-                                accept(updated);
-                                edit(undefined);
-                              }}
-                            />
-                          )}
-                        {[
-                          'comment',
-                          ...(verified && review.files?.length && selected.commitRevision !== review.revision
-                            ? ['commit']
-                            : []),
-                          ...(!selected.github &&
-                          selected.destination &&
-                          selected.commitSha &&
-                          selected.pushed !== selected.commitSha &&
-                          selected.commitRevision === review.revision &&
-                          verified
-                            ? ['push']
-                            : []),
-                          ...(interactive &&
-                          !local &&
-                          selected.checkpoints?.some((c) => c !== review.revision)
-                            ? ['restore']
-                            : []),
-                        ].map((k) => (
-                          <button
-                            key={k}
-                            onClick={() => {
-                              decision.current = selected.version;
-                              note('');
-                              anchor(undefined);
-                              confirm(k);
-                            }}
-                          >
-                            {k[0].toUpperCase() + k.slice(1)}
-                          </button>
-                        ))}
+            <div className="current-work" hidden={!pages.latest}>
+              {speech.transcript}
+              {selected?.compaction && !hasCompaction && (
+                <small
+                  className="context-progress"
+                  role="status"
+                  title={new Date(selected.compaction.at).toLocaleString()}
+                >
+                  <FiRefreshCw aria-hidden="true" />
+                  {selected.compaction.state === 'compacting'
+                    ? 'Compacting context…'
+                    : selected.compaction.state === 'compacted'
+                      ? 'Context automatically compacted'
+                      : 'Context compaction was interrupted'}
+                </small>
+              )}
+              {!!selected?.debugEvidence?.length && (
+                <details
+                  className="debug-evidence"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
+                  }}
+                >
+                  <summary>
+                    Browser evidence · {selected.debugEvidence.length}{' '}
+                    {selected.debugEvidence.length === 1 ? 'capture' : 'captures'}
+                  </summary>
+                  {selected.debugEvidence.map((item) => (
+                    <figure key={item.label}>
+                      <figcaption>
+                        {item.label} · {item.revision.slice(0, 10)}
+                      </figcaption>
+                      <img
+                        alt={item.label + ' browser snapshot'}
+                        src={'data:image/jpeg;base64,' + item.jpeg}
+                      />
+                    </figure>
+                  ))}
+                </details>
+              )}
+              {selected && (
+                <>
+                  {!reportedStop &&
+                    (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
+                      <div role="status" className={'check-state ' + tone}>
+                        <CheckIcon /> {status} {active && ' · ' + selected.message}
                       </div>
                     )}
-                    {!!caps?.ci && selected.github && selected.pushed && (
-                      <Checks key={selected.id + selected.pushed} api={api} session={selected} />
+                  {selected.routine?.kind === 'checks' &&
+                    !selected.history?.length &&
+                    !active &&
+                    selected.state !== 'blocked' &&
+                    selected.message &&
+                    selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
+                  {currentChecks && (
+                    <small className="check-hint">
+                      Revision {review.revision.slice(0, 9)} ·{' '}
+                      {review.truncated
+                        ? 'Review all changes before publishing.'
+                        : checkResult.hint || review.checks.length + ' passed'}
+                    </small>
+                  )}
+                  {issue && <p role="status">{issue[1]}</p>}
+                  {local && selected.state === 'review' && interactive && (
+                    <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
+                  )}
+                  {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
+                  {selected.state === 'blocked' &&
+                    !review &&
+                    interactive &&
+                    selected.interruptedBase &&
+                    caps?.actions?.includes('snapshot') && (
+                      <button disabled={busy} onClick={() => perform('snapshot')}>
+                        Inspect retained changes
+                      </button>
                     )}
-                    {selected.pullRequest ? (
-                      <a href={selected.pullRequest} rel="noreferrer" target="_blank">
-                        View draft PR
-                      </a>
-                    ) : selected.github && selected.commitSha ? (
-                      <small>Confirm GitHub publication in GAIA Assistant.</small>
-                    ) : null}
-                    {selected.commitSha && (
-                      <p className="muted">
-                        {selected.pushed === selected.commitSha ? 'Pushed' : 'Committed'} ·{' '}
-                        {selected.commitSha.slice(0, 12)}
-                      </p>
+                  {selected.state === 'blocked' &&
+                    review &&
+                    interactive &&
+                    caps?.actions?.includes('recover') && (
+                      <button disabled={busy} onClick={() => perform('recover')}>
+                        Verify retained checkout
+                      </button>
                     )}
-                  </>
-                )}
-              </>
-            )}
+                  {review && (
+                    <>
+                      <div className="summary">
+                        <button onClick={() => inspect('Changes')}>
+                          <FiFileText />
+                          {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
+                          {!!patches.length && !review.truncated && <Stats files={patches} />}
+                          <span>View diff</span>
+                        </button>
+                        <button onClick={() => inspect('Checks')}>
+                          <CheckIcon className={tone} />
+                          Verification <span className={tone}>{status}</span>
+                        </button>
+                      </div>
+                      {selected.comments?.map((c, i) => (
+                        <blockquote key={i}>
+                          {c.path && (
+                            <small>
+                              {c.path}
+                              {c.line ? ' · Line ' + c.line : ''}
+                            </small>
+                          )}
+                          {c.body}
+                          <small>
+                            {c.revision === review.revision ? 'This revision' : 'Earlier revision'}
+                          </small>
+                        </blockquote>
+                      ))}
+                      {ready && (
+                        <div className="ops">
+                          <button disabled={!!dirty} onClick={() => perform('rerun')}>
+                            <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
+                          </button>
+                          {caps?.rebase &&
+                            interactive &&
+                            !local &&
+                            !dirty &&
+                            selected.commitSha &&
+                            !selected.pushed &&
+                            selected.commitRevision === review.revision && (
+                              <RebaseDialog
+                                api={api}
+                                session={selected}
+                                key={selected.id}
+                                saved={(updated) => {
+                                  accept(updated);
+                                  edit(undefined);
+                                }}
+                              />
+                            )}
+                          {[
+                            'comment',
+                            ...(verified &&
+                            review.files?.length &&
+                            selected.commitRevision !== review.revision
+                              ? ['commit']
+                              : []),
+                            ...(!selected.github &&
+                            selected.destination &&
+                            selected.commitSha &&
+                            selected.pushed !== selected.commitSha &&
+                            selected.commitRevision === review.revision &&
+                            verified
+                              ? ['push']
+                              : []),
+                            ...(interactive &&
+                            !local &&
+                            selected.checkpoints?.some((c) => c !== review.revision)
+                              ? ['restore']
+                              : []),
+                          ].map((k) => (
+                            <button
+                              key={k}
+                              onClick={() => {
+                                decision.current = selected.version;
+                                note('');
+                                anchor(undefined);
+                                confirm(k);
+                              }}
+                            >
+                              {k[0].toUpperCase() + k.slice(1)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!!caps?.ci && selected.github && selected.pushed && (
+                        <Checks key={selected.id + selected.pushed} api={api} session={selected} />
+                      )}
+                      {selected.pullRequest ? (
+                        <a href={selected.pullRequest} rel="noreferrer" target="_blank">
+                          View draft PR
+                        </a>
+                      ) : selected.github && selected.commitSha ? (
+                        <small>Confirm GitHub publication in GAIA Assistant.</small>
+                      ) : null}
+                      {selected.commitSha && (
+                        <p className="muted">
+                          {selected.pushed === selected.commitSha ? 'Pushed' : 'Committed'} ·{' '}
+                          {selected.commitSha.slice(0, 12)}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
           </article>
         </div>
         {caps?.toolApprovals && selected?.approval ? (
@@ -1335,6 +1400,8 @@ function Studio({
           <Tabs
             key={id}
             pane={pane}
+            open={openTools}
+            update={setOpenTools}
             inspect={inspect}
             files={modelFiles}
             busy={busy}

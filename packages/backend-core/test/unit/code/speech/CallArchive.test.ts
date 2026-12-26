@@ -78,6 +78,27 @@ describe('Code voice archive', () => {
     assert.deepEqual(wav.subarray(44), pcm);
   });
 
+  it('pages across timestamp ties with a task-scoped cursor and no duplicate clips', () => {
+    archive.save(
+      'owner',
+      'one',
+      Array.from({ length: 181 }, (_, i) => line(String(i), 'user')),
+    );
+    const page = archive.history('owner', 'one');
+    assert.equal(page.before, '101');
+    assert.equal(page.messages.length, 80);
+    const middle = archive.history('owner', 'one', { before: page.before });
+    assert.equal(middle.before, '21');
+    assert.equal(middle.after, '100');
+    const first = archive.history('owner', 'one', { before: middle.before });
+    assert.equal(first.messages.length, 21);
+    assert.equal(first.before, undefined);
+    assert.deepEqual(archive.history('owner', 'one', { after: first.after }), middle);
+    assert.throws(() => archive.history('owner', 'two', { before: middle.before }), { status: 404 });
+    assert.throws(() => archive.history('guest', 'one', { before: middle.before }), { status: 404 });
+    assert.throws(() => archive.history('owner', 'one', { limit: '100000' }), { status: 400 });
+  });
+
   it('keeps recordings scoped to their owner and task, and removes only the deleted task', () => {
     const pcm = Buffer.from([0, 1]);
     archive.save('owner', 'one', [line('original', 'assistant', pcm)]);

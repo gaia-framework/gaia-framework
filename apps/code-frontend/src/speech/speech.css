@@ -222,7 +222,20 @@
   color: var(--hint);
   margin: 6px 0 0;
 }
+.studio .voice-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 10px 0 6px;
+}
+.studio .voice-pages button {
+  font-size: 13px;
+  color: var(--hint);
+}
 .studio .call-history {
+  text-align: start;
+  width: 100%;
   margin-block: 4px 12px;
   font-size: 14px;
   line-height: 1.5;
@@ -251,16 +264,17 @@
 .studio .call-history summary::-webkit-details-marker {
   display: none;
 }
-.studio .call-history[open] summary svg:last-child {
+.studio .past-calls .call-history {
+  margin-block: 0 4px;
+}
+.studio .call-history[open] > summary svg:last-child {
   transform: rotate(90deg);
 }
 .studio .call-slot {
   flex: none;
 }
 .studio .call-history [role='log'] {
-  margin: 4px 0 0 6px;
-  padding-inline-start: 14px;
-  border-inline-start: 2px solid var(--edge);
+  margin: 4px 0 0;
 }
 .studio .call-line {
   margin: 10px 0;
@@ -348,15 +362,6 @@
   .studio .answer-actions button {
     min-height: 40px;
     min-width: 40px;
-  }
-}
-@container (max-width:450px) {
-  .studio .composer .turn-settings {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-  .studio .composer .composer-buttons {
-    gap: 4px;
   }
 }
 .studio .call-panel .voice-text {

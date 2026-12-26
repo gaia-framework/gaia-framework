@@ -61,9 +61,10 @@ export class CodeSpeechClient {
     return this.read<{ closed: boolean }>('/code/voice/stop', { id });
   }
 
-  history(session: string, signal: AbortSignal) {
-    return this.read<{ messages: CallLine[] }>(
-      '/code/voice/history?sessionId=' + encodeURIComponent(session),
+  history(session: string, signal: AbortSignal, position?: { before: string } | { after: string }) {
+    const query = new URLSearchParams({ sessionId: session, limit: '80', ...position });
+    return this.read<{ messages: CallLine[]; before?: string; after?: string }>(
+      '/code/voice/history?' + query,
       undefined,
       { signal },
     );

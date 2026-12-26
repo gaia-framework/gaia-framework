@@ -173,7 +173,7 @@ export class CodeSpeech {
     const task = id ? this.host.read(owner, id) : undefined;
     if (path !== '/voice/start') {
       requireCode(task && id);
-      if (path === '/voice/history') return this.archive.history(owner, id);
+      if (path === '/voice/history') return this.archive.history(owner, id, req.query);
       if (path === '/voice/replay') return this.archive.replay(owner, id, field(body.id, 64));
     }
     const selection = {
@@ -191,7 +191,7 @@ export class CodeSpeech {
     if (path === '/speech/read') {
       requireCode(task && id);
       requireCode(Number.isSafeInteger(body.turn) && body.turn >= 0);
-      const answer = task.history[body.turn]?.summary;
+      const answer = this.host.journal.turns.at(task, body.turn)?.summary;
       requireCode(answer, 'This reply is not available.', 404);
       const parts = speechParts(answer);
       const part = body.part ?? 0;
@@ -210,7 +210,7 @@ export class CodeSpeech {
         const result = await synthesize(owner, parts[part], selection, controller.signal);
         await recheck();
         requireCode(
-          this.host.read(owner, id).history[body.turn]?.summary === answer,
+          this.host.journal.turns.at(this.host.read(owner, id), body.turn)?.summary === answer,
           'This answer changed.',
           409,
         );
