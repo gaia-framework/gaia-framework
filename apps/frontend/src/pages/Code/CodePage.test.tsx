@@ -184,6 +184,85 @@ test('keeps an unfinished clarification through approvals and sends only the int
   expect(screen.getByRole('textbox')).toHaveValue('');
 });
 
+test('groups drafts, retains local edits over speech and submits only after reviewing all items', async () => {
+  const request = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({}));
+  const api = new CodeClient({ request });
+  const refresh = vi.fn();
+  const items = ['Which time zone?', 'Which weekdays?', 'Which format?'].map((text, index) => ({
+    text,
+    id: String(index),
+    options: index === 0 ? ['UTC', 'Local'] : [],
+  }));
+  const question = { id: 'group', text: 'Grouped questions', options: [], items };
+  const props = { api, id: 'calendar', refresh, question };
+  const button = (name: string) => screen.getByRole('button', { name });
+  const { rerender, unmount } = render(<TaskRequests {...props} />);
+  fireEvent.click(button('UTC'));
+  fireEvent.click(button('Next'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Weekends' } });
+  const voice = { ...question, items: [items[0], { ...items[1], draft: 'Friday' }, items[2]] };
+  rerender(<TaskRequests {...props} question={voice} />);
+  expect(screen.getByRole('textbox')).toHaveValue('Weekends');
+  fireEvent.click(button('Use voice draft'));
+  expect(screen.getByRole('textbox')).toHaveValue('Friday');
+  fireEvent.click(button('Next'));
+  fireEvent.click(button('Review'));
+  expect(button('Submit all')).toBeDisabled();
+  fireEvent.click(button('Edit question 3: Which format?'));
+  fireEvent.click(button('Skip'));
+  fireEvent.click(button('Edit question 2: Which weekdays?'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Saturday' } });
+  unmount();
+  const { rerender: replace } = render(<TaskRequests {...props} question={voice} />);
+  expect(screen.getByText('Saturday')).toBeVisible();
+  expect(screen.getByText('Skipped')).toBeVisible();
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(button('Submit all'));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    questionId: 'group',
+    answers: [
+      { id: '0', answer: 'UTC' },
+      { id: '1', answer: 'Saturday' },
+      { id: '2', skip: true },
+    ],
+  });
+  replace(<TaskRequests {...props} question={{ ...question, id: 'next' }} />);
+  expect(screen.getByRole('textbox')).toHaveValue('');
+});
+
+test('follows a voice draft, keeps the focused editor and retains replies after a failed submission', async () => {
+  const request = vi.fn(async () => Response.json({ error: 'Try again' }, { status: 409 }));
+  const api = new CodeClient({ request });
+  const refresh = vi.fn();
+  const props = { api, id: 'voice-flow', refresh, callMount: vi.fn() };
+  const items = ['Which time zone?', 'Which format?'].map((text, index) => ({
+    id: String(index),
+    text,
+    options: [],
+  }));
+  const question = { id: 'voice-group', text: 'Questions', options: [], items };
+  const { rerender } = render(<TaskRequests {...props} question={question} />);
+  const first = { ...items[0], draft: 'UTC' };
+  rerender(<TaskRequests {...props} question={{ ...question, items: [first, items[1]] }} />);
+  expect(screen.getByText('2 of 2')).toHaveTextContent('Question 2 of 2');
+  const editor = screen.getByRole('textbox');
+  editor.focus();
+  const second = { ...items[1], draft: 'Brief' };
+  rerender(<TaskRequests {...props} question={{ ...question, items: [first, second] }} />);
+  expect(editor).toHaveFocus();
+  fireEvent.change(editor, { target: { value: 'Detailed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+  expect(screen.getByText(/include your typed edits/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Submit all' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm');
+  expect(request).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.getByText('Detailed')).toBeVisible();
+  expect(screen.getByText('UTC')).toBeVisible();
+});
+
 test('offers the full question only when needed and retains the reply across expansion', () => {
   let resize = () => {};
   const disconnect = vi.fn();

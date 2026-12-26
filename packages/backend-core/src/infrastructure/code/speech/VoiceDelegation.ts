@@ -2,11 +2,10 @@ import { randomInt } from 'node:crypto';
 import { CodeError, field, requireCode, type Task } from '../../../modules/code/domain/Session.js';
 import { sessionPermissions } from '../CodeApproval.js';
 import type { CodeHost } from '../CodeHost.js';
+import { questionCommand, VoiceQuestions, type QuestionCommand } from './VoiceQuestions.js';
 
-type Command = {
-  kind: 'task' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
-  value: string;
-};
+type Instruction = 'task' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
+type Command = QuestionCommand | { [K in Instruction]: { kind: K; value: string } }[Instruction];
 type Verify = () => Promise<void>;
 type Pending = { id: string; phrase: string; expires: number };
 
@@ -14,6 +13,8 @@ type Pending = { id: string; phrase: string; expires: number };
 // Never let a provider's tool request, assistant reply or repository text act as consent.
 export function voiceCommand(text: string): Command | undefined {
   const input = text.trim();
+  const group = questionCommand(input);
+  if (group) return group;
   const confirmation = /^(confirm|cancel)[\s,.]+instruction[.!]?$/i.exec(input);
   if (confirmation)
     return { kind: confirmation[1].toLowerCase() === 'confirm' ? 'confirm' : 'cancel', value: '' };
@@ -134,12 +135,18 @@ export class VoiceDelegation {
   private pending?: Pending;
   private proposed?: {
     instruction: Command;
+    cursor: number;
     expires: number;
     question?: string;
     attempt?: string;
     permissions?: string;
   };
   private questionId?: string;
+  private readonly questions = new VoiceQuestions();
+
+  questionCursor() {
+    return this.questions.cursor;
+  }
   private state?: string;
   private progress?: string;
   private lastUpdate = 0;
@@ -205,13 +212,8 @@ export class VoiceDelegation {
       }
     } else this.pending = undefined;
 
-    if (row.question && row.question.id !== this.questionId) {
-      notices.push(
-        'The coding agent asks: ' +
-          row.question.text.slice(0, 500) +
-          ' Say Code answer followed by your reply.',
-      );
-    }
+    const notice = this.questions.observe(row.question);
+    if (notice) notices.push(notice);
     this.questionId = row.question?.id;
     if (this.state && this.state !== row.state && row.state !== 'running') notices.push(voiceStatus(row));
     this.state = row.state;
@@ -235,27 +237,31 @@ export class VoiceDelegation {
     return notices.join(' ');
   }
 
-  async handle(input: Command, requestId: string, check: Verify, verify: Verify) {
+  async handle(input: Command, requestId: string, check: Verify, verify: Verify, cursor = this.questionCursor()) {
     let command = input;
     let confirmed: typeof this.proposed;
+    if (cursor !== this.questionCursor() && !['approve', 'reject', 'task', 'status', 'cancel'].includes(input.kind)) {
+      return 'The question changed. Say Code status before answering again.';
+    }
     if (input.kind === 'confirm' || input.kind === 'cancel') {
       confirmed = this.proposed;
       this.proposed = undefined;
       if (!confirmed || Date.now() >= confirmed.expires) return 'There is no current instruction to confirm.';
       if (input.kind === 'cancel') return 'Instruction discarded.';
       command = confirmed.instruction;
-    } else if (this.confirmInput && (input.kind === 'task' || input.kind === 'answer')) {
+    } else if (this.confirmInput && (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit')) {
       // Duplex can drop the beginning or end of a phrase. Never dispatch its
       // transcript on the same utterance, even in an Auto session.
       this.proposed = undefined;
       const row = this.task ? this.host.read(this.owner, this.task) : undefined;
-      if (input.kind === 'answer' && (!row?.question || row.question.id !== this.questionId)) {
+      if (input.kind !== 'task' && (!row?.question || row.question.id !== this.questionId)) {
         return 'No matching open question.';
       }
       if (input.value.length > 600)
         return 'Please type this longer instruction so you can review it before sending.';
       this.proposed = {
         instruction: input,
+        cursor,
         question: row?.question?.id,
         attempt: row?.attempt,
         permissions: JSON.stringify(row?.permissions),
@@ -263,7 +269,7 @@ export class VoiceDelegation {
       };
       return (
         'Check what I heard. “' +
-        input.value +
+        (input.kind === 'submit' ? 'Submit all voice answers' : input.value) +
         '” Say confirm instruction to send it or cancel instruction to discard it.'
       );
     }
@@ -271,10 +277,12 @@ export class VoiceDelegation {
     if (command.kind === 'status') {
       if (!id) return 'No task yet. Say Code task followed by your instructions.';
       const row = host.read(owner, id);
+      this.questionId = row.question?.id;
+      this.questions.observe(row.question);
       return (
         voiceStatus(row) +
         (row.approval ? ' Approval needed on screen.' : '') +
-        (row.question ? ' The agent asks: ' + row.question.text.slice(0, 500) : '')
+        (row.question ? ' ' + this.questions.current(row.question) : '')
       );
     }
 
@@ -286,6 +294,7 @@ export class VoiceDelegation {
           requireCode(
             Date.now() < confirmed.expires &&
               confirmed.attempt === row?.attempt &&
+              confirmed.cursor === this.questionCursor() &&
               confirmed.question === row?.question?.id &&
               confirmed.permissions === JSON.stringify(row?.permissions),
             'Request changed.',
@@ -324,12 +333,19 @@ export class VoiceDelegation {
           );
           return command.kind === 'approve' ? 'Approved this one request.' : 'Rejected this request.';
         }
-        if (command.kind === 'answer') {
+        if (command.kind !== 'task') {
           requireCode(
             row?.question && row.question.id === this.questionId,
             'No matching open question.',
             409,
           );
+          if (row.question.items) {
+            if (command.kind === 'confirm' || command.kind === 'cancel') {
+              return 'No matching instruction.';
+            }
+            return this.questions.handle(command, row.question, host, owner, row.id);
+          }
+          if (command.kind !== 'answer') return 'This is a single question. Say Code answer followed by your reply.';
           host.updateConversation(owner, row.id, 'answer', {
             questionId: this.questionId,
             answer: command.value,

@@ -1,4 +1,5 @@
 import { clearTabEdits } from '../tabDraft';
+import { clearQuestionDrafts } from '@gaia-framework/code-preview-client/react';
 import { InterruptedDraft } from '../drafts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
@@ -147,6 +148,7 @@ export function Access({
   const login = useCallback((t: string) => {
     if (!t) {
       clearTabEdits(sessionStorage);
+      clearQuestionDrafts();
       sessionStorage.removeItem('code-selection');
       history.replaceState(null, '', location.pathname);
     }

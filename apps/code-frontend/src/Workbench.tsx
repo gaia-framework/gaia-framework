@@ -762,7 +762,7 @@ function Studio({
       if (!id && !dirty) pick(task, true);
       refreshNow();
     },
-    finish: refreshNow,
+    refreshTask: refreshNow,
   });
   const { playing, stop } = speech.sound;
   useEffect(() => {
@@ -1176,6 +1176,7 @@ function Studio({
         {selected && (
           <TaskRequests
             key={selected.id}
+            callMount={speech.inCall ? speech.mountReader : undefined}
             api={api}
             id={selected.id}
             icon={<FiHelpCircle />}

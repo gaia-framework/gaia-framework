@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSummary } from './CodeClient';
+import { QuestionGroup } from './questions/QuestionGroup';
 
 type Props = {
   api: CodeClient;
@@ -9,9 +10,19 @@ type Props = {
   icon?: React.ReactNode;
   hidden?: boolean;
   alternate?: React.ReactNode;
+  callMount?: (node: HTMLDivElement | null) => void;
 };
 
-export function QuestionCard({ api, id, question, refresh, icon, hidden, alternate }: Props) {
+export function QuestionCard(props: Props) {
+  const { question } = props;
+  return question.items?.length ? (
+    <QuestionGroup {...props} items={question.items} groupId={question.id} />
+  ) : (
+    <SingleQuestion {...props} />
+  );
+}
+
+function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, callMount }: Props) {
   const [value, edit] = useState('');
   const [pending, lock] = useState(false);
   const [problem, warn] = useState('');
@@ -167,6 +178,7 @@ export function QuestionCard({ api, id, question, refresh, icon, hidden, alterna
         setExpanded(false);
       }}
     >
+      {callMount && <div ref={callMount} />}
       {form}
     </dialog>
   );

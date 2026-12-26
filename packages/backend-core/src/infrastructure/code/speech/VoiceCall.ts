@@ -20,7 +20,7 @@ export class VoiceCall implements AudioSink {
   private buffered = 0;
   private readonly recording = new ReplyAudio();
   private previous?: { sequence: number; fingerprint: string; response: Batch };
-  private commands: Array<{ id: string; text: string }> = [];
+  private commands: Array<{ id: string; text: string; cursor: number }> = [];
   private observing = 0;
   private archiving = 0;
   private busy = false;
@@ -59,7 +59,7 @@ export class VoiceCall implements AudioSink {
     if (!bridge || this.done || !this.connected || this.busy) return;
     this.busy = true;
     try {
-      for (const { id, text } of this.commands.splice(0)) {
+      for (const { id, text, cursor } of this.commands.splice(0)) {
         const command = voiceCommand(text);
         if (this.done) continue;
         if (!command) {
@@ -73,7 +73,7 @@ export class VoiceCall implements AudioSink {
           }
           continue;
         }
-        const receipt = await bridge.handle(command, id, check, verify);
+        const receipt = await bridge.handle(command, id, check, verify, cursor);
         if (!this.done) this.announce(receipt);
         this.observing = 0;
       }
@@ -155,7 +155,7 @@ export class VoiceCall implements AudioSink {
       this.delegation &&
       (voiceCommand(message.text) || needsVoiceRetry(message.text))
     )
-      this.commands.push({ id: message.id, text: message.text });
+      this.commands.push({ id: message.id, text: message.text, cursor: this.delegation.questionCursor() });
     this.archiving += pcm?.length ?? 0;
     if (this.archiving > maxClip * 2) return this.end(true);
     this.records.push({ message, pcm });

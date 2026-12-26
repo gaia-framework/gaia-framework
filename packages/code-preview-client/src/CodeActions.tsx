@@ -4,6 +4,7 @@ import { WorkflowPanel } from './WorkflowPanel';
 import './code-actions.css';
 
 export { QuestionCard } from './QuestionCard';
+export { clearQuestionDrafts } from './questions/answers';
 export { ApprovalCard } from './ApprovalCard';
 export { TaskRequests } from './TaskRequests';
 export { TurnPopover, ModelPicker } from './ModelPicker';

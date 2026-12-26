@@ -21,6 +21,8 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CodeHost } from '../../../src/infrastructure/code/CodeHost.js';
+import { voiceCommand, VoiceDelegation } from '../../../src/infrastructure/code/speech/VoiceDelegation.js';
+import { workspaceGroup } from '../../../src/infrastructure/code/WorkspaceQuestion.js';
 import { LocalRepository } from '../../../src/infrastructure/code/LocalRepository.js';
 import { Journal, digest } from '../../../src/modules/code/infrastructure/Journal.js';
 import { Repository } from '../../../src/modules/code/infrastructure/Repository.js';
@@ -420,6 +422,225 @@ describe('Managed Code session', function () {
       await tool('ask', '["A","A"]');
       assert.deepEqual(host.read('alice', row.id).question?.options, ['A']);
       assert.equal(row.state, 'running');
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  const prompts = [
+    { text: 'Which time zone?', options: ['Event', 'Local'] },
+    { text: 'Start of the week?' },
+    { text: 'Which test file?' },
+  ];
+
+  function groupFixture() {
+    const host = conversationHost();
+    Object.assign(row, {
+      actor: 'agent',
+      run: 'run',
+      conversation: 'conversation',
+      attempt: 'attempt',
+      state: 'running',
+    });
+    const job = { row, repo: host.repository(row), abort: new AbortController(), side: false };
+    host['jobs'].set('conversation', job);
+    host['jobs'].set(row.id, job);
+    host.journal.save(row);
+    const tool = (action: string, content = '') =>
+      host['executeWorkspace']({
+        actor: 'agent',
+        conversation: 'conversation',
+        runId: 'run',
+        args: { action, content, path: '', revision: '' },
+      });
+    return { host, tool, job };
+  }
+
+  it('accepts one complete ordered group and ignores replays, partial replies and unknown IDs', async () => {
+    const { host, tool, job } = groupFixture();
+    try {
+      const content = JSON.stringify(prompts);
+      job.side = true;
+      await assert.rejects(tool('askGroup', content), /Questions unavailable/);
+      job.side = false;
+      await tool('askGroup', content);
+      const group = host.read('alice', row.id).question!;
+      assert.equal(group.items?.length, 3);
+      assert.partialDeepStrictEqual(await tool('askGroup', content), { accepted: true });
+      assert.partialDeepStrictEqual(await tool('ask', 'Other?'), { accepted: false });
+      assert.partialDeepStrictEqual(await tool('askGroup', JSON.stringify(prompts.slice(1))), {
+        accepted: false,
+      });
+      const [first, second, third] = group.items!;
+      const answers = [
+        { id: first.id, answer: 'Event' },
+        { id: second.id, skip: true },
+        { id: third.id, answer: 'calendar.test.ts' },
+      ];
+      const submit = (body: object) =>
+        host.updateConversation('alice', row.id, 'answer', { questionId: group.id, ...body });
+      for (const invalid of [
+        { answer: 'Only one' },
+        { skip: true },
+        { answers, answer: 'ambiguous' },
+        { answers, questionId: 'old' },
+        { answers: answers.slice(0, 2) },
+        { answers: [answers[0], answers[0], answers[2]] },
+        { answers: [...answers].reverse() },
+        { answers: [{ id: first.id, answer: ' ' }, ...answers.slice(1)] },
+        { answers: [{ ...answers[0], skip: true }, ...answers.slice(1)] },
+      ])
+        assert.throws(() => submit(invalid));
+      assert.deepEqual(host.read('alice', row.id).question, group);
+      assert.equal(row.history[0].clarifications, undefined);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      submit({ answers });
+      assert.throws(() => submit({ answers }));
+      assert.equal(host.read('alice', row.id).history[0].clarifications?.length, 3);
+      assert.deepEqual(await tool('pollAnswer'), {
+        status: 'answered',
+        answers: [
+          { question: prompts[0].text, answer: 'Event' },
+          { question: prompts[1].text, skipped: true },
+          { question: prompts[2].text, answer: 'calendar.test.ts' },
+        ],
+      });
+      assert.deepEqual(await tool('pollAnswer'), { status: 'none' });
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('restores voice drafts, lets users correct them and requires an explicit group submission', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      await tool('askGroup', JSON.stringify(prompts));
+      const read = () => host.read('alice', row.id);
+      let call = new VoiceDelegation(host, 'alice', row.id);
+      const say = (text: string, cursor = call.questionCursor()) =>
+        call.handle(
+          voiceCommand(text)!,
+          'receipt',
+          async () => {},
+          async () => {},
+          cursor,
+        );
+      assert.match(call.observe(read()), /Question 1 of 3/);
+      const old = call.questionCursor();
+      assert.match(await say('Code answer Local'), /Question 2 of 3/);
+      assert.match(await say('Code answer Local', old), /question changed/);
+      assert.match(await say('Code submit answers'), /skip every/);
+      assert.equal(read().question?.items?.[1].draft, undefined);
+      call = new VoiceDelegation(host, 'alice', row.id);
+      assert.match(call.observe(read()), /Question 2 of 3/);
+      assert.match(await say('Code skip question'), /Question 3 of 3/);
+      assert.match(await say('Code answer calendar.test.ts'), /submit answers/);
+      assert.match(await say('Code question one'), /Question 1 of 3/);
+      assert.match(await say('Code answer Event'), /1. Event/);
+      assert.match(await say('Code review answers'), /2. Skipped/);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      assert.equal(row.history[0].clarifications, undefined);
+      assert.match(await say('Code submit answers.'), /Submitted all 3/);
+      assert.equal(read().question, undefined);
+      assert.deepEqual(
+        read().history[0].clarifications?.map((reply) => reply.answer),
+        ['Event', undefined, 'calendar.test.ts'],
+      );
+      assert.partialDeepStrictEqual(await tool('pollAnswer'), { status: 'answered' });
+      assert.deepEqual(await tool('pollAnswer'), { status: 'none' });
+      assert.equal(voiceCommand('Please code submit answers'), undefined);
+      assert.equal(voiceCommand('Code submit answers then publish'), undefined);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('binds duplex confirmations to the exact question and drafts the caller heard', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
+      const read = () => host.read('alice', row.id);
+      const call = new VoiceDelegation(host, 'alice', row.id, undefined, true);
+      const say = (text: string) =>
+        call.handle(
+          voiceCommand(text)!,
+          'receipt',
+          async () => {},
+          async () => {},
+        );
+
+      call.observe(read());
+      assert.match(await say('Code answer Local'), /confirm instruction/);
+      assert.match(await say('Code next question'), /Question 2 of 2/);
+      assert.match(await say('Confirm instruction'), /Could not confirm/);
+      assert.equal(read().question?.items?.[1].draft, undefined);
+      await say('Code previous question');
+      await say('Code answer Event');
+      assert.match(await say('Confirm instruction'), /Draft saved/);
+      await say('Code skip question');
+      assert.match(await say('Code submit answers'), /confirm instruction/);
+      const group = read().question!;
+      host.draftSpokenAnswer('alice', row.id, group.id, group.items![0].id, 'Local');
+      assert.match(await say('Confirm instruction'), /Could not confirm/);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      assert.match(call.observe(read()), /Local/);
+      await say('Code submit answers');
+      await say('Cancel instruction');
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      await say('Code submit answers');
+      assert.match(await say('Confirm instruction'), /Submitted all 2/);
+      assert.equal(read().history[0].clarifications?.[0].answer, 'Local');
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('starts only one follow-up for a late group and none for an entirely skipped group', async () => {
+    const host = conversationHost();
+    const starts: string[] = [];
+    host['perform'] = async (_job, prompt) => {
+      starts.push(prompt ?? '');
+    };
+    try {
+      for (const skip of [true, false]) {
+        const group = workspaceGroup(prompts)!;
+        const current = host.read('alice', row.id);
+        current.question = group;
+        host.journal.save(current);
+        const body = {
+          questionId: group.id,
+          answers: group.items!.map(({ id }, i) =>
+            skip || i !== 1 ? { id, skip: true } : { id, answer: 'Monday' },
+          ),
+        };
+        host.updateConversation('alice', row.id, 'answer', body);
+        assert.throws(() => host.updateConversation('alice', row.id, 'answer', body));
+        assert.equal(starts.length, skip ? 0 : 1);
+      }
+      assert.match(starts[0], /Start of the week/);
+      assert.match(starts[0], /Monday/);
+      assert.doesNotMatch(host.read('alice', row.id).history.at(-1)!.prompt, /Start of the week/);
+      const job = host['jobs'].get(row.id)!;
+      assert.equal(job.reply, undefined);
+      Object.assign(job.row, { actor: 'agent', run: 'run', conversation: 'conversation' });
+      host['jobs'].set('conversation', job);
+      const poll = () =>
+        host['executeWorkspace']({
+          actor: 'agent',
+          conversation: 'conversation',
+          runId: 'run',
+          args: { action: 'pollAnswer', content: '', path: '', revision: '' },
+        });
+      assert.deepEqual(await poll(), {
+        status: 'answered',
+        answers: [
+          { question: prompts[0].text, skipped: true },
+          { question: prompts[1].text, answer: 'Monday' },
+          { question: prompts[2].text, skipped: true },
+        ],
+      });
+      assert.deepEqual(await poll(), { status: 'none' });
+      assert.equal(starts.length, 1);
     } finally {
       host.journal.close();
     }

@@ -1,8 +1,42 @@
 import assert from 'node:assert/strict';
-import { workspaceQuestion } from '../../../src/infrastructure/code/WorkspaceQuestion.js';
+import { workspaceGroup, workspaceQuestion } from '../../../src/infrastructure/code/WorkspaceQuestion.js';
 
 describe('Workspace clarification delivery', () => {
   const text = 'Which format, brief or detailed?';
+
+  it('accepts two to five distinct questions and assigns fresh IDs without trusting supplied state', () => {
+    for (const length of [2, 3, 4, 5]) {
+      const input = Array.from({ length }, (_, i) => ({
+        id: 'provided',
+        text: 'Question ' + i + '?',
+        draft: 'provided',
+        skipped: true,
+        options: ['One', 'One', 'Two'],
+      }));
+      const group = workspaceGroup(JSON.stringify(input))!;
+      assert.equal(new Set([group.id, ...group.items!.map((item) => item.id)]).size, length + 1);
+      for (const [index, item] of group.items!.entries()) {
+        assert.notEqual(item.id, 'provided');
+        assert.deepEqual(item, { id: item.id, text: input[index].text, options: ['One', 'Two'] });
+      }
+    }
+  });
+
+  it('rejects an invalid group as a whole', () => {
+    const first = { text: 'What time?' };
+    const six = Array.from({ length: 6 }, (_, i) => ({ text: String(i) }));
+    for (const input of [
+      [],
+      [first],
+      six,
+      '[',
+      [first, null],
+      [first, { text: '' }],
+      [first, { text: 'what    TIME?' }],
+      [first, { text: 'x'.repeat(1001) }],
+    ])
+      assert.equal(workspaceGroup(input), undefined);
+  });
 
   it('accepts a question delivered in the path slot without inventing choices', () => {
     assert.deepEqual(workspaceQuestion('', text), { text, options: [] });

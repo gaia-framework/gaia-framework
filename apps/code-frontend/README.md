@@ -4,7 +4,11 @@ This React client uses a scoped Code pairing from GAIA Assistant. The API and th
 
 ## Questions and task names
 
-The coding agent can ask a question while continuing independent work. Each task can have one open question at a time. Choose a suggestion or type your own reply and press **Send**. A question stays open when you switch tasks. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+The coding agent can ask one question or a group of two to five independent questions while continuing other work. Each task can have one open request for clarification. For a single question, choose a suggestion or type a reply and press **Send**. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+
+For a group, use **Back** and **Next** to move between questions. Each has its own draft. Choose **Skip** for any item you want to leave unanswered. **Review** lets you edit any response before **Submit all** sends the whole set. If the run finishes first, your answers start one follow-up. Skipping every item closes the group without starting a follow-up.
+
+During a call, say **Code answer** followed by a reply, or **Code skip question**. A spoken draft advances to the next open question and stays with the task if you hang up. Say **Code question two** to edit a reply, **Code review answers** to hear the drafts, and **Code submit answers** to send the spoken set. For a mix of spoken and typed drafts, use **Submit all** on the device where you typed. The web app keeps unsent edits in the current browser tab when session storage is available.
 
 If a tool also needs a decision, use **View question** and **View approval** to switch between the two requests. Your unfinished reply stays in the question field while you review the action. Sending a reply leaves the tool approval pending.
 

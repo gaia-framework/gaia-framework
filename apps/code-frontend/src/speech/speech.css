@@ -177,6 +177,7 @@
   width: auto;
 }
 .studio .call-panel {
+  container: voice / inline-size;
   flex: none;
   max-height: min(310px, 41dvh);
   overflow-y: auto;
@@ -413,6 +414,80 @@
   color: var(--red);
   background: color-mix(in srgb, var(--red) 12%, transparent);
 }
+
+.studio .call-bar button.call-icon {
+  padding: 0;
+  width: 40px;
+  justify-content: center;
+  border-color: transparent;
+}
+
+.studio .call-bar button.call-icon[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--bg);
+}
+
+.studio .voice-commands {
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(600px, 80dvh);
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 18px;
+  color: var(--ink);
+  background: var(--side);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+  text-align: start;
+  font-size: 14px;
+}
+
+.studio .voice-commands > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+.studio .voice-commands dl {
+  margin-block: 8px 14px;
+}
+
+.studio .voice-commands dt {
+  font-weight: 500;
+}
+
+.studio .voice-commands dd,
+.studio .voice-commands p {
+  margin: 0 0 9px;
+  color: var(--hint);
+  font-size: 13px;
+}
+
+@container voice (max-width: 350px) {
+  .studio .call-bar {
+    gap: 4px;
+  }
+
+  .studio .call-bar .end-call span {
+    display: none;
+  }
+
+  .studio .call-bar button.end-call {
+    padding: 0;
+    width: 40px;
+    justify-content: center;
+  }
+}
+
+@media (pointer: coarse) {
+  .studio .call-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 580px) {
   .studio .speech-fields {
     grid-template-columns: 1fr;
@@ -435,11 +510,13 @@
     min-width: 40px;
   }
 }
+
 .studio .call-panel .voice-text {
   display: flex;
   gap: 8px;
   padding-top: 12px;
 }
+
 .studio .call-panel .voice-text input {
   min-width: 0;
   flex: 1;

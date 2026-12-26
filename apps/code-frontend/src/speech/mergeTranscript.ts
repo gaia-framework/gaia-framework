@@ -53,13 +53,18 @@ export function transcriptGroups(saved: CallLine[], incoming: CallLine[]) {
       } else if (!line.clip && isTaskStatus(line)) {
         receipts.set(key, rows.length);
       } else if (line.clip) {
-        const index = receipts.get(key);
+        // Some providers quote the complete status when reading it back.
+        // Prefer an exact match and preserve any quotes within the message.
+        const quoted =
+          (key.startsWith('"') && key.endsWith('"')) || (key.startsWith('“') && key.endsWith('”'));
+        const match = quoted && !receipts.has(key) ? key.slice(1, -1).trim() : key;
+        const index = receipts.get(match);
         if (index !== undefined) {
           const original = rows[index];
           const delay = Date.parse(line.at) - Date.parse(original.at);
           if (delay >= 0 && delay <= 60000) {
             rows[index] = { ...original, id: line.id, clip: true };
-            receipts.delete(key);
+            receipts.delete(match);
             continue;
           }
         }

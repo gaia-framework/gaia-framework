@@ -10,11 +10,12 @@ type Props = {
   question?: CodeSummary['question'];
   refresh: () => void;
   icon?: ReactNode;
+  callMount?: (node: HTMLDivElement | null) => void;
 };
 
-// A task can have one open question and a separate request for permission.
+// A clarification group and a separate permission request can coexist.
 // Keep both mounted so a permission request never discards an unsent reply.
-export function TaskRequests({ api, id, approval, question, refresh, icon }: Props) {
+export function TaskRequests({ api, id, approval, question, refresh, icon, callMount }: Props) {
   const [selected, select] = useState<{ approval: string; question: string }>();
   const focusSwitch = useRef(false);
   const switchButton = useRef<HTMLButtonElement>(null);
@@ -60,6 +61,7 @@ export function TaskRequests({ api, id, approval, question, refresh, icon }: Pro
           id={id}
           icon={icon}
           question={question}
+          callMount={callMount}
           refresh={refresh}
           hidden={!showQuestion}
           alternate={showQuestion && toggle}

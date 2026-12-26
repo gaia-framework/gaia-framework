@@ -36,6 +36,27 @@ test('replayed history merges an identical spoken update without losing its clip
   assert.equal(transcriptGroups([saved], [{ ...clip, at: '2026-12-26T08:05:00Z' }])[0].length, 2);
 });
 
+test('matches a quoted voice receipt once without hiding corrections or different text', () => {
+  const at = '2026-12-26T08:00:00Z';
+  const status = { id: 'status', speaker: 'assistant', at, kind: 'status', text: 'Code · Draft saved.' };
+  const clip = { id: 'spoken', speaker: 'assistant', at, kind: 'speech', clip: true };
+  for (const text of ['"Draft saved."', '“Draft saved.”']) {
+    const spoken = { ...clip, text };
+    const again = { ...spoken, id: 'next' };
+    assert.deepEqual(transcriptGroups([status], [spoken, again]), [
+      [{ ...status, id: clip.id, clip: true }, again],
+    ]);
+    const quoted = { ...status, id: 'quoted', text: 'Code · ' + text };
+    assert.deepEqual(transcriptGroups([status, quoted], [spoken]), [
+      [status, { ...quoted, id: clip.id, clip: true }],
+    ]);
+  }
+  for (const text of ['“Draft saved."', '“Draft saved.” Please check.', '"Draft skipped."']) {
+    const spoken = { ...clip, text };
+    assert.deepEqual(transcriptGroups([status], [spoken]), [[status, spoken]]);
+  }
+});
+
 const voices = [
   { id: 'sky', label: 'Sky' },
   { id: 'sea', label: 'Sea' },

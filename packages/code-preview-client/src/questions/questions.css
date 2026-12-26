@@ -1,0 +1,214 @@
+:is(.studio, .code-grid) .agent-question.question-group {
+  --question-edge: var(--edge, var(--bs-border-color));
+  --question-muted: var(--hint, var(--bs-secondary-color));
+  --question-accent: var(--accent, var(--bs-primary));
+  --question-paper: var(--bg, var(--bs-body-bg));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(58dvh, 540px);
+  min-height: 0;
+}
+
+.agent-question.question-group .group-toolbar,
+.agent-question.question-group .group-footer,
+.question-group :is(.group-skip, .group-conflict) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.agent-question.question-group .group-toolbar strong {
+  font-weight: 600;
+  font-size: 13px;
+  margin-inline-end: auto;
+}
+
+.agent-question.question-group :is(.group-toolbar, .group-footer) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.agent-question.question-group .group-toolbar button:last-child {
+  width: 32px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.agent-question.question-group .group-toolbar button:last-child:hover {
+  background: var(--question-paper);
+}
+
+.agent-question.question-group .group-footer .group-primary {
+  margin-inline-start: auto;
+  font-weight: 600;
+  color: var(--question-paper);
+  background: var(--question-accent);
+  border-color: var(--question-accent);
+}
+
+.code-grid .agent-question.question-group .group-footer .group-primary {
+  color: white;
+}
+
+.question-group .group-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px;
+  scrollbar-width: thin;
+  border-radius: 8px;
+}
+
+.question-group .group-body:focus-visible {
+  outline: 2px solid var(--question-accent);
+  outline-offset: -2px;
+}
+
+.agent-question.question-group .group-body textarea {
+  font: inherit;
+  line-height: 1.4;
+  padding: 9px 11px;
+  border: 1px solid var(--question-edge);
+  border-radius: 12px;
+  background: var(--question-paper);
+  color: inherit;
+  resize: vertical;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  min-height: 42px;
+  field-sizing: content;
+  max-height: max(80px, 16dvh);
+}
+
+.agent-question.question-group .group-body button {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 13px;
+}
+
+.agent-question.question-group .group-body .group-review {
+  display: grid;
+  height: auto;
+  min-height: max-content;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: start;
+  width: 100%;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--question-paper);
+}
+
+.question-group .group-review span:first-child,
+.question-group .group-body small,
+.question-group .group-skip {
+  color: var(--question-muted);
+}
+
+.question-group .group-review span:nth-child(2) {
+  color: var(--question-accent);
+}
+
+.question-group .group-review span:last-child {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.code-grid .group-dialog {
+  width: min(640px, calc(100% - 16px));
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  background: var(--bs-body-bg);
+  color: inherit;
+}
+
+.code-grid .group-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+:is(.studio, .code-grid) .group-dialog .agent-question.question-group {
+  max-height: calc(100dvh - 20px);
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  .agent-question.question-group :is(.group-toolbar, .group-footer, .group-body) button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-height: 640px) {
+  .studio main > .agent-question.question-group {
+    max-height: max(154px, calc(100dvh - 164px));
+    padding: 6px 10px;
+    gap: 4px;
+  }
+}
+
+@media (max-height: 480px) {
+  @container conversation (min-width: 420px) {
+    .studio main > .agent-question.question-group {
+      max-height: max(154px, calc(100dvh - 118px));
+    }
+    .studio main > .question-group .group-body {
+      gap: 6px;
+      line-height: 1.35;
+    }
+  }
+}
+
+/* On a short screen, keep the question above one shared row of controls.
+   Leave the separate approval switch on its own line when it is present. */
+@media (max-height: 380px) {
+  @container conversation (min-width: 310px) {
+    .studio main > .agent-question.question-group:not(:has(.request-switch)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) auto;
+      gap: 2px 4px;
+      padding: 4px 8px;
+    }
+
+    .studio main > .question-group:not(:has(.request-switch)) .group-body {
+      grid-area: 1 / 1 / 2 / -1;
+      gap: 6px;
+      line-height: 1.35;
+    }
+
+    .studio main > .question-group :is(.group-footer, .group-toolbar) {
+      gap: 4px;
+    }
+
+    .studio main > .question-group .group-footer button {
+      padding-inline: 9px;
+    }
+  }
+
+  @container conversation (310px <= width < 410px) {
+    .studio main > .question-group:not(:has(.request-switch)) .group-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+}

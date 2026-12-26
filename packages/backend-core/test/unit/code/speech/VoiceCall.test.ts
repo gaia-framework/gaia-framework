@@ -137,6 +137,7 @@ describe('Code voice exchange', () => {
 
   it('only dispatches finalized user commands once, never assistant output or ambient discussion', async () => {
     const bridge = sinon.createStubInstance(VoiceDelegation);
+    bridge.questionCursor.returns(3);
     bridge.handle.resolves('Follow-up queued.');
     const device = connect(bridge);
     call.ready();
@@ -159,6 +160,7 @@ describe('Code voice exchange', () => {
       records[3].message.id,
       allowed,
       allowed,
+      3,
     );
     sinon.assert.calledOnceWithExactly(device.notify, 'Follow-up queued.');
     assert.equal(records.at(-1)?.message.text, 'Code · Follow-up queued.');

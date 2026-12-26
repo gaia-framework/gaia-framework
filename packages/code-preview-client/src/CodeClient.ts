@@ -154,6 +154,7 @@ export interface CodeCapabilities {
   projects?: boolean;
   renameSessions?: boolean;
   questions?: boolean;
+  groupedQuestions?: boolean;
   toolApprovals?: boolean;
   sessionPermissions?: boolean;
   linkedChecks?: boolean;
@@ -187,7 +188,7 @@ export interface CodeSummary {
     createdAt: string;
     tools: { name: string; summary: string; detail?: string }[];
   };
-  question?: { id: string; text: string; options: string[] };
+  question?: { id: string; text: string; options: string[]; items?: QuestionItem[] };
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
@@ -303,6 +304,16 @@ async function signInReason(response: Response): Promise<CodeSignInReason | unde
 
 import { CodeSpeechClient } from './speech/CodeSpeechClient';
 export * from './speech/CodeSpeechClient';
+
+export type QuestionItem = {
+  id: string;
+  text: string;
+  options: string[];
+  draft?: string;
+  skipped?: boolean;
+};
+
+export type GroupAnswer = { id: string } & ({ answer: string } | { skip: true });
 
 export class CodeClient {
   readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
@@ -439,6 +450,10 @@ export class CodeClient {
   answer(id: string, questionId: string, answer: string | null) {
     const body = answer === null ? { questionId, skip: true } : { questionId, answer };
     return this.read<CodeSession>(sessionPath(id) + '/answer', body);
+  }
+
+  answerGroup(id: string, questionId: string, answers: GroupAnswer[]) {
+    return this.read<CodeSession>(sessionPath(id) + '/answer', { questionId, answers });
   }
 
   queue(

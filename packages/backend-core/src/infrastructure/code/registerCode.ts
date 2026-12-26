@@ -334,6 +334,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             version: 1,
             canPair: !token,
             questions: true,
+            groupedQuestions: true,
             toolApprovals: true,
             sessionPermissions: !!token,
             renameSessions: true,

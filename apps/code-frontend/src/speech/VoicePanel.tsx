@@ -1,6 +1,15 @@
-import { useContext, useState, useEffect, useRef } from 'react';
+import { useContext, useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { FiMic, FiMicOff, FiHeadphones, FiPhoneOff, FiMessageSquare, FiSettings, FiX } from 'react-icons/fi';
+import {
+  FiHelpCircle,
+  FiMic,
+  FiMicOff,
+  FiHeadphones,
+  FiPhoneOff,
+  FiMessageSquare,
+  FiSettings,
+  FiX,
+} from 'react-icons/fi';
 import type { CallLine, VoiceTarget, VoiceChoice } from '@gaia-framework/code-preview-client';
 import { SpeechContext } from './AnswerActions';
 import { VoiceSession } from './VoiceSession';
@@ -8,6 +17,7 @@ import { providerLabel } from './Preferences';
 
 type Props = {
   workspace: HTMLDivElement | null;
+  reader?: HTMLDivElement | null;
   choice?: VoiceChoice;
   modelName?: string;
   voiceName?: string;
@@ -24,6 +34,7 @@ type Props = {
 
 export function VoicePanel({
   workspace,
+  reader,
   choice,
   modelName,
   voiceName,
@@ -38,6 +49,7 @@ export function VoicePanel({
   allowText,
 }: Props) {
   const sound = useContext(SpeechContext)!;
+  const guideId = useId();
   const [input, setInput] = useState('');
   const [typing, type] = useState(false);
   const [state, status] = useState<'idle' | 'connecting' | 'live' | 'finishing'>('idle');
@@ -53,9 +65,10 @@ export function VoicePanel({
   const idle = state === 'idle';
   const provider = choice && providerLabel(choice.provider);
   const model = choice && (modelName || choice.model);
-  const modelLabel = model && provider && !model.toLowerCase().startsWith(provider.toLowerCase())
-    ? provider + ' · ' + model
-    : model;
+  const modelLabel =
+    model && provider && !model.toLowerCase().startsWith(provider.toLowerCase())
+      ? provider + ' · ' + model
+      : model;
   const onCreate = useRef(created);
   onCreate.current = created;
 
@@ -148,7 +161,11 @@ export function VoicePanel({
             <FiHeadphones aria-hidden="true" />
             <div>
               <b>{title}</b>
-              <span>{choice ? modelLabel + ' · ' + (voiceName || choice.voice) : 'Choose a calling model in Settings'}</span>
+              <span>
+                {choice
+                  ? modelLabel + ' · ' + (voiceName || choice.voice)
+                  : 'Choose a calling model in Settings'}
+              </span>
             </div>
             <button type="button" className="icon" onClick={settings} aria-label="Voice settings">
               <FiSettings />
@@ -158,8 +175,7 @@ export function VoicePanel({
             </button>
           </div>
           <div>
-            Say <b>“Code task”</b> to give instructions, <b>“Code status”</b> for updates or{' '}
-            <b>“Code answer”</b> to reply.
+            Say <b>“Code task”</b> to give instructions or <b>“Code status”</b> for updates.
           </div>
           <p>
             {provider || 'Your voice provider'} receives audio and recent task context. The task saves
@@ -199,11 +215,68 @@ export function VoicePanel({
             : idle
               ? pending
                 ? 'Loading voices…'
-                : warning ? 'Call unavailable' : choice ? 'Ready when you are' : 'Setup needed'
+                : warning
+                  ? 'Call unavailable'
+                  : choice
+                    ? 'Ready when you are'
+                    : 'Setup needed'
               : state === 'finishing'
                 ? 'Finishing playback…'
                 : 'Connecting…'}
         </span>
+        {(live || idle) && (
+          <>
+            <button
+              type="button"
+              className="call-icon"
+              aria-label="Voice commands"
+              title="Voice commands"
+              popoverTarget={guideId}
+            >
+              <FiHelpCircle />
+            </button>
+            <div
+              id={guideId}
+              popover="auto"
+              className="voice-commands"
+              role="region"
+              aria-label="Voice commands"
+            >
+              <div>
+                <strong>Voice commands</strong>
+                <button
+                  className="call-icon"
+                  type="button"
+                  aria-label="Close voice commands"
+                  popoverTarget={guideId}
+                  popoverTargetAction="hide"
+                >
+                  <FiX />
+                </button>
+              </div>
+              <dl>
+                <dt>Code task …</dt>
+                <dd>Start work or queue a follow-up.</dd>
+                <dt>Code status</dt>
+                <dd>Hear progress and pending requests.</dd>
+                <dt>Code answer …</dt>
+                <dd>Send a single reply or save one draft in a group.</dd>
+              </dl>
+              <strong>Grouped questions</strong>
+              <dl>
+                <dt>Code question two</dt>
+                <dd>Jump by number, or say “Code next question” or “Code previous question”.</dd>
+                <dt>Code skip question</dt>
+                <dd>Mark this question as skipped.</dd>
+                <dt>Code review answers</dt>
+                <dd>Check your spoken drafts.</dd>
+                <dt>Code submit answers</dt>
+                <dd>Send all spoken drafts and skips together.</dd>
+              </dl>
+              <p>Made edits on screen? Use Submit all there to include them. Approvals are separate.</p>
+            </div>
+          </>
+        )}
         {idle ? (
           <button
             className="primary"
@@ -219,6 +292,7 @@ export function VoicePanel({
               <button
                 type="button"
                 aria-label="Type in call"
+                className="call-icon"
                 title="Type in call"
                 aria-expanded={typing}
                 onClick={() => type(!typing)}
@@ -230,6 +304,7 @@ export function VoicePanel({
               <button
                 type="button"
                 aria-label={muted ? 'Unmute' : 'Mute'}
+                className="call-icon"
                 title={muted ? 'Unmute' : 'Mute'}
                 disabled={openingMic}
                 onClick={toggleMicrophone}
@@ -239,6 +314,8 @@ export function VoicePanel({
             )}
             <button
               className="end-call"
+              aria-label="End call"
+              title="End call"
               type="button"
               onClick={() => {
                 active.current?.close();
@@ -246,7 +323,7 @@ export function VoicePanel({
               }}
             >
               <FiPhoneOff />
-              End call
+              <span>End call</span>
             </button>
           </>
         )}
@@ -254,6 +331,7 @@ export function VoicePanel({
     </section>
   );
 
-  // Keep the transport mounted when the workspace covers the conversation.
-  return workspace ? createPortal(controls, workspace) : controls;
+  // Move only the controls when a modal reader or the workspace covers the conversation.
+  const destination = !idle && reader ? reader : workspace;
+  return destination ? createPortal(controls, destination) : controls;
 }

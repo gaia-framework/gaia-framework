@@ -21,7 +21,7 @@ type Options = {
   logout: () => void;
   selectModel: (value: string) => void;
   newTask?: VoiceTarget;
-  finish: () => void;
+  refreshTask: () => void;
   follow: (id: string) => void;
   showLatest: () => void;
   disabled: boolean;
@@ -33,6 +33,7 @@ export function useSpeech(options: Options) {
   const key = 'code.speech.v1.' + scope;
   const [panel, show] = useState<'settings' | 'call' | 'call-settings'>();
   const [workspace, mount] = useState<HTMLDivElement | null>(null);
+  const [reader, mountReader] = useState<HTMLDivElement | null>(null);
   const [catalog, update] = useState<SpeechOptions>();
   const [pending, loading] = useState(false);
   const [saved, edit] = useState<Preferences>({});
@@ -137,7 +138,7 @@ export function useSpeech(options: Options) {
   function finish() {
     stop();
     show(undefined);
-    if (opened) options.finish();
+    if (opened) options.refreshTask();
   }
 
   function closeSettings() {
@@ -148,6 +149,7 @@ export function useSpeech(options: Options) {
     sound,
     inCall: opened,
     mount,
+    mountReader,
     transcript:
       (id || opened) && (catalog || incoming.length) ? (
         <Transcript
@@ -160,6 +162,7 @@ export function useSpeech(options: Options) {
     inline: opened && (
       <VoicePanel
         workspace={workspace}
+        reader={reader}
         choice={saved.calls}
         allowText={callModel?.textInput}
         modelName={callModel?.label}
@@ -172,7 +175,11 @@ export function useSpeech(options: Options) {
           target.current = task;
           options.follow(task);
         }}
-        line={(line) => receive((previous) => [...previous.slice(-79), line])}
+        line={(line) => {
+          receive((previous) => [...previous.slice(-79), line]);
+          // Task receipts include saved replies and skips, even after the run has finished.
+          if (line.kind === 'status') options.refreshTask();
+        }}
         finish={finish}
         settings={() => {
           stop();

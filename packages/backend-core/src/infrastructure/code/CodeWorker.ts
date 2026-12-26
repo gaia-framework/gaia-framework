@@ -29,13 +29,15 @@ export function repositoryTool(execute: Execute): ToolSpec {
           description:
             'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
             'In an interactive main task, use progress for brief user-facing milestones in content while you continue working. Do not include internal reasoning, source code or sensitive data. ' +
-            'For ask, put one nonblocking question in content. Set path to an empty string or a JSON array of up to five suggested answers. Each task can have one open question. Continue independent work, then use pollAnswer before asking another question, dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
+            'For ask, put one nonblocking question in content. Set path to an empty string or a JSON array of up to five suggested answers. ' +
+            'For 2–5 independent clarifications needed together, use askGroup once. Set content to a JSON array, e.g. [{"text":"Which region?","options":["East","West"]},{"text":"Which format?"}]. Use at most five short choices per question. Ask dependent questions separately after their prerequisites. ' +
+            'Only one question or group can be open per task. After asking, continue independent work and call pollAnswer once before dependent edits or report. Group answers arrive together in answers, including skips. If a follow-up already contains the answers, use them directly. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
           parameters: {
             type: 'object',
             properties: {
               action: {
                 type: 'string',
-                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'pollAnswer', 'progress', 'report'],
+                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'askGroup', 'pollAnswer', 'progress', 'report'],
               },
               path: { type: 'string' },
               content: { type: 'string' },

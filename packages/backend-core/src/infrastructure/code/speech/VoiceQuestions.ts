@@ -1,0 +1,153 @@
+import {
+  requireCode,
+  type PendingQuestion,
+  type QuestionItem,
+} from '../../../modules/code/domain/Session.js';
+import type { CodeHost } from '../CodeHost.js';
+
+const actions = {
+  'skip question': 'skip',
+  'next question': 'next',
+  'previous question': 'previous',
+  'repeat question': 'repeat',
+  'review answers': 'review',
+  'submit answers': 'submit',
+} as const;
+type GroupAction = (typeof actions)[keyof typeof actions] | 'go';
+export type QuestionCommand = { kind: GroupAction; value: string };
+
+export function questionCommand(input: string): QuestionCommand | undefined {
+  const match = /^(?:gaia[\s,]+)?code[\s,:.-]+([a-z]+)[\s,:.-]+([a-z]+|[1-5])[.!]?$/i.exec(input);
+  if (!match) return;
+  const phrase = (match[1] + ' ' + match[2]).toLowerCase();
+  if (Object.hasOwn(actions, phrase)) return { kind: actions[phrase as keyof typeof actions], value: '' };
+
+  if (match[1].toLowerCase() !== 'question') return;
+  const value = match[2].toLowerCase();
+  const words = ['one', 'two', 'three', 'four', 'five'];
+  const number = words.indexOf(value) + 1 || Number(value);
+  if (number >= 1 && number <= 5) return { kind: 'go', value: String(number) };
+}
+
+function resolved(item: QuestionItem) {
+  return item.skipped || !!item.draft;
+}
+
+function review(items: QuestionItem[]) {
+  const open = items.findIndex((item) => !resolved(item));
+  const summary = items
+    .map((item, i) => {
+      const answer = item.skipped ? 'Skipped' : item.draft || 'Unanswered';
+      return i + 1 + '. ' + answer + (/[.?!]$/.test(answer) ? '' : '.');
+    })
+    .join(' ');
+  const next =
+    open < 0
+      ? 'Say Code submit answers to send these voice drafts, or Code question followed by a number to edit.'
+      : 'Say Code question ' + (open + 1) + ' to continue.';
+  if (summary.length > 730) {
+    return 'Review your longer voice drafts on screen before sending. ' + next;
+  }
+  return 'Voice drafts. ' + summary + ' ' + next;
+}
+
+// The cursor belongs to one call. Only confirmed voice drafts are saved
+// with the question. Navigating never grants a tool permission or sends data.
+export class VoiceQuestions {
+  private position = 0;
+  private snapshot?: string;
+  private generation = 0;
+
+  get cursor() {
+    return this.generation;
+  }
+
+  observe(question?: PendingQuestion) {
+    const key = question && JSON.stringify(question);
+    if (this.snapshot === key) return '';
+    this.snapshot = key;
+    this.generation++;
+    this.position = 0;
+    if (!question) return '';
+    if (question.items) {
+      const first = question.items.findIndex((item) => !resolved(item));
+      if (first < 0) return review(question.items);
+      this.position = first;
+    }
+    return this.current(question);
+  }
+
+  current(question: PendingQuestion) {
+    const items = question.items;
+    if (!items) return 'The coding agent asks: ' + question.text + ' Say Code answer followed by your reply.';
+    const item = items[this.position];
+    if (!item) return review(items);
+    const choices = item.options.length ? ' Options include ' + item.options.join(', ') + '.' : '';
+    const saved = item.skipped ? ' Skipped.' : item.draft ? ' A draft is saved.' : '';
+    return (
+      'Question ' +
+      (this.position + 1) +
+      ' of ' +
+      items.length +
+      '. ' +
+      item.text +
+      choices +
+      saved +
+      ' Say Code answer followed by your reply, or Code skip question.'
+    );
+  }
+
+  handle(
+    command: QuestionCommand | { kind: 'answer'; value: string },
+    question: PendingQuestion,
+    host: CodeHost,
+    owner: string,
+    task: string,
+  ) {
+    const items = question.items;
+    requireCode(items && this.snapshot === JSON.stringify(question), 'Question changed.', 409);
+    if (command.kind === 'review') return review(items);
+    if (command.kind === 'submit') {
+      if (!items.every(resolved)) return 'Answer or skip every question first. ' + review(items);
+      host.updateConversation(owner, task, 'answer', {
+        questionId: question.id,
+        answers: items.map(({ id, draft, skipped }) =>
+          skipped ? { id, skip: true } : { id, answer: draft },
+        ),
+      });
+      this.observe(undefined);
+      return 'Submitted all ' + items.length + ' responses to the coding agent.';
+    }
+    if (command.kind === 'answer' || command.kind === 'skip') {
+      const item = items[this.position];
+      if (!item) return review(items);
+      const updated = host.draftSpokenAnswer(
+        owner,
+        task,
+        question.id,
+        item.id,
+        command.kind === 'skip' ? null : command.value,
+      );
+      this.snapshot = JSON.stringify(updated);
+      this.generation++;
+      const drafts = updated.items!;
+      const remaining = drafts.findIndex((item, i) => i > this.position && !resolved(item));
+      const next = remaining < 0 ? drafts.findIndex((item) => !resolved(item)) : remaining;
+      this.position = next < 0 ? items.length : next;
+      const result = command.kind === 'skip' ? 'Skipped. ' : 'Draft saved. ';
+      return result + this.current(updated);
+    }
+
+    const target =
+      command.kind === 'go'
+        ? Number(command.value) - 1
+        : this.position + (command.kind === 'next' ? 1 : command.kind === 'previous' ? -1 : 0);
+    if (target < 0 || target >= items.length) {
+      if (command.kind === 'next' || command.kind === 'repeat') return review(items);
+      return 'Choose a question from 1 to ' + items.length + '.';
+    }
+    this.position = target;
+    this.generation++;
+    return this.current(question);
+  }
+}

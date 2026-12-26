@@ -77,11 +77,26 @@ export type Review = {
 
 export type SessionPermissions = { debug: boolean; autoApprove: boolean };
 
+export type QuestionItem = {
+  id: string;
+  text: string;
+  options: string[];
+  draft?: string;
+  skipped?: boolean;
+};
+
+export type PendingQuestion = {
+  id: string;
+  text: string;
+  options: string[];
+  items?: QuestionItem[];
+};
+
 export type Task = {
   permissions?: SessionPermissions;
   // Pinned to the operator list at consent. Never silently broaden an existing session.
   autoApprovalScope?: string[];
-  question?: { id: string; text: string; options: string[] };
+  question?: PendingQuestion;
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
