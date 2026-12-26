@@ -1,6 +1,7 @@
 import { memo, type RefObject } from 'react';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
-import { TurnActivity, TurnText } from '@gaia-framework/code-preview-client/react';
+import { AnswerActions } from '../speech/AnswerActions';
+import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   api: CodeClient;
@@ -21,7 +22,6 @@ export const ConversationTurns = memo(function ConversationTurns({
 }: Props) {
   return (
     <>
-      {' '}
       {history.map((turn, i) => (
         <div
           className="conversation-turn"
@@ -36,6 +36,7 @@ export const ConversationTurns = memo(function ConversationTurns({
             activity={turn.activity}
             model={turn.model ?? model}
             reasoningEffort={turn.reasoningEffort}
+            actionsBelow={!!turn.summary}
             summary={turn.summary}
             message={i === history.length - 1 ? message : undefined}
           />
@@ -46,9 +47,21 @@ export const ConversationTurns = memo(function ConversationTurns({
             </blockquote>
           ))}
           {turn.summary && (
-            <p className="agent-answer">
-              <TurnText text={turn.summary} />
-            </p>
+            <>
+              <p className="agent-answer">
+                <TurnText text={turn.summary} />
+              </p>
+              <div className="code-run answer-actions" role="group" aria-label="Assistant response">
+                <AnswerActions id={id} turn={i} text={turn.summary} />
+                <RunInspector
+                  sessionId={id}
+                  api={api}
+                  activity={turn.activity}
+                  model={turn.model ?? model}
+                  reasoningEffort={turn.reasoningEffort}
+                />
+              </div>
+            </>
           )}
         </div>
       ))}

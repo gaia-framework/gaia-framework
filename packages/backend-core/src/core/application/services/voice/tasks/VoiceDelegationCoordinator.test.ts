@@ -3850,13 +3850,19 @@ describe('Voice task recovery after audio teardown', () => {
     sinon.assert.notCalled(s.messages.save);
   });
 
-  for (const [transport, expectedKind] of [['websocket', 'commentary'], ['webrtc', 'reply']] as const) {
-    it(`speaks one reviewed typed answer over ${transport} without starting a Run or replaying on recovery`, async () => {
+  for (const [transport, modelId, expectedKind] of [
+    ['websocket', 'openai:gpt-live-1.1', 'commentary'],
+    ['websocket', 'openai:gpt-live-1.2', 'reply'],
+    ['webrtc', 'openai:gpt-live-1.1', 'reply'],
+    ['webrtc', 'openai:gpt-live-1.2', 'reply']
+  ] as const) {
+    it(`speaks one reviewed typed answer on ${modelId} over ${transport} without starting a Run or replaying on recovery`, async () => {
       const clock = sandbox.useFakeTimers();
       const s = fixture('awaiting_context');
 
       s.session.status = 'active';
       s.session.clientTransport = transport;
+      s.session.modelId = modelId;
       s.records()[0].epoch = 2;
       s.records()[0].providerDelegationId = 'gaia-text:typed-command';
       s.runs.getRun.resolves(null);

@@ -10,6 +10,7 @@ type Props = ActivitySource & {
   reasoningEffort?: string;
   message?: string;
   summary?: string;
+  actionsBelow?: boolean;
 };
 
 // Keep activity inert. Render short spans of emphasis and code without parsing
@@ -146,7 +147,7 @@ function RunDuration({ activity }: { activity: CodeActivity }) {
   );
 }
 
-function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Props) {
+export function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -396,7 +397,7 @@ export function TurnActivity(props: Props) {
   return <RunActivity key={props.activity?.id} {...props} />;
 }
 
-function RunActivity({ activity, message, summary, model, ...source }: Props) {
+function RunActivity({ activity, message, summary, model, actionsBelow, ...source }: Props) {
   const live = activity?.status === 'running';
   const [expanded, expand] = useState(false);
   const entries = activity?.entries ?? [];
@@ -428,7 +429,7 @@ function RunActivity({ activity, message, summary, model, ...source }: Props) {
             <DisclosureChevron open={expanded} />
           </button>
         )}
-        <Inspector activity={activity} model={model} summary={summary} {...source} />
+        {!actionsBelow && <Inspector activity={activity} model={model} summary={summary} {...source} />}
       </div>
       {live && !expanded && !latest?.operation && (
         <div role="status" className="code-live-text">

@@ -51,6 +51,8 @@ export type Config = {
   coordinatorCluster?: string;
   runTimeoutSeconds?: number;
   sessionAutoApproveTools?: string[];
+  speech?: boolean;
+  speechProviders?: string[];
   accessRenewalSeconds?: number;
   targets: Grant[];
 };

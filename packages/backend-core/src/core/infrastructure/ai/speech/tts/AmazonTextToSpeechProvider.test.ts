@@ -19,7 +19,7 @@ describe('Amazon speech provider configuration', () => {
     config.getString.withArgs('ai.speech.providers.polly.region').returns('us-east-1');
     const logger = sandbox.createStubInstance(WinstonLoggerService);
 
-    return { config, provider: new AmazonTextToSpeechProvider(logger, config) };
+    return { config, logger, provider: new AmazonTextToSpeechProvider(logger, config) };
   }
 
   it('can be constructed without AWS configuration and omits unavailable engines', () => {
@@ -28,6 +28,31 @@ describe('Amazon speech provider configuration', () => {
     assert.equal(provider.id, 'amazon');
     assert.deepEqual(provider.getModels(), []);
     sinon.assert.notCalled(config.getString);
+  });
+
+  it('does not initiate discovery with a region alone or incomplete credentials', async () => {
+    const { config, logger, provider } = fixture();
+    const list = sandbox.stub(Polly.prototype, 'describeVoices');
+    config.getOptionalString.withArgs('ai.speech.providers.polly.region').returns('us-east-1');
+    for (const key of [undefined, '', '   ', 'test-key']) {
+      config.getOptionalString.withArgs('ai.speech.providers.polly.accessKeyId').returns(key);
+      assert.deepEqual(await provider.listVoices(), { name: 'amazon', voices: [] });
+    }
+    sinon.assert.notCalled(list);
+    sinon.assert.notCalled(logger.error);
+  });
+
+  it('includes later pages and rejects a repeated continuation without returning a partial list', async () => {
+    const { config, logger, provider } = fixture();
+    config.getOptionalString.returns('configured');
+    const list = sandbox.stub(Polly.prototype, 'describeVoices');
+    list.onFirstCall().resolves({ Voices: [{ Name: 'First' }], NextToken: 'next' });
+    list.onSecondCall().resolves({ Voices: [{ Name: 'Second' }] });
+    assert.deepEqual((await provider.listVoices()).voices.map((voice) => voice.name), ['First', 'Second']);
+    assert.deepEqual(list.secondCall.args[0], { NextToken: 'next' });
+    list.resolves({ Voices: [{ Name: 'Partial' }], NextToken: 'stuck' });
+    assert.deepEqual((await provider.listVoices()).voices, []);
+    sinon.assert.calledOnce(logger.error);
   });
 
   it('still passes the requested voice, engine and cancellation signal to Polly', async () => {

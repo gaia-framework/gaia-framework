@@ -2,6 +2,8 @@
 
 This local development preview supports a combined host or distributed processes with one Code owner. Keep it off public endpoints. The Calendar acceptance host is a separate test harness.
 
+For paired clients, see [speech settings, voice commands and task approvals](gaia-code-speech.md).
+
 ## Enable a managed checkout
 
 1. Use a combined GAIA backend with normal human sign-in and a configured coding model. The host needs Git and Docker. Keep the backend under an independent OS account with access to only the approved source, private data directory and test destination. Protect that directory like the repository. It contains source, prompts, diffs, terminal command receipts and logs.

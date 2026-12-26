@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { choose, bytes, preferences, savePreferences } from '../src/speech/Preferences.ts';
+import { callGroups, isTaskStatus, mergeTranscript, transcriptText } from '../src/speech/mergeTranscript.ts';
+
+test('receipts cannot take another call’s clip and provider speech cannot impersonate status', () => {
+  const at = '2026-01-01T01:00:00Z';
+  const receipt = {
+    id: 'one',
+    speaker: 'assistant',
+    text: 'Code · Started',
+    at,
+    callId: 'a',
+    kind: 'status',
+  };
+  const reply = { ...receipt, kind: 'speech', callId: 'b', text: 'Started', id: 'two', clip: true };
+  const ordinary = { ...receipt, kind: 'speech', id: 'three' };
+  const lines = mergeTranscript([receipt, reply], [ordinary]);
+
+  assert.deepEqual(callGroups(lines), [[receipt, ordinary], [reply]]);
+  assert.equal(isTaskStatus(ordinary), false);
+  assert.equal(transcriptText(ordinary), 'Code · Started');
+  assert.equal(transcriptText(receipt), 'Started');
+});
+
+test('replayed history merges an identical spoken update without losing its clip or a separate decision', () => {
+  const at = '2026-12-26T08:00:00Z';
+  const saved = { id: '1', speaker: 'assistant', at, text: 'Code · Approved this one request.' };
+  const clip = { id: '2', speaker: 'assistant', at, clip: true, text: 'Approved this one request.' };
+  const other = { ...clip, id: '3', text: 'Rejected this request.' };
+  const user = { ...saved, speaker: 'user', id: '4' };
+  const result = mergeTranscript([saved, clip], [saved, clip, other, user]);
+
+  assert.deepEqual(result, [{ ...saved, id: '2', clip: true }, other, user]);
+  assert.equal(mergeTranscript([saved], [{ ...clip, at: '2026-12-26T08:05:00Z' }]).length, 2);
+});
+import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
+
+const voices = [
+  { id: 'sky', label: 'Sky' },
+  { id: 'sea', label: 'Sea' },
+];
+const models = [
+  { provider: 'first', model: 'a', label: 'A', voices, defaultVoice: 'sea' },
+  { provider: 'second', model: 'b', label: 'B', voices: [voices[0]], defaultVoice: 'sky' },
+];
+
+test('speech selections keep the chosen provider without retaining an incompatible voice', () => {
+  assert.deepEqual(choose(models), { provider: 'first', model: 'a', voice: 'sea' });
+  assert.deepEqual(choose(models, { provider: 'second', model: 'removed', voice: 'sea' }), {
+    provider: 'second',
+    model: 'b',
+    voice: 'sky',
+  });
+  assert.equal(choose([]), undefined);
+  assert.equal(choose(models, { provider: 'unavailable', model: 'a', voice: 'sky' }), undefined);
+});
+
+test('changing coding preferences keeps a disabled voice provider unavailable after reload', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => store.get(key), setItem: (key, data) => store.set(key, data) },
+  });
+  try {
+    const calls = choose([models[1]]);
+    savePreferences('device', { calls });
+    const limited = { calls: [models[0]], tts: models };
+    const current = preferences('device', limited);
+    assert.equal(current.calls, undefined);
+    savePreferences('device', { ...current, codingModel: 'new' });
+    assert.equal(preferences('device', limited).calls, undefined);
+    assert.deepEqual(preferences('device', { ...limited, calls: models }).calls, calls);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('places late speech before its answer and associates a spoken status despite reflow', () => {
+  const at = '2026-01-01T01:00:01Z';
+  const receipt = {
+    id: 'one',
+    speaker: 'assistant',
+    text: 'Code · Result:\nPassed',
+    at,
+    callId: 'a',
+    kind: 'status',
+  };
+  const reply = { ...receipt, kind: 'speech', text: 'Result: Passed', id: 'two', clip: true };
+  const user = {
+    ...receipt,
+    kind: 'speech',
+    text: 'Code status',
+    speaker: 'user',
+    id: 'three',
+    at: '2026-01-01T01:00:00Z',
+  };
+  const [group] = callGroups(mergeTranscript([receipt, reply], [user]));
+  assert.deepEqual(group, [user, { ...receipt, clip: true, id: 'two' }]);
+});
+
+test('matches a delayed recording across statuses but never across a new speaker turn', () => {
+  const first = {
+    id: 's', callId: 'call', at: '2026-01-01T01:00:00Z', kind: 'status',
+    speaker: 'assistant', text: 'Code · Started',
+  };
+  const next = { ...first, id: 't', text: 'Code · In progress' };
+  const clip = {
+    ...first, kind: 'speech', text: 'Started', id: 'audio', clip: true, at: '2026-01-01T01:00:04Z',
+  };
+  const user = { ...first, speaker: 'user', kind: 'speech', id: 'u', at: '2026-01-01T01:00:02Z' };
+  assert.deepEqual(mergeTranscript([first, next], [clip]), [{ ...first, id: 'audio', clip: true }, next]);
+  assert.deepEqual(mergeTranscript([first, next, clip], [user]), [first, next, user, clip]);
+  const different = { ...user, speaker: 'assistant', text: 'Another reply', clip: true };
+  assert.deepEqual(mergeTranscript([first, different], [clip]), [first, different, clip]);
+});
+
+test('decode signed little endian PCM samples without changing the data', () => {
+  const raw = new Int16Array([-32768, -1, 0, 1, 32767]);
+  assert.deepEqual(new Int16Array(bytes(Buffer.from(raw.buffer).toString('base64')).buffer), raw);
+});
+
+test('voice delegation scopes creation and follow-ups to different targets', async () => {
+  const sent = [];
+  const api = new CodeSpeechClient(async (path, body) => {
+    sent.push({ path, body });
+    return { id: 'test' };
+  });
+  const profile = choose(models);
+  const newTask = { targetId: 'one', model: 'coding', permissions: { debug: true, autoApprove: false } };
+  await api.start({ newTask }, profile);
+  await api.start({ sessionId: 'prior' }, profile);
+  assert.deepEqual(sent, [
+    { path: '/code/voice/start', body: { ...profile, newTask, delegate: true } },
+    { path: '/code/voice/start', body: { ...profile, sessionId: 'prior', delegate: true } },
+  ]);
+});
+
+test('replay requests the exact recorded answer, read aloud selects the saved turn and segment', async () => {
+  const controller = new AbortController();
+  const sent = [];
+  const api = new CodeSpeechClient(async (path, body, { signal }) => {
+    assert.equal(signal, controller.signal);
+    sent.push({ path, body });
+    return {};
+  });
+  const profile = choose(models);
+  await api.replay('s', 'clip', controller.signal);
+  await api.synthesize('s', 8, 2, profile, controller.signal);
+  assert.deepEqual(sent, [
+    { path: '/code/voice/replay', body: { sessionId: 's', id: 'clip' } },
+    { path: '/code/speech/read', body: { sessionId: 's', turn: 8, part: 2, ...profile } },
+  ]);
+});

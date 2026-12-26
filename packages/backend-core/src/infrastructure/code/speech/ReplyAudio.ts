@@ -1,0 +1,60 @@
+// The live provider sends continuous 24 kHz PCM16, including while the
+// user is thinking. Preserve every non-zero sample and all internal pauses.
+// Store only a short lead and tail, without changing live playback timing.
+const bytesPerSecond = 48_000;
+const padding = bytesPerSecond * 0.12;
+export const maxClip = bytesPerSecond * 180;
+
+export class ReplyAudio {
+  private chunks: Buffer[] = [];
+  private size = 0;
+  private silence = 0;
+
+  append(pcm: Buffer) {
+    if (this.size > maxClip) return;
+
+    let first = 0;
+    while (first < pcm.length && pcm[first] === 0) first++;
+    if (first === pcm.length) {
+      this.silence = Math.min(maxClip + 1, this.silence + first);
+      return;
+    }
+
+    // Include both bytes of the first and last audible sample.
+    first -= first % 2;
+    let end = pcm.length;
+    while (pcm[end - 1] === 0) end--;
+    end += end % 2;
+
+    const gap = this.silence + first;
+    const prefix = this.size ? gap : Math.min(gap, padding);
+    this.size += prefix + end - first;
+    if (this.size > maxClip) {
+      this.chunks = [];
+      return;
+    }
+
+    if (prefix) this.chunks.push(Buffer.alloc(prefix));
+    this.chunks.push(pcm.subarray(first, end));
+    this.silence = pcm.length - end;
+  }
+
+  take() {
+    if (!this.chunks.length) {
+      this.clear();
+      return;
+    }
+
+    const tail = Math.min(this.silence, padding, maxClip - this.size);
+    if (tail) this.chunks.push(Buffer.alloc(tail));
+    const pcm = Buffer.concat(this.chunks, this.size + tail);
+    this.clear();
+    return pcm;
+  }
+
+  clear() {
+    this.chunks = [];
+    this.size = 0;
+    this.silence = 0;
+  }
+}

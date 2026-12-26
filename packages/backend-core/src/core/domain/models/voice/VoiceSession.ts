@@ -97,8 +97,8 @@ export interface VoiceRtcPlaybackReport {
 export interface VoiceSessionRecord extends VoiceIdentity {
   clientTransport?: 'websocket' | 'webrtc';
   mediaGeneration?: number;
-  /** Persist the replay scope at admission so recovery does not depend on today's provider catalog. */
-  assistantRecordingScope?: 'session' | 'message';
+  /** Pin the worker's replay policy at admission. Off disables both worker archives and full-call capture. */
+  assistantRecordingScope?: 'session' | 'message' | 'off';
   fullCallRecordingEnabled?: boolean;
   /** Omitted inherits conversation/assistant tools; an empty array explicitly disables selected tools. */
   tools?: ToolReference[];

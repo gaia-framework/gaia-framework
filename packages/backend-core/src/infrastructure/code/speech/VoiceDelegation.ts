@@ -1,0 +1,395 @@
+import { randomInt } from 'node:crypto';
+import { CodeError, field, requireCode, type Task } from '../../../modules/code/domain/Session.js';
+import { sessionPermissions } from '../CodeApproval.js';
+import type { CodeHost } from '../CodeHost.js';
+
+type Command = {
+  kind: 'task' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
+  value: string;
+};
+type Verify = () => Promise<void>;
+type Pending = { id: string; phrase: string; expires: number };
+
+// Only finalized user speech (or explicit typed input) can issue commands.
+// Never let a provider's tool request, assistant reply or repository text act as consent.
+export function voiceCommand(text: string): Command | undefined {
+  const input = text.trim();
+  const confirmation = /^(confirm|cancel)[\s,.]+instruction[.!]?$/i.exec(input);
+  if (confirmation)
+    return { kind: confirmation[1].toLowerCase() === 'confirm' ? 'confirm' : 'cancel', value: '' };
+  const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-]+(.+)$/is.exec(input);
+  if (command && command[2].trim())
+    return { kind: command[1].toLowerCase() === 'task' ? 'task' : 'answer', value: command[2].trim() };
+  if (
+    /^(?:(?:gaia[\s,]+)?code[\s,:-]+status|what(?:'s| is) (?:the |my )?(?:task status|latest progress|test results?)|what files (?:have )?changed)[?.! ]*$/i.test(
+      input,
+    )
+  )
+    return { kind: 'status', value: '' };
+  // Transcription can put a sentence break after any spoken word. Preserve
+  // the exact verb and both challenge words, including their order.
+  const decision = /^(?:I\s+)?(approve|reject)[.,:]?\s+([a-z]+)[.,:]?\s+([a-z]+)[.!]?$/i.exec(input);
+  if (decision)
+    return {
+      kind: decision[1].toLowerCase() === 'reject' ? 'reject' : 'approve',
+      value: decision.slice(2).join(' ').toLowerCase(),
+    };
+}
+
+// An uncertain recognition can prompt a retry, never dispatch an action.
+export function unclearDecision(text: string) {
+  return (
+    /^(?:I\s+)?(?:approved?|reject(?:ed)?)[\s,.:]+[a-z]+(?:[\s,.:]+[a-z]+)?[.!?]?$/i.test(text.trim()) &&
+    !voiceCommand(text)
+  );
+}
+
+export function needsVoiceRetry(text: string) {
+  const input = text.trim().replace(/^gaia[\s,]+/i, '');
+  return (
+    unclearDecision(input) ||
+    /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
+    /^code[\s,:-]+ask\b/i.test(input) ||
+    /^code[\s,:-]+(?:task|answer)[\s,.!?]*$/i.test(input)
+  );
+}
+
+// Prefer distinct, multi-syllable nouns. Common compounds such as “bluebird”
+// frequently arrive as one word. We never guess a missing word from context.
+const colors = ['blue', 'red', 'green', 'gold', 'purple', 'silver', 'white', 'yellow', 'orange', 'pink'];
+const nouns = [
+  'piano', 'ladder', 'pencil', 'basket', 'window', 'candle', 'bottle', 'button',
+  'camera', 'suitcase', 'tiger', 'turtle', 'rabbit', 'dolphin', 'helmet', 'wagon',
+];
+const challenges = colors.flatMap((color) => nouns.map((noun) => color + ' ' + noun));
+
+function decisionHint(phrase: string) {
+  return 'Say “I approve ' + phrase + '” or “I reject ' + phrase + '”, or review on screen.';
+}
+
+// Use a short spoken label only when it covers the complete projected
+// operation. Keep additional arguments visible for more complex requests.
+function describeDecision(tool: NonNullable<Task['approval']>['tools'][number]) {
+  if (tool.name === 'code_workspace' && tool.detail) {
+    const read = /^action: "read"\npath: "([\w .@/-]{1,160})"$/.exec(tool.detail);
+    if (read) return 'May I read ' + read[1] + '?';
+    if (tool.detail === 'action: "list"') return 'May I list the workspace files?';
+    if (tool.detail === 'action: "report"') return 'May I record the task report?';
+    if (tool.detail === 'action: "check"') return 'May I run the configured checks?';
+  }
+
+  const label = tool.name === 'code_workspace' ? 'workspace action' : tool.name.replaceAll('_', ' ');
+  return 'Review this ' + label + '. ' + (tool.detail || tool.summary).slice(0, 320) + '.';
+}
+
+export function voiceStatus(task: Task) {
+  const review = task.review;
+  const state = task.state === 'review' ? 'Ready for review.' : 'Task is ' + task.state + '.';
+  const lines = [state, task.message.slice(0, 320).trim()].filter(Boolean);
+  if (review) {
+    const files = review.files.slice(0, 8).map((file) => file.path.slice(0, 100));
+    const count = review.files.length;
+    lines.push(
+      count
+        ? `Last saved review: ${count} changed ${count === 1 ? 'file' : 'files'}. ${files.join(', ')}.`
+        : 'No changed files in the last saved review.',
+    );
+    const failures = review.checks.filter((check) => check.status === 'failed').length;
+    lines.push(
+      review.checks.length
+        ? review.checks.length +
+            (review.checks.length === 1 ? ' check, ' : ' checks, ') +
+            failures +
+            ' failed.'
+        : 'No saved checks.',
+    );
+  }
+  if (task.queuedPrompt) lines.push('One follow-up is queued.');
+  return lines.join(' ');
+}
+
+export function voiceTarget(host: CodeHost, owner: string, raw: Record<string, unknown>) {
+  const targetId = field(raw.targetId, 128);
+  const grant = host.grant(owner, targetId);
+  const model = field(raw.model, 160);
+  requireCode(host.models().includes(model), 'Select a coding model.', 400);
+  const permissions = sessionPermissions(raw.permissions);
+  if (grant.local)
+    requireCode(
+      typeof raw.expectedBase === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(raw.expectedBase),
+      'Review the local checkout first.',
+      409,
+    );
+  return {
+    targetId,
+    model,
+    permissions,
+    expectedBase: grant.local ? raw.expectedBase : undefined,
+    reasoningEffort: raw.reasoningEffort ?? undefined,
+    projectId: raw.projectId != null ? field(raw.projectId, 80) : undefined,
+  };
+}
+
+export class VoiceDelegation {
+  private pending?: Pending;
+  private proposed?: {
+    instruction: Command;
+    expires: number;
+    question?: string;
+    attempt?: string;
+    permissions?: string;
+  };
+  private questionId?: string;
+  private state?: string;
+  private progress?: string;
+  private lastUpdate = 0;
+  private readonly remainingPhrases = [...challenges];
+  private readonly scope?: string[];
+
+  constructor(
+    private readonly host: CodeHost,
+    private readonly owner: string,
+    public task: string | undefined,
+    private readonly target?: ReturnType<typeof voiceTarget>,
+    private readonly confirmInput = false,
+  ) {
+    if (target?.permissions?.autoApprove) this.scope = host.sessionTools(host.grant(owner, target.targetId));
+  }
+
+  private eligible(row: Task) {
+    const tools = this.host.sessionTools(this.host.grant(this.owner, row.targetId));
+    return row.approval?.tools.length === 1 && tools.includes(row.approval.tools[0].name);
+  }
+
+  private takePhrase() {
+    // A delayed caption from this call must never match a later request.
+    if (!this.remainingPhrases.length) return '';
+    const index = randomInt(this.remainingPhrases.length);
+    const phrase = this.remainingPhrases[index];
+    this.remainingPhrases[index] = this.remainingPhrases.at(-1)!;
+    this.remainingPhrases.pop();
+    return phrase;
+  }
+
+  decisionRetry(row: Task) {
+    const pending = this.pending;
+    if (
+      pending?.phrase &&
+      row.approval?.id === pending.id &&
+      pending.expires > Date.now() &&
+      this.eligible(row)
+    ) {
+      return 'No decision was made. Pause between the two words. ' + decisionHint(pending.phrase);
+    }
+    return 'No decision was made. Check the current request on screen.';
+  }
+
+  observe(row: Task) {
+    const notices: string[] = [];
+    if (row.approval) {
+      const issued = this.pending?.id === row.approval.id && this.pending.phrase && this.pending.expires > Date.now();
+      const eligible = this.eligible(row) && (this.remainingPhrases.length > 0 || !!issued);
+      if (
+        this.pending?.id !== row.approval.id ||
+        !!this.pending.phrase !== eligible ||
+        (eligible && this.pending.expires <= Date.now())
+      ) {
+        const phrase = eligible ? this.takePhrase() : '';
+        this.pending = { id: row.approval.id, phrase, expires: Date.now() + 90000 };
+        const tool = row.approval.tools[0];
+        notices.push(
+          phrase
+            ? describeDecision(tool) + ' ' + decisionHint(phrase)
+            : 'An approval is required. Review the request on screen.',
+        );
+      }
+    } else this.pending = undefined;
+
+    if (row.question && row.question.id !== this.questionId) {
+      notices.push(
+        'The coding agent asks: ' +
+          row.question.text.slice(0, 500) +
+          ' Say Code answer followed by your reply.',
+      );
+    }
+    this.questionId = row.question?.id;
+    if (this.state && this.state !== row.state && row.state !== 'running') notices.push(voiceStatus(row));
+    this.state = row.state;
+    const recent = row.history
+      .at(-1)
+      ?.activity?.entries.slice()
+      .reverse()
+      .find((item) => item.kind === 'progress' && !item.text.startsWith('Auto-approved'));
+    if (
+      recent &&
+      recent.at !== this.progress &&
+      row.state === 'running' &&
+      !row.approval &&
+      !row.question &&
+      Date.now() - this.lastUpdate > 15000
+    ) {
+      this.progress = recent.at;
+      this.lastUpdate = Date.now();
+      notices.push('Coding agent progress: ' + recent.text.slice(0, 300));
+    }
+    return notices.join(' ');
+  }
+
+  async handle(input: Command, requestId: string, check: Verify, verify: Verify) {
+    let command = input;
+    let confirmed: typeof this.proposed;
+    if (input.kind === 'confirm' || input.kind === 'cancel') {
+      confirmed = this.proposed;
+      this.proposed = undefined;
+      if (!confirmed || Date.now() >= confirmed.expires) return 'There is no current instruction to confirm.';
+      if (input.kind === 'cancel') return 'Instruction discarded.';
+      command = confirmed.instruction;
+    } else if (this.confirmInput && (input.kind === 'task' || input.kind === 'answer')) {
+      // Duplex can drop the beginning or end of a phrase. Never dispatch its
+      // transcript on the same utterance, even in an Auto session.
+      this.proposed = undefined;
+      const row = this.task ? this.host.read(this.owner, this.task) : undefined;
+      if (input.kind === 'answer' && (!row?.question || row.question.id !== this.questionId)) {
+        return 'No matching open question.';
+      }
+      if (input.value.length > 600)
+        return 'Please type this longer instruction so you can review it before sending.';
+      this.proposed = {
+        instruction: input,
+        question: row?.question?.id,
+        attempt: row?.attempt,
+        permissions: JSON.stringify(row?.permissions),
+        expires: Date.now() + 90_000,
+      };
+      return (
+        'Check what I heard. “' +
+        input.value +
+        '” Say confirm instruction to send it or cancel instruction to discard it.'
+      );
+    }
+    const { host, owner, task: id, target } = this;
+    if (command.kind === 'status') {
+      if (!id) return 'No task yet. Say Code task followed by your instructions.';
+      const row = host.read(owner, id);
+      return (
+        voiceStatus(row) +
+        (row.approval ? ' Approval needed on screen.' : '') +
+        (row.question ? ' The agent asks: ' + row.question.text.slice(0, 500) : '')
+      );
+    }
+
+    try {
+      return await host.write(async () => {
+        await check();
+        const row = id ? host.read(owner, id) : undefined;
+        if (confirmed) {
+          requireCode(
+            Date.now() < confirmed.expires &&
+              confirmed.attempt === row?.attempt &&
+              confirmed.question === row?.question?.id &&
+              confirmed.permissions === JSON.stringify(row?.permissions),
+            'Request changed.',
+            409,
+          );
+        }
+        if (command.kind === 'approve' || command.kind === 'reject') {
+          const pending = this.pending;
+          if (row && pending && pending.phrase !== command.value) return this.decisionRetry(row);
+          requireCode(
+            row?.approval &&
+              pending &&
+              pending.id === row.approval.id &&
+              pending.phrase === command.value &&
+              pending.expires > Date.now() &&
+              this.eligible(row),
+            'Review the current request on screen.',
+            409,
+          );
+          this.pending = undefined;
+          await host.decideApproval(
+            owner,
+            row.id,
+            { approvalId: pending.id, decision: command.kind },
+            async () => {
+              await check();
+              await verify();
+              const current = host.read(owner, row.id);
+              requireCode(
+                this.eligible(current) && current.approval?.id === pending.id && pending.expires > Date.now(),
+                'Request changed.',
+                409,
+              );
+            },
+            'gaia-code-voice',
+          );
+          return command.kind === 'approve' ? 'Approved this one request.' : 'Rejected this request.';
+        }
+        if (command.kind === 'answer') {
+          requireCode(
+            row?.question && row.question.id === this.questionId,
+            'No matching open question.',
+            409,
+          );
+          host.updateConversation(owner, row.id, 'answer', {
+            questionId: this.questionId,
+            answer: command.value,
+          });
+          return 'Answer sent to the coding agent.';
+        }
+        requireCode(command.kind === 'task' && (row || target) && !row?.routine);
+        const kind = !row ? 'create' : row.state === 'running' ? 'queue' : 'turns';
+        const projectId = !row ? target?.projectId : undefined;
+        const read = (session: string) => host.read(owner, session);
+        const organization = projectId ? host.journal.organization(owner, read) : undefined;
+        if (projectId)
+          requireCode(
+            organization?.projects.some((p) => p.id === projectId),
+            'Project changed.',
+            409,
+          );
+        if (!row && target && this.scope) {
+          const allowed = host.sessionTools(host.grant(owner, target.targetId));
+          requireCode(
+            allowed.every((name) => this.scope?.includes(name)),
+            'Tool permissions changed.',
+            409,
+          );
+        }
+        const input = row
+          ? {
+              attempt: row.attempt,
+              version: row.version,
+              permissions: row.permissions,
+              model: row.model,
+              reasoningEffort: row.reasoningEffort,
+            }
+          : target;
+        const result = await host.mutate(
+          owner,
+          id,
+          kind,
+          { ...input, prompt: command.value, requestId },
+          true,
+          undefined,
+          check,
+          verify,
+        );
+        requireCode('id' in result && typeof result.id === 'string');
+        this.task = result.id;
+        if (organization)
+          host.journal.organization(owner, read, {
+            action: 'assign',
+            projectId,
+            version: organization.version,
+            sessionId: result.id,
+          });
+        return kind === 'queue'
+          ? 'Follow-up queued for the coding agent.'
+          : 'Coding task started. You can hang up and it will continue.';
+      });
+    } catch (error) {
+      if (error instanceof CodeError && error.status === 401) throw error;
+      return 'Could not confirm that request. Check the current task and permissions on screen before trying again.';
+    }
+  }
+}

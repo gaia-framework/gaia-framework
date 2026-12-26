@@ -1,0 +1,74 @@
+import type { CallLine } from '@gaia-framework/code-preview-client';
+
+export const updatePrefix = 'Code · ';
+
+export function isTaskStatus(line: CallLine) {
+  return (
+    line.speaker === 'assistant' &&
+    (line.kind === 'status' || (!line.kind && line.text.startsWith(updatePrefix)))
+  );
+}
+
+export function transcriptText(line: CallLine) {
+  return isTaskStatus(line) && line.text.startsWith(updatePrefix)
+    ? line.text.slice(updatePrefix.length)
+    : line.text;
+}
+
+export function callGroups(lines: CallLine[]) {
+  const groups = new Map<string | undefined, CallLine[]>();
+  for (const line of lines) {
+    const group = groups.get(line.callId);
+    if (group) group.push(line);
+    else groups.set(line.callId, [line]);
+  }
+  // A Live provider can finish transcribing the caller after the reply.
+  // The server supplies normalized ISO timestamps. Preserve ties and old archives.
+  for (const [callId, group] of groups) {
+    if (callId) group.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  }
+  return Array.from(groups.values());
+}
+
+// Keep server receipts visible immediately, then attach the original audio
+// when the voice model says the same thing. Never combine decisions by time alone.
+export function mergeTranscript(saved: CallLine[], incoming: CallLine[]) {
+  const rows: CallLine[] = [];
+  const seen = new Set<string>();
+  const unique = [];
+  for (const line of [...saved, ...incoming]) {
+    if (seen.has(line.id)) continue;
+    seen.add(line.id);
+    unique.push(line);
+  }
+
+  // A delayed caller caption can divide two previously adjacent messages.
+  // Establish speech order before looking up matching receipts in each turn.
+  for (const group of callGroups(unique)) {
+    const receipts = new Map<string, number>();
+    for (const line of group) {
+      const key = transcriptText(line).trim().replace(/\s+/gu, ' ');
+      if (line.speaker === 'user') {
+        receipts.clear();
+      } else if (!line.clip && isTaskStatus(line)) {
+        receipts.set(key, rows.length);
+      } else if (line.clip) {
+        const index = receipts.get(key);
+        if (index !== undefined) {
+          const original = rows[index];
+          const delay = Date.parse(line.at) - Date.parse(original.at);
+          if (delay >= 0 && delay <= 60000) {
+            rows[index] = { ...original, id: line.id, clip: true };
+            receipts.delete(key);
+            continue;
+          }
+        }
+        receipts.clear();
+      } else {
+        receipts.clear();
+      }
+      rows.push(line);
+    }
+  }
+  return rows;
+}

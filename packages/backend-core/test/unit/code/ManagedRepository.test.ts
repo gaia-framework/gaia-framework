@@ -193,6 +193,44 @@ describe('Managed Code session', function () {
     }
   });
 
+  it('can recover from a dictated filename without reading another file under the same approval', async () => {
+    const host = conversationHost();
+    Object.assign(row, {
+      actor: 'agent',
+      run: 'run',
+      conversation: 'conversation',
+      attempt: 'attempt',
+      state: 'running',
+    });
+    const repo = host.repository(row);
+    const job = { row, repo, abort: new AbortController(), side: false };
+    host['jobs'].set('conversation', job);
+    host['jobs'].set(row.id, job);
+    host.journal.save(row);
+    const reads: string[] = [];
+    repo.file = async (path) => {
+      reads.push(path);
+      if (path === 'hello dot js') throw new CodeError(404, 'File unavailable');
+      throw new CodeError(403, 'Access denied');
+    };
+    const read = (path: string) =>
+      host['executeWorkspace']({
+        actor: 'agent',
+        conversation: 'conversation',
+        runId: 'run',
+        args: { action: 'read', content: '', path, revision: '' },
+      });
+    try {
+      row.history[0].activity = startActivity('attempt');
+      const feedback = await read('hello dot js');
+      assert.match(JSON.stringify(feedback), /Use list/);
+      assert.deepEqual(reads, ['hello dot js']);
+      await assert.rejects(read('hello.js'), /Access denied/);
+    } finally {
+      host.journal.close();
+    }
+  });
+
   it('keeps clarifications scoped to the active coding run and delivers the reply once', async () => {
     const host = conversationHost();
     Object.assign(row, {
@@ -222,7 +260,6 @@ describe('Managed Code session', function () {
       job.side = false;
       await tool('progress');
       assert.equal(host.read('alice', row.id).history[0].activity?.entries[0].kind, 'progress');
-      await assert.rejects(tool('ask', '["A","A"]'));
       await tool('ask', ['West', 'East'] as unknown as string);
       const question = host.read('alice', row.id).question!;
       assert.deepEqual(question.options, ['West', 'East']);
@@ -249,6 +286,16 @@ describe('Managed Code session', function () {
       assert.equal(row.history[0].clarifications?.[0].answer, 'Central');
       await tool('ask', '["One","Two"]');
       assert.deepEqual(host.read('alice', row.id).question?.options, ['One', 'Two']);
+      host.updateConversation('alice', row.id, 'answer', {
+        questionId: row.question!.id,
+        answer: 'One',
+      });
+      await tool('pollAnswer');
+
+      // Repeated suggestions must not produce duplicate buttons or fail the run.
+      await tool('ask', '["A","A"]');
+      assert.deepEqual(host.read('alice', row.id).question?.options, ['A']);
+      assert.equal(row.state, 'running');
     } finally {
       host.journal.close();
     }

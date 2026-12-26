@@ -26,6 +26,7 @@ import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
 import { CodeHost } from './CodeHost.js';
+import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
 import { CodeError, field, requireCode, project } from '../../modules/code/domain/Session.js';
 
 /** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
@@ -149,6 +150,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       }),
     );
   const terminals = new Terminals(host.lifetimeSignal);
+  const speech = new CodeSpeech(host);
   const router = express.Router();
   router.use(express.json({ limit: '512kb' }));
   router.use(async (req, res, next) => {
@@ -233,6 +235,22 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           if (sensitive)
             checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
         };
+        if (isSpeechRoute(path)) {
+          requireCode(token, 'Pair a Code client to use speech.', 403);
+          if (path === '/voice/start') await recheck();
+          send(
+            await speech.handle({
+              owner,
+              device: digest(token),
+              path,
+              req,
+              res,
+              recheck,
+              verify: sessionVerifier(token, owner),
+            }),
+          );
+          return;
+        }
         if (post) await recheck();
         const verifySession = token ? sessionVerifier(token, owner) : undefined;
         const targets = grants.map((grant) => {
@@ -262,13 +280,18 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         if (post && path === '/logout' && token) {
           host.journal.revoke(token);
+          speech.disconnect(digest(token));
           await terminals.disconnect(digest(token));
           send({});
           return;
         }
         if (path === '/devices') {
           requireCode(!token, 'Manage paired sessions in Assistant', 403);
-          if (post) await terminals.disconnect(host.journal.disconnect(owner, field(body.id, 64)));
+          if (post) {
+            const device = host.journal.disconnect(owner, field(body.id, 64));
+            speech.disconnect(device);
+            await terminals.disconnect(device);
+          }
           send({ devices: host.journal.devices(owner) });
           return;
         }
@@ -622,7 +645,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         next();
       };
-      if (post && !path.endsWith('/shell')) await host.write(dispatch);
+      if (post && !path.endsWith('/shell') && !isSpeechRoute(path)) await host.write(dispatch);
       else await dispatch();
       if (post && reply !== undefined) res.json(reply);
     } catch (e) {

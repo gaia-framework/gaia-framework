@@ -1,3 +1,6 @@
+import { useSpeech } from './speech/useSpeech';
+import { SpeechContext } from './speech/AnswerActions';
+import { defaultModel } from './speech/Preferences';
 import { ConversationTurns } from './components/ConversationTurns';
 import { SessionAccess, type AccessChoice } from './components/SessionAccess';
 import { TabDraft } from './components/TabDraft';
@@ -176,11 +179,11 @@ function Studio({
         : previous,
     );
   };
-  const modelPicker = (
+  const modelPicker = (locked = false) => (
     <ModelPicker
       models={(!id || (selected && caps?.turnModels)) && caps?.models?.length ? caps.models : [currentModel]}
       model={currentModel}
-      disabled={busy}
+      disabled={busy || locked}
       reasoning={reasoning}
       onEffortChange={resetSingleTurn}
       onModel={(value) => {
@@ -237,10 +240,6 @@ function Studio({
   const patches = useMemo(() => parseDiff(review), [review]);
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
-  useEffect(() => {
-    running(!!active);
-    return () => running(false);
-  }, [active, running]);
   const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
   const canConfigure = !selected?.routine && (!id || !!selected);
@@ -330,13 +329,13 @@ function Studio({
   }, [api, watch]);
   const pending = useRef<{ key: string; requestId: string } | undefined>(undefined);
   const refreshNow = () => refresh((n) => n + 1);
-  function pick(next: string) {
-    if (busy) return;
+  function pick(next: string, followVoice = false) {
+    if (busy && !followVoice) return;
     if (next === id && next) {
       if (innerWidth < 1150) nav(false);
       return;
     }
-    if ((dirty || prompt) && !window.confirm('Discard the unsaved draft?')) return;
+    if (!followVoice && (dirty || prompt) && !window.confirm('Discard the unsaved draft?')) return;
     setAccess(undefined);
     taskRequest.current = undefined;
     setRecoveryNotice('');
@@ -351,7 +350,7 @@ function Studio({
     chooseTurn(undefined);
     select(next);
     setSession(undefined);
-    type('');
+    if (!followVoice) type('');
     edit(undefined);
 
     cmd('');
@@ -423,7 +422,14 @@ function Studio({
             setRecoveryNotice('Draft recovered. Review before sending.');
           }
         }
-        selectModel((old) => (c.models?.includes(old) ? old : (c.model ?? '')));
+        const preferred = defaultModel(c.draftScope);
+        selectModel((old) =>
+          c.models?.includes(old)
+            ? old
+            : preferred && c.models?.includes(preferred)
+              ? preferred
+              : (c.model ?? ''),
+        );
         choose((old) => (c.targets.some((t) => t.id === old) ? old : (c.targets[0]?.id ?? '')));
         const [all, item] = await Promise.all([
           api.list(options),
@@ -677,8 +683,63 @@ function Studio({
     : currentChecks && checkResult.kind === 'failed'
       ? 'check-failed'
       : 'muted';
+  const disconnect = () => {
+    if ((!dirty && !prompt) || window.confirm('Discard the unsaved edit?')) logout();
+  };
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const addTranscript = useCallback((message: string) => {
+    const field = composer.current;
+    if (!field || field.disabled) return 'Draft unavailable. Copy the transcript instead.';
+
+    const next = field.value ? field.value + '\n' + message : message;
+    if (next.length > field.maxLength) return 'Too long for this draft. Copy the transcript instead.';
+
+    type(next);
+    field.focus();
+    return 'Added to draft';
+  }, []);
+
+  const speech = useSpeech({
+    addTranscript,
+    api,
+    id,
+    scope: caps?.draftScope,
+    title: selected?.repository ?? destination?.name ?? 'New task',
+    models: caps?.models ?? [],
+    model,
+    selectModel,
+    light,
+    toggle,
+    logout: disconnect,
+    disabled: busy || !!(id && !selected) || !destination || !!(inspecting && !inspection.data),
+    newTask:
+      !id && target
+        ? {
+            targetId: target,
+            model: currentModel,
+            reasoningEffort: reasoning.requested,
+            expectedBase: inspecting ? inspection.data?.base : undefined,
+            permissions: sessionAccess
+              ? {
+                  autoApprove: permissions.autoApprove && tools.length > 0,
+                  debug: canDebug && permissions.debugging === 'session',
+                }
+              : undefined,
+          }
+        : undefined,
+    follow: (task) => {
+      if (!id && !dirty) pick(task, true);
+      refreshNow();
+    },
+    finish: refreshNow,
+  });
+  useEffect(() => {
+    running(!!active || speech.inCall);
+    return () => running(false);
+  }, [active, running, speech.inCall]);
   return (
-    <>
+    <SpeechContext.Provider value={speech.sound}>
+      {speech.modal}
       {caps?.projects && linked && (
         <LinkedTasks
           api={api}
@@ -773,17 +834,12 @@ function Studio({
               pick={pick}
             />
 
-            <footer>
+            <footer className="code-device">
               <button className="icon" onClick={toggle} title="Switch theme">
                 {light ? <FiMoon /> : <FiSun />}
               </button>
-              <button
-                className="icon"
-                title="Disconnect"
-                onClick={() => {
-                  if ((!dirty && !prompt) || window.confirm('Discard the unsaved edit?')) logout();
-                }}
-              >
+              {speech.settings}
+              <button className="icon" title="Disconnect" onClick={disconnect}>
                 <FiLogOut /> Disconnect
               </button>
             </footer>
@@ -830,6 +886,7 @@ function Studio({
             </button>
           )}
         </header>
+        {speech.inline}
         <div
           className="scroll"
           ref={transcript}
@@ -840,7 +897,7 @@ function Studio({
           <article>
             {recoveryNotice && <p role="status">{recoveryNotice}</p>}
             {error && <p role="alert">{error}</p>}
-            {!id && (
+            {!id && !speech.inCall && (
               <div className="intro">
                 <img src={mark} alt="" />
                 <h1>What are we building?</h1>
@@ -863,6 +920,7 @@ function Studio({
                 openFile={ready ? openTurnFile : undefined}
               />
             )}
+            {speech.transcript}
             {selected?.compaction && !hasCompaction && (
               <small
                 className="context-progress"
@@ -1070,6 +1128,7 @@ function Studio({
           className={active ? 'composer active-composer' : 'composer'}
           onSubmit={(e) => {
             e.preventDefault();
+            if (speech.inCall && !id) return;
             if (active && (!selected?.attempt || selected.queuedPrompt || selected.state !== 'running'))
               return;
             if (!inspecting || inspection.data) void perform('task');
@@ -1089,7 +1148,7 @@ function Studio({
                 <select
                   aria-label="Repository"
                   value={target}
-                  disabled={busy}
+                  disabled={busy || speech.inCall}
                   onChange={(e) => {
                     setAccess(undefined);
                     choose(e.target.value);
@@ -1112,7 +1171,16 @@ function Studio({
                     Base <b>{destination.branch}</b>
                   </span>
                   <span>
-                    Host <b>{destination.host}</b>
+                    Runs on{' '}
+                    <b
+                      title={
+                        destination.local
+                          ? 'The approved computer hosts this checkout'
+                          : 'GAIA manages an isolated checkout in Docker'
+                      }
+                    >
+                      {destination.host}
+                    </b>
                   </span>
                 </span>
               )}
@@ -1133,6 +1201,7 @@ function Studio({
                 selected?.state === 'running' &&
                 selected.attempt && (
                   <textarea
+                    ref={composer}
                     aria-label="Follow-up"
                     rows={1}
                     placeholder="Queue a follow-up…"
@@ -1155,10 +1224,11 @@ function Studio({
                 ) : selected?.queuedPrompt ? (
                   <small>Queued</small>
                 ) : (
-                  modelPicker
+                  modelPicker()
                 )}
                 <span className="composer-buttons">
                   <ContextMeter usage={context} />
+                  {speech.button}
                   {selected?.state === 'running' &&
                     selected.attempt &&
                     !selected.queuedPrompt &&
@@ -1190,6 +1260,7 @@ function Studio({
           ) : (
             <>
               <textarea
+                ref={composer}
                 value={prompt}
                 disabled={busy}
                 rows={3}
@@ -1208,7 +1279,7 @@ function Studio({
                 <span className="turn-settings">
                   {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
                     <SessionAccess
-                      busy={busy}
+                      busy={busy || (speech.inCall && !id)}
                       debug={canDebug}
                       tools={tools}
                       supportsSessions={sessionAccess}
@@ -1231,10 +1302,11 @@ function Studio({
                       }
                     />
                   )}
-                  {modelPicker}
+                  {modelPicker(speech.inCall && !id)}
                 </span>
                 <span className="composer-buttons">
                   <ContextMeter usage={context} />
+                  {speech.button}
                   <button
                     className="primary"
                     title="Send task"
@@ -1243,7 +1315,7 @@ function Studio({
                       busy ||
                       !!dirty ||
                       !prompt.trim() ||
-                      (!id && !target) ||
+                      (!id && (!target || speech.inCall)) ||
                       (inspecting && !inspection.data) ||
                       !!(id && !selected) ||
                       selected?.state === 'blocked'
@@ -1273,6 +1345,7 @@ function Studio({
             focus={full}
             expand={focus}
           />
+          {speech.inCall && (stacked || full) && <div ref={speech.mount} className="call-slot" />}
           {error && <p role="alert">{error}</p>}
           <div hidden={pane !== 'Changes'} className="change-page">
             <Changes
@@ -1483,7 +1556,7 @@ function Studio({
           locationHint={locationHint}
         />
       )}
-    </>
+    </SpeechContext.Provider>
   );
 }
 

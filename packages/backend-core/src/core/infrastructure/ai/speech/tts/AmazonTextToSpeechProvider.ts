@@ -54,8 +54,6 @@ export class AmazonTextToSpeechProvider implements TextToSpeechProvider {
     options?: SpeechSynthesisOptions,
   ): Promise<Buffer> {
     const engine = model === 'neural' ? Engine.NEURAL : Engine.STANDARD;
-    // const voiceId = mapVoiceNameToVoiceId(voiceName);
-
     const voiceId = voiceName as VoiceId;
     const params = {
       Text: text,
@@ -88,22 +86,36 @@ export class AmazonTextToSpeechProvider implements TextToSpeechProvider {
   }
 
   async listVoices(): Promise<VoicePlatform> {
-    try {
-      const { Voices } = await this.getPollyClient().describeVoices({});
-      if (Voices) {
-        let voices: SpeechVoice[] = Voices.map(voice => ({
-          name: voice.Name || "",
-          language: voice.LanguageName || "",
-          gender: voice.Gender || "",
-        }));
+    if (!this.getModels().length) return { name: this.id, voices: [] };
 
-        return { name: this.id, voices: voices };
-      } else {
-        this.loggerService.warn('No voices returned by Amazon Polly.');
-        return { name: this.id, voices: [] };
-      }
+    try {
+      const client = this.getPollyClient();
+      const voices: SpeechVoice[] = [];
+      const seen = new Set<string>();
+      let next: string | undefined;
+
+      do {
+        const page = await client.describeVoices(next ? { NextToken: next } : {});
+        for (const voice of page.Voices ?? []) {
+          if (!voice.Name) continue;
+          voices.push({
+            name: voice.Name,
+            language: voice.LanguageName ?? '',
+            gender: voice.Gender ?? '',
+          });
+        }
+
+        next = page.NextToken;
+        if (next && (seen.has(next) || seen.size >= 100)) {
+          throw new Error('Voice listing could not be completed.');
+        }
+        if (next) seen.add(next);
+      } while (next);
+
+      return { name: this.id, voices };
     } catch (error) {
-      this.loggerService.error(`Could not retrieve voice list for Amazon: ${error}`);
+      const category = error instanceof Error ? error.name : 'UnknownError';
+      this.loggerService.error(`Could not retrieve voice list for Amazon (${category}).`);
       return { name: this.id, voices: [] };
     }
   }

@@ -1,0 +1,235 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { requireCode } from '../../../modules/code/domain/Session.js';
+import type { AudioConnection, AudioSink, CallEvent, CaptionTiming, ClipMessage, Speaker } from './CallEvents.js';
+import { maxClip, ReplyAudio } from './ReplyAudio.js';
+import { needsVoiceRetry, unclearDecision, voiceCommand, type VoiceDelegation } from './VoiceDelegation.js';
+
+const bytesPerSecond = 48000;
+const maxBacklog = bytesPerSecond * 30;
+
+type Frame = { sequence: number; pcm?: string; text?: string };
+type Batch = { sessionId?: string; ready: boolean; closed: boolean; events: CallEvent[] };
+export type Recording = { message: ClipMessage; pcm?: Buffer };
+
+export class VoiceCall implements AudioSink {
+  readonly id = randomUUID();
+  // History can outlive the transport. Never expose the exchange handle in it.
+  private readonly historyId = randomUUID();
+  private connection?: AudioConnection;
+  private pending: CallEvent[] = [];
+  private buffered = 0;
+  private readonly recording = new ReplyAudio();
+  private previous?: { sequence: number; fingerprint: string; response: Batch };
+  private commands: Array<{ id: string; text: string }> = [];
+  private observing = 0;
+  private archiving = 0;
+  private busy = false;
+
+  get task() {
+    return this.delegation?.task ?? this.initialTask;
+  }
+
+  private announce(text: string) {
+    // Keep an exact task receipt even if a voice provider paraphrases it.
+    const message: ClipMessage = {
+      id: randomUUID(),
+      callId: this.historyId,
+      kind: 'status',
+      at: new Date().toISOString(),
+      speaker: 'assistant',
+      clip: false,
+      text: 'Code · ' + text,
+    };
+    this.records.push({ message });
+    this.pending.push({ type: 'transcript', ...message });
+    try {
+      this.connection?.notify?.(text);
+    } catch {
+      // Keep the server receipt even when its spoken delivery fails.
+      this.end(true);
+    }
+  }
+
+  async update(
+    check: () => Promise<void>,
+    verify: () => Promise<void>,
+    read: (id: string) => import('../../../modules/code/domain/Session.js').Task,
+  ) {
+    const bridge = this.delegation;
+    if (!bridge || this.done || !this.connected || this.busy) return;
+    this.busy = true;
+    try {
+      for (const { id, text } of this.commands.splice(0)) {
+        const command = voiceCommand(text);
+        if (this.done) continue;
+        if (!command) {
+          if (unclearDecision(text)) {
+            const hint = bridge.task
+              ? bridge.decisionRetry(read(bridge.task))
+              : 'No decision was made. Check the current request on screen.';
+            this.announce(hint);
+          } else {
+            this.announce('I could not confirm that instruction. Please repeat the whole request, starting with Code task or Code answer.');
+          }
+          continue;
+        }
+        const receipt = await bridge.handle(command, id, check, verify);
+        if (!this.done) this.announce(receipt);
+        this.observing = 0;
+      }
+      if (bridge.task && Date.now() >= this.observing && !this.done) {
+        const notice = bridge.observe(read(bridge.task));
+        this.observing = Date.now() + 1200;
+        if (notice) this.announce(notice);
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private connected = false;
+  private done = false;
+  private readonly records: Recording[] = [];
+  private timer: ReturnType<typeof setTimeout>;
+
+  get closed() {
+    return this.done;
+  }
+
+  constructor(
+    readonly owner: string,
+    readonly device: string,
+    private readonly initialTask: string | undefined,
+    private readonly expire: () => void,
+    private readonly delegation?: VoiceDelegation,
+    readonly provider?: string,
+  ) {
+    // A crashed client must not leave a billable call attached to a microphone.
+    this.timer = setTimeout(expire, 30_000);
+    this.timer.unref();
+  }
+
+  attach(connection: AudioConnection) {
+    if (this.done) connection.close();
+    else this.connection = connection;
+  }
+
+  ready() {
+    this.connected = true;
+  }
+
+  sound(pcm: Buffer) {
+    if (this.done || !pcm.length) return;
+    if (pcm.length % 2 || this.buffered + pcm.length > maxBacklog) return this.end(true);
+    this.buffered += pcm.length;
+    this.recording.append(pcm);
+    this.pending.push({ type: 'audio', pcm: pcm.toString('base64') });
+    if (this.pending.length > 2048) this.end(true);
+  }
+
+  interrupt() {
+    if (this.done) return;
+    this.recording.clear();
+    this.pending = this.pending.filter((event) => event.type !== 'audio');
+    this.buffered = 0;
+    this.pending.push({ type: 'interrupted' });
+  }
+
+  transcript(speaker: Speaker, text: string, timing?: CaptionTiming) {
+    if (this.done) return;
+    if (text.length > 64000 || this.records.length >= 128) return this.end(true);
+    const pcm = speaker === 'assistant' ? this.recording.take() : undefined;
+    if (!text.trim() && !pcm) return;
+    const message: ClipMessage = {
+      id: randomUUID(),
+      callId: this.historyId,
+      kind: 'speech',
+      speaker,
+      text: text.trim() || 'Voice reply',
+      at: new Date(timing?.at ?? Date.now()).toISOString(),
+      clip: !!pcm,
+    };
+    if (
+      speaker === 'user' &&
+      !timing?.archiveOnly &&
+      this.delegation &&
+      (voiceCommand(message.text) || needsVoiceRetry(message.text))
+    )
+      this.commands.push({ id: message.id, text: message.text });
+    this.archiving += pcm?.length ?? 0;
+    if (this.archiving > maxClip * 2) return this.end(true);
+    this.records.push({ message, pcm });
+    this.pending.push({ type: 'transcript', ...message });
+  }
+
+  end(failed: boolean) {
+    if (this.done) return;
+    this.done = true;
+    this.recording.clear();
+    if (failed)
+      this.pending.push({ type: 'error', message: 'Voice connection interrupted. Start a new call.' });
+    this.connection?.close();
+    this.connection = undefined;
+  }
+
+  takeRecordings() {
+    this.archiving = 0;
+    return this.records.splice(0);
+  }
+
+  exchange(frame: Frame): Batch {
+    const { sequence, pcm, text } = frame;
+    const last = this.previous;
+    requireCode(Number.isSafeInteger(sequence) && sequence >= 0);
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([pcm, text]))
+      .digest('hex');
+    if (last && last.sequence === sequence) {
+      requireCode(last.fingerprint === fingerprint, 'Call frame changed.', 409);
+      return last.response;
+    }
+    requireCode(sequence === (last ? last.sequence + 1 : 0), 'Call is out of sequence.', 409);
+    requireCode(!(pcm !== undefined && text !== undefined));
+    if (pcm !== undefined) requireCode(typeof pcm === 'string' && pcm.length > 0 && pcm.length <= 32000);
+    if (text !== undefined) requireCode(typeof text === 'string' && !!text.trim() && text.length <= 4000);
+    if (!this.done && (text !== undefined || pcm !== undefined)) {
+      requireCode(this.connected && this.connection, 'Wait for the call to connect.', 409);
+      const connection = this.connection;
+      if (text) requireCode(connection.text, 'This model only supports microphone input.', 400);
+      const bytes = pcm ? Buffer.from(pcm, 'base64') : undefined;
+      if (bytes) {
+        requireCode(bytes.length % 2 === 0 && bytes.toString('base64') === pcm, 'Invalid microphone frame.');
+      }
+      try {
+        if (text) connection.text!(text);
+        if (bytes) {
+          for (let i = 0; i < bytes.length && !this.done; i += 4800) {
+            connection.write(bytes.subarray(i, i + 4800));
+          }
+        }
+      } catch {
+        // The provider socket may close between a heartbeat and this write.
+        // Deliver any final audio plus a terminal event in the same batch.
+        // Retrying a partially written microphone frame could repeat speech.
+        this.end(true);
+      }
+    }
+    if (this.connected && !this.done) this.timer.refresh();
+    const response = { ready: this.connected && !this.done, closed: this.done, events: this.pending };
+    this.pending = [];
+    this.buffered = 0;
+    // Keep only the last response to recover a lost HTTP acknowledgement.
+    this.previous = { sequence, fingerprint, response };
+    return response;
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    const transport = this.connection;
+    this.connection = undefined;
+    transport?.close();
+    this.end(false);
+    this.previous = undefined;
+    this.pending = [];
+  }
+}

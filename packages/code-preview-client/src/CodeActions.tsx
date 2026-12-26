@@ -6,7 +6,7 @@ import './code-actions.css';
 export { QuestionCard } from './QuestionCard';
 export { ApprovalCard } from './ApprovalCard';
 export { TurnPopover, ModelPicker } from './ModelPicker';
-export { TurnActivity, TurnText } from './TurnActivity';
+export { TurnActivity, TurnText, Inspector as RunInspector } from './TurnActivity';
 export { useCodeReasoning, reasoningLabel } from './Reasoning';
 export { ContextMeter } from './ToolGroup';
 

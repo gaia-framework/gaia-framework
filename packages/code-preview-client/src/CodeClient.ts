@@ -296,7 +296,11 @@ async function signInReason(response: Response): Promise<CodeSignInReason | unde
   }
 }
 
+import { CodeSpeechClient } from './speech/CodeSpeechClient';
+export * from './speech/CodeSpeechClient';
+
 export class CodeClient {
+  readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
   constructor(private readonly transport: Transport) {}
 
   async capabilities(
