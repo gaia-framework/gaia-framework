@@ -1,6 +1,6 @@
 import type { CodeDraft, CodeInput, CodeRequest } from './codeDraft';
 import { CodeMonitor } from './CodeMonitor';
-import { Routines, Checks } from '@gaia-framework/code-preview-client/react';
+import { Routines, Checks, QuestionCard } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './AuthorizeCode';
 import { Sessions } from './Sessions';
 import type { Organization } from '@gaia-framework/code-preview-client';
@@ -28,7 +28,7 @@ export default function CodePage() {
   const { currentUser } = useAuth();
   const { codeService } = useServices();
   const { theme } = useTheme();
-  const { caps, loading, failed, retry } = useCodeAccess();
+  const { caps, loading, failed, message, retry } = useCodeAccess();
   return (
     <main className="workspace-page-scroll code-page" data-bs-theme={theme}>
       <div className="workspace-page-body">
@@ -56,7 +56,7 @@ export default function CodePage() {
                 <p>
                   {failed
                     ? 'Couldn’t reach GAIA Code. Retrying…'
-                    : 'Code sessions are unavailable for this account.'}
+                    : message ?? 'Code sessions are unavailable for this account.'}
                 </p>
                 {env.CODE_PREVIEW && (
                   <Button variant="outline-secondary" onClick={retry}>
@@ -376,6 +376,24 @@ export function SessionManager({
               <p role="status">
                 {selected.state} · {selected.model}
               </p>
+              {selected.compaction && (
+                <p role="status" className="small text-body-secondary">
+                  {selected.compaction.state === 'compacting'
+                    ? 'Compacting context…'
+                    : selected.compaction.state === 'compacted'
+                      ? 'Context automatically compacted'
+                      : 'Context compaction was interrupted'}
+                </p>
+              )}
+              {caps.questions && selected.question && (
+                <QuestionCard
+                  key={selected.question.id}
+                  id={selected.id}
+                  api={api}
+                  question={selected.question}
+                  refresh={() => setReload((n) => n + 1)}
+                />
+              )}
               {caps.ci && selected.github && selected.pushed && (
                 <Checks key={selected.id + selected.pushed} api={api} session={selected} />
               )}
@@ -392,6 +410,12 @@ export function SessionManager({
                   <p>{turn.prompt}</p>
                   <small>{turn.model ?? selected.model}</small>
                   <p>{turn.summary}</p>
+                  {turn.clarifications?.map((item, index) => (
+                    <blockquote key={index} className="border-start ps-3">
+                      {item.question}
+                      <div>{item.answer ?? 'Skipped'}</div>
+                    </blockquote>
+                  ))}
                 </details>
               ))}
               {selected.message && <p>{selected.message}</p>}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { CodeClient } from '@gaia-framework/code-preview-client';
-import type { EditBuffer } from '../drafts';
-import { discardTabEdit, hasTabEdit, readEdits, stashEdits } from '../tabDraft';
+import { modified, type EditBuffer } from '../drafts';
+import { discardTabEdit, hasTabEdit, readEdits, stashEdits, type DraftConflict } from '../tabDraft';
+import { DraftConflicts } from './DraftConflicts';
 
 type Props = {
   api: CodeClient;
@@ -14,19 +15,31 @@ type Props = {
   working: (value: boolean) => void;
 };
 
+// An unavailable file read alone cannot establish that a new path is still free.
+async function available(api: CodeClient, id: string, path: string) {
+  let cursor: string | undefined;
+  do {
+    const page = await api.filePage(id, path, cursor);
+    if (page.files.includes(path)) return false;
+    cursor = page.next;
+  } while (cursor);
+  return true;
+}
+
 export function TabDraft({ api, scope, target, id, ready, buffers, restore, working }: Props) {
   const [message, notify] = useState('');
+  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [held, setHeld] = useState(() => hasTabEdit(sessionStorage, id));
-  const changed = buffers.some(({ file, value }) => file.content !== value || file.revision === 'new');
-  const existing = buffers.every(({ file }) => file.revision !== 'new');
+  const changed = buffers.some(modified);
   const context = { scope, target, id };
-  if (!held && (!changed || !existing || !crypto.subtle)) return null;
+  if (!held && (!changed || !crypto.subtle)) return null;
 
   async function save() {
-    if (held && !window.confirm('Replace the previous draft for this task in this tab?')) return;
+    if (held && !window.confirm('Replace the previous tab copy, including any unresolved drafts?')) return;
     working(true);
     try {
       await stashEdits(sessionStorage, context, buffers);
+      setConflicts([]);
       setHeld(true);
       notify('Copy kept for reloads in this tab until you disconnect.');
     } catch {
@@ -40,10 +53,22 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
     if (changed) return;
     working(true);
     try {
-      const edits = await readEdits(sessionStorage, context, (path) => api.file(id, path));
-      const replaced = new Set(edits.map(({ file }) => file.path));
-      restore([...edits, ...buffers.filter(({ file }) => !replaced.has(file.path))]);
-      notify('Restored in the editor. Review before saving.');
+      const { edits, saved, skipped, conflicts } = await readEdits(
+        sessionStorage,
+        context,
+        (path) => api.file(id, path),
+        (path) => available(api, id, path),
+      );
+      setConflicts(conflicts);
+      if (edits.length) {
+        const replaced = new Set(edits.map(({ file }) => file.path));
+        restore([...edits, ...buffers.filter(({ file }) => !replaced.has(file.path))]);
+      }
+      const summary = [`Restored ${edits.length}.`];
+      if (saved) summary.push(`${saved} already saved.`);
+      if (conflicts.length) summary.push(`${conflicts.length} changed elsewhere.`);
+      if (skipped) summary.push(`${skipped} unavailable. The tab copy is intact.`);
+      notify(summary.join(' '));
     } catch {
       notify('Could not verify the original files. Your tab draft is still here.');
     } finally {
@@ -53,7 +78,7 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
 
   return (
     <div className="ops tab-draft">
-      {changed && existing && (
+      {changed && (
         <button
           disabled={!ready}
           onClick={save}
@@ -67,6 +92,7 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
           Restore tab draft
         </button>
       )}
+      {!!conflicts.length && <DraftConflicts files={conflicts} />}
       {held && (
         <button
           disabled={!ready}
@@ -74,6 +100,7 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
             if (!window.confirm('Delete the saved copy for this task? Open files will stay as they are.'))
               return;
             discardTabEdit(sessionStorage, id);
+            setConflicts([]);
             setHeld(false);
             notify('Tab draft removed.');
           }}

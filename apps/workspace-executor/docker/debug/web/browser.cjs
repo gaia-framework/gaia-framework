@@ -3,6 +3,8 @@
 const { build } = require('esbuild');
 const { SourceMapConsumer } = require('source-map-js');
 const { chromium } = require('./chromium.cjs');
+const { ScriptRegistry, PauseReferences } = require('./references.cjs');
+const { interact, capture } = require('./input.cjs');
 const { createServer } = require('node:http');
 const { readFile } = require('node:fs/promises');
 const { resolve, relative } = require('node:path');
@@ -35,14 +37,16 @@ function event(event, body = {}) {
   send({ type: 'event', event, body });
 }
 
-let child, server, remote, map, origin, project;
+let child, server, remote, map, origin, project, viewport;
+let mainFrame;
+let navigating = false;
 let frames = [],
   exception = '',
   entry;
-const objects = [],
-  breaks = new Map(),
-  byId = new Map(),
-  scripts = new Map();
+let references = new PauseReferences();
+const scripts = new ScriptRegistry();
+const breaks = new Map();
+const byId = new Map();
 
 async function devServer(path) {
   const wrapper = path.endsWith('.tsx') || path.endsWith('.jsx');
@@ -98,7 +102,20 @@ async function devServer(path) {
   origin = 'http://127.0.0.1:' + server.address().port;
 }
 
-async function launch(path, services) {
+async function resize({ width = 1280, height = 720 }) {
+  if (viewport?.width === width && viewport?.height === height) return;
+  if (![width, height].every((n) => Number.isInteger(n) && n >= 160 && n <= 4096) || width * height > 8388608)
+    throw Error('Invalid viewport');
+  await remote('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  viewport = { width, height };
+}
+
+async function launch({ path, services, width, height }) {
   entry = path;
   ({ child, remote } = await chromium(receive, () => {
     event('output', {
@@ -114,8 +131,26 @@ async function launch(path, services) {
     server = project.server;
   } else await devServer(path);
   function receive({ method, params }) {
-    if (method === 'Debugger.scriptParsed') scripts.set(params.scriptId, params.url);
-    else if (method === 'Debugger.breakpointResolved') {
+    scripts.receive(method, params);
+    if (mainFrame && params?.frameId === mainFrame) {
+      if (method === 'Page.frameStartedLoading') navigating = true;
+      if (method === 'Page.frameStoppedLoading') navigating = false;
+    }
+    if (method === 'Fetch.requestPaused') {
+      const local = URL.canParse(params.request.url) && new URL(params.request.url).origin === origin;
+      const requestId = params.requestId;
+      const decision = local
+        ? remote('Fetch.continueRequest', { requestId })
+        : remote('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
+      void decision.catch(() => {});
+      return;
+    }
+    if (method === 'Page.javascriptDialogOpening') {
+      void remote('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+      event('output', { category: 'console', output: 'Browser dialog dismissed in the isolated preview.\n' });
+      return;
+    }
+    if (method === 'Debugger.breakpointResolved') {
       const breakpoint = byId.get(params.breakpointId);
       if (breakpoint && !breakpoint.verified) {
         breakpoint.verified = true;
@@ -123,7 +158,7 @@ async function launch(path, services) {
       }
     } else if (method === 'Debugger.paused') {
       frames = params.callFrames.slice(0, 32);
-      objects.length = 0;
+      references = new PauseReferences();
       exception = params.data?.description ?? '';
       event('stopped', {
         reason:
@@ -132,6 +167,8 @@ async function launch(path, services) {
       });
     } else if (method === 'Debugger.resumed') {
       frames = [];
+      references = new PauseReferences();
+      exception = '';
       event('continued', { threadId: 1 });
     } else if (method === 'Runtime.exceptionThrown')
       event('output', {
@@ -146,12 +183,10 @@ async function launch(path, services) {
   }
   await remote('Runtime.enable');
   await remote('Page.enable');
-  await remote('Emulation.setDeviceMetricsOverride', {
-    width: 1280,
-    height: 720,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
+  mainFrame = (await remote('Page.getFrameTree')).frameTree.frame.id;
+  await remote('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+  // Set the initial viewport before navigation so first-render media queries are correct.
+  await resize({ width, height });
   await remote('Debugger.enable');
   event('initialized');
 }
@@ -181,7 +216,8 @@ async function setPoints(args) {
     await remote('Debugger.removeBreakpoint', { breakpointId });
   }
   const ids = [];
-  breaks.set(file, ids);
+  if (args.breakpoints.length) breaks.set(file, ids);
+  else breaks.delete(file);
   const breakpoints = [];
   for (const { line, condition } of args.breakpoints) {
     const pos = project
@@ -220,10 +256,12 @@ async function handle(cmd, a) {
     case 'initialize':
       return {
         supportsConfigurationDoneRequest: true,
+        supportsBrowserInput: true,
+        supportsBrowserViewport: true,
         exceptionBreakpointFilters: [{ filter: 'all', label: 'All exceptions' }],
       };
     case 'launch':
-      await launch(a.path, a.services);
+      await launch(a);
       break;
     case 'configurationDone':
       await remote('Page.navigate', { url: project?.url ?? origin + '/' });
@@ -239,26 +277,11 @@ async function handle(cmd, a) {
       return {
         scopes: frames[a.frameId].scopeChain.map((scope) => ({
           name: scope.type === 'local' ? 'Local' : scope.type,
-          variablesReference: objects.push(scope.object.objectId),
+          variablesReference: references.reference(scope.object.objectId),
         })),
       };
-    case 'variables': {
-      const { result } = await remote('Runtime.getProperties', {
-        objectId: objects[a.variablesReference - 1],
-        ownProperties: true,
-        generatePreview: false,
-      });
-      return {
-        variables: result.slice(0, 64).map((p) => ({
-          name: p.name,
-          value:
-            p.value?.type === 'function'
-              ? '[Function]'
-              : String(p.value?.value ?? p.value?.description ?? p.value?.type ?? '(accessor)').slice(0, 512),
-          variablesReference: p.value?.objectId ? objects.push(p.value.objectId) : 0,
-        })),
-      };
-    }
+    case 'variables':
+      return { variables: await references.variables(a.variablesReference, remote) };
     case 'setExceptionBreakpoints':
       await remote('Debugger.setPauseOnExceptions', { state: a.filters.length ? 'all' : 'none' });
       break;
@@ -271,22 +294,33 @@ async function handle(cmd, a) {
     case 'pause':
       await remote('Debugger.' + ({ continue: 'resume', stepIn: 'stepInto', next: 'stepOver' }[cmd] ?? cmd));
       break;
-    case 'capture':
+    case 'browserInput':
+      if (a.operation === 'resize') await resize(a);
+      else await interact(remote, origin, a);
+      await delay(85);
+      break;
+    case 'capture': {
+      // Link clicks and history changes can return before the next document
+      // commits. Let the main frame settle without waiting for network idle.
+      const deadline = Date.now() + 1500;
+      while (navigating && !frames.length && Date.now() < deadline) await delay(30);
       return {
-        jpeg: (await remote('Page.captureScreenshot', { format: 'jpeg', quality: 75 })).data,
+        ...viewport,
+        jpeg: await capture(remote, viewport),
         page: frames.length
           ? undefined
           : (
               await remote('Runtime.evaluate', {
-                expression: 'document.body.innerText.slice(0,512)',
+                expression: 'document.body?.innerText?.slice(0,512) ?? ""',
                 returnByValue: true,
-              })
-            ).result.value,
+              }).catch(() => ({}))
+            ).result?.value,
       };
+    }
     case 'click':
       for (const type of ['mousePressed', 'mouseReleased'])
         await remote('Input.dispatchMouseEvent', { type, x: a.x, y: a.y, button: 'left', clickCount: 1 });
-      await delay(200);
+      await delay(85);
       break;
     case 'disconnect':
       setTimeout(shutdown, 100);
@@ -312,7 +346,7 @@ process.stdin.on('data', (chunk) => {
     const length = Number(buffer.toString('ascii', 0, split).split(':')[1]);
     if (buffer.length < split + 4 + length) return;
     const msg = JSON.parse(buffer.toString('utf8', split + 4, split + 4 + length));
-    buffer = buffer.subarray(split + 4 + length);
+    buffer = buffer.length === split + 4 + length ? Buffer.alloc(0) : buffer.subarray(split + 4 + length);
     if (msg.type === 'response') {
       servicesInFlight.get(msg.request_seq)?.(msg);
       servicesInFlight.delete(msg.request_seq);

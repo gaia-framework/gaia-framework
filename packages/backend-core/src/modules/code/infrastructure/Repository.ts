@@ -1,4 +1,4 @@
-import { browserPolicy } from '@gaia-framework/action-executor-core/debug';
+import { browserPolicy, browserResources } from '@gaia-framework/action-executor-core/debug';
 import { replayBranch } from './BranchRebase.js';
 import { previewMerge, sourceTip, unresolved } from './FileMerge.js';
 import type { GitHubInstallationTokenProvider } from '../../../shared/integrations/github/GitHubInstallationTokenProvider.js';
@@ -108,12 +108,14 @@ export class Repository {
     this.root = join(config.directory, task.id + '.git');
   }
 
-  private git(args: string[], input?: string) {
+  private git(args: string[], input?: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     return command(
       'git',
       ['-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false', ...args],
       this.root,
       input,
+      signal,
     ).then((b) => b.toString());
   }
 
@@ -154,8 +156,16 @@ export class Repository {
     return fileWindow(await this.entries(), input);
   }
 
-  async entries() {
-    const files = (await this.git(['ls-files', '-s', '-z']))
+  async entries(path?: string, signal?: AbortSignal) {
+    // Read a single tab or linked stylesheet without serializing the entire index.
+    // Git can also return descendants of a directory or a case-insensitive match.
+    const scope = path === undefined ? [] : ['--', path];
+    const listing = await this.git(
+      ['--literal-pathspecs', 'ls-files', '-s', '-z', ...scope],
+      undefined,
+      signal,
+    );
+    const files = listing
       .split('\0')
       .filter(Boolean)
       .map((line) => {
@@ -163,16 +173,23 @@ export class Repository {
         const [mode, hash] = line.slice(0, i).split(' ');
         return { path: line.slice(i + 1), mode, hash };
       });
-    return files.filter((f) => allowedPath(f.path) && ['100644', '100755'].includes(f.mode));
+    return files.filter(
+      (file) =>
+        (path === undefined || file.path === path) &&
+        allowedPath(file.path) &&
+        ['100644', '100755'].includes(file.mode),
+    );
   }
 
-  async file(path: string) {
+  async file(path: string, signal?: AbortSignal) {
     requireCode(allowedPath(path));
-    const entry = (await this.entries()).find((f) => f.path === path);
+    const [entry] = await this.entries(path, signal);
     requireCode(entry, 'File unavailable', 404);
-    const bytes = await command('git', ['cat-file', 'blob', entry.hash], this.root);
+    const size = Number(await this.git(['cat-file', '-s', entry.hash], undefined, signal));
+    requireCode(size <= limit, 'Binary or large file', 422);
+    const bytes = await command('git', ['cat-file', 'blob', entry.hash], this.root, '', signal);
     requireCode(
-      bytes.length <= limit && !bytes.includes(0) && Buffer.from(bytes.toString()).equals(bytes),
+      bytes.length === size && !bytes.includes(0) && Buffer.from(bytes.toString()).equals(bytes),
       'Binary or large file',
       422,
     );
@@ -216,7 +233,7 @@ export class Repository {
         Buffer.byteLength(content) <= limit &&
         !content.includes('\0'),
     );
-    const file = (await this.entries()).find((f) => f.path === path);
+    const [file] = await this.entries(path);
     requireCode((file?.hash ?? 'new') === revision, 'File changed. Refresh the review.', 409);
     if (remove) {
       requireCode(file);
@@ -518,7 +535,7 @@ export class Repository {
       '--read-only',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
-      profile === 'chromium' ? '--pids-limit=256' : '--pids-limit=96',
+      ...(profile === 'chromium' ? browserResources : ['--pids-limit=96']),
       '--memory=' + (checkoutCapacity() + 384) + 'm',
       '--cpus=1',
       '--tmpfs',

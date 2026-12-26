@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { watchWorkflow } from './WatchWorkflow';
 import type {
   CodeCapabilities,
   CodeClient,
@@ -7,6 +8,8 @@ import type {
   CodeWorkflow,
   WorkflowStep,
 } from './CodeClient';
+
+const unavailable = 'Workflow unavailable. Refresh to check the server before submitting.';
 
 interface Props {
   api: CodeClient;
@@ -34,29 +37,21 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
   const needs = prerequisite && !steps.some((step) => step.id === prerequisite);
 
   useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    async function load() {
-      try {
-        const result = await api.workflow();
-        if (!active) return;
-        setCurrent(result.workflow);
+    if (busy) return;
+    return watchWorkflow(
+      api,
+      (workflow) => {
+        setCurrent(workflow);
         uncertain(false);
-        if (result.workflow?.state === 'running') timer = setTimeout(load, 4000);
-      } catch {
-        if (active) {
-          notify('Workflow unavailable. Refresh to check the server before submitting.');
-          uncertain(true);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    if (!busy) void load();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+        setLoading(false);
+        notify((message) => (message === unavailable ? '' : message));
+      },
+      () => {
+        notify(unavailable);
+        uncertain(true);
+        setLoading(false);
+      },
+    );
   }, [api, generation, busy]);
 
   async function perform(
@@ -86,7 +81,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
 
   return (
     <>
-      <section className="gc-body gc-flow" aria-label="Workflow setup">
+      <section className="gc-body gc-flow" aria-label="Workflow setup" tabIndex={0}>
         {loading && <p role="status">Loading workflow…</p>}
         {current && (
           <div className="gc-brief">

@@ -2,13 +2,22 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { Debugger } from './debug/Debugger.js';
+import { browserViewport } from './debug/BrowserInput.js';
+import { startInteractiveGuest } from './debug/InteractiveGuest.js';
 import { catalog, launchSettings } from './debug/DebugAdapters.js';
 import { docker, requireCode, CodeError } from './debug/Guard.js';
 import { checkoutCapacity, transferCheckout, type CheckoutEntry } from './checkout.js';
 
 export { Debugger, CodeError as DebugError };
+export { remoteBrowserFailure } from './debug/Guard.js';
+export { startInteractiveGuest, interactiveIdleSeconds } from './debug/InteractiveGuest.js';
 export { Frames } from './debug/DapChannel.js';
 export const adapters = () => catalog().map((item) => item.descriptor);
+
+// Linux counts threads in the PID budget. A sandboxed Chromium, its
+// renderers and the build worker can exceed 256 during navigation.
+// Bound the Go bundler to the CPU quota even on high-core Docker hosts.
+export const browserResources = ['--pids-limit=384', '--env=GOMAXPROCS=2'] as const;
 
 export type DebugSource = {
   root: string;
@@ -43,6 +52,8 @@ export class DebugSession {
   private pending = false;
   private generation = 0;
 
+  constructor(private readonly policy: { interactive?: boolean } = {}) {}
+
   get snapshot() {
     return this.current?.snapshot;
   }
@@ -66,6 +77,9 @@ export class DebugSession {
         );
         const options = restart ? this.options! : input;
         const { runtime } = launchSettings(options);
+        if (runtime === 'browser' && (options.width !== undefined || options.height !== undefined)) {
+          browserViewport(options);
+        }
         const adapter = catalog().find((a) => a.descriptor.id === runtime);
         requireCode(adapter, 'Debugger unavailable', 403);
         const generation = this.generation;
@@ -78,7 +92,9 @@ export class DebugSession {
         const abort = new AbortController();
         this.abort = abort;
         const signal = abort.signal;
+        let stopGuest: (() => void) | undefined;
         const cleanup = async () => {
+          stopGuest?.();
           active.delete(name);
           await docker(['rm', '-f', name]).catch(() => undefined);
         };
@@ -90,48 +106,49 @@ export class DebugSession {
             409,
           );
           const capacity = checkoutCapacity();
-          await docker(
-            [
-              'run',
-              '--name',
-              name,
-              '--pull=never',
-              '--init',
-              '-d',
-              '--rm',
-              '--user',
-              '1000:1000',
-              '--network',
-              'none',
-              '--read-only',
-              '--cap-drop=ALL',
-              '--security-opt=no-new-privileges',
-              ...(runtime === 'browser' ? await browserPolicy() : []),
-              '--memory=' + (capacity + 1024) + 'm',
-              '--cpus=2',
-              '--pids-limit=256',
-              '--tmpfs',
-              '/tmp:rw,size=512m',
-              '--tmpfs',
-              '/work:rw,uid=1000,gid=1000,size=' + capacity + 'm',
-              ...(['go', 'rust', 'cpp'].includes(runtime)
-                ? ['--tmpfs', '/build:rw,exec,nosuid,nodev,uid=1000,gid=1000,size=128m']
-                : []),
-              '-w',
-              '/work',
-              '--entrypoint',
-              'sleep',
-              adapter.image,
-              '300',
-            ],
-            signal,
-          ).catch(() => {
+          const sandbox = [
+            '--name',
+            name,
+            '--pull=never',
+            '--user',
+            '1000:1000',
+            '--network',
+            'none',
+            '--read-only',
+            '--cap-drop=ALL',
+            '--security-opt=no-new-privileges',
+            ...(runtime === 'browser' ? await browserPolicy() : []),
+            '--memory=' + (capacity + 1024) + 'm',
+            '--cpus=2',
+            ...(runtime === 'browser' ? browserResources : ['--pids-limit=256']),
+            '--tmpfs',
+            '/tmp:rw,size=512m',
+            '--tmpfs',
+            '/work:rw,uid=1000,gid=1000,size=' + capacity + 'm',
+            ...(['go', 'rust', 'cpp'].includes(runtime)
+              ? ['--tmpfs', '/build:rw,exec,nosuid,nodev,uid=1000,gid=1000,size=128m']
+              : []),
+            '-w',
+            '/work',
+          ];
+          try {
+            if (this.policy.interactive) {
+              stopGuest = await startInteractiveGuest(sandbox, adapter.image, signal, () => {
+                if (this.abort === abort) this.close();
+              });
+            } else {
+              await docker(
+                ['run', '--init', '-d', '--rm', ...sandbox, '--entrypoint', 'sleep', adapter.image, '300'],
+                signal,
+              );
+            }
+          } catch {
             signal.throwIfAborted();
             throw new CodeError(
               503,
               'The isolated debugger could not start. Verify Docker and the configured image digest on this host.',
             );
-          });
+          }
           await transferCheckout({
             entries,
             root: source.root,
@@ -142,8 +159,9 @@ export class DebugSession {
           });
           signal.throwIfAborted();
           this.options = options;
-          const timer = setTimeout(() => this.close(), 295000);
-          timer.unref();
+          // Automated investigations retain their independent time budget.
+          const timer = this.policy.interactive ? undefined : setTimeout(() => this.close(), 295000);
+          timer?.unref();
           this.current = new Debugger(
             name,
             options,

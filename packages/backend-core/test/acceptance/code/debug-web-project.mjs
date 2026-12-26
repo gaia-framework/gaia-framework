@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { mock } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const authenticated = process.argv.includes('--authenticated');
@@ -74,7 +75,33 @@ export default function Counter() {
   return <button onClick={refresh}>{value}</button>;
 }`,
 };
-const files = plain ? vanillaFiles : reactFiles;
+const files = { ...(plain ? vanillaFiles : reactFiles) };
+files['frontend/details.html'] = `<!doctype html>
+  <title>Details</title>
+  <p>Second page</p>
+  <button style="position:absolute;left:80px;top:150px;width:160px;height:60px"
+    onclick="this.textContent=String(Number(this.textContent)+1)">0</button>
+  <a style="position:absolute;left:8px;top:330px;width:130px;height:60px" href="/summary.html">Summary</a>`;
+files['frontend/summary.html'] = '<!doctype html><title>Summary</title><p>Third page</p>';
+files[entry] += `
+  <a href="/details.html" aria-label="Details" style="position:absolute;top:240px;left:8px;width:90px;height:50px"></a>
+  <form style="position:absolute;top:120px;left:8px">
+    <input aria-label="Note" style="height:40px">
+    <output></output>
+  </form>
+  <script>
+    const form = document.querySelector('form');
+    window.addEventListener('resize', () => {
+      const viewport = document.querySelector('#viewport') || document.createElement('div');
+      viewport.id = 'viewport';
+      viewport.textContent = innerWidth + 'x' + innerHeight + (matchMedia('(max-width: 600px)').matches ? ' compact' : ' wide');
+      form.append(viewport);
+    });
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      form.querySelector('output').textContent = form.querySelector('input').value;
+    };
+  </script>`;
 try {
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
   git('init', '-q');
@@ -126,11 +153,17 @@ try {
     path: entry,
     breakpointPath: component,
     lines: [9],
+    width: 1080,
+    height: 750,
   });
   const state = debug.snapshot;
-  for (let i = 0; i < 180 && ['starting', 'running'].includes(state.state); i++) await wait(100);
+  for (let i = 0; i < 500 && ['starting', 'running'].includes(state.state); i++) await wait(100);
   assert.equal(state.state, 'paused', state.output.slice(-750));
   assert.match(state.output, /Chromium sandbox verified/);
+  assert.equal(state.browserInput, true, 'Rebuild and pin the web guest to enable interactive input');
+  assert.equal(state.viewportWidth, 1080);
+  assert.equal(state.viewportHeight, 750);
+  await assert.rejects(send('browserInput', { operation: 'key', key: 'Tab' }), { status: 409 });
   assert.equal(state.frames[0].path, component);
   assert.equal(state.frames[0].line, 9);
   assert.deepEqual(
@@ -176,7 +209,116 @@ try {
     assert.ok(!state.output.includes(fixtureToken));
     console.log('PASS live service credential withdrawal and recovery');
   }
+  await send('click', { x: 44, y: 137 });
+  await send('browserInput', { operation: 'text', text: 'Café 🌱!' });
+  await send('browserInput', { operation: 'key', key: 'Backspace' });
+  await send('browserInput', { operation: 'key', key: 'Enter' });
+  assert.match(state.page, /Café 🌱$/);
+  for (const [width, height, layout] of [
+    [390, 840, 'compact'],
+    [1600, 960, 'wide'],
+  ]) {
+    await send('browserInput', { operation: 'resize', width, height });
+    assert.equal(state.viewportWidth, width);
+    assert.equal(state.viewportHeight, height);
+    const expected = width + 'x' + height + ' ' + layout;
+    for (let n = 0; n < 15 && !state.page.includes(expected); n++) {
+      await wait(100);
+      await send('capture');
+    }
+    assert.ok(state.page.endsWith(expected), state.page);
+    assert.match(state.page, /Café 🌱/);
+    await assert.rejects(send('click', { x: width, y: 120 }), { status: 400 });
+    await send('click', { x: width - 1, y: height - 1 });
+  }
+  console.log('PASS portrait and wide media queries, retained form state and input bounds');
+  await assert.rejects(send('browserInput', { operation: 'key', key: 'unknown' }), { status: 400 });
+  console.log('PASS focused form input, Unicode editing, submit and invalid key rejection');
+  await send('click', { x: 44, y: 263 });
+  assert.match(state.page, /Second page/);
+  assert.equal(state.viewportWidth, 1600);
+  console.log('PASS same-origin link navigation returned the new document');
+  for (const [width, height] of [
+    [360, 465],
+    [1280, 720],
+    [360, 465],
+  ]) {
+    await send('browserInput', { operation: 'resize', width, height });
+    assert.equal(state.viewportWidth, width);
+    assert.equal(state.viewportHeight, height);
+  }
+  await send('capture');
+  await send('click', { x: 159, y: 180 });
+  assert.match(state.page, /\b1\b/);
+  if (process.argv.includes('--lost-reply')) {
+    // Discard a real reply at the adapter boundary after Chromium has handled
+    // the request. The counter on the page is the source of truth.
+    const channel = debug.current.active;
+    const request = channel.request.bind(channel);
+    for (const [lost, reason, counter] of [
+      ['click', 'browser_input_unconfirmed', /\b2\b/],
+      ['capture', 'browser_capture_unavailable', /\b3\b/],
+    ]) {
+      let clicks = 0;
+      const interrupted = mock.method(channel, 'request', async (action, ...args) => {
+        if (action === 'click') clicks++;
+        const reply = await request(action, ...args);
+        if (action === lost) throw new Error('Simulated lost reply');
+        return reply;
+      });
+      try {
+        const tap = () => send('click', { x: 159, y: 180 });
+        await assert.rejects(tap(), { status: 503, reason });
+        assert.equal(state.page, undefined);
+        assert.equal(state.screenshot, undefined);
+        await assert.rejects(tap(), { status: 409 });
+        assert.equal(clicks, 1);
+      } finally {
+        interrupted.mock.restore();
+      }
+      await send('capture');
+      assert.match(state.page, counter);
+    }
+    console.log('PASS lost tap and capture replies cleared the old view without replay');
+  }
+  await send('click', { x: 72, y: 356 });
+  assert.match(state.page, /Third page/);
+  // Inspect the response to each gesture before sending another capture.
+  for (const [operation, expected] of [
+    ['back', /Second page/],
+    ['forward', /Third page/],
+    ['reload', /Third page/],
+    ['back', /Second page/],
+  ]) {
+    await send('browserInput', { operation });
+    assert.match(state.page, expected, operation);
+    assert.ok(state.screenshot?.length > 1000);
+  }
+  console.log('PASS first tap after phone and desktop resizing, back, forward and reload');
+  // A renderer can recover after losing a worker. Inspect the kernel counter
+  // as well, so an apparently successful page cannot mask PID exhaustion.
+  const budget = execFileSync(
+    'docker',
+    [
+      'exec',
+      debug.current.container,
+      'sh',
+      '-c',
+      'if [ -r /sys/fs/cgroup/pids.events ]; then cat /sys/fs/cgroup/pids.events; fi',
+    ],
+    { encoding: 'utf8', windowsHide: true, timeout: 10000 },
+  );
+  if (budget.trim()) {
+    assert.match(budget, /^max 0$/m, 'Browser guest hit its PID limit during the test');
+    console.log('PASS browser guest had no process or thread creation denials');
+  } else {
+    console.log('SKIP browser PID counters unavailable on this host');
+  }
   await send('stop');
+  assert.equal(state.state, 'ended');
+  assert.equal(state.screenshot, undefined);
+  assert.equal(state.page, undefined);
+  console.log('PASS stopped debugger released browser frame and page text');
   console.log(
     `PASS Chromium sandbox, ${component} mapping, locals, GET allowlist, method and query rejection, capture and click`,
   );

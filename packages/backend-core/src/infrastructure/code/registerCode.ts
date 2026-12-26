@@ -1,7 +1,11 @@
 import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
 import { codeDelegation } from './CodeDelegation.js';
 import type { ConfigService } from '@gaia-framework/config';
-import { checkPrincipal, checkRecentLogin } from '../../modules/code/domain/CodeAccess.js';
+import {
+  checkPrincipal,
+  checkRecentLogin,
+  CodeAuthenticationRequired,
+} from '../../modules/code/domain/CodeAccess.js';
 import type { AuthenticatedRequest } from '../../shared/types/authTypes.js';
 import type { AuthorizationSessionService } from '../../modules/auth/application/services/sessions/AuthorizationSessionService.js';
 import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
@@ -74,12 +78,19 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     write: (work) => host.write(work),
     catalog: (owner) => approvedRoutines(host.config(), owner, host.models(), digest),
     launch: (owner, routine, requestId) =>
-      host.mutate(owner, undefined, 'create', {
-        targetId: routine.targetId,
-        model: routine.model,
-        prompt: routine.prompt,
-        requestId,
-      }, true, routine),
+      host.mutate(
+        owner,
+        undefined,
+        'create',
+        {
+          targetId: routine.targetId,
+          model: routine.model,
+          prompt: routine.prompt,
+          requestId,
+        },
+        true,
+        routine,
+      ),
   });
   const automation = new CodeAutomation(routines, {
     workflows,
@@ -265,6 +276,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             enabled: true,
             version: 1,
             canPair: !token,
+            questions: true,
+            renameSessions: true,
             draftScope: res.locals.draftScope,
             chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
             statusTools,
@@ -315,7 +328,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (path === '/projects') {
-          if (post && ['linkChecks', 'unlinkChecks', 'saveCheckBatch', 'forgetCheckBatch'].includes(body.action))
+          if (
+            post &&
+            ['linkChecks', 'unlinkChecks', 'saveCheckBatch', 'forgetCheckBatch'].includes(body.action)
+          )
             requireCode(token, 'Pair first', 403);
           if (post && body.action === 'archive') {
             const session = host.read(owner, field(body.sessionId, 80));
@@ -354,11 +370,16 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
         const [, id, kind] = match;
+        if (post && (kind === 'rename' || kind === 'answer')) {
+          await recheck();
+          send(host.updateConversation(owner, id, kind, body));
+          return;
+        }
         if (!post && kind === 'ci') {
           send(await hostedChecks(owner, id));
           return;
@@ -520,7 +541,21 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             await recheck();
             requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
             send(preview);
-          } else send(await repo.file(filePath));
+          } else {
+            const read = new AbortController();
+            const cancel = () => read.abort();
+            res.once('close', cancel);
+            try {
+              const file = await repo.file(filePath, read.signal);
+              // A remote read may outlive the device pairing or the reviewed checkout.
+              if (read.signal.aborted) return;
+              await recheck();
+              requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
+              send(file);
+            } finally {
+              res.off('close', cancel);
+            }
+          }
           return;
         }
         next();
@@ -533,8 +568,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     }
   });
   const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
-    if (error instanceof CodeError || error instanceof DebugError)
-      res.status(error.status).json({ error: error.message });
+    if (res.destroyed) return;
+    if (error instanceof CodeAuthenticationRequired || error instanceof DebugError)
+      res.status(error.status).json({ error: error.message, reason: error.reason });
+    else if (error instanceof CodeError) res.status(error.status).json({ error: error.message });
     else res.status(500).json({ error: 'Code request could not be completed.' });
   };
   router.use(errors);

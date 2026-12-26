@@ -3,6 +3,7 @@
     "target": "ES2022",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "Bundler",

@@ -63,6 +63,8 @@ export type Review = {
 };
 
 export type Task = {
+  question?: { id: string; text: string; options: string[] };
+  compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
   owner: string;
@@ -101,7 +103,12 @@ export type Task = {
   review?: Review;
   comments: { body: string; path?: string; line?: number; revision: string }[];
   checkpoints: string[];
-  history: { model?: string; prompt: string; summary?: string }[];
+  history: {
+    model?: string;
+    prompt: string;
+    summary?: string;
+    clarifications?: { question: string; answer?: string }[];
+  }[];
 };
 
 export class CodeError extends Error {
@@ -144,6 +151,8 @@ export function allowedPath(path: string) {
 export function project(row: Task, full: boolean, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   const summary = {
+    question: row.question,
+    compaction: row.compaction,
     id,
     title,
     repository,
@@ -174,6 +183,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   } = row;
   return {
     ...summary,
+    hasLastTurn: !!row.lastTurn,
     debugEvidence: includeOrigin ? undefined : row.debugEvidence,
     routine: row.routine,
     interruptedBase: row.interruptedBase,

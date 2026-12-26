@@ -1,8 +1,71 @@
 import { useMemo, useState } from 'react';
 import type { useFilePage } from './useFilePage';
-import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiList } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiList, FiPlus } from 'react-icons/fi';
 
 type Folder = { children: Map<string, Folder>; items: string[] };
+
+type NewFileProps = {
+  ready: boolean;
+  exists: (path: string) => boolean;
+  create: (path: string) => void;
+};
+
+export function NewFile({ ready, exists, create }: NewFileProps) {
+  const [name, setName] = useState<string>();
+  if (name === undefined) {
+    return (
+      <button disabled={!ready} onClick={() => setName('')}>
+        <FiPlus /> New text file
+      </button>
+    );
+  }
+  const path = name.trim();
+  const invalid = path.split('/').some((part) => ['.', '..', ''].includes(part)) || /[\\:]/.test(path);
+  const issue = !path
+    ? ''
+    : invalid
+      ? 'Use a relative path such as docs/notes.md.'
+      : exists(path)
+        ? 'This file already exists. Choose a different path.'
+        : '';
+  return (
+    <form
+      className="ops new-file"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          setName(undefined);
+        }
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && path && !issue) create(path);
+      }}
+    >
+      <input
+        aria-label="New file path"
+        aria-invalid={!!issue}
+        aria-describedby={issue ? 'file-path-error' : undefined}
+        autoFocus
+        placeholder="docs/notes.md"
+        maxLength={511}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      {issue && (
+        <small id="file-path-error" role="alert">
+          {issue}
+        </small>
+      )}
+      <button className="primary" disabled={!ready || !path || !!issue}>
+        Create
+      </button>
+      <button type="button" onClick={() => setName(undefined)}>
+        Cancel
+      </button>
+    </form>
+  );
+}
 
 const folder = (): Folder => ({ children: new Map(), items: [] });
 

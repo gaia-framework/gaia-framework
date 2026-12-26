@@ -3,6 +3,8 @@ import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession, HostedChec
 import { WorkflowPanel } from './WorkflowPanel';
 import './code-actions.css';
 
+export { QuestionCard } from './QuestionCard';
+
 export function Routines({
   api,
   capabilities,

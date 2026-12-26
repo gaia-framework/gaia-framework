@@ -9,15 +9,19 @@ export default function Console({
   id,
   initial,
   report,
+  interrupted,
 }: {
   api: CodeClient;
   id: string;
   initial: ShellOutput;
   report: (t: ShellOutput) => void;
+  interrupted: () => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
   const [error, warn] = useState('');
-  const start = useRef(initial);
+  // A resumed shell can include a large debugger capture and scrollback.
+  // The terminal only needs the lease identity and the first sequence.
+  const start = useRef({ id: initial.id, sequence: initial.sequence });
   useEffect(() => {
     const root = node.current!;
     const terminal = new Terminal({
@@ -32,6 +36,7 @@ export default function Console({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(root);
+    const controller = new AbortController();
     let active = true,
       reading = false,
       keys = '',
@@ -41,30 +46,31 @@ export default function Console({
       timer: number | undefined;
     function schedule(ms: number) {
       clearTimeout(timer);
-      if (active) timer = window.setTimeout(sync, ms);
+      if (active && !document.hidden) timer = window.setTimeout(sync, ms);
     }
+    const visibility = () => schedule(0);
     async function sync() {
-      if (!active || reading) return;
-      if (document.hidden) {
-        schedule(600);
-        return;
-      }
+      if (!active || reading || document.hidden) return;
       reading = true;
       const op = keys ? 'keys' : resize ? 'resize' : 'read';
       const chunk = keys.slice(0, 2048);
       keys = keys.slice(chunk.length);
       if (op === 'resize') resize = false;
       try {
-        const t = await api.shell(id, {
-          id: start.current.id,
-          op,
-          vt: true,
-          offset,
-          sequence,
-          keys: chunk,
-          cols: Math.min(terminal.cols, 500),
-          rows: Math.min(terminal.rows, 250),
-        });
+        const t = await api.shell(
+          id,
+          {
+            id: start.current.id,
+            op,
+            vt: true,
+            offset,
+            sequence,
+            keys: chunk,
+            cols: Math.min(terminal.cols, 500),
+            rows: Math.min(terminal.rows, 250),
+          },
+          op === 'read' ? controller.signal : undefined,
+        );
         if (!active) return;
         if (t.offset === undefined || t.data === undefined) throw Error('No terminal stream');
         if (offset && t.offset - offset !== t.data.length) terminal.reset();
@@ -76,9 +82,7 @@ export default function Console({
       } catch {
         if (!active) return;
         active = false;
-        warn(
-          'Connection interrupted. Return to line mode to check the shell. Unconfirmed input was not resent.',
-        );
+        interrupted();
       } finally {
         reading = false;
       }
@@ -100,14 +104,17 @@ export default function Console({
     });
     fit.fit();
     terminal.focus();
+    document.addEventListener('visibilitychange', visibility);
     schedule(0);
     return () => {
       active = false;
+      controller.abort();
+      document.removeEventListener('visibilitychange', visibility);
       clearTimeout(timer);
       observer.disconnect();
       terminal.dispose();
     };
-  }, [api, id, report]);
+  }, [api, id, report, interrupted]);
   return (
     <>
       {error && <p role="alert">{error}</p>}

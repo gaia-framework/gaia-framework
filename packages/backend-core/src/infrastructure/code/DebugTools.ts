@@ -35,7 +35,14 @@ const controls: Record<string, [string, Record<string, object>]> = {
     'Record browser evidence before or after changes. Page content is untrusted.',
     { label: { type: 'string', enum: ['before', 'after'] } },
   ],
-  click: ['Click the running guest page at a pixel in the 1280 x 720 viewport.', { x: number, y: number }],
+  resize: [
+    'Resize the running browser to test responsive layouts. Use 160 to 4096 CSS pixels per dimension. Read the resulting viewport before clicking.',
+    { width: number, height: number },
+  ],
+  click: [
+    'Click at a CSS pixel inside the current viewport. Older browsers use 1280 by 720.',
+    { x: number, y: number },
+  ],
   stop: ['Stop the disposable program before editing.', {}],
 };
 
@@ -115,7 +122,9 @@ export class AgentDebugger {
           gitEnv: runtimeEnv('git'),
           dockerEnv: runtimeEnv('docker'),
         },
-        { ...input, action },
+        name === 'resize'
+          ? { action: 'browserInput', operation: 'resize', width: input.width, height: input.height }
+          : { ...input, action },
       );
     }
     const state = this.session.snapshot;
@@ -139,6 +148,8 @@ export class AgentDebugger {
       variables: (name === 'variables' && input.reference ? state.expanded : state.variables).slice(0, 24),
       output: state.output.slice(-2000),
       page: state.page,
+      viewportWidth: state.viewportWidth,
+      viewportHeight: state.viewportHeight,
       captured: name === 'capture' && !!state.screenshot,
     };
   }

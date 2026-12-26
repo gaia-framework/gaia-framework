@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 
-export function Divider() {
+export function Divider({ inert }: { inert: boolean }) {
   const [width, set] = useState(Number(localStorage.getItem('code-width')) || 42);
   const frame = useRef(0);
   const nextWidth = useRef(width);
@@ -14,6 +14,7 @@ export function Divider() {
   return (
     <div
       className="divider"
+      inert={inert}
       tabIndex={0}
       role="separator"
       aria-orientation="vertical"

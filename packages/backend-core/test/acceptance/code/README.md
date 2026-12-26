@@ -128,6 +128,20 @@ Run from the repository root with the compiled backend, Node 24 and OpenSSL 3 on
 node packages/backend-core/test/acceptance/code/tls-mfa.mjs
 ```
 
+To include the actual Assistant sign-in and pairing screens, build
+`apps/frontend/build` and append `--browser`. If needed, set
+`PUPPETEER_EXECUTABLE_PATH` to the local Chrome executable. The headless
+browser uses a fresh profile and pins the temporary test certificate key.
+Only the two loopback test origins serve the page and its API. At phone
+width the test enters a real TOTP, pairs a second client, disconnects it
+from the Assistant, then verifies its next request is refused. This adds
+one authenticator window to the normal drill.
+
+If concurrent builds on a development machine delay backend startup,
+append `--slow-start` to allow nine minutes for the test host to report
+ready. The default is three minutes. Request deadlines, sign-in windows,
+TOTP validation and browser checks are unchanged.
+
 This starts a production-mode GAIA backend with an ephemeral SQLite database, temporary TLS key and certificate and a synthetic owner. Requests go to loopback with the TLS name and Host header for `api.gaia.test`. The test trusts the ephemeral certificate only for these requests. An untrusted chain, a mismatched hostname, an unapproved origin and an invalid CSRF token must fail. It verifies a secure HttpOnly cookie, refuses password-only Code pairing, enrolls a real TOTP authenticator in memory, waits for the next period and requires a second factor at login. Replaying the challenge must fail. An elevated session can pair with Code, and Assistant logout must revoke that credential. Google and Entra fixtures use local signing keys and simulated discovery. Each federated login must issue a pending TOTP challenge without a session, then allow pairing after GAIA's second factor. Logout must invalidate the paired token. Allow several TOTP windows. The drill never uses an existing user's MFA settings. Test the deployed hostname, reverse proxy and external provider policies separately.
 
 As a negative control, run the same command with `--without-code`. This
@@ -151,6 +165,21 @@ reverse proxy routing before troubleshooting identity providers. A gateway
 can return 401 without reaching GAIA. Follow a passing probe with an actual
 login, second factor, pairing, authorized capabilities request and logout
 revocation test on the deployment.
+
+On the Assistant web container, set `VITE_GAIA_CODE_PREVIEW=true` only when
+the API is ready. Leave `VITE_GAIA_CODE_ORIGIN` empty for direct device pairing.
+For a separate web workbench, use its approved HTTPS origin and confirm it
+matches the server allowlist. Enable `VITE_GAIA_AUTH_TOTP_ENABLED=true` when
+the deployment supports GAIA authenticator enrollment. Check the values served
+by `/env-config.js` after restarting the container. The API enforces the
+authentication policy independently of these display settings.
+
+The TLS drill checks `stronger_authentication` for an insufficient sign-in and
+`recent_login` after the approval window expires. It also disconnects one of
+two paired devices and verifies that the other retains access. Run the same
+sequence in a test tenant for each provider. Record the identity provider's
+policy result separately from GAIA's TOTP challenge. A successful redirect
+alone cannot establish that a provider required a second factor.
 
 ### Synchronous replication and identity recovery
 

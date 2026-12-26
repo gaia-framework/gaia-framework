@@ -120,7 +120,9 @@ export function ReviewDecision({
                   {preview.files?.length} affected {preview.files?.length === 1 ? 'file' : 'files'}{' '}
                   {preview.truncated ? '· Incomplete preview' : ''}
                 </strong>
-                <pre>{preview.diff || 'No changes'}</pre>
+                <pre tabIndex={0} role="region" aria-label="Changes to restore">
+                  {preview.diff || 'No changes'}
+                </pre>
               </>
             )}
           </>
@@ -131,6 +133,7 @@ export function ReviewDecision({
               value={body}
               onChange={(e) => note(e.target.value)}
               placeholder={action === 'comment' ? 'Review comment' : 'Commit message'}
+              aria-label={action === 'comment' ? 'Review comment' : 'Commit message'}
             />
           )
         )}

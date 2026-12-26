@@ -97,6 +97,19 @@
 .studio .terminal {
   overflow: auto;
 }
+.studio .terminal-recovery {
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--side);
+}
+.studio .right .terminal-recovery p {
+  margin: 0;
+  line-height: 1.5;
+}
+.studio .terminal-recovery button {
+  margin-top: 10px;
+}
 .studio .terminal > :not(pre) {
   flex-shrink: 0;
 }
@@ -154,7 +167,7 @@
     monospace;
 }
 .studio .debug-controls .debug-code button[aria-pressed='true'] {
-  color: var(--danger, #dc6552);
+  color: var(--red);
 }
 
 .studio .terminal .debug-controls pre {

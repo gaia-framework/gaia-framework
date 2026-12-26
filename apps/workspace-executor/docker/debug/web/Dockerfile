@@ -10,5 +10,5 @@ USER root
 COPY --from=browser /ms-playwright /ms-playwright
 RUN apt-get update && apt-get install -y --no-install-recommends libnss3 libatk-bridge2.0-0 libdrm2 libxkbcommon0 libgbm1 libasound2 libxcomposite1 libxdamage1 libxfixes3 libcairo2 libxext6 libxrandr2 libpango-1.0-0 libcups2 fonts-liberation && rm -rf /var/lib/apt/lists/* && ln -s /ms-playwright/chromium-*/chrome-linux64/chrome /opt/chrome && /opt/chrome --version
 RUN npm install --prefix /opt/web --no-audit --no-fund vite@8.4.6 esbuild@0.27.4
-COPY chromium.cjs browser.cjs project.cjs /opt/web/
+COPY chromium.cjs browser.cjs project.cjs input.cjs references.cjs /opt/web/
 USER node

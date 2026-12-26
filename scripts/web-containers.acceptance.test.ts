@@ -90,6 +90,7 @@ async function verifyContainer(image: string, kind: string, mode: 'default' | 'r
     '--env', 'VITE_API_BASE_URL=https://api.validation.invalid', '--env', 'VITE_API_BASE_PATH=/api/v1',
     '--env', 'VITE_GAIA_AUTH_PASSKEY_ENABLED=true', '--env', 'VITE_GAIA_AUTH_TOTP_ENABLED=true',
     '--env', 'VITE_GAIA_AUTH_ENTRA_SSO_LOGOUT_ENABLED=true',
+    '--env', 'VITE_GAIA_CODE_PREVIEW=true', '--env', 'VITE_GAIA_CODE_ORIGIN=https://code.validation.invalid',
     '--env', 'VITE_GAIA_ENVIRONMENT=container-test', imageId);
   const binding = await docker('port', name, `${port}/tcp`);
   assert.match(binding, /^127\.0\.0\.1:\d+$/);
@@ -162,6 +163,10 @@ async function verifyWebApp(base: string, kind: string, html: string, index: Res
   assert.match(browserConfig, /https:\/\/api\.validation\.invalid/);
   assert.match(browserConfig, /VITE_GAIA_AUTH_PASSKEY_ENABLED:\s*"true"/);
   assert.match(browserConfig, /VITE_GAIA_AUTH_TOTP_ENABLED:\s*"true"/);
+  if (kind === 'frontend') {
+    assert.match(browserConfig, /VITE_GAIA_CODE_PREVIEW:\s*"true"/);
+    assert.match(browserConfig, /VITE_GAIA_CODE_ORIGIN:\s*"https:\/\/code\.validation\.invalid"/);
+  }
   assert.match(browserConfig, /VITE_GAIA_AUTH_ENTRA_SSO_LOGOUT_ENABLED:\s*"true"/);
   const headers = { authorization: 'Bearer fixture-only', cookie: 'fixture=only' };
   const api = await response(`${base}/api/v1/container-test?keep=query`, { headers });

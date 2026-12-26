@@ -1,4 +1,5 @@
-import { config } from '../../config/config';
+import { PairingDialog } from './PairingDialog';
+import { actionHint } from './codeAccessMessage';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
 import {
@@ -101,16 +102,10 @@ function CodeSessions({ api, close }: { api: CodeClient; close: () => void }) {
 }
 
 export function PairCode({ api }: { api: CodeClient }) {
-  const endpoint = new URL(config.apiBaseUrl + config.apiBasePath, window.location.origin).href;
   const [pair, setPair] = useState<Awaited<ReturnType<CodeClient['pair']>>>();
   const [creating, setCreating] = useState(false);
   const [manage, setManage] = useState(false);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    if (!pair) return;
-    const timer = setTimeout(() => setPair(undefined), Math.max(0, Date.parse(pair.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [pair]);
+  const [error, setError] = useState('');
   return (
     <>
       <Button
@@ -119,12 +114,12 @@ export function PairCode({ api }: { api: CodeClient }) {
         onClick={async () => {
           setCreating(true);
           try {
-            setError(false);
+            setError('');
             const issued = await api.pair();
             if (!issued.code || !(Date.parse(issued.expiresAt) > Date.now())) throw new Error('Expired');
             setPair(issued);
-          } catch {
-            setError(true);
+          } catch (cause) {
+            setError(actionHint(cause) ?? 'Could not create a pairing code. Sign in again and check your repository access.');
           } finally {
             setCreating(false);
           }
@@ -132,54 +127,12 @@ export function PairCode({ api }: { api: CodeClient }) {
       >
         Pair GAIA Code
       </Button>
-      <Button variant="outline-secondary" onClick={() => setManage(true)}>
+      <Button variant="outline-secondary" disabled={creating} onClick={() => setManage(true)}>
         Paired sessions
       </Button>
       {manage && <CodeSessions api={api} close={() => setManage(false)} />}
-      {error && (
-        <Alert variant="warning">
-          Could not create a pairing code. Sign in again and check your repository access.
-        </Alert>
-      )}
-      <Modal className="code-modal" show={!!pair} onHide={() => setPair(undefined)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title>Pair GAIA Code</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <p>
-            In GAIA Code, choose <strong>Pair with GAIA</strong> and enter these details on your device.
-          </p>
-          <Form.Group controlId="code-pair-server" className="mb-3">
-            <Form.Label>Server address</Form.Label>
-            <Form.Control
-              as="textarea"
-              rows={2}
-              readOnly
-              value={endpoint}
-              onFocus={(e) => e.target.select()}
-            />
-          </Form.Group>
-          <Form.Group controlId="code-pair-secret" className="mb-2">
-            <Form.Label>Pairing code</Form.Label>
-            <Form.Control
-              className="font-monospace"
-              autoComplete="off"
-              spellCheck={false}
-              readOnly
-              value={pair?.code ?? ''}
-              onFocus={(e) => e.target.select()}
-            />
-          </Form.Group>
-          <p className="small text-body-secondary">
-            Use once before <strong>{pair && new Date(pair.expiresAt).toLocaleTimeString()}</strong>. Keep
-            this code private. It grants access to approved repositories, including editing and command
-            execution where enabled.
-          </p>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button onClick={() => setPair(undefined)}>Done</Button>
-        </Modal.Footer>
-      </Modal>
+      {error && <Alert variant="warning">{error}</Alert>}
+      {pair && <PairingDialog pair={pair} close={() => setPair(undefined)} />}
     </>
   );
 }
@@ -252,8 +205,8 @@ export function ReviewActions({
       setAction('');
       setBody('');
       onUpdate(next);
-    } catch {
-      setError('Could not confirm the action. Review the latest status before trying again.');
+    } catch (cause) {
+      setError(actionHint(cause) ?? 'Could not confirm the action. Review the latest status before trying again.');
       onUpdate();
     } finally {
       setSending(false);

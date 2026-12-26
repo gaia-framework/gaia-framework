@@ -20,9 +20,10 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CodeHost } from '../../../src/infrastructure/code/CodeHost.js';
+import { LocalRepository } from '../../../src/infrastructure/code/LocalRepository.js';
 import { Journal, digest } from '../../../src/modules/code/infrastructure/Journal.js';
 import { Repository } from '../../../src/modules/code/infrastructure/Repository.js';
-import { allowedPath, project, type Task } from '../../../src/modules/code/domain/Session.js';
+import { allowedPath, CodeError, project, type Task } from '../../../src/modules/code/domain/Session.js';
 
 describe('Managed Code session', function () {
   this.timeout(30000);
@@ -51,6 +52,174 @@ describe('Managed Code session', function () {
     };
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('reports comparison availability independently of retained chat history', () => {
+    function hasComparison() {
+      const detail = project(row, true);
+      assert.ok('hasLastTurn' in detail);
+      assert.equal('lastTurn' in detail, false);
+      return detail.hasLastTurn;
+    }
+    assert.equal(hasComparison(), false);
+    row.history.push({ prompt: 'Check this file' });
+    row.lastTurn = { start: 'before', end: 'after' };
+    assert.equal(hasComparison(), true);
+    delete row.lastTurn;
+    assert.equal(hasComparison(), false);
+  });
+
+  function conversationHost() {
+    const path = join(dir, 'settings.json');
+    const image = 'test@sha256:' + 'a'.repeat(64);
+    const grant = {
+      id: 'demo',
+      name: 'Example',
+      source: dir,
+      users: ['alice'],
+      test: 'true',
+      branch: 'main',
+    };
+    writeFileSync(
+      path,
+      JSON.stringify({ directory: dir, image, model: row.model, enabled: true, targets: [grant] }),
+    );
+    row.policy = digest(JSON.stringify([row.model, image, grant]));
+    row.state = 'review';
+    row.history.push({ prompt: 'Original prompt' });
+    const host = new CodeHost(path);
+    host.journal.save(row);
+    return host;
+  }
+
+  it('renames a task without changing its prompt or reviving it from the archive', () => {
+    const host = conversationHost();
+    try {
+      const read = () => host.read('alice', row.id);
+      host.journal.organization('alice', read, {
+        action: 'archive',
+        version: 0,
+        sessionId: row.id,
+        sessionVersion: row.version,
+        archived: true,
+      });
+      const rename = (title: string, owner = 'alice') =>
+        host.updateConversation(owner, row.id, 'rename', { title, previousTitle: 'sample' });
+      assert.throws(() => rename('stolen', 'bob'));
+      assert.throws(() => rename('two\nlines'));
+      rename('Project notes');
+      assert.throws(() => rename('stale'));
+      assert.equal(read().title, 'Project notes');
+      assert.equal(read().history[0].prompt, 'Original prompt');
+      assert.equal(host.journal.organization('alice', read).items[0].archivedVersion, read().version);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('accepts only the current question once and skip does not launch a turn', () => {
+    row.question = { id: 'one', text: 'Format?', options: ['Long', 'Short'] };
+    const host = conversationHost();
+    try {
+      const skip = (questionId: string, extra = {}) =>
+        host.updateConversation('alice', row.id, 'answer', { questionId, skip: true, ...extra });
+      assert.throws(() => skip('stale'));
+      assert.throws(() => skip('one', { answer: 'both' }));
+      assert.throws(() =>
+        host.updateConversation('bob', row.id, 'answer', { questionId: 'one', skip: true }),
+      );
+      skip('one');
+      assert.throws(() => skip('one'));
+      const task = host.read('alice', row.id);
+      assert.equal(task.question, undefined);
+      assert.equal(task.state, 'review');
+      assert.equal(task.history.length, 1);
+      assert.deepEqual(task.history[0].clarifications, [{ question: 'Format?' }]);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('keeps clarifications scoped to the active coding run and delivers the reply once', async () => {
+    const host = conversationHost();
+    Object.assign(row, {
+      actor: 'agent',
+      run: 'run',
+      conversation: 'conversation',
+      attempt: 'attempt',
+      state: 'running',
+    });
+    const job = { row, repo: host.repository(row), abort: new AbortController(), side: false };
+    host['jobs'].set('conversation', job);
+    host['jobs'].set(row.id, job);
+    host.journal.save(row);
+    const tool = (action: string, path = '', runId = 'run') =>
+      host['executeWorkspace']({
+        actor: 'agent',
+        conversation: 'conversation',
+        runId,
+        args: { action, content: 'Which region?', path, revision: '' },
+      });
+    try {
+      await assert.rejects(tool('ask', '', 'another-run'), /Run mismatch/);
+      job.side = true;
+      await assert.rejects(tool('ask'), /Questions unavailable/);
+      job.side = false;
+      await assert.rejects(tool('ask', '["A","A"]'));
+      await tool('ask', '["West","East"]');
+      const question = host.read('alice', row.id).question!;
+      assert.deepEqual(question.options, ['West', 'East']);
+      await tool('ask');
+      assert.equal(host.read('alice', row.id).question?.id, question.id);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      host.updateConversation('alice', row.id, 'rename', { title: 'Regions', previousTitle: 'sample' });
+      const reply = () =>
+        host.updateConversation('alice', row.id, 'answer', {
+          questionId: question.id,
+          answer: 'Central',
+        });
+      reply();
+      assert.throws(reply);
+      assert.deepEqual(await tool('pollAnswer'), {
+        status: 'answered',
+        question: 'Which region?',
+        answer: 'Central',
+      });
+      assert.deepEqual(await tool('pollAnswer'), { status: 'none' });
+      assert.equal(row.title, 'Regions');
+      assert.equal(row.state, 'running');
+      assert.equal(row.history.length, 1);
+      assert.equal(row.history[0].clarifications?.[0].answer, 'Central');
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('opens one follow-up for a late reply and keeps agent instructions out of the user transcript', () => {
+    row.question = { id: 'one', text: 'Which day?', options: [] };
+    const host = conversationHost();
+    const starts: string[] = [];
+    host['perform'] = async (_job, prompt) => {
+      starts.push(prompt ?? '');
+    };
+    try {
+      const answer = () =>
+        host.updateConversation('alice', row.id, 'answer', {
+          questionId: 'one',
+          answer: 'Tuesday',
+        });
+      answer();
+      assert.throws(answer);
+      assert.equal(starts.length, 1);
+      assert.match(starts[0], /Which day/);
+      assert.match(starts[0], /Tuesday/);
+      const task = host.read('alice', row.id);
+      assert.equal(task.history.at(-1)?.prompt, 'Tuesday');
+      assert.equal(task.question, undefined);
+    } finally {
+      host.journal.close();
+    }
+  });
+
   it('binds a separate check batch to authorized reviews and rejects partial replacement', () => {
     const state: Organization = { version: 0, items: [], projects: [] };
     row.state = 'review';
@@ -289,15 +458,27 @@ describe('Managed Code session', function () {
     assert.throws(() => accessPolicy({ ...input, accessSeconds: 7200 }, true));
     assert.throws(() => accessPolicy({ ...input, pairingSeconds: -1 }, true));
     const policy = accessPolicy(input, true);
-    assert.throws(() => checkPrincipal(policy, 'owner', 'baseline'));
-    assert.throws(() => checkPrincipal(policy, 'admin', 'phishing_resistant'));
+    assert.throws(() => checkPrincipal(policy, 'owner', 'baseline'), {
+      status: 403,
+      reason: 'stronger_authentication',
+    });
+    const passkey = accessPolicy({ ...input, minimumAssurance: 'phishing_resistant' }, true);
+    assert.throws(() => checkPrincipal(passkey, 'owner', 'elevated'), {
+      status: 403,
+      reason: 'phishing_resistant',
+    });
+    assert.throws(() => checkPrincipal(policy, 'admin', 'baseline'), {
+      status: 403,
+      message: 'Role cannot access Code',
+    });
     checkPrincipal(policy, 'owner', 'phishing_resistant');
     const web = accessPolicy({ ...input, clients: ['gaia-web'] }, true);
     assert.throws(() => accessPolicy({ ...input, clients: [] }, true));
     assert.throws(() => checkPrincipal(web, 'owner', 'phishing_resistant', 'other'));
     assert.throws(() => checkPrincipal(web, 'owner', 'phishing_resistant'));
     checkPrincipal(web, 'owner', 'elevated', 'gaia-web');
-    assert.throws(() => checkRecentLogin(policy, undefined));
+    assert.throws(() => checkRecentLogin(policy, undefined), { status: 403, reason: 'recent_login' });
+    assert.throws(() => checkRecentLogin(policy, new Date(NaN)), { status: 403, reason: 'recent_login' });
     assert.throws(() => checkRecentLogin(policy, new Date(0), 900000));
     checkRecentLogin(policy, new Date(10), 900000);
     const j = new Journal(dir);
@@ -1028,6 +1209,35 @@ describe('Managed Code session', function () {
       after.journal.close();
     }
   });
+  it('returns only recognized browser errors for authorized Local Agent debugger requests', async () => {
+    const local = { handle: 'test', label: 'QA', deviceId: 'test', keyFile: join(dir, 'key'), revision: '1' };
+    writeFileSync(local.keyFile, Buffer.alloc(32));
+    let browserFailure = 'browser_capture_unavailable';
+    let revokeOnReply = false;
+    let authorized = true;
+    const service = {
+      async invoke() {
+        if (revokeOnReply) authorized = false;
+        return { accepted: false, browserFailure, message: 'Private screen text' };
+      },
+    } as unknown as ConstructorParameters<typeof LocalRepository>[2];
+    const repository = new LocalRepository(row, local, service, () => {
+      if (!authorized) throw new CodeError(403, 'Revoked');
+    });
+    const capture = () => repository.debug('qa', { action: 'capture' });
+    await assert.rejects(capture(), {
+      status: 503,
+      reason: browserFailure,
+      message: 'The browser view is unavailable. Refresh the view before continuing.',
+    });
+    await assert.rejects(repository.location(), { status: 409 });
+    browserFailure = 'Private screen text';
+    await assert.rejects(capture(), { status: 409, message: /^Local Agent declined/ });
+    browserFailure = 'browser_input_unconfirmed';
+    revokeOnReply = true;
+    await assert.rejects(capture(), { status: 403, message: 'Revoked' });
+  });
+
   it('shares only in-flight freshness checks and reauthorizes after agent responses', async () => {
     const path = join(dir, 'settings.json');
     const image = 'test@sha256:' + 'a'.repeat(64);
@@ -1357,6 +1567,40 @@ describe('Managed Code session', function () {
     await assert.rejects(repo.mergePreview(path), /binary/);
     assert.equal((await repo.file(path)).revision, preview.revision);
   });
+  it('reads literal preview paths and only accepts editable text from the managed index', async () => {
+    const grant = { id: 'demo', name: 'sample', branch: 'main', users: ['alice'], test: 'true' };
+    const repo = new Repository(
+      { directory: dir, image: 'none', model: 'test', targets: [grant] },
+      grant,
+      row,
+    );
+    execFileSync('git', ['init', '--bare', '-q', repo.root]);
+    const path = 'docs/[a] guide.md';
+    const html = 'docs/例.html';
+    await repo.edit('docs/a guide.md', 'other document', 'new');
+    await repo.edit(path, '# Guide\r\n', 'new');
+    await repo.edit(html, '<h1>Page</h1>', 'new');
+    const [entry] = await repo.entries(path);
+    assert.equal(entry.path, path);
+    assert.equal((await repo.file(path)).content, '# Guide\r\n');
+    assert.equal((await repo.file(html)).content, '<h1>Page</h1>');
+    await assert.rejects(repo.file(path, AbortSignal.abort()), { name: 'AbortError' });
+    await assert.rejects(repo.file('docs'), /File unavailable/);
+    await assert.rejects(repo.file('docs/*.md'), /File unavailable/);
+    await assert.rejects(repo.file('../guide.md'));
+    await repo.edit(path, '# Updated', entry.hash);
+    await assert.rejects(repo.edit(path, 'stale', entry.hash), /File changed/);
+    assert.equal((await repo.file('docs/a guide.md')).content, 'other document');
+
+    const git = (args: string[], input?: Buffer) =>
+      execFileSync('git', args, { cwd: repo.root, input, windowsHide: true }).toString().trim();
+    for (const data of [Buffer.from([0, 1]), Buffer.alloc(256 * 1024 + 1, 65)]) {
+      const blob = git(['hash-object', '-w', '--stdin'], data);
+      git(['update-index', '--add', '--cacheinfo', '100644', blob, 'asset.html']);
+      await assert.rejects(repo.file('asset.html'), { status: 422 });
+    }
+  });
+
   it('stages just the selected region from the current tree and refuses stale or injected patches', async () => {
     const source = join(dir, 'hunks');
     execFileSync('git', ['init', '-q', '-b', 'main', source]);

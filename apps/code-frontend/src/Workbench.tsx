@@ -1,13 +1,12 @@
 import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
-import { verification, failuresFirst } from './verification';
+import { verification } from './verification';
 import { MergeDialog } from './components/MergeDialog';
 import { Extensions } from './components/Extensions';
 import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
 import { useFilePage } from './components/useFilePage';
-import { Routines, Checks } from '@gaia-framework/code-preview-client/react';
+import { Routines, Checks, QuestionCard } from '@gaia-framework/code-preview-client/react';
 import { LinkedTasks } from './components/LinkedTasks';
-import { FiClock, FiGitMerge } from 'react-icons/fi';
 import {
   worktreeIssue,
   LocalStatus,
@@ -17,11 +16,13 @@ import {
 } from './components/LocalCheckout';
 import { Access } from './pages/Access';
 import { ReviewDecision } from './components/ReviewDecision';
-import { FileBrowser } from './components/FileBrowser';
-import { useBuffers, FileTabs } from './components/Buffers';
+import { FileBrowser, NewFile } from './components/FileBrowser';
+import { useBuffers } from './components/Buffers';
+import { FileDocument } from './preview/FileDocument';
 import { Divider } from './components/Divider';
 import { Shell } from './Shell';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { LiveBrowser } from './browser/LiveBrowser';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   parseDiff,
@@ -33,8 +34,11 @@ import {
 import {
   FiArrowUp,
   FiCheckCircle,
+  FiClock,
   FiColumns,
   FiFileText,
+  FiGitMerge,
+  FiHelpCircle,
   FiXCircle,
   FiAlertCircle,
   FiLogOut,
@@ -42,7 +46,6 @@ import {
   FiPlay,
   FiPlus,
   FiRefreshCw,
-  FiSave,
   FiSearch,
   FiSidebar,
   FiSun,
@@ -51,12 +54,11 @@ import {
 import './style.css';
 import './workspace.css';
 
-const Editor = lazy(() => import('./components/Editor'));
 const mark = new URL('./gaia.svg', import.meta.url).href;
 import './review.css';
 import { Stats, Changes } from './components/Changes';
 import { Navigation } from './components/Navigation';
-import { Tabs, SideChat, type Pane } from './components/Panels';
+import { CheckReports, Tabs, SideChat, type Pane } from './components/Panels';
 
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
@@ -83,19 +85,37 @@ function Studio({
     new URLSearchParams(location.search).get('session') ?? sessionStorage.getItem('code-selection') ?? '',
   );
   const [model, selectModel] = useState('');
-  useEffect(() => {
-    const mq = matchMedia('(min-width:1150px)');
-    function adjust() {
-      nav(mq.matches);
-    }
-    mq.addEventListener('change', adjust);
-    return () => mq.removeEventListener('change', adjust);
-  }, []);
   const [target, choose] = useState(''),
     [session, setSession] = useState<CodeSession>(),
     [search, filter] = useState('');
   const [side, nav] = useState(innerWidth >= 1150),
+    [overlay, setOverlay] = useState(innerWidth < 1150),
+    [stacked, setStacked] = useState(innerWidth < 880),
     [pane, show] = useState<Pane | undefined>(innerWidth >= 1000 ? 'Changes' : undefined);
+  const navButton = useRef<HTMLButtonElement>(null);
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const drawerOpen = side && overlay;
+  useEffect(() => {
+    const desktop = matchMedia('(min-width:1150px)');
+    const split = matchMedia('(min-width:880px)');
+    function adjustNavigation() {
+      setOverlay(!desktop.matches);
+      nav(desktop.matches);
+    }
+    const adjustWorkspace = () => setStacked(!split.matches);
+    desktop.addEventListener('change', adjustNavigation);
+    split.addEventListener('change', adjustWorkspace);
+    return () => {
+      desktop.removeEventListener('change', adjustNavigation);
+      split.removeEventListener('change', adjustWorkspace);
+    };
+  }, []);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const trigger = navButton.current;
+    hideButton.current?.focus();
+    return () => trigger?.focus();
+  }, [drawerOpen]);
   const [busy, working] = useState(false),
     [error, warn] = useState(''),
     [reload, refresh] = useState(0);
@@ -105,7 +125,10 @@ function Studio({
   const [recoveryNotice, setRecoveryNotice] = useState('');
   const taskRequest = useRef<TaskRequest | undefined>(undefined);
   const modelFiles = useBuffers();
-  const { draft, edit, text, change, changed, dirty, restore, buffers } = modelFiles;
+  const [launchPage, setLaunchPage] = useState<string>();
+  const [browserLease, setBrowserLease] = useState<string>();
+  const [fragment, setFragment] = useState<{ path: string; value?: string }>();
+  const { draft, edit, text, dirty, restore, buffers } = modelFiles;
 
   const [action, confirm] = useState(''),
     [body, note] = useState('');
@@ -116,8 +139,6 @@ function Studio({
   }, []);
   const [locationHint, anchor] = useState<{ path: string; line?: number }>();
   const decision = useRef<number | undefined>(undefined);
-  const [newName, setNewName] = useState<string>();
-  useEffect(() => setNewName(undefined), [id, pane]);
 
   const selected = session?.id === id ? session : undefined;
   const [choice, chooseTurn] = useState<{ id: string; model: string }>();
@@ -153,6 +174,20 @@ function Studio({
       <small>{selected?.model ?? caps?.model}</small>
     );
   const review = selected?.review;
+  const transcript = useRef<HTMLDivElement>(null);
+  const newestTurn = useRef<HTMLDivElement>(null);
+  const turnCount = selected?.history?.length ?? 0;
+  useLayoutEffect(() => {
+    const viewport = transcript.current;
+    if (!viewport) return;
+    const latest = newestTurn.current;
+    // Move only on task changes and new turns. Streaming and polling must not
+    // pull someone away from an earlier message they are reading.
+    viewport.scrollTop =
+      turnCount > 1 && latest
+        ? viewport.scrollTop + latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12
+        : 0;
+  }, [selected?.id, turnCount]);
   const patches = useMemo(() => parseDiff(review), [review]);
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
@@ -216,6 +251,10 @@ function Studio({
     sessionStorage.setItem('code-selection', next);
     history.replaceState(null, '', next ? '?session=' + encodeURIComponent(next) : location.pathname);
     focus(false);
+    setFragment(undefined);
+    setLaunchPage(undefined);
+    setBrowserLease(undefined);
+    pending.current = undefined;
     anchor(undefined);
     chooseTurn(undefined);
     select(next);
@@ -223,7 +262,6 @@ function Studio({
     type('');
     edit(undefined);
 
-    setNewName(undefined);
     cmd('');
     result('');
     warn('');
@@ -239,6 +277,7 @@ function Studio({
       options = { signal: abort.signal };
     let timer: number;
     async function poll() {
+      if (document.hidden || abort.signal.aborted) return;
       try {
         const c = await api.capabilities(options);
         if (abort.signal.aborted) return;
@@ -343,8 +382,12 @@ function Studio({
       document.removeEventListener('visibilitychange', reconnect);
     };
   }, [api, id, reload, edit, drafts, restore]);
-  const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && ready);
-  const { files } = filePage;
+  const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
+  const openingFile = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => openingFile.current?.abort(), [id]);
+  useEffect(() => {
+    if (pane !== 'Files') openingFile.current?.abort();
+  }, [pane]);
   useEffect(() => {
     const protect = (e: BeforeUnloadEvent) => {
       if (dirty || prompt) {
@@ -356,6 +399,7 @@ function Studio({
     return () => window.removeEventListener('beforeunload', protect);
   }, [dirty, prompt]);
   function inspect(name?: Pane) {
+    setLaunchPage(undefined);
     if (!name) focus(false);
     show(name);
     if (innerWidth < 1150) nav(false);
@@ -377,8 +421,28 @@ function Studio({
       warn('Save or discard your file edit first.');
       return;
     }
-    if (kind === 'open' && modelFiles.buffers.some((b) => b.file.path === path)) {
-      modelFiles.select(path);
+    if (kind === 'open' && path) {
+      warn('');
+      if (buffers.some((b) => b.file.path === path)) {
+        modelFiles.select(path);
+        return;
+      }
+      // Opening a file is a read. Avoid copying the previous editor's contents
+      // into a write retry key or invalidating the entire task list.
+      const request = new AbortController();
+      openingFile.current = request;
+      working(true);
+      try {
+        const value = await api.file(id, path, request.signal);
+        if (!request.signal.aborted) edit(value);
+      } catch {
+        if (!request.signal.aborted) warn('Could not open the file. Refresh the task and try again.');
+      } finally {
+        if (request === openingFile.current) {
+          openingFile.current = undefined;
+          working(false);
+        }
+      }
       return;
     }
     const version = selected?.version ?? 0;
@@ -415,7 +479,7 @@ function Studio({
         locationHint,
         prompt,
         body,
-        text,
+        kind === 'save' ? text : undefined,
         command,
       ]);
       if (pending.current?.key !== key) pending.current = { key, requestId: requestId() };
@@ -431,9 +495,6 @@ function Studio({
         accept(saved);
         if (modelFiles.current) modelFiles.close(modelFiles.current, true);
         confirm('');
-      } else if (kind === 'open' && path) {
-        const value = await api.file(id, path);
-        edit(value);
       } else if (kind === 'save' && draft) {
         const value = await api.save(id, { ...base, ...draft, content: text });
         accept(value);
@@ -544,12 +605,20 @@ function Studio({
       )}
       {side && (
         <>
-          <button className="veil" aria-label="Dismiss navigation" onClick={() => nav(false)} />
-          <aside>
+          <button className="veil" aria-label="Dismiss navigation" tabIndex={-1} onClick={() => nav(false)} />
+          <aside
+            aria-label="Task navigation"
+            onKeyDown={(event) => {
+              if (drawerOpen && event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+                event.stopPropagation();
+                nav(false);
+              }
+            }}
+          >
             <header>
               <img src={mark} alt="" />
               GAIA Code
-              <button title="Hide sidebar" className="icon" onClick={() => nav(false)}>
+              <button ref={hideButton} title="Hide sidebar" className="icon" onClick={() => nav(false)}>
                 <FiSidebar />
               </button>
             </header>
@@ -590,6 +659,8 @@ function Studio({
               api={api}
               enabled={!!caps?.projects}
               archive={caps?.archive}
+              canRename={caps?.renameSessions}
+              refresh={refreshNow}
               rows={rows}
               search={search}
               id={id}
@@ -614,13 +685,17 @@ function Studio({
           </aside>
         </>
       )}
-      <main hidden={!!pane && !!selected && full}>
+      <main inert={drawerOpen || (stacked && !!pane && !!selected)} hidden={!!pane && !!selected && full}>
         <header>
-          {!side && (
-            <button className="icon" title="Show sidebar" onClick={() => nav(true)}>
-              <FiSidebar />
-            </button>
-          )}
+          <button
+            ref={navButton}
+            hidden={side}
+            className="icon"
+            title="Show sidebar"
+            onClick={() => nav(true)}
+          >
+            <FiSidebar />
+          </button>
           <strong>{selected?.repository ?? 'New task'}</strong>
           <small className="crumb" title={selected?.branch}>
             {selected?.branch.slice(0, 13)}
@@ -650,7 +725,7 @@ function Studio({
             </button>
           )}
         </header>
-        <div className="scroll">
+        <div className="scroll" ref={transcript}>
           <article>
             {recoveryNotice && <p role="status">{recoveryNotice}</p>}
             {error && <p role="alert">{error}</p>}
@@ -663,21 +738,38 @@ function Studio({
             )}
             {caps === null && <p>Code access is unavailable.</p>}
             {selected?.routine?.kind === 'checks' && !selected.history?.length && (
-              <>
-                <h2>{selected.title}</h2>
-                <p>{selected.message}</p>
-              </>
+              <h2 className="routine-title">{selected.title}</h2>
             )}
             {selected?.history?.map((turn, i) => (
-              <div key={i}>
+              <div key={i} ref={i === turnCount - 1 ? newestTurn : undefined}>
                 <div className="ask">{turn.prompt}</div>
                 <div className="brand">
                   <img src={mark} alt="" />
                   GAIA <small>{turn.model ?? selected.model} · Task summary</small>
                 </div>
                 <p>{turn.summary || selected.message}</p>
+                {turn.clarifications?.map((item, index) => (
+                  <blockquote className="clarification" key={index}>
+                    <div>{item.question}</div>
+                    <strong>{item.answer ?? 'Skipped'}</strong>
+                  </blockquote>
+                ))}
               </div>
             ))}
+            {selected?.compaction && (
+              <small
+                className="context-progress"
+                role="status"
+                title={new Date(selected.compaction.at).toLocaleString()}
+              >
+                <FiRefreshCw aria-hidden="true" />
+                {selected.compaction.state === 'compacting'
+                  ? 'Compacting context…'
+                  : selected.compaction.state === 'compacted'
+                    ? 'Context automatically compacted'
+                    : 'Context compaction was interrupted'}
+              </small>
+            )}
             {!!selected?.debugEvidence?.length && (
               <details
                 className="debug-evidence"
@@ -704,6 +796,12 @@ function Studio({
                 <div role="status" className={'check-state ' + tone}>
                   <CheckIcon /> {status} {active && ' · ' + selected.message}
                 </div>
+                {selected.routine?.kind === 'checks' &&
+                  !selected.history?.length &&
+                  !active &&
+                  selected.state !== 'blocked' &&
+                  selected.message &&
+                  selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
                 {currentChecks && (
                   <small className="check-hint">
                     Revision {review.revision.slice(0, 9)} ·{' '}
@@ -837,6 +935,16 @@ function Studio({
             )}
           </article>
         </div>
+        {caps?.questions && selected?.question && (
+          <QuestionCard
+            icon={<FiHelpCircle />}
+            key={selected.question.id}
+            api={api}
+            id={selected.id}
+            question={selected.question}
+            refresh={refreshNow}
+          />
+        )}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -950,16 +1058,18 @@ function Studio({
           )}
         </form>
       </main>
-      {pane && selected && !full && <Divider />}
+      {pane && selected && !full && <Divider inert={drawerOpen} />}
       {pane && selected && (
-        <section className={'right' + (full ? ' focused' : '')} aria-label="Workspace">
+        <section className={'right' + (full ? ' focused' : '')} aria-label="Workspace" inert={drawerOpen}>
           <Tabs
             key={id}
             pane={pane}
             inspect={inspect}
-            file={draft?.path}
+            files={modelFiles}
+            busy={busy}
             interactive={!!interactive}
             terminal={!local || !!targetGrant?.shell}
+            browser={!!targetGrant?.shell && !local}
             chat={!!caps?.sideChat}
             focus={full}
             expand={focus}
@@ -968,6 +1078,8 @@ function Studio({
           <div hidden={pane !== 'Changes'} className="change-page">
             <Changes
               key={'changes-' + id}
+              visible={pane === 'Changes'}
+              branch={patches}
               api={api}
               session={selected}
               edit={!!interactive}
@@ -991,26 +1103,81 @@ function Studio({
           </div>
           {caps?.sideChat && (
             <div className="side-chat" key={'discussion-' + id} hidden={pane !== 'Side chat'}>
-              <SideChat api={api} id={id} />
+              <SideChat api={api} id={id} visible={pane === 'Side chat'} />
             </div>
           )}
 
-          {pane === 'Checks' &&
-            (review?.checks.length ? (
-              failuresFirst(review.checks).map((c) => (
-                <section className="report" key={c.name}>
-                  <strong className={c.status === 'failed' ? 'check-failed' : undefined}>
-                    {c.status} · {review.revision.slice(0, 9)}
-                  </strong>
-                  <pre>{c.name + '\n' + c.output}</pre>
-                </section>
-              ))
-            ) : (
-              <p>No results for this revision. Select Run checks in the task.</p>
-            ))}
+          {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
           {interactive && pane === 'Files' && (
             <div className="files">
-              <FileTabs model={modelFiles} busy={busy} />
+              {draft ? (
+                <>
+                  <FileDocument
+                    key={draft.path}
+                    api={api}
+                    session={selected}
+                    model={modelFiles}
+                    patch={patches.find((patch) => patch.path === draft.path)}
+                    ready={ready && worktree === 'current'}
+                    fragment={fragment?.path === draft.path ? fragment.value : undefined}
+                    onNavigated={() => setFragment((current) => (current === fragment ? undefined : current))}
+                    open={(path, value) => {
+                      setFragment({ path, value });
+                      modelFiles.view('preview', path);
+                      void perform('open', path);
+                    }}
+                    save={() => void perform('save')}
+                    requestDelete={() => {
+                      decision.current = selected.version;
+                      confirm('delete');
+                    }}
+                    merge={caps?.mergePreview && !local ? () => merge(true) : undefined}
+                    debug={
+                      targetGrant?.shell && !local
+                        ? () => {
+                            inspect('Browser');
+                            setLaunchPage(draft.path);
+                          }
+                        : undefined
+                    }
+                  />
+                  {merging && (
+                    <MergeDialog
+                      key={id}
+                      api={api}
+                      id={id}
+                      version={selected.version}
+                      file={draft}
+                      dismiss={() => merge(false)}
+                      saved={(session, updated) => {
+                        accept(session);
+                        merge(false);
+                        refreshNow();
+                        if (updated) edit(updated);
+                        else {
+                          if (modelFiles.current) modelFiles.close(modelFiles.current, true);
+                          warn('Saved. Reopen the file to reload its contents.');
+                        }
+                      }}
+                    />
+                  )}
+                </>
+              ) : (
+                <>
+                  <NewFile
+                    key={id}
+                    ready={ready && worktree === 'current' && !filePage.loading && !filePage.error}
+                    exists={(path) =>
+                      filePage.files.includes(path) || modelFiles.buffers.some((b) => b.file.path === path)
+                    }
+                    create={(path) => {
+                      warn('');
+                      edit({ path, revision: 'new', content: '' });
+                    }}
+                  />
+                  <FileBrowser {...filePage} ready={ready} open={(p) => perform('open', p)} />
+                </>
+              )}
               {caps?.draftScope && selected.targetId && (
                 <TabDraft
                   key={id}
@@ -1024,128 +1191,27 @@ function Studio({
                   working={working}
                 />
               )}
-              {draft ? (
-                <>
-                  <div className="ops">
-                    <strong title={draft.path}>
-                      {draft.path}
-                      {changed ? ' •' : ''}
-                    </strong>
-                    {caps?.mergePreview && !local && draft.revision !== 'new' && (
-                      <>
-                        <button
-                          title="Compare this file with the target branch"
-                          disabled={!ready || worktree !== 'current' || !!dirty}
-                          onClick={() => merge(true)}
-                        >
-                          <FiGitMerge /> Merge
-                        </button>
-                        {merging && (
-                          <MergeDialog
-                            key={id}
-                            api={api}
-                            id={id}
-                            version={selected.version}
-                            file={draft}
-                            dismiss={() => merge(false)}
-                            saved={(session, updated) => {
-                              accept(session);
-                              merge(false);
-                              refreshNow();
-                              if (updated) edit(updated);
-                              else {
-                                if (modelFiles.current) modelFiles.close(modelFiles.current, true);
-                                warn('Saved. Reopen the file to reload its contents.');
-                              }
-                            }}
-                          />
-                        )}
-                      </>
-                    )}
-                    {draft.revision !== 'new' && (
-                      <button
-                        disabled={!ready || worktree !== 'current' || !!dirty}
-                        onClick={() => {
-                          decision.current = selected.version;
-                          confirm('delete');
-                        }}
-                      >
-                        Delete…
-                      </button>
-                    )}
-                    <button
-                      disabled={!ready || worktree !== 'current' || !changed}
-                      onClick={() => perform('save')}
-                    >
-                      <FiSave /> Save
-                    </button>
-                  </div>
-                  <Suspense fallback={<small>Opening editor…</small>}>
-                    <Editor
-                      key={draft.path}
-                      path={draft.path}
-                      editable={ready}
-                      text={text}
-                      change={change}
-                      save={() => {
-                        if (changed) void perform('save');
-                      }}
-                    />
-                  </Suspense>
-                </>
-              ) : (
-                <>
-                  {newName === undefined ? (
-                    <button disabled={!ready || worktree !== 'current'} onClick={() => setNewName('')}>
-                      <FiPlus /> New text file
-                    </button>
-                  ) : (
-                    <form
-                      className="ops"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const path = newName.trim();
-                        if (
-                          !path ||
-                          files.includes(path) ||
-                          modelFiles.buffers.some((b) => b.file.path === path)
-                        ) {
-                          warn('Choose a new file path.');
-                          return;
-                        }
-                        if (
-                          path.split('/').some((part) => ['.', '..', ''].includes(part)) ||
-                          /[\\:]/.test(path)
-                        ) {
-                          warn('Use a relative path such as docs/notes.md');
-                          return;
-                        }
-                        warn('');
-                        edit({ path, revision: 'new', content: '' });
-                        setNewName(undefined);
-                      }}
-                    >
-                      <input
-                        aria-label="New file path"
-                        autoFocus
-                        placeholder="docs/notes.md"
-                        maxLength={511}
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                      />
-                      <button className="primary" disabled={!ready || !newName.trim()}>
-                        Create
-                      </button>
-                      <button type="button" onClick={() => setNewName(undefined)}>
-                        Cancel
-                      </button>
-                    </form>
-                  )}
-                  <FileBrowser {...filePage} ready={ready} open={(p) => perform('open', p)} />
-                </>
-              )}
             </div>
           )}
+          {pane === 'Browser' &&
+            (interactive && !local && targetGrant?.shell ? (
+              <LiveBrowser
+                key={'browser-' + id}
+                api={api}
+                session={selected}
+                launchPage={launchPage}
+                initialLease={browserLease}
+                remember={setBrowserLease}
+                ready={ready && worktree === 'current'}
+                dirty={!!dirty}
+                terminal={(path) => {
+                  inspect('Terminal');
+                  setLaunchPage(path);
+                }}
+              />
+            ) : (
+              <p role="status">This workspace does not offer an isolated browser.</p>
+            ))}
           {interactive && !local && pane === 'Terminal' && (
             <Extensions
               key={id + ':extensions'}
@@ -1156,7 +1222,22 @@ function Studio({
             />
           )}
           {interactive && pane === 'Terminal' && targetGrant?.shell && (
-            <Shell local={local} vt={caps?.vt} key={'shell-' + id} session={selected} api={api} />
+            <Shell
+              local={local}
+              vt={caps?.vt}
+              key={'shell-' + id}
+              session={selected}
+              api={api}
+              launchPage={launchPage}
+              browse={
+                local
+                  ? undefined
+                  : (lease) => {
+                      setBrowserLease(lease.id);
+                      inspect('Browser');
+                    }
+              }
+            />
           )}
           {interactive && !local && pane === 'Terminal' && !targetGrant?.shell && (
             <form
@@ -1173,7 +1254,9 @@ function Studio({
                 Each command runs in a fresh copy for up to 30 seconds. No network. File changes here are
                 discarded.
               </small>
-              <pre>{output}</pre>
+              <pre tabIndex={0} role="region" aria-label="Command output">
+                {output}
+              </pre>
               <input
                 aria-label="Command"
                 placeholder="Enter a command"

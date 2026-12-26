@@ -43,7 +43,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
   ) { }
 
-  async create({ authority, userId, settings, signal }: Parameters<RunExecutionSessionFactory['create']>[0]) {
+  async create({ authority, userId, settings, signal, onCompaction }: Parameters<RunExecutionSessionFactory['create']>[0]) {
     if (settings.version !== undefined && settings.version !== 1) throw new RunRecoveryRequiredError();
 
     const readCurrent = () => Promise.all([this.repository.get(authority.runId), this.approvals.getActiveCheckpointForRun(authority.runId)]);
@@ -54,7 +54,17 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
       measureLatency(this.logger, 'run.worker.context.' + stage, { runId: authority.runId }, operation);
     const toolRoundBudget = new ToolRoundBudget(settings.maxToolCallRounds,
       Math.max(previous?.rounds ?? 0, checkpoint?.consumedRounds ?? 0));
-    const manager = new RunContextManager();
+    // Progress is observational. Never retry a provider request because delivery failed.
+    let compacting = false;
+    const notify = async (state: 'compacting' | 'compacted' | 'skipped') => {
+      compacting = state === 'compacting';
+      try {
+        await onCompaction?.(state);
+      } catch {
+        this.logger?.warn('Context progress unavailable', { runId: authority.runId });
+      }
+    };
+    const manager = new RunContextManager(onCompaction ? () => notify('compacting') : undefined);
     const resultBudget = new RunToolResultBudget();
     const retainedResults = new Map<string, RetainedRunToolResult>();
     const mediaContext = this.mediaArchive && settings.context?.mode === 'auto'
@@ -262,6 +272,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
           });
         }
+        if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
         recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));
 
         firstRequest = false;
@@ -292,6 +303,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             compactions: latest.compactions + Number(reduced.compacted),
             contextCountingSkips: (latest.contextCountingSkips ?? 0) + Number(reduced.countingSkipped !== undefined),
           }, authority, saved.stored);
+          if (compacting || reduced.compacted) await notify(reduced.compacted ? 'compacted' : 'skipped');
           recordTelemetry(() => this.recordContextMetrics(binding.provider, reduced, 0, recoveryElapsed));
           preparedInput = reduced.items;
 

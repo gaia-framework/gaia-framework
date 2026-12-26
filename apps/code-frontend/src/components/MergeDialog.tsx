@@ -133,16 +133,22 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
             <div className="merge-pair">
               <section>
                 <b>Current task</b>
-                <pre>{conflict ? conflict.current.join('\n') : preview.ours}</pre>
+                <pre tabIndex={0} role="region" aria-label="Current task">
+                  {conflict ? conflict.current.join('\n') : preview.ours}
+                </pre>
               </section>
               <section>
                 <b>Incoming branch</b>
-                <pre>{conflict ? conflict.incoming.join('\n') : preview.theirs}</pre>
+                <pre tabIndex={0} role="region" aria-label="Incoming branch">
+                  {conflict ? conflict.incoming.join('\n') : preview.theirs}
+                </pre>
               </section>
             </div>
             <details>
               <summary>Common base</summary>
-              <pre>{conflict ? conflict.base.join('\n') : preview.base}</pre>
+              <pre tabIndex={0} role="region" aria-label="Common base">
+                {conflict ? conflict.base.join('\n') : preview.base}
+              </pre>
             </details>
             {conflict && (
               <div className="merge-actions">

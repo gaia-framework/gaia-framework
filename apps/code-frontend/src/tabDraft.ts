@@ -1,4 +1,4 @@
-import type { EditBuffer } from './drafts';
+import { modified, type EditBuffer } from './drafts.ts';
 
 const prefix = 'gaia-code-edit-v1:';
 const encoder = new TextEncoder();
@@ -52,8 +52,8 @@ function encode(bytes: Uint8Array) {
 
 export async function stashEdits(store: Storage, context: Context, files: EditBuffer[]) {
   const token = grant(store);
-  const edits = files.filter(({ file, value }) => file.content !== value && file.revision !== 'new');
-  if (!edits.length || files.some(({ file }) => file.revision === 'new')) throw Error('Existing files only');
+  const edits = files.filter(modified).map(({ file, value }) => ({ file, value }));
+  if (!edits.length) throw Error('No edits to keep');
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await keyFor(token, context);
   const payload = encoder.encode(JSON.stringify(edits));
@@ -62,11 +62,30 @@ export async function stashEdits(store: Storage, context: Context, files: EditBu
   store.setItem(slot(context.id), encode(iv) + '.' + encode(new Uint8Array(encrypted)));
 }
 
+export type DraftConflict = { path: string; draft: string; current: string };
+type Recovery = { edits: EditBuffer[]; conflicts: DraftConflict[]; saved: number; skipped: number };
+type ReadFile = (path: string) => Promise<EditBuffer['file']>;
+type AvailablePath = (path: string) => Promise<boolean>;
+
+async function checkDraft(edit: EditBuffer, read: ReadFile, available: AvailablePath) {
+  const { file } = edit;
+  if (file.revision === 'new' && (await available(file.path))) return edit;
+  const current = await read(file.path).catch((error) => {
+    if (error?.status !== 404 && error?.status !== 422) throw error;
+  });
+  if (!current) return 'skipped';
+  if (current.path !== file.path) throw Error('Unexpected file');
+  if (current.content === edit.value) return 'saved';
+  if (current.revision === file.revision && current.content === file.content) return edit;
+  return { path: file.path, draft: edit.value, current: current.content };
+}
+
 export async function readEdits(
   store: Storage,
   context: Context,
-  read: (path: string) => Promise<EditBuffer['file']>,
-): Promise<EditBuffer[]> {
+  read: ReadFile,
+  available: AvailablePath,
+): Promise<Recovery> {
   const token = grant(store);
   const payload = store.getItem(slot(context.id));
   if (!payload) throw Error('Missing draft');
@@ -74,12 +93,20 @@ export async function readEdits(
   const key = await keyFor(token, context);
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
   const files: EditBuffer[] = JSON.parse(new TextDecoder().decode(bytes));
-  for (const { file } of files) {
+  const result: Recovery = { edits: [], conflicts: [], saved: 0, skipped: 0 };
+  // Limit concurrent reads, never the number of drafts. Verify every baseline
+  // independently so a save or concurrent edit cannot block unrelated drafts.
+  const parallelReads = 4;
+  for (let i = 0; i < files.length; i += parallelReads) {
     if (grant(store) !== token) throw Error('Access ended');
-    const current = await read(file.path);
-    if (current.path !== file.path || current.revision !== file.revision || current.content !== file.content)
-      throw Error('File changed');
+    const batch = files.slice(i, i + parallelReads);
+    const checked = await Promise.all(batch.map((edit) => checkDraft(edit, read, available)));
+    for (const item of checked) {
+      if (typeof item === 'string') result[item]++;
+      else if ('draft' in item) result.conflicts.push(item);
+      else result.edits.push(item);
+    }
   }
   if (grant(store) !== token || store.getItem(slot(context.id)) !== payload) throw Error('Draft changed');
-  return files;
+  return result;
 }

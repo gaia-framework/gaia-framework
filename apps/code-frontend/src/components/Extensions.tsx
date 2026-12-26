@@ -34,7 +34,11 @@ function Report({ output }: { output: string }) {
   } catch {
     /* Regular command output */
   }
-  return <pre>{output}</pre>;
+  return (
+    <pre tabIndex={0} role="region" aria-label="Extension output">
+      {output}
+    </pre>
+  );
 }
 
 export function Extensions({
@@ -104,7 +108,9 @@ export function Extensions({
         <>
           <details>
             <summary>Review image and command</summary>
-            <pre>{selected.image + '\n' + selected.command}</pre>
+            <pre tabIndex={0} role="region" aria-label="Extension image and command">
+              {selected.image + '\n' + selected.command}
+            </pre>
           </details>
           <button disabled={!ready || busy} onClick={() => run(selected)}>
             {busy ? 'Running…' : 'Run extension'}

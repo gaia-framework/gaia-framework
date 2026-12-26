@@ -61,7 +61,9 @@ async function probe({ width, height, device, path }) {
   }, 16000);
 
   try {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { targetInfos } = await send('Target.getTargets');
+    const blank = targetInfos.find((target) => target.type === 'page' && target.url === 'about:blank');
+    const { targetId } = blank ?? (await send('Target.createTarget', { url: 'about:blank' }));
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const run = (method, params) => send(method, params, sessionId);
     const url = 'file:///work/' + path;
@@ -93,8 +95,10 @@ async function probe({ width, height, device, path }) {
       clip: { x: 0, y: 0, width, height, scale: 0.22 },
     });
     const jpeg = shot.data.length < 14000 ? shot.data : undefined;
-    console.log(JSON.stringify({ viewport: device, ...page, jpeg }));
-    process.exitCode = page.content > page.width || page.missingAlt ? 1 : 0;
+    console.log(JSON.stringify({ viewport: device, requestedWidth: width, ...page, jpeg }));
+    // Mobile emulation can scale a desktop layout to fit. A page with no
+    // viewport declaration may report 980px and appear to have no overflow.
+    process.exitCode = page.width !== width || page.content > page.width || page.missingAlt ? 1 : 0;
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;
@@ -123,7 +127,7 @@ export function browserCheck(targetId, image, path, device) {
   return {
     id: 'browser-' + targetId + '-' + device,
     targetId,
-    name: 'Check ' + path + ' · ' + device,
+    name: 'Check ' + path + ' · ' + device + ' (' + width + ' px)',
     image,
     sandbox: 'chromium',
     command,

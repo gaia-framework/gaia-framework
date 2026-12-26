@@ -79,6 +79,7 @@ export class BrowserServices {
 
   close() {
     this.closing.abort();
+    this.endpoints.clear();
   }
 
   async read(route: unknown) {

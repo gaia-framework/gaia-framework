@@ -59,6 +59,113 @@ export GAIA_CODE_DEBUG_BROWSER_SECCOMP=/absolute/path/gaia-chromium.json
 
 The host checks the profile digest before launch. If no profile is specified Docker applies its default. A compatible host must support unprivileged user namespaces. Keep all Linux capabilities dropped, the read-only root, network isolation and no-new-privileges. The browser checks PID and network namespaces and Seccomp-BPF before loading application content. It terminates on failure. Rebuild the web image, update its digest and regenerate earlier static check recipes to pick up these protections. Remove any older browser images from the configured profiles once active sessions drain.
 
+## Run an app in the side pane
+
+The optional web guest serves both the debugger and interactive app previews.
+Opening a document in Files does not start a guest. **Run app** uses a
+saved revision in an isolated Chromium profile. It does not open a host
+port. For existing installations, rebuild the web image from this directory,
+update the immutable digest on the debugger host and restart the service
+after active sessions drain. Set the image on the Local Agent as well if
+that is where the checkout runs.
+
+Clients can request `debugOnly: true` when opening a shell lease. A managed
+host then avoids starting a spare terminal and copying the checkout twice.
+Existing leases keep their original mode. A preview-only lease accepts
+debugger requests, reads and close. To work in a terminal afterwards, end
+the preview lease and open a regular shell. The usual access, checkout
+revision, sequence, isolation, capacity, expiry and revocation checks apply.
+
+Use the `browserInput` adapter feature and the live debugger snapshot's
+`browserInput` flag to identify a compatible host and guest. When the
+runtime is `browser` and the state is `running`, send a `click` in the
+current viewport or use action `browserInput` with one operation.
+
+When the adapter offers `browserViewport`, send the pane's measured CSS
+`width` and `height` on start. Use integer values from 160 to 4096 on each
+axis. The host scales large pairs proportionally within 8,388,608 pixels.
+The actual live values are `debug.viewportWidth` and `debug.viewportHeight`.
+Use them to map gestures from the visible image, excluding any letterbox
+space. The encoded JPEG may be smaller than the layout. If a pinned guest
+omits the dimensions, use 1280 × 720 and disable live resizing. Debounce
+layout changes and wait for the latest frame before accepting clicks.
+Authorized coding agents can use `workspace_debug_resize` to verify breakpoints
+in a responsive layout.
+
+| Operation | Arguments |
+| --- | --- |
+| `resize` | Integer `width` and `height` as on start. Leaves the existing page loaded. |
+| `text` | `text` for the focused field, up to 1,024 UTF-16 code units per message, no control characters |
+| `key` | `key` from the supported editing and navigation keys in BrowserInput.ts |
+| `scroll` | Integer `x` and `y` in viewport pixels and signed `deltaX` and `deltaY` up to 1,200 pixels per axis |
+| `back`, `forward`, `reload` | No arguments. History navigation stays on the app origin. |
+
+Each gesture returns a fresh JPEG and a page text excerpt. Sequence requests
+one at a time. If a response is lost, read the current lease and request
+a new capture. Do not replay a gesture automatically. Closing the preview
+discards guest state. Avoid real credentials and personal information in
+test data, as the project controls the page and can log input.
+
+### Recovering a browser view
+
+Docker counts Linux threads against the guest PID limit. A high-core host
+can hit that limit even on a small page. Browser previews and Chromium
+checks reserve headroom for renderer changes with a limit of 384 tasks.
+The web guest uses two raster threads, reuses the initial blank tab and
+bounds the Go build worker to two logical processors. Other debugger
+guests keep their original limit of 256. Rebuild the browser image and
+update its digest on the host when changing the launch options.
+
+The live project test checks the guest's `pids.events` counter on hosts
+that provide it. A nonzero `max` means the kernel refused worker creation,
+even if Chromium managed to return an image later.
+
+An HTTP 503 can occur after Chromium has already changed the page. A managed
+host or updated Local Agent can include a `reason` alongside the error.
+
+| Reason | Client behavior |
+| --- | --- |
+| `browser_input_unconfirmed` | Hide the old picture. Check the page before deciding whether another action is needed. |
+| `browser_capture_unavailable` | The picture was unavailable. Only request another picture. |
+| `browser_disconnected` | The session closed. Check the lease before offering to reopen the app. |
+
+If a reply is missing or the host provides no reason, assume the last action
+may have completed. Discard queued gestures. Read the shell to reconcile its
+sequence, then request `capture` with the current sequence. Accept new gestures
+only after a fresh frame arrives. Closing, stopping and disconnecting must
+remain available. Do not log typed text, screenshots, tokens or page content
+when investigating an interruption.
+
+If a resize takes more than 1.5 seconds to acknowledge, the host can
+confirm the new size directly from a fresh frame. An old size cannot
+confirm the resize. The host waits for the original acknowledgement and
+checks again if necessary. This only works for a viewport change. A
+picture cannot confirm whether a click, key press or submit succeeded.
+
+The host retries a declined capture once after 100 ms. It never resends
+input or retries an unconfirmed request. When a view cannot be recovered,
+the host clears the last picture and text and rejects further gestures with
+HTTP 409 until a successful capture. Clients must also handle a lost HTTP
+reply after a successful capture, which the host cannot detect.
+
+With the optional browser guest configured, run
+`node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated --lost-reply`
+to exercise a real counter in Chromium with a deliberately dropped tap reply
+and a dropped picture. Both cases should require just one new capture.
+
+For links and history actions, the guest allows up to 1.5 seconds for a
+pending main-frame navigation before taking the picture. A slower page or
+an app that fetches data after rendering may need **Refresh view**. Refresh
+captures the current page without resubmitting the previous action.
+
+Keep only the latest live frame in the client. On Stop, discard the JPEG
+and page text even if the terminal stays open. Repeated variable expansions
+share Chromium handles for the current pause. Resuming invalidates those
+handles, and destroying a document removes its script mappings. To check
+the guest bookkeeping without launching Docker, run
+`node --test apps/workspace-executor/docker/debug/web/*.test.cjs` from the
+repository root.
+
 ## Debug an existing web app
 
 Choose Chromium, **Find web apps** and the HTML entry. The directory containing that file becomes the Vite root. Enter a repository-relative breakpoint file and executable line, for example `apps/site/src/App.tsx` line 12. A launch can also specify `path`, `breakpointPath` and `lines` through the client API. Breakpoints in a selected stack frame use that frame's source. Checking an HTML entry differs from launching an individual component, which uses a small React root.
@@ -118,7 +225,7 @@ Run `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --aut
 1. A managed target needs `interactive: true` and `shell: true`. Pair a dedicated Code client. Open **Terminal → Open or resume shell → Debugger**. Launch uses the reviewed Git tree even if you changed a file in the terminal. A new revision requires reopening the shell.
 2. A Local Agent requires the same target flags plus the local grant option `--allow-debug`, shell execution permission, Docker and locally installed images. Its lease accepts only open, read, debug and close. There is no general host shell. The signed grant revision and worktree revision must both match.
 3. Model access additionally needs `agentDebug: true` on a managed target. Review **Allow debugging for this turn** for each manual request. It allows program output, selected locals and browser text to reach the model. Treat these as sensitive. Never use a checkout with live credentials or private customer data. Before and after JPEGs stay on the Code review with their revision. The next prompt clears the previous pair. Side conversations, Assistant drafts, queued prompts and routines have no debugger approval.
-4. Each launch uses a new unprivileged, read-only, networkless Docker container with temporary filesystems, process and memory restrictions and no host mounts or exposed ports. The disposable guest expires after five minutes. Closing a client does not grant another client access. Use Stop or end the lease to release resources. Debug output does not satisfy project checks.
+4. Each launch uses a new unprivileged, read-only, networkless Docker container with temporary filesystems, process and memory restrictions and no host mounts or exposed ports. Manual sessions renew on successful authorized reads and input. Use `idleTimeoutSeconds` (currently 1800) to time visible keepalives. The guest exits on loss of its host pipe or after 90 seconds without the host heartbeat. Automated debugger runs have a separate five-minute deadline. Closing a client does not grant another client access. Use Stop or end the lease to release resources. Debug output does not satisfy project checks.
 
 ## Adapter integration and tests
 

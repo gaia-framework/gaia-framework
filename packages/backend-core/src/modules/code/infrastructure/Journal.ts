@@ -82,6 +82,10 @@ export class Journal {
       .all()) {
       const task: Task = JSON.parse(String(item.data));
       task.state = 'blocked';
+      task.question = undefined;
+      if (task.compaction?.state === 'compacting') {
+        task.compaction = { state: 'failed', at: new Date().toISOString() };
+      }
       if (task.pendingPublication) {
         task.message =
           'Publication interrupted. Verify the retained checkout and remote result before continuing.';
@@ -206,7 +210,7 @@ export class Journal {
     task.pendingPublication = pending;
   }
 
-  save(task: Task, confirmedOps: string[] = []) {
+  save(task: Task, confirmedOps: string[] = [], preserveArchive = false) {
     task.version++;
     task.updatedAt = new Date().toISOString();
     this.db.exec('BEGIN IMMEDIATE');
@@ -219,6 +223,20 @@ export class Journal {
       this.db
         .prepare('INSERT INTO events VALUES(?,?,?,?)')
         .run(task.id, task.version, task.state, task.message);
+      if (preserveArchive) {
+        const record = this.db.prepare('SELECT data FROM organizations WHERE owner=?').get(task.owner);
+        if (record) {
+          const organization: Organization = JSON.parse(String(record.data));
+          const item = organization.items.find((entry) => entry.sessionId === task.id);
+          if (item && item.archivedVersion === task.version - 1) {
+            item.archivedVersion = task.version;
+            organization.version++;
+            this.db
+              .prepare('UPDATE organizations SET data=? WHERE owner=?')
+              .run(JSON.stringify(organization), task.owner);
+          }
+        }
+      }
       for (const op of confirmedOps) this.finish(task.owner, op, { version: task.version });
       this.db.exec('COMMIT');
     } catch (e) {

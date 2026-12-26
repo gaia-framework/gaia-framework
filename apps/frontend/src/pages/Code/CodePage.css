@@ -1,3 +1,37 @@
+.code-grid .agent-question {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border-radius: 1rem;
+  border: 1px solid var(--bs-border-color);
+  background-color: var(--bs-tertiary-bg);
+  overflow-wrap: anywhere;
+}
+.code-grid .agent-question .ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.code-grid .agent-question :is(input, button) {
+  min-width: 0;
+  max-width: 100%;
+  background-color: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  color: inherit;
+  padding: 0.375rem 0.75rem;
+}
+.code-grid .agent-question input {
+  flex: 1 1 8rem;
+}
+.code-grid .agent-question button:is(:hover, [aria-pressed='true'], .primary) {
+  border-color: var(--bs-primary);
+  background-color: var(--bs-primary-bg-subtle);
+}
+.code-grid .agent-question button:disabled {
+  opacity: 0.6;
+}
 .code-page {
   flex: 1;
   min-width: 0;
@@ -53,9 +87,48 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   filter: invert(1) grayscale(100%) brightness(1.8);
 }
 
-.code-modal #code-pair-server {
+.code-pairing textarea.form-control {
   resize: none;
   overflow-wrap: anywhere;
+  word-break: break-all;
+  field-sizing: content;
+  min-height: 2.75rem;
+  max-height: 8rem;
+}
+@supports not (field-sizing: content) {
+  @media (max-width: 380px) {
+    .code-pairing #code-pair-server {
+      min-height: 5.75rem;
+    }
+  }
+}
+.code-pair-label,
+.code-pair-time,
+.code-pair-label .btn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.code-pair-label {
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.code-pair-label .form-label {
+  margin: 0 auto 0 0;
+  font-weight: 600;
+}
+.code-pair-label .btn {
+  min-height: 2.25rem;
+  color: var(--gaia-dialog-text);
+  border-color: var(--gaia-dialog-border);
+}
+.code-pair-label .btn:hover {
+  background: var(--gaia-dialog-field);
+}
+.code-pair-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+  margin-block: 0.6rem 1rem;
 }
 .code-shortcut {
   width: min(100%, 52rem);

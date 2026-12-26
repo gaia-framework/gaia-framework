@@ -2027,6 +2027,14 @@ export class NativeRunEngine implements RunEngine {
     return this.executionSessions.create({
       authority: { runId: input.runId, ownerId: input.executionControl.ownerId },
       userId: input.userId, settings: input.execution, signal,
+      onCompaction: input.tools?.some((tool) => tool.name === 'gaiaCodeRepository')
+        ? async (state) => {
+            const event = await this.createSequencedExecutionEvent(input.runId, {
+              event: 'run.context.' + state,
+            });
+            await this.appendAndPublish(event);
+          }
+        : undefined,
     });
   }
 

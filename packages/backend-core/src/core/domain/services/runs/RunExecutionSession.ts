@@ -47,6 +47,7 @@ export interface RunExecutionSession {
 
 export interface RunExecutionSessionFactory {
   create(input: {
+    onCompaction?: (state: 'compacting' | 'compacted' | 'skipped') => Promise<void>;
     authority: RunExecutionAuthority;
     userId: string;
     settings: import('../../models/runs/RunExecutionSettings.js').ResolvedRunExecutionSettings;

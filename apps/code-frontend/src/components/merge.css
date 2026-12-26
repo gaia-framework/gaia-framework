@@ -76,6 +76,14 @@
   min-height: 3em;
   white-space: pre-wrap;
 }
+.draft-pair pre {
+  max-height: 44dvh;
+}
+@media (max-width: 675px) {
+  .draft-pair pre {
+    max-height: 21dvh;
+  }
+}
 .merge-body textarea {
   height: 24dvh;
   min-height: 140px;

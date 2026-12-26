@@ -12,8 +12,14 @@ type Navigation = {
   offset: number;
 };
 
-export function useFilePage(api: CodeClient, id: string, revision: string | undefined, active: boolean) {
-  const [nav, setNav] = useState<Navigation>({ id, revision, query: '', previous: [], offset: 0 });
+export function useFilePage(
+  api: CodeClient,
+  id: string,
+  revision: string | undefined,
+  active: boolean,
+  initialQuery = '',
+) {
+  const [nav, setNav] = useState<Navigation>({ id, revision, query: initialQuery, previous: [], offset: 0 });
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState('');
   const [retry, refresh] = useState(0);
@@ -23,7 +29,13 @@ export function useFilePage(api: CodeClient, id: string, revision: string | unde
   const loading = page?.key !== key;
   useEffect(() => {
     if (!current) {
-      setNav((old) => ({ id, revision, query: id === old.id ? old.query : '', previous: [], offset: 0 }));
+      setNav((old) => ({
+        id,
+        revision,
+        query: id === old.id ? old.query : initialQuery,
+        previous: [],
+        offset: 0,
+      }));
       setPage(undefined);
       setError('');
       return;
@@ -56,7 +68,7 @@ export function useFilePage(api: CodeClient, id: string, revision: string | unde
       clearTimeout(timer);
       abort.abort();
     };
-  }, [api, id, revision, active, query, cursor, offset, current, key, loading]);
+  }, [api, id, revision, active, query, cursor, offset, current, key, loading, initialQuery]);
   const visible = page && current && page.id === id ? page : undefined;
   return {
     files: visible?.files ?? [],

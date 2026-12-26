@@ -1,12 +1,32 @@
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 
+const browserErrors = {
+  browser_disconnected: 'The browser closed. Reopen the app to continue.',
+  browser_input_unconfirmed:
+    'Could not confirm the browser action. Refresh the view and check the page before trying again.',
+  browser_capture_unavailable: 'The browser view is unavailable. Refresh the view before continuing.',
+} as const;
+
 export class CodeError extends Error {
   constructor(
     public status: number,
     message: string,
+    public readonly reason?: keyof typeof browserErrors,
   ) {
     super(message);
+  }
+}
+
+export function browserFailure(reason: keyof typeof browserErrors) {
+  return new CodeError(503, browserErrors[reason], reason);
+}
+
+// Keep remote diagnostics to a known category. A Local Agent never supplies
+// arbitrary error text, page data or an HTTP status to a paired client.
+export function remoteBrowserFailure(reason: unknown) {
+  if (typeof reason === 'string' && Object.hasOwn(browserErrors, reason)) {
+    return browserFailure(reason as keyof typeof browserErrors);
   }
 }
 

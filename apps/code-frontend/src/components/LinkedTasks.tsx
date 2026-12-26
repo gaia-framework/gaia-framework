@@ -430,7 +430,7 @@ function Evidence({ session }: { session: CodeSession }) {
           <summary>
             <b data-check={check.status}>{check.status}</b> · {check.name}
           </summary>
-          <pre>
+          <pre tabIndex={0} role="region" aria-label={'Check output for ' + check.name}>
             {check.output.length > 8000
               ? '…' + check.output.slice(-8000)
               : check.output || 'No output recorded.'}

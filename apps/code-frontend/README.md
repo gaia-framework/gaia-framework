@@ -1,0 +1,56 @@
+# GAIA Code web workspace
+
+This React client uses a scoped Code pairing from GAIA Assistant. The API and the selected task determine which tools and repository operations are available.
+
+## Questions and task names
+
+The coding agent can ask a question while continuing independent work. Choose a suggestion or type your own reply and press **Send**. A question stays open when you switch tasks. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+
+If work has already finished, a reply starts a follow-up in the same checkout. If work is still active, the agent can read the answer during its current turn. An unread reply runs as a follow-up after successful verification. A reply never approves a debugger, a commit or publication. Stopping or interrupting the task cancels pending work.
+
+Right-click a task or use its **…** button to rename, move, pin or archive it. Right-click a project name to rename or pin the project. Renaming a task preserves the original instructions and archive status.
+
+When the provider supports automatic compaction, the conversation can show **Compacting context…** and **Context automatically compacted**. A fast compaction can finish between refreshes. The saved history still shows earlier turns. The indicator reports the latest known operation, and only confirms a reduction after the working context has been saved.
+
+## Working with files
+
+1. Open a task and choose **+** → **Files** in the work pane. You can also open a file directly from **Changes**.
+2. Select another file from **Files**, the path above the document, or a relative link in a document. Open files keep their own source text and view. The **+** menu lists all open files, including tabs hidden in a narrow pane. Filter the list by path and press Enter to jump to the first match.
+3. Switch between **Preview** and **Source** for Markdown and HTML. **Copy page** copies the full current source text, including unsaved edits. **Changes** shows the edits against the loaded file, or the saved task diff when available.
+4. Use **Save** or Ctrl+S (Command+S on macOS) to update the active file in the task checkout. Closing a modified tab asks before discarding edits.
+
+### Recovering unsaved files
+
+Use **Keep draft in tab** to save an encrypted copy of all modified and new files in the task. Use **Update tab draft** to refresh that copy after further editing. There is no fixed file count. Browser storage quotas still apply, and the original copy stays available if an update fails.
+
+After reloading, open **Files** in the same task and choose **Restore tab draft**. GAIA rechecks each original file and confirms new paths are still available. Files already saved or unavailable are skipped individually. Use **Review conflicts** to compare and copy a draft when its file has changed elsewhere. This view never writes to the checkout. The encrypted copy remains until replaced, discarded or disconnected. Closing the browser tab can also clear the copy.
+
+## Preview boundaries
+
+- Markdown supports GitHub-style tables, checklists, strikethrough, code and links to heading sections. Use **Copy code** on a fenced example to copy just the code. Wide tables and long lines scroll independently. The static reader opens MDX without running components, expressions or imports. Raw HTML is skipped. Images appear as labels. External HTTP and HTTPS links require a click and open separately.
+- The static HTML reader reconstructs supported elements inside a sandboxed frame. It disables scripts, forms, remote resources and navigation outside the document. Section links work directly. The **Linked files** menu opens other repository documents and their sections through the task's file reader. Inline raster images can render. External images, embedded applications and JavaScript-generated content may be absent.
+- The reader can include up to four distinct CSS files from the same task with a combined limit of 256 KiB of applied CSS. A top-level HTML page can use a path such as `/style.css` within the repository. Nested pages use relative paths. An open editor buffer takes precedence over the saved stylesheet. Repeated links are read once and applied in source order, including media conditions.
+- Markdown and HTML parse in dedicated workers. Changing files cancels pending parsing and stylesheet reads. Long Markdown documents mount progressively, and the Markdown preview remembers its scroll position while a file stays open.
+- Opening a document never starts an app. If an HTML file depends entirely on JavaScript, a hint explains how to run it. **Show static layout** displays the underlying layout with scripts disabled.
+
+## Running a web app
+
+1. Save your edits. Choose **Run app** on a supported HTML preview or use **New tab → Browser**. Select an HTML entry, a JavaScript or TypeScript file, or a React component. **Enter a path instead** accepts a path within this workspace.
+2. Review the file and press **Run app** in the Browser tab. A managed host with the Chromium adapter runs the saved snapshot. Browser and Terminal share a temporary session. Visible sessions renew automatically on supported hosts, including while paused or with automatic refresh off. Hidden panes stop polling. The host clears inactive sessions after its configured idle interval. Use **Open or resume snapshot** to reconnect.
+3. Click the page to interact, scroll with the wheel and type. Tab moves focus back to the surrounding controls. Use **Send key** for Tab or Shift+Tab in the guest. The text field is available for touch and composed text. Use only test data. Only services configured for the app are available.
+4. On current hosts the app adapts to the space inside the pane. Resize the pane or use full view to change the guest's layout. **Desktop** switches to a fixed 1280 × 720 layout and **Fit pane** restores responsive sizing. **Refresh view** requests a new image without reloading the app. Older hosts may support only fixed-size screenshots, zoom and clicking.
+5. **Stop app** stops Chromium. **End preview session** discards a browser-only snapshot. If you started in a regular shell, open Terminal, resume the shell and select **End shell** to discard it. Switching tabs does not end a running app.
+
+### Recovering after a connection interruption
+
+An app click, a debugger action or a terminal command may have succeeded even when the client receives no confirmation. GAIA stops accepting input and discards queued browser gestures. It does not automatically repeat the action.
+
+- In **Browser**, use **Refresh view** to check the same session and request a fresh image. If a frame still cannot be captured, **Stop app** can verify the current app and stop it without taking another screenshot. If launch or shutdown was interrupted, use **Check session** or **Open or resume snapshot** to see what is still running.
+- In **Terminal**, use **Refresh status** and inspect the output before sending another command. An interrupted interactive terminal returns to line mode.
+- If the snapshot has ended, open a fresh one. Check any external effects separately before repeating an action.
+
+## Code and tests
+
+`Workbench.tsx` owns task selection and authorized operations. `components/Buffers.tsx` holds the per-task editors in memory. `components/Panels.tsx` provides the shared tab strip. The readers and local diff are lazy-loaded from `src/preview`. The production Nginx template forwards the Code API only.
+
+After installing workspace dependencies from the repository root, run `yarn lint`, `yarn test` and `yarn build` here. `test/preview.test.ts` covers link resolution, static output, stylesheet bounds and cancellation. Verify rendered output in a browser as well, including both themes and a compact pane.

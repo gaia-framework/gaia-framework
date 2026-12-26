@@ -21,6 +21,7 @@ export function RebaseDialog({
   const [error, warn] = useState('');
   const [snapshot, hold] = useState(session.version);
   const unchanged = snapshot === session.version;
+  const resolved = Object.keys(choices).length;
   const opened = useRef(0);
 
   useEffect(
@@ -133,11 +134,13 @@ export function RebaseDialog({
               ))}
               {plan.ready && (
                 <p role="status">
-                  Ready to apply. {Object.keys(choices).length} conflicts resolved. Nothing will be pushed.
+                  Ready to apply.{' '}
+                  {resolved > 0 && `${resolved} ${resolved === 1 ? 'conflict' : 'conflicts'} resolved. `}
+                  Nothing will be pushed.
                 </p>
               )}
               <div className="merge-actions">
-                {!!Object.keys(choices).length && (
+                {resolved > 0 && (
                   <button disabled={busy} onClick={() => void open()}>
                     Reset choices
                   </button>

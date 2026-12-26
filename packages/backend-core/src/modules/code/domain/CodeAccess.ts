@@ -1,4 +1,4 @@
-import { requireCode } from './Session.js';
+import { CodeError, requireCode } from './Session.js';
 
 import { ASSURANCE_LEVELS as levels } from '../../../core/domain/models/Assurance.js';
 
@@ -51,6 +51,18 @@ export function accessPolicy(input: AccessPolicy | undefined, production: boolea
 
 export type EffectiveAccessPolicy = ReturnType<typeof accessPolicy>;
 
+/** Expose only actionable authentication requirements to an authenticated client. */
+export class CodeAuthenticationRequired extends CodeError {
+  constructor(readonly reason: 'stronger_authentication' | 'phishing_resistant' | 'recent_login') {
+    super(
+      403,
+      reason === 'recent_login'
+        ? 'Sign in again before approving this action'
+        : 'Sign in again with stronger authentication',
+    );
+  }
+}
+
 export function checkPrincipal(
   policy: EffectiveAccessPolicy,
   role: string | undefined,
@@ -68,11 +80,11 @@ export function checkPrincipal(
     403,
   );
   const level = levels.findIndex((x) => x === (assurance ?? 'baseline'));
-  requireCode(
-    level >= levels.indexOf(policy.minimumAssurance),
-    'Sign in again with stronger authentication',
-    403,
-  );
+  if (level < levels.indexOf(policy.minimumAssurance)) {
+    throw new CodeAuthenticationRequired(
+      policy.minimumAssurance === 'phishing_resistant' ? 'phishing_resistant' : 'stronger_authentication',
+    );
+  }
 }
 
 export function checkRecentLogin(
@@ -82,9 +94,7 @@ export function checkRecentLogin(
 ) {
   if (!policy.maxApprovalAgeSeconds) return;
   const age = now - (authenticatedAt?.getTime() ?? NaN);
-  requireCode(
-    age >= -30000 && age < policy.maxApprovalAgeSeconds * 1000,
-    'Sign in again before approving this action',
-    403,
-  );
+  if (!(age >= -30000 && age < policy.maxApprovalAgeSeconds * 1000)) {
+    throw new CodeAuthenticationRequired('recent_login');
+  }
 }

@@ -51,25 +51,34 @@ function preset(task: string, adapters: DebugAdapter[]) {
 
 export function DebugControls({
   task,
+  launchPage,
   projectFiles,
   adapters = fallback,
   debug,
+  interrupted,
   busy,
   send,
   read,
 }: {
   task: string;
+  launchPage?: string;
   projectFiles: FindFiles;
   adapters?: DebugAdapter[];
   debug?: DebugState;
+  interrupted?: boolean;
   busy: boolean;
   send: (command: DebugRequest) => void;
-  read?: (path: string) => Promise<string>;
+  read?: (path: string, signal?: AbortSignal) => Promise<string>;
 }) {
-  const [initial] = useState(() => preset(task, adapters));
+  const [initial] = useState(() =>
+    launchPage && adapters.some((a) => a.id === 'browser')
+      ? { runtime: 'browser', mode: 'run', path: launchPage, source: '', line: '' }
+      : preset(task, adapters),
+  );
   const [projects, setProjects] = useState<string[]>();
-  const [path, type] = useState(debug?.path ?? initial.path);
-  const [runtime, language] = useState(debug?.runtime ?? initial.runtime);
+  const preferPage = launchPage && initial.runtime === 'browser';
+  const [path, type] = useState(preferPage ? initial.path : (debug?.path ?? initial.path));
+  const [runtime, language] = useState(preferPage ? initial.runtime : (debug?.runtime ?? initial.runtime));
   const [mode, setMode] = useState(initial.mode);
   const [stopLine, setStopLine] = useState(initial.line);
   const [firstSource, setFirstSource] = useState(initial.source);
@@ -97,18 +106,35 @@ export function DebugControls({
   const at = position(debug, shown);
   const lines = debug?.points?.filter((p) => p.path === shown).map((p) => p.line) ?? debug?.breakpoints ?? [];
   const feature = (name: string) => spec?.features.includes(name);
-  const sourceRequest = useRef(0);
+  const sourceRequest = useRef<AbortController | undefined>(undefined);
+  const preparation = useRef<AbortController | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      sourceRequest.current?.abort();
+      preparation.current?.abort();
+    },
+    [read, projectFiles],
+  );
+
+  function prepare() {
+    preparation.current?.abort();
+    preparation.current = new AbortController();
+    return preparation.current.signal;
+  }
 
   async function openSource(name: string) {
     if (!read || !name) return;
-    const request = ++sourceRequest.current;
+    sourceRequest.current?.abort();
+    const request = new AbortController();
+    sourceRequest.current = request;
     try {
-      const text = await read(name);
-      if (sourceRequest.current !== request) return;
+      const text = await read(name, request.signal);
+      if (request.signal.aborted) return;
       show({ path: name, text });
       warn('');
     } catch {
-      if (sourceRequest.current === request) warn('Choose a source file in this revision.');
+      if (!request.signal.aborted) warn('Choose a source file in this revision.');
     }
   }
 
@@ -120,7 +146,7 @@ export function DebugControls({
     const target = framePath || (!source && !entry?.endsWith('.dll') ? entry : undefined);
     if (target && target !== source?.path) void openSource(target);
     return () => {
-      sourceRequest.current++;
+      sourceRequest.current?.abort();
     };
   });
 
@@ -136,24 +162,29 @@ export function DebugControls({
   }, [at, source]);
 
   async function discoverProjects() {
+    const signal = prepare();
     load(true);
     warn('');
     try {
       if (browser) {
-        const entries = (await projectFiles('.html')).files.filter((file) => file.endsWith('.html'));
+        const entries = (await projectFiles('.html', undefined, signal)).files.filter((file) =>
+          file.endsWith('.html'),
+        );
+        if (signal.aborted) return;
         setProjects(entries);
         if (!entries.length) warn('No HTML entry found. Choose a script or React component instead.');
         return;
       }
       const [{ files: solutions }, { files: entries }] = await Promise.all([
-        projectFiles('.sln'),
-        projectFiles('.csproj'),
+        projectFiles('.sln', undefined, signal),
+        projectFiles('.csproj', undefined, signal),
       ]);
+      if (signal.aborted) return;
       const projects = entries.filter((file) => file.endsWith('.csproj'));
       setProjects([...solutions.filter((file) => /\.slnx?$/.test(file)), ...projects]);
       if (!projects.length) warn('No C# project was found. Enter a source file instead.');
     } catch {
-      warn('Could not list projects. Enter a relative path or try again.');
+      if (!signal.aborted) warn('Could not list projects. Enter a relative path or try again.');
     } finally {
       load(false);
     }
@@ -161,12 +192,14 @@ export function DebugControls({
 
   async function start() {
     if (!read || busy || loading || !valid) return;
+    const signal = prepare();
     load(true);
     warn('');
     try {
-      if (firstFile) show({ path: firstFile, text: await read(firstFile) });
-      else if (path.endsWith('.dll')) show(undefined);
-      else show({ path, text: await read(path) });
+      const entry = firstFile || (!path.endsWith('.dll') && path);
+      const text = entry ? await read(entry, signal) : '';
+      if (signal.aborted) return;
+      show(entry ? { path: entry, text } : undefined);
       try {
         localStorage.setItem(
           'gaia.launch.' + task,
@@ -187,7 +220,7 @@ export function DebugControls({
         lines: stopLine ? [Number(stopLine)] : [],
       });
     } catch {
-      warn('Cannot open this script. Check the path and refresh the snapshot.');
+      if (!signal.aborted) warn('Cannot open this script. Check the path and refresh the snapshot.');
     } finally {
       load(false);
     }
@@ -207,9 +240,15 @@ export function DebugControls({
     });
   }
 
+  // Keep the user's launch settings while preventing interactions with a
+  // stale frame or stopped thread until the shell state is known.
+  if (interrupted) return null;
   return (
-    <details className="debug-controls">
+    <details className="debug-controls" open={launchPage ? true : undefined}>
       <summary>Debugger</summary>
+      {active && preferPage && (debug.runtime !== 'browser' || debug.path !== launchPage) && (
+        <small role="status">A debugger is already running. Stop it before starting {launchPage}.</small>
+      )}
       {!active && (
         <>
           <p>
@@ -458,7 +497,11 @@ export function DebugControls({
               )}
             </>
           )}
-          {debug.output && <pre aria-label="Debug output">{debug.output}</pre>}
+          {debug.output && (
+            <pre role="region" tabIndex={0} aria-label="Debug output">
+              {debug.output}
+            </pre>
+          )}
         </>
       )}
     </details>

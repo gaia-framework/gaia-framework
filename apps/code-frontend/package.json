@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "test": "node --test test/drafts.test.ts test/linked.test.ts test/tabDraft.test.ts tools/android-check/session.test.mjs",
+    "test": "node --test test/drafts.test.ts test/linked.test.ts test/tabDraft.test.ts test/preview.test.ts test/browser.test.ts tools/android-check/session.test.mjs",
     "lint": "eslint src --max-warnings=0",
     "build": "tsc --noEmit && vite build --outDir build",
     "calendar": "tsc --noEmit && vite build --mode calendar"
@@ -26,12 +26,21 @@
     "@lezer/highlight": "^1.2.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "decode-named-character-reference": "^1.0.0",
+    "diff": "^9.0.0",
+    "hast-util-to-jsx-runtime": "^2.0.0",
+    "parse5": "^7.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-icons": "5.7.0"
+    "react-icons": "5.7.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/hast": "^3.0.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint": "^10.16.0",

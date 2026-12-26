@@ -1,4 +1,9 @@
-import { DebugSession, adapters } from '@gaia-framework/action-executor-core/debug';
+import {
+  DebugSession,
+  adapters,
+  interactiveIdleSeconds,
+  startInteractiveGuest,
+} from '@gaia-framework/action-executor-core/debug';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
@@ -14,9 +19,11 @@ interface Lease {
   sequence: number;
   output: string;
   dap: boolean;
+  debugOnly: boolean;
   debug: DebugSession;
   offset: number;
   process?: ChildProcessWithoutNullStreams;
+  stopGuest?: () => void;
   timer?: NodeJS.Timeout;
 }
 
@@ -47,7 +54,9 @@ export class Terminals {
     this.leases.delete(id);
     clearTimeout(lease.timer);
     lease.debug?.close();
+    if (lease.debugOnly) return;
     lease.process?.kill();
+    lease.stopGuest?.();
     await command('docker', ['rm', '-f', lease.name], lease.repo.root).catch(() => {});
   }
 
@@ -61,9 +70,13 @@ export class Terminals {
         409,
       );
       requireCode(this.leases.size < 4, 'Terminal capacity reached', 429);
+      const debugOnly = input.debugOnly === true;
+      const dap = adapters().length > 0;
+      requireCode(!debugOnly || dap, 'This host has no debugger images configured.', 422);
       lease = {
-        debug: new DebugSession(),
-        dap: !!adapters().length,
+        debug: new DebugSession({ interactive: true }),
+        dap,
+        debugOnly,
         id: randomUUID(),
         key,
         revision: row.review.revision,
@@ -74,19 +87,22 @@ export class Terminals {
         sequence: 0,
       };
       this.leases.set(row.id, lease);
+      const active = lease;
+      const close = () => void this.close(row.id, active);
+      active.timer = setTimeout(close, interactiveIdleSeconds * 1000);
+      active.timer.unref();
+      // A browser launch transfers the reviewed tree into its own guest. Avoid a
+      // second copy and an idle writable shell when the client needs only DAP.
+      if (debugOnly) return this.snapshot(active, input);
       try {
         const files = await repo.entries();
         requireCode((await repo.tree()) === lease.revision, 'Checkout changed', 409);
         this.signal?.throwIfAborted();
         requireCode(this.leases.get(row.id) === lease, 'Terminal disconnected', 409);
-        // The container deadline also applies if the server is killed.
-        await command(
-          'docker',
-          ['run', '--init', '--rm', '-d', ...repo.sandbox(lease.name), '--entrypoint', 'sleep', image, '300'],
-          repo.root,
-        );
+        lease.stopGuest = await startInteractiveGuest(repo.sandbox(lease.name), image, this.signal, close);
         if (this.signal?.aborted || this.leases.get(row.id) !== lease) {
           // A fence during docker run can beat container creation.
+          lease.stopGuest();
           await command('docker', ['rm', '-f', lease.name], repo.root).catch(() => {});
           this.signal?.throwIfAborted();
           requireCode(false, 'Terminal disconnected', 409);
@@ -111,11 +127,7 @@ export class Terminals {
           ],
           { windowsHide: true, cwd: repo.root, env: runtimeEnv('docker') },
         );
-        const active = lease;
         active.process = child;
-        const close = () => {
-          void this.close(row.id, active);
-        };
         const append = (chunk: string) => {
           active.offset += chunk.length;
           active.output = (active.output + chunk).slice(-32000);
@@ -125,20 +137,27 @@ export class Terminals {
         child.stdin.on('error', close);
         child.on('error', close);
         child.on('exit', close);
-        active.timer = setTimeout(close, 295000);
-        active.timer.unref();
       } catch (e) {
         await this.close(row.id, lease);
         throw e;
       }
     }
-    requireCode(lease && lease.key === key && lease.process, 'No active terminal for this connection', 409);
+    requireCode(
+      lease && lease.key === key && (lease.debugOnly || lease.process),
+      'No active terminal for this connection',
+      409,
+    );
     if (input.op !== 'open') requireCode(lease.id === input.id, 'Terminal changed', 409);
     if (input.op === 'close') {
       await this.close(row.id, lease);
       return { closed: true };
     }
     requireCode(['open', 'read', 'line', 'interrupt', 'keys', 'resize', 'debug'].includes(field(input.op)));
+    requireCode(
+      !lease.debugOnly || ['open', 'read', 'debug'].includes(field(input.op)),
+      'End the preview session before opening a shell.',
+      409,
+    );
     if (input.op === 'debug') {
       requireCode(
         lease.dap && lease.sequence === input.sequence,
@@ -158,7 +177,10 @@ export class Terminals {
         },
         input,
       );
+      requireCode(this.leases.get(row.id) === lease, 'Terminal disconnected', 409);
     }
+    if (lease.debugOnly) return this.snapshot(lease, input);
+    requireCode(lease.process, 'Shell disconnected', 409);
     if (input.op === 'resize') {
       const cols = Number(input.cols),
         rows = Number(input.rows);
@@ -200,7 +222,15 @@ export class Terminals {
       lease.sequence++;
       lease.process.stdin.write(input.op === 'line' ? line + '\n' : '\x03');
     }
+    requireCode(this.leases.get(row.id) === lease, 'Terminal disconnected', 409);
+    return this.snapshot(lease, input);
+  }
+
+  private snapshot(lease: Lease, input: Record<string, unknown>) {
+    lease.timer?.refresh();
     return {
+      idleTimeoutSeconds: interactiveIdleSeconds,
+      ...(lease.debugOnly ? { debugOnly: true } : {}),
       dap: lease.dap,
       adapters: adapters(),
       debug: lease.debug?.snapshot,

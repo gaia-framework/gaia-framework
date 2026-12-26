@@ -1,9 +1,10 @@
+import { readBrowserFrame } from './BrowserFrame.js';
 import { BrowserServices, type ServiceScope } from './BrowserServices.js';
+import { browserInput, browserPoint, browserViewport, defaultViewport } from './BrowserInput.js';
 import { randomInt } from 'node:crypto';
-import { allowedPath, field, requireCode } from './Guard.js';
+import { allowedPath, docker, field, requireCode } from './Guard.js';
 import { AdapterDeclined, DapChannel, type Packet } from './DapChannel.js';
 import { buildArgs, configuration, launchSettings } from './DebugAdapters.js';
-import { docker } from './Guard.js';
 
 const list = (value: unknown) => (Array.isArray(value) ? value.slice(0, 64) : []);
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 512) : '');
@@ -57,6 +58,9 @@ type Snapshot = {
   exception?: string;
   breakOnExceptions?: boolean;
   screenshot?: string;
+  browserInput?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
   page?: string;
 };
 
@@ -73,6 +77,9 @@ export class Debugger {
   private warnedAboutLocals = false;
   private variables = new Set<number>();
   private readonly browser?: BrowserServices;
+  private viewport = defaultViewport;
+  private resizable = false;
+  private needsCapture = false;
   private port: number;
   private busy = false;
   private filters: string[] = [];
@@ -82,12 +89,17 @@ export class Debugger {
   constructor(
     private readonly container: string,
     input: Record<string, unknown>,
-    private readonly ended?: () => void,
+    private ended?: () => void,
     previous?: Debugger,
     revision?: string,
     scope?: ServiceScope,
   ) {
     const { runtime, path, mode } = launchSettings(input);
+    if (runtime === 'browser') {
+      if (previous?.resizable) this.viewport = previous.viewport;
+      else if (input.width !== undefined || input.height !== undefined)
+        this.viewport = browserViewport(input);
+    }
     if (runtime === 'browser' && revision) this.browser = new BrowserServices(revision, path, scope);
     this.test = mode === 'test';
     this.requested =
@@ -165,9 +177,17 @@ export class Debugger {
     if (this.done) return;
     this.clear();
     this.snapshot.state = 'ended';
+    // Preserve restart settings and diagnostics, not a large frame on every
+    // subsequent poll of a shared terminal.
+    delete this.snapshot.screenshot;
+    delete this.snapshot.page;
     this.browser?.close();
-    for (const channel of this.channels) channel.close();
-    this.ended?.();
+    this.active = undefined;
+    for (const channel of this.channels.splice(0)) channel.close();
+    this.finished.clear();
+    const ended = this.ended;
+    this.ended = undefined;
+    ended?.();
   }
 
   private async connect(child?: Record<string, unknown>) {
@@ -188,9 +208,7 @@ export class Debugger {
     const launch = {
       ...configuration(runtime, path, this.test, this.assembly),
       // LLDB's entry stop is the platform loader, before source-level breakpoints.
-      ...((runtime === 'cpp' || runtime === 'rust') && this.requested.length
-        ? { stopOnEntry: false }
-        : {}),
+      ...((runtime === 'cpp' || runtime === 'rust') && this.requested.length ? { stopOnEntry: false } : {}),
       ...(this.browser ? { services: this.browser.routes } : {}),
     };
     const caps = await channel.request('initialize', {
@@ -202,10 +220,24 @@ export class Debugger {
       supportsStartDebuggingRequest: true,
       supportsVariableType: true,
     });
+    if (runtime === 'browser') {
+      this.snapshot.browserInput = caps.supportsBrowserInput === true;
+      this.resizable = this.snapshot.browserInput && caps.supportsBrowserViewport === true;
+      if (this.resizable) {
+        Object.assign(launch, this.viewport);
+        this.snapshot.viewportWidth = this.viewport.width;
+        this.snapshot.viewportHeight = this.viewport.height;
+      } else this.viewport = defaultViewport;
+    }
     this.filters = list(caps.exceptionBreakpointFilters)
       .map((f) => text(f.filter))
       .filter(Boolean);
-    await channel.request(child?.request === 'attach' ? 'attach' : 'launch', child || launch);
+    // Chromium creates a temporary profile and verifies its sandbox before Vite starts.
+    await channel.request(
+      child?.request === 'attach' ? 'attach' : 'launch',
+      child || launch,
+      runtime === 'browser' ? 45000 : undefined,
+    );
   }
 
   private async configure(channel: DapChannel, path: string, next: ReturnType<typeof points>) {
@@ -369,7 +401,8 @@ export class Debugger {
         if (!this.warnedAboutLocals) {
           this.warnedAboutLocals = true;
           this.snapshot.output = (
-            this.snapshot.output + '\nGAIA Code: Locals unavailable for this Release frame. Try a Debug build.\n'
+            this.snapshot.output +
+            '\nGAIA Code: Locals unavailable for this Release frame. Try a Debug build.\n'
           ).slice(-16000);
         }
       }
@@ -452,27 +485,46 @@ export class Debugger {
         );
         await channel.request('setExceptionBreakpoints', { filters: input.enabled ? this.filters : [] });
         state.breakOnExceptions = input.enabled;
-      } else if (action === 'capture' || action === 'click') {
+      } else if (action === 'capture' || action === 'click' || action === 'browserInput') {
         requireCode(state.runtime === 'browser');
-        if (action === 'click') {
-          const { x, y } = input;
-          requireCode(
-            state.state === 'running' &&
-              typeof x === 'number' &&
-              Number.isInteger(x) &&
-              x >= 0 &&
-              x < 1280 &&
-              typeof y === 'number' &&
-              Number.isInteger(y) &&
-              y >= 0 &&
-              y < 720,
-          );
-          await channel.request('click', { x, y });
+        let gesture: { command: 'click' | 'browserInput'; args: object } | undefined;
+        if (action !== 'capture') {
+          requireCode(state.state === 'running', 'Resume the page before interacting.', 409);
+          requireCode(!this.needsCapture, 'Refresh the browser view before sending more input.', 409);
+          if (action === 'click') {
+            gesture = { command: action, args: browserPoint(input, this.viewport) };
+          } else {
+            requireCode(state.browserInput, 'Update the Chromium guest to use browser input.', 422);
+            if (input.operation === 'resize') {
+              requireCode(this.resizable, 'Update the Chromium guest to resize the browser.', 422);
+            }
+            gesture = { command: 'browserInput', args: browserInput(input, this.viewport) };
+          }
         }
-        const { jpeg, page } = await channel.request('capture');
-        requireCode(typeof jpeg === 'string' && jpeg.length < 500000 && /^[a-zA-Z0-9+/=]+$/.test(jpeg));
-        state.screenshot = jpeg;
-        state.page = text(page);
+        try {
+          const frame = await readBrowserFrame(
+            channel,
+            () => !this.done && this.active === channel,
+            this.resizable,
+            gesture,
+          );
+          if (this.done || this.active !== channel) return;
+          if (frame.viewport) {
+            this.viewport = frame.viewport;
+            state.viewportWidth = this.viewport.width;
+            state.viewportHeight = this.viewport.height;
+          }
+          state.screenshot = frame.jpeg;
+          state.page = frame.page;
+          this.needsCapture = false;
+        } catch (error) {
+          // A reconciling shell read must never present the previous page as
+          // the current result, especially after a lost resize or submit.
+          this.needsCapture = true;
+          delete state.screenshot;
+          delete state.page;
+          throw error;
+        }
       } else if (['next', 'stepIn', 'stepOut', 'continue', 'pause'].includes(action)) {
         requireCode(
           action === 'pause' ? state.state === 'running' : state.state === 'paused',

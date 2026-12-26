@@ -456,7 +456,7 @@ textarea {
   }
 }
 @media (max-width: 360px) {
-  .right header button:not(.icon) svg {
+  .right header:not(.tabs) button:not(.icon) svg {
     display: none;
   }
   .summary button:first-child span:last-child {

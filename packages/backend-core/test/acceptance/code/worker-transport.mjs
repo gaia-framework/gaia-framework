@@ -133,6 +133,17 @@ try {
   await assert.rejects(stack({}, 'actor', 'conversation', { ...context, runId: 'other' }), /declined/);
   assert.deepEqual(await stack({}, 'actor', 'conversation', context), { content: 'test' });
   assert.deepEqual(messages.at(-1).args, { action: 'debug', path: 'stack', content: '{}', revision: '' });
+  const resize = codeWorkerDebugTool().functions.find(
+    (f) => f.schema.name === 'workspace_debug_resize',
+  ).handler;
+  const portrait = { width: 390, height: 844 };
+  await resize(portrait, 'actor', 'conversation', context);
+  assert.deepEqual(messages.at(-1).args, {
+    action: 'debug',
+    path: 'resize',
+    content: JSON.stringify(portrait),
+    revision: '',
+  });
   await new Promise((resolve) => server.close(resolve));
   server = undefined;
   await assert.rejects(fn(args, 'actor', 'conversation', context), /unavailable/);

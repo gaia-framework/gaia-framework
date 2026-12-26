@@ -1,10 +1,20 @@
 import { useCallback, useState } from 'react';
-import { FiFileText, FiFolder, FiX } from 'react-icons/fi';
-import { modified, type EditBuffer as Buffer } from '../drafts';
+import { modified, type EditBuffer } from '../drafts';
+import { previewKind, type FileMode } from '../preview/links';
 
-type Document = Buffer['file'];
+type Document = EditBuffer['file'];
+export interface DocumentPosition {
+  top: number;
+  source?: { anchor: number; head: number; top: number; left: number };
+}
 
-// Never persist source, edit buffers or credentials to localStorage.
+type Buffer = EditBuffer & { mode?: FileMode; position: DocumentPosition };
+
+function defaultMode(file: Document): FileMode {
+  return file.revision !== 'new' && previewKind(file.path) ? 'preview' : 'source';
+}
+
+// Only user-approved recovery data leaves memory. View choices are local to this task.
 export function useBuffers() {
   const [buffers, update] = useState<Buffer[]>([]);
   const [path, select] = useState<string>();
@@ -15,20 +25,30 @@ export function useBuffers() {
       select(undefined);
       return;
     }
-    update((all) => [...all.filter((b) => b.file.path !== file.path), { file, value: file.content }]);
+    update((all) => {
+      const existing = all.find((b) => b.file.path === file.path);
+      if (!existing)
+        return [...all, { file, value: file.content, mode: defaultMode(file), position: { top: 0 } }];
+      return all.map((b) => (b === existing ? { ...b, file, value: file.content } : b));
+    });
     select(file.path);
   }, []);
-  const restore = useCallback((files: Buffer[]) => {
-    update(files);
+  const restore = useCallback((files: EditBuffer[]) => {
+    update(files.map((item) => ({ ...item, mode: 'source', position: { top: 0 } })));
     select(files[0]?.file.path);
   }, []);
   function close(b: Buffer, force = false) {
     if (!force && modified(b) && !window.confirm('Discard unsaved changes to ' + b.file.path + '?')) return;
-    update((all) => all.filter((other) => other.file.path !== b.file.path));
-    if (path === b.file.path) select(undefined);
+    const index = buffers.indexOf(b);
+    const rest = buffers.filter((other) => other !== b);
+    update(rest);
+    if (path === b.file.path) select((rest[index] ?? rest.at(-1))?.file.path);
   }
   function change(value: string) {
     update((all) => all.map((b) => (b.file.path === path ? { ...b, value } : b)));
+  }
+  function view(mode: FileMode, file = path) {
+    update((all) => all.map((b) => (b.file.path === file ? { ...b, mode } : b)));
   }
   return {
     draft: current?.file,
@@ -42,38 +62,9 @@ export function useBuffers() {
     current,
     dirty: buffers.some(modified),
     changed: !!current && modified(current),
+    mode: current?.mode ?? 'source',
+    view,
   };
 }
 
-export function FileTabs({ model, busy }: { model: ReturnType<typeof useBuffers>; busy: boolean }) {
-  if (!model.buffers.length) return null;
-  return (
-    <nav className="file-strip" aria-label="Open files">
-      <button
-        title="Browse repository"
-        disabled={busy}
-        aria-pressed={!model.current}
-        onClick={() => model.select(undefined)}
-      >
-        <FiFolder />
-      </button>
-      {model.buffers.map((b) => (
-        <div key={b.file.path}>
-          <button
-            title={b.file.path}
-            disabled={busy}
-            aria-pressed={model.current === b}
-            onClick={() => model.select(b.file.path)}
-          >
-            <FiFileText />
-            {b.file.path.split('/').pop()}
-            {modified(b) ? ' •' : ''}
-          </button>
-          <button disabled={busy} title={'Close ' + b.file.path} onClick={() => model.close(b)}>
-            <FiX />
-          </button>
-        </div>
-      ))}
-    </nav>
-  );
-}
+export type FileModel = ReturnType<typeof useBuffers>;

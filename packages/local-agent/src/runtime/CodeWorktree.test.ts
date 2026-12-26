@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink } from 'node:fs/promises';
 import { configureCode, git, settings } from '../code/Grant.js';
 import { codeActions } from '../code/Action.js';
+import { DebugError, DebugSession } from '@gaia-framework/action-executor-core/debug';
 
 test('signed worktree operations isolate the original, honor file revisions and revoke access', async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gaia-code-test-')));
@@ -33,7 +34,14 @@ test('signed worktree operations isolate the original, honor file revisions and 
     await writeFile(join(source, 'index.html'), '<script type="module" src="/main.ts"></script>');
     await writeFile(
       join(source, 'main.ts'),
-      'const count:number = 30;\ndocument.body.innerText = String(count);\n',
+      [
+        'const count: number = 30;',
+        'document.body.innerText = String(count);',
+        "const field = document.createElement('input');",
+        'document.body.appendChild(field);',
+        'field.focus();',
+        'field.onchange = () => { document.body.innerText = field.value; };',
+      ].join('\n'),
     );
     await git(source, ['add', 'index.html', 'main.ts']);
   }
@@ -138,6 +146,7 @@ test('signed worktree operations isolate the original, honor file revisions and 
     core = codeActions(config, { read: true, write: true, shell: true });
     const lease = (await debugRequest({ op: 'open' })).result;
     assert.equal(lease.debugOnly, true);
+    assert.equal(lease.idleTimeoutSeconds, 1800);
     const id = lease.id;
     try {
       assert.equal((await debugRequest({ op: 'line', id, line: 'echo forbidden' })).accepted, false);
@@ -181,11 +190,13 @@ test('signed worktree operations isolate the original, honor file revisions and 
         await command('stop');
         await command('start', {
           runtime: 'browser',
+          width: 412,
+          height: 855,
           path: 'index.html',
           breakpointPath: 'main.ts',
           lines: [2],
         });
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 230; i++) {
           state = (await debugRequest({ op: 'read', id })).result.debug;
           if (!['starting', 'running'].includes(state.state)) break;
           await new Promise((resolve) => setTimeout(resolve, 200));
@@ -202,6 +213,27 @@ test('signed worktree operations isolate the original, honor file revisions and 
         }
         assert.equal(state.page, '30');
         assert.match(state.screenshot, /^\/9j/);
+        assert.equal(state.browserInput, true);
+        assert.equal(state.viewportWidth, 412);
+        assert.equal(state.viewportHeight, 855);
+        await command('browserInput', { operation: 'text', text: 'Local preview' });
+        state = await command('browserInput', { operation: 'key', key: 'Tab' });
+        assert.equal(state.page, 'Local preview');
+        state = await command('browserInput', { operation: 'resize', width: 1520, height: 980 });
+        assert.equal(state.viewportWidth, 1520);
+        assert.equal(state.viewportHeight, 980);
+        assert.equal(state.page, 'Local preview');
+        const lostFrame = t.mock.method(DebugSession.prototype, 'request', async () => {
+          throw new DebugError(503, 'Private capture details', 'browser_capture_unavailable');
+        });
+        try {
+          const failure = await debugRequest({ op: 'debug', id, sequence: sequence++, action: 'capture' });
+          assert.deepEqual(failure, { accepted: false, browserFailure: 'browser_capture_unavailable' });
+          assert.equal(lostFrame.mock.callCount(), 1);
+        } finally {
+          lostFrame.mock.restore();
+        }
+        assert.equal((await command('capture')).page, 'Local preview');
         await command('stop');
       }
     } finally {

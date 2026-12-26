@@ -26,11 +26,15 @@ export function repositoryTool(execute: Execute): ToolSpec {
         schema: {
           name: 'code_workspace',
           description:
-            'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. Use empty strings for irrelevant parameters.',
+            'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
+            'In an interactive main task, ask sends a nonblocking clarification in content with optional JSON array of up to five short choices in path. Continue independent work, then use pollAnswer before dependent edits or report. Do not busy-wait. Never request credentials or permissions. Use empty strings for irrelevant parameters.',
           parameters: {
             type: 'object',
             properties: {
-              action: { type: 'string', enum: ['list', 'read', 'write', 'check', 'diff', 'report'] },
+              action: {
+                type: 'string',
+                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'pollAnswer', 'report'],
+              },
               path: { type: 'string' },
               content: { type: 'string' },
               revision: { type: 'string' },

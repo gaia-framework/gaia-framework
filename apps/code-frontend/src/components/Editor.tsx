@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { DocumentPosition } from './Buffers';
 import {
   EditorView,
   highlightActiveLine,
@@ -36,17 +37,26 @@ function language(path: string) {
   return [];
 }
 
-type Props = { path: string; text: string; editable: boolean; change: (v: string) => void; save: () => void };
+type Props = {
+  path: string;
+  text: string;
+  position?: DocumentPosition;
+  editable: boolean;
+  change: (v: string) => void;
+  save: () => void;
+};
 
 export default function Editor(props: Props) {
   const root = useRef<HTMLDivElement>(null),
     view = useRef<EditorView>(undefined),
     latest = useRef(props);
   const mode = useRef(new Compartment());
+  const currentText = useRef(props.text);
   latest.current = props;
-  const { path, editable, text } = props;
-  useEffect(() => {
+  const { path, editable, text, position } = props;
+  useLayoutEffect(() => {
     const initial = latest.current;
+    currentText.current = initial.text;
     const editor = new EditorView({
       parent: root.current!,
       doc: initial.text,
@@ -76,16 +86,42 @@ export default function Editor(props: Props) {
           indentWithTab,
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) latest.current.change(update.state.sliceDoc());
+          if (!update.docChanged) return;
+          const value = update.state.sliceDoc();
+          if (currentText.current === value) return;
+          currentText.current = value;
+          latest.current.change(value);
         }),
       ],
     });
+    editor.scrollDOM.tabIndex = 0;
+    editor.scrollDOM.setAttribute('role', 'region');
+    editor.scrollDOM.setAttribute('aria-label', 'Source for ' + path);
     view.current = editor;
+    const saved = position?.source;
+    if (saved) {
+      const limit = editor.state.doc.length;
+      editor.dispatch({
+        selection: { anchor: Math.min(saved.anchor, limit), head: Math.min(saved.head, limit) },
+      });
+      editor.scrollDOM.scrollTo(saved.left, saved.top);
+    }
     return () => {
+      // Store plain offsets only. Keeping EditorState would retain undo history,
+      // syntax trees and callbacks for every file visited in this task.
+      if (position) {
+        const { anchor, head } = editor.state.selection.main;
+        position.source = {
+          anchor,
+          head,
+          top: editor.scrollDOM.scrollTop,
+          left: editor.scrollDOM.scrollLeft,
+        };
+      }
       view.current = undefined;
       editor.destroy();
     };
-  }, [path]);
+  }, [path, position]);
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.readOnly === editable)
@@ -93,8 +129,10 @@ export default function Editor(props: Props) {
   }, [editable]);
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.sliceDoc() !== text)
+    if (editor && currentText.current !== text) {
+      currentText.current = text;
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    }
   }, [text]);
   return <div ref={root} className="editor" />;
 }

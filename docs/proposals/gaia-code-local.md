@@ -32,7 +32,7 @@ The required `model` is the default. The optional `models` array lists additiona
 
 Use trusted local repositories containing only data authorized for the selected model. A clone includes committed history. Local uncommitted edits are excluded. File access filters common credential names, symlinks and submodules. It cannot detect arbitrary secrets. Repository content and test output may be transmitted to the configured model. Use a test repository free of secrets. Changing a grant, model or runtime invalidates access to sessions created with the previous policy. Removing a grant blocks subsequent requests. Stop in-flight work before maintenance.
 
-The editor and command APIs require both `interactive` and a paired Code client. With `shell` off the command runner accepts a single command in a fresh copy. With both options enabled, the dedicated clients can attach to a five-minute PTY and reconnect using the same credential. It runs in an isolated copy of the review snapshot. Shell writes disappear on exit. Save lasting changes in the editor. The shell has no network, no host mounts and no repository credentials. Checks also run in disposable containers. Provide dependencies in the image. The runner streams Git blobs into an isolated tmpfs and starts the command only after Git finishes successfully. Set `GAIA_CODE_CHECKOUT_MIB` on the executing backend or Local Agent to configure space for files and outputs per container (default 1,024 MiB, integer range 16 to 1,048,576). The container memory limit adds 384 MiB to that value. Budget for concurrency, file metadata, dependency caches and Docker's available memory before increasing it. Transfer time, Git command output and execution time are bounded separately. Text edits are limited to 256 KiB per file. Reviews cap at 100 paths and 60,000 diff characters.
+The editor and command APIs require both `interactive` and a paired Code client. With `shell` off the command runner accepts a single command in a fresh copy. With both options enabled, the dedicated clients can attach to a renewable PTY and reconnect using the same credential. It runs in an isolated copy of the review snapshot. Shell writes disappear on exit. Save lasting changes in the editor. The shell has no network, no host mounts and no repository credentials. Checks also run in disposable containers. Provide dependencies in the image. The runner streams Git blobs into an isolated tmpfs and starts the command only after Git finishes successfully. Set `GAIA_CODE_CHECKOUT_MIB` on the executing backend or Local Agent to configure space for files and outputs per container (default 1,024 MiB, integer range 16 to 1,048,576). The container memory limit adds 384 MiB to that value. Budget for concurrency, file metadata, dependency caches and Docker's available memory before increasing it. Transfer time, Git command output and execution time are bounded separately. Text edits are limited to 256 KiB per file. Reviews cap at 100 paths and 60,000 diff characters.
 
 ## Administer a local repository
 
@@ -156,6 +156,24 @@ Set the named environment variable on the backend with an expiring repository-sc
 
 ## API and verification
 
+When `questions` is enabled, interactive coding runs may call `code_workspace` with
+`ask` and continue independent work. Only the main run may ask. Use `pollAnswer`
+to consume a reply once. The server accepts one pending question at a time per task.
+The client sends the question ID with an answer or skip to `POST /sessions/{id}/answer`.
+A late answer starts a follow-up with the session's normal permissions. A skipped
+question never starts a new run. When a response is lost, read the session again
+before acting. Do not automatically resubmit an answer.
+
+Clients can watch the existing version stream and refresh the session snapshot.
+`compaction.state` describes the latest context operation. Success follows the
+durable context write. Token counts and intermediate inputs stay out of the public
+session payload. A client that reconnects can see the completed state without
+receiving the start event. The Local Agent only executes scoped workspace requests.
+
+When `renameSessions` is enabled, send the exact previous title and a new single-line
+title to `POST /sessions/{id}/rename`. A conflicting rename returns 409. Project rename
+and assignment use the existing versioned organization API.
+
 The [preview OpenAPI description](gaia-code-v1.openapi.yaml) documents the optional router. Keep this API private until it has been qualified alongside the stable SDK. Check capabilities and the specific repository grant before rendering a control. List responses cover at most 100 authorized tasks. The Assistant chat panel supplies the same `origin` conversation ID on every page to avoid scanning unrelated tasks. The server applies ownership and repository authorization on every page and rejects this filter for paired Code credentials. Follow `next` as the URL-encoded `cursor` and keep the newest version of each ID. A version stream is a short-lived notification channel. Read the authorized snapshot to recover after disconnecting. Do not retry uncertain commands with a new request ID.
 
 For the paired worktree browser check set `GAIA_CODE_QA_LOCAL=true` and provide a passing review with an added file and an edited file. It checks the host path control, permissions, patch download and line-number columns. The check does not alter the repository.
@@ -231,7 +249,19 @@ For Google sign-in, register the Assistant origin that renders the sign-in butto
 
 ### Production access policy
 
-Enable only in the combined process. Keep `GAIA_CODE_CONFIG` outside the checkout and restrict its permissions. With `NODE_ENV=production` or `GAIA_ENV=production` the Code host requires an explicit access policy. Add this member to the existing Code configuration and adapt the allowlists to the deployment.
+Configure the combined process or the single Code owner in a
+[distributed deployment](#distributed-apis-and-runs-workers). Keep
+`GAIA_CODE_CONFIG` outside the checkout and restrict its permissions.
+With `NODE_ENV=production` or `GAIA_ENV=production` the Code host requires an
+explicit access policy. Add this member to the existing Code configuration
+and adapt the allowlists to the deployment.
+
+Before testing an identity provider, run the [anonymous route checks](../../packages/backend-core/test/acceptance/code/README.md).
+If authentication returns 401 and Code capabilities returns 404, check
+the same versioned path on the selected Code owner. A 401 there points
+to the gateway path or upstream selection. A 404 there calls for checking
+the deployed build, process role and Code registration. A successful route
+check alone cannot establish MFA or user permissions.
 
 ```json
 {
@@ -434,6 +464,62 @@ version in a second client and confirm that the panel requires a fresh review.
 | Android WebView capture | Standalone developer tool | Static local HTML, fresh API 37 emulator and app-only PNG. No connected phones or personal AVDs. |
 | Linux agent | x86-64 Linux guests and Debian 12 ARM64 | Test DEB, RPM and APK installation, update, rollback, grant preservation, revocation and removal. See [Linux packaging](../../apps/local-agent/installers/linux/README.md). |
 
+### Previewing files in a checkout
+
+In a paired interactive session, open **Files** and select a Markdown or
+HTML file. Switch between **Preview** and **Source** to compare the rendered
+document with the text you are editing. **Copy page** on web and Android
+and **Copy file contents** on Windows copy the current source, including
+unsaved edits. Switching views does not save changes or rerun checks.
+Review the source before sharing it.
+
+| Content | Where to review it |
+| --- | --- |
+| Markdown | Preview headings, tables, lists, links and fenced code. Open Source to edit the original formatting. |
+| Static HTML | Inspect text, layout and styles offline. A page can use up to four relative CSS files from the same checkout with a combined budget of 256 KiB. |
+| Interactive site | Choose **Run app** on a saved HTML entry to open a separate Chromium session. The rendered file remains available in Files. |
+| Other text files | Open the file in the source editor. The existing 256 KiB limit applies per text file, independently of the repository size. |
+
+The preview uses the same authenticated file reads as the editor. It does
+not expose the checkout as a web server. Browser resources, fonts, scripts
+and network access are restricted, so a static page can look different from
+a running app. File switching uses the selected task's checkout. The managed
+backend resolves a literal Git path and checks the blob size before reading
+its content. If the reviewed task changes during a read, reload the review.
+
+#### Interact with an app
+
+On web, Windows and Android, opening Markdown or HTML goes straight to
+the document preview. You can read and copy a page without starting any
+project code. A page that only mounts a JavaScript component may have no
+visible HTML until you run it.
+
+Save the files you want to test, select the HTML entry and choose **Run
+app**. Click or tap the rendered app, focus a field to type, scroll and
+follow links within the app. Back and Forward step through the app's
+history. Reload refreshes the same snapshot. To include new saved changes,
+stop the app and launch again. The browser uses the task's existing
+interactive session. Guest changes do not write back to the checkout.
+
+The page follows the size of its pane. Resizing preserves form values and
+navigation history. Zoom magnifies the picture independently of app layout.
+Older pinned images still use the original 1280 × 720 layout.
+
+An active interactive session has no fixed end time. Successful authorized
+reads and input renew a 30-minute idle timeout. Visible clients can renew
+without requesting new frames. Hidden views should stop polling. Stop the
+app when finished to free a slot immediately. Revocation, a lost host,
+a changed checkout or expired credentials can still end access.
+
+The host needs permission to run an isolated session, Docker and the
+[optional Chromium image and policy](../../apps/workspace-executor/docker/debug/README.md).
+The guest starts a local development server with preinstalled dependencies.
+It has its own temporary browser profile. GAIA credentials and the user's
+browser cookies stay outside the guest. Use test data in forms. The app
+can read text entered into its fields. External APIs require explicit
+operator configuration. Live input is available only with a compatible
+server and guest image.
+
 ### Reviewing changes and using the debugger
 
 The repository configuration selects a check command. It may be as narrow
@@ -484,7 +570,8 @@ On a paired target with `shell` and `interactive` enabled, choose **Terminal**
 and open the debugger. Set a relative entry file and optional first breakpoint.
 The controls follow the selected runtime. An isolated launch always starts from
 the reviewed revision. Restart keeps the session's breakpoints and watches.
-The five-minute limit is for disposable execution. A workspace check uses
+Human-operated debuggers share the renewable session. Automated debugger
+runs retain a separate five-minute safety budget. A workspace check uses
 its own snapshot and never depends on debugger output.
 
 For manual agent investigations, grant `agentDebug: true` only on selected
@@ -526,9 +613,15 @@ with trusted static fixtures. Recreate any old recipes and provision the
 [Chromium profile](../../apps/workspace-executor/docker/debug/README.md#chromium-isolation)
 on the Docker host. The generated recipe declares `sandbox: "chromium"`
 and leaves Chromium sandboxing enabled. This profile is limited to approved
-browser checks and debugging. No general shell permissions change. A check reports the page title, layout
-width, images without alt attributes and a small capture when it fits the
-output limit. It does not certify accessibility or physical-device behavior.
+browser checks and debugging. No general shell permissions change.
+
+A check reports the requested and actual layout widths, title, images without
+alt attributes and a small capture when it fits the output limit. The requested
+widths are 390 px for phones, 820 px for tablets and 1440 px for desktops.
+The check fails on a different layout width, horizontal overflow or missing alt
+attributes. A phone rendering a 980 px layout may be missing a viewport meta
+tag even if the entire page appears to fit. Run these checks alongside
+accessibility reviews and physical-device tests.
 The terminal shows the exact command before execution. Removing the entry
 or changing its command, image or target grant invalidates the extension
 revision. The host rechecks running extensions every 500 ms and before

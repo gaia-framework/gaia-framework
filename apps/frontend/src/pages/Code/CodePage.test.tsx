@@ -2,10 +2,12 @@ import { PairCode, ReviewActions } from './ReviewActions';
 import { config } from '../../config/config';
 import { latestCodeDraft } from './codeDraft';
 import { Sessions } from './Sessions';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
 import { SessionManager } from './CodePage';
+import { codeAccessMessage } from './codeAccessMessage';
+import { PairingDialog } from './PairingDialog';
 
 const caps: CodeCapabilities = {
   enabled: true,
@@ -24,6 +26,31 @@ const row = {
   host: 'Docker',
   model: 'fixture',
 };
+
+test('shows a pending Code question and refreshes a compacted session after replying', async () => {
+  const requests: unknown[] = [];
+  const api = new CodeClient({
+    request: async (path, init) => {
+      if (init.method === 'POST') {
+        requests.push([path, JSON.parse(String(init.body))]);
+      }
+      const session = {
+        ...row,
+        version: requests.length + 1,
+        question: requests.length ? undefined : { id: 'q1', text: 'Which zone?', options: ['UTC'] },
+        compaction: { state: requests.length ? 'compacted' : 'compacting', at: '2026-01-01T00:00:00Z' },
+      };
+      return Response.json(path.endsWith('/sessions') ? { sessions: [session] } : session);
+    },
+  });
+  render(<SessionManager api={api} caps={{ ...caps, questions: true }} initial="c" />);
+  await screen.findByText('Compacting context…');
+  fireEvent.click(screen.getByText('UTC'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('Context automatically compacted');
+  expect(requests).toEqual([['/code/sessions/c/answer', { questionId: 'q1', answer: 'UTC' }]]);
+  expect(screen.queryByLabelText('Reply to GAIA')).toBeNull();
+});
 
 test('starts a task, recovers the returned session and stops by version', async () => {
   const calls: string[] = [];
@@ -233,10 +260,61 @@ test('pairing shows the configured API address and an unshared one-time code onl
   expect(((await screen.findByLabelText('Server address')) as HTMLTextAreaElement).value).toBe(
     new URL(config.apiBaseUrl + config.apiBasePath, location.origin).href,
   );
-  expect((screen.getByLabelText('Pairing code') as HTMLInputElement).value).toBe('one-time-fixture');
+  const field = screen.getByLabelText('Pairing code') as HTMLInputElement;
+  expect(field.value).toBe('one-time-fixture');
+  expect(field.type).toBe('password');
+  fireEvent.click(screen.getByRole('button', { name: 'Show pairing code' }));
+  expect((screen.getByLabelText('Pairing code') as HTMLTextAreaElement).value).toBe('one-time-fixture');
+  expect(screen.getByLabelText('Pairing code').tagName).toBe('TEXTAREA');
+  fireEvent.click(screen.getByRole('button', { name: 'Hide pairing code' }));
+  expect((screen.getByLabelText('Pairing code') as HTMLInputElement).type).toBe('password');
+  expect(screen.getByRole('timer').textContent).toContain('Expires in');
   fireEvent.click(screen.getByText('Done'));
   await waitFor(() => expect(screen.queryByLabelText('Pairing code')).toBeNull());
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('an expired pairing hides the code and both copy buttons, even when revealed', () => {
+  vi.useFakeTimers();
+  try {
+    const expiresAt = new Date(Date.now() + 1250).toISOString();
+    const dialog = render(
+      <PairingDialog pair={{ code: 'short-lived-fixture', expiresAt }} close={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show pairing code' }));
+    act(() => vi.advanceTimersByTime(1250));
+    expect(screen.getByText(/This code has expired/)).toBeTruthy();
+    expect(screen.queryByLabelText('Pairing code')).toBeNull();
+    expect(screen.queryAllByRole('button', { name: /^Copy/ })).toHaveLength(0);
+    dialog.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  [403, 'stronger_authentication', 'second factor'],
+  [403, 'phishing_resistant', 'approved passkey'],
+  [403, 'unknown', 'does not have access'],
+  [404, undefined, 'unavailable on this server'],
+  [401, undefined, 'session has ended'],
+] as const)('explains denied access for %s %s without displaying server text', async (status, reason, note) => {
+  const request = vi.fn(async () => Response.json({ reason, error: 'internal details' }, { status }));
+  const client = new CodeClient({ request });
+  let message = '';
+  expect(await client.capabilities({}, (code, action) => {
+    message = codeAccessMessage(code, action);
+  })).toBeNull();
+  expect(message).toContain(note);
+  expect(message).not.toContain('internal details');
+});
+
+test('an old login cannot generate a code and is given a specific recovery action', async () => {
+  const request = vi.fn(async () => Response.json({ reason: 'recent_login' }, { status: 403 }));
+  render(<PairCode api={new CodeClient({ request })} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pair GAIA Code' }));
+  expect(await screen.findByText(/requires a recent sign-in/)).toBeTruthy();
+  expect(screen.queryByLabelText('Pairing code')).toBeNull();
 });
 
 test('publication requires a matching commit and an unchanged review while confirming', async () => {

@@ -41,23 +41,39 @@ connect();
 `;
 
 export class Frames {
-  private pending = Buffer.alloc(0);
+  private readonly header = Buffer.alloc(1024 + 4);
+  private headerBytes = 0;
+  private body?: Buffer;
+  private bodyBytes = 0;
 
+  // A screenshot commonly spans many pipe reads. Read the bounded header
+  // first, then allocate once and release the body before calling the handler.
   consume(chunk: Buffer, handle: (packet: Packet) => void) {
-    this.pending = Buffer.concat([this.pending, chunk]);
-    for (;;) {
-      const end = this.pending.indexOf('\r\n\r\n');
-      if (end < 0 && this.pending.length <= 1024) return;
-      if (end < 0 || end > 1024) throw Error('Invalid header');
-
-      const header = this.pending.toString('ascii', 0, end);
-      const length = Number(/^Content-Length: *(\d+)$/im.exec(header)?.[1]);
-      if (!Number.isSafeInteger(length) || length < 2 || length > 2097152) throw Error('Invalid length');
-      if (this.pending.length < end + 4 + length) return;
-
-      const packet = JSON.parse(this.pending.toString('utf8', end + 4, end + 4 + length));
-      this.pending = this.pending.subarray(end + 4 + length);
-      handle(packet);
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (!this.body) {
+        const previous = this.headerBytes;
+        this.headerBytes += chunk.copy(this.header, previous, offset);
+        const end = this.header.subarray(0, this.headerBytes).indexOf('\r\n\r\n', Math.max(0, previous - 3));
+        if (end < 0) {
+          if (this.headerBytes === this.header.length) throw Error('Invalid header');
+          return;
+        }
+        const header = this.header.toString('ascii', 0, end);
+        const length = Number(/^Content-Length: *(\d+)$/im.exec(header)?.[1]);
+        if (!Number.isSafeInteger(length) || length < 2 || length > 2097152) throw Error('Invalid length');
+        offset += end + 4 - previous;
+        this.headerBytes = 0;
+        this.body = Buffer.allocUnsafe(length);
+      }
+      const copied = chunk.copy(this.body, this.bodyBytes, offset);
+      this.bodyBytes += copied;
+      offset += copied;
+      if (this.bodyBytes !== this.body.length) return;
+      const packet = this.body;
+      this.body = undefined;
+      this.bodyBytes = 0;
+      handle(JSON.parse(packet.toString('utf8')));
     }
   }
 }
@@ -125,11 +141,11 @@ export class DapChannel {
       this.send({ type: 'response', command: packet.command, request_seq: packet.seq, success, body });
   }
 
-  async request(command: string, args: object = {}) {
+  async request(command: string, args: object = {}, timeoutMs = 15000) {
     if (this.closed || this.waiting.size > 32) throw Error('Adapter unavailable');
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const seq = this.next;
-      const timer = setTimeout(() => this.waiting.get(seq)?.finish(), 15000);
+      const timer = setTimeout(() => this.waiting.get(seq)?.finish(), timeoutMs);
       this.waiting.set(seq, {
         finish: (packet) => {
           this.waiting.delete(seq);
@@ -144,6 +160,7 @@ export class DapChannel {
   }
 
   close() {
+    if (this.closed) return;
     this.closed = true;
     this.process.stdin.end();
     for (const pending of this.waiting.values()) pending.finish();

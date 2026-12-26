@@ -10,6 +10,8 @@ async function chromium(receive, closed) {
       '--headless',
       '--lang=en-US',
       '--disable-gpu',
+      '--disable-extensions',
+      '--num-raster-threads=2',
       '--disable-dev-shm-usage',
       '--no-first-run',
       '--disable-background-networking',
@@ -24,13 +26,13 @@ async function chromium(receive, closed) {
   let buffer = '';
   let sessionId;
   const pending = new Map();
-  function remote(method, params = {}) {
+  function remote(method, params = {}, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
       const id = ++next;
       const timeout = setTimeout(() => {
         pending.delete(id);
         reject(Error('Browser command timed out'));
-      }, 10000);
+      }, timeoutMs);
       pending.set(id, (message) => {
         clearTimeout(timeout);
         if (message.error) reject(Error(message.error.message));
@@ -61,12 +63,18 @@ async function chromium(receive, closed) {
   child.once('error', closed);
   child.once('exit', closed);
 
-  const { targetId } = await remote('Target.createTarget', { url: 'about:blank' });
+  // Cold starts under memory pressure can take longer than individual gestures.
+  // Use the fresh profile's startup tab. Keeping an unused tab alongside
+  // the preview costs another renderer and its thread pool.
+  const { targetInfos } = await remote('Target.getTargets', {}, 30000);
+  const blank = targetInfos.find((t) => t.type === 'page' && t.url === 'about:blank');
+  const { targetId } = blank ?? (await remote('Target.createTarget', { url: 'about:blank' }, 30000));
   ({ sessionId } = await remote('Target.attachToTarget', { targetId, flatten: true }));
   // Check protection before loading any project content. Never fall back to
   // a weaker launch when a host lacks user namespace support.
   await remote('Page.navigate', { url: 'chrome://sandbox/' });
-  for (let i = 0; i < 50; i++) {
+  const deadline = Date.now() + 7500;
+  while (Date.now() < deadline) {
     const status =
       (
         await remote('Runtime.evaluate', {

@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal } from 'react-bootstrap';
 import { accessMessage, trustedCodeOrigin, type CodeClient } from '@gaia-framework/code-preview-client';
 import { env } from '../../config/env';
+import { actionHint } from './codeAccessMessage';
 
 /** Approval is always explicit, even if the opener already knows the configured origin. */
 export function AuthorizeCode({ api }: { api: CodeClient }) {
   const origin = trustedCodeOrigin(env.CODE_ORIGIN);
   const [request, setRequest] = useState<{ state: string; source: Window }>();
   const [status, setStatus] = useState<'idle' | 'sending' | 'error' | 'done'>('idle');
+  const [hint, setHint] = useState<string>();
   useEffect(() => {
     if (!origin || origin === location.origin || !window.opener || status === 'done' || request) return;
     const listen = (event: MessageEvent) => {
@@ -31,7 +33,8 @@ export function AuthorizeCode({ api }: { api: CodeClient }) {
     setStatus('sending');
     try {
       reply((await api.pair()).code);
-    } catch {
+    } catch (cause) {
+      setHint(actionHint(cause));
       setStatus('error');
     }
   };
@@ -52,7 +55,9 @@ export function AuthorizeCode({ api }: { api: CodeClient }) {
           enabled. You can disconnect it under Paired sessions.
         </p>
         {status === 'error' && (
-          <Alert variant="warning">Couldn’t connect. Close this window and try again from GAIA Code.</Alert>
+          <Alert variant="warning">
+            {hint ?? 'Couldn’t connect. Close this window and try again from GAIA Code.'}
+          </Alert>
         )}
       </Modal.Body>
       <Modal.Footer>

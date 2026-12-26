@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { DebugSession, adapters, type DebugSource } from '@gaia-framework/action-executor-core/debug';
+import {
+  DebugSession,
+  adapters,
+  interactiveIdleSeconds,
+  type DebugSource,
+} from '@gaia-framework/action-executor-core/debug';
 import { guard } from './Grant.js';
 
 interface Lease {
@@ -24,11 +29,11 @@ export async function debugLease(
   let current = leases.get(task);
   if (!current && input.op === 'open') {
     guard(leases.size < 4 && adapters().length > 0);
-    const session = new DebugSession();
+    const session = new DebugSession({ interactive: true });
     const timer = setTimeout(() => {
       session.close();
       leases.delete(task);
-    }, 295000);
+    }, interactiveIdleSeconds * 1000);
     timer.unref();
     current = { key, session, id: randomUUID(), revision: source.revision, sequence: 0, timer };
     leases.set(task, current);
@@ -36,6 +41,7 @@ export async function debugLease(
   guard(current && current.key === key && (input.op === 'open' || input.id === current.id));
   const lease = current;
   const close = () => {
+    if (leases.get(task) !== lease) return;
     clearTimeout(lease.timer);
     lease.session.close();
     leases.delete(task);
@@ -54,7 +60,10 @@ export async function debugLease(
       throw error;
     });
   } else guard(input.op === 'read' || input.op === 'open');
+  guard(leases.get(task) === lease);
+  lease.timer.refresh();
   return {
+    idleTimeoutSeconds: interactiveIdleSeconds,
     debugOnly: true,
     dap: true,
     adapters: adapters(),

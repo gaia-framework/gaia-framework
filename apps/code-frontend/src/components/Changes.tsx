@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FiChevronsDown,
   FiChevronsUp,
@@ -58,7 +58,7 @@ function Text({ line, words }: { line: DiffLine; words: boolean }) {
   );
 }
 
-function Lines({
+export function Lines({
   file,
   options,
   comment,
@@ -102,6 +102,7 @@ function Lines({
         {!before && comment && n ? (
           <button title={'Comment on line ' + n} onClick={() => comment(n)}>
             {n}
+            <FiMessageSquare />
           </button>
         ) : (
           <span>{n}</span>
@@ -115,23 +116,35 @@ function Lines({
   const single = file.status === 'A' || file.status === 'D';
   if (!single && options.split && file.lines.length)
     return (
-      <div className="source-lines split">
-        {alignLines(file.lines).map(({ before, after, header }, index) =>
-          header !== undefined ? (
-            <div key={index} className="hunk">
-              {heading(header)}
-            </div>
-          ) : (
-            <div className="pair-lines" key={index}>
-              {cell(before, true)}
-              {cell(after)}
-            </div>
-          ),
-        )}
+      <div
+        className={'source-lines split' + (wrap ? ' wrap' : '')}
+        tabIndex={wrap ? undefined : 0}
+        role="group"
+        aria-label={'Side by side changes in ' + file.path}
+      >
+        <div className="split-grid">
+          {alignLines(file.lines).map(({ before, after, header }, index) =>
+            header !== undefined ? (
+              <div key={index} className="hunk">
+                {heading(header)}
+              </div>
+            ) : (
+              <div className="pair-lines" key={index}>
+                {cell(before, true)}
+                {cell(after)}
+              </div>
+            ),
+          )}
+        </div>
       </div>
     );
   return (
-    <div className={'source-lines' + (single ? ' single-gutter' : '') + (wrap ? ' wrap' : '')}>
+    <div
+      className={'source-lines' + (single ? ' single-gutter' : '') + (wrap ? ' wrap' : '')}
+      tabIndex={wrap ? undefined : 0}
+      role="group"
+      aria-label={'Changes in ' + file.path}
+    >
       {!file.lines.length && (
         <p>
           {file.raw
@@ -167,6 +180,10 @@ function Lines({
       })}
     </div>
   );
+}
+
+export function FileChanges({ file }: { file: Patch }) {
+  return <Lines file={file} options={defaults} />;
 }
 
 export function Stats({ files }: { files: Patch[] }) {
@@ -212,6 +229,8 @@ function FileTree({ files, jump }: { files: Patch[]; jump: (file: Patch) => void
 }
 
 interface Props {
+  visible: boolean;
+  branch: Patch[];
   api: CodeClient;
   session: CodeSession;
   scoped: boolean;
@@ -226,6 +245,8 @@ interface Props {
 }
 
 export function Changes({
+  visible,
+  branch,
   api,
   session,
   scoped,
@@ -238,12 +259,24 @@ export function Changes({
   comment,
   hunks,
 }: Props) {
-  const [scope, choose] = useState<Scope | 'range'>('branch'),
+  const [selection, choose] = useState<Scope | 'range'>('branch'),
     [tree, toggle] = useState(false),
     [settings, setOptions] = useState<Options>(defaults),
     [menu, show] = useState(false);
   const [expanded, expand] = useState<Set<string>>(),
     [revision, reload] = useState(0);
+  const review = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const position = useRef({ top: 0, left: 0 });
+  useLayoutEffect(() => {
+    const current = scroll.current;
+    if (!current || !visible) return;
+    current.scrollTo(position.current.left, position.current.top);
+  }, [visible]);
+  const treeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (tree) review.current?.querySelector<HTMLInputElement>('.changed-tree input')?.focus();
+  }, [tree]);
   const [result, set] = useState<{ key: string; data?: CodeEvidence; error?: string }>();
   const revisions = [
     ...new Set(
@@ -259,10 +292,14 @@ export function Changes({
     [end, setEnd] = useState('');
   const from = revisions.includes(start) ? start : revisions[0];
   const to = end !== from && revisions.includes(end) ? end : [...revisions].reverse().find((r) => r !== from);
+  // Older servers do not report the snapshot flag. Check-only tasks have no agent turns.
+  const hasLastTurn = session.hasLastTurn ?? session.history?.length !== 0;
+  const scope = selection === 'last' && !hasLastTurn ? 'branch' : selection;
   const key = [session.id, scope, session.version, revision, from, to].join(':');
   const compare = scoped && scope !== 'branch';
+  const current = result?.key === key ? result : undefined;
   useEffect(() => {
-    if (!compare || session.state !== 'review') return;
+    if (!visible || !compare || current || session.state !== 'review') return;
     const c = new AbortController();
     if (scope === 'range' && (!ranges || !to || !from)) return;
     (scope === 'range'
@@ -283,11 +320,13 @@ export function Changes({
           });
       });
     return () => c.abort();
-  }, [key, api, session.id, session.state, scope, compare, from, to, ranges]);
-  const current = result?.key === key ? result : undefined;
+  }, [visible, current, key, api, session.id, session.state, scope, compare, from, to, ranges]);
   const evidence = compare ? current?.data : session.review;
-  const files = useMemo(() => parseDiff(evidence), [evidence]);
-  const download = useMemo(() => patchDownload(evidence, scope), [evidence, scope]);
+  const files = useMemo(() => (compare ? parseDiff(evidence) : branch), [compare, evidence, branch]);
+  const download = useMemo(
+    () => (visible && menu ? patchDownload(evidence, scope) : undefined),
+    [visible, menu, evidence, scope],
+  );
   const isOpen = (f: Patch) => (expanded ? expanded.has(f.path) : files.length <= 4);
   const all = files.every(isOpen);
   function change(f: Patch, value: boolean) {
@@ -298,13 +337,26 @@ export function Changes({
   }
   function jump(f: Patch) {
     change(f, true);
-    if (innerWidth < 1200) toggle(false);
-    requestAnimationFrame(() =>
-      document.getElementById('patch-' + files.indexOf(f))?.scrollIntoView({ block: 'start' }),
-    );
+    const sidebar = review.current?.querySelector('.changed-tree');
+    if (sidebar && getComputedStyle(sidebar).position === 'absolute') toggle(false);
+    requestAnimationFrame(() => {
+      const patch = document.getElementById('patch-' + files.indexOf(f));
+      patch?.scrollIntoView({ block: 'start' });
+      patch?.querySelector<HTMLButtonElement>('.file-toggle')?.focus({ preventScroll: true });
+    });
   }
   return (
-    <div className="review">
+    <div
+      className="review"
+      ref={review}
+      onKeyDown={(event) => {
+        if (tree && event.key === 'Escape') {
+          event.stopPropagation();
+          toggle(false);
+          treeButton.current?.focus();
+        }
+      }}
+    >
       {scope === 'range' && (
         <div className="diff-tools">
           <label>
@@ -353,7 +405,7 @@ export function Changes({
           >
             {ranges && revisions.length >= 2 && <option value="range">Revision range</option>}
             {Object.entries(scopes).map(([value, name]) => (
-              <option value={value} key={value}>
+              <option value={value} key={value} disabled={value === 'last' && !hasLastTurn}>
                 {name}
               </option>
             ))}
@@ -382,7 +434,12 @@ export function Changes({
         <button title="Diff settings" aria-expanded={menu} onClick={() => show(!menu)}>
           <FiMoreHorizontal />
         </button>
-        <button title={tree ? 'Hide files' : 'Show files'} aria-pressed={tree} onClick={() => toggle(!tree)}>
+        <button
+          ref={treeButton}
+          title={tree ? 'Hide files' : 'Show files'}
+          aria-expanded={tree}
+          onClick={() => toggle(!tree)}
+        >
           <FiSidebar />
         </button>
       </div>
@@ -417,7 +474,15 @@ export function Changes({
         </button>
       )}
       <div className="diff-body">
-        <div className="diff-scroll">
+        <div
+          className="diff-scroll"
+          ref={scroll}
+          onScroll={(event) => {
+            if (!visible) return;
+            const { scrollTop: top, scrollLeft: left } = event.currentTarget;
+            position.current = { top, left };
+          }}
+        >
           {!files.length && (
             <p role="status">
               {session.state !== 'review'
@@ -427,86 +492,87 @@ export function Changes({
                   : 'No changes in this view.'}
             </p>
           )}
-          {files.map((file, i) => {
-            const { path, status } = file;
-            const writable = edit && ready;
-            const annotate =
-              ready &&
-              evidence?.revision === session.review?.revision &&
-              ['last', 'branch', 'uncommitted', 'unstaged'].includes(scope) &&
-              session.review?.files?.some((f) => f.path === path);
-            return (
-              <section className="patch-file" id={'patch-' + i} key={path}>
-                <div className="file-heading">
-                  <button
-                    className="file-toggle"
-                    aria-expanded={isOpen(file)}
-                    title={path}
-                    onClick={() => change(file, !isOpen(file))}
-                  >
-                    {isOpen(file) ? <FiChevronDown /> : <FiChevronRight />}
-                    <FiFileText />
-                    <span>
-                      {file.previous && file.previous + ' → '}
-                      {path}
-                    </span>
-                  </button>
-                  <Stats files={[file]} />
-                  {annotate && (
-                    <button title={'Comment on ' + path} onClick={() => comment(path)}>
-                      <FiMessageSquare />
-                    </button>
-                  )}
-                  {writable && scoped && ['staged', 'unstaged'].includes(scope) && (
+          {visible &&
+            files.map((file, i) => {
+              const { path, status } = file;
+              const writable = edit && ready;
+              const annotate =
+                ready &&
+                evidence?.revision === session.review?.revision &&
+                ['last', 'branch', 'uncommitted', 'unstaged'].includes(scope) &&
+                session.review?.files?.some((f) => f.path === path);
+              return (
+                <section className="patch-file" id={'patch-' + i} key={path}>
+                  <div className="file-heading">
                     <button
-                      title={(scope === 'staged' ? 'Unstage ' : 'Stage ') + path}
-                      onClick={() => stage(scope === 'staged' ? 'unstage' : 'stage', path)}
+                      className="file-toggle"
+                      aria-expanded={isOpen(file)}
+                      title={path}
+                      onClick={() => change(file, !isOpen(file))}
                     >
-                      {scope === 'staged' ? <FiMinus /> : <FiPlus />}
+                      {isOpen(file) ? <FiChevronDown /> : <FiChevronRight />}
+                      <FiFileText />
+                      <span>
+                        {file.previous && file.previous + ' → '}
+                        {path}
+                      </span>
                     </button>
-                  )}
-                  {writable &&
-                    !status.startsWith('D') &&
-                    scope !== 'committed' &&
-                    scope !== 'staged' &&
-                    scope !== 'range' && (
-                      <button title={'Open ' + path} onClick={() => open(path)}>
-                        <FiExternalLink />
+                    <Stats files={[file]} />
+                    {annotate && (
+                      <button title={'Comment on ' + path} onClick={() => comment(path)}>
+                        <FiMessageSquare />
                       </button>
                     )}
-                </div>
-                {isOpen(file) && (
-                  <Lines
-                    file={file}
-                    options={settings}
-                    region={
-                      hunks &&
-                      writable &&
-                      status === 'M' &&
-                      (scope === 'staged' || scope === 'unstaged') &&
-                      !settings.imports &&
-                      !settings.whitespace &&
-                      evidence?.base &&
-                      !evidence.truncated &&
-                      !/^(old mode |new mode )/m.test(file.raw) &&
-                      !file.raw.includes('\uFFFD')
-                        ? {
-                            label: scope === 'staged' ? 'Unstage hunk' : 'Stage hunk',
-                            select: (range) =>
-                              stage(
-                                scope === 'staged' ? 'unstageHunk' : 'stageHunk',
-                                path,
-                                [evidence.base, evidence.revision, range].join(':'),
-                              ),
-                          }
-                        : undefined
-                    }
-                    comment={annotate ? (n) => comment(path, n) : undefined}
-                  />
-                )}
-              </section>
-            );
-          })}
+                    {writable && scoped && ['staged', 'unstaged'].includes(scope) && (
+                      <button
+                        title={(scope === 'staged' ? 'Unstage ' : 'Stage ') + path}
+                        onClick={() => stage(scope === 'staged' ? 'unstage' : 'stage', path)}
+                      >
+                        {scope === 'staged' ? <FiMinus /> : <FiPlus />}
+                      </button>
+                    )}
+                    {writable &&
+                      !status.startsWith('D') &&
+                      scope !== 'committed' &&
+                      scope !== 'staged' &&
+                      scope !== 'range' && (
+                        <button title={'Open ' + path} onClick={() => open(path)}>
+                          <FiExternalLink />
+                        </button>
+                      )}
+                  </div>
+                  {isOpen(file) && (
+                    <Lines
+                      file={file}
+                      options={settings}
+                      region={
+                        hunks &&
+                        writable &&
+                        status === 'M' &&
+                        (scope === 'staged' || scope === 'unstaged') &&
+                        !settings.imports &&
+                        !settings.whitespace &&
+                        evidence?.base &&
+                        !evidence.truncated &&
+                        !/^(old mode |new mode )/m.test(file.raw) &&
+                        !file.raw.includes('\uFFFD')
+                          ? {
+                              label: scope === 'staged' ? 'Unstage hunk' : 'Stage hunk',
+                              select: (range) =>
+                                stage(
+                                  scope === 'staged' ? 'unstageHunk' : 'stageHunk',
+                                  path,
+                                  [evidence.base, evidence.revision, range].join(':'),
+                                ),
+                            }
+                          : undefined
+                      }
+                      comment={annotate ? (n) => comment(path, n) : undefined}
+                    />
+                  )}
+                </section>
+              );
+            })}
         </div>
         {tree && <FileTree files={files} jump={jump} />}
       </div>

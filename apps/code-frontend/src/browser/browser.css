@@ -1,0 +1,254 @@
+.studio .live-browser {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px clamp(8px, 2.5cqi, 24px) 20px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.studio .right .live-browser p,
+.studio .right .live-browser h2 {
+  margin: 0;
+}
+
+.studio .right .live-browser h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.live-browser small,
+.live-browser p,
+.live-browser [role='status'] {
+  color: var(--hint);
+  font-size: 13px;
+}
+
+.studio .live-browser [role='alert'] {
+  color: var(--red);
+}
+
+.live-browser .browser-launcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: clamp(12px, 12vh, 120px) auto;
+  gap: 14px;
+  max-width: 460px;
+  width: 100%;
+}
+
+.browser-launcher .browser-symbol {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+.browser-launcher fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: none;
+}
+
+.browser-launcher legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+}
+
+.studio .live-browser .browser-path {
+  color: var(--accent);
+  padding-inline: 0;
+}
+
+.browser-picker > input {
+  width: 100%;
+}
+
+.live-browser [role='status']:empty {
+  display: none;
+}
+
+.live-browser progress {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 4px;
+}
+
+.studio .live-browser button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.browser-picker > div,
+.browser-toolbar,
+.browser-actions,
+.guest-input,
+.guest-input > div,
+.live-browser label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.browser-launcher .browser-actions,
+.live-browser .browser-actions,
+.live-browser .guest-input {
+  flex-wrap: wrap;
+}
+
+.live-browser .browser-actions label {
+  padding: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.browser-actions input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.browser-picker select:last-of-type,
+.browser-toolbar strong,
+.live-browser .guest-input > div:first-child,
+.live-browser .guest-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.live-browser .guest-input > div:first-child {
+  flex-basis: 230px;
+}
+
+.browser-toolbar strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.browser-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-browser .guest-frame {
+  flex: 1 0 164px;
+  container-type: size;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: var(--side);
+  scrollbar-width: thin;
+}
+
+.live-browser .guest-frame[data-actual='true'] {
+  overflow: auto;
+}
+
+.guest-loading {
+  margin: auto;
+  padding: 12px;
+  text-align: center;
+  color: var(--hint);
+  max-width: 350px;
+}
+
+.studio .guest-loading button {
+  margin-top: 10px;
+}
+
+.guest-frame img {
+  flex: none;
+  height: auto;
+  display: block;
+  cursor: pointer;
+  margin: auto;
+  user-select: none;
+}
+
+.studio .guest-frame:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.studio .guest-frame img:focus {
+  outline: none;
+}
+
+@media (pointer: coarse) {
+  .studio .live-browser button,
+  .studio .live-browser select,
+  .studio .live-browser .guest-input input {
+    min-height: 44px;
+  }
+
+  .studio .live-browser button {
+    min-width: 44px;
+  }
+}
+
+@container (max-width: 420px) {
+  .browser-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .browser-toolbar strong {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .browser-toolbar strong + button {
+    margin-left: auto;
+  }
+
+  .live-browser .guest-input > div:last-child {
+    width: 100%;
+  }
+
+  .live-browser .guest-input select {
+    flex: 1;
+  }
+
+  .browser-launcher .browser-actions button {
+    flex: 1 0 auto;
+  }
+}
+
+@container (max-width: 359px) {
+  .studio .live-browser {
+    gap: 8px;
+  }
+
+  .studio .live-browser .browser-actions button,
+  .live-browser .browser-actions label {
+    padding-inline: 5px;
+  }
+
+  .live-browser .browser-launcher {
+    margin-block: 6vh;
+  }
+
+  .live-browser .browser-launcher .browser-actions button {
+    flex-basis: 100%;
+  }
+}

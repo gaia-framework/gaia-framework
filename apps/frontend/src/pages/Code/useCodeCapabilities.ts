@@ -3,6 +3,7 @@ import type { CodeCapabilities } from '@gaia-framework/code-preview-client';
 import { ServicesContext } from '../../contexts/ServicesContext';
 import { AuthContext } from '../../contexts/AuthContext';
 import { env } from '../../config/env';
+import { codeAccessMessage } from './codeAccessMessage';
 
 export function useCodeCapabilities() {
   return useCodeAccess().caps;
@@ -18,6 +19,7 @@ export function useCodeAccess() {
     caps: CodeCapabilities | null;
     attempt: number;
     failed?: boolean;
+    message?: string;
   }>();
   useEffect(() => {
     if (!userId || !env.CODE_PREVIEW || !service) return;
@@ -30,10 +32,13 @@ export function useCodeAccess() {
       clearTimeout(timer);
       pending = true;
       try {
-        const caps = await service!.capabilities({ signal: controller.signal });
+        let message: string | undefined;
+        const caps = await service!.capabilities({ signal: controller.signal }, (status, reason) => {
+          message = codeAccessMessage(status, reason);
+        });
         if (!controller.signal.aborted) {
           backoff = 3000;
-          setBinding({ userId: userId!, service, caps, attempt });
+          setBinding({ userId: userId!, service, caps, attempt, message });
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -72,6 +77,7 @@ export function useCodeAccess() {
     caps: current?.caps?.canReview ? current.caps : null,
     loading: Boolean(userId && env.CODE_PREVIEW && !current),
     failed: Boolean(current?.failed),
+    message: current?.message,
     retry: () => setAttempt((previous) => previous + 1),
   };
 }

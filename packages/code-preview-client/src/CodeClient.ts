@@ -71,6 +71,9 @@ export interface DebugState {
   threadId?: number;
   breakOnExceptions?: boolean;
   screenshot?: string;
+  browserInput?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
   exception?: string;
   page?: string;
 }
@@ -79,6 +82,7 @@ export interface ShellOutput {
   dap?: boolean;
   adapters?: DebugAdapter[];
   debugOnly?: boolean;
+  idleTimeoutSeconds?: number;
   debug?: DebugState;
   id: string;
   revision: string;
@@ -146,6 +150,8 @@ export interface CodeCapabilities {
   turnModels?: boolean;
   worktreeStatus?: boolean;
   projects?: boolean;
+  renameSessions?: boolean;
+  questions?: boolean;
   linkedChecks?: boolean;
   checkBatches?: boolean;
   ranges?: boolean;
@@ -169,6 +175,8 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  question?: { id: string; text: string; options: string[] };
+  compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
   debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
   title: string;
@@ -207,7 +215,13 @@ export interface CodeSession extends CodeSummary {
   commitSha?: string;
   commitRevision?: string;
   pushed?: string;
-  history?: Array<{ model?: string; prompt: string; summary?: string }>;
+  hasLastTurn?: boolean;
+  history?: Array<{
+    model?: string;
+    prompt: string;
+    summary?: string;
+    clarifications?: Array<{ question: string; answer?: string }>;
+  }>;
   checkpoints?: string[];
   comments?: Array<{ body: string; path?: string; line?: number; revision: string }>;
   message?: string;
@@ -218,12 +232,28 @@ function sessionPath(id: string) {
   return '/code/sessions/' + id;
 }
 
+export type CodeSignInReason = 'stronger_authentication' | 'phishing_resistant' | 'recent_login';
+
+async function signInReason(response: Response): Promise<CodeSignInReason | undefined> {
+  if (response.status !== 403) return;
+  const reason = (await response.json().catch(() => null))?.reason;
+  if (reason === 'recent_login' || reason === 'stronger_authentication' || reason === 'phishing_resistant') {
+    return reason;
+  }
+}
+
 export class CodeClient {
   constructor(private readonly transport: Transport) {}
 
-  async capabilities(options?: RequestOptions): Promise<CodeCapabilities | null> {
+  async capabilities(
+    options?: RequestOptions,
+    onDenied?: (status: number, reason?: CodeSignInReason) => void,
+  ): Promise<CodeCapabilities | null> {
     const result = await this.request('/code/capabilities', undefined, options);
-    if ([401, 403, 404].includes(result.status)) return null;
+    if ([401, 403, 404].includes(result.status)) {
+      if (onDenied) onDenied(result.status, await signInReason(result));
+      return null;
+    }
     if (!result.ok) throw new Error('Cannot check Code availability');
     const data = await result.json();
     return data?.enabled === true &&
@@ -296,6 +326,15 @@ export class CodeClient {
     return this.read<CodeSession>(sessionPath(id) + '/turns', input, options);
   }
 
+  renameSession(id: string, previousTitle: string, title: string) {
+    return this.read<CodeSession>(sessionPath(id) + '/rename', { previousTitle, title });
+  }
+
+  answer(id: string, questionId: string, answer: string | null) {
+    const body = answer === null ? { questionId, skip: true } : { questionId, answer };
+    return this.read<CodeSession>(sessionPath(id) + '/answer', body);
+  }
+
   queue(
     id: string,
     input: { model?: string; requestId: string; version: number; attempt: string; prompt: string },
@@ -363,8 +402,8 @@ export class CodeClient {
     return this.read<Discussion>(sessionPath(id) + '/side', body);
   }
 
-  workflow(input?: { requestId: string; steps: WorkflowStep[] } | { cancel: string }) {
-    return this.read<{ workflow?: CodeWorkflow }>('/code/workflow', input);
+  workflow(input?: { requestId: string; steps: WorkflowStep[] } | { cancel: string }, signal?: AbortSignal) {
+    return this.read<{ workflow?: CodeWorkflow }>('/code/workflow', input, { signal });
   }
 
   routines() {
@@ -469,9 +508,11 @@ export class CodeClient {
     }>(sessionPath(id) + '/file?merge=target&path=' + encodeURIComponent(path), undefined, { signal });
   }
 
-  file(id: string, path: string) {
+  file(id: string, path: string, signal?: AbortSignal) {
     return this.read<{ path: string; content: string; revision: string }>(
       sessionPath(id) + '/file?path=' + encodeURIComponent(path),
+      undefined,
+      { signal },
     );
   }
 
@@ -510,6 +551,7 @@ export class CodeClient {
     id: string,
     body: {
       op: 'open' | 'read' | 'line' | 'interrupt' | 'close' | 'keys' | 'resize' | 'debug';
+      debugOnly?: boolean;
       action?: string;
       path?: string;
       runtime?: string;
@@ -524,6 +566,13 @@ export class CodeClient {
       expression?: string;
       x?: number;
       y?: number;
+      operation?: 'text' | 'key' | 'scroll' | 'reload' | 'back' | 'forward' | 'resize';
+      width?: number;
+      height?: number;
+      text?: string;
+      key?: string;
+      deltaX?: number;
+      deltaY?: number;
       keys?: string;
       cols?: number;
       rows?: number;
@@ -534,8 +583,9 @@ export class CodeClient {
       sequence?: number;
       line?: string;
     },
+    signal?: AbortSignal,
   ) {
-    return this.read<ShellOutput>(sessionPath(id) + '/shell', body);
+    return this.read<ShellOutput>(sessionPath(id) + '/shell', body, { signal });
   }
 
   command(
@@ -563,7 +613,7 @@ export class CodeClient {
             ? 'This session changed. Refresh before trying again.'
             : 'Code session unavailable.',
         ),
-        { status: response.status },
+        { status: response.status, signInReason: await signInReason(response) },
       );
     return response.json();
   }

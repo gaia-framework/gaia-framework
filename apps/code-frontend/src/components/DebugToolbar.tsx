@@ -1,4 +1,5 @@
 import type { DebugActions } from './DebugInspector';
+import { point, viewportOf } from '../browser/session';
 
 export function DebugToolbar({ debug, busy, send, feature, advanced }: DebugActions & { advanced: boolean }) {
   const exceptions = !!debug.breakOnExceptions;
@@ -63,18 +64,8 @@ export function DebugToolbar({ debug, busy, send, feature, advanced }: DebugActi
           disabled={busy || debug.state !== 'running'}
           onClick={(e) => {
             const rect = e.currentTarget.querySelector('img')!.getBoundingClientRect();
-            if (
-              e.detail &&
-              e.clientX >= rect.left &&
-              e.clientX < rect.right &&
-              e.clientY >= rect.top &&
-              e.clientY < rect.bottom
-            )
-              send({
-                action: 'click',
-                x: Math.floor(((e.clientX - rect.left) * 1280) / rect.width),
-                y: Math.floor(((e.clientY - rect.top) * 720) / rect.height),
-              });
+            const location = point(rect, e.clientX, e.clientY, viewportOf(debug));
+            if (e.detail && location) send({ action: 'click', ...location });
           }}
         >
           <img src={'data:image/jpeg;base64,' + debug.screenshot} alt="Isolated Chromium page" />

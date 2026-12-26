@@ -4,6 +4,64 @@ These are development checks of the local pilot.
 See the [operator guide](../../../../../docs/proposals/gaia-code-local.md) for configuration.
 The original Calendar results describe an earlier fixture.
 
+## Questions and long conversations
+
+The local pilot ran a real provider session against an isolated repository with synthetic Markdown files.
+The agent posted a multiple-choice question, continued reading files, ran checks and used the reply
+in the same turn. A repeat submission was rejected. After the review was ready, a separate answer
+started exactly one follow-up. Skipping another question left the turn count unchanged.
+
+To exercise automatic compaction without filling a production-size context, the test server used
+a trigger of 2.5% and a target of 1.5% of the available input budget. The application defaults
+remain unchanged. The provider reduced the working context on turn eight. The task reported
+both progress and completion and the next prepared input measured 2,244 tokens. After reopening
+the review, the following turn recalled the chosen reply style. The session history remained visible.
+Later turns can compact again as GAIA reconstructs the provider input. Large tool results may
+be shortened separately without triggering a compaction notice.
+
+The React checks used a paired client and the local server. WinUI, Samsung and the iPhone and
+iPad simulators exercised the new controls with controlled responses. Only the React run
+verified the complete path through the external model. The SwiftUI desktop build also passed.
+
+## Interactive app preview
+
+The React workbench, WinUI and a physical Android phone opened rendered
+documents without starting Chromium. A separate live exercise launched a
+saved React/TypeScript project with **Run app**, clicked a counter, entered
+text and submitted a form, navigated both ways between pages, reloaded,
+scrolled to content below the fold and stopped the app. The saved task
+revision remained unchanged. These results concern the PC-hosted guest.
+They do not qualify a production identity provider or the Apple client.
+
+The responsive run exercised CSS media queries with the browser viewport
+set to the actual pane size. Chrome accepted another interaction after
+315 seconds with automatic capture disabled. Five authorized reads kept
+the same page active. A separate shared terminal and preview survived
+330 seconds, accepted more input and released their containers on close.
+WinUI followed pane expansion, narrowing and zoom. The physical Samsung
+changed from 360 × 465 to the desktop preset and back without a new guest.
+The 30-minute idle expiry used an accelerated timer in a separate check.
+An abrupt exit of the owning process also removed its guest.
+
+To repeat the duration test, launch a saved app with an input and a
+counter. Type a note, increment the counter, turn automatic capture off
+and leave the pane visible for over five minutes. Confirm reads occur
+without new captures. Resize to a narrow layout, then interact again.
+Both values should survive. Hide the pane and check that its polling
+stops. Disconnect and confirm the former lease cannot be reused. Keep
+the immutable image available until the last host referencing it stops.
+
+Run the following with the [pinned guest images and browser policy](../../../../../apps/workspace-executor/docker/debug/README.md)
+configured on the test host, after building the framework packages.
+
+| Exercise | What to verify |
+| --- | --- |
+| `node --test apps/workspace-executor/docker/debug/web/input.test.cjs` | Key events, scroll mapping, same-origin history and capture size |
+| `node packages/backend-core/test/acceptance/code/terminal-fence.mjs` | Authorized reads renew the lease. Rejected reads cannot extend it. Expiry and fencing release the right resources. A shared terminal survives preview attachment. |
+| `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated` | Breakpoints, input, form submission, viewport changes, link navigation and withdrawal of a synthetic API grant |
+| `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --vanilla` | TypeScript without React, input handling and operator-approved routes |
+| `GAIA_CODE_TEST_LOCAL_BROWSER=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts` | The signed Local Agent path, focused input and resizing while original working files remain untouched |
+
 ## Local distributed drill
 
 The test used two real GAIA API processes, an HTTP router bound to loopback,

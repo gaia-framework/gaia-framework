@@ -1,4 +1,5 @@
 import { fileWindow, type FileWindow, type FilePage } from '@gaia-framework/action-executor-core/checkout';
+import { DebugError, remoteBrowserFailure } from '@gaia-framework/action-executor-core/debug';
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
@@ -58,27 +59,34 @@ export class LocalChannel<T extends Binding = Binding> {
       const key = await readFile(keyFile);
       requireCode(key.length === 32);
       const mac = createHmac('sha256', key).update(body).digest('hex');
-      const response = await this.service.invoke<{ accepted: boolean; result: T }>(t.owner, {
-        action: 'local_agent_code_workspace',
-        payload: { body, mac },
-        requiredPermission:
-          op === 'check' || op === 'debug'
-            ? 'shell'
-            : ['clone', 'edit', 'commit', 'stage', 'stageHunk'].includes(op)
-              ? 'write'
-              : 'read',
-        deviceId,
-        // Signed requests must still be accepted within one minute. Materializing
-        // and checking a large worktree can take longer after admission.
-        timeoutMs: ['check', 'commit'].includes(op)
-          ? 420000
-          : ['location', 'edit', 'file'].includes(op)
-            ? 60000
-            : 180000,
-        signal,
-        idempotencyKey: nonce,
-      });
+      const response = await this.service.invoke<{ accepted: boolean; result: T; browserFailure?: unknown }>(
+        t.owner,
+        {
+          action: 'local_agent_code_workspace',
+          payload: { body, mac },
+          requiredPermission:
+            op === 'check' || op === 'debug'
+              ? 'shell'
+              : ['clone', 'edit', 'commit', 'stage', 'stageHunk'].includes(op)
+                ? 'write'
+                : 'read',
+          deviceId,
+          // Signed requests must still be accepted within one minute. Materializing
+          // and checking a large worktree can take longer after admission.
+          timeoutMs: ['check', 'commit'].includes(op)
+            ? 420000
+            : ['location', 'edit', 'file'].includes(op)
+              ? 60000
+              : 180000,
+          signal,
+          idempotencyKey: nonce,
+        },
+      );
       this.authorize();
+      if (op === 'debug' && response?.accepted === false) {
+        const failure = remoteBrowserFailure(response.browserFailure);
+        if (failure) throw failure;
+      }
       requireCode(
         response?.accepted === true,
         'Local Agent declined the operation. Check the grant and working tree.',
@@ -86,7 +94,7 @@ export class LocalChannel<T extends Binding = Binding> {
       );
       return response.result;
     } catch (err) {
-      if (err instanceof CodeError) throw err;
+      if (err instanceof CodeError || err instanceof DebugError) throw err;
       throw new CodeError(503, 'Local Agent unavailable. Reconnect it and verify the checkout.');
     }
   }
@@ -123,8 +131,8 @@ export class LocalRepository extends LocalChannel<Task> {
     return this.send<{ path: string; mode: string; hash: string }[]>('entries');
   }
 
-  file(path: string) {
-    return this.send<{ path: string; content: string; revision: string }>('file', [path]);
+  file(path: string, signal?: AbortSignal) {
+    return this.send<{ path: string; content: string; revision: string }>('file', [path], signal);
   }
 
   edit(path: string, content: string, revision: string, remove = false) {

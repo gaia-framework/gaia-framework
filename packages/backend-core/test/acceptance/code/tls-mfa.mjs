@@ -11,12 +11,15 @@ import assert from 'node:assert/strict';
 import { URI } from 'otpauth';
 import { checkRoutes } from './route-check.mjs';
 
+const withoutCode = process.argv.includes('--without-code');
+const browser = process.argv.includes('--browser');
+const bootTimeoutMs = process.argv.includes('--slow-start') ? 540_000 : 180_000;
+assert.ok(!(browser && withoutCode), 'Browser MFA needs an enabled Code host.');
 const root = mkdtempSync(join(tmpdir(), 'gaia-code-mfa-'));
 const web = 'https://assistant.gaia.test';
 const hostname = 'api.gaia.test';
 const google = await (await import('./federated-session.mjs')).fixture();
 const entra = await (await import('./entra-session.mjs')).entraFixture();
-const withoutCode = process.argv.includes('--without-code');
 let host;
 try {
   mkdirSync(join(root, 'source'));
@@ -33,7 +36,7 @@ try {
       '-subj',
       '/CN=api.gaia.test',
       '-addext',
-      'subjectAltName=DNS:api.gaia.test',
+      'subjectAltName=DNS:api.gaia.test,DNS:assistant.gaia.test',
       '-out',
       'tls.crt',
       '-keyout',
@@ -67,7 +70,7 @@ try {
   });
   host.stdout.resume();
   host.stderr.resume();
-  const signal = AbortSignal.timeout(180000);
+  const signal = AbortSignal.timeout(bootTimeoutMs);
   assert.equal(
     (await Promise.race([once(host, 'message', { signal }), once(host, 'exit', { signal })]))[0],
     'ready',
@@ -161,7 +164,12 @@ try {
   async function verifyMfa() {
     await checkRoutes(api, web, loopback);
     const baseline = session(await call('/auth/login', password));
-    assert.equal((await call('/code/pairings', {}, baseline)).status, 403);
+    for (const [path, body] of [['/code/capabilities'], ['/code/pairings', {}]]) {
+      const denied = await call(path, body, baseline);
+      assert.equal(denied.status, 403);
+      assert.equal(denied.data.reason, 'stronger_authentication');
+      assert.ok(!denied.data.targets && !denied.data.code);
+    }
     const enrollment = (await call('/auth/totp/enrollment/start', {}, baseline)).data;
     assert.ok(enrollment.otpauthUri);
     const otp = URI.parse(enrollment.otpauthUri);
@@ -172,12 +180,25 @@ try {
     );
     assert.ok(enroll.data.authenticatorId);
     await call('/auth/logout', {}, baseline);
+    if (browser) {
+      const { verifyBrowserMfa } = await import('./browser-mfa.mjs');
+      await verifyBrowserMfa({
+        api: new URL(api).origin,
+        web,
+        cert: ca,
+        key: readFileSync(join(root, 'tls.key')),
+        password,
+        otp,
+        call,
+      });
+    }
     await delay(otp.period * 1000 - (Date.now() % (otp.period * 1000)) + 500);
     const primary = await call('/auth/login', password);
     assert.equal(primary.data.requiresTotp, true);
     assert.ok(!primary.data.csrfToken);
     const challenge = { challengeToken: primary.data.challengeToken, code: otp.generate() };
     const elevated = session(await call('/auth/totp/login/complete', challenge));
+    const loginCompletedAt = Date.now();
     const replay = await call('/auth/totp/login/complete', challenge);
     assert.ok([400, 401, 403, 409].includes(replay.status));
     for (const invalid of [
@@ -208,6 +229,7 @@ try {
       assert.ok(code);
       const { token } = (await call('/code/exchange', { code })).data;
       assert.ok(token);
+      assert.equal((await call('/code/exchange', { code })).status, 401);
       const access = { authorization: 'Bearer ' + token };
       assert.equal((await call('/code/capabilities', undefined, access)).status, 200);
       assert.ok((await call('/auth/logout', {}, credentials)).status < 300);
@@ -217,6 +239,22 @@ try {
     assert.ok(local.code);
     const localAccess = (await call('/code/exchange', { code: local.code })).data.token;
     assert.ok(localAccess);
+    const { devices: initial } = await authorized('/code/devices');
+    assert.equal(initial.length, 1);
+    const second = await authorized('/code/pairings', {});
+    const { token: secondAccess } = (await call('/code/exchange', { code: second.code })).data;
+    assert.ok(secondAccess);
+    const { devices } = await authorized('/code/devices');
+    assert.equal(devices.length, 2);
+    const other = devices.find((entry) => entry.id !== initial[0].id);
+    assert.ok(other);
+    const removed = await authorized('/code/devices', { id: other.id });
+    assert.deepEqual(removed.devices, initial);
+    const disconnected = { authorization: 'Bearer ' + secondAccess };
+    assert.equal((await call('/code/capabilities', undefined, disconnected)).status, 401);
+    assert.equal((await call('/code/devices', { id: other.id }, elevated)).status, 404);
+    await authorized('/code/capabilities', undefined, localAccess);
+    console.log('PASS selective device revocation preserves the other paired client');
     for (const provider of [google, entra]) {
       const login = await provider.login(endpoint, web, authorized, password.email, transport);
       const pending = await login.json();
@@ -229,6 +267,15 @@ try {
       await verifyPairing(signedIn);
       console.log('PASS federated MFA', provider === google ? 'Google' : 'Entra');
     }
+    // The original login can still review after the one-minute approval window,
+    // but a different login on the same account must never refresh that window.
+    await delay(Math.max(0, loginCompletedAt + 61000 - Date.now()));
+    const stale = await call('/code/pairings', {}, elevated);
+    assert.equal(stale.status, 403);
+    assert.equal(stale.data.reason, 'recent_login');
+    assert.ok(!stale.data.code);
+    const device = { authorization: 'Bearer ' + localAccess };
+    assert.equal((await call('/code/capabilities', undefined, device)).status, 200);
     assert.ok((await call('/auth/logout', {}, elevated)).status < 300);
     assert.equal(
       (await call('/code/capabilities', undefined, { authorization: 'Bearer ' + localAccess })).status,

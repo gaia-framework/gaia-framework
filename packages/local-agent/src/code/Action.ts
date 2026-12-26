@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile, open, unlink, appendFile, writeFile, rename } from 'node:fs/promises';
 import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/action-executor-core';
+import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { guard, settings, within } from './Grant.js';
 import { Checkout } from './Checkout.js';
 
@@ -147,8 +148,12 @@ export function codeActions(path: string, permissions: ActionPermissions) {
               await ensure();
               await audit('completed');
               reply = { accepted: true, result: result ?? null };
-            } catch {
+            } catch (error) {
               await audit('rejected');
+              if (op === 'debug' && error instanceof DebugError && error.reason) {
+                await ensure();
+                reply = { accepted: false, browserFailure: error.reason };
+              }
             }
             answer(reply);
           } catch {

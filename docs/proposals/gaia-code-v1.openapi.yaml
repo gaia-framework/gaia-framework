@@ -714,6 +714,68 @@ paths:
           $ref: "#/components/responses/CodeRequestRejected"
         default:
           description: Rejected or unconfirmed operation. Re-read the authorized state before retrying.
+  /sessions/{id}/answer:
+    post:
+      operationId: answerCodeQuestion
+      summary: Reply to or skip the currently open question
+      description: An unread answer can start a follow-up. Skip never starts work. Refresh on a conflict or a lost response.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questionId]
+              properties:
+                questionId: { type: string }
+                answer: { type: string, minLength: 1, maxLength: 4000 }
+                skip: { type: boolean }
+              oneOf:
+                - required: [answer]
+                  properties: { skip: { const: false } }
+                - required: [skip]
+                  properties: { skip: { const: true } }
+                  not: { required: [answer] }
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Read the session to confirm the pending question.
+  /sessions/{id}/rename:
+    post:
+      operationId: renameCodeSession
+      summary: Rename a task if its previous title still matches
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, previousTitle]
+              properties:
+                previousTitle: { type: string }
+                title: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detail"
+        "4XX":
+          $ref: "#/components/responses/CodeRequestRejected"
+        default:
+          description: Read the session to confirm its title.
   /sessions/{id}/queue:
     post:
       operationId: queueTurn
@@ -1094,6 +1156,8 @@ components:
           type: boolean
         archive:
           type: boolean
+        renameSessions: { type: boolean }
+        questions: { type: boolean }
         ranges: { type: boolean }
         rebase: { type: boolean }
         mergePreview: { type: boolean }
@@ -1292,6 +1356,23 @@ components:
     Summary:
       type: object
       properties:
+        question:
+          type: object
+          required: [id, text, options]
+          properties:
+            id: { type: string }
+            text: { type: string, maxLength: 1000 }
+            options:
+              type: array
+              maxItems: 5
+              uniqueItems: true
+              items: { type: string, maxLength: 120 }
+        compaction:
+          type: object
+          required: [state, at]
+          properties:
+            state: { enum: [compacting, compacted, failed] }
+            at: { type: string, format: date-time }
         routine:
           $ref: "#/components/schemas/RoutineRef"
         id:
@@ -1390,6 +1471,9 @@ components:
                 required:
                   - body
                   - revision
+            hasLastTurn:
+              type: boolean
+              description: Whether a turn comparison is available. Rebase can invalidate a previous snapshot.
             history:
               type: array
               items:
@@ -1400,6 +1484,14 @@ components:
                     type: string
                   summary:
                     type: string
+                  clarifications:
+                    type: array
+                    items:
+                      type: object
+                      required: [question]
+                      properties:
+                        question: { type: string }
+                        answer: { type: string, description: Omitted when skipped. }
                 required:
                   - prompt
             checkpoints:
@@ -1659,6 +1751,9 @@ components:
               id: { type: integer }
               name: { type: string }
         screenshot: { type: string, format: byte, maxLength: 500000 }
+        browserInput: { type: boolean }
+        viewportWidth: { type: integer }
+        viewportHeight: { type: integer }
         page: { type: string }
         exception: { type: string }
         breakOnExceptions: { type: boolean }
@@ -1701,7 +1796,15 @@ components:
         id:
           type: string
         action:
-          enum: [start, breakpoints, next, stepIn, stepOut, continue, pause, stop, restart, frame, thread, expand, watch, exceptions, capture, click]
+          enum: [start, breakpoints, next, stepIn, stepOut, continue, pause, stop, restart, frame, thread, expand, watch, exceptions, capture, click, browserInput]
+        debugOnly: { type: boolean }
+        operation: { enum: [text, key, resize, scroll, reload, back, forward] }
+        text: { type: string, minLength: 1, maxLength: 1024 }
+        key: { type: string }
+        width: { type: integer, minimum: 160, maximum: 4096 }
+        height: { type: integer, minimum: 160, maximum: 4096 }
+        deltaX: { type: integer, minimum: -1200, maximum: 1200 }
+        deltaY: { type: integer, minimum: -1200, maximum: 1200 }
         mode: { enum: [run, test] }
         breakpointPath: { type: string, maxLength: 511, description: Source path for initial breakpoints when the entry is a project. }
         conditions: { type: array, maxItems: 64, items: { type: string, maxLength: 120 } }
@@ -1710,8 +1813,8 @@ components:
         reference: { type: integer }
         enabled: { type: boolean }
         expression: { type: string, maxLength: 120 }
-        x: { type: integer, minimum: 0, maximum: 1279 }
-        y: { type: integer, minimum: 0, maximum: 719 }
+        x: { type: integer, minimum: 0, maximum: 4095, description: Must be within the last confirmed viewport. }
+        y: { type: integer, minimum: 0, maximum: 4095, description: Must be within the last confirmed viewport. }
         runtime: { type: string, maxLength: 24 }
         path: { type: string }
         lines:
@@ -1739,6 +1842,7 @@ components:
     Screen:
       type: object
       properties:
+        idleTimeoutSeconds: { type: integer }
         dap: { type: boolean }
         debugOnly: { type: boolean }
         adapters:

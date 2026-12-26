@@ -10,6 +10,8 @@ type Props = {
   api: CodeClient;
   enabled: boolean;
   archive?: boolean;
+  canRename?: boolean;
+  refresh: () => void;
   rows: CodeSummary[];
   search: string;
   busy: boolean;
@@ -17,7 +19,18 @@ type Props = {
   pick: (id: string) => void;
 };
 
-export function Navigation({ api, enabled, archive, rows, search, busy, id, pick }: Props) {
+export function Navigation({
+  api,
+  enabled,
+  archive,
+  canRename,
+  refresh,
+  rows,
+  search,
+  busy,
+  id,
+  pick,
+}: Props) {
   const [data, set] = useState<Organization>(),
     [error, warn] = useState(''),
     [saving, lock] = useState(false);
@@ -81,16 +94,50 @@ export function Navigation({ api, enabled, archive, rows, search, busy, id, pick
   const isArchived = (task: CodeSummary) => archive && meta.get(task.id)?.archivedVersion === task.version;
   const matches = filtered.filter((t) => !isArchived(t));
   const previous = filtered.filter(isArchived);
+  const titleCount = new Map<string, number>();
+  for (const row of filtered) {
+    const key = JSON.stringify([row.repository, row.title]);
+    titleCount.set(key, (titleCount.get(key) ?? 0) + 1);
+  }
   function show(t?: CodeSummary, p?: Project) {
     warn('');
     organize(t);
     manage(p);
-    rename(p?.name || '');
+    rename(t?.title.replace(/\s+/g, ' ') ?? p?.name ?? '');
     dialog.current?.showModal();
   }
+
+  async function renameTask(row: CodeSummary) {
+    if (saving || !name.trim()) return;
+    lock(true);
+    try {
+      await api.renameSession(row.id, row.title, name.trim());
+      dialog.current?.close();
+      if (isArchived(row))
+        await api
+          .organization()
+          .then(accept)
+          .catch(() => {});
+    } catch {
+      warn('Could not confirm the rename. Refresh the task before trying again.');
+    } finally {
+      refresh();
+      lock(false);
+    }
+  }
   function entry(s: CodeSummary) {
+    const repeated = (titleCount.get(JSON.stringify([s.repository, s.title])) ?? 0) > 1;
+    const branch = s.branch.replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
     return (
-      <div key={s.id} className={'nav-entry' + (id === s.id ? ' active' : '')}>
+      <div
+        key={s.id}
+        className={'nav-entry' + (id === s.id ? ' active' : '')}
+        onContextMenu={(event) => {
+          if (!data || busy) return;
+          event.preventDefault();
+          show(s);
+        }}
+      >
         <button
           disabled={busy}
           className="task"
@@ -98,10 +145,14 @@ export function Navigation({ api, enabled, archive, rows, search, busy, id, pick
           aria-pressed={id === s.id}
           onClick={() => pick(s.id)}
         >
-          <span>{s.title}</span>
+          <span className="task-name">{s.title}</span>
           <small>
             <i className={s.state} />
-            {s.repository} · {s.state}
+            <span className="task-repo">
+              {s.repository}
+              {repeated && ' · ' + branch}
+            </span>
+            <span>{s.question ? 'Question' : s.state}</span>
           </small>
         </button>
         {data && (
@@ -116,22 +167,22 @@ export function Navigation({ api, enabled, archive, rows, search, busy, id, pick
     const children = matches.filter((s) => meta.get(s.id)?.projectId === p.id);
     if (q && !children.length && !p.name.toLowerCase().includes(q)) return null;
     return (
-      <details className="folder" key={p.id} open={!!q || meta.get(id)?.projectId === p.id}>
-        <summary>
-          <FiFolder /> <span>{p.name}</span>
-          <button
-            className="icon"
-            title={'Manage ' + p.name}
-            onClick={(e) => {
-              e.preventDefault();
+      <div className="nav-group folder" key={p.id}>
+        <details open={!!q || (meta.get(id)?.projectId === p.id && !(p.pinned && meta.get(id)?.pinned))}>
+          <summary
+            onContextMenu={(event) => {
+              event.preventDefault();
               show(undefined, p);
             }}
           >
-            <FiMoreHorizontal />
-          </button>
-        </summary>
-        {children.length ? children.map(entry) : <small>Use a task’s menu to move it here.</small>}
-      </details>
+            <FiFolder /> <span title={p.name}>{p.name}</span>
+          </summary>
+          {children.length ? children.map(entry) : <small>Use a task’s menu to move it here.</small>}
+        </details>
+        <button className="icon" title={'Manage ' + p.name} onClick={() => show(undefined, p)}>
+          <FiMoreHorizontal />
+        </button>
+      </div>
     );
   }
   const item = task && meta.get(task.id);
@@ -147,22 +198,18 @@ export function Navigation({ api, enabled, archive, rows, search, busy, id, pick
               <small>Pin a task or project for quick access.</small>
             )}
           </details>
-          <details open>
-            <summary>
-              Projects{' '}
-              <button
-                className="icon"
-                title="New Code project"
-                onClick={(e) => {
-                  e.preventDefault();
-                  show();
-                }}
-              >
-                <FiFolderPlus />
-              </button>
-            </summary>
-            {all.filter((p) => !p.pinned).map(project)}
-          </details>
+          <div className="nav-group">
+            <details open>
+              <summary>Projects</summary>
+              {all.filter((p) => !p.pinned).map(project)}
+              {!q && all.every((p) => p.pinned) && (
+                <small>{all.length ? 'All projects are pinned.' : 'Group related tasks by project.'}</small>
+              )}
+            </details>
+            <button className="icon" title="New Code project" onClick={() => show()}>
+              <FiFolderPlus />
+            </button>
+          </div>
         </>
       )}
       <details open>
@@ -177,17 +224,39 @@ export function Navigation({ api, enabled, archive, rows, search, busy, id, pick
         </details>
       )}
       {error && !dialog.current?.open && <p role="alert">{error}</p>}
-      <dialog className="approval" ref={dialog}>
+      <dialog className="approval" ref={dialog} aria-labelledby="organize-heading">
         <div className="decision">
           <div className="ops">
-            <strong>{task ? 'Organize task' : folder ? 'Manage Code project' : 'New Code project'}</strong>
+            <strong id="organize-heading">
+              {task ? 'Organize task' : folder ? 'Manage Code project' : 'New Code project'}
+            </strong>
             <button className="icon" title="Close" onClick={() => dialog.current?.close()}>
               <FiX />
             </button>
           </div>
           {task ? (
             <>
-              <strong>{task.title}</strong>
+              {canRename ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void renameTask(task);
+                  }}
+                >
+                  <input
+                    aria-label="Task name"
+                    value={name}
+                    required
+                    maxLength={120}
+                    onChange={(event) => rename(event.target.value)}
+                  />
+                  <button className="primary" disabled={saving || !name.trim() || name.trim() === task.title}>
+                    Rename
+                  </button>
+                </form>
+              ) : (
+                <strong className="task-title">{task.title}</strong>
+              )}
               {archive && !['queued', 'running', 'stopping'].includes(task.state) && (
                 <>
                   <button

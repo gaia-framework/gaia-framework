@@ -36,7 +36,7 @@ export function Sessions({ list, org, selection, busy, select }: Props) {
     const key =
       item?.archivedVersion === row.version
         ? 'Archived'
-        : ['failed', 'blocked'].includes(row.state)
+        : row.question || ['failed', 'blocked'].includes(row.state)
           ? 'Needs attention'
           : ['running', 'stopping', 'queued'].includes(row.state)
             ? 'Running'
@@ -82,7 +82,7 @@ export function Sessions({ list, org, selection, busy, select }: Props) {
                         ? project(row.id)
                         : undefined,
                       row.repository,
-                      row.state,
+                      row.question ? 'Question' : row.state,
                     ]
                       .filter(Boolean)
                       .join(' · ')}

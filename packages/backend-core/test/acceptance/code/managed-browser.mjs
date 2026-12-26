@@ -14,6 +14,8 @@ addFormats(ajv);
 const validators = new Map();
 for (const [route, methods] of Object.entries(spec.paths)) {
   for (const [method, operation] of Object.entries(methods)) {
+    // OpenAPI allows path-level parameters shared by several HTTP methods.
+    if (method === 'parameters') continue;
     const response = operation.responses[200]?.content?.['application/json'];
     if (response)
       validators.set(
@@ -37,6 +39,7 @@ try {
   const page = await browser.newPage();
   const errors = [];
   const checks = [];
+  let hasLastTurn;
   page.on('response', (response) => {
     const { pathname } = new URL(response.url());
     if (!pathname.startsWith('/api/v1/code/') || response.status() !== 200) return;
@@ -53,6 +56,7 @@ try {
         .json()
         .then((data) => {
           if (!validate(data)) errors.push('Contract mismatch ' + key);
+          if (key === 'GET /sessions/{id}') hasLastTurn = data.hasLastTurn ?? data.history?.length !== 0;
         })
         .catch(() => errors.push('Unavailable response ' + key)),
     );
@@ -250,11 +254,19 @@ try {
   await button('Diff settings');
   await button('Hide files');
   await button('Exit full view');
+  await Promise.all(checks);
+  assert.equal(typeof hasLastTurn, 'boolean');
+  const lastDisabled = await page.$eval(
+    '[aria-label="Compare changes"] option[value="last"]',
+    (o) => o.disabled,
+  );
+  assert.equal(lastDisabled, !hasLastTurn);
   for (const scope of ['last', 'uncommitted', 'unstaged', 'staged', 'committed', 'branch']) {
+    if (scope === 'last' && !hasLastTurn) continue;
     const response =
       scope === 'branch' ? undefined : page.waitForResponse((r) => r.url().endsWith('/diff?scope=' + scope));
     await page.select('[aria-label="Compare changes"]', scope);
-    if (response) assert.equal((await response).status(), 200);
+    if (response) assert.equal((await response).status(), 200, 'Compare ' + scope);
   }
   await show('.file-toggle');
   await click('.patch-file [title^="Comment on "]');
