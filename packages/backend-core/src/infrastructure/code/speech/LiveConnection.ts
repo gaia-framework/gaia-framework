@@ -157,11 +157,7 @@ export function liveConnection(
       ...(model.id === 'google:gemini-live-duplex-1' && { clientPacedAudio: true }),
       model: model.providerModel,
       voice,
-      instructions:
-        model.id === 'google:gemini-live-duplex-1'
-          ? instructions +
-            '\nCode requests require a read-back. Never claim work has started until a verified result says so. Say each read-back exactly as provided. Let the user say confirm instruction or cancel instruction.'
-          : instructions,
+      instructions,
       history: [],
       signal: controller.signal,
     },

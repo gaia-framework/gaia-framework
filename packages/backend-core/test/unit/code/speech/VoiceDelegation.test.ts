@@ -185,6 +185,11 @@ describe('Code voice delegation', () => {
       ['Code? Answer: Brief', 'Brief'],
       ['GAIA, Code. Answer: .env', '.env'],
       ['Code answer, -3', '-3'],
+      ['Code answer , Brief', 'Brief'],
+      ['GAIA, Code answer : .env', '.env'],
+      ['Code. Answer , -3', '-3'],
+      ['Code answer , London, UK', 'London, UK'],
+      ['Code answer ,csv', ',csv'],
       ['Code answer .gitignore', '.gitignore'],
     ])
       assert.deepEqual(voiceCommand(utterance), { kind: 'answer', value });

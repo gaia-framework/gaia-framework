@@ -651,6 +651,41 @@ describe('Managed Code session', function () {
     }
   });
 
+  it('withdraws conflicting spoken options until a fresh confirmation', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
+      const read = () => host.read('alice', row.id);
+      const call = new VoiceDelegation(host, 'alice', row.id, undefined, true);
+      const allowed = async () => {};
+      const say = (text: string) => call.handle(voiceCommand(text)!, 'receipt', allowed, allowed);
+
+      assert.equal(call.choiceRecovery('Answer.'), undefined);
+      call.observe(read());
+      const cursor = call.questionCursor();
+      assert.equal(call.choiceRecovery('Answer.'), 'prefix');
+      assert.match(call.offerDraft('Answer.', cursor), /option name/);
+      assert.equal(call.suggestedDraft('Event.'), 'Event');
+      assert.match(await say('Code answer Event'), /confirm instruction/);
+      assert.match(call.confirmationHint('Confirm.')!, /as one phrase/);
+      assert.equal(call.confirmationHint('Confirm instruction.'), undefined);
+      assert.equal(call.choiceRecovery('Event.'), undefined);
+      assert.equal(call.choiceRecovery('Local.'), 'conflict');
+      assert.match(call.offerDraft('Local.', cursor), /two different/);
+      assert.equal(call.confirmationHint('Confirm.'), undefined);
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+
+      assert.match(await say('Code answer Local'), /confirm instruction/);
+      assert.match(await say('Confirm instruction'), /Draft saved/);
+      assert.equal(read().question?.items?.[0].draft, 'Local');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+    } finally {
+      host.journal.close();
+    }
+  });
+
   it('binds duplex confirmations to the exact question and drafts the caller heard', async () => {
     const { host, tool } = groupFixture();
     try {

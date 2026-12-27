@@ -5,6 +5,60 @@ import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/me
 import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
 import { VoiceSession } from '../src/speech/VoiceSession.ts';
 import { inputLevel } from '../src/speech/Microphone.ts';
+import { exchangeFrame } from '../src/speech/exchangeFrame.ts';
+
+test('a brief outage retries only the identical exchange, then clears the reconnect notice', async () => {
+  const frame = { id: 'call', sequence: 17003, text: 'Code submit answers' };
+  const accepted = { ready: true, closed: false, events: [] };
+  const notices: boolean[] = [];
+  const errors = [new TypeError('Failed to fetch'), Object.assign(new Error(), { status: 503 })];
+  let sent = 0;
+
+  const api: Pick<CodeSpeechClient, 'exchange'> = {
+    async exchange(body) {
+      assert.equal(body, frame);
+      sent++;
+      if (errors.length) throw errors.shift();
+      return accepted;
+    },
+  };
+
+  const reply = await exchangeFrame(api, frame, new AbortController().signal, (value) => notices.push(value));
+  assert.equal(reply, accepted);
+  assert.equal(sent, 3);
+  assert.deepEqual(notices, [true, false]);
+});
+
+test('authorization, sequence, rate limit and closed-call errors are final', async () => {
+  for (const status of [400, 401, 403, 409, 410, 429]) {
+    const failure = Object.assign(new Error(), { status });
+    let sent = 0;
+    const api = new CodeSpeechClient(async () => {
+      sent++;
+      throw failure;
+    });
+
+    const frame = { id: 'call', sequence: 7, pcm: 'AAAA' };
+    await assert.rejects(exchangeFrame(api, frame, new AbortController().signal), failure);
+    assert.equal(sent, 1);
+  }
+});
+
+test('hangup during the retry delay cancels pending audio delivery', async () => {
+  const controller = new AbortController();
+  let sent = 0;
+  const api = new CodeSpeechClient(async () => {
+    sent++;
+    throw new DOMException('Timeout', 'TimeoutError');
+  });
+  const frame = { id: 'call', sequence: 8, pcm: 'AAAA' };
+
+  await assert.rejects(
+    exchangeFrame(api, frame, controller.signal, () => queueMicrotask(() => controller.abort())),
+    { name: 'AbortError' },
+  );
+  assert.equal(sent, 1);
+});
 
 test('microphone level measures a block without changing its audio or mistaking silence for speech', () => {
   assert.equal(inputLevel(new Int16Array()), 0);
@@ -18,6 +72,30 @@ test('microphone level measures a block without changing its audio or mistaking 
 
   assert.ok(level > 0 && level < inputLevel(Int16Array.of(2048, -2048)));
   assert.deepEqual(quiet, before);
+});
+
+test('mute followed by unmute invalidates an unacknowledged microphone frame', async () => {
+  const frame = { id: 'call', sequence: 34, pcm: 'AAAA' };
+  let generation = 1;
+  let sent = 0;
+  const api = new CodeSpeechClient(async () => {
+    sent++;
+    throw Object.assign(new Error(), { status: 502 });
+  });
+
+  await assert.rejects(
+    exchangeFrame(
+      api,
+      frame,
+      new AbortController().signal,
+      () => {
+        generation += 2;
+      },
+      () => generation === 1,
+    ),
+    { name: 'AbortError' },
+  );
+  assert.equal(sent, 1);
 });
 
 test('a lost microphone stays muted until requested and a delayed reopen cannot undo mute', async () => {

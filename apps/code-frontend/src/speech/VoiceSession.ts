@@ -6,11 +6,13 @@ import type {
 } from '@gaia-framework/code-preview-client';
 import { bytes } from './Preferences.ts';
 import { inputLevel, openMicrophone } from './Microphone.ts';
+import { exchangeFrame } from './exchangeFrame.ts';
 
 type Observer = {
   connected: () => void;
   microphoneLost: () => void;
   microphonePaused?: (paused: boolean) => void;
+  recovering?: (value: boolean) => void;
   inputLevel?: (level: number) => void;
   finishing: () => void;
   task: (id: string) => void;
@@ -187,12 +189,15 @@ export class VoiceSession {
       ? btoa(frames.map((frame) => String.fromCharCode(...new Uint8Array(frame.buffer))).join(''))
       : undefined;
     const frame = { id, sequence: this.sequence, pcm, text };
+    const input = this.generation;
     try {
-      const send = () => this.api.exchange(frame, AbortSignal.any([signal, AbortSignal.timeout(7500)]));
-      const result = await send().catch((error) => {
-        if (signal.aborted || (error.status && error.status < 500)) throw error;
-        return send();
-      });
+      const result = await exchangeFrame(
+        this.api,
+        frame,
+        signal,
+        this.observer.recovering,
+        () => this.generation === input,
+      );
       if (this.closed) return;
       this.sequence++;
       if (result.sessionId) this.observer.task(result.sessionId);
@@ -209,8 +214,12 @@ export class VoiceSession {
       }
       this.clock = window.setTimeout(() => void this.exchange(id), this.frames.length ? 0 : frameTime);
     } catch {
-      if (!this.closed)
-        this.finishPlayback('Voice connection lost. Check the task before repeating a command.');
+      if (this.closed) return;
+      this.finishPlayback(
+        pcm && input !== this.generation
+          ? 'The microphone changed while reconnecting. Check the task before starting another call.'
+          : 'Voice connection lost. Check the task before repeating a command.',
+      );
     }
   }
 

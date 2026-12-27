@@ -55,6 +55,7 @@ export function VoicePanel({
   const [state, status] = useState<'idle' | 'connecting' | 'live' | 'finishing'>('idle');
   const [muted, mute] = useState(false);
   const [paused, pause] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const meter = useRef<HTMLSpanElement>(null);
   const [openingMic, setOpeningMic] = useState(false);
   const textInput = useRef<HTMLInputElement>(null);
@@ -65,7 +66,9 @@ export function VoicePanel({
   const latest = useRef(finish);
   latest.current = finish;
   const live = state === 'live';
-  const listening = live && !muted && !paused;
+  const listening = live && !muted && !paused && !recovering;
+  const inputStatus = muted ? 'Muted' : paused ? 'Mic paused' : 'Listening';
+  const reconnectStatus = muted ? 'Reconnecting (muted)' : 'Reconnecting…';
   const idle = state === 'idle';
   const provider = choice && providerLabel(choice.provider);
   const model = choice && (modelName || choice.model);
@@ -112,6 +115,7 @@ export function VoicePanel({
     setPrompt(undefined);
     mute(false);
     pause(false);
+    setRecovering(false);
     status('connecting');
     let session: VoiceSession | undefined;
     try {
@@ -128,6 +132,7 @@ export function VoicePanel({
         },
         connected: () => status('live'),
         microphonePaused: pause,
+        recovering: setRecovering,
         inputLevel: (value) => {
           // Keep 10 Hz visual feedback out of the conversation render loop.
           meter.current?.style.setProperty('--level', value.toFixed(2));
@@ -254,11 +259,9 @@ export function VoicePanel({
             </span>
           )}
           {live
-            ? muted
-              ? 'Muted'
-              : paused
-                ? 'Mic paused'
-                : 'Listening'
+            ? recovering
+              ? reconnectStatus
+              : inputStatus
             : idle
               ? pending
                 ? 'Loading voices…'

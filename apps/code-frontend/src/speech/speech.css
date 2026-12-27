@@ -408,7 +408,11 @@
   flex-wrap: wrap;
 }
 .studio .call-bar > span {
-  margin-inline-end: auto;
+  /* Wrap the status before moving a single call control onto another row. */
+  flex: 1 1 5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   color: var(--hint);
   display: inline-flex;
   gap: 7px;
@@ -512,6 +516,11 @@
     gap: 4px;
   }
 
+  .studio .call-bar > span {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
   .studio .call-bar .end-call span {
     display: none;
   }
@@ -601,7 +610,8 @@
 @media (min-width: 520px) and (max-height: 480px) {
   .studio .question-dialog .call-panel:has(.voice-text) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* Reserve room for the status and all four controls, including on touch screens. */
+    grid-template-columns: minmax(0, 1fr) minmax(17.5rem, auto);
     align-items: center;
     column-gap: 12px;
   }
@@ -621,5 +631,11 @@
 
   .studio .question-dialog .call-bar .end-call span {
     display: none;
+  }
+
+  .studio .question-dialog .call-bar button.end-call {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
   }
 }

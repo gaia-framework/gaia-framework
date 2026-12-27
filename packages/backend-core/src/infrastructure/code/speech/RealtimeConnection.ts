@@ -72,8 +72,9 @@ function configuration(
         realtimeInputConfig: {
           automaticActivityDetection: {
             // Vertex can discard a short, standalone choice after a pause.
-            // Keep it in the same utterance during delegated Code calls.
-            silenceDurationMs: delegate && provider === 'vertex' ? 5600 : 1100,
+            // Leave room for a five-second thinking pause followed by a
+            // short word and its detection latency on a delegated call.
+            silenceDurationMs: delegate && provider === 'vertex' ? 6800 : 1100,
             ...(delegate && { prefixPaddingMs: 650 }),
             ...(delegate && provider === 'vertex' && { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH' }),
           },

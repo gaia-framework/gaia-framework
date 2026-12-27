@@ -12,6 +12,7 @@ import { maxClip, ReplyAudio } from './ReplyAudio.js';
 import {
   clippedSubmit,
   needsVoiceRetry,
+  unclearConfirmation,
   unclearDecision,
   unclearNavigation,
   voiceCommand,
@@ -37,7 +38,13 @@ export class VoiceCall implements AudioSink {
   private buffered = 0;
   private readonly recording = new ReplyAudio();
   private previous?: { sequence: number; fingerprint: string; response: Batch };
-  private commands: Array<{ id: string; text: string; cursor: number; delayed: boolean }> = [];
+  private commands: Array<{
+    id: string;
+    text: string;
+    cursor: number;
+    delayed: boolean;
+    recheckChoice: boolean;
+  }> = [];
   private observing = 0;
   private archiving = 0;
   private busy = false;
@@ -49,7 +56,11 @@ export class VoiceCall implements AudioSink {
   }
 
   canOfferDraft(text: string) {
-    return !!this.delegation?.suggestedDraft(text);
+    return !!(
+      this.delegation?.confirmationHint(text) ||
+      this.delegation?.choiceRecovery(text) ||
+      this.delegation?.suggestedDraft(text)
+    );
   }
 
   questionCursor() {
@@ -90,7 +101,7 @@ export class VoiceCall implements AudioSink {
     if (!bridge || this.done || !this.connected || this.busy) return;
     this.busy = true;
     try {
-      for (const { id, text, cursor, delayed } of this.commands.splice(0)) {
+      for (const { id, text, cursor, delayed, recheckChoice } of this.commands.splice(0)) {
         const command = voiceCommand(text);
         if (this.done) continue;
         if (delayed && command?.kind === 'answer') {
@@ -98,8 +109,11 @@ export class VoiceCall implements AudioSink {
           continue;
         }
         if (!command) {
+          if (recheckChoice && (cursor !== bridge.questionCursor() || !this.canOfferDraft(text))) continue;
           if (clippedSubmit(text)) {
             this.announce(bridge.offerSubmission(cursor));
+          } else if (unclearConfirmation(text)) {
+            this.announce(bridge.confirmationHint(text) ?? 'No current instruction to confirm.');
           } else if (unclearNavigation(text)) {
             this.announce(
               'Nothing changed. Start with Code, then say skip question, next question or previous question.',
@@ -195,19 +209,23 @@ export class VoiceCall implements AudioSink {
       at: new Date(timing?.at ?? Date.now()).toISOString(),
       clip: !!pcm,
     };
-    if (
-      speaker === 'user' &&
-      !timing?.archiveOnly &&
-      this.delegation &&
-      (voiceCommand(message.text) || needsVoiceRetry(message.text) || this.canOfferDraft(message.text))
-    ) {
-      const paused = timing?.pausedAnswerCursor;
-      this.commands.push({
-        id: message.id,
-        text: message.text,
-        cursor: paused ?? this.delegation.questionCursor(),
-        delayed: paused !== undefined,
-      });
+    if (speaker === 'user' && !timing?.archiveOnly && this.delegation) {
+      const actionable =
+        voiceCommand(message.text) || needsVoiceRetry(message.text) || this.canOfferDraft(message.text);
+      // A prefix and the option can both arrive between two exchanges.
+      // Re-evaluate the latter after the prefix, only on the same question.
+      const recheckChoice =
+        !actionable && this.commands.length > 0 && this.delegation.matchesOption(message.text);
+      if (actionable || recheckChoice) {
+        const paused = timing?.pausedAnswerCursor;
+        this.commands.push({
+          id: message.id,
+          text: message.text,
+          cursor: paused ?? this.delegation.questionCursor(),
+          delayed: paused !== undefined,
+          recheckChoice,
+        });
+      }
     }
     this.archiving += pcm?.length ?? 0;
     if (this.archiving > maxClip * 2) return this.end(true);

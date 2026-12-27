@@ -33,7 +33,11 @@ export function voiceCommand(text: string): Command | undefined {
     return { kind: confirmation[1].toLowerCase() === 'confirm' ? 'confirm' : 'cancel', value: '' };
   // Some providers insert a sentence break after "Code". Accept it only
   // for answers. Keep leading minus signs and dotfiles in the reply.
-  const normalized = input.replace(/^(?:gaia[\s,]+)?code[.?]\s+(?=answer\b)/i, 'Code ');
+  // A pause can split the separator into its own caption ("Code answer , Brief").
+  // Only normalize the delimiter at the answer boundary, never the answer itself.
+  const normalized = input
+    .replace(/^(?:gaia[\s,]+)?code[.?]\s+(?=answer\b)/i, 'Code ')
+    .replace(/^((?:gaia[\s,]+)?code[\s,:-]+answer)\s+[,:]\s+/i, '$1 ');
   const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-](.+)$/is.exec(normalized);
   if (command && /[^\s,:.!?-]/.test(command[2]))
     return { kind: command[1].toLowerCase() === 'task' ? 'task' : 'answer', value: command[2].trim() };
@@ -57,6 +61,14 @@ export function voiceCommand(text: string): Command | undefined {
 export function unclearDecision(text: string) {
   return (
     /^(?:I\s+)?(?:approved?|reject(?:ed)?)[\s,.:]+[a-z]+(?:[\s,.:]+[a-z]+)?[.!?]?$/i.test(text.trim()) &&
+    !voiceCommand(text)
+  );
+}
+
+// A fragmented confirmation is a request to clarify, never consent.
+export function unclearConfirmation(text: string) {
+  return (
+    /^(?:confirm|cancel)(?:[\s,.?!]+(?:[a-z]+[\s,.?!]+){0,2}instructions?)?[.!?]?$/i.test(text.trim()) &&
     !voiceCommand(text)
   );
 }
@@ -198,6 +210,38 @@ export class VoiceDelegation {
     return this.questions.cursor;
   }
 
+  matchesOption(text: string) {
+    return !!this.questions.matchChoice(text);
+  }
+
+  confirmationHint(text: string) {
+    const offer = this.proposed;
+    if (
+      !offer ||
+      offer.expires <= Date.now() ||
+      offer.cursor !== this.questionCursor() ||
+      this.pending ||
+      !unclearConfirmation(text)
+    )
+      return;
+    return 'Nothing confirmed. Say “confirm instruction” or “cancel instruction” as one phrase.';
+  }
+
+  // A long pause can produce two separate captions. A bare "answer" is
+  // never a command. A different option cannot replace a pending read-back.
+  choiceRecovery(text: string) {
+    if (this.pending || !this.questions.hasOptions) return;
+    const offer = this.proposed;
+    if (!offer || offer.expires <= Date.now()) {
+      if (/^answer[.,:]?$/i.test(text.trim())) return 'prefix';
+      return;
+    }
+    if (offer.instruction.kind !== 'answer' || offer.cursor !== this.questionCursor()) return;
+    const heard = this.questions.matchChoice(text);
+    const previous = this.questions.matchChoice(offer.instruction.value);
+    if (heard && previous && heard !== previous) return 'conflict';
+  }
+
   // A clipped command is never enough to infer an answer. Offer a short
   // recovery window for one exact option on this question only.
   missingReply(text: string, cursor: number) {
@@ -269,6 +313,15 @@ export class VoiceDelegation {
   }
 
   offerDraft(text: string, cursor: number, delayed = false) {
+    const recovery = !delayed && this.choiceRecovery(text);
+    if (recovery && cursor === this.questionCursor()) {
+      this.proposed = undefined;
+      this.missingAnswer = { cursor, expires: Date.now() + 30_000 };
+      return recovery === 'conflict'
+        ? 'No draft saved. I heard two different choices. Say just the option name or choose on screen.'
+        : 'I missed the reply. Say just the option name, or type your answer on screen.';
+    }
+
     let value = this.suggestedDraft(text);
     if (delayed) {
       const command = voiceCommand(text);
@@ -402,8 +455,8 @@ export class VoiceDelegation {
       this.confirmInput &&
       (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit')
     ) {
-      // Duplex can drop the beginning or end of a phrase. Never dispatch its
-      // transcript on the same utterance, even in an Auto session.
+      // Some Live models drop or fill in words during long pauses. Never
+      // dispatch their transcript on the same utterance, even in Auto mode.
       this.proposed = undefined;
       const row = this.task ? this.host.read(this.owner, this.task) : undefined;
       if (input.kind !== 'task' && (!row?.question || row.question.id !== this.questionId)) {

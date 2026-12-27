@@ -32,6 +32,39 @@ describe('Code voice exchange', () => {
     assert.match(device.notify.firstCall.args[0], /Nothing changed/);
   });
 
+  it('offers a read-back when two separate captions arrive in one exchange', async () => {
+    const bridge = sinon.createStubInstance(VoiceDelegation);
+    bridge.questionCursor.returns(2);
+    bridge.matchesOption.withArgs('Brief.').returns(true);
+    bridge.choiceRecovery.withArgs('Answer.').returns('prefix');
+    bridge.offerDraft.withArgs('Answer.', 2).callsFake(() => {
+      bridge.suggestedDraft.withArgs('Brief.').returns('Brief');
+      return 'Say the option.';
+    });
+    bridge.offerDraft.withArgs('Brief.', 2).returns('Please confirm.');
+    const device = connect(bridge);
+    call.ready();
+    call.transcript('user', 'Answer.');
+    call.transcript('user', 'Brief.');
+    await call.update(allowed, allowed, unexpectedRead);
+    sinon.assert.calledTwice(bridge.offerDraft);
+    sinon.assert.notCalled(bridge.handle);
+    assert.equal(device.notify.lastCall.args[0], 'Please confirm.');
+  });
+
+  it('requests clarification for broken confirmation captions without confirming', async () => {
+    const bridge = sinon.createStubInstance(VoiceDelegation);
+    const hint = 'Nothing confirmed. Say “confirm instruction” or “cancel instruction” as one phrase.';
+    bridge.confirmationHint.withArgs('Confirm. Firm instruction.').returns(hint);
+    const device = connect(bridge);
+    call.ready();
+    call.transcript('user', 'Confirm. Firm instruction.');
+    call.transcript('assistant', 'Confirm instruction.');
+    await call.update(allowed, allowed, unexpectedRead);
+    sinon.assert.notCalled(bridge.handle);
+    sinon.assert.calledOnceWithExactly(device.notify, hint);
+  });
+
   it('keeps three hours of muted heartbeats alive and expires an abandoned call', () => {
     const clock = sinon.useFakeTimers();
     try {

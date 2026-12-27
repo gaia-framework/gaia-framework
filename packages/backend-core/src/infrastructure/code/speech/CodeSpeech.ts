@@ -30,7 +30,7 @@ export function isSpeechRoute(path: string) {
   return operations.has(path);
 }
 
-export function callInstructions(task?: Task, delegate = false, duplex = false) {
+export function callInstructions(task?: Task, delegate = false, duplex = false, readback = duplex) {
   const context = task?.history
     .slice(-6)
     .map(({ prompt, summary }) => ({ question: prompt.slice(0, 1500), answer: summary?.slice(0, 3000) }));
@@ -40,6 +40,11 @@ export function callInstructions(task?: Task, delegate = false, duplex = false) 
     delegate
       ? 'The Code server independently processes finalized commands starting with Code and specific approval phrases. Wait for its receipt. Never claim work started or a decision succeeded yourself. For changes or follow-ups say Code task followed by instructions. Code answer replies to one question. For grouped questions, Code answer or Code skip question saves one draft. Code next question, Code previous question and Code question followed by a number navigate. Code review answers reads drafts. Only Code submit answers sends them together. Never ask for an approval phrase except when announcing the verified receipt.'
       : 'You have no tools. Do not claim to change code, start work, publish or approve anything.',
+    ...(delegate && readback
+      ? [
+          'Read each Code confirmation request exactly once. Say the full phrases “confirm instruction” and “cancel instruction”. Never shorten these to one word. Wait for a verified receipt before saying a draft was saved, answers were sent, or work started.',
+        ]
+      : []),
     ...(delegate && duplex
       ? [
           'For every utterance starting with Code, including Code repeat question, Code answer, Code skip question, Code review answers and Code submit answers, call gaia_task immediately before speaking. Do the same for confirm instruction and cancel instruction.',
@@ -233,11 +238,13 @@ export class CodeSpeech {
     const models = services.catalog.list();
     validateChoice(callOptions(models), selection);
     const model = models.find((m) => m.provider === selection.provider && m.id === selection.model)!;
+    const duplex = model.id === 'google:gemini-live-duplex-1';
+    const requireReadback = duplex || model.id === 'openai:gpt-live-1.1';
     const delegation =
       body.delegate === true
-        ? new VoiceDelegation(this.host, owner, id, newTask, model.id === 'google:gemini-live-duplex-1')
+        ? new VoiceDelegation(this.host, owner, id, newTask, requireReadback)
         : undefined;
-    const instructions = callInstructions(task, !!delegation, model.id === 'google:gemini-live-duplex-1');
+    const instructions = callInstructions(task, !!delegation, duplex, requireReadback);
     const previous = this.calls.get(device);
     requireCode(!previous || previous.closed, 'Finish the current call first.', 409);
     this.disconnect(device);
