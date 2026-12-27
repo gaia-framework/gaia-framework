@@ -215,6 +215,39 @@
 
 /* On a short screen, keep the question above one shared row of controls.
    Leave the separate approval switch on its own line when it is present. */
+@media (max-height: 420px) and (min-width: 320px) {
+  .studio .group-dialog:has(.call-panel) .question-group:not(:has(.request-switch)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 2px 4px;
+    padding: 4px 8px;
+  }
+
+  .studio .group-dialog:has(.call-panel) .question-group:not(:has(.request-switch)) .group-body {
+    grid-area: 1 / 1 / 2 / -1;
+    gap: 6px;
+  }
+
+  .studio .group-dialog .question-group :is(.group-footer, .group-toolbar) {
+    gap: 4px;
+  }
+
+  .studio .group-dialog .question-group .group-footer button {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-height: 420px) and (max-width: 420px) {
+  .studio .group-dialog .question-group:not(:has(.request-switch)) .group-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 @media (max-height: 380px) {
   @container conversation (min-width: 310px) {
     .studio main > .agent-question.question-group:not(:has(.request-switch)) {

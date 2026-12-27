@@ -7,3 +7,5 @@ Add opt-in read aloud, voice calls, task-scoped transcript and recording playbac
 Fix an issue where the regular Assistant could accept a typed question during a GPT Live 1.2 WebSocket call without speaking the reviewed answer.
 
 Recover incomplete spoken answers to grouped questions with an explicit read-back, and prevent Google Duplex calls from falling behind when the client schedules audio playback. Update voice media workers before the API gateway to accept the optional playback setting.
+
+Keep Code calls connected after individual recognition failures, bind delayed answers to the original question and read Azure confirmation prompts separately from chat history. Delegated Vertex calls wait longer for short spoken answers after pauses.

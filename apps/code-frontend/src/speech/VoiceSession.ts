@@ -4,10 +4,11 @@ import type {
   VoiceChoice,
   VoiceTarget,
 } from '@gaia-framework/code-preview-client';
-import { bytes } from './Preferences';
+import { bytes } from './Preferences.ts';
 
 type Observer = {
   connected: () => void;
+  microphoneLost: () => void;
   finishing: () => void;
   task: (id: string) => void;
   line: (message: CallLine) => void;
@@ -17,6 +18,8 @@ type Observer = {
 const frameTime = 100;
 
 export class VoiceSession {
+  private readonly api: CodeSpeechClient;
+  private readonly observer: Observer;
   private readonly context = new AudioContext({ sampleRate: 24000 });
   private readonly controller = new AbortController();
   private readonly sources = new Set<AudioBufferSourceNode>();
@@ -33,10 +36,10 @@ export class VoiceSession {
   private ending?: string;
   private generation = 0;
 
-  constructor(
-    private readonly api: CodeSpeechClient,
-    private readonly observer: Observer,
-  ) {}
+  constructor(api: CodeSpeechClient, observer: Observer) {
+    this.api = api;
+    this.observer = observer;
+  }
 
   async begin(target: { sessionId: string } | { newTask: VoiceTarget }, choice: VoiceChoice) {
     await this.context.resume();
@@ -64,6 +67,8 @@ export class VoiceSession {
   async unmute() {
     if (this.closed || this.ending || this.stream) return;
     const generation = ++this.generation;
+    if (this.context.state !== 'running') await this.context.resume();
+    if (this.closed || this.generation !== generation) return;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
     });
@@ -72,10 +77,14 @@ export class VoiceSession {
       return;
     }
     this.stream = stream;
-    for (const track of stream.getTracks())
+    for (const track of stream.getTracks()) {
       track.onended = () => {
-        if (this.stream === stream) this.fail('Your microphone disconnected.');
+        if (this.stream !== stream || this.closed || this.ending) return;
+        // Never switch to a different microphone without explicit unmute.
+        this.mute();
+        this.observer.microphoneLost();
       };
+    }
     this.mic = this.context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(this.context, 'code-microphone', { numberOfOutputs: 0 });
     this.capture = node;
@@ -90,10 +99,14 @@ export class VoiceSession {
 
   mute() {
     this.generation++;
-    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
     this.stream = undefined;
     this.mic?.disconnect();
     this.mic = undefined;
+    if (this.capture) this.capture.port.onmessage = null;
     this.capture?.port.postMessage('stop');
     this.capture?.port.close();
     this.capture?.disconnect();

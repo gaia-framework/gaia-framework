@@ -14,6 +14,8 @@ During a call, say **Code answer** followed by a reply, or **Code skip question*
 
 If a tool also needs a decision, use **View question** and **View approval** to switch between the two requests. Your unfinished reply stays in the question field while you review the action. Sending a reply leaves the tool approval pending.
 
+If your microphone disconnects, the call stays open and muted. Choose your microphone in the browser and press **Unmute**, or continue typing. Check the task status before repeating a command. A request to confirm a draft means GAIA is waiting for your decision.
+
 If work has already finished, a reply starts a follow-up in the same checkout. If work is still active, the agent can read the answer during its current turn. An unread reply runs as a follow-up after successful verification. A reply never approves a debugger, a commit or publication. Stopping or interrupting the task cancels pending work.
 
 Right-click a task or use its **…** button to rename, move, pin or archive it. Right-click a project name to rename or pin the project. Renaming a task preserves the original instructions and archive status.

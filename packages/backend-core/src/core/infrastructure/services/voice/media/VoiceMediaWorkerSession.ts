@@ -4,47 +4,71 @@ import { liveVideoH264 } from '../../../../../shared/utils/voice/LiveVideoH264.j
 import { liveVideoJpeg } from '../../../../../shared/utils/voice/LiveVideoJpeg.js';
 import type WebSocket from 'ws';
 import type { VoiceConnectionObserver } from '../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
-import { voiceContextKinds, type VoiceProviderConnection, type VoiceProviderEvent, type VoiceProviderStart } from '../../../../domain/ports/speech/VoiceProvider.js';
-import { decodeVoiceMediaFrame, encodeVoiceMediaFrame } from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
+import {
+  voiceContextKinds,
+  type VoiceProviderConnection,
+  type VoiceProviderEvent,
+  type VoiceProviderStart,
+} from '../../../../domain/ports/speech/VoiceProvider.js';
+import {
+  decodeVoiceMediaFrame,
+  encodeVoiceMediaFrame,
+} from '../../../../../shared/utils/voice/VoiceMediaFrame.js';
 import { z } from 'zod';
 import { AZURE_LIVE_ID } from '../../../ai/llm/providers/azure/live/AzureLiveConfig.js';
 import { FAMILIAR_LIVE_MODEL } from '../../../ai/llm/providers/familiar/live/FamiliarLiveConfig.js';
 import { OPENAI_LIVE_MODELS } from '../../../ai/llm/providers/openai/live/OpenAILiveConfig.js';
 
-export const MediaAdmissionSchema = z.object({
-  version: z.literal(1),
-  type: z.literal('start'),
-  sessionId: z.string().uuid(),
-  userId: z.string().min(1),
-  ownerId: z.string().min(1),
-  epoch: z.number().int().positive(),
-  generation: z.number().int().positive(),
-  model: z.enum([...OPENAI_LIVE_MODELS, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, META_LIVE_MODEL, ...GOOGLE_LIVE_MODELS]),
-  voice: z.string().min(1).max(100),
-  instructions: z.string().max(100000),
-  clientPacedAudio: z.literal(true).optional(),
-  responsesPlan: z.object({
-    model: z.string().min(1),
-    instructions: z.string(),
-    functions: z.array(z.object({
-      name: z.string().min(1), description: z.string(),
-      parameters: z.looseObject({
-        type: z.literal('object'),
-        properties: z.record(z.string(), z.looseObject({}))
-      }).or(z.object({}).strict()).optional()
-    }))
-  }).optional(),
-  history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(40000) })).max(128),
-  transport: z.enum(['websocket', 'webrtc']).default('websocket'),
-  mediaGeneration: z.number().int().positive().default(1),
-}).strict();
+export const MediaAdmissionSchema = z
+  .object({
+    version: z.literal(1),
+    type: z.literal('start'),
+    sessionId: z.string().uuid(),
+    userId: z.string().min(1),
+    ownerId: z.string().min(1),
+    epoch: z.number().int().positive(),
+    generation: z.number().int().positive(),
+    model: z.enum([
+      ...OPENAI_LIVE_MODELS,
+      FAMILIAR_LIVE_MODEL,
+      AZURE_LIVE_ID,
+      META_LIVE_MODEL,
+      ...GOOGLE_LIVE_MODELS,
+    ]),
+    voice: z.string().min(1).max(100),
+    instructions: z.string().max(100000),
+    clientPacedAudio: z.literal(true).optional(),
+    responsesPlan: z
+      .object({
+        model: z.string().min(1),
+        instructions: z.string(),
+        functions: z.array(
+          z.object({
+            name: z.string().min(1),
+            description: z.string(),
+            parameters: z
+              .looseObject({
+                type: z.literal('object'),
+                properties: z.record(z.string(), z.looseObject({})),
+              })
+              .or(z.object({}).strict())
+              .optional(),
+          }),
+        ),
+      })
+      .optional(),
+    history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(40000) })).max(128),
+    transport: z.enum(['websocket', 'webrtc']).default('websocket'),
+    mediaGeneration: z.number().int().positive().default(1),
+  })
+  .strict();
 
 export type MediaAdmission = z.infer<typeof MediaAdmissionSchema> & { channelId?: string };
 
 export type MediaProviderFactory = (
   input: VoiceProviderStart,
   receive: (event: VoiceProviderEvent) => void,
-  admission: MediaAdmission
+  admission: MediaAdmission,
 ) => VoiceProviderConnection | Promise<VoiceProviderConnection>;
 
 const command = z.discriminatedUnion('type', [
@@ -54,7 +78,11 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('close') }),
   z.object({ type: z.literal('media_ready'), mediaGeneration: z.number().int().positive() }),
   z.object({ type: z.literal('output'), muted: z.boolean() }),
-  z.object({ type: z.literal('recording'), enabled: z.boolean(), discardBeforeSequence: z.number().int().nonnegative() }),
+  z.object({
+    type: z.literal('recording'),
+    enabled: z.boolean(),
+    discardBeforeSequence: z.number().int().nonnegative(),
+  }),
   z.object({
     type: z.literal('projected'),
     entry: z.object({
@@ -68,26 +96,28 @@ const command = z.discriminatedUnion('type', [
       text: z.string().max(100000),
       startMs: z.number().nonnegative(),
       endMs: z.number().nonnegative(),
-      partial: z.boolean()
-    })
+      partial: z.boolean(),
+    }),
   }),
   z.object({
     type: z.literal('mute'),
     muted: z.boolean(),
     id: z.string().min(1).max(128),
-    discardBeforeSequence: z.number().int().nonnegative()
+    discardBeforeSequence: z.number().int().nonnegative(),
   }),
   z.object({
     type: z.literal('context'),
     kind: z.enum(voiceContextKinds),
-    announcement: z.object({
-      task: z.string().min(1).max(128),
-      speech: z.string().min(1).max(500),
-      rejected: z.boolean().optional(),
-    }).optional(),
+    announcement: z
+      .object({
+        task: z.string().min(1).max(128),
+        speech: z.string().min(1).max(500),
+        rejected: z.boolean().optional(),
+      })
+      .optional(),
     content: z.string().max(16000),
     delegationId: z.string().max(128).nullable(),
-    id: z.string().min(1).max(128)
+    id: z.string().min(1).max(128),
   }),
 ]);
 
@@ -112,21 +142,25 @@ export class VoiceMediaWorkerSession {
     private readonly authorize: (admission: MediaAdmission) => Promise<boolean>,
     private readonly retired: () => void,
     private readonly failed?: (code: string) => void,
-    private readonly observe?: VoiceConnectionObserver
+    private readonly observe?: VoiceConnectionObserver,
   ) {
     this.leaseTimer = setInterval(() => this.checkLease(), 1000);
   }
 
   async start(factory: MediaProviderFactory): Promise<void> {
-    const provider = await factory({
-      model: this.admission.model,
-      voice: this.admission.voice,
-      instructions: this.admission.instructions,
-      history: this.admission.history,
-      ...(this.admission.clientPacedAudio && { clientPacedAudio: true }),
-      responsesPlan: this.admission.responsesPlan,
-      signal: this.abort.signal
-    }, event => this.deliver(event), this.admission);
+    const provider = await factory(
+      {
+        model: this.admission.model,
+        voice: this.admission.voice,
+        instructions: this.admission.instructions,
+        history: this.admission.history,
+        ...(this.admission.clientPacedAudio && { clientPacedAudio: true }),
+        responsesPlan: this.admission.responsesPlan,
+        signal: this.abort.signal,
+      },
+      (event) => this.deliver(event),
+      this.admission,
+    );
 
     if (this.closed || this.closing) {
       await provider.close();
@@ -138,8 +172,7 @@ export class VoiceMediaWorkerSession {
   }
 
   receiveAudio(bytes: Uint8Array): void {
-    if (this.closed || this.closing)
-      return;
+    if (this.closed || this.closing) return;
 
     const frame = decodeVoiceMediaFrame(bytes);
 
@@ -148,15 +181,13 @@ export class VoiceMediaWorkerSession {
 
     this.inputSequence = frame.sequence;
 
-    if (frame.sequence >= this.minimumInputSequence)
-      this.provider?.appendAudio(frame.pcm);
+    if (frame.sequence >= this.minimumInputSequence) this.provider?.appendAudio(frame.pcm);
   }
 
   receiveControl(value: unknown): void {
     const input = command.parse(value);
 
-    if (this.closed || this.closing)
-      return;
+    if (this.closed || this.closing) return;
 
     switch (input.type) {
       case 'h264':
@@ -189,14 +220,19 @@ export class VoiceMediaWorkerSession {
         this.provider?.setMicrophoneMuted(input.muted, input.id);
         break;
       case 'context':
-        this.provider?.appendContext(input.kind, input.content, input.delegationId, input.id, input.announcement);
+        this.provider?.appendContext(
+          input.kind,
+          input.content,
+          input.delegationId,
+          input.id,
+          input.announcement,
+        );
         break;
     }
   }
 
   private deliver(event: VoiceProviderEvent): void {
-    if (this.closed)
-      return;
+    if (this.closed) return;
 
     if (event.type === 'audio' || event.type === 'archive_audio') {
       if (this.audio.readyState !== 1 || this.audio.bufferedAmount > 24000) {
@@ -204,27 +240,27 @@ export class VoiceMediaWorkerSession {
           type: 'audio_discarded',
           samples: event.pcm.byteLength / 2,
           direction: 'output',
-          reason: 'worker_channel_overload'
+          reason: 'worker_channel_overload',
         });
 
         return;
       }
 
-      this.audio.send(encodeVoiceMediaFrame({
-        kind: event.type === 'audio' ? 'output' : 'archive',
-        sequence: this.sequence++,
-        startMs: event.type === 'archive_audio' ? event.startMs : 0,
-        endMs: event.type === 'archive_audio' ? event.endMs : 0,
-        pcm: event.pcm
-      }));
-    } else
-      this.send(event);
+      this.audio.send(
+        encodeVoiceMediaFrame({
+          kind: event.type === 'audio' ? 'output' : 'archive',
+          sequence: this.sequence++,
+          startMs: event.type === 'archive_audio' ? event.startMs : 0,
+          endMs: event.type === 'archive_audio' ? event.endMs : 0,
+          pcm: event.pcm,
+        }),
+      );
+    } else this.send(event);
   }
 
   private send(event: VoiceProviderEvent): void {
     // A newer snapshot replaces this one. Never skip clears or durable events.
-    if (event.type === 'caption_preview' && event.text && this.control.bufferedAmount > 8192)
-      return;
+    if (event.type === 'caption_preview' && event.text && this.control.bufferedAmount > 8192) return;
 
     if (this.control.readyState !== 1 || this.control.bufferedAmount > 65536) {
       void this.close();
@@ -236,8 +272,7 @@ export class VoiceMediaWorkerSession {
   }
 
   private checkLease(): void {
-    if (this.closed || this.closing)
-      return;
+    if (this.closed || this.closing) return;
 
     const now = performance.now();
 
@@ -248,32 +283,35 @@ export class VoiceMediaWorkerSession {
       return;
     }
 
-    if (this.checking || now - this.lastCheck < 4000)
-      return;
+    if (this.checking || now - this.lastCheck < 4000) return;
 
     this.checking = true;
     this.lastCheck = now;
-    void this.authorize(this.admission).then(allowed => {
-      if (!allowed && !this.closed && !this.closing) {
-        this.observe?.('voice.worker.lease', { status: 'denied', elapsedMs: performance.now() - now });
-        void this.close();
-      }
-    })
+    void this.authorize(this.admission)
+      .then((allowed) => {
+        if (!allowed && !this.closed && !this.closing) {
+          this.observe?.('voice.worker.lease', { status: 'denied', elapsedMs: performance.now() - now });
+          void this.close();
+        }
+      })
       .catch(() => {
         if (!this.closed && !this.closing)
           this.observe?.('voice.worker.lease', { status: 'error', elapsedMs: performance.now() - now });
 
         return this.close();
-      }).finally(() => {
+      })
+      .finally(() => {
         this.checking = false;
       });
   }
 
   close(): Promise<void> {
-    this.closing ??= Promise.resolve().then(() => this.stop()).catch(() => {
-      // Every call site shares cleanup; detached socket callbacks must never reject globally.
-      this.failed?.('voice_media_finalization_deferred');
-    });
+    this.closing ??= Promise.resolve()
+      .then(() => this.stop())
+      .catch(() => {
+        // Every call site shares cleanup; detached socket callbacks must never reject globally.
+        this.failed?.('voice_media_finalization_deferred');
+      });
 
     return this.closing;
   }
@@ -283,8 +321,7 @@ export class VoiceMediaWorkerSession {
 
     try {
       await this.provider?.close();
-    }
-    finally {
+    } finally {
       this.closed = true;
       this.abort.abort();
       this.provider = undefined;

@@ -4,7 +4,11 @@ import type { ClientEvent, ServerEvent } from '@google/genai-live-types';
 import WebSocket from 'ws';
 import type { VoiceConnectionObserver } from '../../../../../../application/services/voice/session/VoiceConnectionDiagnostics.js';
 import type {
-  VoiceContextKind, VoiceTaskAnnouncement, VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart,
+  VoiceContextKind,
+  VoiceTaskAnnouncement,
+  VoiceProviderConnection,
+  VoiceProviderEvent,
+  VoiceProviderStart,
 } from '../../../../../../domain/ports/speech/VoiceProvider.js';
 import { GoogleLiveAudio, GoogleLiveAudioError } from './GoogleLiveAudio.js';
 import { createGoogleInteraction, GoogleLiveTasks, type Delivery } from './GoogleLiveTasks.js';
@@ -18,7 +22,9 @@ interface Settings {
 
 type Caption = { speaker: 'user' | 'assistant'; at: number; text: string };
 type PendingQuestion = { prompt: string; rejected: boolean; tail?: { channel: Caption; until: number } };
-type WireEvent = ServerEvent & { usage?: { total_audio_seconds?: number; total_audio_video_seconds?: number } };
+type WireEvent = ServerEvent & {
+  usage?: { total_audio_seconds?: number; total_audio_video_seconds?: number };
+};
 
 function connect(key: string): WebSocket {
   return new WebSocket('wss://generativelanguage.googleapis.com/v1beta/interactions/live', {
@@ -38,10 +44,12 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   private readonly captions = new Map<string, Caption>();
   private readonly deferred: Array<{ event: ClientEvent; delivery?: Delivery }> = [];
   private resolveClose!: () => void;
-  private readonly done = new Promise<void>(resolve => {
+  private readonly done = new Promise<void>((resolve) => {
     this.resolveClose = resolve;
   });
-  private readonly abort = () => { void this.close(); };
+  private readonly abort = () => {
+    void this.close();
+  };
   private startup?: NodeJS.Timeout;
   private clock?: NodeJS.Timeout;
   private shutdown?: NodeJS.Timeout;
@@ -66,26 +74,33 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
     this.duplex = input.model === 'gemini-live-duplex-1';
     this.audio = new GoogleLiveAudio(
       receive,
-      data => this.send({ event_type: 'input.audio.append', data }),
+      (data) => this.send({ event_type: 'input.audio.append', data }),
       this.duplex && input.clientPacedAudio,
     );
-    this.tasks = new GoogleLiveTasks(this.duplex, (event, id) => this.send(event, id), receive,
-      () => this.clearQuestion());
+    this.tasks = new GoogleLiveTasks(
+      this.duplex,
+      (event, id) => this.send(event, id),
+      receive,
+      () => this.clearQuestion(),
+    );
     input.signal.addEventListener('abort', this.abort, { once: true });
     this.start();
   }
 
   private start(): void {
-    const socket = this.socket = this.open(this.settings.key);
+    const socket = (this.socket = this.open(this.settings.key));
     this.startup = setTimeout(() => this.fail('timeout', true), 18_000);
 
     socket.once('open', () => {
       if (this.closing || this.finished || socket !== this.socket) return;
 
-      this.send(this.id ? { event_type: 'interaction.connect', id: this.id }
-        : createGoogleInteraction(this.input, this.settings.thinking ?? 'low'));
+      this.send(
+        this.id
+          ? { event_type: 'interaction.connect', id: this.id }
+          : createGoogleInteraction(this.input, this.settings.thinking ?? 'low'),
+      );
     });
-    socket.on('message', raw => {
+    socket.on('message', (raw) => {
       if (this.finished || socket !== this.socket) return;
 
       try {
@@ -95,21 +110,21 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
           this.handle(event);
         }
       } catch (error) {
-        if (error instanceof GoogleLiveAudioError)
-          this.fail(error.reason, error.reason === 'audio_backlog');
-        else
-          this.fail('invalid_event');
+        if (error instanceof GoogleLiveAudioError) this.fail(error.reason, error.reason === 'audio_backlog');
+        else this.fail('invalid_event');
       }
     });
     socket.on('error', () => {
       if (socket === this.socket && !this.closing) this.fail('connection', true);
     });
-    socket.once('close', code => {
+    socket.once('close', (code) => {
       if (this.finished || socket !== this.socket) return;
       if (this.closing) return this.finish();
       const planned = this.drainStarted !== undefined && this.connected && code === 1000;
       this.settings.observe?.('voice.provider.websocket.state', {
-        status: 'disconnected', closeRequested: planned, wsCloseCode: code,
+        status: 'disconnected',
+        closeRequested: planned,
+        wsCloseCode: code,
       });
       if (!planned) return this.fail('disconnected', true);
 
@@ -150,7 +165,9 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
     this.connected = true;
     if (this.drainStarted !== undefined) {
       this.settings.observe?.('voice.provider.websocket.state', {
-        status: 'connected', recovered: true, elapsedMs: performance.now() - this.drainStarted,
+        status: 'connected',
+        recovered: true,
+        elapsedMs: performance.now() - this.drainStarted,
       });
       this.drainStarted = undefined;
     }
@@ -168,8 +185,11 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
       }
     }, 10);
     this.receive({
-      type: 'ready', providerSessionId: randomUUID(), sampleRate: 24_000,
-      model: this.input.model, voice: this.input.voice,
+      type: 'ready',
+      providerSessionId: randomUUID(),
+      sampleRate: 24_000,
+      model: this.input.model,
+      voice: this.input.voice,
     });
   }
 
@@ -226,8 +246,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
           if (user) {
             if (this.tasks.approvalPrompt && !this.question && this.audio.playingApproval)
               this.clearQuestion();
-            else
-              this.discardQuestion();
+            else this.discardQuestion();
             this.tasks.callerStarted();
           }
 
@@ -276,8 +295,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
     this.question = undefined;
     this.audio.clear();
     this.speechAudio = false;
-    for (const channel of this.captions.values())
-      if (channel.speaker === 'assistant') channel.text = '';
+    for (const channel of this.captions.values()) if (channel.speaker === 'assistant') channel.text = '';
   }
 
   private caption(id: string, text: string): void {
@@ -332,8 +350,12 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
     // A guessed result phrased as a question is still a guess. For the
     // English approval template, only accept an explicit approval question
     // when the model paraphrases it. Exact prompts work in any language.
-    const single = end.test(question.prompt) && /^[^.!?。！？؟]+[?？؟]$/u.test(phrase)
-      && /^((so|okay|ok),?\s+)?(do you approve|approve|can i|may i|should i|do i have your approval)\b/iu.test(phrase);
+    const single =
+      end.test(question.prompt) &&
+      /^[^.!?。！？؟]+[?？؟]$/u.test(phrase) &&
+      /^((so|okay|ok),?\s+)?(do you approve|approve|can i|may i|should i|do i have your approval)\b/iu.test(
+        phrase,
+      );
     if (!question.rejected && this.audio.hasApprovalAudio && (exact || single)) {
       this.question = undefined;
       channel.at = this.audio.releaseApproval(this.elapsed());
@@ -351,8 +373,12 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   private emitCaption(channel: Caption, position: number): void {
     const endMs = Math.max(position, channel.at + 1);
     this.receive({
-      type: 'transcript', speaker: channel.speaker, text: channel.text, id: randomUUID(),
-      startMs: channel.at, endMs,
+      type: 'transcript',
+      speaker: channel.speaker,
+      text: channel.text,
+      id: randomUUID(),
+      startMs: channel.at,
+      endMs,
     });
     if (channel.speaker === 'assistant' && this.speechAudio) this.tasks.assistantCaption(channel.text);
     channel.text = '';
@@ -378,8 +404,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
 
     // A result may release the hold before the next transcript delta.
     // Keep the ID for the answer but never prepend unsent filler to it.
-    for (const channel of this.captions.values())
-      if (channel.speaker === 'assistant') channel.text = '';
+    for (const channel of this.captions.values()) if (channel.speaker === 'assistant') channel.text = '';
   }
 
   private flushCaptions(): void {
@@ -401,8 +426,10 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
 
     // A warm socket is not usable until interaction.connected. Queue only
     // unsent control events, never captured audio/video or acknowledged work.
-    if ((event.event_type === 'input' || event.event_type === 'function_result')
-      && (!this.connected || this.drainStarted !== undefined || this.socket.readyState !== WebSocket.OPEN)) {
+    if (
+      (event.event_type === 'input' || event.event_type === 'function_result') &&
+      (!this.connected || this.drainStarted !== undefined || this.socket.readyState !== WebSocket.OPEN)
+    ) {
       // A best-effort wait notice would be stale after a reconnect.
       if (event.event_type === 'input' && event.mode === 'silent' && !delivery) return;
       if (this.deferred.length >= 32) return this.fail('congestion', true);
@@ -426,7 +453,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
       }
     }
     const socket = this.socket;
-    socket.send(JSON.stringify(event), error => {
+    socket.send(JSON.stringify(event), (error) => {
       if (this.finished || socket !== this.socket) return;
       if (error) return this.fail('send', true);
       if (!delivery) return;
@@ -441,7 +468,8 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   }
 
   appendVideo(jpeg: string): void {
-    if (!this.settings.video || !this.connected || this.closing || this.socket.bufferedAmount > 32_768) return;
+    if (!this.settings.video || !this.connected || this.closing || this.socket.bufferedAmount > 32_768)
+      return;
 
     const now = performance.now();
     if (now - this.lastVideo < 1000) return;
@@ -470,11 +498,18 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   private fail(reason: string, recoverable = false): void {
     if (this.finished) return;
     if (!this.closing) {
-      const stage = this.connected ? 'interaction_stream' : this.id ? 'interaction_resume' : 'interaction_create';
+      const stage = this.connected
+        ? 'interaction_stream'
+        : this.id
+          ? 'interaction_resume'
+          : 'interaction_create';
       this.receive({
         diagnostic: { stage },
-        type: 'error', code: 'google_live_' + reason, message: 'Google Live could not continue this call.',
-        fatal: true, recoverable: recoverable && !!this.id,
+        type: 'error',
+        code: 'google_live_' + reason,
+        message: 'Google Live could not continue this call.',
+        fatal: true,
+        recoverable: recoverable && !!this.id,
       });
     }
     this.finish();

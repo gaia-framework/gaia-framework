@@ -13,7 +13,7 @@ const SILENCE = Buffer.alloc(INPUT_BYTES).toString('base64');
 // 200 ms before the first frame above -54 dBFS for soft consonants.
 function speechStart(pcm: Buffer): number {
   for (let i = 0; i < pcm.length; i += 2) {
-    if (Math.abs(pcm.readInt16LE(i)) >= 64) return i - i % FRAME_BYTES;
+    if (Math.abs(pcm.readInt16LE(i)) >= 64) return i - (i % FRAME_BYTES);
   }
   return -1;
 }
@@ -111,8 +111,7 @@ export class GoogleLiveAudio {
     }
 
     if (output.length > MAX_QUEUED_BYTES && provisional) return false;
-    if (output.length > MAX_QUEUED_BYTES)
-      throw new GoogleLiveAudioError('audio_backlog');
+    if (output.length > MAX_QUEUED_BYTES) throw new GoogleLiveAudioError('audio_backlog');
 
     this.output = output;
     return true;
@@ -132,8 +131,7 @@ export class GoogleLiveAudio {
     // Allow one packet of jitter without padding an active word with silence.
     // Still send the partial tail and resume keepalives when capture stops.
     const needSilence = duplex && !this.input.length && waiting >= 100 && now - this.lastCapture >= 200;
-    if (needSilence || (this.input.length && waiting >= 140))
-      this.flushInput();
+    if (needSilence || (this.input.length && waiting >= 140)) this.flushInput();
     if (holdPlayback) return;
     if (!this.output.length) {
       // An idle stream has no debt. Preserve short gaps between adjacent chunks.

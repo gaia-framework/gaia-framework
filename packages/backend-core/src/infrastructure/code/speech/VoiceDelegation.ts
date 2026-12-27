@@ -9,6 +9,19 @@ type Command = QuestionCommand | { [K in Instruction]: { kind: K; value: string 
 type Verify = () => Promise<void>;
 type Pending = { id: string; phrase: string; expires: number };
 
+export function isAnswerPrefix(text: string) {
+  return /^(?:gaia[\s,]+)?code[\s,.:?-]+answer[\s,:.!?-]*$/i.test(text.trim());
+}
+
+// A dropped wake word can prompt a read-back, never a submission.
+export function clippedSubmit(text: string) {
+  return /^submit[\s,.]+answers[.!]?$/i.test(text.trim());
+}
+
+export function unclearNavigation(text: string) {
+  return /^(?:[a-z]+[\s,.]+)?(?:skip|next|previous)[\s,.]+question[.!]?$/i.test(text.trim());
+}
+
 // Only finalized user speech (or explicit typed input) can issue commands.
 // Never let a provider's tool request, assistant reply or repository text act as consent.
 export function voiceCommand(text: string): Command | undefined {
@@ -52,6 +65,9 @@ export function needsVoiceRetry(text: string) {
   const input = text.trim().replace(/^gaia[\s,]+/i, '');
   return (
     unclearDecision(input) ||
+    isAnswerPrefix(input) ||
+    clippedSubmit(input) ||
+    unclearNavigation(input) ||
     /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
     /^code[\s,:-]+ask\b/i.test(input) ||
     /^code(?:[\s,:-]+(?:task|answer)|[.?]\s+answer)[\s,.!?]*$/i.test(input)
@@ -62,8 +78,22 @@ export function needsVoiceRetry(text: string) {
 // frequently arrive as one word. We never guess a missing word from context.
 const colors = ['blue', 'red', 'green', 'gold', 'purple', 'silver', 'white', 'yellow', 'orange', 'pink'];
 const nouns = [
-  'piano', 'ladder', 'pencil', 'basket', 'window', 'candle', 'bottle', 'button',
-  'camera', 'suitcase', 'tiger', 'turtle', 'rabbit', 'dolphin', 'helmet', 'wagon',
+  'piano',
+  'ladder',
+  'pencil',
+  'basket',
+  'window',
+  'candle',
+  'bottle',
+  'button',
+  'camera',
+  'suitcase',
+  'tiger',
+  'turtle',
+  'rabbit',
+  'dolphin',
+  'helmet',
+  'wagon',
 ];
 const challenges = colors.flatMap((color) => nouns.map((noun) => color + ' ' + noun));
 
@@ -138,7 +168,7 @@ export class VoiceDelegation {
   private pending?: Pending;
   private proposed?: {
     instruction: Command;
-    draftOnly?: boolean;
+    groupOnly?: boolean;
     cursor: number;
     expires: number;
     question?: string;
@@ -175,12 +205,14 @@ export class VoiceDelegation {
       cursor !== this.questionCursor() ||
       !this.questions.draftNumber ||
       this.pending ||
-      !/^(?:gaia[\s,]+)?code[\s,.:?-]+answer[\s,.!?]*$/i.test(text.trim())
-    ) return;
+      !isAnswerPrefix(text)
+    )
+      return;
 
     this.proposed = undefined;
     this.missingAnswer = undefined;
-    if (!this.questions.hasOptions) return 'I missed the reply. Say Answer followed by your reply, or type it.';
+    if (!this.questions.hasOptions)
+      return 'I missed the reply. Say Answer followed by your reply, or type it.';
 
     this.missingAnswer = { cursor, expires: Date.now() + 30_000 };
     return 'I missed the reply. Say just the option name, or type your answer on screen.';
@@ -189,7 +221,11 @@ export class VoiceDelegation {
   // A transcript that lost the wake word is never a command. During an
   // unanswered group item we can offer a read-back instead of guessing.
   suggestedDraft(text: string) {
-    if (!this.questions.draftNumber || this.pending || (this.proposed && this.proposed.expires > Date.now())) {
+    if (
+      !this.questions.draftNumber ||
+      this.pending ||
+      (this.proposed && this.proposed.expires > Date.now())
+    ) {
       return;
     }
 
@@ -203,35 +239,63 @@ export class VoiceDelegation {
     return reply;
   }
 
-  offerDraft(text: string, cursor: number) {
-    const value = this.suggestedDraft(text);
+  private proposeGroupAction(instruction: Command, cursor: number) {
     this.missingAnswer = undefined;
+    this.proposed = undefined;
     const row = this.task && this.host.read(this.owner, this.task);
     if (
-      !value ||
+      this.pending ||
       !row ||
       row.approval ||
       cursor !== this.questionCursor() ||
-      !row.question?.items ||
+      !row.question?.items?.length ||
       row.question.id !== this.questionId
     ) {
-      return 'No draft saved. Check the current question on screen.';
+      return false;
     }
+    if (instruction.kind === 'submit' && !row.question.items.every((item) => item.skipped || item.draft))
+      return false;
 
     this.proposed = {
-      instruction: { kind: 'answer', value },
+      instruction,
       cursor,
       question: row.question.id,
       attempt: row.attempt,
       permissions: JSON.stringify(row.permissions),
       expires: Date.now() + 90_000,
-      draftOnly: true,
+      groupOnly: true,
     };
+    return true;
+  }
+
+  offerDraft(text: string, cursor: number, delayed = false) {
+    let value = this.suggestedDraft(text);
+    if (delayed) {
+      const command = voiceCommand(text);
+      value = command?.kind === 'answer' && !voiceCommand(command.value) ? command.value : undefined;
+    }
+    if (
+      !value ||
+      value.length > 600 ||
+      !this.questions.draftNumber ||
+      !this.proposeGroupAction({ kind: 'answer', value }, cursor)
+    ) {
+      this.proposed = undefined;
+      this.missingAnswer = undefined;
+      return 'No draft saved. Check the current question on screen.';
+    }
 
     return (
       `For question ${this.questions.draftNumber}, I heard “${value}” ` +
       'Say confirm instruction to save this draft or cancel instruction to discard it.'
     );
+  }
+
+  offerSubmission(cursor: number) {
+    if (!this.proposeGroupAction({ kind: 'submit', value: '' }, cursor)) {
+      return 'Nothing sent. Check the current questions on screen.';
+    }
+    return 'Check what I heard. “Submit all voice answers” Say confirm instruction to send them or cancel instruction to discard the request.';
   }
 
   private eligible(row: Task) {
@@ -265,7 +329,8 @@ export class VoiceDelegation {
   observe(row: Task) {
     const notices: string[] = [];
     if (row.approval) {
-      const issued = this.pending?.id === row.approval.id && this.pending.phrase && this.pending.expires > Date.now();
+      const issued =
+        this.pending?.id === row.approval.id && this.pending.phrase && this.pending.expires > Date.now();
       const eligible = this.eligible(row) && (this.remainingPhrases.length > 0 || !!issued);
       if (
         this.pending?.id !== row.approval.id ||
@@ -308,14 +373,23 @@ export class VoiceDelegation {
     return notices.join(' ');
   }
 
-  async handle(input: Command, requestId: string, check: Verify, verify: Verify, cursor = this.questionCursor()) {
+  async handle(
+    input: Command,
+    requestId: string,
+    check: Verify,
+    verify: Verify,
+    cursor = this.questionCursor(),
+  ) {
     this.missingAnswer = undefined;
     let command = input;
     let confirmed: typeof this.proposed;
-    if (this.proposed?.draftOnly && input.kind !== 'confirm' && input.kind !== 'cancel') {
+    if (this.proposed?.groupOnly && input.kind !== 'confirm' && input.kind !== 'cancel') {
       this.proposed = undefined;
     }
-    if (cursor !== this.questionCursor() && !['approve', 'reject', 'task', 'status', 'cancel'].includes(input.kind)) {
+    if (
+      cursor !== this.questionCursor() &&
+      !['approve', 'reject', 'task', 'status', 'cancel'].includes(input.kind)
+    ) {
       return 'The question changed. Say Code status before answering again.';
     }
     if (input.kind === 'confirm' || input.kind === 'cancel') {
@@ -324,7 +398,10 @@ export class VoiceDelegation {
       if (!confirmed || Date.now() >= confirmed.expires) return 'There is no current instruction to confirm.';
       if (input.kind === 'cancel') return 'Instruction discarded.';
       command = confirmed.instruction;
-    } else if (this.confirmInput && (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit')) {
+    } else if (
+      this.confirmInput &&
+      (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit')
+    ) {
       // Duplex can drop the beginning or end of a phrase. Never dispatch its
       // transcript on the same utterance, even in an Auto session.
       this.proposed = undefined;
@@ -371,7 +448,7 @@ export class VoiceDelegation {
               confirmed.attempt === row?.attempt &&
               confirmed.cursor === this.questionCursor() &&
               confirmed.question === row?.question?.id &&
-              (!confirmed.draftOnly || (!!row?.question?.items && !row.approval)) &&
+              (!confirmed.groupOnly || (!!row?.question?.items && !row.approval)) &&
               confirmed.permissions === JSON.stringify(row?.permissions),
             'Request changed.',
             409,
@@ -421,7 +498,8 @@ export class VoiceDelegation {
             }
             return this.questions.handle(command, row.question, host, owner, row.id);
           }
-          if (command.kind !== 'answer') return 'This is a single question. Say Code answer followed by your reply.';
+          if (command.kind !== 'answer')
+            return 'This is a single question. Say Code answer followed by your reply.';
           host.updateConversation(owner, row.id, 'answer', {
             questionId: this.questionId,
             answer: command.value,

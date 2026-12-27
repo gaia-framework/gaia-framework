@@ -109,18 +109,24 @@ export function VoicePanel({
     setPrompt(undefined);
     mute(false);
     status('connecting');
+    let session: VoiceSession | undefined;
     try {
-      const session = new VoiceSession(sound.api, {
+      session = new VoiceSession(sound.api, {
         line: (message) => {
           line(message);
           // The expanded question reader covers the transcript. Mirror only
           // server read-backs there, never a model paraphrase or an action.
           if (message.kind === 'status') {
-            const readback = /^Code · (?:For question \d+, I heard|Check what I heard\.|I missed the reply\.)/;
+            const readback =
+              /^Code · (?:For question \d+, I heard|Check what I heard\.|I missed |Nothing sent\.|No draft saved\.)/;
             setPrompt(readback.test(message.text) ? message : undefined);
           }
         },
         connected: () => status('live'),
+        microphoneLost: () => {
+          mute(true);
+          warn('Microphone disconnected. Unmute to use your current microphone or keep typing.');
+        },
         finishing: () => status('finishing'),
         task: (id) => {
           if (task.current !== id) {
@@ -137,6 +143,7 @@ export function VoicePanel({
       active.current = session;
       await session.begin(task.current ? { sessionId: task.current } : { newTask: newTask! }, choice);
     } catch (error) {
+      if (active.current !== session) return;
       active.current?.close();
       active.current = undefined;
       status('idle');

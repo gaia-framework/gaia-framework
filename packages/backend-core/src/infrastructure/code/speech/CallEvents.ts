@@ -1,5 +1,5 @@
 export type Speaker = 'assistant' | 'user';
-export type CaptionTiming = { at: number; archiveOnly?: boolean };
+export type CaptionTiming = { at: number; archiveOnly?: boolean; pausedAnswerCursor?: number };
 export type ClipMessage = {
   id: string;
   callId?: string;
@@ -18,6 +18,8 @@ export type CallEvent =
 
 export interface AudioSink {
   ready(): void;
+  questionCursor?(): number | undefined;
+  missedSpeech?(): void;
   canOfferDraft?(text: string): boolean;
   sound(pcm: Buffer): void;
   transcript(speaker: Speaker, text: string, timing?: CaptionTiming): void;

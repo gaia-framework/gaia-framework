@@ -532,6 +532,9 @@ describe('Managed Code session', function () {
       assert.doesNotMatch(second, /Say Code answer/);
       assert.match(await say('Code repeat question'), /Say Code answer/);
       const current = call.questionCursor();
+      assert.match(call.offerSubmission(current), /Nothing sent/);
+      assert.match(call.offerDraft('Code answer Code next question', current, true), /No draft saved/);
+      assert.match(call.offerDraft('Code answer London', old, true), /No draft saved/);
       assert.match(await say('Repeat question.'), /Question 2 of 3/);
       assert.equal(call.questionCursor(), current);
       for (const phrase of ['Skip question', 'Next question', 'Submit answers', 'Repeat question and skip']) {
@@ -548,6 +551,8 @@ describe('Managed Code session', function () {
       assert.match(await say('Code question one'), /Question 1 of 3/);
       assert.match(await say('Code answer Event'), /1. Event/);
       assert.match(await say('Code review answers'), /2. Skipped/);
+      assert.match(call.offerSubmission(call.questionCursor()), /confirm instruction/);
+      assert.match(await say('Cancel instruction'), /discarded/);
       assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
       assert.equal(row.history[0].clarifications, undefined);
       assert.match(await say('Code submit answers.'), /Submitted all 3/);
@@ -572,7 +577,12 @@ describe('Managed Code session', function () {
       const call = new VoiceDelegation(host, 'alice', row.id);
       const offer = () => call.offerDraft('Answer: London.', call.questionCursor());
       const say = (text: string) =>
-        call.handle(voiceCommand(text)!, 'receipt', async () => {}, async () => {});
+        call.handle(
+          voiceCommand(text)!,
+          'receipt',
+          async () => {},
+          async () => {},
+        );
 
       assert.equal(call.suggestedDraft('Answer London'), undefined);
       await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
@@ -610,7 +620,12 @@ describe('Managed Code session', function () {
       call.observe(read());
       const cursor = call.questionCursor();
       const say = (text: string) =>
-        call.handle(voiceCommand(text)!, 'receipt', async () => {}, async () => {});
+        call.handle(
+          voiceCommand(text)!,
+          'receipt',
+          async () => {},
+          async () => {},
+        );
 
       assert.equal(call.suggestedDraft('Local'), undefined);
       assert.equal(call.missingReply('Code task', cursor), undefined);

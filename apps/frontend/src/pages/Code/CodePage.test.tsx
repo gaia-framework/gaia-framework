@@ -220,7 +220,9 @@ test('groups drafts, retains local edits over speech and submits only after revi
   fireEvent.click(button('Edit question 2: Which weekdays?'));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Saturday' } });
   fireEvent.click(button('Review'));
-  expect(button('Edit question 2: Which weekdays?')).toHaveAccessibleDescription(/Saturday.*Voice draft differs/);
+  expect(button('Edit question 2: Which weekdays?')).toHaveAccessibleDescription(
+    /Saturday.*Voice draft differs/,
+  );
   expect(button('Edit question 3: Which format?')).toHaveAccessibleDescription('Skipped');
   expect(button('Submit all')).toBeEnabled();
   unmount();

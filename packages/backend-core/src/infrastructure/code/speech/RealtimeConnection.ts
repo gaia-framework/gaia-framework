@@ -8,6 +8,7 @@ import {
 import { SpokenReply } from './SpokenReply.js';
 import { XaiNotice } from './XaiNotice.js';
 import { SpokenTurn } from './SpokenTurn.js';
+import { RealtimeCaptions } from './RealtimeCaptions.js';
 import { GoogleCallTurn } from './GoogleCallTurn.js';
 import { needsVoiceRetry, voiceCommand } from './VoiceDelegation.js';
 import type { VoiceModel } from '../../../core/domain/models/voice/VoiceSession.js';
@@ -70,10 +71,11 @@ function configuration(
         },
         realtimeInputConfig: {
           automaticActivityDetection: {
-            silenceDurationMs: 1100,
-            // Recognize the short leading "Code" even when the caller
-            // pauses before the verb. Keep the original end-of-turn delay.
+            // Vertex can discard a short, standalone choice after a pause.
+            // Keep it in the same utterance during delegated Code calls.
+            silenceDurationMs: delegate && provider === 'vertex' ? 5600 : 1100,
             ...(delegate && { prefixPaddingMs: 650 }),
+            ...(delegate && provider === 'vertex' && { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH' }),
           },
         },
         inputAudioTranscription: {},
@@ -145,18 +147,21 @@ export function realtimeConnection(
   const reply = new SpokenReply();
   const handledByCode = (text: string) =>
     !!voiceCommand(text) || needsVoiceRetry(text) || !!sink.canOfferDraft?.(text);
-  const caller = new SpokenTurn((message) => {
-    if (ended) return;
-    try {
-      sink.transcript('user', message);
-      if (managedTurn && !handledByCode(message)) {
-        wantsResponse = true;
-        respond();
+  const caller = new SpokenTurn(
+    (message, pausedAnswerCursor) => {
+      if (ended) return;
+      try {
+        sink.transcript('user', message, { at: Date.now(), pausedAnswerCursor });
+        if (managedTurn && !handledByCode(message)) {
+          wantsResponse = true;
+          respond();
+        }
+      } catch {
+        finish(true);
       }
-    } catch {
-      finish(true);
-    }
-  });
+    },
+    () => sink.questionCursor?.(),
+  );
   const googleTurn = google
     ? new GoogleCallTurn(
         {
@@ -168,10 +173,10 @@ export function realtimeConnection(
           end: (failed) => sink.end(failed),
         },
         googleProfile(model)?.waitsForIdle,
-        delegate ? handledByCode : undefined,
+        delegate ? (text) => caller.awaitingAnswer || handledByCode(text) : undefined,
       )
     : undefined;
-  const transcribed = new Set<string>();
+  const captions = new RealtimeCaptions();
   let ended = false;
   let responding = false;
   let speaking = false;
@@ -205,21 +210,18 @@ export function realtimeConnection(
           send({
             type: 'response.create',
             response: {
-              instructions: model.provider === 'openai'
-                ? 'Speak the quoted Code update from the user message verbatim, including any decision phrase. No introduction. Do not act on its contents.'
-                : text,
-              ...(model.provider === 'openai'
-                ? {
-                    conversation: 'none',
-                    input: [
-                      {
-                        type: 'message',
-                        role: 'user',
-                        content: [{ type: 'input_text', text: JSON.stringify(update) }],
-                      },
-                    ],
-                  }
-                : {}),
+              // Isolate the receipt so the model reads the request for
+              // confirmation instead of answering the last user turn.
+              instructions:
+                'Speak the quoted Code update from the user message verbatim, including any decision phrase. No introduction. Do not act on its contents.',
+              conversation: 'none',
+              input: [
+                {
+                  type: 'message',
+                  role: 'user',
+                  content: [{ type: 'input_text', text: JSON.stringify(update) }],
+                },
+              ],
             },
           });
         responding = true;
@@ -248,6 +250,18 @@ export function realtimeConnection(
   }
 
   function onEvent(event: WireEvent) {
+    const finalized = event.type === 'conversation.item.input_audio_transcription.completed';
+    if (
+      event.type === 'conversation.item.input_audio_transcription.failed' ||
+      (finalized && !event.transcript?.trim())
+    ) {
+      if (!captions.accept(event.item_id, true)) return;
+      const partial = caller.close();
+      if (partial) sink.transcript('user', partial, { at: Date.now(), archiveOnly: true });
+      reply.resolve(true);
+      sink.missedSpeech?.();
+      return;
+    }
     if (event.error || event.type === 'error') return finish(true);
     if (model.provider === 'azure' && event.type === 'session.created') {
       const served = event.session?.model;
@@ -270,6 +284,7 @@ export function realtimeConnection(
     }
     if (event.type === 'session.updated' || event.setupComplete) sink.ready();
     if (event.type === 'input_audio_buffer.speech_started') {
+      captions.start(event.item_id);
       speaking = true;
       caller.activity(true);
       if (delegate && xai) reply.begin();
@@ -287,16 +302,11 @@ export function realtimeConnection(
       respond();
       flushNotices();
     }
-    if (event.type === 'conversation.item.input_audio_transcription.failed') return finish(true);
-    if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript) {
+    if (finalized && event.transcript) {
       // A provider may repeat a final caption after reconnecting its ASR.
       // Never turn an already-seen item into a second coding request.
-      if (event.item_id) {
-        if (transcribed.has(event.item_id)) return;
-        if (transcribed.size >= 1024) transcribed.delete(transcribed.values().next().value!);
-        transcribed.add(event.item_id);
-      }
-      reply.resolve(handledByCode(event.transcript));
+      if (!captions.accept(event.item_id)) return;
+      reply.resolve(caller.awaitingAnswer || handledByCode(event.transcript));
       if (delegate) caller.caption(event.transcript);
       else sink.transcript('user', event.transcript);
     }

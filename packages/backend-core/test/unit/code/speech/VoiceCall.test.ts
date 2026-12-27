@@ -18,6 +18,57 @@ describe('Code voice exchange', () => {
 
   afterEach(() => call?.dispose());
 
+  it('never sends a group or skips based on a clipped command', async () => {
+    const bridge = sinon.createStubInstance(VoiceDelegation);
+    bridge.questionCursor.returns(1);
+    bridge.offerSubmission.returns('Nothing sent. Check the current questions on screen.');
+    const device = connect(bridge);
+    call.ready();
+    call.transcript('user', 'Toad skip question');
+    call.transcript('user', 'Submit answers.');
+    await call.update(allowed, allowed, unexpectedRead);
+    sinon.assert.calledOnceWithExactly(bridge.offerSubmission, 1);
+    sinon.assert.notCalled(bridge.handle);
+    assert.match(device.notify.firstCall.args[0], /Nothing changed/);
+  });
+
+  it('keeps three hours of muted heartbeats alive and expires an abandoned call', () => {
+    const clock = sinon.useFakeTimers();
+    try {
+      const device = connect();
+      call.ready();
+      let sequence = 0;
+      for (let second = 0; second < 3 * 3600; second++) {
+        clock.tick(1000);
+        const result = call.exchange({ sequence: sequence++ });
+        assert.equal(result.ready, true);
+        assert.equal(result.events.length, 0);
+      }
+      sinon.assert.notCalled(device.write);
+      call.exchange({ sequence, text: 'Code status' });
+      sinon.assert.calledOnceWithExactly(device.text, 'Code status');
+      clock.tick(30_001);
+      sinon.assert.calledOnce(device.close);
+    } finally {
+      call.dispose();
+      clock.restore();
+    }
+  });
+
+  it('keeps the full paused caption and offers a read-back without dispatching it', async () => {
+    const bridge = sinon.createStubInstance(VoiceDelegation);
+    bridge.questionCursor.returns(1);
+    bridge.offerDraft.returns('Please confirm.');
+    const device = connect(bridge);
+    call.ready();
+    call.transcript('user', 'Code answer. Brief', { at: 0, pausedAnswerCursor: 1 });
+    await call.update(allowed, allowed, unexpectedRead);
+    sinon.assert.calledOnceWithExactly(bridge.offerDraft, 'Code answer. Brief', 1, true);
+    sinon.assert.notCalled(bridge.handle);
+    sinon.assert.calledOnceWithExactly(device.notify, 'Please confirm.');
+    assert.equal(call.takeRecordings()[0].message.text, 'Code answer. Brief');
+  });
+
   it('bounds repeated frames per call and restores capacity after a minute', () => {
     const clock = sinon.useFakeTimers({ toFake: ['performance'] });
     try {
@@ -74,7 +125,10 @@ describe('Code voice exchange', () => {
     const frame = { sequence: 0, pcm: Buffer.alloc(24000, 2).toString('base64') };
     const batch = call.exchange(frame);
     assert.equal(batch.closed, true);
-    assert.deepEqual(batch.events.map((event) => event.type), ['audio', 'error']);
+    assert.deepEqual(
+      batch.events.map((event) => event.type),
+      ['audio', 'error'],
+    );
     assert.deepEqual(call.exchange(frame), batch);
     sinon.assert.calledTwice(write);
     sinon.assert.calledOnce(device.close);
@@ -84,12 +138,20 @@ describe('Code voice exchange', () => {
     const bridge = sinon.createStubInstance(VoiceDelegation);
     bridge.handle.resolves('Follow-up queued.');
     const device = connect(bridge);
-    call.attach({ ...device, notify: () => { throw new Error('Call disconnected'); } });
+    call.attach({
+      ...device,
+      notify: () => {
+        throw new Error('Call disconnected');
+      },
+    });
     call.ready();
     call.transcript('user', 'Code task, check the results.');
     await call.update(allowed, allowed, unexpectedRead);
     const batch = call.exchange({ sequence: 0 });
-    assert.deepEqual(batch.events.map((event) => event.type), ['transcript', 'transcript', 'error']);
+    assert.deepEqual(
+      batch.events.map((event) => event.type),
+      ['transcript', 'transcript', 'error'],
+    );
     assert.equal(call.takeRecordings().at(-1)?.message.text, 'Code · Follow-up queued.');
     sinon.assert.calledOnce(bridge.handle);
   });

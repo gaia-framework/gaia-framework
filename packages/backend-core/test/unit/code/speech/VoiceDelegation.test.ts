@@ -238,7 +238,11 @@ describe('Code voice delegation', () => {
     await speak('I approve ' + phrase);
     sinon.assert.calledOnce(verify);
     sinon.assert.calledOnceWithExactly(
-      decide, row.owner, row.id, { approvalId: 'proposal', decision: 'approve' }, 'gaia-code-voice',
+      decide,
+      row.owner,
+      row.id,
+      { approvalId: 'proposal', decision: 'approve' },
+      'gaia-code-voice',
     );
     assert.ok(!bridge.decisionRetry(row).includes(phrase));
   });

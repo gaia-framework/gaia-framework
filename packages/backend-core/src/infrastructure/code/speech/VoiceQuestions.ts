@@ -79,7 +79,7 @@ export class VoiceQuestions {
 
   matchChoice(text: string) {
     const spoken = text.trim().replace(/[.!]$/, '').toLowerCase();
-    const matches = this.openItem?.options.filter(option => option.toLowerCase() === spoken);
+    const matches = this.openItem?.options.filter((option) => option.toLowerCase() === spoken);
     return matches?.length === 1 ? matches[0] : undefined;
   }
 

@@ -1,8 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { requireCode } from '../../../modules/code/domain/Session.js';
-import type { AudioConnection, AudioSink, CallEvent, CaptionTiming, ClipMessage, Speaker } from './CallEvents.js';
+import type {
+  AudioConnection,
+  AudioSink,
+  CallEvent,
+  CaptionTiming,
+  ClipMessage,
+  Speaker,
+} from './CallEvents.js';
 import { maxClip, ReplyAudio } from './ReplyAudio.js';
-import { needsVoiceRetry, unclearDecision, voiceCommand, type VoiceDelegation } from './VoiceDelegation.js';
+import {
+  clippedSubmit,
+  needsVoiceRetry,
+  unclearDecision,
+  unclearNavigation,
+  voiceCommand,
+  type VoiceDelegation,
+} from './VoiceDelegation.js';
 
 const bytesPerSecond = 48000;
 const maxBacklog = bytesPerSecond * 30;
@@ -23,7 +37,7 @@ export class VoiceCall implements AudioSink {
   private buffered = 0;
   private readonly recording = new ReplyAudio();
   private previous?: { sequence: number; fingerprint: string; response: Batch };
-  private commands: Array<{ id: string; text: string; cursor: number }> = [];
+  private commands: Array<{ id: string; text: string; cursor: number; delayed: boolean }> = [];
   private observing = 0;
   private archiving = 0;
   private busy = false;
@@ -36,6 +50,14 @@ export class VoiceCall implements AudioSink {
 
   canOfferDraft(text: string) {
     return !!this.delegation?.suggestedDraft(text);
+  }
+
+  questionCursor() {
+    return this.delegation?.questionCursor();
+  }
+
+  missedSpeech() {
+    if (!this.done) this.announce('I missed that. Please repeat the full request or type it here.');
   }
 
   private announce(text: string) {
@@ -68,11 +90,21 @@ export class VoiceCall implements AudioSink {
     if (!bridge || this.done || !this.connected || this.busy) return;
     this.busy = true;
     try {
-      for (const { id, text, cursor } of this.commands.splice(0)) {
+      for (const { id, text, cursor, delayed } of this.commands.splice(0)) {
         const command = voiceCommand(text);
         if (this.done) continue;
+        if (delayed && command?.kind === 'answer') {
+          this.announce(bridge.offerDraft(text, cursor, true));
+          continue;
+        }
         if (!command) {
-          if (this.canOfferDraft(text)) {
+          if (clippedSubmit(text)) {
+            this.announce(bridge.offerSubmission(cursor));
+          } else if (unclearNavigation(text)) {
+            this.announce(
+              'Nothing changed. Start with Code, then say skip question, next question or previous question.',
+            );
+          } else if (this.canOfferDraft(text)) {
             this.announce(bridge.offerDraft(text, cursor));
           } else if (unclearDecision(text)) {
             const hint = bridge.task
@@ -168,8 +200,15 @@ export class VoiceCall implements AudioSink {
       !timing?.archiveOnly &&
       this.delegation &&
       (voiceCommand(message.text) || needsVoiceRetry(message.text) || this.canOfferDraft(message.text))
-    )
-      this.commands.push({ id: message.id, text: message.text, cursor: this.delegation.questionCursor() });
+    ) {
+      const paused = timing?.pausedAnswerCursor;
+      this.commands.push({
+        id: message.id,
+        text: message.text,
+        cursor: paused ?? this.delegation.questionCursor(),
+        delayed: paused !== undefined,
+      });
+    }
     this.archiving += pcm?.length ?? 0;
     if (this.archiving > maxClip * 2) return this.end(true);
     this.records.push({ message, pcm });

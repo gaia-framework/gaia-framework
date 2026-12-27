@@ -30,6 +30,12 @@ Select the headphones on a new task after choosing the repository or open a call
 
 If GAIA hears only “Code answer”, you can say the exact name of a listed option within 30 seconds. GAIA reads the choice back for confirmation before saving a draft. Changing questions cancels this shortcut. For a custom response, say “Answer” followed by your reply or type it on screen.
 
+An incomplete “Code answer” caption can wait up to nine seconds after speech stops for the rest of the answer. If the provider sends the answer in a separate caption after the usual turn boundary, check the read-back before saving. The question must still be the one you started answering. If the provider drops “Code” from “Submit answers”, a complete set of spoken drafts can be offered for confirmation. The clipped phrase alone never submits anything. A pending tool approval still requires its own decision.
+
+Delegated Vertex calls use a 5.6-second silence window to capture short choices after a pause. This can delay replies. Other models use their own speech boundaries. A failed transcription leaves the call open when the provider connection is healthy. Server receipts show what was actually saved or sent.
+
+On the web, losing a microphone mutes the call. Unmute to use the current input. On Windows, resume audio after a change of device, then unmute to speak. While audio is paused, typing and ongoing work remain available. Muting is different from ending the call. The client continues exchanging heartbeats and provider usage may still accrue.
+
 The server parses finalized user transcripts. Realtime input holds instructions briefly after a sentence ends, since a provider can split a command and a follow-on constraint into separate captions. A longer pause can still start a new turn. Hang up after the receipt to ensure instructions have reached the coding agent.
 
 Speech recognition can make mistakes. Use a private setting, headphones and the on-screen approval flow for sensitive work. Approval phrases expire after 90 seconds and cannot be reused within a call. If the call uses every phrase, review further decisions on screen. A phrase identifies a pending request. It does not establish who is speaking. The client must already be paired under the authenticated account.

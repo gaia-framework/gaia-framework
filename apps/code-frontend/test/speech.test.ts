@@ -3,6 +3,86 @@ import assert from 'node:assert/strict';
 import { choose, bytes, preferences, savePreferences } from '../src/speech/Preferences.ts';
 import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/mergeTranscript.ts';
 import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
+import { VoiceSession } from '../src/speech/VoiceSession.ts';
+
+test('a lost microphone stays muted until requested and a delayed reopen cannot undo mute', async () => {
+  const original = new Map<string, PropertyDescriptor | undefined>();
+
+  function install(key: string, value: unknown) {
+    original.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+  }
+
+  const tracks: Array<{ onended: (() => void) | null; stopped: boolean }> = [];
+  let losses = 0;
+  const getUserMedia = async () => {
+    const track = {
+      onended: null,
+      stopped: false,
+      stop() {
+        this.stopped = true;
+      },
+    };
+    tracks.push(track);
+    return { getTracks: () => [track] };
+  };
+
+  try {
+    install('navigator', { mediaDevices: { getUserMedia } });
+    install('window', { clearTimeout });
+    install(
+      'AudioContext',
+      class {
+        state = 'running';
+        createMediaStreamSource() {
+          return { connect() {}, disconnect() {} };
+        }
+        async close() {}
+      },
+    );
+    install(
+      'AudioWorkletNode',
+      class {
+        port = { postMessage() {}, close() {} };
+        disconnect() {}
+      },
+    );
+
+    const session = new VoiceSession({} as CodeSpeechClient, {
+      microphoneLost: () => losses++,
+      connected() {},
+      finishing() {},
+      task() {},
+      line() {},
+      failed: (message) => assert.fail(message),
+    });
+
+    await session.unmute();
+    const disconnected = tracks[0].onended!;
+    disconnected();
+    assert.equal(losses, 1);
+    assert.equal(tracks.length, 1);
+    assert.equal(tracks[0].stopped, true);
+    assert.equal(tracks[0].onended, null);
+
+    const reopening = session.unmute();
+    session.mute();
+    await reopening;
+    assert.equal(tracks[1].stopped, true);
+
+    await session.unmute();
+    disconnected();
+    assert.equal(losses, 1);
+    assert.equal(tracks[2].stopped, false);
+    session.close();
+    assert.equal(tracks[2].stopped, true);
+  } finally {
+    for (const [key, property] of original) {
+      if (property) Object.defineProperty(globalThis, key, property);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
 
 test('receipts cannot take another call’s clip and provider speech cannot impersonate status', () => {
   const at = '2026-01-01T01:00:00Z';

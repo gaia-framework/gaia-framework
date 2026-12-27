@@ -125,7 +125,9 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
               {index + 1} of {total}
             </>
           ) : (
-            <>Review<span className="group-label"> answers</span></>
+            <>
+              Review<span className="group-label"> answers</span>
+            </>
           )}
         </strong>
         {alternate}
@@ -237,7 +239,9 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
               <small>
                 {callMount && Object.keys(drafts).length
                   ? 'Use Submit all to include your typed edits. Voice sends only spoken answers.'
-                  : 'Submit all sends these responses together.'}
+                  : alternate
+                    ? 'Submit all sends your answers. The approval stays separate.'
+                    : 'Submit all sends these responses together.'}
               </small>
             )}
             {items.map((question, i) => {
@@ -258,7 +262,10 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
                     {i + 1}. {text}
                   </span>
                   <span aria-hidden="true">Edit</span>
-                  <span id={description} className={!reply || 'skip' in reply ? 'group-placeholder' : undefined}>
+                  <span
+                    id={description}
+                    className={!reply || 'skip' in reply ? 'group-placeholder' : undefined}
+                  >
                     {!reply ? 'Needs an answer' : 'skip' in reply ? 'Skipped' : reply.answer}
                     {differsFromVoice(question, drafts) && (
                       <small className="group-voice-hint">Voice draft differs. Edit to compare.</small>

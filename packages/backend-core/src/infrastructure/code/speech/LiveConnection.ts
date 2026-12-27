@@ -4,6 +4,7 @@ import type { VoiceModel } from '../../../core/domain/models/voice/VoiceSession.
 import type { VoiceProviderEvent } from '../../../core/domain/ports/speech/VoiceProvider.js';
 import type { ManagedCall } from './ManagedCall.js';
 import type { AudioConnection, AudioSink } from './CallEvents.js';
+import { AnswerPause } from './SpokenTurn.js';
 
 export function liveConnection(
   catalog: VoiceModelCatalogService,
@@ -22,6 +23,7 @@ export function liveConnection(
   const text = { user: '', assistant: '' };
   let started = Date.now();
   let spokenAt: number | undefined;
+  const answer = new AnswerPause(() => sink.questionCursor?.());
   type Speaker = keyof typeof text;
   const timers: Partial<Record<Speaker, ReturnType<typeof setTimeout>>> = {};
 
@@ -34,7 +36,10 @@ export function liveConnection(
     if (speaker === 'user') {
       const at = spokenAt ?? Date.now();
       spokenAt = undefined;
-      if (message) sink.transcript(speaker, message, { at, archiveOnly });
+      const pausedAnswerCursor = answer.finish(message, 4200);
+      const timing =
+        pausedAnswerCursor === undefined ? { at, archiveOnly } : { at, archiveOnly, pausedAnswerCursor };
+      if (message) sink.transcript(speaker, message, timing);
     } else if (message) {
       sink.transcript(speaker, message);
     }
@@ -110,23 +115,28 @@ export function liveConnection(
         // offset, never the time the safety pause for delegation elapsed.
         if (speaker === 'user' && spokenAt === undefined && event.text.trim()) {
           const now = Date.now();
-          spokenAt = Number.isFinite(event.startMs) && event.startMs >= 0
-            ? Math.min(now, started + event.startMs)
-            : now;
+          spokenAt =
+            Number.isFinite(event.startMs) && event.startMs >= 0
+              ? Math.min(now, started + event.startMs)
+              : now;
         }
         // Some adapters close a sentence and emit the next one independently,
         // without a leading space. Leave intra-word PCM captions intact.
         const prior = text[speaker];
-        const boundary = event.completeReply || (/[.!?]$/.test(prior) && /^[A-Z]/.test(event.text));
+        const boundary =
+          event.completeReply ||
+          (/[.!?]$/.test(prior) && /^[A-Z]/.test(event.text)) ||
+          (speaker === 'user' && answer.separate(prior, event.text));
         text[speaker] += (boundary && prior ? ' ' : '') + event.text;
         if (text[speaker].length > 64000) return sink.end(true);
+        if (speaker === 'user') answer.track(text.user);
         if (speaker === 'assistant') lastCaption = Date.now();
         if (event.completeReply && speaker === 'assistant') return flush(speaker);
         clearTimeout(timers[speaker]);
         // The Live input transcript can lag across sentence boundaries.
         // Leave room for a trailing constraint before delegating the request.
         const midPhrase = model.provider === 'google' && !/[.!?。？！]["'’”)]?$/u.test(text.assistant.trim());
-        const pause = speaker === 'user' ? 4200 : midPhrase ? 3600 : 1600;
+        const pause = speaker === 'user' ? answer.delay(text.user, 4200) : midPhrase ? 3600 : 1600;
         timers[speaker] = setTimeout(() => flush(speaker), pause);
         break;
       }
