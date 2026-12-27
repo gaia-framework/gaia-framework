@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { turnBlocks } from './TurnBlocks';
 import type { CodeActivity } from './CodeClient';
 import { reasoningLabel } from './Reasoning';
 import { contextLabel } from './ContextMeter';
@@ -14,38 +15,26 @@ type Props = ActivitySource & {
   actionsBelow?: boolean;
 };
 
-// Keep activity inert. Render short spans of emphasis and code without parsing
-// links, images or HTML from a model response into interactive elements.
-export function TurnText({ text }: { text: string }) {
-  // A fenced snippet is literal text, including any markup inside it.
-  if (!text.includes('```')) return <InlineText text={text} />;
-  // Use a single pass, including on partial replies with an unfinished fence.
-  const lines = text.split(/\r?\n/);
-  const blocks: string[] = [];
-  let start = 0;
-  let opening = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (opening < 0) {
-      if (/^\x60{3}[^\x60]*$/.test(lines[i])) opening = i;
-    } else if (/^\x60{3}[ \t]*$/.test(lines[i])) {
-      blocks.push(lines.slice(start, opening).join('\n').trimEnd(), lines.slice(opening + 1, i).join('\n'));
-      start = i + 1;
-      opening = -1;
-      while (start < lines.length && !lines[start].trim()) start++;
-    }
-  }
-  blocks.push(lines.slice(start).join('\n'));
+type TextProps = {
+  text: string;
+  renderCode?: (text: string, language: string) => ReactNode;
+};
+
+// Keep inline text inert. Only a completed snippet can offer a copy action.
+export function TurnText({ text, renderCode }: TextProps) {
+  if (!text.includes('```') && !text.includes('~~~')) return <InlineText text={text} />;
+
   return (
     <>
-      {blocks.map((block, index) =>
-        index % 2 === 0 ? (
-          <InlineText text={block} key={index} />
-        ) : (
+      {turnBlocks(text).map((block, index) => {
+        if (block.kind === 'text') return <InlineText key={index} text={block.text} />;
+        if (renderCode) return <Fragment key={index}>{renderCode(block.text, block.language)}</Fragment>;
+        return (
           <code className="turn-code-block" key={index}>
-            {block}
+            {block.text}
           </code>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

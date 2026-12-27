@@ -6,6 +6,7 @@ import type { AudioSink } from './CallEvents.js';
 export class GoogleCallTurn {
   private input = '';
   private output = '';
+  private readback?: { text: string; offset: number };
   private interim = false;
   private awaitingFinal = false;
   private interrupted = false;
@@ -22,6 +23,27 @@ export class GoogleCallTurn {
 
   get speaking() {
     return this.interim || this.input.length > 0;
+  }
+
+  expectReadback(text: string) {
+    this.readback = { text, offset: 0 };
+  }
+
+  // Google sometimes omits a space at a caption packet boundary ("2" + "of 3").
+  // Keep the verbatim caption unless the *entire* read-back matches with only
+  // those spaces restored. Never infer a caller's words or change a decision.
+  private appendOutput(delta: string) {
+    if (!delta) return;
+    this.output += delta;
+    const expected = this.readback;
+    if (!expected) return;
+
+    const part = expected.offset === 0 ? delta.trimStart() : delta;
+    if (expected.offset && expected.text[expected.offset] === ' ' && !part.startsWith(' ')) {
+      expected.offset++;
+    }
+    if (expected.text.startsWith(part, expected.offset)) expected.offset += part.length;
+    else this.readback = undefined;
   }
 
   receive(content: LiveServerContent) {
@@ -46,9 +68,10 @@ export class GoogleCallTurn {
       }
       this.clearInput();
       this.output = '';
+      this.readback = undefined;
       this.audio = false;
     } else {
-      this.output += content.outputTranscription?.text ?? '';
+      this.appendOutput(content.outputTranscription?.text ?? '');
       if (content.modelTurn || content.outputTranscription || content.interactionStatus === 'IN_PROGRESS')
         this.responding = true;
     }
@@ -64,10 +87,13 @@ export class GoogleCallTurn {
       // Consume even an uncaptioned recording. Otherwise its audio would
       // silently become the beginning of the next saved answer.
       if (!this.waitForReceipt && (this.audio || this.output.trim())) {
-        this.sink.transcript('assistant', this.output.trim());
+        const expected = this.readback;
+        const exact = expected && expected.offset === expected.text.length;
+        this.sink.transcript('assistant', exact ? expected.text : this.output.trim());
       }
       this.waitForReceipt = false;
       this.output = '';
+      this.readback = undefined;
       this.audio = false;
     }
     return { responding: this.responding, completed };

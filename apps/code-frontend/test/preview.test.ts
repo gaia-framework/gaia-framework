@@ -1,9 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { turnBlocks } from '../../../packages/code-preview-client/src/TurnBlocks.ts';
 import { destination, previewKind } from '../src/preview/links.ts';
 import { markdownTree } from '../src/preview/markdownTree.ts';
 import { staticPage } from '../src/preview/staticHtml.ts';
 import { sectionUrl, styledPage } from '../src/preview/staticStyles.ts';
+
+test('copyable examples preserve indentation, internal CRLF, blank lines and literal markup', () => {
+  const ticks = '\x60'.repeat(3);
+  const body = '\tconst html = "<button>**literal**</button>";  \r\n\tlog(html);\r\n';
+  const source = ['Example', ticks + 'ts title=example', body, ticks, '', 'Done.'].join('\r\n');
+
+  assert.deepEqual(turnBlocks(source), [
+    { kind: 'text', text: 'Example' },
+    { kind: 'code', text: body, language: 'ts' },
+    { kind: 'text', text: 'Done.' },
+  ]);
+});
+
+test('only complete examples expose actions and a shorter nested fence stays literal', () => {
+  const ticks = '\x60'.repeat(3);
+  const outer = ticks + '\x60';
+  const nested = [ticks + 'js', 'log(5)', ticks].join('\n');
+  const partial = '~~~ts\nconst unfinished =';
+  const source = [outer + 'md', nested, outer, '~~~sh', 'run', '~~~', partial].join('\n');
+
+  assert.deepEqual(turnBlocks(source), [
+    { kind: 'code', language: 'md', text: nested },
+    { kind: 'code', language: 'sh', text: 'run' },
+    { kind: 'text', text: partial },
+  ]);
+});
 
 test('script-only app entries get a launch hint without executing scripts', () => {
   const source =

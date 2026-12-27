@@ -205,8 +205,10 @@ export function realtimeConnection(
       try {
         reply.receipt();
         if (xai) xai.announce(update);
-        else if (google) send({ realtimeInput: { text } });
-        else
+        else if (googleTurn) {
+          googleTurn.expectReadback(update);
+          send({ realtimeInput: { text } });
+        } else
           send({
             type: 'response.create',
             response: {

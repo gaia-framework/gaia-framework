@@ -176,6 +176,23 @@
 .studio .device-row > select {
   width: auto;
 }
+.studio .device-check {
+  margin-top: 16px;
+}
+.studio .device-check > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studio .device-check button {
+  background: var(--box);
+  min-height: 40px;
+  font-size: 13px;
+}
+.studio .device-check meter {
+  width: 100%;
+  margin-top: 8px;
+}
 .studio .call-panel {
   container: voice / inline-size;
   flex: none;
@@ -397,11 +414,36 @@
   gap: 7px;
   align-items: center;
 }
-.studio .call-indicator {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.studio .call-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+.studio .call-level::before,
+.studio .call-level::after,
+.studio .call-level > span {
+  content: '';
+  width: 3px;
+  height: 9px;
+  border-radius: 2px;
   background: currentColor;
+  transform: scaleY(calc(0.32 + 0.68 * var(--level, 0)));
+}
+.studio .call-level > span {
+  height: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio .call-level::before,
+  .studio .call-level::after,
+  .studio .call-level > span {
+    transition: transform 90ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio .call-level {
+    --level: 0.5 !important;
+  }
 }
 .studio .call-bar .connected {
   color: var(--green);

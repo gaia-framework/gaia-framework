@@ -4,6 +4,21 @@ import { choose, bytes, preferences, savePreferences } from '../src/speech/Prefe
 import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/mergeTranscript.ts';
 import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
 import { VoiceSession } from '../src/speech/VoiceSession.ts';
+import { inputLevel } from '../src/speech/Microphone.ts';
+
+test('microphone level measures a block without changing its audio or mistaking silence for speech', () => {
+  assert.equal(inputLevel(new Int16Array()), 0);
+  assert.equal(inputLevel(new Int16Array(2400)), 0);
+  assert.equal(inputLevel(Int16Array.of(3, -3)), 0);
+  assert.equal(inputLevel(Int16Array.of(32767, -32768)), 1);
+
+  const quiet = Int16Array.of(-128, 128);
+  const before = quiet.slice();
+  const level = inputLevel(quiet);
+
+  assert.ok(level > 0 && level < inputLevel(Int16Array.of(2048, -2048)));
+  assert.deepEqual(quiet, before);
+});
 
 test('a lost microphone stays muted until requested and a delayed reopen cannot undo mute', async () => {
   const original = new Map<string, PropertyDescriptor | undefined>();
@@ -13,11 +28,24 @@ test('a lost microphone stays muted until requested and a delayed reopen cannot 
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
 
-  const tracks: Array<{ onended: (() => void) | null; stopped: boolean }> = [];
+  type Track = {
+    onended: (() => void) | null;
+    onmute: (() => void) | null;
+    onunmute: (() => void) | null;
+    muted: boolean;
+    stopped: boolean;
+  };
+  const tracks: Track[] = [];
+  const pauses: boolean[] = [];
+  let processor: { onprocessorerror: (() => void) | null } | undefined;
+  let attachFails = false;
   let losses = 0;
   const getUserMedia = async () => {
     const track = {
       onended: null,
+      onmute: null,
+      onunmute: null,
+      muted: false,
       stopped: false,
       stop() {
         this.stopped = true;
@@ -43,13 +71,21 @@ test('a lost microphone stays muted until requested and a delayed reopen cannot 
     install(
       'AudioWorkletNode',
       class {
+        onprocessorerror = null;
         port = { postMessage() {}, close() {} };
+
+        constructor() {
+          if (attachFails) throw new Error('Worklet unavailable');
+          processor = this;
+        }
+
         disconnect() {}
       },
     );
 
     const session = new VoiceSession({} as CodeSpeechClient, {
       microphoneLost: () => losses++,
+      microphonePaused: (value) => pauses.push(value),
       connected() {},
       finishing() {},
       task() {},
@@ -58,12 +94,22 @@ test('a lost microphone stays muted until requested and a delayed reopen cannot 
     });
 
     await session.unmute();
+    const paused = tracks[0].onmute!;
+    tracks[0].muted = true;
+    paused();
+    tracks[0].muted = false;
+    tracks[0].onunmute!();
+    assert.deepEqual(pauses, [false, true, false]);
+    assert.equal(losses, 0);
+
     const disconnected = tracks[0].onended!;
     disconnected();
     assert.equal(losses, 1);
     assert.equal(tracks.length, 1);
     assert.equal(tracks[0].stopped, true);
     assert.equal(tracks[0].onended, null);
+    assert.equal(tracks[0].onmute, null);
+    assert.equal(tracks[0].onunmute, null);
 
     const reopening = session.unmute();
     session.mute();
@@ -72,10 +118,26 @@ test('a lost microphone stays muted until requested and a delayed reopen cannot 
 
     await session.unmute();
     disconnected();
+    paused();
+    assert.deepEqual(pauses, [false, true, false, false]);
     assert.equal(losses, 1);
     assert.equal(tracks[2].stopped, false);
-    session.close();
+
+    const failed = processor!.onprocessorerror!;
+    failed();
+    assert.equal(losses, 2);
     assert.equal(tracks[2].stopped, true);
+    assert.equal(processor!.onprocessorerror, null);
+
+    attachFails = true;
+    await assert.rejects(session.unmute(), /Worklet unavailable/);
+    assert.equal(tracks[3].stopped, true);
+    attachFails = false;
+    await session.unmute();
+    failed();
+    assert.equal(tracks[4].stopped, false);
+    session.close();
+    assert.equal(tracks[4].stopped, true);
   } finally {
     for (const [key, property] of original) {
       if (property) Object.defineProperty(globalThis, key, property);

@@ -5,10 +5,13 @@ import type {
   VoiceTarget,
 } from '@gaia-framework/code-preview-client';
 import { bytes } from './Preferences.ts';
+import { inputLevel, openMicrophone } from './Microphone.ts';
 
 type Observer = {
   connected: () => void;
   microphoneLost: () => void;
+  microphonePaused?: (paused: boolean) => void;
+  inputLevel?: (level: number) => void;
   finishing: () => void;
   task: (id: string) => void;
   line: (message: CallLine) => void;
@@ -69,29 +72,49 @@ export class VoiceSession {
     const generation = ++this.generation;
     if (this.context.state !== 'running') await this.context.resume();
     if (this.closed || this.generation !== generation) return;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-    });
+    const stream = await openMicrophone();
     if (this.closed || this.generation !== generation) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
     this.stream = stream;
-    for (const track of stream.getTracks()) {
-      track.onended = () => {
-        if (this.stream !== stream || this.closed || this.ending) return;
-        // Never switch to a different microphone without explicit unmute.
-        this.mute();
-        this.observer.microphoneLost();
-      };
+    try {
+      this.attach(stream);
+    } catch (error) {
+      this.mute();
+      throw error;
     }
+  }
+
+  private attach(stream: MediaStream) {
+    const lost = () => {
+      if (this.stream !== stream || this.closed || this.ending) return;
+      // Never switch to a different microphone without explicit unmute.
+      this.mute();
+      this.observer.microphoneLost();
+    };
+    const tracks = stream.getTracks();
+    if (!tracks.length || tracks.some((track) => track.readyState === 'ended')) {
+      throw new DOMException('Microphone disconnected', 'NotReadableError');
+    }
+    const checkInput = () => {
+      if (this.stream !== stream) return;
+      this.observer.microphonePaused?.(tracks.every((track) => track.muted));
+    };
+    for (const track of tracks) {
+      track.onended = lost;
+      track.onmute = track.onunmute = checkInput;
+    }
+    checkInput();
     this.mic = this.context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(this.context, 'code-microphone', { numberOfOutputs: 0 });
     this.capture = node;
+    node.onprocessorerror = lost;
     node.port.onmessage = ({ data }: { data: Int16Array }) => {
       if (this.capture !== node || !this.ready || this.closed) return;
       if (this.frames.length >= 80)
         return this.fail('Audio could not reach the server. Check your connection.');
+      this.observer.inputLevel?.(inputLevel(data));
       this.frames.push(data);
     };
     this.mic.connect(node);
@@ -101,12 +124,16 @@ export class VoiceSession {
     this.generation++;
     this.stream?.getTracks().forEach((track) => {
       track.onended = null;
+      track.onmute = track.onunmute = null;
       track.stop();
     });
     this.stream = undefined;
     this.mic?.disconnect();
     this.mic = undefined;
-    if (this.capture) this.capture.port.onmessage = null;
+    if (this.capture) {
+      this.capture.port.onmessage = null;
+      this.capture.onprocessorerror = null;
+    }
     this.capture?.port.postMessage('stop');
     this.capture?.port.close();
     this.capture?.disconnect();

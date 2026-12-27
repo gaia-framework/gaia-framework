@@ -1,6 +1,7 @@
 import type { SpeechOptions, VoiceOption, VoiceChoice } from '@gaia-framework/code-preview-client';
 import { FiMoon, FiSun, FiServer, FiUser, FiLogOut } from 'react-icons/fi';
 import { choose, providerLabel, type Preferences } from './Preferences';
+import { DeviceCheck } from './DeviceCheck';
 
 function VoiceFields({
   options,
@@ -192,6 +193,7 @@ export function SpeechSettings({
             change={(calls) => save({ ...preferences, calls })}
           />
         )}
+        <DeviceCheck />
       </section>
       <p>Preferences are saved on this device. Changing the coding default applies to new tasks.</p>
     </div>

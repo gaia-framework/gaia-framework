@@ -14,7 +14,9 @@ During a call, say **Code answer** followed by a reply, or **Code skip question*
 
 If a tool also needs a decision, use **View question** and **View approval** to switch between the two requests. Your unfinished reply stays in the question field while you review the action. Sending a reply leaves the tool approval pending.
 
-If your microphone disconnects, the call stays open and muted. Choose your microphone in the browser and press **Unmute**, or continue typing. Check the task status before repeating a command. A request to confirm a draft means GAIA is waiting for your decision.
+In **Settings → Voice calls**, use **Test microphone** to check the input level for six seconds or **Test speaker** to play a short tone. These checks stay on the device and never start a call.
+
+The bars next to **Listening** reflect microphone input, without indicating whether a command was understood. A temporary browser interruption shows **Mic paused** until the same input returns. If your microphone disconnects, the call stays open and muted. Choose your microphone in the browser and press **Unmute**, or continue typing. Check the task status before repeating a command. A request to confirm a draft means GAIA is waiting for your decision.
 
 If work has already finished, a reply starts a follow-up in the same checkout. If work is still active, the agent can read the answer during its current turn. An unread reply runs as a follow-up after successful verification. A reply never approves a debugger, a commit or publication. Stopping or interrupting the task cancels pending work.
 
@@ -45,6 +47,8 @@ After reloading, open **Files** in the same task and choose **Restore tab draft*
 
 ## Preview boundaries
 
+- Use **Copy path** in File actions or a changed file's header to copy its repository-relative path, including folders. **Copy page** copies the current source instead.
+- Use **Copy code** in a reply to copy a single completed example, including indentation and internal line breaks. **Copy answer** keeps the surrounding explanation and Markdown.
 - Markdown supports GitHub-style tables, checklists, strikethrough, code and links to heading sections. Use **Copy code** on a fenced example to copy just the code. Wide tables and long lines scroll independently. The static reader opens MDX without running components, expressions or imports. Raw HTML is skipped. Images appear as labels. External HTTP and HTTPS links require a click and open separately.
 - The static HTML reader reconstructs supported elements inside a sandboxed frame. It disables scripts, forms, remote resources and navigation outside the document. Section links work directly. The **Linked files** menu opens other repository documents and their sections through the task's file reader. Inline raster images can render. External images, embedded applications and JavaScript-generated content may be absent.
 - The reader can include up to four distinct CSS files from the same task with a combined limit of 256 KiB of applied CSS. A top-level HTML page can use a path such as `/style.css` within the repository. Nested pages use relative paths. An open editor buffer takes precedence over the saved stylesheet. Repeated links are read once and applied in source order, including media conditions.

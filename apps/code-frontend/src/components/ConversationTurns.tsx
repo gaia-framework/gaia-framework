@@ -1,6 +1,7 @@
 import { memo, type RefObject } from 'react';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
 import { AnswerActions } from '../speech/AnswerActions';
+import { CopyText } from '../preview/CopyText';
 import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
@@ -83,7 +84,7 @@ const TurnRow = memo(function TurnRow({
       {turn.summary && (
         <>
           <p className="agent-answer">
-            <TurnText text={turn.summary} />
+            <TurnText text={turn.summary} renderCode={snippet} />
           </p>
           <div className="code-run answer-actions" role="group" aria-label="Assistant response">
             <AnswerActions id={id} turn={index} text={turn.summary} />
@@ -100,3 +101,17 @@ const TurnRow = memo(function TurnRow({
     </div>
   );
 });
+
+function snippet(text: string, language: string) {
+  return (
+    <span className="answer-snippet markdown-code">
+      <span className="code-caption">
+        <span>{language || 'Code'}</span>
+        {text && <CopyText text={text} label="Copy code" detail={language} />}
+      </span>
+      <code tabIndex={0} role="group" aria-label={language ? language + ' code' : 'Code'}>
+        {text}
+      </code>
+    </span>
+  );
+}

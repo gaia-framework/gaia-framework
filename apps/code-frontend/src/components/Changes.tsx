@@ -25,6 +25,7 @@ import {
   type Patch,
   type Scope,
 } from '@gaia-framework/code-preview-client';
+import { CopyPath } from '../preview/CopyText';
 
 const scopes: Record<Scope, string> = {
   branch: 'Branch',
@@ -518,6 +519,7 @@ export function Changes({
                       </span>
                     </button>
                     <Stats files={[file]} />
+                    <CopyPath path={path} />
                     {annotate && (
                       <button title={'Comment on ' + path} onClick={() => comment(path)}>
                         <FiMessageSquare />

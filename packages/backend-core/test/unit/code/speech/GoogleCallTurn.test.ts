@@ -18,6 +18,49 @@ function setup(waitsForIdle = false, isCommand?: (text: string) => boolean) {
 const audio = { parts: [{ inlineData: { data: 'AQI=', mimeType: 'audio/pcm;rate=24000' } }] };
 
 describe('Code Google and Vertex calls', () => {
+  it('restores missing spaces only at packet boundaries in a complete task read-back', () => {
+    const { turn, messages } = setup();
+    const receipt = 'Question 2 of 3. Say Code submit answers.';
+    turn.expectReadback(receipt);
+    for (const text of ['Question 2', 'of 3. Say Code sub', 'mit', 'answers.']) {
+      turn.receive({ outputTranscription: { text } });
+    }
+    turn.receive({ turnComplete: true });
+    turn.receive({ outputTranscription: { text: 'Question 2of 3.' }, turnComplete: true });
+    assert.deepEqual(messages, ['assistant ' + receipt, 'assistant Question 2of 3.']);
+  });
+
+  it('preserves paraphrases, partial replies, single-packet differences and caller input verbatim', () => {
+    const { turn, messages } = setup();
+    const receipt = 'Question 2 of 3. Pick one.';
+    for (const tail of ['of 3. Pick two.', 'of 3.']) {
+      turn.expectReadback(receipt);
+      turn.receive({ outputTranscription: { text: 'Question 2' } });
+      turn.receive({ outputTranscription: { text: tail }, turnComplete: true });
+    }
+    turn.expectReadback(receipt);
+    turn.receive({ outputTranscription: { text: 'Question 2of 3. Pick one.' }, turnComplete: true });
+    turn.expectReadback(receipt);
+    turn.receive({ inputTranscription: { text: 'Question 2' } });
+    turn.receive({ inputTranscription: { text: 'of 3. Pick one.', finished: true }, turnComplete: true });
+
+    assert.deepEqual(messages, [
+      'assistant Question 2of 3. Pick two.',
+      'assistant Question 2of 3.',
+      'assistant Question 2of 3. Pick one.',
+      'user Question 2of 3. Pick one.',
+    ]);
+  });
+
+  it('drops a read-back reference on interruption', () => {
+    const { turn, messages } = setup();
+    turn.expectReadback('Code task started.');
+    turn.receive({ interrupted: true, turnComplete: true });
+    turn.receive({ outputTranscription: { text: 'Code task' } });
+    turn.receive({ outputTranscription: { text: 'started.' }, turnComplete: true });
+    assert.deepEqual(messages, ['interrupt', 'assistant Code taskstarted.']);
+  });
+
   it('finishes speech before a model reply, including a separate final marker', () => {
     const { turn, messages } = setup();
     turn.receive({ inputTranscription: { text: 'Code answer, ', finished: false } });

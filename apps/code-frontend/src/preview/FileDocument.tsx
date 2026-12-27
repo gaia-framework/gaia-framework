@@ -13,7 +13,7 @@ import {
 } from 'react-icons/fi';
 import type { FileModel } from '../components/Buffers';
 import { previewKind, type FileMode } from './links';
-import { CopyText } from './CopyText';
+import { CopyPath, CopyText } from './CopyText';
 import './document.css';
 
 const Markdown = lazy(() => import('./Markdown'));
@@ -101,58 +101,62 @@ export function FileDocument({
             <span>Save</span>
           </button>
         )}
-        {draft.revision !== 'new' && (
-          <div
-            className="file-more"
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) showMenu(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && menu) {
-                e.stopPropagation();
-                showMenu(false);
-                trigger.current?.focus();
-              }
-            }}
+        <div
+          key={path}
+          className="file-more"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) showMenu(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && menu) {
+              e.stopPropagation();
+              showMenu(false);
+              trigger.current?.focus();
+            }
+          }}
+        >
+          <button
+            className="icon"
+            title="File actions"
+            aria-expanded={menu}
+            onClick={() => showMenu(!menu)}
+            ref={trigger}
           >
-            <button
-              className="icon"
-              title="File actions"
-              aria-expanded={menu}
-              onClick={() => showMenu(!menu)}
-              ref={trigger}
-            >
-              <FiMoreHorizontal />
-            </button>
-            {menu && (
-              <div className="file-actions" role="group" aria-label="File actions">
-                {merge && (
+            <FiMoreHorizontal />
+          </button>
+          {menu && (
+            <div className="file-actions" role="group" aria-label="File actions">
+              <CopyPath path={path} inMenu />
+              {draft.revision !== 'new' && (
+                <>
+                  {merge && (
+                    <button
+                      disabled={!ready || dirty}
+                      onClick={() => {
+                        showMenu(false);
+                        merge();
+                      }}
+                    >
+                      <FiGitMerge />
+                      Merge
+                    </button>
+                  )}
                   <button
                     disabled={!ready || dirty}
                     onClick={() => {
                       showMenu(false);
-                      merge();
+                      requestDelete();
                     }}
                   >
-                    <FiGitMerge />
-                    Merge
+                    <FiTrash2 />
+                    Delete…
                   </button>
-                )}
-                <button
-                  disabled={!ready || dirty}
-                  onClick={() => {
-                    showMenu(false);
-                    requestDelete();
-                  }}
-                >
-                  <FiTrash2 />
-                  Delete…
-                </button>
-                {dirty && <small>Save or discard edits first.</small>}
-              </div>
-            )}
-          </div>
-        )}
+                  {dirty && <small>Save or discard edits first.</small>}
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <Suspense fallback={<small role="status">Opening file…</small>}>
         {mode === 'source' && (

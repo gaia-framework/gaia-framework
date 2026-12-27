@@ -54,6 +54,8 @@ export function VoicePanel({
   const [typing, type] = useState(false);
   const [state, status] = useState<'idle' | 'connecting' | 'live' | 'finishing'>('idle');
   const [muted, mute] = useState(false);
+  const [paused, pause] = useState(false);
+  const meter = useRef<HTMLSpanElement>(null);
   const [openingMic, setOpeningMic] = useState(false);
   const textInput = useRef<HTMLInputElement>(null);
   const [warning, warn] = useState('');
@@ -63,6 +65,7 @@ export function VoicePanel({
   const latest = useRef(finish);
   latest.current = finish;
   const live = state === 'live';
+  const listening = live && !muted && !paused;
   const idle = state === 'idle';
   const provider = choice && providerLabel(choice.provider);
   const model = choice && (modelName || choice.model);
@@ -108,6 +111,7 @@ export function VoicePanel({
     warn('');
     setPrompt(undefined);
     mute(false);
+    pause(false);
     status('connecting');
     let session: VoiceSession | undefined;
     try {
@@ -123,6 +127,11 @@ export function VoicePanel({
           }
         },
         connected: () => status('live'),
+        microphonePaused: pause,
+        inputLevel: (value) => {
+          // Keep 10 Hz visual feedback out of the conversation render loop.
+          meter.current?.style.setProperty('--level', value.toFixed(2));
+        },
         microphoneLost: () => {
           mute(true);
           warn('Microphone disconnected. Unmute to use your current microphone or keep typing.');
@@ -208,6 +217,9 @@ export function VoicePanel({
         </div>
       )}
       {warning && <p role="alert">{warning}</p>}
+      {live && !muted && paused && (
+        <p role="status">Your microphone is temporarily unavailable. Audio will resume when it returns.</p>
+      )}
       {live && reader && prompt && (
         <div key={prompt.id} role="status" className="call-readback" tabIndex={0}>
           {prompt.text.replace(/^Code · /, '')}
@@ -235,12 +247,18 @@ export function VoicePanel({
         </form>
       )}
       <div className="call-bar">
-        <span role="status" className={live && !muted ? 'connected' : ''}>
-          {live && <span className="call-indicator" aria-hidden="true" />}
+        <span role="status" className={listening ? 'connected' : ''}>
+          {listening && (
+            <span className="call-level" aria-hidden="true" ref={meter} title="Microphone input">
+              <span />
+            </span>
+          )}
           {live
             ? muted
               ? 'Muted'
-              : 'Listening'
+              : paused
+                ? 'Mic paused'
+                : 'Listening'
             : idle
               ? pending
                 ? 'Loading voices…'
