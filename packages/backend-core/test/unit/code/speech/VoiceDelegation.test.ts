@@ -139,6 +139,8 @@ describe('Uncertain speech', () => {
       'I approve yellowpencil.',
       'Approve. bluebird',
       'Rejected orange sky.',
+      'Code',
+      'GAIA Code.',
       'Code answer.',
       'Code. Answer.',
       'Code answer ...',

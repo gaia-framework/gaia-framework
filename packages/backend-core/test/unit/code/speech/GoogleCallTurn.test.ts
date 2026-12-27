@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import sinon from 'sinon';
 import type { LiveServerContent } from '@google/genai';
 import { GoogleCallTurn } from '../../../../src/infrastructure/code/speech/GoogleCallTurn.js';
 import type { AudioSink } from '../../../../src/infrastructure/code/speech/CallEvents.js';
 
-function setup(waitsForIdle = false, isCommand?: (text: string) => boolean) {
+function setup(waitsForIdle = false, isCommand?: (text: string) => boolean, endAudioStream?: () => void) {
   const messages: string[] = [];
   const sink: AudioSink = {
     ready() {},
@@ -12,12 +13,39 @@ function setup(waitsForIdle = false, isCommand?: (text: string) => boolean) {
     interrupt: () => messages.push('interrupt'),
     end: () => assert.fail('unexpected hangup'),
   };
-  return { turn: new GoogleCallTurn(sink, waitsForIdle, isCommand), messages };
+  return { turn: new GoogleCallTurn(sink, waitsForIdle, isCommand, endAudioStream), messages };
 }
 
 const audio = { parts: [{ inlineData: { data: 'AQI=', mimeType: 'audio/pcm;rate=24000' } }] };
 
 describe('Code Google and Vertex calls', () => {
+  it('flushes only once on mute, resumes after unmute and cancels on hangup', () => {
+    const clock = sinon.useFakeTimers();
+    try {
+      const flush = sinon.spy();
+      const { turn } = setup(false, undefined, flush);
+      turn.microphoneFrame();
+      clock.tick(900);
+      turn.microphoneFrame();
+      clock.tick(1000);
+      sinon.assert.notCalled(flush);
+
+      clock.tick(5000);
+      sinon.assert.calledOnce(flush);
+      turn.microphoneFrame();
+      clock.tick(1100);
+      sinon.assert.calledTwice(flush);
+
+      turn.microphoneFrame();
+      turn.close();
+      clock.tick(2000);
+      sinon.assert.calledTwice(flush);
+      assert.equal(clock.countTimers(), 0);
+    } finally {
+      clock.restore();
+    }
+  });
+
   it('restores missing spaces only at packet boundaries in a complete task read-back', () => {
     const { turn, messages } = setup();
     const receipt = 'Question 2 of 3. Say Code submit answers.';

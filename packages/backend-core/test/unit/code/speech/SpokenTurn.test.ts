@@ -68,13 +68,26 @@ describe('Code microphone instruction boundaries', () => {
     sinon.assert.calledWithExactly(deliver, 'Code answer London', undefined);
   });
 
+  it('allows a 16-second choice pause but routes the answer to read-back only', () => {
+    const deliver = sinon.spy();
+    caller = new SpokenTurn(deliver, () => 7);
+    caller.caption('Code answer');
+    clock.tick(16_000);
+    sinon.assert.notCalled(deliver);
+
+    caller.caption('Brief');
+    clock.tick(2800);
+    sinon.assert.calledOnceWithExactly(deliver, 'Code answer Brief', 7);
+    assert.equal(caller.awaitingAnswer, false);
+  });
+
   it('expires a missing answer without carrying its prefix to another turn', () => {
     caller = new SpokenTurn(
       (text) => delivered.push(text),
       () => 0,
     );
     caller.caption('Code answer');
-    clock.tick(9000);
+    clock.tick(18_000);
     caller.caption('Detailed');
     assert.deepEqual(delivered, ['Code answer', 'Detailed']);
     assert.equal(caller.awaitingAnswer, false);
@@ -99,7 +112,7 @@ describe('Code microphone instruction boundaries', () => {
     const pause = new AnswerPause(() => 0);
     for (const value of ['2026', '.env', '-5']) {
       pause.track('Code answer:');
-      assert.equal(pause.delay('Code answer:', 4200), 9000);
+      assert.equal(pause.delay('Code answer:', 4200), 18_000);
       clock.tick(5000);
       assert.equal(pause.separate('Code answer:', value), true);
       const text = 'Code answer: ' + value;

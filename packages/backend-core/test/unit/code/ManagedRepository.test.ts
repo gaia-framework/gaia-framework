@@ -611,6 +611,44 @@ describe('Managed Code session', function () {
     }
   });
 
+  it('reads back a numbered choice and only saves the confirmed option on the same open question', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
+      const read = () => host.read('alice', row.id);
+      const call = new VoiceDelegation(host, 'alice', row.id, undefined, true);
+      const allowed = async () => {};
+      const say = (text: string, cursor = call.questionCursor()) =>
+        call.handle(voiceCommand(text)!, 'receipt', allowed, allowed, cursor);
+
+      assert.match(call.observe(read()), /Code option/);
+      const first = call.questionCursor();
+      for (const phrase of ['option 1', 'Code option zero', 'Code option 6', 'Code option two and send']) {
+        assert.equal(voiceCommand(phrase), undefined);
+      }
+      assert.match(await say('Code option three'), /No draft saved/);
+      assert.match(await say('Code option two.'), /option 2 is “Local”/);
+      assert.match(await say('Code option one'), /confirmation is pending/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+      assert.match(await say('Cancel instruction'), /discarded/);
+      assert.match(await say('Code option 1'), /option 1 is “Event”/);
+      await say('Code next question');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.match(await say('Code option one', first), /question changed/);
+      assert.match(await say('Code option one'), /No draft saved/);
+
+      await say('Code previous question');
+      assert.match(await say('GAIA Code, option 2.'), /confirm instruction/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+      assert.match(await say('Confirm instruction'), /Draft saved/);
+      assert.equal(read().question?.items?.[0].draft, 'Local');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+    } finally {
+      host.journal.close();
+    }
+  });
+
   it('recovers a missing reply with one exact option and a separate confirmation', async () => {
     const { host, tool } = groupFixture();
     try {

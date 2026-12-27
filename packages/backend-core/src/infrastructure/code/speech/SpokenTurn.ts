@@ -1,5 +1,9 @@
 import { isAnswerPrefix, voiceCommand } from './VoiceDelegation.js';
 
+// A provider can finish "Code answer" before the caller chooses an option.
+// Wait only for this unfinished phrase, never for a tool approval or normal speech.
+const answerContinuationMs = 18_000;
+
 // Only an incomplete answer gets extra time. A continuation beyond the
 // normal speech boundary must be read back before it can become a draft.
 export class AnswerPause {
@@ -47,7 +51,7 @@ export class AnswerPause {
   }
 
   delay(text: string, normalMs: number) {
-    return this.waiting && isAnswerPrefix(text) ? 9000 : normalMs;
+    return this.waiting && isAnswerPrefix(text) ? answerContinuationMs : normalMs;
   }
 }
 

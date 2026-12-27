@@ -15,8 +15,9 @@ const actions = {
 } as const;
 type GroupAction = (typeof actions)[keyof typeof actions] | 'go';
 export type QuestionCommand = { kind: GroupAction; value: string };
+export type OptionCommand = { kind: 'option'; value: string };
 
-export function questionCommand(input: string): QuestionCommand | undefined {
+export function questionCommand(input: string): QuestionCommand | OptionCommand | undefined {
   // Duplex sometimes drops the first word. Only this exact, read-only
   // request can omit "Code". Never infer navigation, edits or submission.
   if (/^repeat[,.]?\s+(?:the\s+)?question[.!?]?$/i.test(input)) {
@@ -28,11 +29,14 @@ export function questionCommand(input: string): QuestionCommand | undefined {
   const phrase = (match[1] + ' ' + match[2]).toLowerCase();
   if (Object.hasOwn(actions, phrase)) return { kind: actions[phrase as keyof typeof actions], value: '' };
 
-  if (match[1].toLowerCase() !== 'question') return;
+  const target = match[1].toLowerCase();
+  if (target !== 'question' && target !== 'option') return;
   const value = match[2].toLowerCase();
   const words = ['one', 'two', 'three', 'four', 'five'];
   const number = words.indexOf(value) + 1 || Number(value);
-  if (number >= 1 && number <= 5) return { kind: 'go', value: String(number) };
+  if (number >= 1 && number <= 5) {
+    return { kind: target === 'option' ? 'option' : 'go', value: String(number) };
+  }
 }
 
 function resolved(item: QuestionItem) {
@@ -77,6 +81,11 @@ export class VoiceQuestions {
     return !!this.openItem?.options.length;
   }
 
+  option(question: PendingQuestion, number: number) {
+    if (this.snapshot !== JSON.stringify(question)) return;
+    return this.openItem?.options[number - 1];
+  }
+
   matchChoice(text: string) {
     const spoken = text.trim().replace(/[.!]$/, '').toLowerCase();
     const matches = this.openItem?.options.filter((option) => option.toLowerCase() === spoken);
@@ -107,6 +116,9 @@ export class VoiceQuestions {
     if (!item) return review(items);
     const choices = item.options.length ? ' Options: ' + item.options.join(', ') + '.' : '';
     const saved = item.skipped ? ' Skipped.' : item.draft ? ' A draft is saved.' : '';
+    const hint = this.hasOptions
+      ? ' Say Code option and its number, Code answer and your reply, or Code skip question.'
+      : ' Say Code answer followed by your reply, or Code skip question.';
     return (
       'Question ' +
       (this.position + 1) +
@@ -116,7 +128,7 @@ export class VoiceQuestions {
       item.text +
       choices +
       saved +
-      (explain ? ' Say Code answer followed by your reply, or Code skip question.' : '')
+      (explain ? hint : '')
     );
   }
 

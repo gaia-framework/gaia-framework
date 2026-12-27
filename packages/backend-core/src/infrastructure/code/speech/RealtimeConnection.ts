@@ -71,11 +71,10 @@ function configuration(
         },
         realtimeInputConfig: {
           automaticActivityDetection: {
-            // Vertex can discard a short, standalone choice after a pause.
-            // Leave room for a five-second thinking pause followed by a
-            // short word and its detection latency on a delegated call.
-            silenceDurationMs: delegate && provider === 'vertex' ? 6800 : 1100,
-            ...(delegate && { prefixPaddingMs: 650 }),
+            // Let Vertex close each speech segment promptly. SpokenTurn
+            // holds an unfinished answer and requires read-back after a pause.
+            silenceDurationMs: delegate && provider === 'vertex' ? 1400 : 1100,
+            ...(delegate && { prefixPaddingMs: provider === 'vertex' ? 300 : 650 }),
             ...(delegate && provider === 'vertex' && { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH' }),
           },
         },
@@ -175,6 +174,7 @@ export function realtimeConnection(
         },
         googleProfile(model)?.waitsForIdle,
         delegate ? (text) => caller.awaitingAnswer || handledByCode(text) : undefined,
+        delegate ? endAudioStream : undefined,
       )
     : undefined;
   const captions = new RealtimeCaptions();
@@ -240,9 +240,18 @@ export function realtimeConnection(
     ws.send(JSON.stringify(event));
   }
 
+  function endAudioStream() {
+    try {
+      send({ realtimeInput: { audioStreamEnd: true } });
+    } catch {
+      finish(true);
+    }
+  }
+
   function finish(failed: boolean) {
     if (ended) return;
     ended = true;
+    googleTurn?.close();
     const remaining = caller.close();
     if (remaining) sink.transcript('user', remaining, { at: Date.now(), archiveOnly: true });
     xai?.close();
@@ -360,6 +369,7 @@ export function realtimeConnection(
           ? googleLiveAudioFrame(pcm)
           : { type: 'input_audio_buffer.append', audio: pcm.toString('base64') },
       );
+      googleTurn?.microphoneFrame();
     },
     notify(message) {
       if (notices.length < 12) notices.push(message);

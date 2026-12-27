@@ -14,12 +14,34 @@ export class GoogleCallTurn {
   private audio = false;
   private responding = false;
   private waitForReceipt = false;
+  private audioPause?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly sink: AudioSink,
     private readonly waitsForIdle = false,
     private readonly isCommand?: (text: string) => boolean,
+    private readonly endAudioStream?: () => void,
   ) {}
+
+  // A muted client still sends heartbeats. Only microphone frames keep
+  // the provider's input stream open, including frames of actual silence.
+  microphoneFrame() {
+    if (!this.endAudioStream) return;
+    if (this.audioPause) {
+      this.audioPause.refresh();
+      return;
+    }
+
+    this.audioPause = setTimeout(() => {
+      this.audioPause = undefined;
+      this.endAudioStream?.();
+    }, 1100);
+  }
+
+  close() {
+    clearTimeout(this.audioPause);
+    this.audioPause = undefined;
+  }
 
   get speaking() {
     return this.interim || this.input.length > 0;

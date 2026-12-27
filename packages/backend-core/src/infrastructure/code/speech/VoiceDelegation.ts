@@ -2,10 +2,16 @@ import { randomInt } from 'node:crypto';
 import { CodeError, field, requireCode, type Task } from '../../../modules/code/domain/Session.js';
 import { sessionPermissions } from '../CodeApproval.js';
 import type { CodeHost } from '../CodeHost.js';
-import { questionCommand, VoiceQuestions, type QuestionCommand } from './VoiceQuestions.js';
+import {
+  questionCommand,
+  VoiceQuestions,
+  type OptionCommand,
+  type QuestionCommand,
+} from './VoiceQuestions.js';
 
 type Instruction = 'task' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
-type Command = QuestionCommand | { [K in Instruction]: { kind: K; value: string } }[Instruction];
+type Command =
+  QuestionCommand | OptionCommand | { [K in Instruction]: { kind: K; value: string } }[Instruction];
 type Verify = () => Promise<void>;
 type Pending = { id: string; phrase: string; expires: number };
 
@@ -78,6 +84,7 @@ export function needsVoiceRetry(text: string) {
   return (
     unclearDecision(input) ||
     isAnswerPrefix(input) ||
+    /^code[,.!?\s:]*$/i.test(input) ||
     clippedSubmit(input) ||
     unclearNavigation(input) ||
     /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
@@ -259,7 +266,7 @@ export class VoiceDelegation {
       return 'I missed the reply. Say Answer followed by your reply, or type it.';
 
     this.missingAnswer = { cursor, expires: Date.now() + 30_000 };
-    return 'I missed the reply. Say just the option name, or type your answer on screen.';
+    return 'I missed the reply. Say the option name, Code option and its number, or type your answer.';
   }
 
   // A transcript that lost the wake word is never a command. During an
@@ -436,6 +443,9 @@ export class VoiceDelegation {
     this.missingAnswer = undefined;
     let command = input;
     let confirmed: typeof this.proposed;
+    if (input.kind === 'option' && this.proposed && this.proposed.expires > Date.now()) {
+      return 'A confirmation is pending. Say confirm instruction or cancel instruction first.';
+    }
     if (this.proposed?.groupOnly && input.kind !== 'confirm' && input.kind !== 'cancel') {
       this.proposed = undefined;
     }
@@ -548,6 +558,18 @@ export class VoiceDelegation {
           if (row.question.items) {
             if (command.kind === 'confirm' || command.kind === 'cancel') {
               return 'No matching instruction.';
+            }
+            // A number is only a reference to an offered choice. Read back the
+            // actual label and require confirmation, including in Auto mode.
+            if (command.kind === 'option') {
+              const choice = this.questions.option(row.question, Number(command.value));
+              if (!choice || !this.proposeGroupAction({ kind: 'answer', value: choice }, cursor)) {
+                return 'No draft saved. Check the current options or say Code repeat question.';
+              }
+              return (
+                `For question ${this.questions.draftNumber}, option ${command.value} is “${choice}”. ` +
+                'Say confirm instruction to save this draft or cancel instruction to discard it.'
+              );
             }
             return this.questions.handle(command, row.question, host, owner, row.id);
           }
