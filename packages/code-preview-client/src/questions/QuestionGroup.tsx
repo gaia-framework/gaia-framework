@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CodeClient, QuestionItem } from '../CodeClient';
-import { answersFor, readDrafts, saveDrafts, spoken, type Draft } from './answers';
+import { answersFor, differsFromVoice, readDrafts, saveDrafts, spoken, type Draft } from './answers';
 import './questions.css';
 
 type Props = {
@@ -22,6 +22,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
     return open < 0 ? items.length : open;
   });
   const [expanded, expand] = useState(false);
+  const [editingReview, setEditingReview] = useState(false);
   const [pending, lock] = useState(false);
   const [error, warn] = useState('');
   const content = useRef<HTMLDivElement>(null);
@@ -35,8 +36,8 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
   const remaining = answers.filter((answer) => !answer).length;
   const current = item && (drafts[item.id] ?? spoken(item));
   const voice = item && (item.draft || item.skipped);
-  const conflict =
-    voice && drafts[item.id] && (current.skip ? !item.skipped : item.draft !== current.value);
+  const conflict = item && differsFromVoice(item, drafts);
+  const toReview = editingReview || index === total - 1;
   const previous = useRef(items);
 
   // Follow a spoken answer while the user is listening. Never move a focused
@@ -74,8 +75,9 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
     }
   }, [hidden, expanded, index, error]);
 
-  function navigate(to: number) {
+  function navigate(to: number, fromReview = false) {
     focus.current = to !== index;
+    setEditingReview(fromReview);
     select(to);
     warn('');
   }
@@ -155,7 +157,8 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
         ref={content}
         tabIndex={0}
         role="region"
-        aria-label={item ? 'Question and reply' : 'Review all answers'}
+        aria-label={item ? `Question ${index + 1} of ${total}` : 'Review all answers'}
+        aria-describedby={item ? promptId : undefined}
       >
         {error && <div role="alert">{error}</div>}
         {item ? (
@@ -216,8 +219,10 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
                   ? 'Use Submit all to include your typed edits. A spoken submission uses voice drafts only.'
                   : 'Send these responses together to the coding agent.'}
             </small>
-            {items.map(({ id, text }, i) => {
+            {items.map((question, i) => {
+              const { id, text } = question;
               const reply = answers[i];
+              const description = `${promptId}-answer-${i}`;
               return (
                 <button
                   type="button"
@@ -225,13 +230,19 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
                   disabled={pending}
                   className="group-review"
                   aria-label={`Edit question ${i + 1}: ${text}`}
-                  onClick={() => navigate(i)}
+                  aria-describedby={description}
+                  onClick={() => navigate(i, true)}
                 >
                   <span>
                     {i + 1}. {text}
                   </span>
                   <span aria-hidden="true">Edit</span>
-                  <span>{!reply ? 'Needs an answer' : 'skip' in reply ? 'Skipped' : reply.answer}</span>
+                  <span id={description}>
+                    {!reply ? 'Needs an answer' : 'skip' in reply ? 'Skipped' : reply.answer}
+                    {differsFromVoice(question, drafts) && (
+                      <small className="group-voice-hint">Voice draft differs. Edit to compare.</small>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -247,15 +258,19 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
             type="button"
             onClick={() => {
               change({ ...current, skip: true });
-              navigate(index + 1);
+              navigate(toReview ? total : index + 1);
             }}
           >
             Skip
           </button>
         )}
         {item ? (
-          <button type="button" className="group-primary" onClick={() => navigate(index + 1)}>
-            {index === total - 1 ? 'Review' : 'Next'}
+          <button
+            type="button"
+            className="group-primary"
+            onClick={() => navigate(toReview ? total : index + 1)}
+          >
+            {toReview ? 'Review' : 'Next'}
           </button>
         ) : (
           <button

@@ -30,7 +30,7 @@ export function isSpeechRoute(path: string) {
   return operations.has(path);
 }
 
-export function callInstructions(task?: Task, delegate = false) {
+export function callInstructions(task?: Task, delegate = false, duplex = false) {
   const context = task?.history
     .slice(-6)
     .map(({ prompt, summary }) => ({ question: prompt.slice(0, 1500), answer: summary?.slice(0, 3000) }));
@@ -40,6 +40,13 @@ export function callInstructions(task?: Task, delegate = false) {
     delegate
       ? 'The Code server independently processes finalized commands starting with Code and specific approval phrases. Wait for its receipt. Never claim work started or a decision succeeded yourself. For changes or follow-ups say Code task followed by instructions. Code answer replies to one question. For grouped questions, Code answer or Code skip question saves one draft. Code next question, Code previous question and Code question followed by a number navigate. Code review answers reads drafts. Only Code submit answers sends them together. Never ask for an approval phrase except when announcing the verified receipt.'
       : 'You have no tools. Do not claim to change code, start work, publish or approve anything.',
+    ...(delegate && duplex
+      ? [
+          'For every utterance starting with Code, including Code repeat question, Code answer, Code skip question, Code review answers and Code submit answers, call gaia_task immediately before speaking. Do the same for confirm instruction and cancel instruction.',
+          'This function only opens the reply channel. GAIA processes the caller transcript. Read the returned content exactly once, including each question and read-back. Never infer or announce a decision yourself.',
+          'When asked about an earlier update, use gaia_task_status. If several updates arrive together, speak only the most recent applicable one.',
+        ]
+      : []),
     JSON.stringify({ repository: task?.repository, state: task?.state, context }),
   ].join('\n');
 }
@@ -230,7 +237,7 @@ export class CodeSpeech {
       body.delegate === true
         ? new VoiceDelegation(this.host, owner, id, newTask, model.id === 'google:gemini-live-duplex-1')
         : undefined;
-    const instructions = callInstructions(task, !!delegation);
+    const instructions = callInstructions(task, !!delegation, model.id === 'google:gemini-live-duplex-1');
     const previous = this.calls.get(device);
     requireCode(!previous || previous.closed, 'Finish the current call first.', 409);
     this.disconnect(device);

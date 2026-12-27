@@ -32,7 +32,7 @@ import { responseListenerBudget } from './responseListenerBudget.js';
 import { CodeReviewWebhookRouter } from '../../modules/code-review/infrastructure/api/CodeReviewWebhookRouter.js';
 import { CodeReviewTypes } from '../../modules/code-review/infrastructure/di/types.js';
 import { gaiaProcessHealth } from '../runtime/GaiaProcessHealth.js';
-import { createGaiaRateLimiter } from './rateLimiting/createGaiaRateLimiter.js';
+import { createApiRateLimiter } from './rateLimiting/createApiRateLimiter.js';
 import { SharedTypes } from '../../shared/di/types.js';
 import type { RateLimitStoreFactory } from '../../shared/http/RateLimitStoreFactory.js';
 import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
@@ -173,18 +173,7 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
     app.set("trust proxy", parseTrustProxy(trustProxyValue));
   }
 
-  const apiLimiter = createGaiaRateLimiter({
-    namespace: "api-global",
-    failurePolicy: "open",
-    windowMs: 1 * 60 * 1000,
-    max: 1000,
-    message: 'Too many requests from this IP, please try again after some time.',
-    headers: true,
-    handler: (_req, res, _, options) => {
-      loggerService.warn('[RateLimit] Global API request limit reached');
-      res.status(options.statusCode || 429).json({ error: options.message });
-    }
-  }, rateLimitStoreFactory);
+  const apiLimiter = createApiRateLimiter(rateLimitStoreFactory, loggerService);
 
   app.use((req, res, next) => {
     if (req.path === '/health' || req.path === '/health/live' || req.path === '/health/ready') {

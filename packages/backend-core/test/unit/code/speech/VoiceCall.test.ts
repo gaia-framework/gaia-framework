@@ -18,6 +18,26 @@ describe('Code voice exchange', () => {
 
   afterEach(() => call?.dispose());
 
+  it('bounds repeated frames per call and restores capacity after a minute', () => {
+    const clock = sinon.useFakeTimers({ toFake: ['performance'] });
+    try {
+      connect();
+      call.ready();
+      for (let i = 0; i < 1000; i++) call.exchange({ sequence: 0 });
+      assert.throws(() => call.exchange({ sequence: 1 }), { status: 429 });
+      const other = new VoiceCall('owner', 'other', undefined, () => {});
+      try {
+        other.exchange({ sequence: 0 });
+      } finally {
+        other.dispose();
+      }
+      clock.tick(60_000);
+      call.exchange({ sequence: 1 });
+    } finally {
+      clock.restore();
+    }
+  });
+
   it('replays a lost response without resending audio or consuming newer events', () => {
     const device = connect();
     const pcm = Buffer.alloc(24_000, 7);

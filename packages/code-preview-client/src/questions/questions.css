@@ -48,6 +48,7 @@
 
 .agent-question.question-group .group-footer .group-primary {
   margin-inline-start: auto;
+  min-width: 78px;
   font-weight: 600;
   color: var(--question-paper);
   background: var(--question-accent);
@@ -128,6 +129,18 @@
   grid-column: 1 / -1;
   font-size: 14px;
   font-weight: 500;
+}
+
+.question-group .group-voice-hint {
+  display: block;
+  margin-block-start: 4px;
+  font-weight: 400;
+}
+
+.agent-question.question-group .question-options button[aria-pressed='true'] {
+  border-color: var(--question-accent);
+  color: var(--question-accent);
+  background: color-mix(in srgb, var(--question-accent) 12%, var(--question-paper));
 }
 
 .code-grid .group-dialog {

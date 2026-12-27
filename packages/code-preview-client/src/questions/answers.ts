@@ -8,6 +8,13 @@ export function spoken(item: QuestionItem): Draft {
   return { value: item.draft ?? '', skip: item.skipped === true };
 }
 
+export function differsFromVoice(item: QuestionItem, edits: Drafts): boolean {
+  const edit = edits[item.id];
+  if (!edit || (!item.draft && !item.skipped)) return false;
+  if (edit.skip || item.skipped) return edit.skip !== !!item.skipped;
+  return edit.value.trim() !== item.draft?.trim();
+}
+
 export function answersFor(items: QuestionItem[], edits: Drafts) {
   return items.map((item): GroupAnswer | undefined => {
     const { skip, value } = edits[item.id] ?? spoken(item);

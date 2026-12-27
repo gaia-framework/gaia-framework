@@ -140,6 +140,8 @@ describe('Uncertain speech', () => {
       'Approve. bluebird',
       'Rejected orange sky.',
       'Code answer.',
+      'Code. Answer.',
+      'Code answer ...',
       'Code task',
     ]) {
       assert.equal(needsVoiceRetry(text), true);
@@ -175,6 +177,19 @@ describe('Code voice delegation', () => {
       value: 'Inspect the report.',
     });
     assert.deepEqual(voiceCommand('Code answer, Blue'), { kind: 'answer', value: 'Blue' });
+  });
+
+  it('accepts a sentence break before an explicit answer and preserves meaningful punctuation', () => {
+    for (const [utterance, value] of [
+      ['Code. Answer London.', 'London.'],
+      ['GAIA, Code. Answer: .env', '.env'],
+      ['Code answer, -3', '-3'],
+      ['Code answer .gitignore', '.gitignore'],
+    ])
+      assert.deepEqual(voiceCommand(utterance), { kind: 'answer', value });
+
+    for (const text of ['Answer London.', 'Code. Task delete it', 'Code. Approve red piano'])
+      assert.equal(voiceCommand(text), undefined);
   });
 
   for (const decision of ['approve', 'reject']) {

@@ -3,10 +3,20 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Request, Response } from 'express';
 import sinon from 'sinon';
 import type { CodeHost } from '../../../../src/infrastructure/code/CodeHost.js';
-import { CodeSpeech } from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
+import { callInstructions, CodeSpeech } from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
 import { VoiceCall } from '../../../../src/infrastructure/code/speech/VoiceCall.js';
 import { VoiceDelegation } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
+
+describe('Code voice delegation instructions', () => {
+  it('opens a Duplex return channel only when Code delegation is enabled', () => {
+    assert.doesNotMatch(callInstructions(undefined, false, true), /gaia_task/);
+    assert.doesNotMatch(callInstructions(undefined, true, false), /gaia_task/);
+    const instructions = callInstructions(undefined, true, true);
+    assert.match(instructions, /call gaia_task immediately/);
+    assert.match(instructions, /confirm instruction and cancel instruction/);
+  });
+});
 
 describe('Code speech hang-up', () => {
   it('keeps the paired device check on a delegated queue after hang-up and honors revocation', async () => {

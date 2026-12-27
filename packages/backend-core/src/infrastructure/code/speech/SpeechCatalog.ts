@@ -60,7 +60,7 @@ export function callOptions(models: VoiceModel[]): Choice[] {
     model: model.id,
     label:
       model.id === 'google:gemini-live-duplex-1'
-        ? model.displayName + ' · Confirm instructions'
+        ? model.displayName + ' · Speak first, then confirm'
         : model.displayName,
     textInput: model.runtime === 'realtime',
     voices: model.voices.map(({ id, displayName }) => ({ id, label: displayName || id })),

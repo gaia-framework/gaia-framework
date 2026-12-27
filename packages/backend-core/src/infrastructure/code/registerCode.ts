@@ -249,6 +249,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               verify: sessionVerifier(token, owner),
             }),
           );
+          // Only a frame accepted by the paired device's active, rate-limited
+          // call earns credit. Typed commands still count against the API limit.
+          if (path === '/voice/exchange' && body.text === undefined) {
+            res.locals.acceptedCodeAudioFrame = true;
+          }
           return;
         }
         if (post) await recheck();

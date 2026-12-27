@@ -6,6 +6,9 @@ import { needsVoiceRetry, unclearDecision, voiceCommand, type VoiceDelegation } 
 
 const bytesPerSecond = 48000;
 const maxBacklog = bytesPerSecond * 30;
+// The clients exchange a frame about every 100 ms. Leave room for retries
+// and buffered audio after a stall, but bound even identical replay requests.
+const exchangesPerMinute = 1000;
 
 type Frame = { sequence: number; pcm?: string; text?: string };
 type Batch = { sessionId?: string; ready: boolean; closed: boolean; events: CallEvent[] };
@@ -24,6 +27,8 @@ export class VoiceCall implements AudioSink {
   private observing = 0;
   private archiving = 0;
   private busy = false;
+  private exchangeWindow = performance.now();
+  private exchanges = 0;
 
   get task() {
     return this.delegation?.task ?? this.initialTask;
@@ -178,6 +183,14 @@ export class VoiceCall implements AudioSink {
   }
 
   exchange(frame: Frame): Batch {
+    const now = performance.now();
+    if (now - this.exchangeWindow >= 60_000) {
+      this.exchangeWindow = now;
+      this.exchanges = 0;
+    }
+    requireCode(this.exchanges < exchangesPerMinute, 'Voice exchange rate exceeded.', 429);
+    this.exchanges++;
+
     const { sequence, pcm, text } = frame;
     const last = this.previous;
     requireCode(Number.isSafeInteger(sequence) && sequence >= 0);

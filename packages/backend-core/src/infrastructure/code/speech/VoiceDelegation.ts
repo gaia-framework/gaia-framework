@@ -18,8 +18,11 @@ export function voiceCommand(text: string): Command | undefined {
   const confirmation = /^(confirm|cancel)[\s,.]+instruction[.!]?$/i.exec(input);
   if (confirmation)
     return { kind: confirmation[1].toLowerCase() === 'confirm' ? 'confirm' : 'cancel', value: '' };
-  const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-]+(.+)$/is.exec(input);
-  if (command && command[2].trim())
+  // Some providers insert a sentence break after "Code". Accept it only
+  // for answers. Keep leading minus signs and dotfiles in the reply.
+  const normalized = input.replace(/^(?:gaia[\s,]+)?code\.\s+(?=answer\b)/i, 'Code ');
+  const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-](.+)$/is.exec(normalized);
+  if (command && /[^\s,:.!?-]/.test(command[2]))
     return { kind: command[1].toLowerCase() === 'task' ? 'task' : 'answer', value: command[2].trim() };
   if (
     /^(?:(?:gaia[\s,]+)?code[\s,:-]+status|what(?:'s| is) (?:the |my )?(?:task status|latest progress|test results?)|what files (?:have )?changed)[?.! ]*$/i.test(
@@ -51,7 +54,7 @@ export function needsVoiceRetry(text: string) {
     unclearDecision(input) ||
     /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
     /^code[\s,:-]+ask\b/i.test(input) ||
-    /^code[\s,:-]+(?:task|answer)[\s,.!?]*$/i.test(input)
+    /^code(?:[\s,:-]+(?:task|answer)|\.\s+answer)[\s,.!?]*$/i.test(input)
   );
 }
 
