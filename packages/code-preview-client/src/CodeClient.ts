@@ -155,6 +155,7 @@ export interface CodeCapabilities {
   renameSessions?: boolean;
   questions?: boolean;
   groupedQuestions?: boolean;
+  steering?: boolean;
   toolApprovals?: boolean;
   sessionPermissions?: boolean;
   linkedChecks?: boolean;
@@ -254,10 +255,19 @@ export interface CodeActivity {
   outputTokens?: number;
 }
 
+export interface CodeSteeringNote {
+  id: string;
+  at: string;
+  prompt: string;
+  status: 'pending' | 'applied' | 'undelivered';
+}
+
 export interface CodeSession extends CodeSummary {
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
   attempt?: string;
+  steerable?: boolean;
+  steering?: CodeSteeringNote[];
   queuedPrompt?: string;
   queuedModel?: string;
   queuedReasoningEffort?: string;
@@ -273,6 +283,7 @@ export interface CodeSession extends CodeSummary {
   historyStart?: number;
   historyTotal?: number;
   history?: Array<{
+    steering?: CodeSteeringNote[];
     activity?: CodeActivity;
     model?: string;
     reasoningEffort?: string;
@@ -454,6 +465,10 @@ export class CodeClient {
 
   answerGroup(id: string, questionId: string, answers: GroupAnswer[]) {
     return this.read<CodeSession>(sessionPath(id) + '/answer', { questionId, answers });
+  }
+
+  steer(id: string, input: { requestId: string; attempt: string; prompt: string }) {
+    return this.read<CodeSession>(sessionPath(id) + '/steer', input);
   }
 
   queue(

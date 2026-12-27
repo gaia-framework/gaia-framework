@@ -1,8 +1,11 @@
 import type { RealtimeModelInfo } from '../../../../../../domain/models/speech/RealtimeProviderInfo.js';
 
+export const XAI_VOICE_3 = 'grok-voice-3.0';
+
 export const xaiRealtimeModels: readonly RealtimeModelInfo[] = [
   { id: 'grok-voice-think-fast-1.0', displayName: 'Grok Voice Think Fast 1.0' },
   { id: 'grok-voice-fast-1.0', displayName: 'Grok Voice Fast 1.0' },
+  { id: XAI_VOICE_3, displayName: 'Grok Voice 3.0' },
 ];
 
 export const XAI_REALTIME_VOICES = [

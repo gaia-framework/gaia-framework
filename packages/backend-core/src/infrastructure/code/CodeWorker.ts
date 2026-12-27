@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { requireCode } from '../../modules/code/domain/Session.js';
 import type { ToolSpec } from '../../core/infrastructure/ai/tools/base/ToolSpec.js';
+import type { RunSteering, RunSteeringMessage, RunSteeringRequest } from '../../core/domain/services/runs/RunSteering.js';
 
 export type WorkspaceCall = {
   actor: string;
@@ -110,7 +111,19 @@ export function distributedDraftTool(): ToolSpec {
   });
 }
 
-function transport(path: '/workspace' | '/draft-access') {
+// Only the authenticated run worker can read guidance. It isn't a model tool.
+export function codeWorkerSteering(): RunSteering {
+  const post = transport('/guidance');
+  return async (request) => {
+    const { messages } = await post(request);
+    requireCode(Array.isArray(messages), 'Missing steering response', 503);
+    return messages as RunSteeringMessage[];
+  };
+}
+
+type WorkerPath = '/workspace' | '/draft-access' | '/guidance';
+
+function transport(path: WorkerPath) {
   const options = channel('worker');
   return (call: object) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -136,15 +149,15 @@ function transport(path: '/workspace' | '/draft-access') {
     });
 }
 
-function transportTimeout(path: '/workspace' | '/draft-access', call: object) {
-  if (path === '/draft-access') return 10_000;
+function transportTimeout(path: WorkerPath, call: object) {
+  if (path !== '/workspace') return 10_000;
   const { args } = call as Partial<WorkspaceCall>;
   if (args?.action !== 'check') return 180_000;
   // The owner may dispatch a local check or run a managed build after transferring the worktree.
   return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;
 }
 
-export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>) {
+export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>, steering?: RunSteering) {
   const options = channel('owner');
   const server = createServer(
     { ...options, requestCert: true, requestTimeout: 15000, headersTimeout: 8000 },
@@ -152,6 +165,17 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/json');
       try {
+        if (req.method === 'POST' && req.url === '/guidance') {
+          const data: RunSteeringRequest = await decode(req, 8192);
+          requireCode(
+            steering && data &&
+              [data.actor, data.conversation, data.runId].every((id) => typeof id === 'string' && id.length > 0 && id.length <= 512) &&
+              Number.isSafeInteger(data.after) && data.after >= 0 &&
+              (data.acknowledgeOnly === undefined || typeof data.acknowledgeOnly === 'boolean'),
+          );
+          res.end(JSON.stringify({ messages: await steering(data) }));
+          return;
+        }
         if (req.method === 'POST' && req.url === '/draft-access') {
           const data = await decode(req, 2048);
           requireCode(

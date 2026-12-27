@@ -2028,6 +2028,7 @@ export class NativeRunEngine implements RunEngine {
     return this.executionSessions.create({
       authority: { runId: input.runId, ownerId: input.executionControl.ownerId },
       userId: input.userId, settings: input.execution, signal,
+      ...(coding && input.conversationId ? { steeringConversation: input.conversationId } : {}),
       onContextUsage: coding ? async (usage) => {
         const payload = { event: 'run.context.usage', usage };
         await this.appendAndPublish(await this.createSequencedExecutionEvent(input.runId, payload));

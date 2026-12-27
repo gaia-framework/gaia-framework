@@ -1,5 +1,10 @@
+import { APIConnectionError } from 'openai';
 import { RunContextManagementError } from '../../../../../domain/errors/RunContextManagementError.js';
-import type { ResponsesInputTokenCounter } from '../OpenAIResponsesContextAdapter.js';
+import type {
+  ResponsesInputTokenCounter,
+  ResponsesProviderTokenCounter,
+  ResponsesTokenCountRequest,
+} from '../OpenAIResponsesContextAdapter.js';
 import { estimateResponsesModelTokens } from './ResponsesContextTokenEstimator.js';
 
 /** Uses the deployment's own count endpoint; local estimates never claim wire-exactness. */
@@ -11,7 +16,7 @@ export function createAzureResponsesTokenCounter(baseModel?: string): ResponsesI
     signal?.throwIfAborted();
     if (!unsupported && providerCount) {
       try {
-        const count = await providerCount(request, signal);
+        const count = await countNative(providerCount, request, signal);
         signal?.throwIfAborted();
         if (!Number.isSafeInteger(count) || count < 0) throw new RunContextManagementError('invalid_budget');
         return count;
@@ -24,6 +29,22 @@ export function createAzureResponsesTokenCounter(baseModel?: string): ResponsesI
 
     return estimateResponsesModelTokens(request, baseModel, signal);
   };
+}
+
+async function countNative(
+  providerCount: ResponsesProviderTokenCounter,
+  request: ResponsesTokenCountRequest,
+  signal?: AbortSignal,
+) {
+  try {
+    return await providerCount(request, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    // The adapter disables SDK retries. Repeat only the read-only count
+    // after a connection failure, without replaying model or tool calls.
+    if (!(error instanceof APIConnectionError)) throw error;
+    return providerCount(request, signal);
+  }
 }
 
 function isUnsupportedCounting(error: unknown): boolean {

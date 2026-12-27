@@ -126,7 +126,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
         closeRequested: planned,
         wsCloseCode: code,
       });
-      if (!planned) return this.fail('disconnected', true);
+      if (!planned) return this.fail('disconnected', true, code === 1006);
 
       clearTimeout(this.startup);
       this.connected = false;
@@ -221,7 +221,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
         this.finish();
         break;
       case 'error':
-        this.fail('provider');
+        this.fail(/prepayment credits are depleted/i.test(event.error?.message ?? '') ? 'credits' : 'provider');
         break;
       case 'output.interrupted':
         // An interruption can precede caller speech or occur without it.
@@ -495,7 +495,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
     this.receive({ type: 'ack', commandType: 'mute', commandId });
   }
 
-  private fail(reason: string, recoverable = false): void {
+  private fail(reason: string, recoverable = false, transportLost = false): void {
     if (this.finished) return;
     if (!this.closing) {
       const stage = this.connected
@@ -507,6 +507,7 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
         diagnostic: { stage },
         type: 'error',
         code: 'google_live_' + reason,
+        ...(transportLost && this.connected && { transportLost: true as const }),
         message: 'Google Live could not continue this call.',
         fatal: true,
         recoverable: recoverable && !!this.id,

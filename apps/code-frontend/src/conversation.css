@@ -320,6 +320,46 @@
   background: color-mix(in srgb, var(--red) 82%, var(--ink));
 }
 
+.studio .steering-update > small {
+  display: block;
+  text-align: end;
+  margin-block: 4px;
+  color: var(--muted);
+}
+
+.studio .composer .steer-action {
+  border-radius: 22px;
+  padding-inline: 12px;
+  min-height: 35px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+@container (max-width: 480px) {
+  .studio .composer-actions:has(.steer-action) {
+    flex-wrap: wrap;
+  }
+
+  .studio .composer-actions:has(.steer-action) .composer-buttons {
+    margin-inline-start: auto;
+  }
+}
+
+@container (max-width: 380px) {
+  .studio .composer .steer-action + .queue-action {
+    width: auto;
+    padding-inline: 10px;
+  }
+
+  .studio .composer .steer-action + .queue-action svg {
+    display: none;
+  }
+
+  .studio .composer .steer-action + .queue-action span {
+    display: inline;
+  }
+}
+
 .studio .composer .queue-action {
   font-size: 13px;
   padding: 6px 11px;

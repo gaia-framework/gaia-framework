@@ -8,6 +8,8 @@ export type ContextBudgetSnapshot = {
 
 /** Provider-owned operations on the model's working input, never conversation history. */
 export interface RunContextAdapter<T> {
+  /** Custom providers using opaque native inputs can opt in at subsequent model boundaries. */
+  readonly steeringUserMessage?: (text: string) => T;
   /** Provenance of the last count. Conservative when a counter may fall back. */
   readonly countAccuracy?: ContextBudgetSnapshot['accuracy'];
   /** Present only for portable input; never expose a canonical native compacted window here. */

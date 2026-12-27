@@ -142,7 +142,7 @@ export class MetaLiveConnection implements VoiceProviderConnection {
     socket.once('close', code => {
       if (code === 1000 && this.clock) this.finish();
       else if (code === 1008 && this.clock && this.elapsed() >= 3_590_000) this.finish('expired');
-      else this.fail('disconnected', code !== 1008);
+      else this.fail('disconnected', code !== 1008, code === 1006);
     });
   }
 
@@ -279,10 +279,11 @@ export class MetaLiveConnection implements VoiceProviderConnection {
     if (speak) this.send('response.create');
   }
 
-  private fail(reason: string, recoverable = false): void {
+  private fail(reason: string, recoverable = false, transportLost = false): void {
     if (this.closed) return;
     this.receive({
       type: 'error', code: 'meta_live_' + reason, message: 'Muse Realtime Voice could not continue this call.',
+      ...(transportLost && this.clock && { transportLost: true as const }),
       diagnostic: { stage: this.clock ? 'muse_stream' : 'muse_handshake' }, fatal: true, recoverable: recoverable && !!this.clock,
     });
     this.finish();

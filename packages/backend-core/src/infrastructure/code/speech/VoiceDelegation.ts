@@ -9,7 +9,7 @@ import {
   type QuestionCommand,
 } from './VoiceQuestions.js';
 
-type Instruction = 'task' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
+type Instruction = 'task' | 'steer' | 'answer' | 'status' | 'approve' | 'reject' | 'confirm' | 'cancel';
 type Command =
   QuestionCommand | OptionCommand | { [K in Instruction]: { kind: K; value: string } }[Instruction];
 type Verify = () => Promise<void>;
@@ -44,9 +44,9 @@ export function voiceCommand(text: string): Command | undefined {
   const normalized = input
     .replace(/^(?:gaia[\s,]+)?code[.?]\s+(?=answer\b)/i, 'Code ')
     .replace(/^((?:gaia[\s,]+)?code[\s,:-]+answer)\s+[,:]\s+/i, '$1 ');
-  const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-](.+)$/is.exec(normalized);
+  const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer|steer)[\s,:.-](.+)$/is.exec(normalized);
   if (command && /[^\s,:.!?-]/.test(command[2]))
-    return { kind: command[1].toLowerCase() === 'task' ? 'task' : 'answer', value: command[2].trim() };
+    return { kind: command[1].toLowerCase() as 'task' | 'answer' | 'steer', value: command[2].trim() };
   if (
     /^(?:(?:gaia[\s,]+)?code[\s,:-]+status|what(?:'s| is) (?:the |my )?(?:task status|latest progress|test results?)|what files (?:have )?changed)[?.! ]*$/i.test(
       input,
@@ -87,9 +87,9 @@ export function needsVoiceRetry(text: string) {
     /^code[,.!?\s:]*$/i.test(input) ||
     clippedSubmit(input) ||
     unclearNavigation(input) ||
-    /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
+    /^(?:cod[\s,:-]*|code)(?:task|answer|steer|status)\b/i.test(input) ||
     /^code[\s,:-]+ask\b/i.test(input) ||
-    /^code(?:[\s,:-]+(?:task|answer)|[.?]\s+answer)[\s,.!?]*$/i.test(input)
+    /^code(?:[\s,:-]+(?:task|answer|steer)|[.?]\s+answer)[\s,.!?]*$/i.test(input)
   );
 }
 
@@ -195,6 +195,7 @@ export class VoiceDelegation {
     permissions?: string;
   };
   private questionId?: string;
+  private guidanceId?: string;
   private readonly questions = new VoiceQuestions();
   private missingAnswer?: { cursor: number; expires: number };
   private state?: string;
@@ -215,6 +216,10 @@ export class VoiceDelegation {
 
   questionCursor() {
     return this.questions.cursor;
+  }
+
+  get hasQuestion() {
+    return !!this.questionId;
   }
 
   matchesOption(text: string) {
@@ -388,6 +393,20 @@ export class VoiceDelegation {
 
   observe(row: Task) {
     const notices: string[] = [];
+    if (this.guidanceId) {
+      const receipt = row.history
+        .slice(-2)
+        .flatMap((turn) => turn.steering ?? [])
+        .find((item) => item.id === this.guidanceId);
+      if (receipt && receipt.status !== 'pending') {
+        notices.push(
+          receipt.status === 'applied'
+            ? 'Your guidance reached the coding agent.'
+            : 'The run ended before your guidance arrived. You can reuse it as a follow-up.',
+        );
+        this.guidanceId = undefined;
+      }
+    }
     if (row.approval) {
       const issued =
         this.pending?.id === row.approval.id && this.pending.phrase && this.pending.expires > Date.now();
@@ -440,6 +459,18 @@ export class VoiceDelegation {
     verify: Verify,
     cursor = this.questionCursor(),
   ) {
+    // A late confirmation can follow a withdrawn, conflicting read-back.
+    // It cannot save either option or close the short repair window.
+    if (
+      input.kind === 'confirm' &&
+      !this.proposed &&
+      !this.pending &&
+      cursor === this.questionCursor() &&
+      this.missingAnswer?.cursor === cursor &&
+      this.missingAnswer.expires > Date.now()
+    ) {
+      return 'No current instruction to confirm. Say just the option name or choose on screen.';
+    }
     this.missingAnswer = undefined;
     let command = input;
     let confirmed: typeof this.proposed;
@@ -462,14 +493,17 @@ export class VoiceDelegation {
       if (input.kind === 'cancel') return 'Instruction discarded.';
       command = confirmed.instruction;
     } else if (
-      this.confirmInput &&
-      (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit')
+      input.kind === 'steer' ||
+      (this.confirmInput && (input.kind === 'task' || input.kind === 'answer' || input.kind === 'submit'))
     ) {
       // Some Live models drop or fill in words during long pauses. Never
       // dispatch their transcript on the same utterance, even in Auto mode.
       this.proposed = undefined;
       const row = this.task ? this.host.read(this.owner, this.task) : undefined;
-      if (input.kind !== 'task' && (!row?.question || row.question.id !== this.questionId)) {
+      if (input.kind === 'steer') {
+        if (!row?.attempt || !row.steerable || row.state !== 'running' || row.approval || row.routine)
+          return 'This task cannot accept guidance right now. Check its status on screen.';
+      } else if (input.kind !== 'task' && (!row?.question || row.question.id !== this.questionId)) {
         return 'No matching open question.';
       }
       if (input.value.length > 600)
@@ -483,7 +517,7 @@ export class VoiceDelegation {
         expires: Date.now() + 90_000,
       };
       return (
-        'Check what I heard. “' +
+        (input.kind === 'steer' ? 'Guide the current run with “' : 'Check what I heard. “') +
         (input.kind === 'submit' ? 'Submit all voice answers' : input.value) +
         '” Say confirm instruction to send it or cancel instruction to discard it.'
       );
@@ -548,6 +582,32 @@ export class VoiceDelegation {
             'gaia-code-voice',
           );
           return command.kind === 'approve' ? 'Approved this one request.' : 'Rejected this request.';
+        }
+        if (command.kind === 'steer') {
+          // Always read back voice guidance, even in Auto. It cannot become a
+          // queue entry, change permissions or decide a pending approval.
+          requireCode(
+            confirmed && row?.attempt && row.steerable && row.state === 'running' && !row.approval,
+            'The active turn changed.',
+            409,
+          );
+          await verify();
+          await host.mutate(
+            owner,
+            row.id,
+            'steer',
+            {
+              requestId,
+              attempt: row.attempt,
+              prompt: command.value,
+            },
+            true,
+            undefined,
+            check,
+            verify,
+          );
+          this.guidanceId = requestId;
+          return 'Guidance pending for the next step.';
         }
         if (command.kind !== 'task') {
           requireCode(

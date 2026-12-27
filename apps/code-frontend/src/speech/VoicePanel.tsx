@@ -126,7 +126,7 @@ export function VoicePanel({
           // server read-backs there, never a model paraphrase or an action.
           if (message.kind === 'status') {
             const readback =
-              /^Code · (?:For question \d+, I heard|Check what I heard\.|I missed |Nothing sent\.|No draft saved\.)/;
+              /^Code · (?:For question \d+, I heard|Check what I heard\.|Guide the current run with |I missed |Nothing sent\.|No draft saved\.)/;
             setPrompt(readback.test(message.text) ? message : undefined);
           }
         },
@@ -307,11 +307,14 @@ export function VoicePanel({
               <dl>
                 <dt>Code task …</dt>
                 <dd>Start work or queue a follow-up.</dd>
+                <dt>Code steer …</dt>
+                <dd>Guide the current task without stopping it.</dd>
                 <dt>Code status</dt>
                 <dd>Hear progress and pending requests.</dd>
                 <dt>Code answer …</dt>
                 <dd>Send a single reply or save one draft in a group.</dd>
               </dl>
+              <p>When GAIA asks, check what it heard. Say “confirm instruction” or “cancel instruction”.</p>
               <strong>Grouped questions</strong>
               <dl>
                 <dt>Code question two</dt>

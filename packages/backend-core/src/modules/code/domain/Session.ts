@@ -92,7 +92,22 @@ export type PendingQuestion = {
   items?: QuestionItem[];
 };
 
+export type SteeringNote = {
+  id: string;
+  prompt: string;
+  at: string;
+  status: 'pending' | 'applied' | 'undelivered';
+};
+
+export function finishSteering(row: Task) {
+  row.steerable = false;
+  for (const note of row.history.at(-1)?.steering ?? []) {
+    if (note.status === 'pending') note.status = 'undelivered';
+  }
+}
+
 export type Task = {
+  steerable?: boolean;
   permissions?: SessionPermissions;
   // Pinned to the operator list at consent. Never silently broaden an existing session.
   autoApprovalScope?: string[];
@@ -142,6 +157,7 @@ export type Task = {
   /** Absolute index of the first turn in the live tail. Earlier turns are in the journal. */
   historyStart?: number;
   history: {
+    steering?: SteeringNote[];
     activity?: import('./Activity.js').TurnActivity;
     model?: string;
     reasoningEffort?: ReasoningEffort;
@@ -227,6 +243,8 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   } = row;
   return {
     ...summary,
+    steerable: !!row.steerable && state === 'running' && !row.approval && !row.routine,
+    steering: history.at(-1)?.activity?.id === attempt ? history.at(-1)?.steering : undefined,
     hasLastTurn: !!row.lastTurn,
     debugEvidence: includeOrigin ? undefined : row.debugEvidence,
     routine: row.routine,

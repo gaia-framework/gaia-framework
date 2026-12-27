@@ -340,6 +340,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             canPair: !token,
             questions: true,
             groupedQuestions: true,
+            steering: true,
             toolApprovals: true,
             sessionPermissions: !!token,
             renameSessions: true,
@@ -458,7 +459,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|steer|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
@@ -539,7 +540,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         if (post) {
-          requireCode(['turns', 'actions', 'stop', 'queue', 'file', 'terminal', 'rebase'].includes(kind));
+          requireCode(['turns', 'actions', 'stop', 'queue', 'steer', 'file', 'terminal', 'rebase'].includes(kind));
           const bound = token ? undefined : await authority(owner, res.locals.codeSession);
           const revalidate = async () => {
             await recheck();

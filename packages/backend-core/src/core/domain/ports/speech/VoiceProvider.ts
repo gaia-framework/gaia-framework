@@ -87,12 +87,13 @@ export type VoiceProviderEvent =
   | { type: 'delegation_pending'; active: boolean }
   | { type: 'ack'; commandId: string; commandType: string }
   | { type: 'usage'; seconds: number; final: boolean }
-  | { type: 'closed'; reason?: 'expired' }
+  | { type: 'closed'; reason?: 'expired'; transportLost?: true }
   | {
       type: 'error';
       code: string;
       message: string;
       fatal: boolean;
+        transportLost?: true;
       recoverable?: boolean;
       commandId?: string;
       /** Internal diagnostics only; never include provider bodies, headers, credentials or user input. */

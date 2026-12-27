@@ -24,7 +24,8 @@ export interface AudioSink {
   sound(pcm: Buffer): void;
   transcript(speaker: Speaker, text: string, timing?: CaptionTiming): void;
   interrupt(): void;
-  end(failed: boolean): void;
+  transportLost?(): void;
+  end(failed: boolean, reason?: 'credits'): void;
 }
 
 export interface AudioConnection {

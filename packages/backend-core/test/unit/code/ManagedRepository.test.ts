@@ -22,6 +22,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CodeHost } from '../../../src/infrastructure/code/CodeHost.js';
 import { voiceCommand, VoiceDelegation } from '../../../src/infrastructure/code/speech/VoiceDelegation.js';
+import { VoiceCall } from '../../../src/infrastructure/code/speech/VoiceCall.js';
+import { needsCodeReadback } from '../../../src/infrastructure/code/speech/CodeSpeech.js';
 import { workspaceGroup } from '../../../src/infrastructure/code/WorkspaceQuestion.js';
 import { LocalRepository } from '../../../src/infrastructure/code/LocalRepository.js';
 import { Journal, digest } from '../../../src/modules/code/infrastructure/Journal.js';
@@ -121,6 +123,84 @@ describe('Managed Code session', function () {
     host.journal.save(row);
     return host;
   }
+
+  describe('Steering a running Code task', () => {
+    const scope = { actor: 'actor', runId: 'run', conversation: 'chat', after: 0 };
+    const request = { requestId: 'note', attempt: 'first', prompt: 'Check the mobile layout too.' };
+    let host: CodeHost;
+
+    beforeEach(() => {
+      host = conversationHost();
+      Object.assign(row, {
+        actor: scope.actor,
+        run: scope.runId,
+        conversation: scope.conversation,
+        attempt: request.attempt,
+        state: 'running',
+        steerable: true,
+        queuedPrompt: 'Separate follow-up',
+      });
+      row.history[0].activity = startActivity(request.attempt);
+      host.journal.save(row);
+      const job = { row, repo: host.repository(row), abort: new AbortController() };
+      host['jobs'].set(row.id, job);
+      host['jobs'].set(scope.conversation, job);
+    });
+
+    afterEach(() => host.journal.close());
+
+    it('keeps one receipt across retries, with a distinct queue and a durable acknowledgement', async () => {
+      const send = () => host.mutate('alice', row.id, 'steer', request, true);
+      await send();
+      await send();
+      const expected = [{ sequence: 1, text: request.prompt }];
+      assert.deepEqual(await host['steering'](scope), expected);
+      assert.deepEqual(await host['steering'](scope), expected);
+      const pending = host.read('alice', row.id).history[0].steering;
+      assert.equal(pending?.length, 1);
+      assert.equal(pending[0].status, 'pending');
+
+      await host['steering']({ ...scope, after: 1, acknowledgeOnly: true });
+      assert.deepEqual(await host['steering']({ ...scope, after: 1 }), []);
+      const refreshed = host.read('alice', row.id);
+      assert.equal(refreshed.history[0].steering?.[0].status, 'applied');
+      assert.equal(refreshed.queuedPrompt, 'Separate follow-up');
+      assert.equal(refreshed.history.length, 1);
+    });
+
+    it('binds guidance to a task, actor and attempt and never modifies permissions', async () => {
+      const send = (fields = {}, owner = 'alice') =>
+        host.mutate(owner, row.id, 'steer', { ...request, ...fields }, true);
+      await assert.rejects(send({}, 'bob'));
+      await assert.rejects(send({ attempt: 'previous' }), { status: 409 });
+      await assert.rejects(send({ permissions: { autoApprove: true } }));
+      await assert.rejects(send({ model: 'other' }));
+      await assert.rejects(send({ prompt: ' ' }));
+      await send();
+      await assert.rejects(send({ prompt: 'Changed' }));
+      assert.deepEqual(await host['steering']({ ...scope, actor: 'other' }), []);
+      assert.deepEqual(await host['steering']({ ...scope, runId: 'other' }), []);
+      await assert.rejects(host['steering']({ ...scope, after: 2 }), { status: 409 });
+      assert.equal(row.permissions, undefined);
+      assert.equal(row.history[0].steering?.[0].status, 'pending');
+    });
+
+    it('holds guidance during approvals and marks unread directions after an interrupted task', async () => {
+      await host.mutate('alice', row.id, 'steer', request, true);
+      row.approval = { id: 'pending', summary: 'Review', createdAt: new Date().toISOString(), tools: [] };
+      host.journal.save(row);
+      assert.deepEqual(await host['steering'](scope), []);
+      await assert.rejects(host.mutate('alice', row.id, 'steer', { ...request, requestId: 'other' }, true), {
+        status: 409,
+      });
+      host.journal.close();
+      host = new CodeHost(join(dir, 'settings.json'));
+      const interrupted = host.read('alice', row.id);
+      assert.equal(interrupted.state, 'blocked');
+      assert.equal(interrupted.history[0].steering?.[0].status, 'undelivered');
+      assert.equal(interrupted.steerable, false);
+    });
+  });
 
   it('stops the selected attempt during a pending model read and drops queued work', async () => {
     const host = conversationHost();
@@ -446,14 +526,135 @@ describe('Managed Code session', function () {
     host['jobs'].set('conversation', job);
     host['jobs'].set(row.id, job);
     host.journal.save(row);
-    const tool = (action: string, content = '') =>
+    const tool = (action: string, content = '', path = '') =>
       host['executeWorkspace']({
         actor: 'agent',
         conversation: 'conversation',
         runId: 'run',
-        args: { action, content, path: '', revision: '' },
+        args: { action, content, path, revision: '' },
       });
     return { host, tool, job };
+  }
+
+  it('allows a corrected report after a provider omits content without changing the active run', async () => {
+    const { host, tool } = groupFixture();
+    const job = host['jobs'].get('conversation')!;
+    const activity = startActivity('attempt');
+    row.history[0].activity = activity;
+    const report = (runId: string) =>
+      host['executeWorkspace']({
+        actor: 'agent',
+        conversation: 'conversation',
+        runId,
+        args: JSON.parse('{"action":"report","path":"","revision":""}'),
+      });
+    try {
+      await assert.rejects(report('stale'), /Run mismatch/);
+      assert.equal(activity.entries.length, 0);
+      const feedback = await report('run');
+      assert.partialDeepStrictEqual(feedback, { received: false, status: 'invalid' });
+      assert.match(JSON.stringify(feedback), /Retry report.*content/);
+      assert.equal(job.summary, undefined);
+      assert.equal(activity.entries.at(-1)?.state, 'failed');
+      assert.deepEqual(await tool('report', 'Corrected answer'), { received: true });
+      assert.equal(job.summary, 'Corrected answer');
+      assert.equal(activity.entries.at(-1)?.state, 'completed');
+      assert.equal(row.state, 'running');
+      assert.equal(row.history.length, 1);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('keeps the previous summary when a later report is blank or too long', async () => {
+    const { host, tool } = groupFixture();
+    const job = host['jobs'].get('conversation')!;
+    const answer = 'a'.repeat(4000);
+    try {
+      assert.deepEqual(await tool('report', answer), { received: true });
+      for (const invalid of ['', ' \n\t', answer + 'x']) {
+        assert.partialDeepStrictEqual(await tool('report', invalid), { received: false, status: 'invalid' });
+        assert.equal(job.summary, answer);
+      }
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('serializes concurrent workspace calls and settles a failed call independently', async () => {
+    const { host, tool, job } = groupFixture();
+    const order: string[] = [];
+    job.repo.file = async (path) => {
+      order.push('start ' + path);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      order.push('finish ' + path);
+      if (path === 'denied') throw new CodeError(403, 'Access denied');
+      return { path, content: path, revision: '1' };
+    };
+    try {
+      const results = await Promise.all([
+        tool('read', '', 'one'),
+        assert.rejects(tool('read', '', 'denied'), /Access denied/),
+        tool('read', '', 'two'),
+      ]);
+      assert.deepEqual(order, [
+        'start one',
+        'finish one',
+        'start denied',
+        'finish denied',
+        'start two',
+        'finish two',
+      ]);
+      assert.deepEqual(results[0], { path: 'one', content: 'one', revision: '1' });
+      assert.deepEqual(results[2], { path: 'two', content: 'two', revision: '1' });
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  for (const change of ['abort', 'attempt', 'permissions', 'replacement'] as const) {
+    it('rejects a waiting workspace call after ' + change, async () => {
+      const { host, tool, job } = groupFixture();
+      let release!: () => void;
+      let entered!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const reading = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const reads: string[] = [];
+      job.repo.file = async (path) => {
+        reads.push(path);
+        entered();
+        await held;
+        return { path, content: path, revision: '1' };
+      };
+      const active = tool('read', '', 'active');
+      try {
+        await reading;
+        const waiting = tool('read', '', 'waiting');
+        if (change === 'abort') {
+          job.abort.abort();
+          // A stopped job must not wait on a slow first tool to cancel the rest.
+          await assert.rejects(waiting, { name: 'AbortError' });
+        } else {
+          if (change === 'attempt') job.row.attempt = 'next';
+          if (change === 'permissions') Object.assign(job, { authority: 'expired' });
+          if (change === 'replacement') host['jobs'].set('conversation', { ...job });
+          release();
+          await assert.rejects(
+            waiting,
+            change === 'permissions' ? /Account permissions changed/ : /Code run ended/,
+          );
+        }
+        assert.deepEqual(reads, ['active']);
+      } finally {
+        release();
+        await active;
+        host.journal.close();
+      }
+    });
   }
 
   it('accepts one complete ordered group and ignores replays, partial replies and unknown IDs', async () => {
@@ -685,6 +886,52 @@ describe('Managed Code session', function () {
       assert.match(await say('Confirm instruction'), /no current/i);
       assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
     } finally {
+      host.journal.close();
+    }
+  });
+
+  it('discards an Azure Live guess followed by a different spoken option during a pause', async () => {
+    const { host, tool } = groupFixture();
+    const read = () => host.read('alice', row.id);
+    const allowed = async () => {};
+    const bridge = new VoiceDelegation(
+      host,
+      'alice',
+      row.id,
+      undefined,
+      needsCodeReadback('azure:gpt-live-1.1'),
+    );
+    const call = new VoiceCall('alice', 'device', row.id, () => {}, bridge, 'azure');
+    const notices: string[] = [];
+    call.attach({ write() {}, close() {}, notify: (text) => notices.push(text) });
+    call.ready();
+
+    async function hear(text: string) {
+      call.transcript('user', text);
+      await call.update(allowed, allowed, read);
+    }
+
+    try {
+      const choices = [{ text: 'Which format?', options: ['Brief', 'Detailed'] }, prompts[1]];
+      await tool('askGroup', JSON.stringify(choices));
+      await call.update(allowed, allowed, read);
+      await hear('Code answer detailed');
+      assert.match(notices.at(-1)!, /confirm instruction/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+
+      await hear('Brief');
+      assert.match(notices.at(-1)!, /two different choices/);
+      await hear('Confirm instruction');
+      assert.match(notices.at(-1)!, /No current instruction.*option name/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+
+      await hear('Brief');
+      assert.match(notices.at(-1)!, /confirm instruction/);
+      await hear('Confirm instruction.');
+      assert.equal(read().question?.items?.[0].draft, 'Brief');
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+    } finally {
+      call.dispose();
       host.journal.close();
     }
   });

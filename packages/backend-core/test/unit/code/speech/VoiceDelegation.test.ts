@@ -87,6 +87,53 @@ function request(id = 'proposal', ...names: string[]) {
   };
 }
 
+describe('Spoken steering', () => {
+  it('reads back every direction, then targets the current attempt once without changing the queue', async () => {
+    const { row, bridge, speak, mutate, verify } = fixture();
+    row.steerable = true;
+    row.attempt = 'running-turn';
+    row.queuedPrompt = 'Next task';
+    row.permissions = { autoApprove: true, debug: true };
+    assert.match(await speak('Code steer, include mobile tests'), /Guide the current run.*mobile tests/);
+    sinon.assert.notCalled(mutate);
+    assert.match(await speak('Confirm instruction.'), /Guidance pending/);
+    await speak('Confirm instruction.');
+    sinon.assert.calledOnce(mutate);
+    sinon.assert.calledOnce(verify);
+    assert.equal(mutate.firstCall.args[2], 'steer');
+    assert.deepEqual(mutate.firstCall.args[3], {
+      requestId: 'transcript-id',
+      attempt: 'running-turn',
+      prompt: 'include mobile tests',
+    });
+    assert.equal(row.queuedPrompt, 'Next task');
+    row.history = [
+      {
+        prompt: 'Check the layout',
+        steering: [{ id: 'transcript-id', prompt: 'include mobile tests', status: 'applied', at: 'now' }],
+      },
+    ];
+    assert.match(bridge.observe(row), /guidance reached/);
+    assert.doesNotMatch(bridge.observe(row), /guidance reached/);
+  });
+
+  it('cannot convert a stale confirmation or tool approval into guidance', async () => {
+    const { row, speak, mutate, decide } = fixture();
+    row.steerable = true;
+    row.attempt = 'current';
+    await speak('Code steer, check mobile');
+    row.attempt = 'next';
+    await speak('Confirm instruction.');
+    await speak('Code steer, check mobile');
+    row.approval = request();
+    await speak('Confirm instruction.');
+    assert.match(await speak('Code steer, check mobile'), /cannot accept/);
+    assert.equal(voiceCommand('Code steer.'), undefined);
+    sinon.assert.notCalled(mutate);
+    sinon.assert.notCalled(decide);
+  });
+});
+
 describe('Duplex transcript review', () => {
   function review() {
     const f = fixture();

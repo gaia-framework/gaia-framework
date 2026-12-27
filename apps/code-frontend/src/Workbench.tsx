@@ -270,6 +270,14 @@ function Studio({
   const patches = useMemo(() => parseDiff(review), [review]);
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
+  const canSteer = !!(
+    caps?.steering &&
+    selected?.steerable &&
+    selected.attempt &&
+    selected.state === 'running' &&
+    !selected.approval &&
+    !selected.routine
+  );
   const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
   const canConfigure = !selected?.routine && (!id || !!selected);
@@ -358,6 +366,19 @@ function Studio({
     };
   }, [api, watch]);
   const pending = useRef<{ key: string; requestId: string } | undefined>(undefined);
+  const guidance = useRef<{ key: string; requestId: string } | undefined>(undefined);
+  // A lost POST response can still be confirmed by the session stream.
+  // Reconcile only this attempt and never clear an edited draft.
+  useEffect(() => {
+    const sent = guidance.current;
+    if (busy || !sent || !selected?.attempt || !selected.steering?.some((note) => note.id === sent.requestId))
+      return;
+    guidance.current = undefined;
+    if (sent.key === JSON.stringify([selected.id, selected.attempt, prompt])) {
+      type('');
+      warn('');
+    }
+  }, [busy, prompt, selected]);
   const refreshNow = () => refresh((n) => n + 1);
   function pick(next: string, followVoice = false) {
     if (busy && !followVoice) return;
@@ -376,6 +397,7 @@ function Studio({
     setLaunchPage(undefined);
     setBrowserLease(undefined);
     pending.current = undefined;
+    guidance.current = undefined;
     anchor(undefined);
     chooseTurn(undefined);
     select(next);
@@ -577,7 +599,13 @@ function Studio({
       return;
     }
     const version = selected?.version ?? 0;
-    if (kind === 'task') {
+    if (kind === 'steer') {
+      if (!canSteer || !selected?.attempt || !prompt.trim()) return;
+      // Streaming progress changes the version. A retry must still address
+      // the original attempt and carry the same receipt.
+      const key = JSON.stringify([id, selected.attempt, prompt]);
+      if (guidance.current?.key !== key) guidance.current = { key, requestId: requestId() };
+    } else if (kind === 'task') {
       if (
         !prompt.trim() ||
         (id ? !selected || selected.state === 'blocked' : !target || (inspecting && !inspection.data))
@@ -623,7 +651,7 @@ function Studio({
       ]);
       if (pending.current?.key !== key) pending.current = { key, requestId: requestId() };
     }
-    const operation = kind === 'task' ? taskRequest : pending;
+    const operation = kind === 'task' ? taskRequest : kind === 'steer' ? guidance : pending;
     const base = { version, requestId: operation.current!.requestId };
     setRecoveryNotice('');
     working(true);
@@ -646,6 +674,11 @@ function Studio({
         accept(r.session);
       } else if (kind === 'stop') {
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
+      } else if (kind === 'steer' && selected?.attempt) {
+        const result = await api.steer(id, { requestId: base.requestId, attempt: selected.attempt, prompt });
+        pages.follow();
+        type('');
+        accept(result);
       } else if (kind === 'task') {
         const value = await submitTask(api, taskRequest.current!);
         pages.follow();
@@ -993,7 +1026,9 @@ function Studio({
                 newestTurn={newestTurn}
                 insertTurn={
                   !busy &&
-                  (!active || (selected.state === 'running' && selected.attempt && !selected.queuedPrompt))
+                  (!active ||
+                    canSteer ||
+                    (selected.state === 'running' && selected.attempt && !selected.queuedPrompt))
                     ? insertTurn
                     : undefined
                 }
@@ -1274,7 +1309,7 @@ function Studio({
           {inspecting && <LocalStatus status={inspection} />}
           {active ? (
             <>
-              {selected?.queuedPrompt ? (
+              {selected?.queuedPrompt && (
                 <div className="queued-followup" role="status">
                   <small>
                     <FiClock /> Up next · {selected.queuedModel ?? selected.model}
@@ -1282,26 +1317,32 @@ function Studio({
                   </small>
                   <p>{selected.queuedPrompt}</p>
                 </div>
-              ) : (
-                selected?.state === 'running' &&
-                selected.attempt && (
-                  <textarea
-                    ref={composer}
-                    aria-label="Follow-up"
-                    rows={1}
-                    placeholder="Queue a follow-up…"
-                    maxLength={promptLimit}
-                    disabled={busy}
-                    value={prompt}
-                    onChange={(e) => type(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                        e.preventDefault();
-                        e.currentTarget.form?.requestSubmit();
-                      }
-                    }}
-                  />
-                )
+              )}
+              {(!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
+                <textarea
+                  ref={composer}
+                  aria-label="Follow-up"
+                  rows={1}
+                  placeholder={
+                    canSteer
+                      ? selected.queuedPrompt
+                        ? 'Guide the current task…'
+                        : 'Steer this task or queue a follow-up…'
+                      : 'Queue a follow-up…'
+                  }
+                  maxLength={promptLimit}
+                  disabled={busy}
+                  value={prompt}
+                  onChange={(e) => type(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      if (e.shiftKey) {
+                        if (canSteer) void perform('steer');
+                      } else e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                />
               )}
               <div className="composer-actions">
                 {selected?.state === 'stopping' ? (
@@ -1314,6 +1355,19 @@ function Studio({
                 <span className="composer-buttons">
                   <ContextMeter usage={context} />
                   {speech.button}
+                  {canSteer && prompt.trim() && (
+                    <button
+                      type="button"
+                      className="steer-action"
+                      aria-label="Steer current task"
+                      aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+                      title="Guide this run at the next model step (Ctrl + Shift + Enter)"
+                      disabled={busy || !!dirty}
+                      onClick={() => perform('steer')}
+                    >
+                      Steer
+                    </button>
+                  )}
                   {selected?.state === 'running' &&
                     selected.attempt &&
                     !selected.queuedPrompt &&

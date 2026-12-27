@@ -64,7 +64,8 @@ export class VoiceCall implements AudioSink {
   }
 
   questionCursor() {
-    return this.delegation?.questionCursor();
+    // The generation counter exists even when no question is open.
+    return this.delegation?.hasQuestion ? this.delegation.questionCursor() : undefined;
   }
 
   missedSpeech() {
@@ -128,7 +129,7 @@ export class VoiceCall implements AudioSink {
           } else {
             this.announce(
               bridge.missingReply(text, cursor) ??
-                'I could not confirm that instruction. Please repeat the whole request, starting with Code task or Code answer.',
+                'I could not confirm that instruction. Please repeat the whole request, starting with Code task, Code steer or Code answer.',
             );
           }
           continue;
@@ -233,12 +234,17 @@ export class VoiceCall implements AudioSink {
     this.pending.push({ type: 'transcript', ...message });
   }
 
-  end(failed: boolean) {
+  end(failed: boolean, reason?: 'credits') {
     if (this.done) return;
     this.done = true;
     this.recording.clear();
-    if (failed)
-      this.pending.push({ type: 'error', message: 'Voice connection interrupted. Start a new call.' });
+    if (failed) {
+      const message =
+        reason === 'credits'
+          ? 'The voice provider is out of prepaid credits. Choose another provider in Speech settings.'
+          : 'Voice connection interrupted. Start a new call.';
+      this.pending.push({ type: 'error', message });
+    }
     this.connection?.close();
     this.connection = undefined;
   }

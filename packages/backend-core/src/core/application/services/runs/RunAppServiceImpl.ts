@@ -954,6 +954,25 @@ export class RunAppServiceImpl implements RunAppService {
     return this.withSafeStoredFailure(run);
   }
 
+  async getRunSteeringSequence(runId: string, userId: string, conversationId: string): Promise<number | null> {
+    const run = await this.runRepository.getById(runId);
+    if (!run || run.id !== runId || run.userId !== userId || run.conversationId !== conversationId ||
+        run.status !== 'completed' || run.cancelRequestedAt) return null;
+
+    // A prepared request alone does not confirm delivery on a failed or stopped
+    // attempt. Only the Code owner can reconcile a lost receipt after completion.
+    const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
+    const input = snapshot?.input;
+    if (snapshot?.runId !== runId || !input?.execution?.durable || input.userId !== userId ||
+        input.runId !== runId || input.conversationId !== conversationId ||
+        !input.tools?.some(tool => tool.name === 'gaiaCodeRepository')) return null;
+
+    const continuation = await this.continuations?.get(runId);
+    if (continuation?.runId !== runId || !continuation.workingContext?.length) return null;
+
+    return continuation.steeringSequence ?? 0;
+  }
+
   async getRunExecutionStatus(runId: string, userId: string): Promise<RunExecutionStatusDto | null> {
     const run = await this.runRepository.getById(runId);
 

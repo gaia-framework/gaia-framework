@@ -143,8 +143,13 @@ export function liveConnection(
       case 'closed':
       case 'error':
         if (event.type === 'error' && !event.fatal) return;
+        if (event.transportLost && sink.transportLost && !text.user && !text.assistant && !request) {
+          sink.transportLost();
+          return;
+        }
         retire();
-        sink.end(event.type === 'error');
+        if (event.type === 'error' && event.code === 'google_live_credits') sink.end(true, 'credits');
+        else sink.end(event.type === 'error' || !!event.transportLost);
         return;
       default:
         return;

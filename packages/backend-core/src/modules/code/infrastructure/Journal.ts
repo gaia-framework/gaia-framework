@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { requireCode, type Task } from '../domain/Session.js';
+import { finishSteering, requireCode, type Task } from '../domain/Session.js';
 import { TurnArchive } from './TurnArchive.js';
 
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -102,6 +102,7 @@ export class Journal {
       if (task.compaction?.state === 'compacting') {
         task.compaction = { state: 'failed', at: new Date().toISOString() };
       }
+      finishSteering(task);
       if (task.pendingPublication) {
         task.message =
           'Publication interrupted. Verify the retained checkout and remote result before continuing.';
@@ -249,10 +250,12 @@ export class Journal {
     confirmedOps: string[] = [],
     preserveArchive = false,
     detail?: { entry: string; body: ActivityDetail },
+    receipt?: { id: string; hash: string },
   ) {
     const { version, updatedAt } = task;
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      if (receipt) this.reserve(task.owner, receipt.id, receipt.hash, task.id);
       task.version++;
       task.updatedAt = new Date().toISOString();
       const stored = this.turns.stage(task);

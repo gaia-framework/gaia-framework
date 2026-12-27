@@ -10,6 +10,8 @@ import { XaiNotice } from './XaiNotice.js';
 import { SpokenTurn } from './SpokenTurn.js';
 import { RealtimeCaptions } from './RealtimeCaptions.js';
 import { GoogleCallTurn } from './GoogleCallTurn.js';
+import { GoogleCallSocket } from './GoogleCallSocket.js';
+import { VertexQuestionAudio, hasMicrophoneActivity } from './VertexQuestionAudio.js';
 import { needsVoiceRetry, voiceCommand } from './VoiceDelegation.js';
 import type { VoiceModel } from '../../../core/domain/models/voice/VoiceSession.js';
 import { googleSpeechConnection } from '../../../core/infrastructure/ai/speech/GoogleSpeechConnection.js';
@@ -18,6 +20,7 @@ import {
   azureSessionUpdate,
 } from '../../../core/infrastructure/ai/llm/providers/azure/realtime/AzureRealtimeConfig.js';
 import { DEFAULT_OPENAI_REALTIME_TRANSCRIPTION_MODEL } from '../../../core/infrastructure/ai/llm/providers/openai/realtime/OpenAIRealtimeConfig.js';
+import { XAI_VOICE_3 } from '../../../core/infrastructure/ai/llm/providers/xai/realtime/XAIRealtimeConfig.js';
 import {
   googleLiveAudioFrame,
   googleLiveModel,
@@ -27,7 +30,7 @@ import { requireCode } from '../../../modules/code/domain/Session.js';
 import type { AudioConnection, AudioSink } from './CallEvents.js';
 
 // This transport has no Assistant conversation ID, tool registry or tool dispatcher.
-function upstream(config: ConfigService, model: VoiceModel) {
+function upstream(config: ConfigService, model: VoiceModel, Socket: typeof WebSocket) {
   const { provider, providerModel } = model;
   if (provider === 'google' || provider === 'vertex') return openGoogleLiveSocket(config, provider);
   const limits = { handshakeTimeout: 12000, maxPayload: 2 * 1024 * 1024, perMessageDeflate: false };
@@ -39,7 +42,7 @@ function upstream(config: ConfigService, model: VoiceModel) {
   requireCode(provider === 'openai' || provider === 'xai', 'Voice provider unavailable.', 400);
   const host = provider === 'openai' ? 'api.openai.com' : 'api.x.ai';
   const key = config.getString('ai.llm.providers.' + provider + '.apiKey');
-  return new WebSocket('wss://' + host + '/v1/realtime?model=' + encodeURIComponent(providerModel), {
+  return new Socket('wss://' + host + '/v1/realtime?model=' + encodeURIComponent(providerModel), {
     ...limits,
     headers: { Authorization: 'Bearer ' + key },
   });
@@ -93,6 +96,18 @@ function configuration(
     return update;
   }
   const format = { type: 'audio/pcm', rate: 24000 };
+  if (provider === 'xai' && providerModel === XAI_VOICE_3) {
+    return {
+      type: 'session.update',
+      session: {
+        voice,
+        instructions,
+        tools: [],
+        turn_detection: { type: 'server_vad' },
+        audio: { input: { format }, output: { format } },
+      },
+    };
+  }
   const vad = {
     type: 'server_vad',
     silence_duration_ms: 1250,
@@ -138,12 +153,16 @@ export function realtimeConnection(
   instructions: string,
   sink: AudioSink,
   delegate = false,
+  Socket: typeof WebSocket = WebSocket,
 ): AudioConnection {
   const managedTurn = delegate && ['openai', 'azure'].includes(model.provider);
   const settings = configuration(config, model, voice, instructions, delegate);
-  const ws = upstream(config, model);
   const google = model.provider === 'google' || model.provider === 'vertex';
-  const xai = model.provider === 'xai' ? new XaiNotice(send, settings, () => finish(true)) : undefined;
+  const ws = google ? undefined : upstream(config, model, Socket);
+  const xai =
+    model.provider === 'xai'
+      ? new XaiNotice(send, settings, () => finish(true), model.providerModel === XAI_VOICE_3)
+      : undefined;
   const reply = new SpokenReply();
   const handledByCode = (text: string) =>
     !!voiceCommand(text) || needsVoiceRetry(text) || !!sink.canOfferDraft?.(text);
@@ -162,6 +181,8 @@ export function realtimeConnection(
     },
     () => sink.questionCursor?.(),
   );
+  const choiceAudio =
+    delegate && model.provider === 'vertex' ? new VertexQuestionAudio(endAudioStream) : undefined;
   const googleTurn = google
     ? new GoogleCallTurn(
         {
@@ -174,7 +195,7 @@ export function realtimeConnection(
         },
         googleProfile(model)?.waitsForIdle,
         delegate ? (text) => caller.awaitingAnswer || handledByCode(text) : undefined,
-        delegate ? endAudioStream : undefined,
+        choiceAudio ? () => choiceAudio.finish() : delegate ? endAudioStream : undefined,
       )
     : undefined;
   const captions = new RealtimeCaptions();
@@ -235,7 +256,8 @@ export function realtimeConnection(
   }
 
   function send(event: object) {
-    if (ended || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 512000)
+    if (googleSocket) return googleSocket.send(event);
+    if (ended || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 512000)
       throw new Error('Call disconnected');
     ws.send(JSON.stringify(event));
   }
@@ -248,17 +270,19 @@ export function realtimeConnection(
     }
   }
 
-  function finish(failed: boolean) {
+  function finish(failed: boolean, reason?: 'credits') {
     if (ended) return;
     ended = true;
     googleTurn?.close();
+    googleSocket?.close();
     const remaining = caller.close();
     if (remaining) sink.transcript('user', remaining, { at: Date.now(), archiveOnly: true });
     xai?.close();
     clearTimeout(announce);
-    if (ws.readyState === WebSocket.OPEN) ws.close();
-    else if (ws.readyState === WebSocket.CONNECTING) ws.terminate();
-    sink.end(failed);
+    if (ws?.readyState === WebSocket.OPEN) ws.close();
+    else if (ws?.readyState === WebSocket.CONNECTING) ws.terminate();
+    if (reason) sink.end(failed, reason);
+    else sink.end(failed);
   }
 
   function onEvent(event: WireEvent) {
@@ -309,7 +333,8 @@ export function realtimeConnection(
     }
     if (event.type === 'response.created') responding = true;
     if (event.type === 'response.done') {
-      if (xai?.done() || xai?.busy) return;
+      xai?.done();
+      if (xai?.busy) return;
       responding = false;
       respond();
       flushNotices();
@@ -344,16 +369,46 @@ export function realtimeConnection(
       if (!responding && !googleTurn.speaking && !announce) flushNotices();
     }
   }
-  ws.once('open', () => {
+  const googleSocket: GoogleCallSocket | undefined =
+    'setup' in settings && settings.setup
+      ? new GoogleCallSocket(
+          model.providerModel,
+          { setup: settings.setup },
+          () => upstream(config, model, Socket),
+          {
+            event: onEvent,
+            busy: () => responding || !!googleTurn?.speaking || caller.busy,
+            failed: (reason) => finish(true, reason),
+          },
+        )
+      : undefined;
+  googleSocket?.start();
+  ws?.once('open', () => {
     try {
       if (model.provider !== 'azure') send(settings);
     } catch {
       finish(true);
     }
   });
-  ws.on('error', () => finish(true));
-  ws.once('close', () => finish(false));
-  ws.on('message', (data) => {
+  ws?.on('error', () => finish(true));
+  ws?.once('close', (code) => {
+    if (ended) return;
+    if (
+      code === 1006 &&
+      sink.transportLost &&
+      !caller.busy &&
+      !speaking &&
+      !responding &&
+      !wantsResponse &&
+      !notices.length &&
+      !xai?.busy
+    ) {
+      sink.transportLost();
+      return;
+    }
+    finish(code !== undefined && code !== 1000 && code !== 1005);
+  });
+  ws?.on('message', (data) => {
     if (ended) return;
     try {
       onEvent(JSON.parse(data.toString()));
@@ -364,12 +419,16 @@ export function realtimeConnection(
 
   return {
     write(pcm) {
+      if (choiceAudio && !choiceAudio.resume(pcm)) return;
+      const active = !!googleSocket && hasMicrophoneActivity(pcm);
+      if (active) googleSocket?.activity();
       send(
         google
           ? googleLiveAudioFrame(pcm)
           : { type: 'input_audio_buffer.append', audio: pcm.toString('base64') },
       );
       googleTurn?.microphoneFrame();
+      choiceAudio?.observe(pcm, sink.questionCursor?.() !== undefined, active);
     },
     notify(message) {
       if (notices.length < 12) notices.push(message);
@@ -380,8 +439,10 @@ export function realtimeConnection(
         sink.transcript('user', text);
         return;
       }
-      if (google) send({ realtimeInput: { text } });
-      else {
+      if (google) {
+        googleSocket?.activity();
+        send({ realtimeInput: { text } });
+      } else {
         send({
           type: 'conversation.item.create',
           item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] },

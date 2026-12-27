@@ -36,6 +36,14 @@ The speaker plays the original audio when a recording is available. **Add to dra
 
 When a grouped question offers choices, say **Code option one** for the first choice, or use the number of another choice. Listen to the read-back and say **Confirm instruction** to save that draft or **Cancel instruction** to discard it. You can still say **Code answer** followed by a custom response. Say **Code submit answers** after reviewing the group.
 
+## Guiding an active task
+
+Choose **Steer** to add guidance to the current run at its next model request. The keyboard shortcut is **Ctrl+Shift+Enter** or **Cmd+Shift+Enter**. **Queue** schedules a separate follow-up and remains available through **Ctrl+Enter** or **Cmd+Enter**. You can still steer with a full queue.
+
+During a call, say **Code steer** followed by the change. Check the read-back, then say **confirm instruction** or **cancel instruction**. Steering cannot approve a tool or change the active model or permissions.
+
+**Guidance delivered** means the guidance was included in the run’s input. The model decides how to respond. If the run finishes first, **Not delivered** appears with the original text. Use **Reuse prompt** to edit and send it as a follow-up.
+
 ## Working with files
 
 1. Open a task and choose **+** → **Files** in the work pane. You can also open a file directly from **Changes**.

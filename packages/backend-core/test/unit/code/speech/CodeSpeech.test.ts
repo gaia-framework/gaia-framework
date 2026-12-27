@@ -3,12 +3,30 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Request, Response } from 'express';
 import sinon from 'sinon';
 import type { CodeHost } from '../../../../src/infrastructure/code/CodeHost.js';
-import { callInstructions, CodeSpeech } from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
+import {
+  callInstructions,
+  CodeSpeech,
+  needsCodeReadback,
+} from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
 import { VoiceCall } from '../../../../src/infrastructure/code/speech/VoiceCall.js';
 import { VoiceDelegation } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 
 describe('Code voice delegation instructions', () => {
+  it('requires read-back consistently for both GPT Live hosts and Google Duplex', () => {
+    for (const id of [
+      'azure:gpt-live-1.1',
+      'openai:gpt-live-1.1',
+      'openai:gpt-live-1.2',
+      'google:gemini-live-duplex-1',
+    ]) {
+      assert.equal(needsCodeReadback(id), true, id);
+      assert.match(callInstructions(undefined, true, false, needsCodeReadback(id)), /confirm instruction/);
+    }
+    assert.equal(needsCodeReadback('azure:gpt-realtime-2.1'), false);
+    assert.equal(needsCodeReadback('vertex:gemini-3.8-live'), false);
+  });
+
   it('opens a Duplex return channel only when Code delegation is enabled', () => {
     assert.doesNotMatch(callInstructions(undefined, false, true), /gaia_task/);
     assert.doesNotMatch(callInstructions(undefined, true, false), /gaia_task/);

@@ -25,6 +25,7 @@ const continuationSchema = z.object({
   compactions: counter,
   contextCountingSkips: counter.optional(),
   appliedMediaReads: z.array(z.string().min(1)).optional(),
+  steeringSequence: counter.optional(),
   contextRecoveryBoundary: z.string().min(1).optional(),
   binding: bindingSchema.optional(),
   externalProviderBinding: bindingSchema.optional(),
@@ -76,6 +77,7 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
       const previous = current ? readState(current) : undefined;
 
       if (previous && (state.rounds < previous.rounds || state.compactions < previous.compactions
+        || (state.steeringSequence ?? 0) < (previous.steeringSequence ?? 0)
         || (state.contextCountingSkips ?? 0) < (previous.contextCountingSkips ?? 0))) {
         throw new RunRecoveryRequiredError();
       }

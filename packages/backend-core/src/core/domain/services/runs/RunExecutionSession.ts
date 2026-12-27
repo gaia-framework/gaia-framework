@@ -47,6 +47,8 @@ export interface RunExecutionSession {
 
 export interface RunExecutionSessionFactory {
   create(input: {
+    /** Set only by the execution engine for the isolated coding tool scope. */
+    steeringConversation?: string;
     onContextUsage?: (usage: ContextBudgetSnapshot | null) => Promise<void>;
     onCompaction?: (state: 'compacting' | 'compacted' | 'skipped') => Promise<void>;
     authority: RunExecutionAuthority;

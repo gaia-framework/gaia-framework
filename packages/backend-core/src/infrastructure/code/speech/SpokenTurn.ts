@@ -76,6 +76,10 @@ export class SpokenTurn {
     return this.pause.waiting;
   }
 
+  get busy() {
+    return this.speaking || !!this.pending;
+  }
+
   activity(speaking: boolean) {
     if (this.speaking === speaking) return;
     this.speaking = speaking;

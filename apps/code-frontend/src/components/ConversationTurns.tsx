@@ -81,6 +81,19 @@ const TurnRow = memo(function TurnRow({
         summary={turn.summary}
         message={message}
       />
+      {turn.steering?.map((note) => (
+        <div key={note.id} className="steering-update">
+          <div className="ask">{note.prompt}</div>
+          <small role="status">
+            {note.status === 'applied'
+              ? 'Guidance delivered'
+              : note.status === 'pending'
+                ? 'Waiting for the next step…'
+                : 'Not delivered · The turn ended before the next step'}
+          </small>
+          <PromptActions text={note.prompt} insertTurn={insertTurn} />
+        </div>
+      ))}
       {turn.clarifications?.map((item, index) => (
         <blockquote className="clarification" key={index}>
           <div>{item.question}</div>

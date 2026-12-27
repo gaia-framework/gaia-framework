@@ -27,6 +27,8 @@ import type { RetainedRunToolResult } from '../../../domain/services/runs/RunToo
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { RunMediaArchiveRepository } from '../../../domain/ports/repositories/runs/RunMediaArchiveRepository.js';
 import { RunMediaContext } from './RunMediaContext.js';
+import { RunSteeringSource } from '../../../domain/services/runs/RunSteering.js';
+import { RunSteeringInput } from './RunSteeringInput.js';
 import type { MediaPageService } from '../../../domain/ports/services/media/MediaPageService.js';
 
 @injectable()
@@ -42,16 +44,22 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
     @inject(SharedTypes.WorkspaceRunAppService) @optional() private readonly workspaces?: WorkspaceRunAppService,
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+    @inject(RunSteeringSource) @optional() private readonly steeringSource?: RunSteeringSource,
   ) { }
 
   async create({
-    authority, userId, settings, signal, onCompaction, onContextUsage,
+    authority, userId, settings, signal, onCompaction, onContextUsage, steeringConversation,
   }: Parameters<RunExecutionSessionFactory['create']>[0]) {
     if (settings.version !== undefined && settings.version !== 1) throw new RunRecoveryRequiredError();
 
     const readCurrent = () => Promise.all([this.repository.get(authority.runId), this.approvals.getActiveCheckpointForRun(authority.runId)]);
     const [previous, checkpoint] = await readCurrent();
     signal.throwIfAborted();
+    const steering = steeringConversation && this.steeringSource
+      ? new RunSteeringInput(this.steeringSource, {
+        actor: userId, conversation: steeringConversation, runId: authority.runId,
+      }, signal)
+      : undefined;
     const refusedStarts = await this.requireAdmittedWorkspaceStarts(checkpoint, authority.runId, userId);
     const time = <T>(stage: string, operation: () => Promise<T>) =>
       measureLatency(this.logger, 'run.worker.context.' + stage, { runId: authority.runId }, operation);
@@ -159,19 +167,29 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           && state?.inputBoundary?.checkpointId === inputBoundary?.checkpointId
           && state?.inputBoundary?.fingerprint === inputBoundary?.fingerprint;
         if (state?.inputBoundary && !inputBoundary && !checkpoint) throw new RunRecoveryRequiredError();
-        if (state?.canonicalProviderInput && state.workingContext && sameBoundary) {
-          const restored = await this.restoreContext<T>(state.workingContext, authority.runId, userId, binding);
-          preparedInput = restored;
-          return restored;
+        const restore = state?.canonicalProviderInput && sameBoundary && state.workingContext;
+        if (restore) {
+          messages = await this.restoreContext<T>(restore, authority.runId, userId, binding);
+        }
+        const steer = steering
+          ? await steering.read<T>(binding.provider, state?.steeringSequence ?? 0, active)
+          : undefined;
+        if (restore && !steer) {
+          preparedInput = messages;
+          return messages;
         }
 
+        if (steer) messages = [...messages, steer.message];
         const saved = await this.protectContext(messages, authority.runId, userId, binding, signal);
+        if (steer) signal.throwIfAborted();
         await this.repository.save({
           ...state, version: 1, runId: authority.runId, revision: state?.revision ?? 0,
           rounds: toolRoundBudget.consumed, compactions: state?.compactions ?? 0,
           binding, externalProviderBinding: binding, canonicalProviderInput: true, workingContext: saved.protectedInput,
           inputBoundary, checkpointId: checkpoint?.id,
+          ...(steer && { steeringSequence: steer.sequence }),
         }, authority, saved.stored);
+        if (steer) await steer.acknowledge();
         preparedInput = messages;
         return messages;
       },
@@ -230,12 +248,23 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           candidate = await this.restoreContext<T>(state.workingContext, authority.runId, userId, binding);
         }
 
+        // Built-ins have a known wire format. External adapters must encode opaque
+        // native inputs themselves after their canonical prepareExternalTurn.
+        const steer = steering && (!binding.provider.startsWith('external:') || adapter?.steeringUserMessage)
+          ? await steering.read<T>(binding.provider, state.steeringSequence ?? 0, active,
+            adapter?.steeringUserMessage?.bind(adapter))
+          : undefined;
+        // Never commit a new delivery cursor in the pre-compaction recovery
+        // snapshot. A retry must read the same batch if preparation fails.
+        const needsInitial = (!state.workingContext && !state.binding) || state.canonicalProviderInput;
+        if (steer && !needsInitial) candidate = [...candidate, steer.message];
+
         const projected = await resultBudget.prepare(candidate, [...retainedResults.values()],
           settings.context ?? { mode: 'disabled' }, adapter, signal);
         candidate = projected.items;
 
         let initialItems: RunApprovalJsonValue[] | undefined;
-        if ((!state.workingContext && !state.binding) || state.canonicalProviderInput) {
+        if (needsInitial) {
           // Even the first compaction can fail transiently. Preserve its exact input
           // before contacting the provider so an authorized resume has a checkpoint.
           const initial = await this.protectContext(candidate, authority.runId, userId, binding, signal);
@@ -253,6 +282,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             rounds: toolRoundBudget.consumed,
           }, authority, initial.stored));
           if (this.repository.confirmUnchanged) initialItems = structuredClone(initial.stored);
+          if (steer) candidate = [...candidate, steer.message];
         }
 
         const mediaPrepared = mediaContext && adapter ? await mediaContext.prepare(candidate, adapter, {
@@ -268,7 +298,8 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         candidate = mediaPrepared?.items ?? candidate;
 
         // Reopening or retiring media changes the request after tool-result budgeting.
-        const measuredInputTokens = projected.inputTokens !== undefined && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
+        const measuredInputTokens = projected.inputTokens !== undefined && !(steer && needsInitial)
+          && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
           ? projected.inputTokens : undefined;
         const context = settings.context ?? { mode: 'disabled' as const };
         const startedAt = performance.now();
@@ -280,6 +311,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
 
         const next = {
           ...state,
+          ...(steer && { steeringSequence: steer.sequence }),
           binding,
           externalProviderBinding: externalProviderBinding ?? state.externalProviderBinding,
           checkpointId: active?.id,
@@ -295,9 +327,11 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         } else {
           await time('savePrepared', async () => {
             const { stored, protectedInput } = await this.protectContext(prepared.items, authority.runId, userId, binding, signal);
+            if (steer) signal.throwIfAborted();
             return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
           });
         }
+        if (steer) await steer.acknowledge();
         if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
         await reportBudget(prepared, adapter);
         recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));

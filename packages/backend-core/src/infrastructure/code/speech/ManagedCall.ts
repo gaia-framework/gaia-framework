@@ -15,6 +15,8 @@ import { getActiveContainer } from '../../runtime/runtimeContext.js';
 const leaseMs = 30_000;
 
 type Admission = {
+  /** Replacing the provider connection must never extend the original server policy. */
+  startedAt?: number;
   owner: string;
   journal: DatabaseSync;
   model: VoiceModel;
@@ -171,6 +173,9 @@ export async function managedCall(input: Admission, container = getActiveContain
   function check() {
     signal.throwIfAborted();
     requireCode(current(), 'Call ended.', 410);
+    if (input.startedAt !== undefined) {
+      requireCode(Date.now() < input.startedAt + duration, 'Call expired.', 410);
+    }
   }
 
   check();
@@ -230,9 +235,9 @@ export async function managedCall(input: Admission, container = getActiveContain
       recordingStatus: 'off',
       usageComplete: false,
       contextRevision: 0,
-      startedAt: now,
+      startedAt: input.startedAt ?? now,
       updatedAt: now,
-      leaseExpiresAt: now + Math.min(leaseMs, duration),
+      leaseExpiresAt: Math.min(now + leaseMs, (input.startedAt ?? now) + duration),
     };
     await sessions.create(session);
     admitted = true;

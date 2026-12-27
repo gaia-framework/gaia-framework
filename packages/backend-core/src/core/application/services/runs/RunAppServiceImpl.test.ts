@@ -1419,6 +1419,44 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runOrchestrator.dispatchRun);
   });
 
+  it('reconciles a lost steering receipt only for its completed, durable Code run', async () => {
+    const run = { id: 'run-1', userId: 'user-1', conversationId: 'conversation-1', status: 'completed' };
+    const input = {
+      runId: run.id, userId: run.userId, conversationId: run.conversationId,
+      tools: [{ name: 'gaiaCodeRepository' }], execution: { durable: true },
+    };
+    const read = () => service.getRunSteeringSequence(run.id, run.userId, run.conversationId);
+
+    for (const mismatch of [
+      { id: 'other' }, { userId: 'other' }, { conversationId: 'other' },
+      { status: 'running' }, { status: 'cancelled' }, { status: 'failed' }, { cancelRequestedAt: new Date() },
+    ]) {
+      runRepository.getById.resolves({ ...run, ...mismatch } as never);
+      expect(await read()).to.be.null;
+    }
+    sinon.assert.notCalled(runExecutionSnapshotRepository.getByRunId);
+
+    runRepository.getById.resolves(run as never);
+    for (const mismatch of [
+      { runId: 'other' }, { userId: 'other' }, { conversationId: 'other' },
+      { tools: [] }, { execution: { durable: false } },
+    ]) {
+      runExecutionSnapshotRepository.getByRunId.resolves({ runId: run.id, input: { ...input, ...mismatch } } as never);
+      expect(await read()).to.be.null;
+    }
+    sinon.assert.notCalled(continuations.get);
+
+    runExecutionSnapshotRepository.getByRunId.resolves({ runId: run.id, input } as never);
+    const state = {
+      version: 1 as const, runId: run.id, revision: 1, rounds: 2, compactions: 0, steeringSequence: 2,
+    };
+    continuations.get.resolves(state);
+    expect(await read()).to.be.null;
+    continuations.get.resolves({ ...state, workingContext: ['protected'] });
+    expect(await read()).to.equal(2);
+    expect(await service.getRunExecutionStatus(run.id, run.userId)).to.not.have.property('steeringSequence');
+  });
+
   it('includes the active checkpoint round when a Run is waiting for approval', async () => {
     runRepository.getById.resolves({ userId: 'user-1' } as never);
     continuations.get.resolves({ version: 1, revision: 1, runId: 'run-1', rounds: 2, compactions: 0 });

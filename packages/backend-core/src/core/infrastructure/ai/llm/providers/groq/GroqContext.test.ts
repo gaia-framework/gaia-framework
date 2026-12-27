@@ -21,15 +21,28 @@ import ModelServiceImpl from '../../../../../domain/services/models/ModelService
 import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
 
-const model = 'groq/llama-3.3-70b-versatile';
+const model = 'groq/openai/gpt-oss-20b';
+const legacyModel = 'groq/llama-3.3-70b-versatile';
 
 describe('Groq durable context', () => {
   afterEach(() => sinon.restore());
 
-  it('supplies a context window for both Llama chat models without an operator override', () => {
+  it('supplies context windows for current and legacy models without an operator override', () => {
     const service = createService();
-    for (const id of [model, 'groq/llama-3.1-8b-instant'])
+    for (const id of [model, legacyModel, 'groq/llama-3.1-8b-instant'])
       expect(service.createContextAdapter(id).contextWindowTokens).to.equal(131072);
+  });
+
+  it('labels legacy Llama selections without silently routing them to a different model', async () => {
+    const service = createService();
+    const client = (service as unknown as { groq: Groq }).groq;
+    const create = sinon.stub(client.chat.completions, 'create').resolves(textResponse('Answer') as never);
+    const [entry] = service.getModels(legacyModel);
+    expect(entry.deprecated).to.equal(true);
+    expect(entry.displayName).to.include('legacy');
+    expect(await service.isValidModel(legacyModel)).to.equal(true);
+    await service.getChatCompletion([{ role: 'user', content: 'Question' }], legacyModel);
+    expect(create.firstCall.args[0]).to.include({ model: 'llama-3.3-70b-versatile', max_completion_tokens: 32_768 });
   });
 
   it('admits a long transcript with room for Groq framing and compacts it without losing the latest turn', async () => {
@@ -199,9 +212,9 @@ describe('Groq durable context', () => {
     await service.getChatCompletion([{ role: 'user', content: 'Question' }], model);
     await service.getChatCompletionStream([{ role: 'user', content: 'Question' }], model);
 
-    expect(service.createContextAdapter(model).reservedOutputTokens).to.equal(32_768);
-    expect(create.firstCall.args[0]).to.include({ max_completion_tokens: 32_768 });
-    expect(create.secondCall.args[0]).to.include({ max_completion_tokens: 32_768, stream: true });
+    expect(service.createContextAdapter(model).reservedOutputTokens).to.equal(65_536);
+    expect(create.firstCall.args[0]).to.include({ model: 'openai/gpt-oss-20b', max_completion_tokens: 65_536 });
+    expect(create.secondCall.args[0]).to.include({ model: 'openai/gpt-oss-20b', max_completion_tokens: 65_536, stream: true });
     expect(service.createContextAdapter('groq/openai/gpt-oss-120b').reservedOutputTokens).to.equal(65_536);
   });
 

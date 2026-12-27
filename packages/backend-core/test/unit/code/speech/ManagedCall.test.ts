@@ -103,9 +103,9 @@ function fixture(db: Knex, journal: DatabaseSync) {
       await db('conversations').insert({ id: conversationId, userId });
     },
   });
-  const open = (model = catalog.list()[0], voice = model.defaultVoice) =>
+  const open = (model = catalog.list()[0], voice = model.defaultVoice, startedAt?: number) =>
     managedCall(
-      { owner: 'person', journal, voice, model, verify, current, fail, signal: lifetime.signal },
+      { owner: 'person', journal, voice, model, verify, current, fail, signal: lifetime.signal, startedAt },
       container,
     );
   return {
@@ -309,6 +309,23 @@ describe('Code managed voice admission', () => {
     await handle.close();
     sinon.assert.calledOnce(f.fail);
     await assertClean();
+  });
+
+  it('keeps the initial call deadline when replacing a lost provider socket', async () => {
+    const f = fixture(db, journal);
+    const now = Date.now();
+    const start = now - 1_800_000 + 15_000;
+    const handle = await f.open(undefined, undefined, start);
+    try {
+      assert.equal(handle.session.startedAt, start);
+      await handle.ready('replacement');
+      const { sessionId, userId } = handle.session;
+      const saved = await f.sessions.find(sessionId, userId);
+      assert.equal(saved?.leaseExpiresAt, now + 15_000);
+    } finally {
+      await handle.close();
+    }
+    await assert.rejects(f.open(undefined, undefined, start - 20_000), /expired/);
   });
 
   it('renews only while the paired device is authorized and releases the lease on revocation', async () => {
