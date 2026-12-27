@@ -26,11 +26,15 @@ When the provider supports automatic compaction, the conversation can show **Com
 
 ## Conversation and calls
 
+Use **Reuse prompt** below your message to append its text to the current draft. **Quote reply** adds a completed answer as a Markdown quotation and puts the cursor on a blank line below it. Both actions keep your existing text and wait for you to send or queue the follow-up. If the combined text exceeds the composer limit, the original draft stays intact.
+
 Conversations open at the latest message. Scroll up to read older messages and down to return to the latest work. The client loads nearby messages as you scroll and keeps a bounded set of turns on screen. If a page fails to load, use **Retry** at that edge of the conversation. Your draft stays in the composer.
 
 During a voice call, the live transcript appears in the conversation. After you hang up, open **Call history** to review saved messages or replay a recorded response. When several calls are available, the newest comes first. A call shows its time and a preview of your spoken request. Expand it to see the transcript in speaking order. Use **Earlier messages** and **Later messages** to continue through longer calls.
 
 The speaker plays the original audio when a recording is available. **Add to draft** copies a transcript into the composer for editing. It never sends the message.
+
+When a grouped question offers choices, say **Code option one** for the first choice, or use the number of another choice. Listen to the read-back and say **Confirm instruction** to save that draft or **Cancel instruction** to discard it. You can still say **Code answer** followed by a custom response. Say **Code submit answers** after reviewing the group.
 
 ## Working with files
 

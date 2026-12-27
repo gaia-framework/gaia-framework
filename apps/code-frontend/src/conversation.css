@@ -17,7 +17,27 @@
 }
 
 .studio .conversation-turn .ask {
-  margin-bottom: 19px;
+  margin-bottom: 4px;
+}
+
+.studio .conversation-turn .prompt-actions {
+  justify-content: flex-end;
+  margin: 0 0 8px;
+}
+
+.studio .conversation-turn .prompt-actions [role='status'] {
+  order: -1;
+  text-align: end;
+}
+
+.studio .conversation-turn .answer-actions [role='status'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio .conversation-turn .answer-actions:not(.prompt-actions) [role='status'] {
+  order: 1;
+  margin-inline-start: 6px;
 }
 
 .studio .conversation-turn + .conversation-turn {
@@ -135,6 +155,13 @@
 .studio main > .composer textarea {
   padding: 4px 6px;
   min-height: 38px;
+}
+
+/* Leave the end of a quote visible above the blank line for the reply. */
+.studio main > .composer textarea.multiline {
+  field-sizing: content;
+  min-height: clamp(38px, 3lh + 8px, 20dvh);
+  max-height: min(8lh + 8px, 27dvh);
 }
 
 .studio main > .active-composer textarea {

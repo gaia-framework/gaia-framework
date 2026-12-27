@@ -1,6 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { InterruptedDraft, prepareTask, submitTask } from '../src/drafts.ts';
+import { appendTurn, promptLimit } from '../src/components/turnDraft.ts';
+
+test('reuse preserves both the draft and indentation in the original prompt', () => {
+  const prompt = 'Review this:\n  example()';
+  assert.equal(appendTurn('Follow up', 'reuse', prompt), 'Follow up\n\n' + prompt);
+  assert.equal(appendTurn('  ', 'reuse', prompt), prompt);
+  assert.equal(appendTurn('Keep me', 'reuse', '\n'), undefined);
+});
+
+test('quote preserves paragraph breaks and leaves room to type below the last line', () => {
+  const message = 'Summary\r\n\r\n  code()\r> nested';
+  const quote = '> Summary\n> \n>   code()\n> > nested\n\n';
+  assert.equal(appendTurn('', 'quote', message), quote);
+  assert.equal(appendTurn('Draft', 'quote', message), 'Draft\n\n' + quote);
+});
+
+test('rejects an oversized edit as a whole, counting separators, quote marks and UTF-16 pairs', () => {
+  const text = 'x'.repeat(promptLimit - 6);
+  assert.equal(appendTurn(text, 'reuse', '😀😀')?.length, promptLimit);
+  assert.equal(appendTurn(text, 'reuse', '😀😀!'), undefined);
+  assert.equal(appendTurn('', 'quote', text + '😀')?.length, promptLimit);
+  assert.equal(appendTurn('', 'quote', text + '😀!'), undefined);
+  assert.equal(appendTurn(text, 'quote', 'x'), undefined);
+});
 
 const draft = {
   scope: 'granted',

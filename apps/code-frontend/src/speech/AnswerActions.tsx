@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { FiCheck, FiCopy, FiEdit2, FiSquare, FiVolume2 } from 'react-icons/fi';
+import { LuQuote } from 'react-icons/lu';
+import type { InsertTurn } from '../components/turnDraft';
 import type { CodeSpeechClient, SpeechClip, VoiceChoice } from '@gaia-framework/code-preview-client';
 
 export type AudioActions = {
@@ -22,7 +24,22 @@ type PlaybackAction = {
   load: Parameters<AudioActions['toggle']>[1];
 };
 
-export function AnswerActions({ id, turn, text }: { id: string; turn: number; text: string }) {
+type TurnActions = { text: string; insertTurn?: InsertTurn };
+
+export function PromptActions({ text, insertTurn }: TurnActions) {
+  return (
+    <div className="code-run answer-actions prompt-actions" role="group" aria-label="Your message">
+      <MessageControls
+        text={text}
+        copyLabel="Copy prompt"
+        draftLabel="Reuse prompt"
+        addToDraft={insertTurn && ((message) => insertTurn('reuse', message))}
+      />
+    </div>
+  );
+}
+
+export function AnswerActions({ id, turn, text, insertTurn }: TurnActions & { id: string; turn: number }) {
   const sound = useContext(SpeechContext);
   const choice = sound?.selected;
   const audio: PlaybackAction | undefined =
@@ -36,7 +53,15 @@ export function AnswerActions({ id, turn, text }: { id: string; turn: number; te
         }
       : undefined;
 
-  return <MessageControls text={text} audio={audio} copyLabel="Copy answer" />;
+  return (
+    <MessageControls
+      text={text}
+      audio={audio}
+      copyLabel="Copy answer"
+      draftLabel="Quote reply"
+      addToDraft={insertTurn && ((message) => insertTurn('quote', message))}
+    />
+  );
 }
 
 export function VoiceActions({ id, lineId, text }: { id: string; lineId?: string; text: string }) {
@@ -69,11 +94,13 @@ function MessageControls({
   audio,
   copyLabel,
   addToDraft,
+  draftLabel = 'Add to draft',
 }: {
   text: string;
   audio?: PlaybackAction;
   copyLabel: string;
   addToDraft?: (text: string) => string;
+  draftLabel?: 'Add to draft' | 'Quote reply' | 'Reuse prompt';
 }) {
   const [copied, setCopied] = useState('');
   const sound = useContext(SpeechContext);
@@ -117,11 +144,11 @@ function MessageControls({
       {addToDraft && (
         <button
           type="button"
-          title="Add to draft"
-          aria-label="Add to draft"
+          title={draftLabel}
+          aria-label={draftLabel}
           onClick={() => setCopied(addToDraft(text))}
         >
-          <FiEdit2 />
+          {draftLabel === 'Quote reply' ? <LuQuote /> : <FiEdit2 />}
         </button>
       )}
       <span role="status">{copied || failure}</span>

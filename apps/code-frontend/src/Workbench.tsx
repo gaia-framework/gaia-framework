@@ -2,6 +2,7 @@ import { useSpeech } from './speech/useSpeech';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/Preferences';
 import { ConversationTurns } from './components/ConversationTurns';
+import { appendTurn, promptLimit, type InsertTurn } from './components/turnDraft';
 import { SessionAccess, type AccessChoice } from './components/SessionAccess';
 import { TabDraft } from './components/TabDraft';
 import { RebaseDialog } from './components/RebaseDialog';
@@ -717,6 +718,23 @@ function Studio({
     if ((!dirty && !prompt) || window.confirm('Discard the unsaved edit?')) logout();
   };
   const composer = useRef<HTMLTextAreaElement>(null);
+  const insertTurn = useCallback<InsertTurn>((mode, text) => {
+    const field = composer.current;
+    if (!field || field.disabled) return 'The composer is unavailable. Copy the message instead.';
+
+    const merged = appendTurn(field.value, mode, text);
+    if (merged === undefined) return 'Too long for this draft. Copy a shorter excerpt instead.';
+
+    type(merged);
+    field.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (composer.current !== field || field.value !== merged || document.activeElement !== field) return;
+      field.setSelectionRange(merged.length, merged.length);
+      field.scrollTop = field.scrollHeight;
+    });
+    return mode === 'reuse' ? 'Added to draft' : 'Quoted in draft';
+  }, []);
+
   const addTranscript = useCallback((message: string) => {
     const field = composer.current;
     if (!field || field.disabled) return 'Draft unavailable. Copy the transcript instead.';
@@ -973,6 +991,12 @@ function Studio({
                 latest={pages.latest}
                 api={api}
                 newestTurn={newestTurn}
+                insertTurn={
+                  !busy &&
+                  (!active || (selected.state === 'running' && selected.attempt && !selected.queuedPrompt))
+                    ? insertTurn
+                    : undefined
+                }
                 openFile={ready ? openTurnFile : undefined}
               />
             )}
@@ -1266,7 +1290,7 @@ function Studio({
                     aria-label="Follow-up"
                     rows={1}
                     placeholder="Queue a follow-up…"
-                    maxLength={4000}
+                    maxLength={promptLimit}
                     disabled={busy}
                     value={prompt}
                     onChange={(e) => type(e.target.value)}
@@ -1322,10 +1346,11 @@ function Studio({
             <>
               <textarea
                 ref={composer}
+                className={id && prompt.includes('\n') ? 'multiline' : undefined}
                 value={prompt}
                 disabled={busy}
                 rows={3}
-                maxLength={4000}
+                maxLength={promptLimit}
                 placeholder={id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
                 aria-label="Task description"
                 onChange={(e) => type(e.target.value)}

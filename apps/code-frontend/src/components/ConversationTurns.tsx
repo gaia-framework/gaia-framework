@@ -1,6 +1,7 @@
 import { memo, type RefObject } from 'react';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
-import { AnswerActions } from '../speech/AnswerActions';
+import { AnswerActions, PromptActions } from '../speech/AnswerActions';
+import type { InsertTurn } from './turnDraft';
 import { CopyText } from '../preview/CopyText';
 import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-preview-client/react';
 
@@ -10,6 +11,7 @@ type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   start: number;
   latest: boolean;
   newestTurn: RefObject<HTMLDivElement | null>;
+  insertTurn?: InsertTurn;
   openFile?: (path: string) => void;
 };
 
@@ -23,6 +25,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   model,
   message,
   newestTurn,
+  insertTurn,
   openFile,
 }: Props) {
   return (
@@ -37,6 +40,7 @@ export const ConversationTurns = memo(function ConversationTurns({
           api={api}
           message={latest && i === history.length - 1 ? message : undefined}
           openFile={openFile}
+          insertTurn={insertTurn}
           newestTurn={latest && i === history.length - 1 ? newestTurn : undefined}
         />
       ))}
@@ -44,7 +48,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   );
 });
 
-type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile'> & {
+type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile' | 'insertTurn'> & {
   index: number;
   turn: Props['history'][number];
   newestTurn?: Props['newestTurn'];
@@ -59,11 +63,13 @@ const TurnRow = memo(function TurnRow({
   model,
   message,
   newestTurn,
+  insertTurn,
   openFile,
 }: RowProps) {
   return (
     <div className="conversation-turn" data-turn={index} ref={newestTurn}>
       <div className="ask">{turn.prompt}</div>
+      <PromptActions text={turn.prompt} insertTurn={insertTurn} />
       <TurnActivity
         api={api}
         sessionId={id}
@@ -87,7 +93,7 @@ const TurnRow = memo(function TurnRow({
             <TurnText text={turn.summary} renderCode={snippet} />
           </p>
           <div className="code-run answer-actions" role="group" aria-label="Assistant response">
-            <AnswerActions id={id} turn={index} text={turn.summary} />
+            <AnswerActions id={id} turn={index} text={turn.summary} insertTurn={insertTurn} />
             <RunInspector
               sessionId={id}
               api={api}
