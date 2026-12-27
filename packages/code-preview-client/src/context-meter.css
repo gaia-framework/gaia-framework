@@ -48,6 +48,12 @@
 .trace-budget [popover][style] {
   visibility: visible;
 }
+.trace-budget [popover] > strong {
+  display: block;
+  padding-inline-end: 32px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .trace-budget [popover] > button {
   position: absolute;
   inset: 8px 10px auto auto;

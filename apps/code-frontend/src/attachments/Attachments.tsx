@@ -3,6 +3,7 @@ import { FiFilm, FiImage, FiMusic, FiPlus, FiX } from 'react-icons/fi';
 import type { CodeAttachment, CodeClient } from '@gaia-framework/code-preview-client';
 import type { useAttachments } from './useAttachments';
 import { download } from './transfer';
+import { MediaPreview } from './MediaPreview';
 import './attachments.css';
 
 type Draft = ReturnType<typeof useAttachments>;
@@ -59,11 +60,21 @@ function FileIcon({ file, url }: { file: CodeAttachment; url?: string }) {
 }
 
 function DraftItem({ item, draft, busy }: { item: Draft['files'][number]; draft: Draft; busy: boolean }) {
-  const url = useUrl(item.kind === 'image' ? item.file : undefined);
+  const [open, show] = useState(false);
+  const url = useUrl(item.kind === 'image' || open ? item.file : undefined);
+
   return (
     <div className="media-item">
-      <FileIcon file={item.info} url={url} />
-      <span title={item.info.name}>{item.info.name}</span>
+      <button
+        type="button"
+        className="preview-draft"
+        aria-label={'Preview ' + item.info.name}
+        title={item.info.name}
+        onClick={() => show(true)}
+      >
+        <FileIcon file={item.info} url={url} />
+        <span>{item.info.name}</span>
+      </button>
       <button
         type="button"
         disabled={busy}
@@ -72,6 +83,7 @@ function DraftItem({ item, draft, busy }: { item: Draft['files'][number]; draft:
       >
         <FiX />
       </button>
+      {open && <MediaPreview file={item.info} url={url} close={() => show(false)} />}
     </div>
   );
 }
@@ -122,7 +134,6 @@ export function SavedFiles({ files, ...source }: Source & { files?: CodeAttachme
 
 function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
   const button = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [blob, setBlob] = useState<Blob>();
   const [visible, setVisible] = useState(false);
   const [open, show] = useState(false);
@@ -167,10 +178,6 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
     };
   }, [api, session, id, name, mimeType, size, load, attempt]);
 
-  useEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
-
   return (
     <>
       <button
@@ -185,30 +192,12 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
         <span>{name}</span>
       </button>
       {open && (
-        <dialog ref={dialog} className="media-preview" aria-label={name} onClose={() => show(false)}>
-          <header>
-            <strong>{name}</strong>
-            <button type="button" aria-label="Close attachment" onClick={() => dialog.current?.close()}>
-              <FiX />
-            </button>
-          </header>
-          {failed ? (
-            <p role="alert">
-              Attachment unavailable.{' '}
-              <button type="button" onClick={() => retry((n) => n + 1)}>
-                Retry
-              </button>
-            </p>
-          ) : !url ? (
-            <p role="status">Loading attachment…</p>
-          ) : mimeType.startsWith('image/') ? (
-            <img alt={name} src={url} />
-          ) : mimeType.startsWith('video/') ? (
-            <video src={url} controls playsInline aria-label={name} />
-          ) : (
-            <audio src={url} controls aria-label={name} />
-          )}
-        </dialog>
+        <MediaPreview
+          file={file}
+          url={url}
+          close={() => show(false)}
+          retry={failed ? () => retry(n => n + 1) : undefined}
+        />
       )}
     </>
   );

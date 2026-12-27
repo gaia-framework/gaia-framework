@@ -1,27 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
-import { FiArrowLeft, FiCheck, FiGitBranch, FiRefreshCw, FiTool } from 'react-icons/fi';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FiArrowLeft, FiArrowUpRight, FiCheck, FiGitBranch, FiRefreshCw, FiTool } from 'react-icons/fi';
 import type { AgentActivity, AgentMessages, CodeClient } from '@gaia-framework/code-preview-client';
 import { ContextMeter, TurnText } from '@gaia-framework/code-preview-client/react';
+import { CopyText } from '../preview/CopyText';
+import { active, editLabels } from './presentation';
 
 type Props = {
   api: CodeClient;
   session: string;
   activity: string;
   agent: AgentActivity;
+  visible: boolean;
   back: () => void;
+  openFile?: (path: string) => void;
 };
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function WorkerChanges({ agent }: Pick<Props, 'agent'>) {
+function WorkerChanges({ agent, openFile }: Pick<Props, 'agent' | 'openFile'>) {
   if (!agent.changes?.length) return null;
-  const title = agent.workspace === 'shared' ? 'Shared workspace' : 'Isolated edits';
-  const labels = {
-    pending: 'Awaiting review',
-    applied: 'Applied',
-    conflict: 'Conflict',
-    discarded: 'Discarded',
-  };
+  const title = agent.workspace === 'shared' ? 'Shared workspace' : 'Separate worktree';
   return (
     <section className="worker-changes" aria-label={title}>
       <h4><FiGitBranch aria-hidden /> {title}</h4>
@@ -29,11 +27,28 @@ function WorkerChanges({ agent }: Pick<Props, 'agent'>) {
         const state = file.state ?? agent.integration;
         return (
           <div key={file.path}>
-            <code>{file.path}</code>
+            {state === 'applied' && openFile ? (
+              <button
+                type="button"
+                className="worker-file"
+                aria-label={'Open current file ' + file.path}
+                title="Open the current file in Files"
+                onClick={() => openFile(file.path)}
+              >
+                <code>{file.path}</code>
+                <FiArrowUpRight aria-hidden />
+              </button>
+            ) : (
+              <code>{file.path}</code>
+            )}
             <span className="worker-delta">
               <span>+{file.additions}</span> <span>−{file.deletions}</span>
             </span>
-            {state && <small>{state === 'applied' && <FiCheck aria-hidden />} {labels[state]}</small>}
+            {state && (
+              <small data-state={state}>
+                {state === 'applied' && <FiCheck aria-hidden />} {editLabels[state]}
+              </small>
+            )}
           </div>
         );
       })}
@@ -41,21 +56,25 @@ function WorkerChanges({ agent }: Pick<Props, 'agent'>) {
   );
 }
 
-export function AgentConversation({ api, session, activity, agent, back }: Props) {
+export function AgentConversation({ api, session, activity, agent, visible, back, openFile }: Props) {
   const [cursors, setCursors] = useState<string[]>([]);
   const [page, setPage] = useState<AgentMessages>();
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
   const previous = useRef<HTMLButtonElement>(null);
   const feed = useRef<HTMLDivElement>(null);
+  const scroll = useRef(0);
   const before = cursors.at(-1);
-  const live = agent.status === 'running' || agent.status === 'queued';
+  const live = active(agent);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!visible) return;
+    if (feed.current) feed.current.scrollTop = scroll.current;
     previous.current?.focus({ preventScroll: true });
-  }, []);
+  }, [visible]);
 
   useEffect(() => {
+    if (!visible) return;
     const controller = new AbortController();
     const signal = controller.signal;
     let timer: ReturnType<typeof setTimeout>;
@@ -85,30 +104,41 @@ export function AgentConversation({ api, session, activity, agent, back }: Props
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [api, session, activity, agent.id, live, before, attempt]);
+  }, [api, session, activity, agent.id, live, before, attempt, visible]);
 
   function navigate(next: string[]) {
     setPage(undefined);
     setError(false);
     setCursors(next);
+    scroll.current = 0;
     feed.current?.scrollTo({ top: 0 });
     feed.current?.focus();
   }
+
+  // Keep one page and its cursor while another tab is open, without hidden DOM or requests.
+  if (!visible) return null;
 
   const earlier = page?.before;
   return (
     <section className="agent-thread" aria-label={'Conversation with ' + agent.name}>
       <div className="agent-heading">
-        <button ref={previous} onClick={back} type="button"><FiArrowLeft /> Agents</button>
-        <ContextMeter usage={agent.context} />
+        <button ref={previous} onClick={back} type="button"><FiArrowLeft aria-hidden /> Agents</button>
+        <h3 title={agent.name}>{agent.name}</h3>
+        <ContextMeter usage={agent.context} agentName={agent.name} />
       </div>
-      <div className="agent-feed" tabIndex={0} ref={feed} role="region" aria-label="Agent messages">
-        <h3>{agent.name}</h3>
+      <div
+        className="agent-feed"
+        tabIndex={0}
+        ref={feed}
+        role="region"
+        aria-label="Agent messages"
+        onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}
+      >
         <div className="worker-caption">
           <span data-status={agent.status}>{agent.status}</span>
           <span>{agent.model}</span>
         </div>
-        <WorkerChanges agent={agent} />
+        <WorkerChanges agent={agent} openFile={openFile} />
         {earlier && (
           <button className="agent-page" type="button" onClick={() => navigate([...cursors, earlier])}>
             Earlier messages
@@ -146,6 +176,7 @@ export function AgentConversation({ api, session, activity, agent, back }: Props
                 {Number.isFinite(+at) && (
                   <time dateTime={item.at} title={at.toLocaleString()}>{clock.format(at)}</time>
                 )}
+                {!tool && <CopyText label={'Copy message from ' + who} text={item.text} />}
               </div>
               {!tool && <div className="worker-text"><TurnText text={item.text} /></div>}
             </article>

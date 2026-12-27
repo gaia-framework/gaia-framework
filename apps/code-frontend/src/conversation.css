@@ -260,6 +260,10 @@
 }
 
 @container (max-width: 380px) {
+  .studio .turn-settings:has(.media-button) .code-choice-effort {
+    display: none;
+  }
+
   .studio button.code-choice {
     gap: 4px;
     padding-inline: 5px;
@@ -421,6 +425,48 @@
   .studio .composer-actions button.code-choice[data-enabled] svg {
     width: 18px;
     height: 18px;
+  }
+}
+
+/* Fit the introduction to the room left after the composer and its attachments. */
+.studio main > .scroll:has(.intro) {
+  container: welcome / size;
+}
+
+@container welcome (max-height: 490px) {
+  .studio main article:has(.intro) {
+    padding-block: 10px;
+  }
+
+  .studio main .intro {
+    margin-top: clamp(0px, (100cqh - 230px) / 2, 15dvh);
+  }
+}
+
+@container welcome (max-height: 245px) {
+  .studio main .intro img {
+    display: none;
+  }
+
+  .studio main .intro h1 {
+    font-size: 20px;
+    margin: 0 0 4px;
+  }
+}
+
+@container welcome (max-height: 164px) {
+  .studio main .intro p {
+    display: none;
+  }
+}
+
+@container welcome (max-height: 40px) {
+  .studio main article:has(.intro) {
+    padding-block: 0;
+  }
+
+  .studio main .intro {
+    display: none;
   }
 }
 

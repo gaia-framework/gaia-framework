@@ -25,16 +25,19 @@ export function contextLabel(usage?: ContextUsage) {
   };
 }
 
-export function ContextMeter({ usage }: { usage?: ContextUsage }) {
+export function ContextMeter({ usage, agentName }: { usage?: ContextUsage; agentName?: string }) {
   const label = contextLabel(usage);
-  return usage && label ? <ContextDetails usage={usage} label={label} /> : null;
+  const heading = agentName ? 'Context window · ' + agentName : 'Context window';
+  return usage && label ? <ContextDetails usage={usage} label={label} heading={heading} /> : null;
 }
 
 function ContextDetails({
   usage,
   label,
+  heading,
 }: {
   usage: ContextUsage;
+  heading: string;
   label: NonNullable<ReturnType<typeof contextLabel>>;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -74,13 +77,13 @@ function ContextDetails({
     };
   }, [open]);
 
-  const caption = 'Context window · ' + label.text + ' · ' + label.tokens;
+  const caption = heading + ' · ' + label.text + ' · ' + label.tokens;
   return (
     <span className="trace-budget">
       <button
         type="button"
         aria-label={caption}
-        title="Context window"
+        title={heading}
         aria-haspopup="dialog"
         aria-expanded={open}
         ref={button}
@@ -108,7 +111,7 @@ function ContextDetails({
         aria-labelledby={title}
         onToggle={(event) => setOpen(event.newState === 'open')}
       >
-        <strong id={title}>Context window</strong>
+        <strong id={title}>{heading}</strong>
         <button
           type="button"
           aria-label="Close context window"

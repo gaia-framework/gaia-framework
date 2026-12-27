@@ -1645,9 +1645,11 @@ function Studio({
           )}
 
           {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
-          {pane === 'Agents' && (
+          {(pane === 'Agents' || openTools.includes('Agents')) && (
             <AgentPanel
               key={id + ':' + agentTurn?.id}
+              visible={pane === 'Agents'}
+              openFile={ready && interactive && worktree === 'current' ? openTurnFile : undefined}
               mode={selected.delegation}
               agents={agentTurn?.agents}
               editing={selected.agentEdits}

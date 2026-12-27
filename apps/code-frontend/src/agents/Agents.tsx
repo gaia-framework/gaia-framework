@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { FiCheck, FiChevronRight, FiGitBranch, FiUsers } from 'react-icons/fi';
 import type { AgentActivity, CodeClient, DelegationMode } from '@gaia-framework/code-preview-client';
 import { AgentConversation } from './AgentConversation';
-import { TurnPopover } from '@gaia-framework/code-preview-client/react';
+import { TurnPopover, TurnText } from '@gaia-framework/code-preview-client/react';
+import { active, agentCounts, agentPreview, editLabels, editOutcome } from './presentation';
 import './agents.css';
 
 type Picker = {
@@ -80,25 +81,12 @@ export function DelegationPicker({
   );
 }
 
-const active = (agent: AgentActivity) => ['queued', 'running'].includes(agent.status);
-
 export function AgentGroup({ agents, open }: { agents?: AgentActivity[]; open?: () => void }) {
   if (!agents?.length) return null;
-  const working = agents.filter(active).length;
-  const failed = agents.filter((agent) => agent.status === 'failed').length;
-  const stopped = agents.filter((agent) => agent.status === 'stopped').length;
   const title = agents[0].team ? 'Agent team' : agents.length === 1 ? 'Subagent' : 'Subagents';
-  const detail = [
-    working && working + ' active',
-    failed && failed + ' failed',
-    stopped && stopped + ' stopped',
-    !working && !failed && !stopped && agents.length + ' completed',
-  ]
-    .filter(Boolean)
-    .join(' · ');
   return (
     <button type="button" className="agents-summary" onClick={open} title="View agent activity">
-      <FiUsers /> {title} · {detail} <FiChevronRight />
+      <FiUsers aria-hidden /> <span>{title} · {agentCounts(agents)}</span> <FiChevronRight aria-hidden />
     </button>
   );
 }
@@ -111,26 +99,61 @@ type PanelProps = {
   workspace?: AgentActivity['workspace'];
   agents?: AgentActivity[];
   mode?: DelegationMode;
+  visible: boolean;
+  openFile?: (path: string) => void;
 };
 
-export function AgentPanel({ agents = [], mode, editing, workspace, api, session, activity }: PanelProps) {
+function AgentCard({ agent, open }: { agent: AgentActivity; open: () => void }) {
+  const result = editOutcome(agent);
+  const status = agent.status[0].toUpperCase() + agent.status.slice(1);
+  const detail = result ? status + ' · ' + result : status;
+
+  return (
+    <button
+      type="button"
+      className="agent-card"
+      aria-label={'Open ' + agent.name + ' · ' + detail}
+      data-agent={agent.id}
+      data-conflict={result === editLabels.conflict || undefined}
+      data-pending={result === editLabels.pending || undefined}
+      onClick={open}
+    >
+      <i data-status={agent.status} />
+      <span className="agent-card-title">
+        <strong>{agent.name}</strong>
+        <small>{detail}</small>
+      </span>
+      <FiChevronRight aria-hidden />
+      <span className="agent-card-preview"><TurnText text={agentPreview(agent)} /></span>
+    </button>
+  );
+}
+
+export function AgentPanel({
+  agents = [], mode, editing, workspace, api, session, activity, visible, openFile,
+}: PanelProps) {
   const [selected, select] = useState<string>();
   const current = agents.find(agent => agent.id === selected);
   const list = useRef<HTMLDivElement>(null);
   const scroll = useRef(0);
 
+  useLayoutEffect(() => {
+    if (visible && list.current) list.current.scrollTop = scroll.current;
+  }, [visible, current]);
+
   if (current && activity) {
     return (
       <AgentConversation
         agent={current}
+        visible={visible}
         activity={activity}
         session={session}
         api={api}
+        openFile={openFile}
         back={() => {
           select(undefined);
           requestAnimationFrame(() => {
             if (!list.current) return;
-            list.current.scrollTop = scroll.current;
             const cards = list.current.querySelectorAll<HTMLButtonElement>('[data-agent]');
             Array.from(cards).find(card => card.dataset.agent === current.id)?.focus({ preventScroll: true });
           });
@@ -139,12 +162,20 @@ export function AgentPanel({ agents = [], mode, editing, workspace, api, session
     );
   }
 
+  if (!visible) return null;
+
   const groups = [
     { title: 'Active', members: agents.filter(active) },
     { title: 'Finished', members: agents.filter(agent => !active(agent)) },
   ];
   return (
-    <div ref={list} className="agent-panel" role="region" aria-label="Agent activity">
+    <div
+      ref={list}
+      className="agent-panel"
+      role="region"
+      aria-label="Agent activity"
+      onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}
+    >
       <h3>{mode === 'team' || agents[0]?.team ? 'Agent team' : 'Subagents'}</h3>
       <p>
         {agents.length
@@ -162,23 +193,7 @@ export function AgentPanel({ agents = [], mode, editing, workspace, api, session
           <section key={title}>
             <h4>{title} · {members.length}</h4>
             {members.map(agent => (
-              <button
-                type="button"
-                className="agent-card"
-                key={agent.id}
-                aria-label={'Open ' + agent.name + ' · ' + agent.status}
-                data-agent={agent.id}
-                onClick={() => {
-                  scroll.current = list.current?.scrollTop ?? 0;
-                  select(agent.id);
-                }}
-              >
-                <i data-status={agent.status} />
-                <strong>{agent.name}</strong>
-                <small>{agent.status}</small>
-                <FiChevronRight aria-hidden />
-                <span>{agent.summary || agent.task}</span>
-              </button>
+              <AgentCard key={agent.id} agent={agent} open={() => select(agent.id)} />
             ))}
           </section>
         ) : null,
