@@ -9,6 +9,7 @@ export type VoiceOption = {
 export type VoiceChoice = { provider: string; model: string; voice: string };
 export type SpeechOptions = { account?: string; tts: VoiceOption[]; calls: VoiceOption[] };
 export type VoiceTarget = {
+  delegation?: 'standard' | 'team';
   targetId: string;
   model: string;
   reasoningEffort?: string | null;

@@ -28,7 +28,7 @@ import {
   openGoogleLiveSocket,
 } from '../../../core/infrastructure/ai/llm/providers/google/realtime/GoogleLiveSocket.js';
 import { requireCode } from '../../../modules/code/domain/Session.js';
-import type { AudioConnection, AudioSink } from './CallEvents.js';
+import type { AudioConnection, AudioSink, CallFailure } from './CallEvents.js';
 
 // This transport has no Assistant conversation ID, tool registry or tool dispatcher.
 function upstream(config: ConfigService, model: VoiceModel, Socket: typeof WebSocket) {
@@ -301,7 +301,7 @@ export function realtimeConnection(
     }
   }
 
-  function finish(failed: boolean, reason?: 'credits') {
+  function finish(failed: boolean, reason?: CallFailure) {
     if (ended) return;
     ended = true;
     cancelDenial?.();

@@ -47,6 +47,10 @@ import { Shell } from './Shell';
 import { LiveBrowser } from './browser/LiveBrowser';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DraftFiles, FilePicker } from './attachments/Attachments';
+import { useAttachments } from './attachments/useAttachments';
+import { AgentPanel, DelegationPicker } from './agents/Agents';
+import type { CodeActivity, DelegationMode } from '@gaia-framework/code-preview-client';
 import {
   parseDiff,
   CodeClient,
@@ -125,6 +129,12 @@ function Studio({
     [stacked, setStacked] = useState(innerWidth < 880),
     [pane, show] = useState<Pane | undefined>(innerWidth >= 1000 ? 'Changes' : undefined);
   const [openTools, setOpenTools] = useState<Pane[]>(['Changes']);
+  const [inspected, setInspected] = useState<{ id: string; activity: CodeActivity }>();
+  const inspectAgents = useCallback((activity: CodeActivity) => {
+    setInspected({ id, activity });
+    show('Agents');
+    if (innerWidth < 1150) nav(false);
+  }, [id]);
   const lastPane = useRef<Pane>('Changes');
   const tabSession = useRef(id);
   useEffect(() => {
@@ -215,6 +225,10 @@ function Studio({
       ? choice.model
       : undefined;
   const currentModel = selected ? (override ?? selected.model) : model;
+  const media = useAttachments(api, caps, currentModel);
+  const [delegation, delegate] = useState<DelegationMode>();
+  const resetMedia = media.reset;
+  const restoreAttachments = media.restore;
   const reasoning = useCodeReasoning(caps, currentModel, selected);
   const { restoreEffort } = reasoning;
   const [access, setAccess] = useState<{ scope: string; value: AccessChoice }>();
@@ -243,6 +257,13 @@ function Studio({
   const transcript = useRef<HTMLDivElement>(null);
   const newestTurn = useRef<HTMLDivElement>(null);
   const pages = useTurnPages(api, selected, transcript);
+  const chosen = inspected?.id === id ? inspected.activity : undefined;
+  const agentTurn = chosen
+    ? selected?.history?.find(t => t.activity?.id === chosen.id)?.activity ?? chosen
+    : selected?.history?.reduceRight<CodeActivity | undefined>(
+        (found, turn) => found ?? (turn.activity?.agents?.length ? turn.activity : undefined),
+        undefined,
+      );
   const turnCount = pages.total;
   const currentActivity = selected?.history?.at(-1)?.activity;
   const context =
@@ -289,6 +310,7 @@ function Studio({
   const ready = selected?.state === 'review' && !busy;
   const active = waiting(selected);
   const canSteer = !!(
+    !media.files.length &&
     caps?.steering &&
     selected?.steerable &&
     selected.attempt &&
@@ -335,12 +357,14 @@ function Studio({
         reasoningEffort: reasoning.requested,
         prompt,
         files: buffers,
+        attachments: media.files,
+        delegation,
         taskRequest: taskRequest.current,
       });
     };
     window.addEventListener('code-access-ended', saveDraft);
     return () => window.removeEventListener('code-access-ended', saveDraft);
-  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers]);
+  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation]);
   const watch = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
   useEffect(() => {
     if (!watch) return;
@@ -398,7 +422,7 @@ function Studio({
     warn((old) => (old === guidanceWarning ? '' : old));
   }, [selected]);
   const refreshNow = useCallback(() => refresh((n) => n + 1), []);
-  const hasDraft = !!(dirty || prompt);
+  const hasDraft = !!(dirty || prompt || media.files.length);
   const pick = useCallback(
     (next: string, followVoice = false) => {
       if (busy && !followVoice) return;
@@ -407,6 +431,8 @@ function Studio({
         return;
       }
       if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
+      if (!followVoice) resetMedia();
+      delegate(undefined);
       setAccess(undefined);
       taskRequest.current = undefined;
       setRecoveryNotice('');
@@ -433,7 +459,7 @@ function Studio({
       if (innerWidth < 1150) nav(false);
       show(innerWidth >= 1000 && next ? 'Changes' : undefined);
     },
-    [busy, id, hasDraft, edit],
+    [busy, id, hasDraft, edit, resetMedia],
   );
 
   function accept(s: CodeSession) {
@@ -474,6 +500,9 @@ function Studio({
           if (abort.signal.aborted) return;
           if (saved) {
             taskRequest.current = saved.taskRequest;
+            restoreAttachments(saved.attachments ?? []);
+            if (!saved.sessionId && saved.delegation && c.delegationModes?.includes(saved.delegation))
+              delegate(saved.delegation);
             choose(saved.target);
             if (c.models?.includes(saved.model)) {
               selectModel(saved.model);
@@ -489,7 +518,7 @@ function Studio({
                 restore(saved.files);
                 show('Files');
               }
-              if (saved.prompt || saved.files.length) {
+              if (saved.prompt || saved.files.length || saved.attachments?.length) {
                 setRecoveryNotice('Draft recovered. Review any changes before saving.');
               }
               return;
@@ -553,7 +582,7 @@ function Studio({
       window.removeEventListener('online', reconnect);
       document.removeEventListener('visibilitychange', reconnect);
     };
-  }, [api, id, reload, edit, drafts, restore, restoreEffort, refreshNow]);
+  }, [api, id, reload, edit, drafts, restore, restoreAttachments, restoreEffort, refreshNow]);
   const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
   const openingFile = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => openingFile.current?.abort(), [id]);
@@ -648,6 +677,7 @@ function Studio({
       return;
     }
     if (kind === 'task') {
+      if (media.unsupported) return;
       if (
         !prompt.trim() ||
         (id ? !selected || selected.state === 'blocked' : !target || (inspecting && !inspection.data))
@@ -660,6 +690,8 @@ function Studio({
           version,
           prompt,
           allowDebug: canDebug && !active && permissions.debugging === 'turn',
+          delegation: id ? undefined : delegation,
+          attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
           permissions:
             sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
               ? {
@@ -717,7 +749,11 @@ function Studio({
       } else if (kind === 'stop') {
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
       } else if (kind === 'task') {
-        const value = await submitTask(api, taskRequest.current!);
+        const request = taskRequest.current!;
+        await media.send();
+        const value = await submitTask(api, request);
+        resetMedia();
+        delegate(undefined);
         pages.follow();
         setAccess(undefined);
         type('');
@@ -835,6 +871,7 @@ function Studio({
       !id && target
         ? {
             targetId: target,
+            delegation,
             model: currentModel,
             reasoningEffort: reasoning.requested,
             expectedBase: inspecting ? inspection.data?.base : undefined,
@@ -1056,6 +1093,7 @@ function Studio({
                 model={selected.model}
                 message={selected.message}
                 history={pages.page.history}
+                inspectAgents={inspectAgents}
                 start={pages.page.historyStart}
                 latest={pages.latest}
                 api={api}
@@ -1352,8 +1390,10 @@ function Studio({
                     {selected.queuedReasoningEffort && ' · ' + reasoningLabel(selected.queuedReasoningEffort)}
                   </small>
                   <p>{selected.queuedPrompt}</p>
+                  {selected.queuedAttachments?.map(item => <small key={item.id}>{item.name}</small>)}
                 </div>
               )}
+              <DraftFiles draft={media} busy={busy} />
               {(!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
                 <textarea
                   ref={composer}
@@ -1369,6 +1409,7 @@ function Studio({
                   maxLength={promptLimit}
                   disabled={busy}
                   value={prompt}
+                  onPaste={media.paste}
                   onChange={(e) => type(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -1382,6 +1423,8 @@ function Studio({
               )}
               <div className="composer-actions">
                 <span className="composer-tools">
+                  {selected?.state === 'running' && !selected.queuedPrompt &&
+                    <FilePicker draft={media} busy={busy} />}
                   {selected?.state === 'stopping' ? (
                     <small>Stopping…</small>
                   ) : selected?.queuedPrompt ? (
@@ -1416,7 +1459,7 @@ function Studio({
                         aria-label="Queue follow-up"
                         aria-keyshortcuts="Control+Enter Meta+Enter"
                         title="Run a separate follow-up after this task (Ctrl + Enter)"
-                        disabled={busy || !!dirty}
+                        disabled={busy || !!dirty || media.unsupported}
                       >
                         <FiCornerDownLeft aria-hidden="true" />
                         <span>Queue</span>
@@ -1437,8 +1480,10 @@ function Studio({
             </>
           ) : (
             <>
+              <DraftFiles draft={media} busy={busy} />
               <textarea
                 ref={composer}
+                onPaste={media.paste}
                 className={id && prompt.includes('\n') ? 'multiline' : undefined}
                 value={prompt}
                 disabled={busy}
@@ -1456,6 +1501,9 @@ function Studio({
               />
               <div className="composer-actions">
                 <span className="turn-settings">
+                  <FilePicker draft={media} busy={busy} />
+                  {!id && <DelegationPicker modes={caps?.delegationModes} value={delegation}
+                    change={delegate} busy={busy || speech.inCall} />}
                   {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
                     <SessionAccess
                       busy={busy || (speech.inCall && !id)}
@@ -1491,6 +1539,7 @@ function Studio({
                     title="Send task"
                     aria-label="Send task"
                     disabled={
+                      media.unsupported ||
                       busy ||
                       !!dirty ||
                       !prompt.trim() ||
@@ -1523,6 +1572,7 @@ function Studio({
             terminal={!local || !!targetGrant?.shell}
             browser={!!targetGrant?.shell && !local}
             chat={!!caps?.sideChat}
+            agents={!!(selected.delegation || agentTurn || caps?.delegationModes?.length)}
             focus={full}
             expand={focus}
           />
@@ -1561,6 +1611,7 @@ function Studio({
           )}
 
           {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
+          {pane === 'Agents' && <AgentPanel key={agentTurn?.id} mode={selected.delegation} agents={agentTurn?.agents} />}
           {interactive && pane === 'Files' && (
             <div className="files">
               {draft ? (

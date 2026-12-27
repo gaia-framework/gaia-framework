@@ -16,6 +16,7 @@ import {
   FiArrowUp,
   FiCode,
   FiBookOpen,
+  FiUsers,
 } from 'react-icons/fi';
 import type { CodeClient, CodeSession, Discussion } from '@gaia-framework/code-preview-client';
 import { failuresFirst } from '../verification';
@@ -29,6 +30,7 @@ const icons = {
   Checks: FiClipboard,
   Terminal: FiTerminal,
   Browser: FiGlobe,
+  Agents: FiUsers,
   'Side chat': FiMessageCircle,
 };
 
@@ -43,6 +45,7 @@ type TabsProps = {
   terminal?: boolean;
   browser?: boolean;
   chat: boolean;
+  agents?: boolean;
   inspect: (p?: Pane) => void;
   expand: (v: boolean) => void;
   files: FileModel;
@@ -127,6 +130,7 @@ export function Tabs({
   terminal = true,
   browser = false,
   chat,
+  agents,
   inspect,
   expand,
   files,
@@ -135,6 +139,7 @@ export function Tabs({
   const [menu, show] = useState(false);
   const allowed = (Object.keys(icons) as Pane[]).filter((p) => {
     if (p === 'Browser') return interactive && browser;
+    if (p === 'Agents') return !!agents;
     if (p === 'Terminal') return interactive && terminal;
     if (p === 'Side chat') return chat;
     return interactive || p !== 'Files';

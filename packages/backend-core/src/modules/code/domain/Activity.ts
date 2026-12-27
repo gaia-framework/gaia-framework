@@ -20,7 +20,20 @@ export type ActivityEntry = Partial<ToolActivity> & {
   at: string;
 };
 
+export type AgentActivity = {
+  id: string;
+  name: string;
+  task: string;
+  model: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'stopped';
+  updatedAt: string;
+  summary?: string;
+  team?: string;
+  context?: ContextBudgetSnapshot & { at: string };
+};
+
 export type TurnActivity = {
+  agents?: AgentActivity[];
   id: string;
   startedAt: string;
   finishedAt?: string;
@@ -41,6 +54,11 @@ export function finishActivity(
   status: Exclude<TurnActivity['status'], 'running'>,
 ) {
   if (activity?.status !== 'running') return;
+  for (const agent of activity.agents ?? []) {
+    if (agent.status === 'running' || agent.status === 'queued') {
+      agent.status = status === 'stopped' ? 'stopped' : 'failed';
+    }
+  }
   for (const item of activity.entries) {
     if (item.state === 'running') item.state = status === 'stopped' ? 'stopped' : 'failed';
   }

@@ -72,6 +72,16 @@ function fixture(open: ShellOutput, respond?: (request: Request) => Promise<void
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+test('a host without a browser image does not suggest resuming a nonexistent snapshot', async () => {
+  const { lease, requests, views } = fixture(snapshot(), async () => {
+    throw Object.assign(new Error('Unavailable'), { status: 422 });
+  });
+  await lease.connect(1);
+  assert.match(views.at(-1)?.error ?? '', /debugger images/);
+  assert.equal(requests.length, 1);
+  lease.dispose();
+});
+
 test('end preview closes idle browser-only sessions and preserves shared shells', async () => {
   for (const debugOnly of [true, false]) {
     const { lease, requests } = fixture({ ...snapshot(), debugOnly, debug: undefined });

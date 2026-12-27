@@ -236,6 +236,17 @@ export class StorageReplica {
     });
   }
 
+  // A partial upload is a local retry cursor, not a completed attachment.
+  // Serialize staging with checkpoints. A new host may ask the client to
+  // resend from zero. Only the final part returns a durable file receipt.
+  async stagePartialUpload<T>(append: () => T) {
+    return this.exclusive(async () => {
+      this.active();
+      requireCode(!this.uncertain, 'Restart the Code coordinator to confirm the volume generation', 503);
+      return append();
+    });
+  }
+
   async write<T>(work: () => Promise<T>) {
     await this.exclusive(async () => {
       await this.mark();

@@ -2,6 +2,22 @@
 
 This React client uses a scoped Code pairing from GAIA Assistant. The API and the selected task determine which tools and repository operations are available.
 
+## Attach a file
+
+Choose **+** in the composer or paste an image. Add instructions explaining what to inspect. Remove a file before sending with its **×** button. If you switch to a model that cannot use a selected file, choose a compatible model or remove that file. During a run, send attachments with a queued follow-up. Steering is text only.
+
+The model catalog and the server's media settings determine which formats are available. Code supports PNG, JPEG, WebP, MP4 video, WAV, MP3, Ogg, WebM audio and M4A. The Code upload limits are 20 MiB per image, 32 MiB per audio file, 128 MiB per video and 128 MiB across up to 20 files per message. Server and model limits may be lower.
+
+The server stages uploads in chunks. An incomplete upload can require a retry after a host change. Once processed, the original files belong to the task's Media records and can be reopened from conversation history. The model receives the media through the normal GAIA input pipeline. Attachments are never automatically copied into the checkout. The server needs `BLOB_STORAGE_ENABLED=true` and a configured filesystem or Azure Blob store.
+
+## Delegate work
+
+Choose **Subagents** for independent assignments or **Agent team** for work the lead coordinates and reviews. Delegation is off for a new task until you select a mode. Ask for independent reviews or give each worker a goal. The lead decides when to delegate and retains responsibility for reading and editing the checkout, running commands and requesting approvals. Workers receive the assignment the lead prepares, with their own context.
+
+Open **Agents** from the workspace tabs or select the activity summary on a turn. Expand a worker for its assignment, latest update and model. Select the context circle for that worker's input budget when available. An estimate is labeled as such. The composer shows the lead's context. Adding worker token counts to the lead's would misstate the remaining space.
+
+The server can disable delegation with `SUBAGENTS_ENABLED=false`. Teams additionally require `AGENT_TEAMS_ENABLED=true`. Choose a model capable of using tools. A model can still decline to delegate. The lead must review completed team work before reporting a successful result.
+
 ## Questions and task names
 
 The coding agent can ask one question or a group of two to five independent questions while continuing other work. Each task can have one open request for clarification. For a single question, choose a suggestion or type a reply and press **Send**. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.

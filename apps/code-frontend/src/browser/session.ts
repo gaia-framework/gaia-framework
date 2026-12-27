@@ -321,6 +321,8 @@ export class BrowserSession {
             ? 'Launch unconfirmed. Check the running app before starting again.'
             : 'Could not confirm the page state.',
         });
+      } else if (!lease && (error as { status?: number } | undefined)?.status === 422) {
+        this.update({ error: 'This server cannot start a browser preview. Check the configured debugger images.' });
       } else {
         this.update({
           error: 'Could not confirm the browser connection. Open or resume the snapshot to check its status.',

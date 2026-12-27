@@ -89,6 +89,21 @@ describe('Subagent result delivery', () => {
     return { workerId, service, workers, progress, coordinator, report, tools, wait, context, admission };
   }
 
+  it('normalizes empty optional assistant IDs and rejects malformed IDs and unapproved parents', async () => {
+    const f = progressFixture();
+    const spawn = f.tools.find(tool => tool.schema.name === 'subagent_spawn')!;
+    const args = { name: 'Reader', task: 'Review' };
+    for (const assistantId of ['', null]) {
+      await spawn.handler({ ...args, assistantId }, 'owner', undefined, f.context());
+      assert.equal(f.service.spawn.lastCall.args[2].assistantId, undefined);
+    }
+
+    await assert.rejects(spawn.handler({ ...args, assistantId: 'wrong' }, 'owner', undefined, f.context()));
+    assert.throws(() => spawn.handler(args, 'owner', undefined), /not enabled/);
+    assert.throws(() => spawn.handler(args, 'someone-else', undefined, f.context()), /not enabled/);
+    sinon.assert.calledTwice(f.service.spawn);
+  });
+
   it('exposes coordination guidance for both initial and follow-up assignments', () => {
     const { tools } = progressFixture();
 

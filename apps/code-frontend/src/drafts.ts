@@ -1,4 +1,5 @@
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
+import type { DraftAttachment } from './attachments/transfer';
 
 type Guidance = { id: string; attempt: string; prompt: string };
 export type SteeringRequest = Guidance & { requestId: string };
@@ -21,6 +22,8 @@ export function hasSteeringReceipt(
 }
 
 type Submission = {
+  delegation?: 'standard' | 'team';
+  attachmentIds?: string[];
   permissions?: { debug: boolean; autoApprove: boolean };
   allowDebug?: boolean;
   id: string;
@@ -48,6 +51,8 @@ export function prepareTask(
     previous.id === input.id &&
     previous.target === input.target &&
     previous.prompt === input.prompt &&
+    previous.delegation === input.delegation &&
+    previous.attachmentIds?.join(',') === input.attachmentIds?.join(',') &&
     previous.model === input.model &&
     previous.reasoningEffort === input.reasoningEffort &&
     previous.permissions?.debug === input.permissions?.debug &&
@@ -59,10 +64,14 @@ export function prepareTask(
 }
 
 export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
-  const settings = task.reasoningEffort === undefined ? {} : { reasoningEffort: task.reasoningEffort };
+  const settings = {
+    ...(task.reasoningEffort === undefined ? {} : { reasoningEffort: task.reasoningEffort }),
+    ...(task.attachmentIds?.length ? { attachmentIds: task.attachmentIds } : {}),
+  };
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
     return api.create({
+      ...(task.delegation ? { delegation: task.delegation } : {}),
       ...(task.permissions ? { permissions: task.permissions } : {}),
       ...(task.allowDebug ? { allowDebug: true } : {}),
       requestId,
@@ -96,6 +105,8 @@ interface WorkDraft {
   reasoningEffort?: string | null;
   prompt: string;
   files: EditBuffer[];
+  attachments?: DraftAttachment[];
+  delegation?: Submission['delegation'];
   taskRequest?: TaskRequest;
 }
 
@@ -107,10 +118,10 @@ export class InterruptedDraft {
     this.clear();
     if (!input.scope || !input.target) return;
     const files = input.sessionId ? input.files.filter(modified) : [];
-    if (input.prompt || files.length || input.sessionId) this.saved = { ...input, files };
+    if (input.prompt || files.length || input.attachments?.length || input.sessionId) this.saved = { ...input, files };
   }
   get hasEdits() {
-    return !!(this.saved?.prompt || this.saved?.files.length);
+    return !!(this.saved?.prompt || this.saved?.files.length || this.saved?.attachments?.length);
   }
   get pending() {
     return !!this.saved;

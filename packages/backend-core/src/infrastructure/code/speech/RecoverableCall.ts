@@ -9,7 +9,7 @@ function size(input: Input) {
   return Buffer.byteLength('text' in input ? input.text : input.notice);
 }
 
-// Only replace a lost, previously established transport between utterances.
+// Only replace a previously established transport between utterances.
 // The caller owns the transcript, task, pending questions and command gate.
 // Never replay a frame, notification or command sent to the old connection.
 export async function recoverableCall(sink: AudioSink, open: Open): Promise<AudioConnection> {
@@ -19,6 +19,7 @@ export async function recoverableCall(sink: AudioSink, open: Open): Promise<Audi
   let archiving = false;
   let ready = false;
   let quietAt = 0;
+  let openedAt = 0;
   let allowedAt = 0;
   let retry: NodeJS.Timeout | undefined;
   let expiry: NodeJS.Timeout | undefined;
@@ -57,13 +58,17 @@ export async function recoverableCall(sink: AudioSink, open: Open): Promise<Audi
     sink.end(true);
   }
 
-  function lost() {
-    const now = Date.now();
-    if (!ready || !active || backlog.length || now < Math.max(quietAt, allowedAt)) return fail();
+  function replace(now: number, delay: number) {
     retire();
     allowedAt = now + 60_000;
     expiry = setTimeout(fail, 15_000);
-    retry = setTimeout(() => void connect().catch(fail), 1000);
+    retry = setTimeout(() => void connect().catch(fail), delay);
+  }
+
+  function lost() {
+    const now = Date.now();
+    if (!ready || !active || backlog.length || now < Math.max(quietAt, allowedAt)) return fail();
+    replace(now, 1000);
   }
 
   function activity() {
@@ -72,6 +77,22 @@ export async function recoverableCall(sink: AudioSink, open: Open): Promise<Audi
 
   function deliver(input: Input) {
     if (ended) throw new Error('Call disconnected');
+    // Muse may stop acknowledging speech after extended silence. Renew
+    // only at a silent boundary, through the original call's admission.
+    const now = Date.now();
+    if (
+      ready &&
+      active?.canRefresh &&
+      !backlog.length &&
+      !resume &&
+      now - openedAt >= 8 * 60_000 &&
+      now - quietAt >= 3 * 60_000 &&
+      'pcm' in input &&
+      input.pcm.every((byte) => byte === 0) &&
+      active.canRefresh()
+    ) {
+      replace(now, 0);
+    }
     if (!active || !ready || backlog.length) {
       // Keep new audio in order while authorization and setup finish.
       // Abort instead of dropping part of a sentence on a slow handshake.
@@ -101,20 +122,25 @@ export async function recoverableCall(sink: AudioSink, open: Open): Promise<Audi
     // A slow handshake can collect seconds of audio. Allow the socket to
     // flush between bursts of 400 ms of mono PCM, including any new input
     // in the same FIFO so it cannot overtake a buffered instruction.
-    let budget = 19_200;
+    // Muse has a half-second input buffer. A fast catch-up burst could
+    // discard the caller's first words. Pace it to mono PCM16 at 24 kHz.
+    const paced = !!active.canRefresh;
+    let budget = paced ? 4800 : 19_200;
+    let audioBytes = 0;
     try {
       while (active && ready && backlog.length && budget > 0) {
         const input = backlog.shift()!;
         const length = size(input);
         budget -= length;
         bytes -= length;
+        if ('pcm' in input) audioBytes += length;
         send(active, input);
       }
       if (backlog.length) {
         resume = setTimeout(() => {
           resume = undefined;
           drain();
-        }, 80);
+        }, paced ? Math.ceil(audioBytes / 48) : 80);
       }
     } catch {
       fail();
@@ -130,6 +156,7 @@ export async function recoverableCall(sink: AudioSink, open: Open): Promise<Audi
           if (!current() || ready) return;
           clearTimeout(expiry);
           ready = true;
+          openedAt = Date.now();
           activity();
           if (id === 0) sink.ready();
           drain();

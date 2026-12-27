@@ -84,6 +84,20 @@ export class SubagentPolicyResolver {
   }
 
   resolveConfiguration(parent: ParentDefaults, specialist?: Assistant | null): SubagentConfiguration {
+    // A Code checkout is leased to one lead Run. Its workers receive a
+    // self-contained assignment, never checkout or personal tool authority.
+    if ([...(parent.tools ?? []), ...(parent.delegationTools ?? [])].some(
+      tool => tool.name === 'gaiaCodeRepository' || tool.name === 'code_workspace'
+    )) {
+      return {
+        traceContext: this.traces?.capture(),
+        model: parent.model,
+        settings: parent.settings,
+        tools: [],
+        instructions: this.prompts.childCoordination,
+      };
+    }
+
     const catalog = this.getToolCatalog();
     const configured = this.config.getOptional<string[]>('runs.subagents.allowedTools') ?? [];
     const scope = [...(parent.delegationTools ?? parent.tools ?? []), ...this.expand(catalog, configured)];

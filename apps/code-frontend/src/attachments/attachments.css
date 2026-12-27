@@ -1,0 +1,135 @@
+.studio .media-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-y: auto;
+  max-height: min(24dvh, 148px);
+  padding: 4px;
+  flex: none;
+}
+.studio .sent-files {
+  justify-content: flex-end;
+  margin-block: 12px 4px;
+  max-height: none;
+}
+.studio .media-files .media-item {
+  display: inline-flex;
+  align-items: center;
+  background: var(--box);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  min-width: 0;
+  max-width: min(100%, 220px);
+  padding: 4px 8px;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.media-item > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.media-item img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: 7px;
+}
+.studio .media-item button,
+.studio .composer .media-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+}
+.media-item > svg,
+.studio .composer .media-button svg {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.studio .media-button:hover,
+.studio button.media-item:hover,
+.studio .media-item button:hover {
+  background: var(--edge);
+}
+.studio .media-status,
+.media-preview header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.studio .media-status[role='alert'] {
+  color: var(--red);
+}
+.studio .media-status progress {
+  flex: 1;
+  min-width: 30px;
+}
+.media-preview {
+  max-width: min(94vw, 1180px);
+  max-height: 90dvh;
+  color: var(--ink);
+  background: var(--side);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  padding: 14px;
+}
+.media-preview::backdrop {
+  background: rgb(0 0 0 / 62%);
+}
+.media-preview header {
+  margin-bottom: 12px;
+}
+.media-preview :is(video, audio, img) {
+  display: block;
+  max-height: 73dvh;
+  max-width: 100%;
+}
+
+.studio .composer:has(> .media-files) {
+  container-name: draft-files;
+  container-type: inline-size;
+}
+
+@container draft-files (max-width: 460px) {
+  .studio .composer .media-files {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 2px;
+  }
+  .studio .composer .media-item {
+    padding: 3px 4px;
+    gap: 4px;
+  }
+  .studio .composer .media-item img {
+    width: 32px;
+    height: 32px;
+  }
+  .studio .composer .media-item:only-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-height: 510px) {
+  .studio .composer .media-files {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-height: none;
+  }
+  .studio .composer .media-item {
+    flex: 0 0 auto;
+  }
+  .studio .composer .media-item img {
+    width: 32px;
+    height: 32px;
+  }
+}

@@ -168,7 +168,7 @@ export class MetaLiveConnection implements VoiceProviderConnection {
     });
   }
 
-  private betweenTurns(): boolean {
+  betweenTurns(): boolean {
     return !this.responses && !this.callerTurn && !this.pending.size && !this.deferred.size && this.stream.betweenTurns;
   }
 

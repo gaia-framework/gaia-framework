@@ -1,4 +1,5 @@
 import type { ReasoningEffort } from '../../../core/domain/models/llms/LLMSettings.js';
+import type { CodeAttachment } from './Attachments.js';
 
 export type Grant = {
   id: string;
@@ -122,6 +123,7 @@ export type Task = {
   branch: string;
   host: string;
   model: string;
+  delegation?: 'standard' | 'team';
   reasoningEffort?: ReasoningEffort;
   version: number;
   state: 'running' | 'review' | 'stopping' | 'blocked' | 'stopped' | 'failed';
@@ -130,6 +132,7 @@ export type Task = {
   attempt?: string;
   routine?: { id: string; name: string; kind: Routine['kind']; revision: string };
   queuedPrompt?: string;
+  queuedAttachments?: CodeAttachment[];
   queuedModel?: string;
   queuedReasoningEffort?: ReasoningEffort;
   approval?: CodeApproval;
@@ -157,6 +160,7 @@ export type Task = {
   /** Absolute index of the first turn in the live tail. Earlier turns are in the journal. */
   historyStart?: number;
   history: {
+    attachments?: CodeAttachment[];
     steering?: SteeringNote[];
     activity?: import('./Activity.js').TurnActivity;
     model?: string;
@@ -217,6 +221,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     branch,
     host,
     model,
+    delegation: row.delegation,
     reasoningEffort: row.reasoningEffort,
     state,
     version,
@@ -229,6 +234,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   const {
     attempt,
     queuedPrompt,
+    queuedAttachments,
     queuedModel,
     queuedReasoningEffort,
     review,
@@ -253,6 +259,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     pullRequest: row.pullRequest,
     attempt,
     queuedPrompt,
+    queuedAttachments,
     queuedModel,
     queuedReasoningEffort,
     review,

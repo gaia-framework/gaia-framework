@@ -3,6 +3,8 @@ import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-clien
 import { AnswerActions, PromptActions } from '../speech/AnswerActions';
 import type { InsertTurn } from './turnDraft';
 import { CopyText } from '../preview/CopyText';
+import { SavedFiles } from '../attachments/Attachments';
+import { AgentGroup } from '../agents/Agents';
 import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
@@ -12,6 +14,7 @@ type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   latest: boolean;
   newestTurn: RefObject<HTMLDivElement | null>;
   insertTurn?: InsertTurn;
+  inspectAgents?: (activity: NonNullable<Props['history'][number]['activity']>) => void;
   openFile?: (path: string) => void;
 };
 
@@ -26,6 +29,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   message,
   newestTurn,
   insertTurn,
+  inspectAgents,
   openFile,
 }: Props) {
   return (
@@ -41,6 +45,7 @@ export const ConversationTurns = memo(function ConversationTurns({
           message={latest && i === history.length - 1 ? message : undefined}
           openFile={openFile}
           insertTurn={insertTurn}
+          inspectAgents={inspectAgents}
           newestTurn={latest && i === history.length - 1 ? newestTurn : undefined}
         />
       ))}
@@ -48,7 +53,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   );
 });
 
-type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile' | 'insertTurn'> & {
+type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile' | 'insertTurn' | 'inspectAgents'> & {
   index: number;
   turn: Props['history'][number];
   newestTurn?: Props['newestTurn'];
@@ -64,12 +69,15 @@ const TurnRow = memo(function TurnRow({
   message,
   newestTurn,
   insertTurn,
+  inspectAgents,
   openFile,
 }: RowProps) {
   return (
     <div className="conversation-turn" data-turn={index} ref={newestTurn}>
+      <SavedFiles api={api} session={id} files={turn.attachments} />
       <div className="ask">{turn.prompt}</div>
       <PromptActions text={turn.prompt} insertTurn={insertTurn} />
+      <AgentGroup agents={turn.activity?.agents} open={() => turn.activity && inspectAgents?.(turn.activity)} />
       <TurnActivity
         api={api}
         sessionId={id}

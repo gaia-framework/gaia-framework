@@ -112,6 +112,8 @@ export interface VoiceTaskAnnouncement {
 }
 
 export interface VoiceProviderConnection {
+  /** True only at a safe boundary with no in-flight speech or provider task. */
+  betweenTurns?(): boolean;
   /** Present only when a separately owned GAIA media runtime handles capture/recordings. */
   readonly media?: VoiceManagedMedia;
   appendAudio(pcm: Uint8Array): void;

@@ -1,11 +1,13 @@
 import WebSocket from 'ws';
+import { VertexLiveAuthorizationError } from '../../../core/infrastructure/ai/llm/providers/google/realtime/GoogleLiveSocket.js';
 import type { GoogleServerEnvelope } from '../../../core/infrastructure/ai/llm/providers/google/realtime/types.js';
+import type { CallFailure } from './CallEvents.js';
 
 type Setup = { setup: { systemInstruction: { parts: Array<{ text: string }> } } };
 type Call = {
   event: (event: GoogleServerEnvelope) => void;
   busy: () => boolean;
-  failed: (reason?: 'credits') => void;
+  failed: (reason?: CallFailure) => void;
 };
 
 const maxBuffer = 512_000;
@@ -77,8 +79,9 @@ export class GoogleCallSocket {
         this.fail();
       }
     });
-    socket.on('error', () => {
-      if (this.socket === socket) this.fail();
+    socket.on('error', (error) => {
+      if (this.socket === socket)
+        this.fail(error instanceof VertexLiveAuthorizationError ? 'vertex-auth' : undefined);
     });
     socket.once('close', (code, reason) => {
       if (this.socket !== socket) return;
@@ -203,7 +206,7 @@ export class GoogleCallSocket {
     else if (old?.readyState === WebSocket.CONNECTING) old.terminate();
   }
 
-  private fail(reason?: 'credits') {
+  private fail(reason?: CallFailure) {
     if (this.ended) return;
     this.close();
     this.call.failed(reason);

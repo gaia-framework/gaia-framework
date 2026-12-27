@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import sinon from 'sinon';
 import WebSocket from 'ws';
+import { VertexLiveAuthorizationError } from '../../../../src/core/infrastructure/ai/llm/providers/google/realtime/GoogleLiveSocket.js';
 import { GoogleCallSocket } from '../../../../src/infrastructure/code/speech/GoogleCallSocket.js';
 
 const setup = {
@@ -54,6 +55,21 @@ function fixture(model = 'gemini-3.8-live') {
 
 describe('Code Google and Vertex socket lifetime', () => {
   afterEach(() => sinon.restore());
+
+  it('ends once on expired Vertex credentials after a pause without replaying the new utterance', () => {
+    const { clock, first, call, sockets, session } = fixture();
+    clock.tick(100_001);
+    session.send(frame);
+    assert.equal(sockets.length, 2);
+    first.emit('error', new VertexLiveAuthorizationError());
+    sinon.assert.notCalled(call.failed);
+    sockets[1].emit('error', new VertexLiveAuthorizationError());
+    sockets[1].emit('close', 1006);
+    clock.tick(60_000);
+    sinon.assert.calledOnceWithExactly(call.failed, 'vertex-auth');
+    assert.equal(sockets.length, 2);
+    assert.deepEqual(sockets[1].writes, []);
+  });
 
   it('reports depleted credits without retrying or forwarding provider text', () => {
     const { clock, first, call, sockets } = fixture();

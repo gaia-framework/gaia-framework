@@ -55,7 +55,7 @@ export class ObjectStorageServiceAdapter implements ObjectStorageService {
     }
   }
 
-  getObject(location: BlobLocation, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {
+  getObject(location: BlobLocation, options?: { maxBytes: number; offset?: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     return this.legacyStorage.downloadBlob(location.key, location.bucket, options);
   }
 

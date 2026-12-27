@@ -7,6 +7,51 @@ import type { ManagedCall } from '../../../../src/infrastructure/code/speech/Man
 import { liveConnection } from '../../../../src/infrastructure/code/speech/LiveConnection.js';
 
 describe('Live Code transcripts', () => {
+  it('only offers recovery when a long GPT Live segment closes after final usage', async () => {
+    const clock = sinon.useFakeTimers();
+    try {
+      for (const [provider, final, seconds, expected] of [
+        ['openai', true, 1200, true],
+        ['azure', true, 1100, true],
+        ['openai', false, 1200, false],
+        ['azure', true, 5, false],
+        ['meta', true, 1200, false],
+      ] as const) {
+        let emit!: (event: VoiceProviderEvent) => void;
+        const transport = {
+          connect(_: unknown, receive: typeof emit) {
+            emit = receive;
+            return { close: sinon.stub().resolves(), appendAudio: sinon.spy() };
+          },
+        };
+        const catalog = { resolveLive: () => ({ provider: transport }) } as unknown as VoiceModelCatalogService;
+        const model = { provider, providerModel: 'test' } as VoiceModel;
+        const sink = {
+          ready: sinon.spy(),
+          sound: sinon.spy(),
+          transcript: sinon.spy(),
+          interrupt: sinon.spy(),
+          end: sinon.spy(),
+          transportLost: sinon.spy(),
+        };
+        const connection = liveConnection(catalog, model, 'voice', 'instructions', sink);
+        try {
+          emit({ type: 'ready', providerSessionId: 'id', model: 'test', sampleRate: 24000, voice: 'test' });
+          await clock.tickAsync(seconds * 1000);
+          emit({ type: 'usage', final, seconds });
+          emit({ type: 'closed' });
+          assert.equal(sink.transportLost.calledOnce, expected);
+          assert.equal(sink.end.calledOnce, !expected);
+          sinon.assert.notCalled(sink.transcript);
+        } finally {
+          connection.close();
+        }
+      }
+    } finally {
+      clock.restore();
+    }
+  });
+
   it('hints once when Muse misses sustained speech after idle, without resending or guessing an answer', async () => {
     const clock = sinon.useFakeTimers();
     let cursor = 4;

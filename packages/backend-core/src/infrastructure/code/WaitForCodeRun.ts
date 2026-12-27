@@ -66,7 +66,7 @@ export async function cancelCodeRun(
 
 /** Observe one accepted durable run. Only reads may be retried, never the original submission. */
 export async function waitForCodeRun(
-  read: () => Promise<Pick<Run, 'status' | 'statusDetail'> | null>,
+  read: () => Promise<Pick<Run, 'status' | 'statusDetail' | 'errorCode'> | null>,
   authorize: () => void,
   signal: AbortSignal,
   timeoutSeconds?: number,
@@ -84,6 +84,11 @@ export async function waitForCodeRun(
       signal.throwIfAborted();
       failures = 0;
       if (run?.status === 'completed') return;
+      if (run?.status === 'failed' && run.errorCode === 'team_decision_required') {
+        throw new RunPausedError(
+          'The lead did not finish reviewing the team’s work. Check agent activity and any changes before retrying.',
+        );
+      }
       if (run?.statusDetail === 'waiting_for_recovery' || run?.statusDetail === 'waiting_for_budget') {
         throw new RunPausedError();
       }

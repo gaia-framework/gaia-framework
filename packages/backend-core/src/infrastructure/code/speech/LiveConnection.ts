@@ -19,6 +19,7 @@ export function liveConnection(
   const controller = new AbortController();
   const external = model.provider === 'google' || model.provider === 'meta';
   let lastCaption = 0;
+  let segmentComplete = false;
   let request: string | null = null;
   let release: ReturnType<typeof setTimeout> | undefined;
   const text = { user: '', assistant: '' };
@@ -73,6 +74,11 @@ export function liveConnection(
   function receive(event: VoiceProviderEvent) {
     if (controller.signal.aborted) return;
     switch (event.type) {
+      case 'usage':
+        // GPT Live can finish a provider session before the Code call's
+        // managed lease ends. Only a final usage event marks a clean segment.
+        segmentComplete = event.final && (model.provider === 'openai' || model.provider === 'azure');
+        break;
       case 'ready':
         started = Date.now();
         if (!media) sink.ready();
@@ -155,7 +161,10 @@ export function liveConnection(
           }
           return;
         }
-        if (event.transportLost && sink.transportLost && !text.user && !text.assistant && !request) {
+        if (
+          (event.transportLost || (event.type === 'closed' && segmentComplete && Date.now() - started > 60_000)) &&
+          sink.transportLost && !text.user && !text.assistant && !request
+        ) {
           sink.transportLost();
           return;
         }
@@ -181,6 +190,14 @@ export function liveConnection(
     receive,
   );
   return {
+    ...(questionAudio && {
+      canRefresh: () =>
+        !text.user &&
+        !text.assistant &&
+        !request &&
+        sink.questionCursor?.() !== undefined &&
+        connection.betweenTurns?.() === true,
+    }),
     write(pcm) {
       questionAudio?.observe(pcm);
       connection.appendAudio(pcm);

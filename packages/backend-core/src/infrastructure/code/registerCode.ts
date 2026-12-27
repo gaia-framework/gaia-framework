@@ -382,6 +382,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             model: host.config().model,
             models,
             reasoningEfforts: await host.reasoning.capabilities(models),
+            mediaInputs: await host.media.capabilities(models),
+            delegationModes: host.delegationModes(),
           });
           return;
         }
@@ -437,6 +439,26 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           const origin = req.query.origin === undefined ? undefined : field(req.query.origin, 100);
           const page = host.listSessions(owner, req.query.cursor, origin);
           send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
+          return;
+        }
+        if (post && path === '/attachments') {
+          send(await host.upload(owner, body));
+          return;
+        }
+        const attachment = /^\/sessions\/([a-zA-Z0-9_-]+)\/attachments\/([a-f0-9-]{36})$/.exec(path);
+        if (!post && attachment) {
+          const task = host.read(owner, attachment[1]);
+          const read = new AbortController();
+          const cancel = () => read.abort();
+          res.once('close', cancel);
+          try {
+            const chunk = await host.media.read(task, attachment[2], req.query.offset ?? '0', read.signal);
+            await recheck();
+            host.read(owner, task.id);
+            if (!read.signal.aborted) send(chunk);
+          } finally {
+            res.off('close', cancel);
+          }
           return;
         }
         const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
@@ -650,7 +672,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         next();
       };
-      if (post && !path.endsWith('/shell') && !isSpeechRoute(path)) await host.write(dispatch);
+      if (post && path !== '/attachments' && !path.endsWith('/shell') && !isSpeechRoute(path))
+        await host.write(dispatch);
       else await dispatch();
       if (post && reply !== undefined) res.json(reply);
     } catch (e) {

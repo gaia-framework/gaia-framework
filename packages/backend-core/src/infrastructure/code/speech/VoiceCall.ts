@@ -4,6 +4,7 @@ import type {
   AudioConnection,
   AudioSink,
   CallEvent,
+  CallFailure,
   CaptionTiming,
   ClipMessage,
   Speaker,
@@ -235,12 +236,15 @@ export class VoiceCall implements AudioSink {
     this.pending.push({ type: 'transcript', ...message });
   }
 
-  end(failed: boolean, reason?: 'credits') {
+  end(failed: boolean, reason?: CallFailure) {
     if (this.done) return;
     this.done = true;
     this.recording.clear();
     if (failed) {
       let message = 'Voice connection interrupted. Start a new call.';
+      if (reason === 'vertex-auth') {
+        message = 'Vertex AI could not sign in. Check the server’s Google credentials or choose another provider in Speech settings.';
+      }
       if (reason === 'credits') {
         message =
           this.provider === 'xai'

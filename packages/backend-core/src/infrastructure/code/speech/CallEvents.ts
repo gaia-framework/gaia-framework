@@ -1,4 +1,5 @@
 export type Speaker = 'assistant' | 'user';
+export type CallFailure = 'credits' | 'vertex-auth';
 export type CaptionTiming = { at: number; archiveOnly?: boolean; pausedAnswerCursor?: number };
 export type ClipMessage = {
   id: string;
@@ -25,10 +26,12 @@ export interface AudioSink {
   transcript(speaker: Speaker, text: string, timing?: CaptionTiming): void;
   interrupt(): void;
   transportLost?(): void;
-  end(failed: boolean, reason?: 'credits'): void;
+  end(failed: boolean, reason?: CallFailure): void;
 }
 
 export interface AudioConnection {
+  /** Code can renew a quiet provider before accepting another utterance. */
+  canRefresh?(): boolean;
   write(pcm: Buffer): void;
   text?(text: string): void;
   notify?(message: string): void;

@@ -130,7 +130,24 @@ export interface HostedChecks {
   truncated: boolean;
 }
 
+export type DelegationMode = 'standard' | 'team';
+export type InputKind = 'image' | 'audio' | 'video';
+export type CodeAttachment = { id: string; name: string; mimeType: string; size: number };
+export type AgentActivity = {
+  id: string;
+  name: string;
+  task: string;
+  model: string;
+  updatedAt: string;
+  team?: string;
+  status: 'queued' | 'running' | 'completed' | 'stopped' | 'failed';
+  summary?: string;
+  context?: ContextUsage;
+};
+
 export interface CodeCapabilities {
+  mediaInputs?: Record<string, InputKind[]>;
+  delegationModes?: DelegationMode[];
   routines?: boolean;
   workflows?: boolean;
   chatDelegation?: boolean;
@@ -182,6 +199,7 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  delegation?: DelegationMode;
   permissions?: { debug: boolean; autoApprove: boolean };
   approval?: {
     id: string;
@@ -232,6 +250,7 @@ export interface CodeActivityDetail {
 }
 
 export interface CodeActivity {
+  agents?: AgentActivity[];
   context?: ContextUsage;
   id: string;
   startedAt: string;
@@ -269,6 +288,7 @@ export interface CodeSession extends CodeSummary {
   steerable?: boolean;
   steering?: CodeSteeringNote[];
   queuedPrompt?: string;
+  queuedAttachments?: CodeAttachment[];
   queuedModel?: string;
   queuedReasoningEffort?: string;
   interruptedBase?: string;
@@ -283,6 +303,7 @@ export interface CodeSession extends CodeSummary {
   historyStart?: number;
   historyTotal?: number;
   history?: Array<{
+    attachments?: CodeAttachment[];
     steering?: CodeSteeringNote[];
     activity?: CodeActivity;
     model?: string;
@@ -406,6 +427,8 @@ export class CodeClient {
 
   create(
     input: {
+      delegation?: DelegationMode;
+      attachmentIds?: string[];
       requestId: string;
       targetId: string;
       expectedBase?: string;
@@ -430,6 +453,7 @@ export class CodeClient {
   turn(
     id: string,
     input: {
+      attachmentIds?: string[];
       allowDebug?: boolean;
       permissions?: CodeSummary['permissions'];
       model?: string;
@@ -477,6 +501,7 @@ export class CodeClient {
   queue(
     id: string,
     input: {
+      attachmentIds?: string[];
       model?: string;
       reasoningEffort?: string | null;
       requestId: string;
@@ -486,6 +511,17 @@ export class CodeClient {
     },
   ) {
     return this.read<CodeSession>(sessionPath(id) + '/queue', input);
+  }
+
+  uploadPart(file: CodeAttachment, offset: number, data: string, signal?: AbortSignal) {
+    return this.read<{ offset: number; attachment?: CodeAttachment }>(
+      '/code/attachments', { ...file, offset, data }, { signal },
+    );
+  }
+
+  attachmentPart(session: string, id: string, offset: number, signal?: AbortSignal) {
+    const path = sessionPath(session) + '/attachments/' + encodeURIComponent(id) + '?offset=' + offset;
+    return this.read<{ offset: number; done: boolean; data: string }>(path, undefined, { signal });
   }
 
   async watch(id: string, signal: AbortSignal, receive: (session: CodeSession) => void) {

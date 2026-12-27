@@ -5,7 +5,7 @@ import { recoverableCall } from '../../../../src/infrastructure/code/speech/Reco
 
 const speech = Buffer.from([0, 22, 0, 20]);
 
-async function fixture() {
+async function fixture(canRefresh?: () => boolean) {
   const clock = sinon.useFakeTimers();
   const sink = {
     ready: sinon.spy(),
@@ -16,6 +16,7 @@ async function fixture() {
   };
   const streams: AudioSink[] = [];
   const outputs = () => ({
+    canRefresh,
     write: sinon.spy(),
     text: sinon.spy(),
     notify: sinon.spy(),
@@ -37,6 +38,39 @@ async function fixture() {
 
 describe('Code provider connection recovery', () => {
   afterEach(() => sinon.restore());
+
+  it('renews an idle Muse question only at a silent boundary and paces new speech', async () => {
+    let safe = false;
+    const { clock, call, streams, connections, sink } = await fixture(() => safe);
+    const silence = Buffer.alloc(4800);
+    const word = Buffer.alloc(4800, 12);
+    try {
+      clock.tick(9 * 60_000);
+      call.write(silence);
+      safe = true;
+      call.write(word);
+      call.write(silence);
+      sinon.assert.notCalled(connections[0].close);
+
+      clock.tick(4 * 60_000);
+      call.write(silence);
+      call.write(word);
+      call.write(word);
+      await clock.tickAsync(1);
+      sinon.assert.calledOnce(connections[0].close);
+      streams[1].ready();
+      sinon.assert.calledOnceWithExactly(connections[1].write, silence);
+      await clock.tickAsync(99);
+      sinon.assert.calledOnce(connections[1].write);
+      await clock.tickAsync(101);
+      assert.deepEqual(connections[1].write.args, [[silence], [word], [word]]);
+      sinon.assert.calledOnce(sink.ready);
+      sinon.assert.notCalled(sink.end);
+    } finally {
+      call.close();
+      clock.restore();
+    }
+  });
 
   it('retains only new inputs and ignores callbacks from a lost transport', async () => {
     const { first, call, clock, sink, streams, connections } = await fixture();

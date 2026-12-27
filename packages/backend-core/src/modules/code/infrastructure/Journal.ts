@@ -5,9 +5,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { finishSteering, requireCode, type Task } from '../domain/Session.js';
+import type { CodeAttachment } from '../domain/Attachments.js';
+import type { AttachmentStore } from './AttachmentStore.js';
 import { TurnArchive } from './TurnArchive.js';
 
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export type TurnReceipt = {
+  id: string;
+  hash: string;
+  attachments?: { store: AttachmentStore; files: CodeAttachment[] };
+};
 
 export class Journal {
   readonly db!: DatabaseSync;
@@ -112,6 +120,7 @@ export class Journal {
       // Only an interrupted run may request a fresh snapshot. Never infer the outcome of publication.
       if (!task.github && task.base && !task.review) task.interruptedBase = task.base;
       task.queuedPrompt = undefined;
+      task.queuedAttachments = undefined;
       task.queuedModel = undefined;
       task.queuedReasoningEffort = undefined;
       task.approval = undefined;
@@ -250,12 +259,17 @@ export class Journal {
     confirmedOps: string[] = [],
     preserveArchive = false,
     detail?: { entry: string; body: ActivityDetail },
-    receipt?: { id: string; hash: string },
+    receipt?: TurnReceipt,
   ) {
     const { version, updatedAt } = task;
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      if (receipt) this.reserve(task.owner, receipt.id, receipt.hash, task.id);
+      if (receipt) {
+        // A retry may only find a receipt if both the turn and its files were committed.
+        this.reserve(task.owner, receipt.id, receipt.hash, task.id);
+        const staged = receipt.attachments;
+        if (staged) staged.store.bind(task.owner, task.id, staged.files);
+      }
       task.version++;
       task.updatedAt = new Date().toISOString();
       const stored = this.turns.stage(task);

@@ -1,3 +1,4 @@
+import { AgentUpdates, contextSnapshot } from './AgentActivity.js';
 import type { RunEvent } from '../../core/domain/models/runs/RunEvent.js';
 import { addActivity, type TurnActivity } from '../../modules/code/domain/Activity.js';
 import type { Task } from '../../modules/code/domain/Session.js';
@@ -31,6 +32,7 @@ export function finalCodeAnswer(result: unknown, runId: string, conversationId: 
 
 /** Combine replay and live events. Only completed display items belong in a Code session. */
 export class RunActivity {
+  readonly workers = new AgentUpdates();
   private readonly received = new Set<number>();
   private readonly content = new Map<string, string>();
   private lastContext = -1;
@@ -57,36 +59,15 @@ export class RunActivity {
       this.received.has(event.sequence)
     )
       return false;
+    if (task.delegation && this.activity && event.type.startsWith('subagent.')) {
+      return this.workers.receive(this.activity, event, task.delegation === 'team');
+    }
     if (event.type === 'run.context.usage') {
       if (!this.activity || event.sequence <= this.lastUsage) return false;
       this.lastUsage = event.sequence;
-      const usage = fields(fields(event.payload).usage);
-      const { inputTokens, windowTokens, usableTokens, reservedOutputTokens, accuracy } = usage;
       const before = this.activity.context;
-      this.activity.context = undefined;
-      if (
-        typeof inputTokens !== 'number' ||
-        typeof windowTokens !== 'number' ||
-        typeof usableTokens !== 'number' ||
-        typeof reservedOutputTokens !== 'number' ||
-        ![inputTokens, windowTokens, usableTokens, reservedOutputTokens].every(Number.isSafeInteger) ||
-        inputTokens < 0 ||
-        reservedOutputTokens < 0 ||
-        usableTokens <= 0 ||
-        windowTokens - reservedOutputTokens !== usableTokens ||
-        inputTokens > usableTokens ||
-        (accuracy !== 'estimated' && accuracy !== 'measured')
-      )
-        return !!before;
-      this.activity.context = {
-        inputTokens,
-        windowTokens,
-        reservedOutputTokens,
-        usableTokens,
-        accuracy,
-        at: new Date(event.createdAt).toISOString(),
-      };
-      return true;
+      this.activity.context = contextSnapshot(event);
+      return !!before || !!this.activity.context;
     }
     const context =
       event.type === 'run.context.compacting' ||

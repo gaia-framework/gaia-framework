@@ -100,10 +100,14 @@ export class AzureBlobStorageService implements BlobStorageService, ObjectStorag
     return stream as AsyncIterable<Uint8Array>;
   }
 
-  async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {
+  async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; offset?: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     const containerClient = this.getContainerClient(bucketName);
     const blobClient = containerClient.getBlobClient(blobName);
-    const downloadResponse = options ? await blobClient.download(0, undefined, { abortSignal: options.abortSignal }) : await blobClient.download();
+    const downloadResponse = options
+      ? await blobClient.download(options.offset ?? 0, options.offset === undefined ? undefined : options.maxBytes, {
+          abortSignal: options.abortSignal,
+        })
+      : await blobClient.download();
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of downloadResponse.readableStreamBody!) {
