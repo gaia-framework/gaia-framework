@@ -124,6 +124,8 @@ export type Task = {
   host: string;
   model: string;
   delegation?: 'standard' | 'team';
+  agentEdits?: boolean;
+  agentWorkspace?: 'shared' | 'isolated';
   reasoningEffort?: ReasoningEffort;
   version: number;
   state: 'running' | 'review' | 'stopping' | 'blocked' | 'stopped' | 'failed';
@@ -222,6 +224,8 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     host,
     model,
     delegation: row.delegation,
+    agentEdits: row.agentEdits,
+    agentWorkspace: row.agentWorkspace,
     reasoningEffort: row.reasoningEffort,
     state,
     version,

@@ -156,6 +156,9 @@ export class AgentUpdates {
       summary: state === 'queued' ? undefined : label(worker.latestUpdate, 240) || undefined,
       status: same && previous?.status === 'running' && state === 'queued' ? 'running' : state,
       team: team ? 'Agent team' : undefined,
+      workspace: previous?.workspace,
+      changes: previous?.changes,
+      integration: previous?.integration,
       updatedAt: new Date(event.createdAt).toISOString(),
       context: same ? previous?.context : undefined,
     };

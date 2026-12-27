@@ -72,6 +72,15 @@ function pending(toolName = 'code_workspace'): PendingRunApproval {
 }
 
 describe('Code tool approval display', () => {
+  it('identifies a worker import without reading its internal receipt aloud', () => {
+    const request = pending();
+    request.gatedToolCalls[0].displayArguments!.value = {
+      action: 'write', path: 'notes.md', revision: 'agent:internal-review-id',
+    };
+    const result = projectCodeApproval(request, false);
+    assert.equal(result.tools[0].detail, 'action: "write"\npath: "notes.md"\nApply a proposed agent edit');
+  });
+
   it('includes every gated action and only selected display fields', () => {
     const request = pending();
     request.gatedToolCalls.push(...pending('workspace_debug_start').gatedToolCalls);

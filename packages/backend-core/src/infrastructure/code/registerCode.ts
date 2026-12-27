@@ -26,6 +26,7 @@ import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
 import { CodeHost } from './CodeHost.js';
+import { agentThread } from './agents/AgentThread.js';
 import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
 import { CodeError, field, requireCode, project } from '../../modules/code/domain/Session.js';
 
@@ -384,6 +385,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             reasoningEfforts: await host.reasoning.capabilities(models),
             mediaInputs: await host.media.capabilities(models),
             delegationModes: host.delegationModes(),
+            agentEdits: host.supportsAgentEdits(),
+            sharedAgentEdits: host.supportsAgentEdits(),
+            localAgentEdits: host.supportsAgentEdits(),
           });
           return;
         }
@@ -459,6 +463,15 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           } finally {
             res.off('close', cancel);
           }
+          return;
+        }
+        const agent = /^\/sessions\/([a-zA-Z0-9_-]+)\/agents\/([a-f0-9-]{36})$/.exec(path);
+        if (!post && agent) {
+          const task = host.read(owner, agent[1]);
+          const result = await agentThread(host.journal, task, req.query.activity, agent[2], req.query.before);
+          await recheck();
+          host.read(owner, task.id);
+          send(result);
           return;
         }
         const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
@@ -688,6 +701,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     else res.status(500).json({ error: 'Code request could not be completed.' });
   };
   router.use(errors);
-  builder.addTool(host.tool).addTool(host.debuggerTool).registerRouter('/code', router);
+  builder.addTool(host.tool).addTool(host.debuggerTool)
+    .addTool(host.workerDraftTool).addTool(host.workerReviewTool).registerRouter('/code', router);
   return { host, automation };
 }

@@ -116,9 +116,9 @@ describe('Late reflected audio persistence', () => {
       assert.equal(result.clip.status, 'available');
       assert.deepEqual(result.pcm, original);
     }, { segmentMs: 100 });
-    // This case writes hundreds of real spool files; Windows filesystem latency
-    // can exceed Mocha's default even when deduplication and extraction succeed.
-  }).timeout(10_000);
+    // Sealing 257 real segments on a busy Windows disk can exceed ten seconds.
+    // Keep the writes in this test so they cannot overlap the next suite's fs stubs.
+  }).timeout(process.platform === 'win32' ? 60_000 : 10_000);
 });
 
 describe('Persisted source diagnostics', () => {

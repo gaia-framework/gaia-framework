@@ -1,4 +1,3 @@
-.studio .agent-mode,
 .studio .agents-summary {
   display: inline-flex;
   align-items: center;
@@ -13,31 +12,12 @@
   color: var(--hint);
   font-size: 13px;
 }
-.studio .agent-mode svg {
-  font-size: 17px;
-}
-.studio .agent-mode select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-}
-.studio .agent-mode[data-enabled] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-.studio .agent-mode:focus-within {
-  outline: 2px solid var(--accent);
-}
-.studio .agent-mode:hover,
 .studio .agents-summary:hover {
   background: var(--box);
   color: var(--ink);
 }
 .studio .agents-summary {
-  margin: 6px 0;
+  margin: 2px 0 2px -9px;
 }
 .studio .agent-panel {
   min-width: 0;
@@ -51,8 +31,7 @@
   font-size: 16px;
 }
 .agent-panel h4,
-.agent-panel > p,
-.agent-card footer {
+.agent-panel > p {
   font-size: 13px;
   color: var(--hint);
 }
@@ -62,67 +41,8 @@
 .agent-panel > p {
   margin: 6px 0 0;
 }
-.agent-card summary {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 4px 10px;
-  cursor: pointer;
-  padding: 12px 8px;
-  border-radius: 8px;
-}
-.agent-card summary:hover {
-  background: var(--box);
-}
-.agent-card summary > i {
-  border-radius: 50%;
-  width: 8px;
-  height: 8px;
-  background: var(--hint);
-}
-.agent-card summary > i[data-status='running'] {
-  background: var(--accent);
-}
-.agent-card summary > i[data-status='completed'] {
-  background: var(--green);
-}
-.agent-card summary > i[data-status='failed'] {
-  background: var(--red);
-}
-.agent-card summary > span {
-  grid-column: 2/-1;
-  color: var(--hint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.agent-card[open] summary > span {
-  display: none;
-}
-.agent-card[open] summary svg {
-  transform: rotate(180deg);
-}
-.agent-card {
-  border-bottom: 1px solid var(--edge);
-  overflow-wrap: anywhere;
-}
-.agent-card > div {
-  padding: 4px 10px 15px 28px;
-  font-size: 13px;
-}
-.agent-card p {
-  margin: 4px 0 12px;
-  white-space: pre-wrap;
-}
-.agent-card footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 @container (max-width:540px) {
-  .agent-mode span {
+  .agent-choice-name {
     display: none;
   }
 }
@@ -135,28 +55,192 @@
     margin-left: auto;
   }
 }
-
+.code-choice-panel .agent-option {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  row-gap: 3px;
+  min-height: 36px;
+}
+.agent-option small {
+  grid-column: 1 / -1;
+  color: var(--choice-hint);
+  line-height: 1.4;
+  font-size: 12px;
+}
+.agent-scope {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--choice-border);
+}
 .studio .right .agent-panel > p {
   margin: 6px 0 0;
 }
-.studio .right .agent-card p {
-  margin: 4px 0 12px;
-}
-.studio .agent-card summary {
+.studio .agent-card {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  align-items: center;
   width: 100%;
+  text-align: left;
+  gap: 4px 8px;
+  padding: 12px 8px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
   color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-.studio .agent-card summary small {
+.studio .agent-card:hover,
+.studio .agent-heading > button:hover {
+  background: var(--box);
+}
+.agent-card > i {
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--hint);
+}
+.agent-card > i[data-status='running'] {
+  background: var(--accent);
+}
+.agent-card > i[data-status='completed'] {
+  background: var(--green);
+}
+.agent-card > i[data-status='failed'] {
+  background: var(--red);
+}
+.studio .agent-card small,
+.worker-caption > span:first-child {
   color: var(--hint);
   text-transform: capitalize;
-}
-.studio .agent-card > div footer {
-  padding: 0;
-  min-height: 0;
-  height: auto;
-  border: none;
-  justify-content: start;
-}
-.studio .agent-card > div footer small {
   font-size: 12px;
+}
+.studio .agent-card > span {
+  grid-column: 2/-1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--hint);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.studio .agent-thread {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1;
+  line-height: 1.5;
+}
+.agent-heading,
+.worker-label,
+.worker-caption,
+.worker-changes h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.studio .agent-heading {
+  padding: 8px 14px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--edge);
+  flex: none;
+}
+.studio .agent-heading > button,
+.studio .agent-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.studio .agent-page {
+  color: var(--accent);
+  margin-block: 10px;
+}
+.agent-feed {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 16px 20px 32px;
+  min-height: 0;
+}
+.agent-feed h3 {
+  font-size: 17px;
+  margin: 0;
+}
+.worker-caption,
+.worker-label,
+.worker-changes small {
+  color: var(--hint);
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.worker-caption {
+  margin-top: 3px;
+  column-gap: 12px;
+}
+.worker-changes {
+  border-block: 1px solid var(--edge);
+  padding-block: 12px;
+  margin-block: 16px;
+  font-size: 13px;
+}
+.worker-changes h4 {
+  margin: 0 0 7px;
+}
+.worker-changes > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.worker-changes small {
+  margin-left: auto;
+}
+.worker-delta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.worker-delta > span:first-child {
+  color: var(--green);
+}
+.worker-delta > span:last-child {
+  color: var(--red);
+}
+.studio .agent-feed .worker-message {
+  padding: 0;
+  margin-top: 20px;
+  background: none;
+  border: 0;
+  font-size: 14px;
+}
+.worker-label {
+  margin-bottom: 5px;
+}
+.worker-text {
+  white-space: pre-wrap;
+}
+.studio .agent-feed .worker-message[data-role='lead'] {
+  background: var(--box);
+  border-radius: 14px 14px 4px 14px;
+  padding: 11px 14px;
+  margin-left: auto;
+  width: fit-content;
+  max-width: 92%;
+}
+@media (pointer:coarse) {
+  .studio .agent-heading > button,
+  .studio .agent-page {
+    min-height: 44px;
+  }
 }

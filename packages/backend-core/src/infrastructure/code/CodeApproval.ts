@@ -39,6 +39,13 @@ function describe(call: Call) {
     if (key === 'lines') {
       if (!Array.isArray(item) || !item.length || !item.every(Number.isSafeInteger)) continue;
     } else if (typeof item !== 'string' || !item) continue;
+    if (key === 'revision' && call.toolName === 'code_workspace' &&
+      typeof item === 'string' && /^(agent|proposal):/.test(item)) {
+      // The opaque receipt is useful only to the lead's tool call. The person
+      // deciding needs the operation and target, including during spoken review.
+      lines.push('Apply a proposed agent edit');
+      continue;
+    }
     const text = JSON.stringify(item);
     lines.push(key + ': ' + (text.length > 512 ? text.slice(0, 512) + '…' : text));
   }

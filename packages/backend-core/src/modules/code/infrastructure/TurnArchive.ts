@@ -25,6 +25,7 @@ export class TurnArchive {
         job TEXT NOT NULL, ordinal INTEGER NOT NULL, body TEXT NOT NULL,
         PRIMARY KEY(job, ordinal)
       ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS code_turn_activity ON code_turns(job, json_extract(body, '$.activity.id'));
       CREATE TABLE IF NOT EXISTS code_turn_details (
         job TEXT NOT NULL, entry TEXT NOT NULL, body TEXT NOT NULL,
         PRIMARY KEY(job, entry)
@@ -84,6 +85,17 @@ export class TurnArchive {
     }
 
     return { ...task, historyStart: start + count, history: task.history.slice(count) };
+  }
+
+  agent(task: Task, activity: string, id: string) {
+    let turn = task.history.find(item => item.activity?.id === activity);
+    if (!turn && task.historyStart) {
+      const row = this.db
+        .prepare("SELECT body FROM code_turns WHERE job=? AND json_extract(body, '$.activity.id')=?")
+        .get(task.id, activity);
+      if (row) turn = JSON.parse(String(row.body)) as Turn;
+    }
+    return turn?.activity?.agents?.find(agent => agent.id === id);
   }
 
   detail(task: Task, entry: string): ActivityDetail | undefined {

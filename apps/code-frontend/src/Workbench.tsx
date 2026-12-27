@@ -227,6 +227,7 @@ function Studio({
   const currentModel = selected ? (override ?? selected.model) : model;
   const media = useAttachments(api, caps, currentModel);
   const [delegation, delegate] = useState<DelegationMode>();
+  const [workspace, setWorkspace] = useState<'shared' | 'isolated' | 'advice'>();
   const resetMedia = media.reset;
   const restoreAttachments = media.restore;
   const reasoning = useCodeReasoning(caps, currentModel, selected);
@@ -320,6 +321,12 @@ function Studio({
   );
   const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
+  const canEdit = !!(!id && caps?.agentEdits && destination && (!destination.local || caps.localAgentEdits));
+  const shared = canEdit && !!caps?.sharedAgentEdits;
+  const scopeChoice = workspace ?? (shared ? 'shared' : 'advice');
+  const agentWorkspace = delegation && canEdit && (scopeChoice === 'isolated' || (scopeChoice === 'shared' && shared))
+    ? scopeChoice : undefined;
+  const agentEdits = agentWorkspace ? true : undefined;
   const canConfigure = !selected?.routine && (!id || !!selected);
   const canDebug = !!(canConfigure && destination?.agentDebug);
   const sessionAccess = !!(caps?.sessionPermissions && canConfigure);
@@ -359,12 +366,14 @@ function Studio({
         files: buffers,
         attachments: media.files,
         delegation,
+        agentEdits,
+        agentWorkspace,
         taskRequest: taskRequest.current,
       });
     };
     window.addEventListener('code-access-ended', saveDraft);
     return () => window.removeEventListener('code-access-ended', saveDraft);
-  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation]);
+  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation, agentEdits, agentWorkspace]);
   const watch = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
   useEffect(() => {
     if (!watch) return;
@@ -433,6 +442,7 @@ function Studio({
       if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
       if (!followVoice) resetMedia();
       delegate(undefined);
+      setWorkspace(undefined);
       setAccess(undefined);
       taskRequest.current = undefined;
       setRecoveryNotice('');
@@ -503,6 +513,9 @@ function Studio({
             restoreAttachments(saved.attachments ?? []);
             if (!saved.sessionId && saved.delegation && c.delegationModes?.includes(saved.delegation))
               delegate(saved.delegation);
+            if (!saved.sessionId && saved.delegation) {
+              setWorkspace(saved.agentEdits ? (saved.agentWorkspace ?? 'isolated') : 'advice');
+            }
             choose(saved.target);
             if (c.models?.includes(saved.model)) {
               selectModel(saved.model);
@@ -691,6 +704,8 @@ function Studio({
           prompt,
           allowDebug: canDebug && !active && permissions.debugging === 'turn',
           delegation: id ? undefined : delegation,
+          agentEdits,
+          agentWorkspace,
           attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
           permissions:
             sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
@@ -754,6 +769,7 @@ function Studio({
         const value = await submitTask(api, request);
         resetMedia();
         delegate(undefined);
+        setWorkspace(undefined);
         pages.follow();
         setAccess(undefined);
         type('');
@@ -872,6 +888,8 @@ function Studio({
         ? {
             targetId: target,
             delegation,
+            agentEdits,
+            agentWorkspace,
             model: currentModel,
             reasoningEffort: reasoning.requested,
             expectedBase: inspecting ? inspection.data?.base : undefined,
@@ -1346,6 +1364,8 @@ function Studio({
                   onChange={(e) => {
                     setAccess(undefined);
                     choose(e.target.value);
+                    setWorkspace(undefined);
+                    delegate(undefined);
                   }}
                 >
                   {caps?.targets.map((t) => (
@@ -1502,8 +1522,22 @@ function Studio({
               <div className="composer-actions">
                 <span className="turn-settings">
                   <FilePicker draft={media} busy={busy} />
-                  {!id && <DelegationPicker modes={caps?.delegationModes} value={delegation}
-                    change={delegate} busy={busy || speech.inCall} />}
+                  {!id && (
+                    <DelegationPicker
+                      modes={caps?.delegationModes}
+                      editable={canEdit}
+                      shared={shared}
+                      workspace={agentWorkspace}
+                      local={!!destination?.local}
+                      setWorkspace={setWorkspace}
+                      value={delegation}
+                      change={value => {
+                        delegate(value);
+                        if (!value) setWorkspace(undefined);
+                      }}
+                      busy={busy || speech.inCall}
+                    />
+                  )}
                   {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
                     <SessionAccess
                       busy={busy || (speech.inCall && !id)}
@@ -1611,7 +1645,18 @@ function Studio({
           )}
 
           {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
-          {pane === 'Agents' && <AgentPanel key={agentTurn?.id} mode={selected.delegation} agents={agentTurn?.agents} />}
+          {pane === 'Agents' && (
+            <AgentPanel
+              key={id + ':' + agentTurn?.id}
+              mode={selected.delegation}
+              agents={agentTurn?.agents}
+              editing={selected.agentEdits}
+              workspace={selected.agentWorkspace}
+              session={id}
+              activity={agentTurn?.id}
+              api={api}
+            />
+          )}
           {interactive && pane === 'Files' && (
             <div className="files">
               {draft ? (

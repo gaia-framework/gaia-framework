@@ -131,9 +131,21 @@ export interface HostedChecks {
 }
 
 export type DelegationMode = 'standard' | 'team';
+export type AgentMessage = {
+  id: string;
+  role: 'lead' | 'assistant' | 'tool' | 'status';
+  text: string;
+  at: string;
+};
+
+export type AgentMessages = { messages: AgentMessage[]; before?: string };
+export type AgentIntegration = 'pending' | 'applied' | 'conflict' | 'discarded';
 export type InputKind = 'image' | 'audio' | 'video';
 export type CodeAttachment = { id: string; name: string; mimeType: string; size: number };
 export type AgentActivity = {
+  workspace?: 'shared' | 'isolated';
+  integration?: AgentIntegration;
+  changes?: { path: string; additions: number; deletions: number; state?: AgentIntegration }[];
   id: string;
   name: string;
   task: string;
@@ -148,6 +160,9 @@ export type AgentActivity = {
 export interface CodeCapabilities {
   mediaInputs?: Record<string, InputKind[]>;
   delegationModes?: DelegationMode[];
+  agentEdits?: boolean;
+  sharedAgentEdits?: boolean;
+  localAgentEdits?: boolean;
   routines?: boolean;
   workflows?: boolean;
   chatDelegation?: boolean;
@@ -200,6 +215,8 @@ export interface CodeCapabilities {
 
 export interface CodeSummary {
   delegation?: DelegationMode;
+  agentEdits?: boolean;
+  agentWorkspace?: 'shared' | 'isolated';
   permissions?: { debug: boolean; autoApprove: boolean };
   approval?: {
     id: string;
@@ -428,6 +445,8 @@ export class CodeClient {
   create(
     input: {
       delegation?: DelegationMode;
+      agentEdits?: boolean;
+      agentWorkspace?: 'shared' | 'isolated';
       attachmentIds?: string[];
       requestId: string;
       targetId: string;
@@ -638,6 +657,16 @@ export class CodeClient {
 
   renew(signal?: AbortSignal) {
     return this.read<{ expiresAt: string; renewable: boolean }>('/code/renew', {}, { signal });
+  }
+
+  agentMessages(id: string, activity: string, agent: string, before?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ activity });
+    if (before) query.set('before', before);
+    return this.read<AgentMessages>(
+      sessionPath(id) + '/agents/' + encodeURIComponent(agent) + '?' + query.toString(),
+      undefined,
+      { signal },
+    );
   }
 
   activityDetail(id: string, entryId: string, signal?: AbortSignal) {

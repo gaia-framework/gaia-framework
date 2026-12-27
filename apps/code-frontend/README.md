@@ -12,9 +12,17 @@ The server stages uploads in chunks. An incomplete upload can require a retry af
 
 ## Delegate work
 
-Choose **Subagents** for independent assignments or **Agent team** for work the lead coordinates and reviews. Delegation is off for a new task until you select a mode. Ask for independent reviews or give each worker a goal. The lead decides when to delegate and retains responsibility for reading and editing the checkout, running commands and requesting approvals. Workers receive the assignment the lead prepares, with their own context.
+Open **Agent options** in the new task composer. Choose **Subagents** for independent assignments or **Agent team** for work the lead coordinates and reviews. Delegation starts off. The choice applies to that task, including a task started by voice.
 
-Open **Agents** from the workspace tabs or select the activity summary on a turn. Expand a worker for its assignment, latest update and model. Select the context circle for that worker's input budget when available. An estimate is labeled as such. The composer shows the lead's context. Adding worker token counts to the lead's would misstate the remaining space.
+When the host supports editing, the same menu lets you choose how agents work.
+
+- **Shared workspace** is the default. Agents edit the same task files. A stale write leaves the newer version intact. Server approval rules still apply. When a file needs approval, the lead submits the proposed edit through the normal workspace tool.
+- **Separate worktrees** gives each agent a private Git index. The lead reviews each proposed diff before applying it to the task. Unaccepted drafts are discarded when the turn ends. For a linked local agent, temporary server worktrees contain only shared files and worker drafts.
+- **Advice only** keeps repository operations with the lead. Use this for a second opinion without giving workers file access.
+
+The lead must read existing files in this turn before workers can use them. Workers can also create text files. The lead remains responsible for checks, debugging and publication. Each worker has a separate model context in all three modes.
+
+Open **Agents** from the workspace tabs or select a turn's activity summary. Select an agent to see the assignment, visible messages, tool activity and file outcomes. The context circle shows the agent's own input budget when available. Estimates are labeled. The composer shows only the lead's context.
 
 The server can disable delegation with `SUBAGENTS_ENABLED=false`. Teams additionally require `AGENT_TEAMS_ENABLED=true`. Choose a model capable of using tools. A model can still decline to delegate. The lead must review completed team work before reporting a successful result.
 

@@ -20,6 +20,8 @@ export type ActivityEntry = Partial<ToolActivity> & {
   at: string;
 };
 
+export type AgentIntegration = 'pending' | 'applied' | 'conflict' | 'discarded';
+
 export type AgentActivity = {
   id: string;
   name: string;
@@ -29,6 +31,9 @@ export type AgentActivity = {
   updatedAt: string;
   summary?: string;
   team?: string;
+  workspace?: 'shared' | 'isolated';
+  changes?: { path: string; additions: number; deletions: number; state: AgentIntegration }[];
+  integration?: AgentIntegration;
   context?: ContextBudgetSnapshot & { at: string };
 };
 

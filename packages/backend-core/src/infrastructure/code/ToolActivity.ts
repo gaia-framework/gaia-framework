@@ -90,8 +90,9 @@ export class ToolTrace {
     this.journal.save(task);
   }
 
-  edited(before: string, after: string) {
+  edited(before: string, after: string, created = false) {
     if (!this.entry) return;
+    if (created) this.entry.operation = 'create';
     try {
       this.body = editDetail(this.entry, before, after);
     } catch {

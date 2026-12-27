@@ -23,6 +23,8 @@ export function hasSteeringReceipt(
 
 type Submission = {
   delegation?: 'standard' | 'team';
+  agentEdits?: boolean;
+  agentWorkspace?: 'shared' | 'isolated';
   attachmentIds?: string[];
   permissions?: { debug: boolean; autoApprove: boolean };
   allowDebug?: boolean;
@@ -52,6 +54,8 @@ export function prepareTask(
     previous.target === input.target &&
     previous.prompt === input.prompt &&
     previous.delegation === input.delegation &&
+    previous.agentEdits === input.agentEdits &&
+    previous.agentWorkspace === input.agentWorkspace &&
     previous.attachmentIds?.join(',') === input.attachmentIds?.join(',') &&
     previous.model === input.model &&
     previous.reasoningEffort === input.reasoningEffort &&
@@ -72,6 +76,7 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
   if (!id)
     return api.create({
       ...(task.delegation ? { delegation: task.delegation } : {}),
+      ...(task.delegation && task.agentEdits ? { agentEdits: true, agentWorkspace: task.agentWorkspace } : {}),
       ...(task.permissions ? { permissions: task.permissions } : {}),
       ...(task.allowDebug ? { allowDebug: true } : {}),
       requestId,
@@ -107,6 +112,8 @@ interface WorkDraft {
   files: EditBuffer[];
   attachments?: DraftAttachment[];
   delegation?: Submission['delegation'];
+  agentEdits?: boolean;
+  agentWorkspace?: 'shared' | 'isolated';
   taskRequest?: TaskRequest;
 }
 

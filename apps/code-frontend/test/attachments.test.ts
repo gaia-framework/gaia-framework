@@ -125,6 +125,11 @@ test('changing the team or file starts a new request and a queued retry keeps it
     attachmentIds: ['first'],
   };
   const first = prepareTask(undefined, initial, () => 'original');
+  const shared = prepareTask(first, {
+    ...initial, delegation: 'team', agentEdits: true, agentWorkspace: 'shared',
+  }, () => 'shared');
+  assert.equal(shared.requestId, 'shared');
+  assert.equal(prepareTask(shared, { ...shared, agentWorkspace: 'isolated' }, () => 'split').requestId, 'split');
   const retry = prepareTask(first, { ...initial, version: 4 }, () => 'wrong');
   assert.equal(retry, first);
   assert.equal(prepareTask(first, { ...initial, attachmentIds: ['second'] }, () => 'next').requestId, 'next');

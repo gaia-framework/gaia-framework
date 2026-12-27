@@ -10,6 +10,8 @@ export type VoiceChoice = { provider: string; model: string; voice: string };
 export type SpeechOptions = { account?: string; tts: VoiceOption[]; calls: VoiceOption[] };
 export type VoiceTarget = {
   delegation?: 'standard' | 'team';
+  agentEdits?: boolean;
+  agentWorkspace?: 'shared' | 'isolated';
   targetId: string;
   model: string;
   reasoningEffort?: string | null;

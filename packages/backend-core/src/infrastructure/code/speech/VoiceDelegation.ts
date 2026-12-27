@@ -180,6 +180,8 @@ export function voiceTarget(host: CodeHost, owner: string, raw: Record<string, u
     expectedBase: grant.local ? raw.expectedBase : undefined,
     reasoningEffort: raw.reasoningEffort ?? undefined,
     delegation: raw.delegation,
+    agentEdits: raw.agentEdits,
+    agentWorkspace: raw.agentWorkspace,
     projectId: raw.projectId != null ? field(raw.projectId, 80) : undefined,
   };
 }
