@@ -292,11 +292,25 @@
   flex: 1 1 auto;
 }
 
+.studio .composer-tools,
 .studio .composer-buttons {
   display: flex;
   align-items: center;
-  margin-inline-start: auto;
   gap: 8px;
+}
+
+.studio .composer-tools {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.studio .composer-tools > :first-child {
+  margin-inline-end: auto;
+}
+
+.studio .composer-buttons {
+  margin-inline-start: auto;
 }
 
 .studio .composer .stop-action {
@@ -335,17 +349,20 @@
   color: var(--accent);
 }
 
-@container (max-width: 480px) {
-  .studio .composer-actions:has(.steer-action) {
-    flex-wrap: wrap;
-  }
-
-  .studio .composer-actions:has(.steer-action) .composer-buttons {
-    margin-inline-start: auto;
-  }
+.studio .active-composer {
+  container-type: inline-size;
 }
 
 @container (max-width: 380px) {
+  .studio .active-composer > .composer-actions:has(.steer-action + .queue-action) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .studio .composer-actions:has(.steer-action + .queue-action) .composer-tools {
+    flex-basis: 100%;
+  }
+
   .studio .composer .steer-action + .queue-action {
     width: auto;
     padding-inline: 10px;
@@ -389,7 +406,7 @@
 @media (pointer: coarse) {
   .studio .composer-actions button.code-choice,
   .studio .composer-actions .voice-open,
-  .studio .composer .composer-buttons :is(.primary, .queue-action, .stop-action),
+  .studio .composer .composer-buttons :is(.primary, .steer-action, .queue-action, .stop-action),
   .studio .history-retry,
   .studio .agent-question button {
     min-width: 44px;

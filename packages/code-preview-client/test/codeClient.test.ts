@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CodeClient } from '../src/CodeClient.ts';
 
+test('a matching stream receipt can cancel a stalled steering request without resubmitting it', async () => {
+  const receipt = new AbortController();
+  const input = { requestId: 'note', attempt: 'turn', prompt: 'Keep the tests.' };
+  let requests = 0;
+  const api = new CodeClient({
+    request: async (path, init) => {
+      requests++;
+      assert.equal(path, '/code/sessions/task/steer');
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(String(init.body)), input);
+      const signal = init.signal!;
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      signal.throwIfAborted();
+      return Response.json({});
+    },
+  });
+  const sent = api.steer('task', input, receipt.signal);
+  receipt.abort();
+  await assert.rejects(sent, { name: 'AbortError' });
+  assert.equal(requests, 1);
+});
+
 test('answers one specific question and renames only the expected task title', async () => {
   const posts: unknown[] = [];
   const api = new CodeClient({

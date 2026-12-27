@@ -9,7 +9,15 @@ import { RebaseDialog } from './components/RebaseDialog';
 import { verification } from './verification';
 import { MergeDialog } from './components/MergeDialog';
 import { Extensions } from './components/Extensions';
-import { type InterruptedDraft, type TaskRequest, prepareTask, submitTask } from './drafts';
+import {
+  type InterruptedDraft,
+  type SteeringRequest,
+  type TaskRequest,
+  hasSteeringReceipt,
+  prepareSteering,
+  prepareTask,
+  submitTask,
+} from './drafts';
 import { useFilePage } from './components/useFilePage';
 import {
   Routines,
@@ -81,6 +89,7 @@ import { CheckReports, Tabs, SideChat, type Pane } from './components/Panels';
 
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
+const guidanceWarning = 'Guidance unconfirmed. Check the conversation before retrying.';
 
 function Studio({
   expiryWarning,
@@ -153,9 +162,11 @@ function Studio({
     hideButton.current?.focus();
     return () => trigger?.focus();
   }, [drawerOpen]);
-  const [busy, working] = useState(false),
+  const [actionBusy, working] = useState(false),
     [error, warn] = useState(''),
     [reload, refresh] = useState(0);
+  const [sendingGuidance, setSendingGuidance] = useState(false);
+  const busy = actionBusy || sendingGuidance;
   const [prompt, type] = useState(''),
     [command, cmd] = useState(''),
     [output, result] = useState('');
@@ -366,19 +377,19 @@ function Studio({
     };
   }, [api, watch]);
   const pending = useRef<{ key: string; requestId: string } | undefined>(undefined);
-  const guidance = useRef<{ key: string; requestId: string } | undefined>(undefined);
-  // A lost POST response can still be confirmed by the session stream.
-  // Reconcile only this attempt and never clear an edited draft.
+  const guidance = useRef<SteeringRequest | undefined>(undefined);
+  const steeringPost = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => steeringPost.current?.abort(), []);
+
+  // The stream can beat a stalled POST, even if a queued turn has already started.
   useEffect(() => {
     const sent = guidance.current;
-    if (busy || !sent || !selected?.attempt || !selected.steering?.some((note) => note.id === sent.requestId))
-      return;
+    if (!sent || !selected || !hasSteeringReceipt(selected, sent)) return;
     guidance.current = undefined;
-    if (sent.key === JSON.stringify([selected.id, selected.attempt, prompt])) {
-      type('');
-      warn('');
-    }
-  }, [busy, prompt, selected]);
+    steeringPost.current?.abort();
+    type((draft) => (draft === sent.prompt ? '' : draft));
+    warn((old) => (old === guidanceWarning ? '' : old));
+  }, [selected]);
   const refreshNow = () => refresh((n) => n + 1);
   function pick(next: string, followVoice = false) {
     if (busy && !followVoice) return;
@@ -397,6 +408,7 @@ function Studio({
     setLaunchPage(undefined);
     setBrowserLease(undefined);
     pending.current = undefined;
+    steeringPost.current?.abort();
     guidance.current = undefined;
     anchor(undefined);
     chooseTurn(undefined);
@@ -558,7 +570,7 @@ function Studio({
     if (innerWidth < 1150) nav(false);
   }
   async function perform(kind: string, path?: string, hunk?: string) {
-    if (busy) return;
+    if (actionBusy || (sendingGuidance && kind !== 'stop')) return;
     if (
       worktree !== 'current' &&
       ['commit', 'save', 'delete', 'stage', 'unstage', 'stageHunk', 'unstageHunk'].includes(kind)
@@ -600,12 +612,35 @@ function Studio({
     }
     const version = selected?.version ?? 0;
     if (kind === 'steer') {
-      if (!canSteer || !selected?.attempt || !prompt.trim()) return;
-      // Streaming progress changes the version. A retry must still address
-      // the original attempt and carry the same receipt.
-      const key = JSON.stringify([id, selected.attempt, prompt]);
-      if (guidance.current?.key !== key) guidance.current = { key, requestId: requestId() };
-    } else if (kind === 'task') {
+      if (!canSteer || !selected?.attempt || !prompt.trim() || steeringPost.current) return;
+      const attempt = selected.attempt;
+      const sent = prepareSteering(guidance.current, { id, attempt, prompt }, requestId);
+      const post = new AbortController();
+      guidance.current = sent;
+      steeringPost.current = post;
+      setRecoveryNotice('');
+      setSendingGuidance(true);
+      warn('');
+      pages.follow();
+      try {
+        const value = await api.steer(id, { requestId: sent.requestId, attempt, prompt }, post.signal);
+        if (!post.signal.aborted) {
+          accept(value);
+          if (!hasSteeringReceipt(value, sent)) warn(guidanceWarning);
+        }
+      } catch (error) {
+        if (!post.signal.aborted) {
+          const changed = (error as { status?: number })?.status === 409;
+          warn(changed ? 'The turn changed. Review your draft before sending again.' : guidanceWarning);
+        }
+      } finally {
+        steeringPost.current = undefined;
+        setSendingGuidance(false);
+        if (!post.signal.aborted) refreshNow();
+      }
+      return;
+    }
+    if (kind === 'task') {
       if (
         !prompt.trim() ||
         (id ? !selected || selected.state === 'blocked' : !target || (inspecting && !inspection.data))
@@ -651,7 +686,7 @@ function Studio({
       ]);
       if (pending.current?.key !== key) pending.current = { key, requestId: requestId() };
     }
-    const operation = kind === 'task' ? taskRequest : kind === 'steer' ? guidance : pending;
+    const operation = kind === 'task' ? taskRequest : pending;
     const base = { version, requestId: operation.current!.requestId };
     setRecoveryNotice('');
     working(true);
@@ -674,11 +709,6 @@ function Studio({
         accept(r.session);
       } else if (kind === 'stop') {
         accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
-      } else if (kind === 'steer' && selected?.attempt) {
-        const result = await api.steer(id, { requestId: base.requestId, attempt: selected.attempt, prompt });
-        pages.follow();
-        type('');
-        accept(result);
       } else if (kind === 'task') {
         const value = await submitTask(api, taskRequest.current!);
         pages.follow();
@@ -1345,16 +1375,18 @@ function Studio({
                 />
               )}
               <div className="composer-actions">
-                {selected?.state === 'stopping' ? (
-                  <small>Stopping…</small>
-                ) : selected?.queuedPrompt ? (
-                  <small>Queued</small>
-                ) : (
-                  modelPicker()
-                )}
-                <span className="composer-buttons">
+                <span className="composer-tools">
+                  {selected?.state === 'stopping' ? (
+                    <small>Stopping…</small>
+                  ) : selected?.queuedPrompt ? (
+                    <small>{canSteer ? 'Current task' : 'Queued'}</small>
+                  ) : (
+                    modelPicker()
+                  )}
                   <ContextMeter usage={context} />
                   {speech.button}
+                </span>
+                <span className="composer-buttons">
                   {canSteer && prompt.trim() && (
                     <button
                       type="button"
@@ -1365,7 +1397,7 @@ function Studio({
                       disabled={busy || !!dirty}
                       onClick={() => perform('steer')}
                     >
-                      Steer
+                      {sendingGuidance ? 'Sending…' : 'Steer'}
                     </button>
                   )}
                   {selected?.state === 'running' &&
@@ -1376,7 +1408,8 @@ function Studio({
                         type="submit"
                         className="queue-action"
                         aria-label="Queue follow-up"
-                        title="Queue follow-up (Ctrl + Enter)"
+                        aria-keyshortcuts="Control+Enter Meta+Enter"
+                        title="Run a separate follow-up after this task (Ctrl + Enter)"
                         disabled={busy || !!dirty}
                       >
                         <FiCornerDownLeft aria-hidden="true" />
@@ -1388,7 +1421,7 @@ function Studio({
                     className="stop-action"
                     title="Stop task"
                     aria-label="Stop task"
-                    disabled={busy || selected?.state === 'stopping'}
+                    disabled={actionBusy || selected?.state === 'stopping'}
                     onClick={() => perform('stop')}
                   >
                     <FiSquare fill="currentColor" />

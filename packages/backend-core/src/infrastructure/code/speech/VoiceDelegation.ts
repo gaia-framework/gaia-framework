@@ -447,7 +447,9 @@ export class VoiceDelegation {
     ) {
       this.progress = recent.at;
       this.lastUpdate = Date.now();
-      notices.push('Coding agent progress: ' + recent.text.slice(0, 300));
+      // Models sometimes include the progress label in the text they send.
+      const update = recent.text.replace(/^(?:coding agent )?progress:\s*/i, '');
+      if (update) notices.push('Coding agent progress: ' + update.slice(0, 300));
     }
     return notices.join(' ');
   }

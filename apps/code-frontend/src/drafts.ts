@@ -1,4 +1,24 @@
-import type { CodeClient } from '@gaia-framework/code-preview-client';
+import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
+
+type Guidance = { id: string; attempt: string; prompt: string };
+export type SteeringRequest = Guidance & { requestId: string };
+
+// Progress changes the session version. A retry still belongs to the same turn.
+export function prepareSteering(previous: SteeringRequest | undefined, draft: Guidance, newId: () => string) {
+  if (previous?.id === draft.id && previous.attempt === draft.attempt && previous.prompt === draft.prompt)
+    return previous;
+  return { ...draft, requestId: newId() };
+}
+
+export function hasSteeringReceipt(
+  session: Pick<CodeSession, 'id' | 'attempt' | 'steering' | 'history'>,
+  request: SteeringRequest,
+) {
+  if (session.id !== request.id) return false;
+  const current = session.attempt === request.attempt ? session.steering : undefined;
+  const notes = current ?? session.history?.find((turn) => turn.activity?.id === request.attempt)?.steering;
+  return !!notes?.some((note) => note.id === request.requestId && note.prompt === request.prompt.trim());
+}
 
 type Submission = {
   permissions?: { debug: boolean; autoApprove: boolean };

@@ -467,8 +467,11 @@ export class CodeClient {
     return this.read<CodeSession>(sessionPath(id) + '/answer', { questionId, answers });
   }
 
-  steer(id: string, input: { requestId: string; attempt: string; prompt: string }) {
-    return this.read<CodeSession>(sessionPath(id) + '/steer', input);
+  steer(id: string, input: { requestId: string; attempt: string; prompt: string }, signal?: AbortSignal) {
+    const deadline = AbortSignal.timeout(6000);
+    return this.read<CodeSession>(sessionPath(id) + '/steer', input, {
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
   }
 
   queue(

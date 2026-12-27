@@ -87,6 +87,31 @@ function request(id = 'proposal', ...names: string[]) {
   };
 }
 
+describe('Voice progress updates', () => {
+  it('speaks one progress label without changing the recorded activity', () => {
+    for (const prefix of ['', 'Progress: ', 'Coding agent progress: ']) {
+      const { row, bridge } = fixture();
+      const at = row.updatedAt;
+      const text = prefix + 'Checking the calendar.';
+      row.history = [
+        {
+          prompt: 'Review the week view.',
+          activity: {
+            id: 'review',
+            status: 'running',
+            startedAt: at,
+            entries: [{ kind: 'progress', at, text }],
+          },
+        },
+      ];
+
+      assert.equal(bridge.observe(row), 'Coding agent progress: Checking the calendar.');
+      assert.equal(bridge.observe(row), '');
+      assert.equal(row.history[0].activity?.entries[0].text, text);
+    }
+  });
+});
+
 describe('Spoken steering', () => {
   it('reads back every direction, then targets the current attempt once without changing the queue', async () => {
     const { row, bridge, speak, mutate, verify } = fixture();

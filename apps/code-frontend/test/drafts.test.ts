@@ -1,7 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InterruptedDraft, prepareTask, submitTask } from '../src/drafts.ts';
+import { InterruptedDraft, hasSteeringReceipt, prepareSteering, prepareTask, submitTask } from '../src/drafts.ts';
 import { appendTurn, promptLimit } from '../src/components/turnDraft.ts';
+
+test('only an unchanged instruction on the same turn reuses a steering receipt', () => {
+  const draft = { id: 'session', attempt: 'first', prompt: 'List the tests.' };
+  const sent = prepareSteering(undefined, draft, () => 'one');
+  assert.equal(prepareSteering(sent, draft, () => 'two'), sent);
+  for (const change of [{ id: 'elsewhere' }, { attempt: 'next' }, { prompt: 'Run the tests.' }]) {
+    assert.equal(prepareSteering(sent, { ...draft, ...change }, () => 'two').requestId, 'two');
+  }
+});
+
+test('a delayed receipt belongs to its original turn even when a queued turn has started', () => {
+  const sent = { id: 'session', attempt: 'first', prompt: 'List the tests.', requestId: 'one' };
+  const at = '2026-01-01T10:00:00Z';
+  const steering = [{ id: 'one', prompt: sent.prompt, status: 'applied' as const, at }];
+  const session = { id: 'session', attempt: 'first', steering };
+  assert.ok(hasSteeringReceipt(session, sent));
+  assert.ok(hasSteeringReceipt(session, { ...sent, prompt: '  List the tests.  ' }));
+  assert.ok(!hasSteeringReceipt(session, { ...sent, prompt: 'A different instruction' }));
+  assert.ok(!hasSteeringReceipt(session, { ...sent, requestId: 'two' }));
+  assert.ok(!hasSteeringReceipt(session, { ...sent, id: 'elsewhere' }));
+  const next = { ...session, attempt: 'second' };
+  assert.ok(!hasSteeringReceipt(next, sent));
+  const activity = { id: 'first', startedAt: at, status: 'completed' as const, entries: [] };
+  const history = [{ activity, steering, prompt: 'Inspect the project.' }];
+  assert.ok(hasSteeringReceipt({ ...next, history }, sent));
+});
 
 test('reuse preserves both the draft and indentation in the original prompt', () => {
   const prompt = 'Review this:\n  example()';
