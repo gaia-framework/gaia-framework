@@ -144,6 +144,7 @@ export function liveConnection(
   const connection = provider.connect(
     {
       session: media?.session,
+      ...(model.id === 'google:gemini-live-duplex-1' && { clientPacedAudio: true }),
       model: model.providerModel,
       voice,
       instructions:

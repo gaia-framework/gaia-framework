@@ -22,6 +22,8 @@ export interface VoiceResponsesPlan {
 }
 
 export interface VoiceProviderStart {
+  /** The Code client batches capture and schedules playback on its own audio clock. */
+  clientPacedAudio?: boolean;
   responsesPlan?: VoiceResponsesPlan;
   responsesBackend?: VoiceResponsesBackend;
   session?: VoiceSessionRecord;

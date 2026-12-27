@@ -30,6 +30,7 @@ export function connectVoiceMediaWorker(
     voice: input.voice,
     instructions: input.instructions,
     history: input.history,
+    ...(input.clientPacedAudio && { clientPacedAudio: true as const }),
     responsesPlan: MediaAdmissionSchema.shape.responsesPlan.parse(input.responsesPlan),
     transport: session.clientTransport ?? 'websocket',
     mediaGeneration: session.mediaGeneration ?? session.generation

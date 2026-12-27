@@ -28,6 +28,36 @@ describe('Voice media lease observations', () => {
     assert.equal(MediaAdmissionSchema.safeParse({ ...muse, model: 'muse-unknown' }).success, false);
   });
 
+  it('passes Code playback pacing to the provider only when requested by the gateway', async () => {
+    const duplex = {
+      ...admission,
+      sessionId: 'ef4dbba3-4427-4866-aa7d-e7d465da2328',
+      model: 'gemini-live-duplex-1',
+      voice: 'Fola',
+    };
+
+    for (const flag of [undefined, true]) {
+      const start = MediaAdmissionSchema.parse({ ...duplex, clientPacedAudio: flag });
+      const worker = new VoiceMediaWorkerSession(
+        start, sandbox.createStubInstance(WebSocket), sandbox.createStubInstance(WebSocket),
+        sandbox.stub(), sandbox.stub(),
+      );
+      try {
+        await worker.start(input => {
+          assert.equal(input.clientPacedAudio, flag);
+          return {
+            close: sandbox.stub().resolves(),
+            appendContext: sandbox.stub(),
+            appendAudio: sandbox.stub(),
+            setMicrophoneMuted: sandbox.stub(),
+          };
+        });
+      } finally {
+        await worker.close();
+      }
+    }
+  });
+
   it('sheds intermediate captions under pressure while still delivering clears and final words', async () => {
     const control = sandbox.createStubInstance(WebSocket);
     const audio = sandbox.createStubInstance(WebSocket);

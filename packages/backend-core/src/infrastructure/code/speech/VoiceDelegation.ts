@@ -20,7 +20,7 @@ export function voiceCommand(text: string): Command | undefined {
     return { kind: confirmation[1].toLowerCase() === 'confirm' ? 'confirm' : 'cancel', value: '' };
   // Some providers insert a sentence break after "Code". Accept it only
   // for answers. Keep leading minus signs and dotfiles in the reply.
-  const normalized = input.replace(/^(?:gaia[\s,]+)?code\.\s+(?=answer\b)/i, 'Code ');
+  const normalized = input.replace(/^(?:gaia[\s,]+)?code[.?]\s+(?=answer\b)/i, 'Code ');
   const command = /^(?:gaia[\s,]+)?code[\s,:-]+(task|answer)[\s,:.-](.+)$/is.exec(normalized);
   if (command && /[^\s,:.!?-]/.test(command[2]))
     return { kind: command[1].toLowerCase() === 'task' ? 'task' : 'answer', value: command[2].trim() };
@@ -54,7 +54,7 @@ export function needsVoiceRetry(text: string) {
     unclearDecision(input) ||
     /^(?:cod[\s,:-]*|code)(?:task|answer|status)\b/i.test(input) ||
     /^code[\s,:-]+ask\b/i.test(input) ||
-    /^code(?:[\s,:-]+(?:task|answer)|\.\s+answer)[\s,.!?]*$/i.test(input)
+    /^code(?:[\s,:-]+(?:task|answer)|[.?]\s+answer)[\s,.!?]*$/i.test(input)
   );
 }
 
@@ -138,6 +138,7 @@ export class VoiceDelegation {
   private pending?: Pending;
   private proposed?: {
     instruction: Command;
+    draftOnly?: boolean;
     cursor: number;
     expires: number;
     question?: string;
@@ -146,10 +147,7 @@ export class VoiceDelegation {
   };
   private questionId?: string;
   private readonly questions = new VoiceQuestions();
-
-  questionCursor() {
-    return this.questions.cursor;
-  }
+  private missingAnswer?: { cursor: number; expires: number };
   private state?: string;
   private progress?: string;
   private lastUpdate = 0;
@@ -164,6 +162,76 @@ export class VoiceDelegation {
     private readonly confirmInput = false,
   ) {
     if (target?.permissions?.autoApprove) this.scope = host.sessionTools(host.grant(owner, target.targetId));
+  }
+
+  questionCursor() {
+    return this.questions.cursor;
+  }
+
+  // A clipped command is never enough to infer an answer. Offer a short
+  // recovery window for one exact option on this question only.
+  missingReply(text: string, cursor: number) {
+    if (
+      cursor !== this.questionCursor() ||
+      !this.questions.draftNumber ||
+      this.pending ||
+      !/^(?:gaia[\s,]+)?code[\s,.:?-]+answer[\s,.!?]*$/i.test(text.trim())
+    ) return;
+
+    this.proposed = undefined;
+    this.missingAnswer = undefined;
+    if (!this.questions.hasOptions) return 'I missed the reply. Say Answer followed by your reply, or type it.';
+
+    this.missingAnswer = { cursor, expires: Date.now() + 30_000 };
+    return 'I missed the reply. Say just the option name, or type your answer on screen.';
+  }
+
+  // A transcript that lost the wake word is never a command. During an
+  // unanswered group item we can offer a read-back instead of guessing.
+  suggestedDraft(text: string) {
+    if (!this.questions.draftNumber || this.pending || (this.proposed && this.proposed.expires > Date.now())) {
+      return;
+    }
+
+    if (this.missingAnswer?.cursor === this.questionCursor() && this.missingAnswer.expires > Date.now()) {
+      const choice = this.questions.matchChoice(text);
+      if (choice) return choice;
+    }
+
+    const reply = /^answer[\s,:.-](.+)$/is.exec(text.trim())?.[1].trim();
+    if (!reply || reply.length > 600 || !/[^\s,:.!?-]/.test(reply) || reply.endsWith('?')) return;
+    return reply;
+  }
+
+  offerDraft(text: string, cursor: number) {
+    const value = this.suggestedDraft(text);
+    this.missingAnswer = undefined;
+    const row = this.task && this.host.read(this.owner, this.task);
+    if (
+      !value ||
+      !row ||
+      row.approval ||
+      cursor !== this.questionCursor() ||
+      !row.question?.items ||
+      row.question.id !== this.questionId
+    ) {
+      return 'No draft saved. Check the current question on screen.';
+    }
+
+    this.proposed = {
+      instruction: { kind: 'answer', value },
+      cursor,
+      question: row.question.id,
+      attempt: row.attempt,
+      permissions: JSON.stringify(row.permissions),
+      expires: Date.now() + 90_000,
+      draftOnly: true,
+    };
+
+    return (
+      `For question ${this.questions.draftNumber}, I heard “${value}” ` +
+      'Say confirm instruction to save this draft or cancel instruction to discard it.'
+    );
   }
 
   private eligible(row: Task) {
@@ -241,8 +309,12 @@ export class VoiceDelegation {
   }
 
   async handle(input: Command, requestId: string, check: Verify, verify: Verify, cursor = this.questionCursor()) {
+    this.missingAnswer = undefined;
     let command = input;
     let confirmed: typeof this.proposed;
+    if (this.proposed?.draftOnly && input.kind !== 'confirm' && input.kind !== 'cancel') {
+      this.proposed = undefined;
+    }
     if (cursor !== this.questionCursor() && !['approve', 'reject', 'task', 'status', 'cancel'].includes(input.kind)) {
       return 'The question changed. Say Code status before answering again.';
     }
@@ -299,6 +371,7 @@ export class VoiceDelegation {
               confirmed.attempt === row?.attempt &&
               confirmed.cursor === this.questionCursor() &&
               confirmed.question === row?.question?.id &&
+              (!confirmed.draftOnly || (!!row?.question?.items && !row.approval)) &&
               confirmed.permissions === JSON.stringify(row?.permissions),
             'Request changed.',
             409,

@@ -38,7 +38,7 @@ export class GoogleCallTurn {
       if (
         !this.awaitingFinal &&
         !this.interim &&
-        /^(?:gaia[\s,]+)?code(?:[\s,:-]+(?:task|answer)|\.\s+answer)\b/i.test(this.input.trim())
+        /^(?:gaia[\s,]+)?code(?:[\s,:-]+(?:task|answer)|[.?]\s+answer)\b/i.test(this.input.trim())
       ) {
         this.continuation = { expires: Date.now() + 4200, text: this.input.trim() };
       } else {

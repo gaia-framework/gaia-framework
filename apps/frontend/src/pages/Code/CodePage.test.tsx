@@ -208,6 +208,13 @@ test('groups drafts, retains local edits over speech and submits only after revi
   fireEvent.click(button('Next'));
   fireEvent.click(button('Review'));
   expect(button('Submit all')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /Go to question 3/ }));
+  const reply = screen.getByRole('textbox', { name: 'Reply to question 3' });
+  fireEvent.keyDown(reply, { key: 'Enter', ctrlKey: true, isComposing: true });
+  expect(reply).toBeVisible();
+  fireEvent.keyDown(reply, { key: 'Enter', ctrlKey: true });
+  expect(button('Submit all')).toBeDisabled();
+  expect(request).not.toHaveBeenCalled();
   fireEvent.click(button('Edit question 3: Which format?'));
   fireEvent.click(button('Skip'));
   fireEvent.click(button('Edit question 2: Which weekdays?'));

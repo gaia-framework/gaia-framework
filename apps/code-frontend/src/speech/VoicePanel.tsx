@@ -57,6 +57,7 @@ export function VoicePanel({
   const [openingMic, setOpeningMic] = useState(false);
   const textInput = useRef<HTMLInputElement>(null);
   const [warning, warn] = useState('');
+  const [prompt, setPrompt] = useState<CallLine>();
   const task = useRef(sessionId);
   const active = useRef<VoiceSession | undefined>(undefined);
   const latest = useRef(finish);
@@ -75,6 +76,13 @@ export function VoicePanel({
   useEffect(() => {
     if (live && typing) textInput.current?.focus();
   }, [live, typing]);
+
+  useEffect(() => {
+    if (!prompt) return;
+    const lifetime = prompt.text.startsWith('Code · I missed the reply.') ? 30_000 : 90_000;
+    const timeout = window.setTimeout(() => setPrompt(undefined), lifetime);
+    return () => window.clearTimeout(timeout);
+  }, [prompt]);
 
   useEffect(() => {
     // A new voice task selects itself without resetting the audio transport.
@@ -98,11 +106,20 @@ export function VoicePanel({
   async function connect() {
     if (!choice || active.current || (!task.current && !newTask)) return;
     warn('');
+    setPrompt(undefined);
     mute(false);
     status('connecting');
     try {
       const session = new VoiceSession(sound.api, {
-        line,
+        line: (message) => {
+          line(message);
+          // The expanded question reader covers the transcript. Mirror only
+          // server read-backs there, never a model paraphrase or an action.
+          if (message.kind === 'status') {
+            const readback = /^Code · (?:For question \d+, I heard|Check what I heard\.|I missed the reply\.)/;
+            setPrompt(readback.test(message.text) ? message : undefined);
+          }
+        },
         connected: () => status('live'),
         finishing: () => status('finishing'),
         task: (id) => {
@@ -184,6 +201,11 @@ export function VoicePanel({
         </div>
       )}
       {warning && <p role="alert">{warning}</p>}
+      {live && reader && prompt && (
+        <div key={prompt.id} role="status" className="call-readback" tabIndex={0}>
+          {prompt.text.replace(/^Code · /, '')}
+        </div>
+      )}
       {live && allowText && typing && (
         <form
           className="voice-text"

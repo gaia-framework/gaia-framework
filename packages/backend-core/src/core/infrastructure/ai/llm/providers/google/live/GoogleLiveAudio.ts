@@ -30,6 +30,7 @@ export class GoogleLiveAudio {
   private input = Buffer.alloc(0);
   private output = Buffer.alloc(0);
   private lastInput = performance.now();
+  private lastCapture = -Infinity;
   private nextFrame?: number;
   private sample = 0;
   private approvalStarted = false;
@@ -64,17 +65,20 @@ export class GoogleLiveAudio {
   constructor(
     private readonly receive: (event: VoiceProviderEvent) => void,
     private readonly sendAudio: (data: string) => void,
+    private readonly clientPacedAudio = false,
   ) {}
 
   append(pcm: Uint8Array): void {
     if (!pcm.byteLength || pcm.byteLength % 2 || pcm.byteLength > 4800)
       throw new Error('Invalid Live PCM frame.');
 
+    if (this.clientPacedAudio) this.lastCapture = performance.now();
     this.input = Buffer.concat([this.input, this.resampler.append(pcm)]);
     while (this.input.length >= INPUT_BYTES) this.flushInput();
   }
 
   resetInput(): void {
+    this.lastCapture = -Infinity;
     this.resampler = new TranscriptionPcmResampler();
     this.input = Buffer.alloc(0);
   }
@@ -124,7 +128,11 @@ export class GoogleLiveAudio {
     const now = performance.now();
     // Duplex inference must continue while muted and while a tool is running.
     const waiting = now - this.lastInput;
-    if ((duplex && waiting >= 100 && !this.input.length) || (this.input.length && waiting >= 140))
+    // A 100 ms microphone packet can arrive just after the keepalive tick.
+    // Allow one packet of jitter without padding an active word with silence.
+    // Still send the partial tail and resume keepalives when capture stops.
+    const needSilence = duplex && !this.input.length && waiting >= 100 && now - this.lastCapture >= 200;
+    if (needSilence || (this.input.length && waiting >= 140))
       this.flushInput();
     if (holdPlayback) return;
     if (!this.output.length) {
@@ -133,12 +141,17 @@ export class GoogleLiveAudio {
       return;
     }
 
-    this.nextFrame ??= now;
-    if (now < this.nextFrame) return;
+    // Code's client already schedules playback on its audio clock. Forward
+    // bursts one exchange packet per tick so provider jitter cannot accumulate
+    // behind a second clock. Approval audio must retain its gated timing.
+    const clientPaced = this.clientPacedAudio && duplex && !this.approvalStarted;
+    const deadline = this.nextFrame ?? now;
+    if (!clientPaced && now < deadline) return;
 
-    // A loaded worker may tick less frequently than every 20 ms. Advance the
-    // sample deadline, not the timer, and send at most 60 ms in any one tick.
-    const due = Math.min(3, 1 + Math.floor((now - this.nextFrame) / 20)) * FRAME_BYTES;
+    // On the regular Assistant path, advance the sample deadline and catch up
+    // at most three 20 ms frames per tick when the worker is under load.
+    const frames = clientPaced ? 5 : Math.min(3, 1 + Math.floor((now - deadline) / 20));
+    const due = frames * FRAME_BYTES;
     const pcm = this.output.subarray(0, due);
     this.output = this.output.subarray(pcm.length);
 
@@ -146,7 +159,7 @@ export class GoogleLiveAudio {
     if (!this.sample) this.begin(elapsed);
     const startMs = this.sample / 24;
     this.sample += pcm.length / 2;
-    this.nextFrame += duration;
+    this.nextFrame = clientPaced ? undefined : deadline + duration;
 
     this.receive({ type: 'archive_audio', pcm, startMs, endMs: this.sample / 24 });
     this.receive({ type: 'audio', pcm });

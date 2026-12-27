@@ -527,7 +527,16 @@ describe('Managed Code session', function () {
         );
       assert.match(call.observe(read()), /Question 1 of 3/);
       const old = call.questionCursor();
-      assert.match(await say('Code answer Local'), /Question 2 of 3/);
+      const second = await say('Code answer Local');
+      assert.match(second, /Question 2 of 3/);
+      assert.doesNotMatch(second, /Say Code answer/);
+      assert.match(await say('Code repeat question'), /Say Code answer/);
+      const current = call.questionCursor();
+      assert.match(await say('Repeat question.'), /Question 2 of 3/);
+      assert.equal(call.questionCursor(), current);
+      for (const phrase of ['Skip question', 'Next question', 'Submit answers', 'Repeat question and skip']) {
+        assert.equal(voiceCommand(phrase), undefined);
+      }
       assert.match(await say('Code answer Local', old), /question changed/);
       assert.match(await say('Code submit answers'), /skip every/);
       assert.equal(read().question?.items?.[1].draft, undefined);
@@ -535,6 +544,7 @@ describe('Managed Code session', function () {
       assert.match(call.observe(read()), /Question 2 of 3/);
       assert.match(await say('Code skip question'), /Question 3 of 3/);
       assert.match(await say('Code answer calendar.test.ts'), /submit answers/);
+      assert.match(await say('Repeat the question?'), /No unanswered question selected/);
       assert.match(await say('Code question one'), /Question 1 of 3/);
       assert.match(await say('Code answer Event'), /1. Event/);
       assert.match(await say('Code review answers'), /2. Skipped/);
@@ -550,6 +560,77 @@ describe('Managed Code session', function () {
       assert.deepEqual(await tool('pollAnswer'), { status: 'none' });
       assert.equal(voiceCommand('Please code submit answers'), undefined);
       assert.equal(voiceCommand('Code submit answers then publish'), undefined);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('offers a clipped answer only as a confirmed draft on the same unanswered group item', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      const read = () => host.read('alice', row.id);
+      const call = new VoiceDelegation(host, 'alice', row.id);
+      const offer = () => call.offerDraft('Answer: London.', call.questionCursor());
+      const say = (text: string) =>
+        call.handle(voiceCommand(text)!, 'receipt', async () => {}, async () => {});
+
+      assert.equal(call.suggestedDraft('Answer London'), undefined);
+      await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
+      call.observe(read());
+      for (const text of ['Skip question', 'Submit answers', 'Task run checks', 'Answer London?', 'Yes'])
+        assert.equal(call.suggestedDraft(text), undefined);
+      assert.match(offer(), /question 1.*London.*confirm instruction/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+      await say('Cancel instruction');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      offer();
+      await say('Code next question');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.equal(read().question?.items?.[1].draft, undefined);
+
+      await say('Code previous question');
+      offer();
+      assert.match(await say('Confirm instruction'), /Draft saved/);
+      assert.equal(read().question?.items?.[0].draft, 'London.');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
+      await say('Code previous question');
+      assert.equal(call.suggestedDraft('Answer Paris'), undefined);
+    } finally {
+      host.journal.close();
+    }
+  });
+
+  it('recovers a missing reply with one exact option and a separate confirmation', async () => {
+    const { host, tool } = groupFixture();
+    try {
+      await tool('askGroup', JSON.stringify(prompts.slice(0, 2)));
+      const read = () => host.read('alice', row.id);
+      const call = new VoiceDelegation(host, 'alice', row.id, undefined, true);
+      call.observe(read());
+      const cursor = call.questionCursor();
+      const say = (text: string) =>
+        call.handle(voiceCommand(text)!, 'receipt', async () => {}, async () => {});
+
+      assert.equal(call.suggestedDraft('Local'), undefined);
+      assert.equal(call.missingReply('Code task', cursor), undefined);
+      assert.equal(call.missingReply('Code answer', cursor + 1), undefined);
+      assert.match(call.missingReply('Code answer.', cursor)!, /option name/);
+      for (const text of ['Local time', 'Local?', 'Approve', 'I choose Local', 'Skip']) {
+        assert.equal(call.suggestedDraft(text), undefined);
+      }
+      assert.equal(call.suggestedDraft('local.'), 'Local');
+      await say('Code next question');
+      assert.equal(call.suggestedDraft('Local'), undefined);
+
+      await say('Code previous question');
+      call.missingReply('Code answer', call.questionCursor());
+      assert.match(call.offerDraft('Local.', call.questionCursor()), /confirm instruction/);
+      assert.equal(read().question?.items?.[0].draft, undefined);
+      assert.match(await say('Confirm instruction'), /Draft saved/);
+      assert.equal(read().question?.items?.[0].draft, 'Local');
+      assert.match(await say('Confirm instruction'), /no current/i);
+      assert.deepEqual(await tool('pollAnswer'), { status: 'pending' });
     } finally {
       host.journal.close();
     }

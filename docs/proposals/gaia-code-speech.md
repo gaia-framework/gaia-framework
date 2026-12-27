@@ -26,9 +26,17 @@ Select the headphones on a new task after choosing the repository or open a call
 
 **Gemini Live Duplex** waits for you to speak. An opening question can appear on screen before any audio. Say “Code repeat question” to request it again. Check the on-screen read-back of each task or clarification, since Duplex can omit words or leave a spoken update incomplete. Say “confirm instruction” to send that exact transcript or “cancel instruction” to discard it. Each read-back expires after 90 seconds and can be used once. Use the keyboard for instructions longer than 600 characters in this mode. A read-back cannot grant a tool approval. A new instruction replaces the old one. Other models may start a task immediately on a recognized command.
 
+**If the start of a reply gets clipped**, an unanswered group question can offer a read-back for “Answer London” without “Code”. Check the displayed words and question number. Say “confirm instruction” to save the proposed draft or “cancel instruction” to discard it. The suggestion expires after 90 seconds. It cannot replace a saved draft, submit the group or approve a tool. “Repeat question” can also read the current unanswered item. Keep the “Code” prefix for skipping, changing questions and submitting answers.
+
+If GAIA hears only “Code answer”, you can say the exact name of a listed option within 30 seconds. GAIA reads the choice back for confirmation before saving a draft. Changing questions cancels this shortcut. For a custom response, say “Answer” followed by your reply or type it on screen.
+
 The server parses finalized user transcripts. Realtime input holds instructions briefly after a sentence ends, since a provider can split a command and a follow-on constraint into separate captions. A longer pause can still start a new turn. Hang up after the receipt to ensure instructions have reached the coding agent.
 
 Speech recognition can make mistakes. Use a private setting, headphones and the on-screen approval flow for sensitive work. Approval phrases expire after 90 seconds and cannot be reused within a call. If the call uses every phrase, review further decisions on screen. A phrase identifies a pending request. It does not establish who is speaking. The client must already be paired under the authenticated account.
+
+### Deploying the voice worker
+
+Update media workers before the API gateway. The gateway opts Code Duplex calls into client playback timing with the optional `clientPacedAudio` admission field. Older workers reject unknown fields. Assistant calls omit the field and keep server playback timing. The Code path tolerates jitter between microphone packets and forwards audio in batches of up to 100 ms for playback on the device. Held approval audio keeps its original timing.
 
 ## Reading call history
 

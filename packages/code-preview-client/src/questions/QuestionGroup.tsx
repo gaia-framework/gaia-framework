@@ -34,6 +34,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
   const total = items.length;
   const answers = useMemo(() => answersFor(items, drafts), [items, drafts]);
   const remaining = answers.filter((answer) => !answer).length;
+  const firstMissing = answers.indexOf(undefined);
   const current = item && (drafts[item.id] ?? spoken(item));
   const voice = item && (item.draft || item.skipped);
   const conflict = item && differsFromVoice(item, drafts);
@@ -80,6 +81,10 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
     setEditingReview(fromReview);
     select(to);
     warn('');
+  }
+
+  function advance() {
+    navigate(toReview ? total : index + 1);
   }
 
   function change(value?: Draft) {
@@ -198,6 +203,12 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
                 maxLength={4000}
                 value={current.value}
                 onChange={(event) => change({ value: event.target.value, skip: false })}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat) return;
+                  if (!event.ctrlKey && !event.metaKey) return;
+                  event.preventDefault();
+                  advance();
+                }}
               />
             )}
             {voice && !drafts[item.id] && <small>Saved by voice · You can edit before sending.</small>}
@@ -212,13 +223,23 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
           </>
         ) : (
           <>
-            <small>
-              {remaining
-                ? `Answer or skip ${remaining} more before submitting.`
-                : callMount && Object.keys(drafts).length
-                  ? 'Use Submit all to include your typed edits. A spoken submission uses voice drafts only.'
-                  : 'Send these responses together to the coding agent.'}
-            </small>
+            {firstMissing >= 0 ? (
+              <button
+                type="button"
+                className="group-missing"
+                disabled={pending}
+                onClick={() => navigate(firstMissing, true)}
+              >
+                <span>{remaining === 1 ? '1 question left' : `${remaining} questions left`}</span>
+                <span>Go to question {firstMissing + 1} →</span>
+              </button>
+            ) : (
+              <small>
+                {callMount && Object.keys(drafts).length
+                  ? 'Use Submit all to include your typed edits. Voice sends only spoken answers.'
+                  : 'Submit all sends these responses together.'}
+              </small>
+            )}
             {items.map((question, i) => {
               const { id, text } = question;
               const reply = answers[i];
@@ -237,7 +258,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
                     {i + 1}. {text}
                   </span>
                   <span aria-hidden="true">Edit</span>
-                  <span id={description}>
+                  <span id={description} className={!reply || 'skip' in reply ? 'group-placeholder' : undefined}>
                     {!reply ? 'Needs an answer' : 'skip' in reply ? 'Skipped' : reply.answer}
                     {differsFromVoice(question, drafts) && (
                       <small className="group-voice-hint">Voice draft differs. Edit to compare.</small>
@@ -258,7 +279,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
             type="button"
             onClick={() => {
               change({ ...current, skip: true });
-              navigate(toReview ? total : index + 1);
+              advance();
             }}
           >
             Skip
@@ -268,7 +289,9 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
           <button
             type="button"
             className="group-primary"
-            onClick={() => navigate(toReview ? total : index + 1)}
+            title="Ctrl or ⌘ + Enter"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            onClick={advance}
           >
             {toReview ? 'Review' : 'Next'}
           </button>

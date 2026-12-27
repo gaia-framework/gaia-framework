@@ -17,6 +17,12 @@ type GroupAction = (typeof actions)[keyof typeof actions] | 'go';
 export type QuestionCommand = { kind: GroupAction; value: string };
 
 export function questionCommand(input: string): QuestionCommand | undefined {
+  // Duplex sometimes drops the first word. Only this exact, read-only
+  // request can omit "Code". Never infer navigation, edits or submission.
+  if (/^repeat[,.]?\s+(?:the\s+)?question[.!?]?$/i.test(input)) {
+    return { kind: 'repeat', value: 'current' };
+  }
+
   const match = /^(?:gaia[\s,]+)?code[\s,:.-]+([a-z]+)[\s,:.-]+([a-z]+|[1-5])[.!]?$/i.exec(input);
   if (!match) return;
   const phrase = (match[1] + ' ' + match[2]).toLowerCase();
@@ -38,7 +44,7 @@ function review(items: QuestionItem[]) {
   const summary = items
     .map((item, i) => {
       const answer = item.skipped ? 'Skipped' : item.draft || 'Unanswered';
-      return i + 1 + '. ' + answer + (/[.?!]$/.test(answer) ? '' : '.');
+      return i + 1 + '. ' + answer + (/[.?!,:;。？！]$/u.test(answer) ? '' : '.');
     })
     .join(' ');
   const next =
@@ -57,9 +63,24 @@ export class VoiceQuestions {
   private position = 0;
   private snapshot?: string;
   private generation = 0;
+  private openItem?: QuestionItem;
 
   get cursor() {
     return this.generation;
+  }
+
+  get draftNumber() {
+    return this.openItem ? this.position + 1 : undefined;
+  }
+
+  get hasOptions() {
+    return !!this.openItem?.options.length;
+  }
+
+  matchChoice(text: string) {
+    const spoken = text.trim().replace(/[.!]$/, '').toLowerCase();
+    const matches = this.openItem?.options.filter(option => option.toLowerCase() === spoken);
+    return matches?.length === 1 ? matches[0] : undefined;
   }
 
   observe(question?: PendingQuestion) {
@@ -68,6 +89,7 @@ export class VoiceQuestions {
     this.snapshot = key;
     this.generation++;
     this.position = 0;
+    this.openItem = undefined;
     if (!question) return '';
     if (question.items) {
       const first = question.items.findIndex((item) => !resolved(item));
@@ -77,12 +99,13 @@ export class VoiceQuestions {
     return this.current(question);
   }
 
-  current(question: PendingQuestion) {
+  current(question: PendingQuestion, explain = true) {
     const items = question.items;
+    const item = items?.[this.position];
+    this.openItem = item && !resolved(item) ? item : undefined;
     if (!items) return 'The coding agent asks: ' + question.text + ' Say Code answer followed by your reply.';
-    const item = items[this.position];
     if (!item) return review(items);
-    const choices = item.options.length ? ' Options include ' + item.options.join(', ') + '.' : '';
+    const choices = item.options.length ? ' Options: ' + item.options.join(', ') + '.' : '';
     const saved = item.skipped ? ' Skipped.' : item.draft ? ' A draft is saved.' : '';
     return (
       'Question ' +
@@ -93,7 +116,7 @@ export class VoiceQuestions {
       item.text +
       choices +
       saved +
-      ' Say Code answer followed by your reply, or Code skip question.'
+      (explain ? ' Say Code answer followed by your reply, or Code skip question.' : '')
     );
   }
 
@@ -106,6 +129,13 @@ export class VoiceQuestions {
   ) {
     const items = question.items;
     requireCode(items && this.snapshot === JSON.stringify(question), 'Question changed.', 409);
+    if (command.kind === 'repeat') {
+      if (command.value === 'current' && !this.openItem) {
+        return 'No unanswered question selected. Say Code review answers to check your drafts.';
+      }
+      return this.current(question);
+    }
+
     if (command.kind === 'review') return review(items);
     if (command.kind === 'submit') {
       if (!items.every(resolved)) return 'Answer or skip every question first. ' + review(items);
@@ -135,7 +165,9 @@ export class VoiceQuestions {
       const next = remaining < 0 ? drafts.findIndex((item) => !resolved(item)) : remaining;
       this.position = next < 0 ? items.length : next;
       const result = command.kind === 'skip' ? 'Skipped. ' : 'Draft saved. ';
-      return result + this.current(updated);
+      // Repeating command examples after every answer can mask the caller
+      // saying the same words over playback. Keep help on open and repeat.
+      return result + this.current(updated, false);
     }
 
     const target =
@@ -143,7 +175,7 @@ export class VoiceQuestions {
         ? Number(command.value) - 1
         : this.position + (command.kind === 'next' ? 1 : command.kind === 'previous' ? -1 : 0);
     if (target < 0 || target >= items.length) {
-      if (command.kind === 'next' || command.kind === 'repeat') return review(items);
+      if (command.kind === 'next') return review(items);
       return 'Choose a question from 1 to ' + items.length + '.';
     }
     this.position = target;

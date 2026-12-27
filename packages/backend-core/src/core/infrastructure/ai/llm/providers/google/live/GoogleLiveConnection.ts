@@ -64,7 +64,11 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   ) {
     input.signal.throwIfAborted();
     this.duplex = input.model === 'gemini-live-duplex-1';
-    this.audio = new GoogleLiveAudio(receive, data => this.send({ event_type: 'input.audio.append', data }));
+    this.audio = new GoogleLiveAudio(
+      receive,
+      data => this.send({ event_type: 'input.audio.append', data }),
+      this.duplex && input.clientPacedAudio,
+    );
     this.tasks = new GoogleLiveTasks(this.duplex, (event, id) => this.send(event, id), receive,
       () => this.clearQuestion());
     input.signal.addEventListener('abort', this.abort, { once: true });

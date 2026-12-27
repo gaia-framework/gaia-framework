@@ -22,6 +22,7 @@ export const MediaAdmissionSchema = z.object({
   model: z.enum([...OPENAI_LIVE_MODELS, FAMILIAR_LIVE_MODEL, AZURE_LIVE_ID, META_LIVE_MODEL, ...GOOGLE_LIVE_MODELS]),
   voice: z.string().min(1).max(100),
   instructions: z.string().max(100000),
+  clientPacedAudio: z.literal(true).optional(),
   responsesPlan: z.object({
     model: z.string().min(1),
     instructions: z.string(),
@@ -122,6 +123,7 @@ export class VoiceMediaWorkerSession {
       voice: this.admission.voice,
       instructions: this.admission.instructions,
       history: this.admission.history,
+      ...(this.admission.clientPacedAudio && { clientPacedAudio: true }),
       responsesPlan: this.admission.responsesPlan,
       signal: this.abort.signal
     }, event => this.deliver(event), this.admission);

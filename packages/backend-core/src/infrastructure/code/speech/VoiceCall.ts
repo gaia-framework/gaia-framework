@@ -34,6 +34,10 @@ export class VoiceCall implements AudioSink {
     return this.delegation?.task ?? this.initialTask;
   }
 
+  canOfferDraft(text: string) {
+    return !!this.delegation?.suggestedDraft(text);
+  }
+
   private announce(text: string) {
     // Keep an exact task receipt even if a voice provider paraphrases it.
     const message: ClipMessage = {
@@ -68,13 +72,18 @@ export class VoiceCall implements AudioSink {
         const command = voiceCommand(text);
         if (this.done) continue;
         if (!command) {
-          if (unclearDecision(text)) {
+          if (this.canOfferDraft(text)) {
+            this.announce(bridge.offerDraft(text, cursor));
+          } else if (unclearDecision(text)) {
             const hint = bridge.task
               ? bridge.decisionRetry(read(bridge.task))
               : 'No decision was made. Check the current request on screen.';
             this.announce(hint);
           } else {
-            this.announce('I could not confirm that instruction. Please repeat the whole request, starting with Code task or Code answer.');
+            this.announce(
+              bridge.missingReply(text, cursor) ??
+                'I could not confirm that instruction. Please repeat the whole request, starting with Code task or Code answer.',
+            );
           }
           continue;
         }
@@ -158,7 +167,7 @@ export class VoiceCall implements AudioSink {
       speaker === 'user' &&
       !timing?.archiveOnly &&
       this.delegation &&
-      (voiceCommand(message.text) || needsVoiceRetry(message.text))
+      (voiceCommand(message.text) || needsVoiceRetry(message.text) || this.canOfferDraft(message.text))
     )
       this.commands.push({ id: message.id, text: message.text, cursor: this.delegation.questionCursor() });
     this.archiving += pcm?.length ?? 0;

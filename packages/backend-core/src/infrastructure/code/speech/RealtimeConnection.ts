@@ -54,7 +54,7 @@ function configuration(
   model: VoiceModel,
   voice: string,
   instructions: string,
-  managedTurn: boolean,
+  delegate: boolean,
 ) {
   const { provider, providerModel } = model;
   if (provider === 'google' || provider === 'vertex') {
@@ -68,7 +68,14 @@ function configuration(
           ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
         },
-        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 1100 } },
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            silenceDurationMs: 1100,
+            // Recognize the short leading "Code" even when the caller
+            // pauses before the verb. Keep the original end-of-turn delay.
+            ...(delegate && { prefixPaddingMs: 650 }),
+          },
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         systemInstruction: { parts: [{ text: instructions }] },
@@ -79,12 +86,16 @@ function configuration(
   if (provider === 'azure') {
     const update = azureSessionUpdate(true, voice, instructions, []);
     const detection = update.session.audio?.input.turn_detection;
-    if (managedTurn && detection)
+    if (delegate && detection)
       Object.assign(detection, { create_response: false, silence_duration_ms: 1250 });
     return update;
   }
   const format = { type: 'audio/pcm', rate: 24000 };
-  const vad = { type: 'server_vad', silence_duration_ms: 1250, create_response: !managedTurn };
+  const vad = {
+    type: 'server_vad',
+    silence_duration_ms: 1250,
+    create_response: provider === 'xai' || !delegate,
+  };
   const settings =
     provider === 'xai'
       ? {
@@ -127,16 +138,18 @@ export function realtimeConnection(
   delegate = false,
 ): AudioConnection {
   const managedTurn = delegate && ['openai', 'azure'].includes(model.provider);
-  const settings = configuration(config, model, voice, instructions, managedTurn);
+  const settings = configuration(config, model, voice, instructions, delegate);
   const ws = upstream(config, model);
   const google = model.provider === 'google' || model.provider === 'vertex';
   const xai = model.provider === 'xai' ? new XaiNotice(send, settings, () => finish(true)) : undefined;
   const reply = new SpokenReply();
+  const handledByCode = (text: string) =>
+    !!voiceCommand(text) || needsVoiceRetry(text) || !!sink.canOfferDraft?.(text);
   const caller = new SpokenTurn((message) => {
     if (ended) return;
     try {
       sink.transcript('user', message);
-      if (managedTurn && !voiceCommand(message) && !needsVoiceRetry(message)) {
+      if (managedTurn && !handledByCode(message)) {
         wantsResponse = true;
         respond();
       }
@@ -155,7 +168,7 @@ export function realtimeConnection(
           end: (failed) => sink.end(failed),
         },
         googleProfile(model)?.waitsForIdle,
-        delegate ? (text) => !!voiceCommand(text) || needsVoiceRetry(text) : undefined,
+        delegate ? handledByCode : undefined,
       )
     : undefined;
   const transcribed = new Set<string>();
@@ -283,7 +296,7 @@ export function realtimeConnection(
         if (transcribed.size >= 1024) transcribed.delete(transcribed.values().next().value!);
         transcribed.add(event.item_id);
       }
-      reply.resolve(!!voiceCommand(event.transcript) || needsVoiceRetry(event.transcript));
+      reply.resolve(handledByCode(event.transcript));
       if (delegate) caller.caption(event.transcript);
       else sink.transcript('user', event.transcript);
     }
@@ -340,7 +353,7 @@ export function realtimeConnection(
       flushNotices();
     },
     text(text) {
-      if (delegate && voiceCommand(text)) {
+      if (delegate && handledByCode(text)) {
         sink.transcript('user', text);
         return;
       }

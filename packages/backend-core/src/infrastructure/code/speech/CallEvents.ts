@@ -18,6 +18,7 @@ export type CallEvent =
 
 export interface AudioSink {
   ready(): void;
+  canOfferDraft?(text: string): boolean;
   sound(pcm: Buffer): void;
   transcript(speaker: Speaker, text: string, timing?: CaptionTiming): void;
   interrupt(): void;

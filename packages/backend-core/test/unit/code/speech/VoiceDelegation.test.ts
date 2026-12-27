@@ -182,6 +182,7 @@ describe('Code voice delegation', () => {
   it('accepts a sentence break before an explicit answer and preserves meaningful punctuation', () => {
     for (const [utterance, value] of [
       ['Code. Answer London.', 'London.'],
+      ['Code? Answer: Brief', 'Brief'],
       ['GAIA, Code. Answer: .env', '.env'],
       ['Code answer, -3', '-3'],
       ['Code answer .gitignore', '.gitignore'],

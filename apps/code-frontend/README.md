@@ -8,6 +8,8 @@ The coding agent can ask one question or a group of two to five independent ques
 
 For a group, use **Back** and **Next** to move between questions. Each has its own draft. Choose **Skip** for any item you want to leave unanswered. **Review** lets you edit any response before **Submit all** sends the whole set. If the run finishes first, your answers start one follow-up. Skipping every item closes the group without starting a follow-up.
 
+In the reply field, press **Ctrl+Enter** or **⌘+Enter** to advance. On the last question this opens the review, where you can jump to the first unanswered item. Only **Submit all** sends the group.
+
 During a call, say **Code answer** followed by a reply, or **Code skip question**. A spoken draft advances to the next open question and stays with the task if you hang up. Say **Code question two** to edit a reply, **Code review answers** to hear the drafts, and **Code submit answers** to send the spoken set. For a mix of spoken and typed drafts, use **Submit all** on the device where you typed. The web app keeps unsent edits in the current browser tab when session storage is available.
 
 If a tool also needs a decision, use **View question** and **View approval** to switch between the two requests. Your unfinished reply stays in the question field while you review the action. Sending a reply leaves the tool approval pending.
