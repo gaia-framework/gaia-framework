@@ -239,10 +239,13 @@ export class VoiceCall implements AudioSink {
     this.done = true;
     this.recording.clear();
     if (failed) {
-      const message =
-        reason === 'credits'
-          ? 'The voice provider is out of prepaid credits. Choose another provider in Speech settings.'
-          : 'Voice connection interrupted. Start a new call.';
+      let message = 'Voice connection interrupted. Start a new call.';
+      if (reason === 'credits') {
+        message =
+          this.provider === 'xai'
+            ? 'xAI declined the call. Check your credits and spending limit or choose another provider in Speech settings.'
+            : 'The voice provider is out of prepaid credits. Choose another provider in Speech settings.';
+      }
       this.pending.push({ type: 'error', message });
     }
     this.connection?.close();

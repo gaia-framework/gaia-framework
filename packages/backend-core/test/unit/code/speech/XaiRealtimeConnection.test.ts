@@ -14,7 +14,7 @@ const format = { type: 'audio/pcm', rate: 24000 };
 const bytes = Buffer.from([42, 0, 1, 0]);
 const audio = bytes.toString('base64');
 
-function setup(providerModel = XAI_VOICE_3) {
+function setup(providerModel = XAI_VOICE_3, connecting = false) {
   const model: VoiceModel = {
     id: 'xai:' + providerModel,
     provider: 'xai',
@@ -46,10 +46,11 @@ function setup(providerModel = XAI_VOICE_3) {
     missedSpeech: sinon.spy(),
   };
   const socket = Object.assign(new EventEmitter(), {
-    readyState: WebSocket.OPEN,
+    readyState: connecting ? WebSocket.CONNECTING : WebSocket.OPEN,
     bufferedAmount: 0,
     send: sinon.spy(),
     close: sinon.spy(),
+    terminate: sinon.spy(),
   });
   const open = sinon.stub().returns(socket);
   const call = realtimeConnection(
@@ -64,12 +65,77 @@ function setup(providerModel = XAI_VOICE_3) {
   const receive = (type: string, fields: object = {}) =>
     socket.emit('message', JSON.stringify({ type, ...fields }));
   const write = (index: number) => JSON.parse(socket.send.getCall(index).args[0]);
-  socket.emit('open');
+  if (!connecting) socket.emit('open');
   return { clock, call, config, socket, sink, open, receive, write };
+}
+
+function rejected(statusCode = 403) {
+  const fixture = setup(XAI_VOICE_3, true);
+  const response = Object.assign(new EventEmitter(), { statusCode, complete: false, destroy: sinon.spy() });
+  fixture.socket.emit('unexpected-response', {}, response);
+  const chunk = (text: string) => response.emit('data', Buffer.from(text));
+  const end = () => {
+    response.complete = true;
+    response.emit('end');
+    response.emit('close');
+  };
+  return { ...fixture, response, chunk, end };
 }
 
 describe('xAI Code realtime transport', () => {
   afterEach(() => sinon.restore());
+
+  for (const reason of ['Insufficient credits', 'The account has reached its monthly spending limit']) {
+    it('reports an xAI billing rejection without disclosing account details for ' + reason, () => {
+      const { clock, response, chunk, end, socket, sink } = rejected();
+      chunk('{"error":"Private account data. ' + reason.slice(0, -3));
+      chunk(reason.slice(-3) + '"}');
+      sinon.assert.notCalled(sink.end);
+      end();
+      socket.emit('error', new Error('Handshake terminated'));
+      socket.emit('close', 1006);
+      sinon.assert.calledOnceWithExactly(sink.end, true, 'credits');
+      sinon.assert.notCalled(sink.transcript);
+      sinon.assert.notCalled(socket.send);
+      sinon.assert.calledOnce(socket.terminate);
+      sinon.assert.calledOnce(response.destroy);
+      assert.equal(clock.countTimers(), 0);
+    });
+  }
+
+  it('keeps an unrelated 403 generic even if the help text mentions credits', () => {
+    const { chunk, end, sink } = rejected();
+    chunk('Model access denied. No credit card required. Check your credits or billing settings.');
+    end();
+    sinon.assert.calledOnceWithExactly(sink.end, true);
+  });
+
+  it('does not read other HTTP rejections', () => {
+    const { response, clock, sink } = rejected(401);
+    assert.equal(response.listenerCount('data'), 0);
+    sinon.assert.calledOnce(response.destroy);
+    sinon.assert.calledOnceWithExactly(sink.end, true);
+    assert.equal(clock.countTimers(), 0);
+  });
+
+  for (const reason of ['timeout', 'aborted', 'error', 'close', 'oversize', 'hangup', 'truncated']) {
+    it('discards the unfinished xAI rejection on ' + reason, () => {
+      const { call, clock, socket, response, chunk, sink, end } = rejected();
+      chunk('Insufficient credits');
+      if (reason === 'timeout') clock.tick(1500);
+      else if (reason === 'oversize') chunk('x'.repeat(4096));
+      else if (reason === 'hangup') call.close();
+      else if (reason === 'truncated') response.emit('end');
+      else response.emit(reason);
+      sinon.assert.calledOnce(response.destroy);
+      end();
+      response.emit('error', new Error('Late response error'));
+      call.close();
+      sinon.assert.calledOnceWithExactly(sink.end, reason !== 'hangup');
+      sinon.assert.calledOnce(socket.terminate);
+      assert.equal(clock.countTimers(), 0);
+    });
+  }
 
   it('retains both older pins and enables the new version only by selection', () => {
     assert.deepEqual(

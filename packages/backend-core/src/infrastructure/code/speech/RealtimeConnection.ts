@@ -1,4 +1,5 @@
 import type { ConfigService } from '@gaia-framework/config';
+import type { IncomingMessage } from 'node:http';
 import WebSocket from 'ws';
 import type { LiveServerContent } from '@google/genai';
 import {
@@ -146,6 +147,35 @@ type WireEvent = {
   serverContent?: LiveServerContent;
 };
 
+// xAI rejects the WebSocket upgrade before any protocol event. Read only
+// a small, complete denial and never forward provider text or account links.
+function readXaiDenial(response: IncomingMessage, finish: (failed: boolean, reason?: 'credits') => void) {
+  const body = Buffer.alloc(4096);
+  let used = 0;
+  const fail = () => finish(true);
+  const timeout = setTimeout(fail, 1500).unref();
+  response.once('aborted', fail);
+  response.once('close', fail);
+  response.once('end', () => {
+    if (!response.complete) return fail();
+    const text = body.toString('utf8', 0, used);
+    const credits =
+      /\b(?:insufficient|not enough|no remaining|out of|no) (?:prepaid )?credits\b/i.test(text) ||
+      /\b(?:does not|doesn['’]t) have (?:any |enough |sufficient )?credits\b/i.test(text) ||
+      /\b(?:reached|exceeded) (?:its |the |your )?(?:monthly )?spending limit\b/i.test(text);
+    if (credits) finish(true, 'credits');
+    else fail();
+  });
+  response.on('data', (chunk: Buffer) => {
+    if (used + chunk.length > body.length) return fail();
+    used += chunk.copy(body, used);
+  });
+  return () => {
+    clearTimeout(timeout);
+    response.destroy();
+  };
+}
+
 export function realtimeConnection(
   config: ConfigService,
   model: VoiceModel,
@@ -200,6 +230,7 @@ export function realtimeConnection(
     : undefined;
   const captions = new RealtimeCaptions();
   let ended = false;
+  let cancelDenial: (() => void) | undefined;
   let responding = false;
   let speaking = false;
   let wantsResponse = false;
@@ -273,6 +304,8 @@ export function realtimeConnection(
   function finish(failed: boolean, reason?: 'credits') {
     if (ended) return;
     ended = true;
+    cancelDenial?.();
+    cancelDenial = undefined;
     googleTurn?.close();
     googleSocket?.close();
     const remaining = caller.close();
@@ -383,6 +416,16 @@ export function realtimeConnection(
         )
       : undefined;
   googleSocket?.start();
+  if (xai) {
+    ws?.once('unexpected-response', (_request, response) => {
+      response.on('error', () => finish(true));
+      if (ended || response.statusCode !== 403) {
+        response.destroy();
+        return finish(true);
+      }
+      cancelDenial = readXaiDenial(response, finish);
+    });
+  }
   ws?.once('open', () => {
     try {
       if (model.provider !== 'azure') send(settings);

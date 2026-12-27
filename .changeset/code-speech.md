@@ -19,3 +19,5 @@ Keep Code calls connected after individual recognition failures, bind delayed an
 Flush pending microphone audio when a delegated Google or Vertex call goes quiet on mute. Ask for clarification if the provider transcribes only “Code”.
 
 Select an offered answer by number during a Code call. Read the choice back and require explicit confirmation before saving a draft.
+
+Explain when xAI rejects a Code voice call because of credits or a spending limit without exposing provider account details.

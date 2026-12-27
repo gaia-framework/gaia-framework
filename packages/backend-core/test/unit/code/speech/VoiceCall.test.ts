@@ -18,6 +18,19 @@ describe('Code voice exchange', () => {
 
   afterEach(() => call?.dispose());
 
+  it('explains the two possible xAI billing causes without claiming the balance is empty', () => {
+    call = new VoiceCall('owner', 'device', undefined, () => call.dispose(), undefined, 'xai');
+    call.end(true, 'credits');
+    const result = call.exchange({ sequence: 0 });
+    assert.equal(result.closed, true);
+    assert.deepEqual(result.events, [
+      {
+        type: 'error',
+        message: 'xAI declined the call. Check your credits and spending limit or choose another provider in Speech settings.',
+      },
+    ]);
+  });
+
   it('never sends a group or skips based on a clipped command', async () => {
     const bridge = sinon.createStubInstance(VoiceDelegation);
     bridge.questionCursor.returns(1);
