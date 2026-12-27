@@ -1,6 +1,9 @@
-import { useEffect, useState, useRef } from 'react';
+import { memo, useMemo, useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
+
+import { navigationRows } from './navigationRows';
+import { TaskRows } from './TaskRows';
 
 type Project = Organization['projects'][number];
 
@@ -13,19 +16,21 @@ type Props = {
   canRename?: boolean;
   refresh: () => void;
   rows: CodeSummary[];
+  stale: boolean;
   search: string;
   busy: boolean;
   id: string;
   pick: (id: string) => void;
 };
 
-export function Navigation({
+export const Navigation = memo(function Navigation({
   api,
   enabled,
   archive,
   canRename,
   refresh,
   rows,
+  stale,
   search,
   busy,
   id,
@@ -79,26 +84,12 @@ export function Navigation({
       lock(false);
     }
   }
-  const all = data?.projects ?? [];
-  const meta = new Map(data?.items.map((t) => [t.sessionId, t]));
   const q = search.trim().toLowerCase();
-  const names = new Map(all.map((p) => [p.id, p.name]));
-  const filtered = rows
-    .filter((s) =>
-      [s.title, s.branch, s.host, s.repository, names.get(meta.get(s.id)?.projectId ?? '')]
-        .join(' ')
-        .toLowerCase()
-        .includes(q),
-    )
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const isArchived = (task: CodeSummary) => archive && meta.get(task.id)?.archivedVersion === task.version;
-  const matches = filtered.filter((t) => !isArchived(t));
-  const previous = filtered.filter(isArchived);
-  const titleCount = new Map<string, number>();
-  for (const row of filtered) {
-    const key = JSON.stringify([row.repository, row.title]);
-    titleCount.set(key, (titleCount.get(key) ?? 0) + 1);
-  }
+  const { all, meta, matches, previous, pinned, folders, repeated, isArchived } = useMemo(
+    () => navigationRows(rows, data, q, !!archive),
+    [rows, data, q, archive],
+  );
+
   function show(t?: CodeSummary, p?: Project) {
     warn('');
     organize(t);
@@ -126,7 +117,6 @@ export function Navigation({
     }
   }
   function entry(s: CodeSummary) {
-    const repeated = (titleCount.get(JSON.stringify([s.repository, s.title])) ?? 0) > 1;
     const branch = s.branch.replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
     return (
       <div
@@ -150,7 +140,7 @@ export function Navigation({
             <i className={s.state} />
             <span className="task-repo">
               {s.repository}
-              {repeated && ' · ' + branch}
+              {repeated(s) && ' · ' + branch}
             </span>
             <span>{s.approval ? 'Approval' : s.question ? 'Question' : s.state}</span>
           </small>
@@ -164,11 +154,12 @@ export function Navigation({
     );
   }
   function project(p: Project) {
-    const children = matches.filter((s) => meta.get(s.id)?.projectId === p.id);
+    const children = folders.get(p.id) ?? [];
+    const open = !!q || (meta.get(id)?.projectId === p.id && !(p.pinned && meta.get(id)?.pinned));
     if (q && !children.length && !p.name.toLowerCase().includes(q)) return null;
     return (
       <div className="nav-group folder" key={p.id}>
-        <details open={!!q || (meta.get(id)?.projectId === p.id && !(p.pinned && meta.get(id)?.pinned))}>
+        <details open={open}>
           <summary
             onContextMenu={(event) => {
               event.preventDefault();
@@ -177,7 +168,11 @@ export function Navigation({
           >
             <FiFolder /> <span title={p.name}>{p.name}</span>
           </summary>
-          {children.length ? children.map(entry) : <small>Use a task’s menu to move it here.</small>}
+          {children.length ? (
+            <TaskRows key={q} rows={children} entry={entry} initiallyVisible={open} />
+          ) : (
+            <small>Use a task’s menu to move it here.</small>
+          )}
         </details>
         <button className="icon" title={'Manage ' + p.name} onClick={() => show(undefined, p)}>
           <FiMoreHorizontal />
@@ -188,13 +183,14 @@ export function Navigation({
   const item = task && meta.get(task.id);
   return (
     <div className="sessions">
+      {stale && <small role="status">Couldn’t refresh the task list. Retrying…</small>}
       {data && (
         <>
           <details open>
             <summary>Pinned</summary>
             {all.filter((p) => p.pinned).map(project)}
-            {matches.filter((t) => meta.get(t.id)?.pinned).map(entry)}
-            {!q && !matches.some((t) => meta.get(t.id)?.pinned) && !all.some((p) => p.pinned) && (
+            <TaskRows key={q} rows={pinned} entry={entry} />
+            {!q && !pinned.length && !all.some((p) => p.pinned) && (
               <small>Pin a task or project for quick access.</small>
             )}
           </details>
@@ -214,13 +210,13 @@ export function Navigation({
       )}
       <details open>
         <summary>Recents</summary>
-        {matches.map(entry)}
-        {!matches.length && <small>{q ? 'No matching tasks' : 'No recent tasks'}</small>}
+        <TaskRows key={q} rows={matches} entry={entry} />
+        {!matches.length && !stale && <small>{q ? 'No matching tasks' : 'No recent tasks'}</small>}
       </details>
       {!!previous.length && (
         <details key={q} open={!!q}>
           <summary>Archived · {previous.length}</summary>
-          {previous.map(entry)}
+          <TaskRows rows={previous} entry={entry} initiallyVisible={!!q} />
         </details>
       )}
       {error && !dialog.current?.open && <p role="alert">{error}</p>}
@@ -359,4 +355,4 @@ export function Navigation({
       </dialog>
     </div>
   );
-}
+});

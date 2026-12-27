@@ -102,8 +102,9 @@ export class VoiceQuestions {
     if (!question) return '';
     if (question.items) {
       const first = question.items.findIndex((item) => !resolved(item));
-      if (first < 0) return review(question.items);
-      this.position = first;
+      // Resume a completed group in review, just as after its last answer.
+      // Editing a saved draft requires selecting a question first.
+      this.position = first < 0 ? question.items.length : first;
     }
     return this.current(question);
   }

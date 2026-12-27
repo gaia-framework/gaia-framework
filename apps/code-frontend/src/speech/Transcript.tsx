@@ -4,6 +4,7 @@ import type { CallLine } from '@gaia-framework/code-preview-client';
 import { TurnText } from '@gaia-framework/code-preview-client/react';
 import { SpeechContext, VoiceActions } from './AnswerActions';
 import { isTaskStatus, transcriptGroups, transcriptText } from './mergeTranscript';
+import { needsLocalPaging, transcriptPage, type TranscriptPage } from './transcriptPage';
 
 type Props = {
   id: string;
@@ -27,9 +28,10 @@ function timestamp(at: string, showDate = false) {
 
 export const Transcript = memo(function Transcript({ id, active, incoming }: Props) {
   const sound = useContext(SpeechContext)!;
-  const [saved, update] = useState<{ messages: CallLine[]; before?: string; after?: string }>({
-    messages: [],
-  });
+  const [source, update] = useState<TranscriptPage>({ messages: [] });
+  const [refreshed, setRefreshed] = useState(false);
+  const [pagesBack, setPagesBack] = useState(0);
+  const saved = useMemo(() => transcriptPage(source, pagesBack), [source, pagesBack]);
   const [cursor, go] = useState<{ before: string } | { after: string }>();
   const [loading, setLoading] = useState(false);
   const [error, warn] = useState(false);
@@ -40,8 +42,10 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
 
   useEffect(() => {
     if (active) {
+      setRefreshed(false);
       go(undefined);
       browse(false);
+      setPagesBack(0);
     }
   }, [active]);
 
@@ -56,7 +60,9 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
       .then((page) => {
         if (!controller.signal.aborted) {
           if (cursor) loaded.current = 'before' in cursor ? 'before' : 'after';
+          setPagesBack(0);
           update(page);
+          setRefreshed(true);
           warn(false);
         }
       })
@@ -87,10 +93,25 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
     target?.scrollIntoView({ block: entry && earlier ? 'end' : 'start' });
   }, [saved]);
 
-  const groups = useMemo(
-    () => transcriptGroups(active ? [] : saved.messages, !active && saved.after ? [] : incoming),
-    [active, saved, incoming],
-  );
+  // Hangup can flush another recording and shift the paging boundary. Live
+  // captions are a fallback until the archive refreshes, never a second page.
+  const groups = useMemo(() => {
+    if (active) return transcriptGroups([], incoming);
+    return transcriptGroups(saved.messages, refreshed && saved.messages.length ? [] : incoming);
+  }, [active, saved, incoming, refreshed]);
+
+  // A replay can start while another page is in flight. Keep written-answer
+  // audio independent and stop only a recording that loses its controls.
+  const replay = useRef<string | undefined>(undefined);
+  const { playing, stop } = sound;
+  useLayoutEffect(() => {
+    if (playing && groups.some((lines) => lines.some((line) => line.id === playing))) {
+      replay.current = playing;
+      return;
+    }
+    if (playing && replay.current === playing) stop();
+    replay.current = undefined;
+  }, [groups, playing, stop]);
   const latest = incoming.at(-1);
   const live = active && latest ? groups.find((lines) => lines[0].callId === latest.callId) : undefined;
   const paged = !!(saved.before || saved.after);
@@ -99,6 +120,12 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
   function navigate(next?: typeof cursor) {
     if (sound.playing && groups.some((lines) => lines.some((line) => line.id === sound.playing))) {
       sound.stop();
+    }
+    if (needsLocalPaging(source)) {
+      const edge = next && ('before' in next ? 'before' : 'after');
+      loaded.current = edge;
+      setPagesBack((page) => (edge ? page + (edge === 'before' ? 1 : -1) : 0));
+      return;
     }
     go(next);
   }

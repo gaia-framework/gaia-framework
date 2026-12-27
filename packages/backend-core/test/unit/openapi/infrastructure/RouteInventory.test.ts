@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { load } from 'js-yaml';
 import { createGatewayDocument } from '../../../../../../apps/mcp-gateway/server.openapi.js';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -340,6 +341,8 @@ describe('HTTP route inventory', () => {
     assert.deepEqual(Object.keys(blobDocument.paths?.['/v1/blob/{enrollmentId}/{generation}/{container}'] ?? {}).sort(), ['get', 'head']);
     assert.deepEqual(Object.keys(blobDocument.paths?.['/v1/blob/{enrollmentId}/{generation}/{container}/{blob}'] ?? {}).sort(), ['delete', 'get', 'head', 'put']);
     assert.deepEqual(Object.keys(blobDocument.paths?.['/{container}/{blob}'] ?? {}).sort(), ['get', 'head', 'options']);
+    const workerContract = new URL('../../../../../../docs/proposals/gaia-code-worker.openapi.yaml', import.meta.url);
+    const codeWorker = load(readFileSync(workerContract, 'utf8')) as HttpApiContract;
     const expected = new Map<string, { count: number; paths: string[]; variants?: string[][] }>([
       ['/modules/workspaces/infrastructure/recovery/operator/azure/AzureBlobRecoveryWriter.ts', { count: 1, paths: [] }],
       ['/modules/workspaces/infrastructure/recovery/operator/authority/RecoveryColdMachineAuthority.ts', {
@@ -349,7 +352,7 @@ describe('HTTP route inventory', () => {
         ],
       }],
       ['/mcp-gateway/server.js', { count: 1, paths: Object.keys(createGatewayDocument('test').paths) }],
-      ['/infrastructure/code/CodeWorker.ts', { count: 1, paths: ['/draft-access','/workspace'] }], // Private mTLS API in docs/proposals/gaia-code-worker.openapi.yaml
+      ['/infrastructure/code/CodeWorker.ts', { count: 1, paths: Object.keys(codeWorker.paths).sort() }],
       ['/infrastructure/server/server.ts', { count: 2, paths: [] }], // These listeners delegate to the fully inventoried Express app.
       [
         '/infrastructure/server/startWorkerHealthServer.ts',

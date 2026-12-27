@@ -53,7 +53,7 @@ export class VoiceSession {
     if (this.closed) return;
     await this.unmute();
     if (this.closed) return;
-    const { id } = await this.api.start(target, choice);
+    const { id } = await this.api.start(target, choice, this.controller.signal);
     if (this.closed) {
       await this.api.stop(id).catch(() => undefined);
       return;

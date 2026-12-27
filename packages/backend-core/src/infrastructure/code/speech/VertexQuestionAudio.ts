@@ -1,8 +1,8 @@
 /** A quiet-boundary hint for socket rotation and Vertex's short-answer detector. */
-export function hasMicrophoneActivity(pcm: Buffer) {
+export function hasMicrophoneActivity(pcm: Buffer, threshold = 64) {
   let energy = 0;
   for (let i = 0; i + 1 < pcm.length; i += 2) energy += pcm.readInt16LE(i) ** 2;
-  return energy > (pcm.length / 2) * 64 ** 2;
+  return energy > (pcm.length / 2) * threshold ** 2;
 }
 
 // An open microphone can keep Vertex's detector waiting through a short

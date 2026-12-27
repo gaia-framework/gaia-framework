@@ -1,11 +1,51 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { navigationRows } from '../src/components/navigationRows.ts';
 import {
   endOf,
   extendWindow,
   refreshWindow,
   tailOf,
 } from '../../../packages/code-preview-client/src/history/turnWindow.ts';
+
+test('project search and pinning include deep matches while keeping archives version-aware', () => {
+  const rows = Array.from({ length: 10000 }, (_, index) => ({
+    id: String(index),
+    title: 'Release notes',
+    branch: 'gaia/' + index,
+    repository: 'App',
+    host: 'Managed',
+    state: 'review' as const,
+    model: 'test',
+    version: 2,
+    updatedAt: new Date(index * 1000).toISOString(),
+  }));
+  const organization = {
+    version: 1,
+    projects: [{ id: 'docs', name: 'Publishing', pinned: true }],
+    items: ['0', '75', '9000'].map((sessionId) => ({
+      sessionId,
+      projectId: 'docs',
+      pinned: true,
+      archivedVersion: sessionId === '75' ? 2 : 1,
+    })),
+  };
+
+  const full = navigationRows(rows, organization, '', true);
+  assert.equal(full.matches.length, 9999);
+  assert.deepEqual(full.previous, [rows[75]]);
+  assert.deepEqual(full.pinned, [rows[9000], rows[0]]);
+  assert.deepEqual(full.folders.get('docs'), full.pinned);
+  assert.equal(full.repeated(rows[0]), true);
+  assert.equal(rows[0].id, '0');
+
+  const project = navigationRows(rows, organization, 'publishing', false);
+  assert.deepEqual(project.matches, [rows[9000], rows[75], rows[0]]);
+  assert.deepEqual(project.previous, []);
+  const single = navigationRows(rows, organization, 'gaia/0', true);
+  assert.deepEqual(single.matches, [rows[0]]);
+  assert.equal(single.repeated(rows[0]), false);
+});
 
 test('reads every turn in a long legacy conversation without accumulating rendered rows', () => {
   const history = Array.from({ length: 100003 }, (_, i) => ({ prompt: String(i) }));

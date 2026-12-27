@@ -6,6 +6,35 @@ import { CodeSpeechClient } from '../../../packages/code-preview-client/src/spee
 import { VoiceSession } from '../src/speech/VoiceSession.ts';
 import { inputLevel } from '../src/speech/Microphone.ts';
 import { exchangeFrame } from '../src/speech/exchangeFrame.ts';
+import { transcriptPage } from '../src/speech/transcriptPage.ts';
+
+test('legacy voice archives stay navigable in both directions without rendering the whole call', () => {
+  const messages = Array.from({ length: 100003 }, (_, i) => ({
+    id: String(i),
+    speaker: 'user' as const,
+    text: 'Test',
+    at: '2026-01-01T00:00:00Z',
+  }));
+  let index = 0;
+  let end = messages.length;
+  while (end > 0) {
+    const page = transcriptPage({ messages }, index);
+    assert.equal(page.messages.length, Math.min(end, 80));
+    assert.equal(page.messages.at(-1), messages[end - 1]);
+    assert.equal(!!page.after, index > 0);
+    end -= page.messages.length;
+    assert.equal(!!page.before, end > 0);
+    index++;
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const page = transcriptPage({ messages }, i);
+    assert.equal(page.messages[0], messages[end]);
+    end += page.messages.length;
+  }
+  assert.equal(end, messages.length);
+  const server = { before: 'older', messages: messages.slice(-80) };
+  assert.equal(transcriptPage(server, 1), server);
+});
 
 test('a brief outage retries only the identical exchange, then clears the reconnect notice', async () => {
   const frame = { id: 'call', sequence: 17003, text: 'Code submit answers' };
@@ -403,4 +432,69 @@ test('replay requests the exact recorded answer, read aloud selects the saved tu
     { path: '/code/voice/replay', body: { sessionId: 's', id: 'clip' } },
     { path: '/code/speech/read', body: { sessionId: 's', turn: 8, part: 2, ...profile } },
   ]);
+});
+
+test('history and redial wait for the last recording to be saved on hangup', async () => {
+  const release = Promise.withResolvers<void>();
+  const paths: string[] = [];
+  const client = new CodeSpeechClient(async (path) => {
+    paths.push(path.split('?')[0]);
+    if (path.endsWith('/stop')) await release.promise;
+    return { messages: [], id: 'next' };
+  });
+  const signal = new AbortController().signal;
+  const stop = client.stop('last');
+  const history = client.history('task', signal);
+  const dial = client.start({ sessionId: 'task' }, choose(models));
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(paths, ['/code/voice/stop']);
+  release.resolve();
+  await Promise.all([stop, history, dial]);
+  assert.deepEqual(paths, ['/code/voice/stop', '/code/voice/history', '/code/voice/start']);
+});
+
+test('ending during setup closes the late call before redial without sending stale instructions', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const actions: string[] = [];
+  const client = new CodeSpeechClient(async (path, body) => {
+    if (path.endsWith('/stop')) {
+      actions.push('close ' + body.id);
+      return { closed: true };
+    }
+    actions.push('dial ' + body.sessionId);
+    started.resolve();
+    await release.promise;
+    return { id: body.sessionId };
+  });
+  const first = client.start({ sessionId: 'first' }, choose(models), controller.signal);
+  await started.promise;
+  controller.abort();
+  const stale = client.start({ sessionId: 'cancelled' }, choose(models), controller.signal);
+  const next = client.start({ sessionId: 'second' }, choose(models));
+  release.resolve();
+
+  await Promise.all([first, stale].map((p) => assert.rejects(p, { name: 'AbortError' })));
+  assert.equal((await next).id, 'second');
+  assert.deepEqual(actions, ['dial first', 'close first', 'dial second']);
+});
+
+test('a failed hangup releases the queue and cancelled history never requests another page', async () => {
+  const calls: string[] = [];
+  const client = new CodeSpeechClient(async (path) => {
+    calls.push(path);
+    if (path.endsWith('/stop')) throw new Error('Already closed');
+    return { messages: [] };
+  });
+  const controller = new AbortController();
+  const stop = client.stop('old');
+  const history = client.history('task', controller.signal);
+  controller.abort();
+
+  await assert.rejects(stop, /Already closed/);
+  await assert.rejects(history, { name: 'AbortError' });
+  await client.history('task', new AbortController().signal);
+  assert.deepEqual(calls, ['/code/voice/stop', '/code/voice/history?sessionId=task&limit=80']);
 });

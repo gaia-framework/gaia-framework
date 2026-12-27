@@ -408,7 +408,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               409,
             );
           }
-          send(host.journal.organization(owner, (id) => host.read(owner, id), post ? body : undefined));
+          send(
+            post
+              ? host.journal.organization(owner, (id) => host.read(owner, id), body)
+              : host.listProjects(owner),
+          );
           return;
         }
         if (path === '/sessions') {
@@ -431,19 +435,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           // A paired Code credential cannot probe private Assistant conversation bindings.
           requireCode(!token || req.query.origin === undefined, 'Chat binding requires Assistant', 403);
           const origin = req.query.origin === undefined ? undefined : field(req.query.origin, 100);
-          const page = host.journal.page(
-            owner,
-            req.query.cursor,
-            (s) => {
-              try {
-                host.authorize(s);
-                return true;
-              } catch {
-                return false;
-              }
-            },
-            origin,
-          );
+          const page = host.listSessions(owner, req.query.cursor, origin);
           send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
           return;
         }

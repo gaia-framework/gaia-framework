@@ -164,21 +164,20 @@ export class CodeSpeech {
         return { closed: true };
       }
       try {
-        const batch = call.exchange(body);
         const active = async () => {
           await recheck();
           requireCode(this.calls.get(device) === call && !call.closed, 'Call ended.', 410);
         };
-        await call.update(
-          active,
-          // A queued turn keeps the paired device verifier. Capturing active()
-          // here would revoke the job and retain call audio after hang-up.
-          verify,
-          (id) => this.host.read(owner, id),
-        );
-        await this.save(call);
-        if (call.task) batch.sessionId = call.task;
-        return batch;
+        return await call.exchangeOnce(body, async () => {
+          await call.update(
+            active,
+            // A queued turn keeps the paired device verifier. Capturing active()
+            // here would revoke the job and retain call audio after hang-up.
+            verify,
+            (id) => this.host.read(owner, id),
+          );
+          await this.save(call);
+        });
       } catch (error) {
         if (!(error instanceof CodeError) && this.calls.get(device) === call) this.disconnect(device);
         throw error;

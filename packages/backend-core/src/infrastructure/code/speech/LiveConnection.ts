@@ -5,6 +5,7 @@ import type { VoiceProviderEvent } from '../../../core/domain/ports/speech/Voice
 import type { ManagedCall } from './ManagedCall.js';
 import type { AudioConnection, AudioSink } from './CallEvents.js';
 import { AnswerPause } from './SpokenTurn.js';
+import { MuseQuestionAudio } from './MuseQuestionAudio.js';
 
 export function liveConnection(
   catalog: VoiceModelCatalogService,
@@ -24,6 +25,7 @@ export function liveConnection(
   let started = Date.now();
   let spokenAt: number | undefined;
   const answer = new AnswerPause(() => sink.questionCursor?.());
+  const questionAudio = model.provider === 'meta' ? new MuseQuestionAudio(sink) : undefined;
   type Speaker = keyof typeof text;
   const timers: Partial<Record<Speaker, ReturnType<typeof setTimeout>>> = {};
 
@@ -60,6 +62,7 @@ export function liveConnection(
   }
 
   function retire() {
+    questionAudio?.reset();
     clearTimeout(release);
     // Preserve already received words on hangup without dispatching a
     // command or approval that never reached its finalization boundary.
@@ -82,6 +85,7 @@ export function liveConnection(
           );
         break;
       case 'delegation':
+        questionAudio?.reset();
         if (external) {
           releaseRequest();
           request = event.id;
@@ -105,11 +109,13 @@ export function liveConnection(
         break;
       }
       case 'interrupted':
+        questionAudio?.reset();
         clearTimeout(timers.assistant);
         text.assistant = '';
         sink.interrupt();
         break;
       case 'transcript': {
+        questionAudio?.reset();
         const { speaker } = event;
         // Input captions may arrive after an answer. Use the first speech
         // offset, never the time the safety pause for delegation elapsed.
@@ -142,7 +148,13 @@ export function liveConnection(
       }
       case 'closed':
       case 'error':
-        if (event.type === 'error' && !event.fatal) return;
+        if (event.type === 'error' && !event.fatal) {
+          if (questionAudio && event.code === 'meta_live_transcription_failed') {
+            questionAudio.reset();
+            sink.missedSpeech?.();
+          }
+          return;
+        }
         if (event.transportLost && sink.transportLost && !text.user && !text.assistant && !request) {
           sink.transportLost();
           return;
@@ -170,10 +182,12 @@ export function liveConnection(
   );
   return {
     write(pcm) {
+      questionAudio?.observe(pcm);
       connection.appendAudio(pcm);
     },
     notify(message) {
       if (controller.signal.aborted) return;
+      questionAudio?.reset();
       if (external) {
         const id = request;
         request = null;

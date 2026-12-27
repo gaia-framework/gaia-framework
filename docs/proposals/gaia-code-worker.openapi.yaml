@@ -37,6 +37,46 @@ paths:
                   allowed: { const: true }
         '403':
           description: Access denied or unavailable
+  /guidance:
+    post:
+      operationId: readCodeGuidance
+      summary: Read or acknowledge steering for the authenticated worker's active run
+      description: |
+        Only the run worker invokes this operation. The cursor is the last sequence
+        saved in the durable continuation. An acknowledgement advances delivery
+        without requesting more messages.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, conversation, runId, after]
+              properties:
+                actor: { type: string, minLength: 1, maxLength: 512 }
+                conversation: { type: string, minLength: 1, maxLength: 512 }
+                runId: { type: string, minLength: 1, maxLength: 512 }
+                after: { type: integer, minimum: 0, maximum: 9007199254740991 }
+                acknowledgeOnly: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Ordered steering messages after the cursor, or an empty list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      required: [sequence, text]
+                      properties:
+                        sequence: { type: integer, minimum: 1 }
+                        text: { type: string }
+        '403':
+          description: Invalid request, access denied or guidance unavailable
   /workspace:
     post:
       operationId: executeCodeWorkspaceCall
@@ -56,7 +96,9 @@ paths:
                   type: object
                   required: [action, path, content, revision]
                   properties:
-                    action: { type: string, enum: [list, read, write, check, diff, report, debug] }
+                    action:
+                      type: string
+                      enum: [list, read, write, check, diff, ask, askGroup, pollAnswer, progress, report, debug]
                     path: { type: string }
                     content: { type: string }
                     revision: { type: string }

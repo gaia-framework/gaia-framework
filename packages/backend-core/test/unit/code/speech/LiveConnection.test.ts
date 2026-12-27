@@ -7,6 +7,67 @@ import type { ManagedCall } from '../../../../src/infrastructure/code/speech/Man
 import { liveConnection } from '../../../../src/infrastructure/code/speech/LiveConnection.js';
 
 describe('Live Code transcripts', () => {
+  it('hints once when Muse misses sustained speech after idle, without resending or guessing an answer', async () => {
+    const clock = sinon.useFakeTimers();
+    let cursor = 4;
+    const sink = {
+      ready: sinon.spy(),
+      sound: sinon.spy(),
+      transcript: sinon.spy(),
+      interrupt: sinon.spy(),
+      end: sinon.spy(),
+      missedSpeech: sinon.spy(),
+      questionCursor: () => cursor,
+    };
+    let emit!: (event: VoiceProviderEvent) => void;
+    const transport = { appendAudio: sinon.spy(), close: sinon.stub().resolves() };
+    const provider = {
+      connect(_: unknown, receive: typeof emit) {
+        emit = receive;
+        return transport;
+      },
+    };
+    const catalog = { resolveLive: () => ({ provider }) } as unknown as VoiceModelCatalogService;
+    const model = { provider: 'meta', providerModel: 'test' } as VoiceModel;
+    const connection = liveConnection(catalog, model, 'voice', 'instructions', sink);
+    const voiced = Buffer.alloc(4800, 12);
+    const speak = () => {
+      for (let i = 0; i < 4; i++) connection.write(voiced);
+    };
+
+    try {
+      await clock.tickAsync(90_000);
+      connection.write(voiced);
+      connection.write(Buffer.alloc(4800));
+      await clock.tickAsync(70_000);
+      sinon.assert.notCalled(sink.missedSpeech);
+
+      speak();
+      await clock.tickAsync(7999);
+      sinon.assert.notCalled(sink.missedSpeech);
+      await clock.tickAsync(1);
+      sinon.assert.calledOnce(sink.missedSpeech);
+      sinon.assert.callCount(transport.appendAudio, 6);
+      sinon.assert.notCalled(sink.transcript);
+
+      await clock.tickAsync(90_000);
+      speak();
+      cursor++;
+      await clock.tickAsync(90_000);
+      speak();
+      emit({ type: 'interrupted' });
+      await clock.tickAsync(90_000);
+      speak();
+      connection.close();
+      await clock.tickAsync(90_000);
+      sinon.assert.calledOnce(sink.missedSpeech);
+      sinon.assert.notCalled(sink.transcript);
+    } finally {
+      connection.close();
+      clock.restore();
+    }
+  });
+
   it('holds input until media readiness and never treats a provider callback as a command', async () => {
     const clock = sinon.useFakeTimers();
     const sink = {

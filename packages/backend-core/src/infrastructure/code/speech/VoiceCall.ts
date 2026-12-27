@@ -27,6 +27,7 @@ const exchangesPerMinute = 1000;
 
 type Frame = { sequence: number; pcm?: string; text?: string };
 type Batch = { sessionId?: string; ready: boolean; closed: boolean; events: CallEvent[] };
+type AcceptedFrame = { sequence: number; fingerprint: string; response: Batch; completion?: Promise<Batch> };
 export type Recording = { message: ClipMessage; pcm?: Buffer };
 
 export class VoiceCall implements AudioSink {
@@ -37,7 +38,7 @@ export class VoiceCall implements AudioSink {
   private pending: CallEvent[] = [];
   private buffered = 0;
   private readonly recording = new ReplyAudio();
-  private previous?: { sequence: number; fingerprint: string; response: Batch };
+  private previous?: AcceptedFrame;
   private commands: Array<{
     id: string;
     text: string;
@@ -258,6 +259,20 @@ export class VoiceCall implements AudioSink {
   }
 
   exchange(frame: Frame): Batch {
+    return this.accept(frame).response;
+  }
+
+  exchangeOnce(frame: Frame, finish: () => Promise<void>): Promise<Batch> {
+    // Charge and validate every retry, but share the whole operation, including the first task ID.
+    const accepted = this.accept(frame);
+    accepted.completion ??= finish().then(() => {
+      const { response } = accepted;
+      return this.task ? { ...response, sessionId: this.task } : response;
+    });
+    return accepted.completion;
+  }
+
+  private accept(frame: Frame): AcceptedFrame {
     const now = performance.now();
     if (now - this.exchangeWindow >= 60_000) {
       this.exchangeWindow = now;
@@ -274,7 +289,7 @@ export class VoiceCall implements AudioSink {
       .digest('hex');
     if (last && last.sequence === sequence) {
       requireCode(last.fingerprint === fingerprint, 'Call frame changed.', 409);
-      return last.response;
+      return last;
     }
     requireCode(sequence === (last ? last.sequence + 1 : 0), 'Call is out of sequence.', 409);
     requireCode(!(pcm !== undefined && text !== undefined));
@@ -308,7 +323,7 @@ export class VoiceCall implements AudioSink {
     this.buffered = 0;
     // Keep only the last response to recover a lost HTTP acknowledgement.
     this.previous = { sequence, fingerprint, response };
-    return response;
+    return this.previous;
   }
 
   dispose() {

@@ -36,6 +36,7 @@ type Read = <T>(path: string, body?: object, options?: { signal?: AbortSignal })
 
 export class CodeSpeechClient {
   private readonly read: Read;
+  private transition: Promise<void> = Promise.resolve();
 
   constructor(read: Read) {
     this.read = read;
@@ -49,8 +50,33 @@ export class CodeSpeechClient {
     return this.read<SpeechClip>('/code/speech/read', { sessionId, turn, part, ...choice }, { signal });
   }
 
-  start(target: { sessionId: string } | { newTask: VoiceTarget }, choice: VoiceChoice) {
-    return this.read<{ id: string }>('/code/voice/start', { ...target, ...choice, delegate: true });
+  // A paired client owns one call. Only setup and teardown share this queue.
+  // Microphone frames and playback must never wait behind a history request.
+  private serialize<T>(run: () => Promise<T>) {
+    const result = this.transition.then(run);
+    this.transition = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  start(target: { sessionId: string } | { newTask: VoiceTarget }, choice: VoiceChoice, signal?: AbortSignal) {
+    return this.serialize(async () => {
+      signal?.throwIfAborted();
+      // Let a dispatched start return its handle even if the caller hangs up.
+      // Otherwise the abandoned call can block a rapid redial.
+      const result = await this.read<{ id: string }>(
+        '/code/voice/start',
+        { ...target, ...choice, delegate: true },
+        { signal: AbortSignal.timeout(30_000) },
+      );
+      if (signal?.aborted) {
+        await this.end(result.id).catch(() => undefined);
+        signal.throwIfAborted();
+      }
+      return result;
+    });
   }
 
   exchange(frame: { id: string; sequence: number; pcm?: string; text?: string }, signal: AbortSignal) {
@@ -58,10 +84,21 @@ export class CodeSpeechClient {
   }
 
   stop(id: string) {
-    return this.read<{ closed: boolean }>('/code/voice/stop', { id });
+    return this.serialize(() => this.end(id));
   }
 
-  history(session: string, signal: AbortSignal, position?: { before: string } | { after: string }) {
+  private end(id: string) {
+    return this.read<{ closed: boolean }>(
+      '/code/voice/stop',
+      { id },
+      { signal: AbortSignal.timeout(10_000) },
+    );
+  }
+
+  async history(session: string, signal: AbortSignal, position?: { before: string } | { after: string }) {
+    // The server can save the final transcript and recording during stop.
+    await this.transition;
+    signal.throwIfAborted();
     const query = new URLSearchParams({ sessionId: session, limit: '80', ...position });
     return this.read<{ messages: CallLine[]; before?: string; after?: string }>(
       '/code/voice/history?' + query,

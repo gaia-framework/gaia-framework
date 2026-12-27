@@ -85,6 +85,7 @@ import './review.css';
 import './conversation.css';
 import { Stats, Changes } from './components/Changes';
 import { Navigation } from './components/Navigation';
+import { useTaskList } from './components/useTaskList';
 import { CheckReports, Tabs, SideChat, type Pane } from './components/Panels';
 
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
@@ -111,8 +112,7 @@ function Studio({
   const [merging, merge] = useState(false);
   const [linked, showLinked] = useState(false);
   const [routines, showRoutines] = useState(false);
-  const [caps, setCaps] = useState<CodeCapabilities | null>(),
-    [rows, list] = useState<CodeSummary[]>([]);
+  const [caps, setCaps] = useState<CodeCapabilities | null>();
   const [id, select] = useState(
     new URLSearchParams(location.search).get('session') ?? sessionStorage.getItem('code-selection') ?? '',
   );
@@ -189,6 +189,13 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const selected = session?.id === id ? session : undefined;
+  const { rows, navigation, stale } = useTaskList(
+    api,
+    caps ? (caps.draftScope ?? '') : undefined,
+    reload,
+    id,
+    selected,
+  );
   const conversation = useRef<HTMLElement>(null);
   const workspaceOnly = !!pane && !!selected && (stacked || full);
   const conversationCovered = drawerOpen || workspaceOnly;
@@ -390,40 +397,45 @@ function Studio({
     type((draft) => (draft === sent.prompt ? '' : draft));
     warn((old) => (old === guidanceWarning ? '' : old));
   }, [selected]);
-  const refreshNow = () => refresh((n) => n + 1);
-  function pick(next: string, followVoice = false) {
-    if (busy && !followVoice) return;
-    if (next === id && next) {
+  const refreshNow = useCallback(() => refresh((n) => n + 1), []);
+  const hasDraft = !!(dirty || prompt);
+  const pick = useCallback(
+    (next: string, followVoice = false) => {
+      if (busy && !followVoice) return;
+      if (next === id && next) {
+        if (innerWidth < 1150) nav(false);
+        return;
+      }
+      if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
+      setAccess(undefined);
+      taskRequest.current = undefined;
+      setRecoveryNotice('');
+      sessionStorage.setItem('code-selection', next);
+      history.replaceState(null, '', next ? '?session=' + encodeURIComponent(next) : location.pathname);
+      focus(false);
+      setFragment(undefined);
+      setLaunchPage(undefined);
+      setBrowserLease(undefined);
+      pending.current = undefined;
+      steeringPost.current?.abort();
+      guidance.current = undefined;
+      anchor(undefined);
+      chooseTurn(undefined);
+      select(next);
+      setSession(undefined);
+      if (!followVoice) type('');
+      edit(undefined);
+
+      cmd('');
+      result('');
+      warn('');
+
       if (innerWidth < 1150) nav(false);
-      return;
-    }
-    if (!followVoice && (dirty || prompt) && !window.confirm('Discard the unsaved draft?')) return;
-    setAccess(undefined);
-    taskRequest.current = undefined;
-    setRecoveryNotice('');
-    sessionStorage.setItem('code-selection', next);
-    history.replaceState(null, '', next ? '?session=' + encodeURIComponent(next) : location.pathname);
-    focus(false);
-    setFragment(undefined);
-    setLaunchPage(undefined);
-    setBrowserLease(undefined);
-    pending.current = undefined;
-    steeringPost.current?.abort();
-    guidance.current = undefined;
-    anchor(undefined);
-    chooseTurn(undefined);
-    select(next);
-    setSession(undefined);
-    if (!followVoice) type('');
-    edit(undefined);
+      show(innerWidth >= 1000 && next ? 'Changes' : undefined);
+    },
+    [busy, id, hasDraft, edit],
+  );
 
-    cmd('');
-    result('');
-    warn('');
-
-    if (innerWidth < 1150) nav(false);
-    show(innerWidth >= 1000 && next ? 'Changes' : undefined);
-  }
   function accept(s: CodeSession) {
     setSession((prev) => (prev?.id === s.id && prev.version >= s.version ? prev : s));
   }
@@ -438,7 +450,6 @@ function Studio({
         if (abort.signal.aborted) return;
         setCaps(c);
         if (!c) {
-          list([]);
           setSession(undefined);
           edit(undefined);
           result('');
@@ -495,18 +506,14 @@ function Studio({
               : (c.model ?? ''),
         );
         choose((old) => (c.targets.some((t) => t.id === old) ? old : (c.targets[0]?.id ?? '')));
-        const [all, item] = await Promise.all([
-          api.list(options),
-          id
-            ? api.get(id, options).catch((e) => {
-                if (e.status === 404 || e.status === 403) return undefined;
-                throw e;
-              })
-            : undefined,
-        ]);
+        const item = id
+          ? await api.get(id, options).catch((e) => {
+              if (e.status === 404 || e.status === 403) return undefined;
+              throw e;
+            })
+          : undefined;
         if (abort.signal.aborted) return;
         warn((old) => (old.includes('offline') ? '' : old));
-        list(all);
         if (item) accept(item);
         else if (id) {
           select('');
@@ -546,7 +553,7 @@ function Studio({
       window.removeEventListener('online', reconnect);
       document.removeEventListener('visibilitychange', reconnect);
     };
-  }, [api, id, reload, edit, drafts, restore, restoreEffort]);
+  }, [api, id, reload, edit, drafts, restore, restoreEffort, refreshNow]);
   const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
   const openingFile = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => openingFile.current?.abort(), [id]);
@@ -950,9 +957,8 @@ function Studio({
               archive={caps?.archive}
               canRename={caps?.renameSessions}
               refresh={refreshNow}
-              rows={rows.map((row) =>
-                selected?.id === row.id && selected.version > row.version ? selected : row,
-              )}
+              rows={navigation}
+              stale={stale}
               search={search}
               id={id}
               busy={busy}

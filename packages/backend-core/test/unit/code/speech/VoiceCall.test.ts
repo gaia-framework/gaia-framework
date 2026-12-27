@@ -135,6 +135,22 @@ describe('Code voice exchange', () => {
     }
   });
 
+  it('shares a failed completion with a concurrent retry without resending input', async () => {
+    const device = connect();
+    call.ready();
+    const frame = { sequence: 0, pcm: 'AAA=' };
+    const failure = new Error('Archive unavailable');
+    const finish = sinon.stub().rejects(failure);
+    const first = call.exchangeOnce(frame, finish);
+    const retry = call.exchangeOnce(frame, finish);
+    await Promise.all([
+      assert.rejects(first, (error) => error === failure),
+      assert.rejects(retry, (error) => error === failure),
+    ]);
+    sinon.assert.calledOnce(finish);
+    sinon.assert.calledOnce(device.write);
+  });
+
   it('replays a lost response without resending audio or consuming newer events', () => {
     const device = connect();
     const pcm = Buffer.alloc(24_000, 7);

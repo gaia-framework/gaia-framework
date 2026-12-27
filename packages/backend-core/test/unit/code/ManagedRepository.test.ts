@@ -124,6 +124,117 @@ describe('Managed Code session', function () {
     return host;
   }
 
+  describe('Listing managed Code sessions', () => {
+    let host: CodeHost;
+    let configReads: number;
+    beforeEach(() => {
+      host = conversationHost();
+      const read = host.config.bind(host);
+      configReads = 0;
+      host.config = () => {
+        configReads++;
+        return read();
+      };
+    });
+    afterEach(() => host.journal.close());
+
+    it('reads configuration once per page including lookahead and refreshes it for the next cursor', () => {
+      const config = host.config();
+      configReads = 0;
+      const insert = host.journal.db.prepare('INSERT INTO jobs VALUES(?,?,?,?)');
+      for (let i = 0; i < 101; i++) {
+        const task = { ...row, id: 'session-' + i, origin: 'chat' };
+        insert.run(task.id, row.owner, row.updatedAt, JSON.stringify(task));
+      }
+      const page = host.listSessions(row.owner, undefined, 'chat');
+      assert.equal(page.sessions.length, 100);
+      assert.ok(page.next);
+      assert.equal(configReads, 1);
+      assert.equal(host.listSessions(row.owner, page.next, 'chat').sessions.length, 1);
+      assert.equal(configReads, 2);
+      config.targets[0].branch = 'changed';
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify(config));
+      assert.deepEqual(host.listSessions(row.owner, page.next, 'chat').sessions, []);
+      assert.equal(configReads, 3);
+    });
+
+    it('applies owner, target, policy and model restrictions to every result', () => {
+      const config = host.config();
+      const other = { ...config.targets[0], id: 'other', users: ['bob'] };
+      config.targets.push(other);
+      config.models = ['second'];
+      const path = join(dir, 'settings.json');
+      writeFileSync(path, JSON.stringify(config));
+      host.journal.save({ ...row, id: 'other-owner', owner: 'bob' });
+      const mismatched = { ...row, id: 'mismatched', owner: 'bob' };
+      host.journal.db
+        .prepare('INSERT INTO jobs VALUES(?,?,?,?)')
+        .run(mismatched.id, row.owner, row.updatedAt, JSON.stringify(mismatched));
+      host.journal.save({
+        ...row,
+        id: 'other-target',
+        targetId: other.id,
+        policy: digest(JSON.stringify([config.model, config.image, other])),
+      });
+      host.journal.save({ ...row, id: 'stale', policy: 'old' });
+      host.journal.save({ ...row, id: 'second', model: 'second' });
+      host.journal.save({ ...row, id: 'unavailable', model: 'removed' });
+      const ids = () =>
+        host
+          .listSessions(row.owner, undefined)
+          .sessions.map((task) => task.id)
+          .sort();
+      assert.deepEqual(ids(), [row.id, 'second']);
+      config.models = [];
+      writeFileSync(path, JSON.stringify(config));
+      assert.deepEqual(ids(), [row.id]);
+      config.models = [' '];
+      writeFileSync(path, JSON.stringify(config));
+      assert.deepEqual(ids(), []);
+      assert.throws(() => host.models(), { status: 403, message: 'Invalid model configuration' });
+    });
+
+    it('shares checks across project items and review groups only for the current read', () => {
+      const second = { ...row, id: 'second' };
+      host.journal.save(second);
+      const ids = [row.id, second.id];
+      const receipts = ids.map((sessionId) => ({
+        sessionId,
+        version: 1,
+        revision: 'a',
+        requestId: sessionId,
+      }));
+      const state: Organization = {
+        version: 1,
+        projects: [],
+        items: ids.map((sessionId) => ({ sessionId, pinned: true })),
+        linkedChecks: receipts,
+        checkBatch: receipts,
+      };
+      host.journal.db.prepare('INSERT INTO organizations VALUES(?,?)').run(row.owner, JSON.stringify(state));
+      const get = host.journal.get.bind(host.journal);
+      let sessionReads = 0;
+      host.journal.get = (owner, id) => {
+        sessionReads++;
+        return get(owner, id);
+      };
+      assert.deepEqual(host.listProjects(row.owner), state);
+      assert.equal(configReads, 1);
+      assert.equal(sessionReads, 2);
+      second.policy = 'changed';
+      host.journal.save(second);
+      const refreshed = host.listProjects(row.owner);
+      assert.equal(configReads, 2);
+      assert.deepEqual(refreshed.items, [state.items[0]]);
+      assert.equal(refreshed.linkedChecks, undefined);
+      assert.equal(refreshed.checkBatch, undefined);
+      const config = host.config();
+      config.targets[0].users = ['bob'];
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify(config));
+      assert.deepEqual(host.listProjects(row.owner).items, []);
+    });
+  });
+
   describe('Steering a running Code task', () => {
     const scope = { actor: 'actor', runId: 'run', conversation: 'chat', after: 0 };
     const request = { requestId: 'note', attempt: 'first', prompt: 'Check the mobile layout too.' };
@@ -749,6 +860,15 @@ describe('Managed Code session', function () {
       assert.match(await say('Code skip question'), /Question 3 of 3/);
       assert.match(await say('Code answer calendar.test.ts'), /submit answers/);
       assert.match(await say('Repeat the question?'), /No unanswered question selected/);
+
+      call = new VoiceDelegation(host, 'alice', row.id);
+      const review = call.observe(read());
+      assert.match(review, /Voice drafts.*1\. Local/);
+      assert.equal(await say('Code repeat question'), review);
+      assert.equal(await say('Code skip question'), review);
+      assert.equal(await say('Code answer Unexpected'), review);
+      assert.equal(read().question?.items?.[0].draft, 'Local');
+
       assert.match(await say('Code question one'), /Question 1 of 3/);
       assert.match(await say('Code answer Event'), /1. Event/);
       assert.match(await say('Code review answers'), /2. Skipped/);

@@ -81,6 +81,18 @@ type SessionConsent = {
 type Input = Record<string, unknown>;
 
 const policy = (config: Config, grant: Grant) => digest(JSON.stringify([config.model, config.image, grant]));
+const grantsFor = (config: Config, owner: string) => config.targets.filter((g) => g.users.includes(owner));
+
+function configuredModels(config: Config) {
+  if (
+    config.models !== undefined &&
+    (!Array.isArray(config.models) ||
+      !config.models.every((m) => typeof m === 'string' && m.trim() === m && m.length > 0 && m.length <= 160))
+  )
+    return undefined;
+  return new Set([config.model, ...(config.models ?? [])]);
+}
+
 const instructions =
   'You are the GAIA coding agent. Use code_workspace on this isolated checkout. ' +
   'For every code_workspace call include action, path, content and revision. Use empty strings for unused fields. ' +
@@ -219,17 +231,9 @@ export class CodeHost {
   }
 
   models() {
-    const config = this.config();
-    requireCode(
-      config.models === undefined ||
-        (Array.isArray(config.models) &&
-          config.models.every(
-            (m) => typeof m === 'string' && m.trim() === m && m.length > 0 && m.length <= 160,
-          )),
-      'Invalid model configuration',
-      403,
-    );
-    return [...new Set([config.model, ...(config.models ?? [])])];
+    const models = configuredModels(this.config());
+    requireCode(models, 'Invalid model configuration', 403);
+    return [...models];
   }
 
   extensions(owner: string) {
@@ -249,7 +253,7 @@ export class CodeHost {
   }
 
   grants(owner: string) {
-    return this.config().targets.filter((g) => g.users.includes(owner));
+    return grantsFor(this.config(), owner);
   }
 
   grant(owner: string, target: string) {
@@ -280,6 +284,36 @@ export class CodeHost {
     const row = this.journal.get(owner, id);
     this.authorize(row);
     return row;
+  }
+
+  // Keep the snapshot inside a single synchronous journal scan. Every page
+  // and project refresh must see fresh grants, models and repository policies.
+  private listingAccess(owner: string) {
+    const config = this.config();
+    const models = configuredModels(config);
+    const grants = new Map(grantsFor(config, owner).map((grant) => [grant.id, { grant, policy: '' }]));
+    return (row: Task) => {
+      this.coordinator?.assertActive();
+      if (row.owner !== owner || !models?.has(row.model)) return false;
+      const entry = grants.get(row.targetId);
+      if (!entry) return false;
+      entry.policy ||= policy(config, entry.grant);
+      return entry.policy === row.policy;
+    };
+  }
+
+  listSessions(owner: string, cursor: unknown, origin?: string) {
+    return this.journal.page(owner, cursor, this.listingAccess(owner), origin);
+  }
+
+  listProjects(owner: string) {
+    const visible = this.listingAccess(owner);
+    const checked = new Set<string>();
+    return this.journal.organization(owner, (id) => {
+      if (checked.has(id)) return;
+      requireCode(visible(this.journal.get(owner, id)), 'Session unavailable', 404);
+      checked.add(id);
+    });
   }
 
   sessionTools(grant: Grant) {

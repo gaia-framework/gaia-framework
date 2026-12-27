@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers/promises';
 import type { Request, Response } from 'express';
 import sinon from 'sinon';
 import type { CodeHost } from '../../../../src/infrastructure/code/CodeHost.js';
@@ -9,7 +10,7 @@ import {
   needsCodeReadback,
 } from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
 import { VoiceCall } from '../../../../src/infrastructure/code/speech/VoiceCall.js';
-import { VoiceDelegation } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
+import { VoiceDelegation, voiceTarget } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 
 describe('Code voice delegation instructions', () => {
@@ -33,6 +34,114 @@ describe('Code voice delegation instructions', () => {
     const instructions = callInstructions(undefined, true, true);
     assert.match(instructions, /call gaia_task immediately/);
     assert.match(instructions, /confirm instruction and cancel instruction/);
+  });
+});
+
+function gate() {
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { waiting, release };
+}
+
+describe('Code speech retries', () => {
+  it('shares first-task creation and archival before acknowledging any identical frame', async () => {
+    const db = new DatabaseSync(':memory:');
+    const lifetime = new AbortController();
+    const owner = 'owner';
+    const device = 'paired-device';
+    const id = 'new-task';
+    const creating = gate();
+    const created = gate();
+    const saving = gate();
+    const saved = gate();
+    const mutate = sinon.stub().callsFake(async () => {
+      creating.release();
+      await created.waiting;
+      return { id };
+    });
+    const write = sinon.stub().callsFake(async (work: () => Promise<unknown>) => {
+      if (mutate.called) {
+        saving.release();
+        await saved.waiting;
+      }
+      return work();
+    });
+    const requests: Promise<unknown>[] = [];
+    try {
+      db.exec('CREATE TABLE jobs(id TEXT PRIMARY KEY, owner TEXT NOT NULL)');
+      db.prepare('INSERT INTO jobs VALUES (?, ?)').run(id, owner);
+      const host = {
+        lifetimeSignal: lifetime.signal,
+        journal: { db },
+        config: () => ({ speech: true }),
+        grant: () => ({ local: false }),
+        models: () => ['coder'],
+        read: () => ({ id, owner, state: 'running', history: [] }),
+        write,
+        mutate,
+      } as unknown as CodeHost;
+      const speech = new CodeSpeech(host);
+      const target = voiceTarget(host, owner, { targetId: 'target', model: 'coder' });
+      const bridge = new VoiceDelegation(host, owner, undefined, target);
+      const call = new VoiceCall(owner, device, undefined, () => speech.disconnect(device), bridge);
+      const transport = { write: sinon.spy(), close: sinon.spy(), notify: sinon.spy() };
+      speech['calls'].set(device, call);
+      call.attach(transport);
+      call.ready();
+      call.transcript('user', 'Code task, run the tests.');
+      const recheck = sinon.stub().resolves();
+      const exchange = (pcm = 'AAA=', account = owner) =>
+        speech.handle({
+          owner: account,
+          device,
+          path: '/voice/exchange',
+          recheck,
+          verify: sinon.stub().resolves(),
+          req: { method: 'POST', body: { id: call.id, sequence: 0, pcm } } as Request,
+          res: {} as Response,
+        });
+      let delivered = 0;
+      const send = () => {
+        const request = exchange().then((batch) => {
+          delivered++;
+          return batch;
+        });
+        requests.push(request);
+      };
+      send();
+      await creating.waiting;
+      send();
+      await assert.rejects(exchange('AQI='), { status: 409 });
+      await assert.rejects(exchange('AAA=', 'other'), { status: 410 });
+      await setImmediate();
+      assert.equal(delivered, 0, 'a retry returned before task creation');
+      created.release();
+      await saving.waiting;
+      send();
+      await setImmediate();
+      assert.equal(delivered, 0, 'a retry returned before archival');
+      saved.release();
+      const batches = await Promise.all(requests);
+      assert.equal(delivered, 3);
+      assert.ok(batches.every((batch) => batch === batches[0]));
+      assert.equal((batches[0] as { sessionId?: string }).sessionId, id);
+      call.transcript('user', 'Code task, run a second check.');
+      assert.deepEqual(await exchange(), batches[0]);
+      sinon.assert.calledOnce(transport.write);
+      sinon.assert.calledOnce(transport.notify);
+      sinon.assert.calledOnce(mutate);
+      sinon.assert.calledOnce(recheck);
+      sinon.assert.calledTwice(write);
+      assert.equal(speech['archive'].history(owner, id).messages.length, 2);
+    } finally {
+      created.release();
+      saved.release();
+      await Promise.allSettled(requests);
+      lifetime.abort();
+      db.close();
+    }
   });
 });
 
