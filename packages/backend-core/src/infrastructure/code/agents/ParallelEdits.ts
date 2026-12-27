@@ -147,6 +147,13 @@ export class ParallelEdits {
     });
   }
 
+  hasApplied(path: string) {
+    for (const workspace of this.workers.values()) {
+      if (workspace.changes.get(path)?.state === 'applied') return true;
+    }
+    return false;
+  }
+
   pending(path: string) {
     return Array.from(this.workers, ([id, workspace]) => ({ id, item: workspace.changes.get(path) }))
       .filter(({ item }) => item?.state === 'pending');

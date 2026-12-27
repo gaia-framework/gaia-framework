@@ -74,6 +74,7 @@ type Job = {
   cancellation?: Promise<boolean>;
   workspaceTail?: Promise<void>;
   edits?: ParallelEdits | SharedEdits;
+  leadReadsAfterApply?: Map<string, string>;
   evidence?: { revision: string; check: Awaited<ReturnType<Repository['check']>> };
   summary?: string;
   side?: boolean;
@@ -581,6 +582,9 @@ export class CodeHost {
     await this.validateJob(job);
     const result = await job.edits.review(id);
     await this.validateJob(job);
+    if (result.changes.length && result.changes.every(change => change.state === 'applied')) {
+      return { ...result, next: 'All changes are already in the task. Skip import and continue reviewing or testing.' };
+    }
     return result;
   });
 
@@ -785,11 +789,27 @@ export class CodeHost {
         requireCode(controller === job.debug, 'Debugger permission revoked', 403);
         return result;
       }
-      if (action === 'list') return (await repo.page({ session: row.id, q: path, limit: 300 })).files;
+      if (action === 'list') {
+        const { files } = await repo.page({ session: row.id, q: path, limit: 300 });
+        if (files.length) return files;
+
+        // A bare empty array led to repeated identical searches in live runs.
+        // Distinguish a completed search with no matches from a missing result.
+        return {
+          files,
+          next: 'No matching files. Do not repeat this search. ' +
+            (job.edits
+              ? 'For requested new files, assign the workers now. They can create files with revision "new".'
+              : 'For an existing file, try a different query or ask the user to confirm its name.'),
+        };
+      }
       if (action === 'read') {
         try {
           const file = await repo.file(path, job.abort.signal);
           await job.edits?.share(path, file.revision, file.content);
+          if (job.edits?.hasApplied(path)) {
+            (job.leadReadsAfterApply ??= new Map()).set(path, file.revision);
+          }
           return file;
         } catch (error) {
           // A misspelled or dictated name is recoverable. Never substitute a
@@ -810,6 +830,16 @@ export class CodeHost {
         job.debug?.close();
         if (job.edits && typeof revision === 'string') {
           const pending = job.edits.pending(path);
+          // A guessed import ID must never turn into an ordinary write of
+          // empty content. A later intentional edit needs a fresh lead read.
+          if (!pending.length && job.edits.hasApplied(path) &&
+            (revision === 'new' || job.leadReadsAfterApply?.get(path) !== revision)) {
+            failed = true;
+            return {
+              saved: false,
+              next: 'A worker already applied this file. Skip import. Check the diff. Read it first if further edits are needed.',
+            };
+          }
           const importing = revision.startsWith('agent:') || revision.startsWith('proposal:');
           if ((importing || (pending.length && content === '')) &&
             (content !== '' || !pending.some(({ item }) => item?.receipt === revision))) {
@@ -837,6 +867,7 @@ export class CodeHost {
         const before = revision === 'new' ? '' : (await repo.file(path, job.abort.signal)).content;
         job.abort.signal.throwIfAborted();
         await repo.edit(path, content, revision);
+        job.leadReadsAfterApply?.delete(path);
         row.review = undefined;
         trace?.edited(before, content);
         return { saved: true };

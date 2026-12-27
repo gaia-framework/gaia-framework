@@ -65,8 +65,11 @@ describe('Code agent workspaces', function () {
     assert.equal(first.additions, 1);
     await assert.rejects(edits.apply('two.md', first.applyRevision!, validate));
     await assert.rejects(edits.apply('one.md', first.applyRevision!, async () => { throw Error('revoked'); }));
+    assert.equal(edits.hasApplied('one.md'), false);
     assert.equal(await repo.tree(), base);
     await edits.apply('one.md', first.applyRevision!, validate);
+    assert.equal(edits.hasApplied('one.md'), true);
+    assert.equal(edits.hasApplied('two.md'), false);
     await assert.rejects(edits.apply('one.md', first.applyRevision!, validate));
     assert.equal((await repo.file('one.md')).content, 'First\n');
     await edits.close();

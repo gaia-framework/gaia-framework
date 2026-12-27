@@ -20,8 +20,9 @@ export function delegationInstructions(
     (editing
       ? 'For independent edits, read each existing file with code_workspace before assigning it. Workers can read ' +
         'those files and use code_agent_draft. Assign distinct paths in parallel. ' +
+        'For new files, assign workers directly without searching for files that do not exist yet. ' +
         (workspace === 'shared'
-          ? 'Workers edit this same task workspace. Direct changes are already applied. Gated writes return proposals. '
+          ? 'Workers edit this same task workspace. Never write an applied file again. Gated writes return proposals. '
           : 'Each worker drafts in a separate Git worktree. ') +
         'After waiting, ALWAYS call code_agent_changes for each editing worker. A worker cannot supply applyRevision. ' +
         'Never import applied files again. ' +

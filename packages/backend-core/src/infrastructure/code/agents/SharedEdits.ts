@@ -144,6 +144,13 @@ export class SharedEdits {
     return { conflict: false, created: base === 'new', before, after: content } as const;
   }
 
+  hasApplied(path: string) {
+    for (const files of this.workers.values()) {
+      if (files.get(path)?.state === 'applied') return true;
+    }
+    return false;
+  }
+
   pending(path: string) {
     return Array.from(this.workers, ([id, files]) => ({ id, item: files.get(path)?.pending }))
       .filter(({ item }) => !!item);

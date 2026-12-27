@@ -1,5 +1,6 @@
 import { approvedExtensions } from '../../../src/modules/code/domain/Extensions.js';
 import { startActivity } from '../../../src/modules/code/domain/Activity.js';
+import { SharedEdits } from '../../../src/infrastructure/code/agents/SharedEdits.js';
 import { codeDelegation } from '../../../src/infrastructure/code/CodeDelegation.js';
 import {
   accessPolicy,
@@ -497,6 +498,59 @@ describe('Managed Code session', function () {
       assert.equal(task.history.length, 1);
       assert.deepEqual(task.history[0].clarifications, [{ question: 'Format?' }]);
     } finally {
+      host.journal.close();
+    }
+  });
+
+  it('guides the lead past empty searches and rejects a duplicate worker create without replaying the write', async () => {
+    const host = conversationHost();
+    Object.assign(row, {
+      actor: 'agent',
+      run: 'run',
+      conversation: 'conversation',
+      attempt: 'attempt',
+      state: 'running',
+    });
+    row.history[0].activity = startActivity('attempt');
+    const repo = host.repository(row);
+    const writes: string[] = [];
+    repo.page = async () => ({ files: writes.length ? ['sunrise.txt'] : [] });
+    repo.edit = async (_path, content) => {
+      writes.push(content);
+    };
+    repo.file = async (path) => ({ path, content: 'Morning', revision: 'first' });
+    const edits = new SharedEdits(row, repo, () => {}, {}, async () => true, () => {});
+    const job = { row, repo, abort: new AbortController(), side: false, edits };
+    host['jobs'].set('conversation', job);
+    host['jobs'].set(row.id, job);
+    host.journal.save(row);
+
+    const tool = (action: string, path: string, revision = '') =>
+      host['executeWorkspace']({
+        actor: 'agent',
+        conversation: 'conversation',
+        runId: 'run',
+        args: { action, path, content: '', revision },
+      });
+    try {
+      const empty = await tool('list', 'sun');
+      assert.match(JSON.stringify(empty), /No matching files.*assign the workers/);
+      await edits.draft('worker', { action: 'write', path: 'sunrise.txt', content: 'Morning', revision: 'new' });
+      assert.deepEqual(await tool('list', 'sun'), ['sunrise.txt']);
+      for (const revision of ['new', '1', '', 'first']) {
+        const duplicate = await tool('write', 'sunrise.txt', revision);
+        assert.match(JSON.stringify(duplicate), /already applied/);
+      }
+      assert.deepEqual(writes, ['Morning']);
+      assert.equal(edits.hasApplied('unrelated.txt'), false);
+
+      await tool('read', 'sunrise.txt');
+      assert.deepEqual(await tool('write', 'sunrise.txt', 'first'), { saved: true });
+      assert.deepEqual(writes, ['Morning', '']);
+      assert.match(JSON.stringify(await tool('write', 'sunrise.txt', 'first')), /already applied/);
+      assert.equal(writes.length, 2);
+    } finally {
+      await edits.close();
       host.journal.close();
     }
   });
