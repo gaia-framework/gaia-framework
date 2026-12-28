@@ -53,7 +53,7 @@ export class BrowserSession {
   ) {
     this.idle = setTimeout(() => void this.close(), idleMs);
     this.idle.unref();
-    this.record('Opened browser');
+    this.record(target.kind === 'computer' ? 'Opened desktop' : 'Opened browser');
     this.scheduleCheck();
   }
 
@@ -187,7 +187,10 @@ export class BrowserSession {
       requireCode(!this.closed, 'Browser session ended.', 410);
       this.record('Shared with the coding agent', 'human');
     }
-    if (!readOnly) this.record(labels[op] ?? 'Used browser');
+    if (!readOnly) {
+      const desktopClick = this.target.kind === 'computer' && op === 'click';
+      this.record(desktopClick ? 'Clicked the desktop' : labels[op] ?? 'Used browser');
+    }
     if (actor === 'agent' && op === 'read') this.record('Inspected the page');
     this.idle.refresh();
     return this.frame;

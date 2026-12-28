@@ -406,6 +406,7 @@ describe('Code paired private computers', () => {
     const { access, hub, sent } = test;
     const frame = await test.open();
     assert.equal(frame.kind, 'computer');
+    assert.equal(frame.events[0].title, 'Opened desktop');
     assert.equal(frame.address, 'Private desktop');
     assert.equal(frame.agentAllowed, false);
     assert.deepEqual(frame.actions, ['click', 'scroll', 'key', 'text', 'close']);
@@ -460,7 +461,10 @@ describe('Code paired private computers', () => {
     }
     assert.equal(views.size, 1);
     assert.equal(operations.size, sent.length);
-    assert.doesNotMatch(JSON.stringify(await hub.request(access, { id, op: 'read' })), /synthetic text/);
+    const snapshot = await hub.request(access, { id, op: 'read' });
+    assert.ok('events' in snapshot);
+    assert.equal(snapshot.events[1].title, 'Clicked the desktop');
+    assert.doesNotMatch(JSON.stringify(snapshot), /synthetic text/);
     assert.equal(store.current?.revision, 9);
     assert.deepEqual(await hub.request(access, { op: 'close', id }), { closed: true });
     assert.deepEqual(store.current?.controller, runController);
