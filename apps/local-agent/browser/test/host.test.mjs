@@ -74,6 +74,7 @@ async function runHost(t, answer, reply, onMessage) {
     timeout: 8000,
   });
   const closed = once(child, 'close');
+  const chunks = [];
   if (onMessage) {
     let buffer = Buffer.alloc(0);
     child.stdout.on('data', (chunk) => {
@@ -89,21 +90,55 @@ async function runHost(t, answer, reply, onMessage) {
     });
     child.stdin.write(message({ listen: true }));
   } else {
-    child.stdout.resume();
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    // A null reply simulates Chrome closing the port after the host connects.
+    if (reply === null) child.stdout.once('data', () => child.stdin.end());
     child.stdin.write(message({ origin }));
   }
   if (reply) child.stdin.write(message(reply));
   const [code, signal] = await closed;
   assert.equal(signal, null);
-  return { code, requests };
+  return { code, requests, output: Buffer.concat(chunks) };
 }
 
 test('an authenticated conflict on initial registration retries the identical packet', async (t) => {
   const { code, requests } = await runHost(t, (_, index) => (index === 1 ? 409 : { stop: true }));
   assert.equal(code, 0);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 2);
   assert.deepEqual(requests[0], requests[1]);
-  assert.equal(requests[2].end, true);
+});
+
+test('a signed stop retires the share without a second close request', async (t) => {
+  const command = { id: 'read', input: { op: 'read' } };
+  const { code, requests, output } = await runHost(
+    t,
+    (_, index) => {
+      if (index === 1) return { command };
+      if (index === 2) return { stop: true };
+      return 409;
+    },
+    { id: command.id, frame: { page: 'Example' } },
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(requests.map((packet) => packet.end), [false, false]);
+  assert.equal(requests[1].reply.id, command.id);
+  assert.deepEqual(
+    output,
+    Buffer.concat([message({ connected: true }), message(command), message({ stopped: true })]),
+  );
+});
+
+test('a local port close sends one explicit end for the active share', async (t) => {
+  const { code, requests } = await runHost(
+    t,
+    (packet) => (packet.end ? { stop: true } : { command: { id: 'read', input: { op: 'read' } } }),
+    null,
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(requests.map((packet) => packet.end), [false, true]);
+  assert.equal(requests[1].id, requests[0].id);
+  assert.equal(requests[1].sequence, 2);
+  assert.equal(requests[1].reply, undefined);
 });
 
 function directory(id) {

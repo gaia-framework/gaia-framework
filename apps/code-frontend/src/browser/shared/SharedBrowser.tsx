@@ -208,6 +208,8 @@ function Viewer({
   const blocked = !!busy || !!error;
   const { activeTab, page } = scope;
   const confirm = handoffPage === page && supports('release') && session.agentAllowed;
+  // Returning to an earlier tab group must not reopen its confirmation.
+  if (handoffPage !== undefined && !confirm) ask(undefined);
   const tabStrip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // A remote tab switch can select a tab outside a compact pane. Reveal

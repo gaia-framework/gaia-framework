@@ -48,6 +48,9 @@ function stop(problem = false) {
   for (const entry of previous?.tabs.values() ?? []) {
     badge('', 'Share this tab with GAIA Code', entry.tabId);
   }
+  for (const tabId of previous?.blockedTabs ?? []) {
+    badge('', 'Share this tab with GAIA Code', tabId);
+  }
   cleanup = cleanup
     .then(async () => {
       if (previous?.request && previous.attached) {
@@ -146,6 +149,27 @@ async function respond(session, command) {
   session.port.postMessage({ id: command.id, frame: { ...frame, jpeg } });
 }
 
+// Chrome can grant a stream before a newly foregrounded tab has painted.
+// Wait for a paint opportunity in the exact document already checked by run().
+// A tab hidden again during startup must not hold up the group.
+function waitForPaint() {
+  if (document.visibilityState !== 'visible') return;
+  return new Promise((resolve) => {
+    let frame;
+    const finish = () => {
+      clearTimeout(timeout);
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', finish);
+      resolve();
+    };
+    const timeout = setTimeout(finish, 200);
+    document.addEventListener('visibilitychange', finish);
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(finish);
+    });
+  });
+}
+
 async function begin(session, entry, first) {
   await check(entry);
   await run(entry, { op: 'read' });
@@ -180,6 +204,13 @@ async function begin(session, entry, first) {
         }),
       );
     }
+    await check(entry);
+    await bounded(
+      chrome.scripting.executeScript({
+        target: { tabId: entry.tabId, documentIds: [entry.documentId] },
+        func: waitForPaint,
+      }),
+    );
     await check(entry);
     const streamId = await bounded(chrome.tabCapture.getMediaStreamId({ targetTabId: entry.tabId }));
     await check(entry);
@@ -288,6 +319,8 @@ function startToolbarShare(tab) {
     share &&
     (share.bound || share.origin !== origin || share.windowId !== tab.windowId || share.tabs.size >= 8)
   ) {
+    // A per-tab action overrides the default badge even after the share ends.
+    (share.blockedTabs ??= new Set()).add(tab.id);
     return badge('!', 'Stop the current share before sharing this tab', tab.id);
   }
   const entry = {

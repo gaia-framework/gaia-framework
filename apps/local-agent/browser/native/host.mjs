@@ -178,7 +178,7 @@ async function share() {
   if (!(https && config.allowSelectedHttps === true) && !config.origins.includes(origin)) return;
   let reply;
   let previous;
-  let registered = false;
+  let needsEnd = false;
   try {
     while (!ended) {
       const { command, stop, controller } = await poll(
@@ -187,7 +187,8 @@ async function share() {
         false,
         sequence === 0 ? { request } : {},
       );
-      registered = true;
+      // A signed stop means the server has already retired this share.
+      needsEnd = !stop;
       if (stop) {
         send({ stopped: true });
         return;
@@ -211,7 +212,7 @@ async function share() {
       }
     }
   } finally {
-    if (registered) {
+    if (needsEnd) {
       await poll(origin, undefined, true).catch(() => {});
     }
   }

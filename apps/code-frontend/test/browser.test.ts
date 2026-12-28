@@ -21,6 +21,8 @@ import { viewScope } from '../src/browser/shared/viewScope.ts';
 test('a tab change preserves the viewer but invalidates page drafts and handoff consent', () => {
   const first = {
     id: 'share',
+    kind: 'chrome' as const,
+    controller: 'human' as const,
     version: 1,
     address: 'https://example.org',
     tabs: [
@@ -40,7 +42,29 @@ test('a tab change preserves the viewer but invalidates page drafts and handoff 
   assert.notEqual(before.page, after.page);
   assert.notEqual(before.page, viewScope({ ...first, version: 2 }).page);
   assert.notEqual(before.page, viewScope({ ...switched, version: 1 }).page);
+  assert.notEqual(before.page, viewScope({ ...first, controller: 'agent' }).page);
   assert.notEqual(before.viewer, viewScope({ ...first, id: 'next' }).viewer);
+});
+
+test('a background Chrome tab joining or leaving invalidates the current handoff', () => {
+  const group = {
+    id: 'share',
+    kind: 'chrome' as const,
+    controller: 'human' as const,
+    version: 1,
+    address: 'https://example.org',
+    tabs: [
+      { id: 'a', title: 'Week', active: true },
+      { id: 'b', title: 'Month', active: false },
+    ],
+  };
+  const { page, viewer } = viewScope(group);
+  const single = viewScope({ ...group, tabs: group.tabs.slice(0, 1) });
+  assert.equal(single.viewer, viewer);
+  assert.notEqual(single.page, page);
+  const replacement = [group.tabs[0], { ...group.tabs[1], id: 'c' }];
+  assert.notEqual(viewScope({ ...group, tabs: replacement }).page, page);
+  assert.equal(viewScope({ ...group, tabs: group.tabs.map((tab) => ({ ...tab })) }).page, page);
 });
 
 test('only a configured Chrome extension ID produces a Web Store link', () => {

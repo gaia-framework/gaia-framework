@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
 import type { Selector } from './ChatTabs.js';
 import { BrowserSession } from './Session.js';
@@ -6,6 +7,30 @@ import { targets, type Access, type Destination } from './Targets.js';
 import type { Command } from './Protocol.js';
 
 type Input = Command & { id?: string; version?: number; targetId?: string };
+
+class BrowserCapacityError extends CodeError {
+  constructor() {
+    super(429, 'Browser capacity reached.');
+  }
+}
+
+// Only a refused launch proves the worker did not act. Leave authorization,
+// capture and input errors on their normal cancellation and recovery paths.
+function workerDestination(option: Destination): Destination {
+  return {
+    ...option,
+    async open(input) {
+      try {
+        return await option.open(input);
+      } catch (error) {
+        if (option.target.kind === 'workspace' && error instanceof DebugError && error.status === 429) {
+          throw new BrowserCapacityError();
+        }
+        throw error;
+      }
+    },
+  };
+}
 
 export class BrowserHub {
   private readonly sessions = new Map<string, BrowserSession>();
@@ -42,7 +67,7 @@ export class BrowserHub {
     signal?: AbortSignal,
   ) {
     requireCode(!this.opening.has(scope) && !this.sessions.has(scope), 'A browser is already open.', 409);
-    requireCode(this.sessions.size + this.opening.size < 12, 'Browser capacity reached.', 429);
+    if (this.sessions.size + this.opening.size >= 12) throw new BrowserCapacityError();
     this.opening.add(scope);
     try {
       signal?.throwIfAborted();
@@ -195,9 +220,18 @@ export class BrowserHub {
             check();
           },
         },
-        option,
+        workerDestination(option),
         { op: 'open', address: selected.address },
-      );
+      ).catch((error: unknown) => {
+        if (error instanceof BrowserCapacityError) return undefined;
+        throw error;
+      });
+      if (!child) {
+        check();
+        return {
+          error: 'All isolated browser slots are busy. No action ran. Report the blocker or wait for a slot and start with read.',
+        };
+      }
       const close = () => void child.close();
       if (signal.aborted) close();
       else signal.addEventListener('abort', close, { once: true });

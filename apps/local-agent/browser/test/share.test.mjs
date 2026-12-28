@@ -39,10 +39,15 @@ async function worker(t, delays = {}) {
   const chrome = {
     action: {
       onClicked: event(),
-      setBadgeText({ text }) {
+      badges: new Map(),
+      titles: new Map(),
+      setBadgeText({ tabId, text }) {
         this.badge = text;
+        this.badges.set(tabId, text);
       },
-      setTitle() {},
+      setTitle({ tabId, title }) {
+        this.titles.set(tabId, title);
+      },
     },
     tabs: {
       get: async () => tab,
@@ -51,7 +56,13 @@ async function worker(t, delays = {}) {
       onReplaced: event(),
     },
     scripting: {
-      async executeScript({ target, args }) {
+      async executeScript({ target, args, func }) {
+        if (!args) {
+          assert.equal(func.name, 'waitForPaint');
+          assert.deepEqual(target.documentIds, ['main-document']);
+          await delays.paint?.promise;
+          return [{ documentId: 'main-document' }];
+        }
         const [input, origin] = args;
         assert.equal(origin, new URL(tab.url).origin);
         targets.push(target);
@@ -199,6 +210,18 @@ test('stop during offscreen creation cleans up before a new share starts', async
   assert.equal(log.at(-1), 'close');
 });
 
+test('stop while waiting for the selected tab to paint prevents stream acquisition', async (t) => {
+  const paint = Promise.withResolvers();
+  const { click, log, port } = await worker(t, { paint });
+  await click();
+  assert.deepEqual(log, ['creating', 'created']);
+  await click();
+  paint.resolve();
+  await settle();
+  assert.deepEqual(log, ['creating', 'created', 'close']);
+  assert.deepEqual(port.messages, []);
+});
+
 test('stop while acquiring the stream cannot activate capture or the host', async (t) => {
   const stream = Promise.withResolvers();
   const { click, log, port } = await worker(t, { stream });
@@ -278,6 +301,19 @@ test('shares only the chosen tabs, locks membership on bind and switches without
   chrome.tabs.onRemoved.fire(17);
   await settle();
   assert.equal(port.disconnects, 1);
+});
+
+test('stopping clears warnings on rejected tabs without ever sharing them', async (t) => {
+  const { click, tab, chrome, targets } = await worker(t, { options: true, allowed: true });
+  await click();
+  const blocked = { ...tab, id: 19, url: 'https://other.invalid/' };
+  await chrome.action.onClicked.fire(blocked);
+  assert.equal(chrome.action.badges.get(blocked.id), '!');
+  assert.match(chrome.action.titles.get(blocked.id), /Stop the current share/);
+  assert.deepEqual(targets, [{ tabId: tab.id, frameIds: [0] }]);
+  await click();
+  assert.equal(chrome.action.badges.get(blocked.id), '');
+  assert.equal(chrome.action.titles.get(blocked.id), 'Share this tab with GAIA Code');
 });
 
 test('incognito or incomplete tabs never start a capture', async (t) => {

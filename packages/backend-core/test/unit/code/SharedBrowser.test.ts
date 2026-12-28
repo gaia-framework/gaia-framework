@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { visualToolResult } from '../../../src/infrastructure/code/browser/Tool.js';
 import { BrowserSession } from '../../../src/infrastructure/code/browser/Session.js';
 import { BrowserHub } from '../../../src/infrastructure/code/browser/BrowserHub.js';
@@ -14,6 +15,14 @@ import type { Access, Destination } from '../../../src/infrastructure/code/brows
 const target = { id: 'workspace', label: 'Project', kind: 'workspace' as const };
 const frame: Frame = { width: 640, height: 480, jpeg: '/9j/abc', address: 'index.html' };
 const press = { op: 'click', x: 12, y: 28 };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 function fixture() {
   const lifetime = new AbortController();
@@ -47,7 +56,7 @@ function fixture() {
     await hub.request(access, { op: 'open', targetId: 'workspace' });
     return hub.active('a', 'device')!;
   };
-  return { lifetime, calls, closed, access, hub, open };
+  return { lifetime, calls, closed, access, hub, open, destination };
 }
 
 describe('Shared Code browser', () => {
@@ -151,9 +160,87 @@ describe('Shared Code browser', () => {
     }
   });
 
+  it('reports a refused workspace launch without replaying input when a slot becomes available', async () => {
+    const { lifetime, hub, open, destination, calls } = fixture();
+    try {
+      const parent = await open();
+      await parent.human({ op: 'release' }, 1);
+      const launch = destination.open;
+      let attempts = 0;
+      destination.open = async (input) => {
+        if (++attempts === 1) throw new DebugError(429, 'Internal capacity detail');
+        return launch(input);
+      };
+      const worker = (input: Command) => hub.worker(parent, 'one', input, lifetime.signal);
+      const blocked = await worker(press);
+      assert.ok('error' in blocked && /No action ran/.test(blocked.error));
+      assert.doesNotMatch(blocked.error, /Internal capacity detail/);
+      assert.equal(attempts, 1);
+      assert.equal(calls.length, 1);
+      const read = await worker({ op: 'read' });
+      assert.ok('address' in read && read.address === frame.address);
+      assert.equal(attempts, 2);
+      assert.equal(calls.flat().some((cmd) => cmd.op === 'click'), false);
+      await worker(press);
+      assert.deepEqual(calls.map((list) => list.filter((cmd) => cmd.op === 'click').length), [0, 1]);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
+  it('returns a capacity result at the hub limit and allows a fresh read when a sibling closes', async () => {
+    const { lifetime, hub, open, calls } = fixture();
+    try {
+      const parent = await open();
+      await parent.human({ op: 'release' }, 1);
+      const children = Array.from({ length: 11 }, () => new AbortController());
+      for (const [index, child] of children.entries()) {
+        await hub.worker(parent, String(index), { op: 'read' }, child.signal);
+      }
+      const blocked = await hub.worker(parent, 'next', press, lifetime.signal);
+      assert.ok('error' in blocked && /No action ran/.test(blocked.error));
+      assert.equal(calls.length, 12);
+      children[0].abort();
+      const read = await hub.worker(parent, 'next', { op: 'read' }, lifetime.signal);
+      assert.ok('address' in read);
+      assert.equal(calls.length, 13);
+      assert.equal(calls.flat().some((cmd) => cmd.op === 'click'), false);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
+  it('keeps unknown startup failures and failures after dispatch out of the capacity response', async () => {
+    const { lifetime, hub, open, destination, calls } = fixture();
+    try {
+      const parent = await open();
+      await parent.human({ op: 'release' }, 1);
+      const worker = () => hub.worker(parent, 'one', press, lifetime.signal);
+      const launch = destination.open;
+      destination.open = async () => {
+        throw new DebugError(503, 'Launch failed');
+      };
+      await assert.rejects(worker(), { status: 503 });
+      destination.open = async (input) => {
+        const driver = await launch(input);
+        const perform = driver.perform;
+        driver.perform = async (cmd) => {
+          const result = await perform(cmd);
+          if (cmd.op === 'click') throw new DebugError(429, 'Unconfirmed input');
+          return result;
+        };
+        return driver;
+      };
+      await assert.rejects(worker(), { status: 410 });
+      assert.deepEqual(calls.map((list) => list.filter((cmd) => cmd.op === 'click').length), [0, 1]);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
   it('does not queue a second physical action after losing control', async () => {
-    const started = Promise.withResolvers<void>();
-    const result = Promise.withResolvers<Frame>();
+    const started = deferred<void>();
+    const result = deferred<Frame>();
     let count = 0;
     const driver = {
       actions: ['click'],
