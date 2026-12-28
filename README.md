@@ -106,6 +106,7 @@ Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the
 
 | Task | Where to start |
 | --- | --- |
+| Develop the GAIA Code workbench | [Web client](apps/code-frontend/README.md), [task browser](docs/docs/architecture/code-task-browser.md), [Chrome setup from the Store or source](apps/local-agent/docs/chrome.md) |
 | Call the API from a client | [Browser SDK](packages/browser-sdk/README.md), [Node SDK](packages/node-sdk/README.md), [shared SDK contracts](packages/core-sdk/README.md), [HTTP endpoints and schemas](https://docs.gaiaframework.com/api-reference/) |
 | Extend the backend | [Backend package](packages/backend-core/README.md), [architecture and module boundaries](docs/docs/architecture/backend-architecture.md), [configuration reference](https://docs.gaiaframework.com/docs/core-concepts/configuration-reference/) |
 | Manage access | [First owner](docs/docs/deployment/owner-bootstrap.md), [sign-in configuration](docs/docs/deployment/authentication-setup.md), [Admin dashboard](docs/docs/using-gaia/clients/admin-dashboard.md) |

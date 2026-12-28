@@ -2,11 +2,12 @@
 
 Install the extension on the Windows PC or Mac where Chrome runs. A phone, tablet or second computer only needs a paired GAIA Code client.
 
-**Using the Store release?** Open [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) in your desktop Chrome profile. The listing is unlisted, so use the direct link. Check the publisher **Johnson Tech LLC**, review Chrome's permissions and confirm installation. Leave both sharing methods off until the bridge is ready.
-
-[Configure the server and desktop](#configure-the-server-and-desktop), then [register the native host](#check-register-or-update). For a single combined Store installation, use `gdmfihlgaffpcdicfglppceflbikpmhg` for both IDs. An existing unpacked build can have a different ID. Before switching, stop sharing, disable its chat listener and update the bridge registration. Verify that the installed ID matches the bridge before enabling chat.
-
-**Developing locally?** [Load the extension unpacked](#install-a-development-build) to test changes from your checkout. Use the ID shown by Chrome for that installation.
+| Goal | Setup |
+| --- | --- |
+| Use the released extension with automatic updates | [Install from the Chrome Web Store](#install-from-the-chrome-web-store) |
+| Run the extension directly from a Framework checkout | [Prepare and load the combined build](#install-a-development-build) |
+| Share individual tabs without enabling chat discovery | [Load the toolbar-only folder](#choose-one-folder) or enable only **Toolbar sharing** in the combined build |
+| Test a project or approved website without installing anything in Chrome | [Workspace preview or Private browser](../../code-frontend/docs/task-browser.md#pick-a-destination). These destinations have no access to your signed-in Chrome profile. |
 
 Already have the extension and bridge? [Enable access and pair the client](#pair-a-client-with-a-configured-desktop), then [choose a tab in chat](#connect-from-a-task-message) or [share tabs manually](#share-one-or-more-tabs-from-the-toolbar).
 
@@ -16,6 +17,17 @@ Already have the extension and bridge? [Enable access and pair the client](#pair
 | **Connect from chat** | Opt in on the desktop, then ask for a tab in a paired task using plain English or `@chrome`. Control lasts one turn. | Working with one open tab without switching to Chrome |
 
 The chat build also supports toolbar sharing. Start with the toolbar build if you do not need chat access. Both use the profile's existing sign-in state. Choose a dedicated test profile or **Private browser** in Code to keep personal browsing separate.
+
+## Install from the Chrome Web Store
+
+1. In a Code task, open **Browser → Install Chrome extension**. On a phone or tablet, copy the Store link and open it on the paired desktop. You can also open [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) directly. The listing is unlisted.
+2. In the desktop profile you want to use, check the publisher **Johnson Tech LLC**. Choose **Add to Chrome**, review the permissions and confirm. Leave both sharing methods off until the bridge is ready.
+3. [Configure the server and desktop](#configure-the-server-and-desktop), then [register the native host](#check-register-or-update). For a single combined Store installation use `gdmfihlgaffpcdicfglppceflbikpmhg` for both `extensionId` and `chatExtensionId`. A Store update keeps the same ID.
+4. [Pair the client and enable your sharing method](#pair-a-client-with-a-configured-desktop). Start with a single test page. Website decisions happen on the desktop even when you send instructions from a phone.
+
+### Switch from an unpacked installation
+
+Stop active shares and disable **Connect from chat** on the old build. Keep the original desktop key, host name, server policy and pairing. To run both builds during the transition, [add the Store ID to the existing registration](#desktop-bridge-and-key) with `allowStoreExtension`, then run the [check and update](#check-register-or-update). Enable chat on the Store version only. Verify a single approved page before retiring the development build. An unpacked ID and saved website permissions belong to that installation.
 
 ## Install a development build
 

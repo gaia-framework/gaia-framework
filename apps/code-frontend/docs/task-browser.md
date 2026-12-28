@@ -13,7 +13,7 @@ Choose **Destination**, review what will open and select **Open browser** or **O
 | **Connected Chrome** | Use a page already open on an approved desktop. The destination uses the desktop's configured name. | Chrome keeps its tabs, site data and sign-in state. |
 | **Computer** | Manually operate an authorized private desktop from an active Assistant run. | Control returns to the original run. The desktop can continue running. |
 
-For the original **Run app** workflow, choose **Open standalone app preview** where offered. That preview uses the temporary terminal session. See [Running a standalone web app](../README.md#running-a-standalone-web-app).
+For the original **Run app** workflow, choose **Open standalone app preview** where offered. That preview uses the temporary terminal session. See [Running a standalone web app](workspace.md#running-a-standalone-web-app).
 
 ### Connect Chrome on your desktop
 
@@ -92,7 +92,7 @@ When the connection fails, the last action may have reached the page. Code pause
 
 The host normally closes a task browser after 30 minutes without activity. Visible frame reads keep it active. A host restart, a revoked device or an expired authorization can end it earlier. A conversation can outlast its live browser. Saved run content is separate from the live view.
 
-## Developer checks
+## Implementation and testing
 
 `src/browser/shared/SharedBrowser.tsx` renders the launcher, controls and event history. `useBrowser.ts` serializes commands, checks the session version and polls the visible view about every 1.4 seconds. It clears pending input on errors and cancels client work on unmount. The shared [BrowserViewport](../src/browser/BrowserViewport.tsx) maps pointer coordinates and handles keyboard, touch and sizing.
 
