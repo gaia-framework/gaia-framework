@@ -1,3 +1,5 @@
+import { ApprovalPrompt, approve, permitted, policy } from './access.js';
+
 // The optional Connect from chat build has its own desktop registration.
 // The standard toolbar build has no debugger or persistent site permissions.
 const alarm = 'gaia-chat-reconnect';
@@ -40,13 +42,16 @@ export function allowedTab(tab, lookup) {
   );
 }
 
-async function handle(lookup, connect) {
+async function handle(lookup, connect, prompt, port) {
   const { selector, id } = lookup;
   if (!(await enabled())) return { id, failed: true };
   if (selector.list) {
     // Only a user-requested directory sends titles. Keep URL paths, query
     // strings, Chrome identifiers and other private browser state on-device.
     if (!lookup.allowSelectedHttps) return { id, failed: true };
+    const consent = await approve(prompt, lookup, undefined, port);
+    if (!consent) return { id, failed: true, denied: true };
+    if (port !== listener || !(await enabled())) return { id, failed: true };
     const tabs = (await chrome.tabs.query({ windowType: 'normal' })).filter((tab) => allowedTab(tab, lookup));
     // Each directory belongs to its requesting turn. A second task looking up
     // titles must not invalidate the first task's pending choice.
@@ -77,12 +82,19 @@ async function handle(lookup, connect) {
     choices = tabs.filter((tab) => allowedTab(tab, lookup) && matches(tab, selector));
   }
   if (choices.length !== 1) return { id, failed: true, ambiguous: choices.length > 1 };
-  if (!(await enabled()) || !(await connect(choices[0], id))) return { id, failed: true };
+  const grant = await approve(prompt, lookup, choices[0], port);
+  if (!grant) return { id, failed: true, denied: true };
+  if (port !== listener || !(await enabled()) || !permitted(grant, await policy()))
+    return { id, failed: true };
+  if (!(await connect(choices[0], id, grant))) return { id, failed: true };
   return { id };
 }
 
-export function listenForChat(connect, stop, detached) {
+export function listenForChat(connect, stop, detached, activeGrant) {
   if (!chrome.debugger || !chrome.runtime.getManifest?.().permissions.includes('debugger')) return;
+
+  const prompt = new ApprovalPrompt();
+  void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
   async function refresh() {
     if (starting) {
@@ -92,6 +104,7 @@ export function listenForChat(connect, stop, detached) {
     starting = true;
     try {
       if (!(await enabled())) {
+        prompt.cancel();
         listener?.disconnect();
         listener = undefined;
         directory.clear();
@@ -99,6 +112,8 @@ export function listenForChat(connect, stop, detached) {
         await chrome.alarms.clear(alarm);
         return;
       }
+      const grant = activeGrant();
+      if (grant && !permitted(grant, await policy())) stop();
       if (listener) return;
       const port = chrome.runtime.connectNative(host);
       listener = port;
@@ -106,11 +121,18 @@ export function listenForChat(connect, stop, detached) {
         void chrome.runtime.lastError;
         if (listener !== port) return;
         listener = undefined;
+        prompt.cancel();
         chrome.alarms.create(alarm, { delayInMinutes: 1 });
       });
-      port.onMessage.addListener(async ({ lookup }) => {
-        if (!lookup || listener !== port) return;
-        const result = await handle(lookup, connect).catch(() => ({ id: lookup.id, failed: true }));
+      port.onMessage.addListener(async ({ lookup, cancel, waiting }) => {
+        if (listener !== port) return;
+        if (cancel) return prompt.cancel(cancel);
+        if (waiting) return prompt.waiting(waiting);
+        if (!lookup) return;
+        const result = await handle(lookup, connect, prompt, port).catch(() => ({
+          id: lookup.id,
+          failed: true,
+        }));
         if (listener === port) port.postMessage(result);
       });
       port.postMessage({ listen: true });
@@ -127,7 +149,14 @@ export function listenForChat(connect, stop, detached) {
     if (item.name === alarm) void refresh();
   });
   chrome.runtime.onStartup.addListener(refresh);
-  chrome.storage.onChanged.addListener(refresh);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.connectFromChat || changes.accessMode || changes.allowedOrigins) {
+      prompt.cancel();
+      directory.clear();
+      void refresh();
+    }
+  });
   chrome.permissions.onRemoved.addListener(refresh);
   chrome.debugger.onDetach.addListener(({ tabId }) => detached(tabId));
   void refresh();

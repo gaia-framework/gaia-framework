@@ -52,8 +52,8 @@
           </button>
         </div>
         <p id="scope">
-          Send <code>@chrome</code> with a site or tab title to give the agent control of one matching tab for
-          one turn. Your desktop bridge and server must allow the site.
+          Send <code>@chrome</code> with a site or tab title to use one matching tab for one turn. Turning
+          this off clears saved site permissions.
         </p>
         <div class="notice">
           <svg
@@ -70,12 +70,39 @@
             <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
           </svg>
           <p id="permissions">
-            Chrome requires access to all HTTPS sites and local pages at 127.0.0.1. GAIA uses Chrome’s
-            debugger on the selected tab. The model may receive its contents and screenshots, which may be
-            saved with the run. Requesting the tab list also shares tab titles and sites with your paired
-            task.
+            Chrome requires access to HTTPS sites and local pages at 127.0.0.1. GAIA uses Chrome’s debugger on
+            the selected tab. The model can receive page contents and screenshots, which may be saved with the
+            run. <code>@chrome tabs</code> shares eligible tab titles and sites with the model.
           </p>
         </div>
+        <fieldset id="policy" hidden disabled>
+          <legend>Website permissions</legend>
+          <label>
+            <input id="ask" type="radio" name="mode" value="ask" />
+            <span>
+              <strong>Ask before using a new site</strong>
+              <small
+                >Allow once, remember a site or decline. Sharing the tab list requires a separate
+                decision.</small
+              >
+            </span>
+          </label>
+          <label>
+            <input id="all" type="radio" name="mode" value="all" />
+            <span>
+              <strong>Allow for all sites</strong>
+              <small
+                >Skip prompts for eligible tabs and tab lists, including signed-in sites. Your desktop and
+                server rules still apply.</small
+              >
+            </span>
+          </label>
+          <div id="saved" hidden>
+            <h3>Saved sites</h3>
+            <p id="saved-info"></p>
+            <ul id="origins"></ul>
+          </div>
+        </fieldset>
         <p id="status" role="status"></p>
       </section>
 

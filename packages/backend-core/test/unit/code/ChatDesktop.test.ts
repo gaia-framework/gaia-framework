@@ -46,6 +46,31 @@ function setup(key: Buffer, keyFile: string, signal: AbortSignal) {
 }
 
 describe('Signed Chrome desktop requests', () => {
+  it('does not offer a replacement turn to the cancelled approval or expose late directory results', async () => {
+    await withDesktop(async ({ access, poll, shares, signal }) => {
+      const stop = new AbortController();
+      const id = randomUUID();
+      const listen = { id, listen: true };
+      await poll(listen);
+      const first = shares.directory(access, stop.signal);
+      const { lookup } = await poll({ ...listen, sequence: 2 });
+      const heartbeat = { ...listen, pending: lookup.id };
+      assert.equal((await poll({ ...heartbeat, sequence: 3 })).waiting, lookup.id);
+      await assert.rejects(poll({ ...heartbeat, sequence: 4, failed: lookup.id }), { status: 403 });
+      stop.abort();
+      await assert.rejects(first, { status: 410 });
+      const second = shares.directory(access, signal);
+      const expired = await poll({ ...heartbeat, sequence: 5 });
+      assert.equal(expired.waiting, undefined);
+      assert.equal(expired.lookup, undefined);
+      const replacement = await poll({ ...listen, sequence: 6 });
+      assert.notEqual(replacement.lookup.id, lookup.id);
+      await poll({ ...listen, sequence: 7, result: { id: lookup.id, items: [] } });
+      await poll({ ...listen, sequence: 8, failed: replacement.lookup.id, denied: true });
+      await assert.rejects(second, /Chrome access was declined/);
+    });
+  });
+
   it('requires both opt-ins for discovery and strips extra fields from the directory', async () => {
     await withDesktop(async ({ config, site, access, poll, shares, signal }) => {
       const listen = { listen: true };

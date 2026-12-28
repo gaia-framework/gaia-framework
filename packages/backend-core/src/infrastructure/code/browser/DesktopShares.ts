@@ -158,8 +158,21 @@ export class DesktopShares {
       403,
     );
 
-    const { id, sequence, at, origin, reply, end, listen, failed, ambiguous, request, result } =
-      JSON.parse(payload);
+    const {
+      id,
+      sequence,
+      at,
+      origin,
+      reply,
+      end,
+      listen,
+      failed,
+      ambiguous,
+      denied,
+      pending,
+      request,
+      result,
+    } = JSON.parse(payload);
     requireCode(
       typeof id === 'string' &&
         /^[a-f0-9-]{36}$/.test(id) &&
@@ -195,10 +208,19 @@ export class DesktopShares {
         );
         result.items = result.items.map(({ id, title, site }: TabInfo) => ({ id, title, site }));
       }
-      const lookup = this.chat.check(name, failed, ambiguous === true, result);
+      requireCode(
+        pending === undefined || (typeof pending === 'string' && !result && !failed),
+        'Invalid Chrome approval.',
+        403,
+      );
+      const lookup =
+        pending === undefined
+          ? this.chat.check(name, { failed, ambiguous: ambiguous === true, denied: denied === true, result })
+          : undefined;
       const body = JSON.stringify({
         id,
         sequence,
+        waiting: pending === undefined ? undefined : this.chat.waiting(name, pending, id, sequence),
         lookup: lookup && {
           ...lookup,
           origins: connection.origins,

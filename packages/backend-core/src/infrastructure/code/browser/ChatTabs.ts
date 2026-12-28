@@ -22,13 +22,24 @@ export function chromeSelector(prompt: string) {
 
 export type Selector = NonNullable<ReturnType<typeof chromeSelector>> | { token: string };
 export type TabInfo = { id: string; site: string; title: string };
+type Response = {
+  failed?: string;
+  ambiguous?: boolean;
+  denied?: boolean;
+  result?: { id: string; items: TabInfo[] };
+};
 type Request = {
   id: string;
   selector: Selector;
   offered?: boolean;
+  heartbeat?: { listener: string; sequence: number };
+  refresh(): void;
   receive?: (tabs: TabInfo[]) => void;
   finish(error?: CodeError): void;
 };
+
+const responseMs = 12_000;
+const approvalMs = 120_000;
 
 // Only the requested title fragment or domain travels to the desktop.
 // Named tabs are matched in Chrome. Only an explicit directory request can
@@ -49,10 +60,23 @@ export class ChatTabs {
   }
 
   online(host: string) {
-    return (this.listeners.get(host) ?? 0) > Date.now() - 12_000;
+    return (this.listeners.get(host) ?? 0) > Date.now() - responseMs;
   }
 
-  check(host: string, failed?: string, ambiguous?: boolean, result?: { id: string; items: TabInfo[] }) {
+  // A heartbeat belongs only to the offered request. If that turn was
+  // cancelled, the old listener must not take the next turn's lookup.
+  waiting(host: string, id: string, listener: string, sequence: number) {
+    const request = this.pending.get(host);
+    if (!request?.offered || request.id !== id) return;
+    const previous = request.heartbeat;
+    if (previous && (previous.listener !== listener || previous.sequence >= sequence)) return;
+    request.heartbeat = { listener, sequence };
+    this.listeners.set(host, Date.now());
+    request.refresh();
+    return id;
+  }
+
+  check(host: string, { failed, ambiguous, denied, result }: Response = {}) {
     this.listeners.set(host, Date.now());
     const request = this.pending.get(host);
     if (!request) return;
@@ -62,6 +86,10 @@ export class ChatTabs {
       return;
     }
     if (failed === request.id) {
+      if (denied) {
+        request.finish(new CodeError(403, 'Chrome access was declined.'));
+        return;
+      }
       const message = ambiguous
         ? 'Several tabs match. Use @chrome "a more specific title" to choose one.'
         : 'No accessible tab matched. Check the title, site access and the open Chrome profile.';
@@ -81,6 +109,7 @@ export class ChatTabs {
     await new Promise<void>((resolve, reject) => {
       const finish = (error?: CodeError) => {
         clearTimeout(timer);
+        clearTimeout(deadline);
         signal.removeEventListener('abort', cancel);
         this.pending.delete(host);
         if (error) reject(error);
@@ -89,10 +118,13 @@ export class ChatTabs {
       const cancel = () => finish(new CodeError(410, 'Request stopped.'));
       const timer = setTimeout(
         () => finish(new CodeError(409, 'Chrome did not respond. Check Connect from chat.')),
-        12_000,
+        responseMs,
       );
+      // Refresh only the liveness timer. An unanswered prompt has a fixed
+      // upper bound even while its native host is still connected.
+      const deadline = setTimeout(() => finish(new CodeError(409, 'Chrome approval timed out.')), approvalMs);
       signal.addEventListener('abort', cancel, { once: true });
-      this.pending.set(host, { id, selector, finish, receive });
+      this.pending.set(host, { id, selector, finish, receive, refresh: () => timer.refresh() });
     });
     return id;
   }

@@ -34,7 +34,9 @@ The web app cannot install extensions silently. For published builds, set `VITE_
 
 ### Choose a tab in chat
 
-If your desktop and server support it, enable **Connect from chat** in the extension options. In an interactive paired task, start your message with `@chrome youtube.com` or `@chrome "title phrase"` followed by instructions. For example, `@chrome "Calendar demo" Check which day is selected.` This grants control of the matching tab for that turn. Review the tab for sensitive information first. Use the toolbar if you want to review a group before giving control.
+If your desktop and server support it, enable **Connect from chat** in the extension options. In an interactive paired task, start your message with `@chrome youtube.com` or `@chrome "title phrase"` followed by instructions. For example, `@chrome "Calendar demo" Check which day is selected.` Once approved, this grants control of the matching tab for that turn. Review the tab for sensitive information first. Use the toolbar if you want to review a group before giving control.
+
+The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
 To let the agent choose a page, use `@chrome tabs` followed by instructions. This shares eligible site names and tab titles with the model. Give a specific site or title instead if you prefer to keep the rest of the list private.
 

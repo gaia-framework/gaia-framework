@@ -208,7 +208,7 @@ async function begin(session, entry, first) {
   port.postMessage({ origin: entry.origin, ...(session.request ? { request: session.request } : {}) });
 }
 
-async function connectFromChat(tab, request) {
+async function connectFromChat(tab, request, grant) {
   if (share) return false;
   const entry = {
     id: crypto.randomUUID(),
@@ -219,6 +219,7 @@ async function connectFromChat(tab, request) {
   };
   const session = {
     request,
+    grant,
     group: new TabGroup(),
     origin: entry.origin,
     windowId: tab.windowId,
@@ -245,6 +246,7 @@ listenForChat(
   (id) => {
     if (share?.request && share.current.tabId === id) stop();
   },
+  () => share?.grant,
 );
 
 if (chrome.debugger) {

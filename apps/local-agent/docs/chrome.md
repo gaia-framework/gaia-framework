@@ -24,6 +24,20 @@ There is no public Chrome Web Store listing for these builds yet. Code can show 
 
 The chat build adds Chrome's debugger, storage and alarm permissions on installation. It requests access to all HTTPS sites and HTTP pages on `127.0.0.1` only when you enable **Connect from chat**. A toolbar-only build needs neither debugger access nor persistent site permissions.
 
+## Website decisions
+
+The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
+
+A chat request opens a decision window on the desktop running Chrome, including when you started it from a phone. Check the displayed origin and tab title before authorizing access. A saved site includes the scheme, hostname and port. Subdomains are separate. With **Ask** enabled, `@chrome tabs` can prompt for the directory first and then for the selected site. Closing a decision window declines the request. A stopped turn cannot use a late decision.
+
+Profiles that opted in to all eligible sites on version 0.4 retain that choice. Switch to **Ask** to review new sites. Remove individual origins to forget them. Turning off chat clears the website choices and requests removal of the optional Chrome site permissions. Chrome's installation prompt and site grant remain separate from GAIA's runtime controls.
+
+## Distribution
+
+The unpacked folder is intended for development. An approved [Chrome Web Store listing](https://developer.chrome.com/docs/webstore/publish) lets end users install the reviewed build and receive updates without enabling Developer mode. Configure `VITE_GAIA_CODE_CHROME_EXTENSION_ID` with the published ID when building the Code web client. The store package must include only the extension files, never bridge configuration, installation scripts or keys. Document the use of the debugger, host permissions, paired site data, model processing and retention in the listing and privacy notice. Review the [distribution rules](https://developer.chrome.com/docs/extensions/how-to/distribute) before release.
+
+The store distributes the extension. The [native host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) still needs to be registered once on the computer running Chrome. A deployment can use the shared extension ID with its own bridge and backend. Users running modified extension code can load their own unpacked build and register its ID. Cloning the repository does not require a separate store listing.
+
 ## Configure the server and desktop
 
 Use the [task browser configuration guide](../../../docs/docs/architecture/code-task-browser.md) to configure an interactive target in the file named by `GAIA_CODE_CONFIG`. Use a new target ID when introducing a different policy so existing tasks retain their original grant. Pair an authorized user on that target. Set `agentDebug: true` on the target for agent control, including chat requests. This setting also permits debugger features.
@@ -120,7 +134,7 @@ The chat connection ends with the turn. Use **Take over** to interrupt agent con
 - Only fully loaded, non-incognito web tabs are eligible. Browser controls, OS dialogs and other tabs remain outside the shared page. A toolbar share uses video-only tab capture. A chat share uses Chrome's debugger for screenshots of the selected page. Neither captures microphone or tab audio.
 - Visible content and screenshots sent to the model can be saved with the run. Stopping access preserves that history. Handle sign-in and sensitive actions yourself. Detection of sensitive fields cannot cover every site. Never expose a remote debugging socket or copy a profile directory.
 - Navigation, a changed URL, a closed or discarded tab, a lost capture or a disconnected host can end sharing. Check the page before retrying. The bridge signs sequenced requests, verifies replies and does not replay a delivered action.
-- If a connection fails, check the extension ID, native host registration, access switch, server grant, desktop clock and exact origin on both sides. A direct request waits up to 12 seconds for a desktop response. Reload the extension after a desktop configuration change, then start a fresh share.
+- If a connection fails, check the extension ID, native host registration, access switch, server grant, desktop clock and exact origin on both sides. The desktop has 12 seconds to respond. While a decision is open, the host sends signed heartbeats. The popup closes after 110 seconds and the server ends an unanswered request after at most two minutes. Reload the extension after a desktop configuration change, then start a fresh share.
 - To retire a desktop, stop its shares, disable chat, remove its server entry, rotate its key and remove the matching extension and user registration. Verify paths before deleting only files created for this installation.
 
 ## Verify a setup

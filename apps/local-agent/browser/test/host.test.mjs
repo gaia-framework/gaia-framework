@@ -22,7 +22,7 @@ function message(value) {
 
 // Drive Chrome's length-prefixed protocol against a disposable loopback server.
 // Never register a browser extension or use a real desktop key.
-async function runHost(t, answer, reply) {
+async function runHost(t, answer, reply, onMessage) {
   const directory = await mkdtemp(join(tmpdir(), 'gaia-host-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const keyFile = join(directory, 'key');
@@ -60,15 +60,38 @@ async function runHost(t, answer, reply) {
   const file = join(directory, 'bridge.json');
   await writeFile(
     file,
-    JSON.stringify({ host: 'fixture', endpoint, keyFile, origins: [origin], extensionId }),
+    JSON.stringify({
+      host: 'fixture',
+      endpoint,
+      keyFile,
+      origins: [origin],
+      extensionId,
+      ...(onMessage && { chatExtensionId: extensionId, allowTaskRequests: true, allowSelectedHttps: true }),
+    }),
   );
   const child = spawn(process.execPath, [program, file, 'chrome-extension://' + extensionId + '/'], {
     windowsHide: true,
     timeout: 8000,
   });
   const closed = once(child, 'close');
-  child.stdout.resume();
-  child.stdin.write(message({ origin }));
+  if (onMessage) {
+    let buffer = Buffer.alloc(0);
+    child.stdout.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      while (buffer.length >= 4) {
+        const length = buffer.readUInt32LE(0);
+        if (buffer.length < length + 4) return;
+        const output = JSON.parse(buffer.subarray(4, 4 + length).toString());
+        buffer = buffer.subarray(length + 4);
+        if (output.lookup?.id === 'done') child.stdin.end();
+        else onMessage(output, (value) => child.stdin.write(message(value)));
+      }
+    });
+    child.stdin.write(message({ listen: true }));
+  } else {
+    child.stdout.resume();
+    child.stdin.write(message({ origin }));
+  }
   if (reply) child.stdin.write(message(reply));
   const [code, signal] = await closed;
   assert.equal(signal, null);
@@ -81,6 +104,79 @@ test('an authenticated conflict on initial registration retries the identical pa
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[0], requests[1]);
   assert.equal(requests[2].end, true);
+});
+
+function directory(id) {
+  return { lookup: { id, selector: { list: true }, origins: [origin], allowSelectedHttps: true } };
+}
+
+test('a confirmed directory request continues without repeating the lookup', async (t) => {
+  const items = [{ id: 'tab', site: origin, title: 'Example' }];
+  const { code, requests } = await runHost(
+    t,
+    (packet) => {
+      if (packet.sequence === 1) return directory('first');
+      if (packet.pending === 'first') return { waiting: 'first' };
+      return directory('done');
+    },
+    undefined,
+    (output, send) => {
+      if (output.lookup) send({ id: output.lookup.id, pending: true });
+      if (output.waiting) send({ id: output.waiting, items });
+    },
+  );
+  assert.equal(code, 0);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].result, { id: 'first', items });
+});
+
+test('an approval wait sends fresh signed heartbeats and delivers one explicit decision', async (t) => {
+  let ticks = 0;
+  const { code, requests } = await runHost(
+    t,
+    (packet) => {
+      if (packet.sequence === 1) return directory('first');
+      if (packet.pending === 'first') return { waiting: 'first' };
+      return directory('done');
+    },
+    undefined,
+    (output, send) => {
+      if (output.lookup) send({ id: output.lookup.id, pending: true });
+      if (output.waiting === 'first' && ++ticks === 2) send({ id: 'first', failed: true, denied: true });
+    },
+  );
+  assert.equal(code, 0);
+  assert.equal(ticks, 2);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.every(({ listen }) => listen));
+  assert.equal(requests[3].failed, 'first');
+  assert.equal(requests[3].denied, true);
+});
+
+test('a cancelled approval ignores a late result before a new directory request', async (t) => {
+  let cancelled = false;
+  const { code, requests } = await runHost(
+    t,
+    (packet) => {
+      if (packet.sequence === 1) return directory('first');
+      if (packet.pending === 'first') return {};
+      if (packet.sequence === 3) return directory('second');
+      return directory('done');
+    },
+    undefined,
+    (output, send) => {
+      if (output.lookup?.id === 'first') send({ id: 'first', pending: true });
+      if (output.cancel === 'first') {
+        cancelled = true;
+        send({ id: 'first', items: [{ site: origin, title: 'Late' }] });
+      }
+      if (output.lookup?.id === 'second') send({ id: 'second', items: [] });
+    },
+  );
+  assert.equal(code, 0);
+  assert.equal(cancelled, true);
+  assert.equal(requests.length, 4);
+  assert.deepEqual(requests[3].result, { id: 'second', items: [] });
 });
 
 test('a permission failure is never retried', async (t) => {

@@ -98,6 +98,42 @@ async function poll(origin, reply, end = false, extra = {}) {
   return value;
 }
 
+// Keep a single stdin read across heartbeat ticks. A timed-out read may
+// resolve later, even after a new task has opened a different prompt.
+let incoming;
+async function readReply(request, timeout) {
+  const deadline = Date.now() + timeout;
+  while (!ended && Date.now() < deadline) {
+    incoming ??= input.next();
+    let timer;
+    try {
+      const tick = new Promise((resolve) => {
+        timer = setTimeout(resolve, deadline - Date.now());
+      });
+      const next = await Promise.race([incoming, tick]);
+      if (!next) return;
+      incoming = undefined;
+      if (next.done) return;
+      if (next.value.id === request) return next.value;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function decision(request) {
+  const first = await readReply(request, 12000);
+  if (first && !first.pending) return first;
+  while (first?.pending && !ended) {
+    const { waiting } = await poll(undefined, undefined, false, { listen: true, pending: request });
+    if (waiting !== request) break;
+    send({ waiting });
+    const reply = await readReply(request, 1000);
+    if (reply && !reply.pending) return reply;
+  }
+  if (!ended) send({ cancel: request });
+}
+
 // Idle connections advertise availability only. The desktop answers a
 // specific, time-bounded request. A directory requires an explicit list request.
 async function listen() {
@@ -115,15 +151,15 @@ async function listen() {
         (value) => allowed(value, lookup) && allowed(value, config),
       );
       send({ lookup: { ...lookup, allowSelectedHttps, origins } });
-      const next = await input.next();
-      if (next.done || next.value.id !== lookup.id) break;
-      if (lookup.selector.list && config.allowSelectedHttps === true && Array.isArray(next.value.items)) {
-        const items = next.value.items.filter(
+      const reply = await decision(lookup.id);
+      if (!reply) continue;
+      if (lookup.selector.list && config.allowSelectedHttps === true && Array.isArray(reply.items)) {
+        const items = reply.items.filter(
           ({ site }) => new URL(site).protocol === 'https:' || config.origins.includes(site),
         );
         failure = { result: { id: lookup.id, items } };
-      } else if (lookup.selector.list || next.value.failed) {
-        failure = { failed: lookup.id, ambiguous: !!next.value.ambiguous };
+      } else if (lookup.selector.list || reply.failed) {
+        failure = { failed: lookup.id, ambiguous: !!reply.ambiguous, denied: !!reply.denied };
       }
     }
     process.stdin.read(0);

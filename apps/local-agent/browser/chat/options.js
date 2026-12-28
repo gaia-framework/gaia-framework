@@ -4,16 +4,99 @@ const statusLine = document.getElementById('status');
 const copy = document.getElementById('copy');
 const copyStatus = document.getElementById('copy-status');
 const sites = { origins: chrome.runtime.getManifest().optional_host_permissions };
+const policy = document.getElementById('policy');
+const saved = document.getElementById('saved');
+const origins = document.getElementById('origins');
+const modes = policy.querySelectorAll('input[name="mode"]');
+const preferenceKeys = ['connectFromChat', 'accessMode', 'allowedOrigins'];
 let revocationPending = false;
 
 document.getElementById('extension-id').textContent = chrome.runtime.id;
 
 function display(enabled, message = '', issue = false) {
   revocationPending = false;
+  policy.hidden = !enabled;
+  if (!enabled) origins.replaceChildren();
   state.textContent = enabled ? 'On' : 'Off';
   toggle.setAttribute('aria-checked', String(enabled));
   statusLine.classList.toggle('issue', issue);
   statusLine.textContent = message;
+}
+
+function savedOrigins(settings) {
+  if (!Array.isArray(settings.allowedOrigins)) return [];
+  return [...new Set(settings.allowedOrigins)]
+    .filter((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.origin === value &&
+          (url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+        );
+      } catch {
+        return false;
+      }
+    })
+    .sort();
+}
+
+function showPolicy(settings) {
+  // Earlier builds granted eligible sites together when chat was enabled.
+  const all =
+    settings.accessMode === 'all' || (settings.accessMode === undefined && settings.connectFromChat === true);
+  for (const radio of modes) radio.checked = radio.value === (all ? 'all' : 'ask');
+
+  const entries = savedOrigins(settings);
+  saved.hidden = !entries.length;
+  document.getElementById('saved-info').textContent = all
+    ? 'This list applies when you switch back to asking. Removing a site here leaves all-sites access on.'
+    : 'GAIA can use these sites without asking. Remove a site to ask again.';
+  origins.replaceChildren();
+  for (const origin of entries) {
+    const item = document.createElement('li');
+    const name = document.createElement('bdi');
+    name.textContent = origin;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove ' + origin);
+    remove.addEventListener(
+      'click',
+      () =>
+        void changePolicy(
+          (settings) => ({
+            allowedOrigins: savedOrigins(settings).filter((current) => current !== origin),
+          }),
+          'Site removed.',
+          true,
+        ),
+    );
+    item.append(name, remove);
+    origins.append(item);
+  }
+}
+
+async function changePolicy(changes, message, removing = false) {
+  if (policy.disabled || policy.hidden) return;
+  await update(async () => {
+    const current = await chrome.storage.local.get(preferenceKeys);
+    if (current.connectFromChat !== true || !(await chrome.permissions.contains(sites))) {
+      return readSetting();
+    }
+    await chrome.storage.local.set(changes(current));
+    await readSetting(message);
+  });
+  if (removing && !policy.hidden) {
+    (origins.querySelector('button') ?? policy.querySelector(':checked')).focus();
+  }
+}
+
+for (const radio of modes) {
+  radio.addEventListener('change', async () => {
+    if (!radio.checked) return;
+    await changePolicy(() => ({ accessMode: radio.value }), 'Website permissions updated.');
+    if (!policy.hidden) radio.focus();
+  });
 }
 
 async function hasSiteAccess() {
@@ -29,25 +112,28 @@ async function removeGrants() {
 async function turnOff() {
   // Stop accepting requests before revoking site access, even if Chrome is busy.
   try {
-    await chrome.storage.local.set({ connectFromChat: false });
+    await chrome.storage.local.set({ connectFromChat: false, accessMode: 'ask', allowedOrigins: [] });
   } finally {
     await removeGrants();
   }
 }
 
-async function readSetting() {
-  const { connectFromChat } = await chrome.storage.local.get('connectFromChat');
+async function readSetting(message = '') {
+  const settings = await chrome.storage.local.get(preferenceKeys);
+  const { connectFromChat } = settings;
   const granted = await chrome.permissions.contains(sites);
   if ((connectFromChat === true && !granted) || (connectFromChat !== true && (await hasSiteAccess()))) {
     await turnOff();
     display(false, 'Chrome site access changed. Turn on Connect from chat again to reconnect.');
   } else {
-    display(connectFromChat === true && granted);
+    if (connectFromChat === true && granted) showPolicy(settings);
+    display(connectFromChat === true && granted, message);
   }
 }
 
 async function update(action) {
   toggle.disabled = true;
+  policy.disabled = true;
   try {
     await action();
   } catch {
@@ -63,6 +149,7 @@ async function update(action) {
     }
   } finally {
     toggle.disabled = false;
+    policy.disabled = policy.hidden;
   }
 }
 
@@ -82,8 +169,8 @@ toggle.addEventListener('click', () => {
       display(false, 'Site access was declined. You can still share a tab manually.');
       return;
     }
-    await chrome.storage.local.set({ connectFromChat: true });
-    display(true, 'Chat access is on for this profile. Send a request in a paired task to connect.');
+    await chrome.storage.local.set({ connectFromChat: true, accessMode: 'ask', allowedOrigins: [] });
+    await readSetting('Chat access is on. Choose when GAIA should ask for permission.');
   });
 });
 
@@ -92,7 +179,7 @@ function refresh() {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.connectFromChat) refresh();
+  if (area === 'local' && preferenceKeys.some((key) => key in changes)) refresh();
 });
 chrome.permissions.onRemoved.addListener(refresh);
 window.addEventListener('focus', refresh);

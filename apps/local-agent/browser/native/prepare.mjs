@@ -9,6 +9,9 @@ const sources = [
   'extension/capture.html',
   'extension/capture.js',
   'extension/chat.js',
+  'extension/access.js',
+  'chat/approval.html',
+  'chat/approval.js',
   'chat/options.html',
   'chat/options.css',
   'chat/options.js',
@@ -30,7 +33,7 @@ async function prepare() {
   const manifest = {
     manifest_version: 3,
     name: 'GAIA Code · Connect from chat',
-    version: '0.4.0',
+    version: '0.5.0',
     description:
       'Share selected tabs manually or opt in to connecting an approved tab for one GAIA Code turn.',
     minimum_chrome_version: base.minimum_chrome_version,

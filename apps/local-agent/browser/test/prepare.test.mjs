@@ -15,6 +15,9 @@ test('the optional Chrome build is self-contained and separate from manual shari
   execFileSync(process.execPath, [cli, out]);
 
   const files = [
+    'access.js',
+    'approval.html',
+    'approval.js',
     'capture.html',
     'capture.js',
     'chat.js',
