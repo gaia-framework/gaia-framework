@@ -95,7 +95,7 @@ After reloading, open **Files** in the same task and choose **Restore tab draft*
 
 Choose **New tab → Browser** to open a saved project, an approved website, explicitly shared Chrome tabs or an authorized Computer. You start in control. See [Use the task browser](./docs/task-browser.md) for handoff, privacy, navigation and recovery.
 
-To use an open tab directly from a message, [set up Chrome without the Store](../local-agent/docs/chrome.md#install-a-development-build) and enable **Connect from chat**. A direct `@chrome` request grants the agent access for that turn.
+To use an open tab directly from a message, [set up Chrome without the Store](../local-agent/docs/chrome.md#install-a-development-build) and enable **Connect from chat**. Ask “Use my open YouTube tab and summarize it” or use the `@chrome` shortcut. Once approved, access lasts for one turn.
 
 ## Running a standalone web app
 

@@ -36,7 +36,7 @@ The target grant participates in both device authorization and the task's reposi
 
 - `interactive` and a `browser` object enable discovery on the task. Routines cannot open a browser. Omit `browser` to leave this feature off.
 - `shell` permits shell access and is required for **Workspace preview**. Keep it off for targets that need only external destinations.
-- `agentDebug` permits **Give control** for workspace, private and Chrome destinations and can also enable debugger access. Leave it off for manual browsing. A client still has to confirm each handoff.
+- `agentDebug` permits **Give control** for workspace, private and Chrome destinations and can also enable debugger access. Leave it off for manual browsing. A manual handoff requires confirmation in the client. A direct Chrome request has its own one-turn permission flow.
 - `workers` opts into isolated worker browsers. The parent must already have control. This flag alone does not enable subagents.
 
 In a distributed deployment the API owner holds live sessions. The runs worker registers the browser tool alongside the existing Code tools when `GAIA_CODE_WORKER_PORT` is set. Keep the private worker channel and its deployment-specific certificates in `GAIA_CODE_WORKER_TLS_DIR` configured on the owner and worker. Browser state is local to the active owner.
@@ -67,12 +67,17 @@ The **Connect from chat** build includes the same toolbar controls. It starts wi
 
 Set `allowTaskRequests: true` on the target's individual Chrome entry and on the native host. The target also requires `interactive` and `agentDebug`. Both policies must approve the requested origin. Setting `allowSelectedHttps: true` on both sides permits all eligible HTTPS sites and enables directory requests. Plain HTTP is limited to explicitly listed loopback origins. Keep the narrower origin list on shared hosts.
 
+A direct message in a paired Code task can request an open Chrome tab in plain English or use the `@chrome` shortcut. The backend recognizes a request at the beginning of the message. The desktop matches a site or quoted title locally. An ambiguous match stops the handoff. A request for one named tab never expands into a directory search.
+
 | Direct request | Information exposed to the task |
 | --- | --- |
-| `@chrome youtube.com Check the page title` | One eligible tab at that domain or a subdomain. A non-unique match requires a more specific title. |
-| `@chrome "Release notes" Summarize the visible text` | One open tab with that title fragment, matched locally. |
-| `@chrome active Read the page heading` | The active tab in the last focused normal Chrome window. |
-| `@chrome tabs Find the Field notes tab and report its status` | Eligible titles and origins. The agent can select a single tab using a temporary opaque identifier. |
+| `Use my open YouTube tab and summarize it` | One eligible tab matching the site. |
+| `Use my "Field notes" tab and read the heading` | One open tab with that title fragment. |
+| `Check my active Chrome tab` | The active tab in the last focused normal Chrome window. |
+| `List my open Chrome tabs` | Eligible titles and origins only. This request cannot select or control a tab. |
+| `Search my open Chrome tabs for the supplies page and select it` | Eligible titles and origins. The agent can select a single tab using a temporary opaque identifier. |
+
+The existing `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` and `@chrome tabs` selectors still accept instructions. See [chat examples](../../../apps/local-agent/docs/chrome.md#connect-from-a-task-message) for the one-turn scope and directory requirements.
 
 The extension applies its local permission policy to the intersection of the desktop and backend grants. An approval can cover one request, an exact origin or all eligible sites. The directory is a separate disclosure. A waiting popup sends an immediate pending message. Signed polls keep the same lookup alive for up to two minutes. A decision needs a current acknowledgement before attachment, and the extension checks the selected tab and URL again. Stop, dismissal or timeout cancels the offer. The host ignores late responses.
 

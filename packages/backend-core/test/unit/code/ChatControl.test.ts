@@ -51,6 +51,22 @@ function fixture() {
 }
 
 describe('One-turn Chrome control', () => {
+  it('keeps a list-only request read-only even when the model requests a valid tab', async () => {
+    const { shutdown, stop, hub, access, counts } = fixture();
+    const chat = new ChatControl(hub, access, { list: true, directoryOnly: true });
+    try {
+      await chat.start(stop.signal);
+      const { tabs, available } = await chat.read();
+      assert.deepEqual(available, ['read']);
+      await assert.rejects(chat.choose(tabs[0].id), { status: 403 });
+      assert.equal(counts.connections, 0);
+      assert.equal(counts.directories, 1);
+    } finally {
+      chat.close();
+      shutdown.abort();
+    }
+  });
+
   it('closes a delayed selection even if the model turn ends before the driver opens', async () => {
     const { shutdown, stop, chat, desktop, driver, counts, current } = fixture();
     const started = gate();

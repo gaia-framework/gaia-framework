@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
+import { naturalChromeRequest } from './ChromeRequest.js';
 
 // Only the direct text submitted by the paired user is parsed. A tool, a page,
 // a queued follow-up or a model message cannot request a desktop connection.
 export function chromeSelector(prompt: string) {
   if (/^@chrome\s+tabs(?:\s|$)/i.test(prompt)) return { list: true as const };
-  if (!/^@chrome(?:\s|$)/i.test(prompt)) return;
+  if (!/^@chrome(?:\s|$)/i.test(prompt)) return naturalChromeRequest(prompt);
   const match = /^@chrome\s+(?:"([^"\r\n]{1,120})"|([a-z0-9.-]{1,120}))\s+\S/i.exec(prompt);
   requireCode(
     match && (match[1] ?? match[2]).trim(),

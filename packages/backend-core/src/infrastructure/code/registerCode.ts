@@ -26,6 +26,7 @@ import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
 import { Computers } from './browser/Computers.js';
+import { isChromeRequest } from './browser/ChromeRequest.js';
 import { DesktopShares } from './browser/DesktopShares.js';
 import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
@@ -237,7 +238,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const dispatch = async () => {
         const sensitive =
           post &&
-          ((typeof body.prompt === 'string' && /^@chrome(?:\s|$)/i.test(body.prompt.trim())) ||
+          ((typeof body.prompt === 'string' && isChromeRequest(body.prompt.trim())) ||
             body.allowDebug === true ||
             (path.endsWith('/browser') && ['open', 'release'].includes(body.op)) ||
             (path.endsWith('/approval') && body.decision === 'approve') ||

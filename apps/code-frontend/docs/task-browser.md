@@ -36,11 +36,23 @@ For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Sh
 
 ### Choose a tab in chat
 
-If your desktop and server support it, enable **Connect from chat** in the extension options. In an interactive paired task, start your message with `@chrome youtube.com` or `@chrome "title phrase"` followed by instructions. For example, `@chrome "Calendar demo" Check which day is selected.` Once approved, this grants control of the matching tab for that turn. Review the tab for sensitive information first. Use the toolbar if you want to review a group before giving control.
+If your server supports it, enable **Connect from chat** in the Chrome extension on your paired desktop. Start a new turn in a paired task with a request like one of these. You can keep Chrome in the background.
+
+| What you want | Example request |
+| --- | --- |
+| Open tab on a specific site | `Use my open YouTube tab and summarize it` |
+| Tab with a specific title | `Use my "Field notes" tab and read the heading` |
+| Active tab in the last focused Chrome window | `Check my active Chrome tab` |
+| List eligible tabs | `List my open Chrome tabs` |
+| Let the agent choose | `Search my open Chrome tabs for the supplies page and select it` |
+
+**Choosing one tab** keeps matching on your desktop. If more than one tab matches, GAIA stops and you can retry with a more specific quoted title. Once approved, the agent can control that tab for one turn. Review the page for sensitive information first. Use toolbar sharing to choose several tabs manually.
+
+**Listing or searching tabs** requires [tab discovery](../../local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible tab titles and site names with the model. A list request alone does not grant control of any tab.
+
+You can also start a message with `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` or `@chrome tabs` followed by your instructions.
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
-
-Use `@chrome active Read the heading.` for the active tab in the last focused normal Chrome window. For automatic selection, try `@chrome tabs Find the calendar demo and check the date.` This requires [tab discovery](../../local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible site names and tab titles with the model. Chat needs no toolbar click. The desktop can still ask for a website or list decision.
 
 ### Connect a Computer
 

@@ -7,7 +7,7 @@ Already have the extension and bridge? [Enable access and pair the client](#pair
 | Choose | How control starts | Best for |
 | --- | --- | --- |
 | **Share this tab** | Click the extension on each tab, connect in Code, then choose **Give control** if needed. | Reviewing a group first or keeping control yourself |
-| **Connect from chat** | Opt in on the desktop, then send a direct `@chrome` instruction from a paired task. The instruction hands control to the agent for that turn. | Working with one open tab without switching to Chrome |
+| **Connect from chat** | Opt in on the desktop, then ask for a tab in a paired task using plain English or `@chrome`. Control lasts one turn. | Working with one open tab without switching to Chrome |
 
 The chat build also supports toolbar sharing. Start with the toolbar build if you do not need chat access. Both use the profile's existing sign-in state. Choose a dedicated test profile or **Private browser** in Code to keep personal browsing separate.
 
@@ -96,7 +96,7 @@ Save a UTF-8 `bridge.json` file in the desktop's private directory. The followin
 - **One combined build** — replace both sample IDs with the same ID from Chrome. Enable `allowTaskRequests` on both sides for chat. This setup can also share manually.
 - **Adding chat alongside an existing toolbar installation** — retain the original `extensionId`, set `chatExtensionId` to the new build's ID and enable `allowTaskRequests` on both sides.
 - Both the desktop and server check `origins`. Use exact protocol, hostname and port with no path or trailing slash. A matching tab title or domain never expands the allowed origins.
-- **Optional discovery** — setting `allowSelectedHttps` to `true` on both sides permits any selected HTTPS origin, including toolbar shares, and enables `@chrome tabs` for chat. This is broader than an origin list. Keep `origins` as an array even if empty. HTTP loopback origins always need an explicit entry.
+- **Optional discovery** — setting `allowSelectedHttps` to `true` on both sides permits any selected HTTPS origin, including toolbar shares, and enables listing and searching tabs in chat. This is broader than an origin list. Keep `origins` as an array even if empty. HTTP loopback origins always need an explicit entry.
 
 ### Check, register or update
 
@@ -147,7 +147,7 @@ For a first chat test, open only one `https://example.com/` tab in the approved 
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
-When approval is needed, the decision window opens on the desktop running Chrome, including when you started the request from a phone. Check the displayed origin and tab title before authorizing access. A saved site includes the scheme, hostname and port. Subdomains are separate. With **Ask before using a new site** enabled, `@chrome tabs` can prompt for the directory first and then for the selected site. Closing a decision window declines the request. A stopped turn cannot use a late decision.
+When approval is needed, the decision window opens on the desktop running Chrome, including when you started the request from a phone. Check the displayed origin and tab title before authorizing access. A saved site includes the scheme, hostname and port. Subdomains are separate. With **Ask before using a new site** enabled, searching tabs can prompt for the directory first and then for the selected site. Closing a decision window declines the request. A stopped turn cannot use a late decision.
 
 Profiles that opted in to all eligible sites on version 0.4 retain that choice. Switch to **Ask** to review new sites. Remove individual origins to forget them. Turning off chat clears the website choices and requests removal of the optional Chrome site permissions. Chrome's installation prompt and site grant remain separate from GAIA's runtime controls.
 
@@ -163,18 +163,26 @@ Profiles that opted in to all eligible sites on version 0.4 retain that choice. 
 
 Enable **Connect from chat** in the extension options and accept Chrome's site access prompt. Keep exactly one approved desktop listening for that user and target. Stop any existing task browser or Chrome share first. A chat listener does not appear as a manually shared tab in the destination list.
 
-Start a new task or send a direct follow-up in an idle paired task. Put the selector at the beginning of the message. **Sending it authorizes control for that turn without a separate Give control step.** Routines, queued messages, page content and model output cannot initiate this handoff.
+Start a new task or send a direct follow-up in an idle paired task. Begin the message with a request like one of the examples below. **Asking to use a tab authorizes control for that turn without a separate Give control step.** The desktop can still prompt for permission. Routines, queued messages, steering notes, page content and model output cannot initiate a handoff.
 
-| Example | Selection |
+| Example | What happens |
 | --- | --- |
-| `@chrome example.com Check the heading.` | One open tab matching the hostname or a subdomain. Use a bare hostname without a scheme, port or path. |
-| `@chrome "Field notes" Check the mobile layout.` | One tab with that case-insensitive phrase in the title. Use double quotes. |
-| `@chrome active Read the selected date.` | The active tab in the last focused normal Chrome window at lookup time. Use a title if the active tab could change. |
-| `@chrome tabs Find the calendar demo and check the date.` | Share eligible titles and site origins with the model so it can choose one tab. Requires the broader HTTPS policy above. |
+| `Use my open YouTube tab and summarize it` | Chrome looks for one matching tab on the approved site. |
+| `Use my "Field notes" tab and read the heading` | Chrome matches a case-insensitive title fragment. Use double quotes. |
+| `Check my active Chrome tab` | Chrome uses the active tab in the last focused normal Chrome window at lookup time. |
+| `List my open Chrome tabs` | Share eligible titles and site origins with the model. This request only lists tabs. The agent cannot select or control one. |
+| `Search my open Chrome tabs for the supplies page and select it` | Share the same directory and let the model select one eligible tab. |
 
-Direct matching happens in Chrome. If several pages match, use a more specific title. A named request does not send a list of unrelated tabs. With **Allow for this site** saved, a future direct request for that origin needs no further website decision while access remains valid. Each turn still needs your explicit `@chrome` request.
+Direct matching happens in Chrome. A named request does not send a list of unrelated tabs. If several pages match, GAIA stops. Retry with a more specific quoted title. With **Allow for this site** saved, a future direct request for that origin needs no further website decision while access remains valid. Each turn still needs an explicit request.
 
-**Only use `@chrome tabs` if it is safe to share the list.** For automatic selection, include the identifying details and requested action in that same message. The model reads the authorized list and can call `selectTab` with one returned ID. You do not need to copy an ID or click the extension. A request to list tabs alone does not attach a tab. The IDs last up to two minutes and expire if the URL changes. The list excludes URL paths, query strings and native tab IDs. Titles themselves can contain private information.
+The `@chrome` shortcuts still work. Follow the selector with your instructions.
+
+- `@chrome example.com Check the heading.` matches a hostname or subdomain. Use a bare hostname without a scheme, port or path.
+- `@chrome "Field notes" Check the mobile layout.` matches a title.
+- `@chrome active Read the selected date.` uses the active tab.
+- `@chrome tabs Find the calendar demo and check the date.` lets the model choose from the directory.
+
+**Only list or search tabs if it is safe to share the list.** Both require the broader HTTPS policy above. The list excludes URL paths, query strings and native tab IDs. Titles themselves can contain private information. To authorize selection, give the identifying details and requested action together. The model can call `selectTab` with one returned ID. You do not need to copy an ID or click the extension. The IDs last up to two minutes and expire if the URL changes.
 
 The chat connection ends with the turn. Use **Take over** to interrupt agent control or **Stop** to close the browser sooner. To disable future requests, turn off **Connect from chat**. If Chrome reports **Check access**, try the switch again to remove the grants or disable the extension in Chrome. Stop any separate toolbar share as well.
 
@@ -196,7 +204,7 @@ The chat connection ends with the turn. Use **Take over** to interrupt agent con
 | **Enable Connect from chat on one approved Chrome desktop** | Check the extension switch and Chrome site grants. Keep one approved listener active. Check both `allowTaskRequests` flags, the target's `interactive` and `agentDebug` settings and the Chrome entry's `owner`. |
 | Bridge check passes but Chrome cannot connect | Verify the registered launcher paths, Chrome ID, accessible API endpoint and matching key copies. The desktop and server clocks must agree within 30 seconds. Reload the extension after correcting the configuration. |
 | Registration already exists | Do not overwrite an unfamiliar installation. For this installation, verify the paths and use [the update procedure](#check-register-or-update) to add a new ID. |
-| No match, multiple matches or discovery disabled | Check the exact allowed origin on both sides, profile and page title. Use a unique quoted title. Only `@chrome tabs` requires both `allowSelectedHttps` flags. |
+| No match, multiple matches or discovery disabled | Check the exact allowed origin on both sides, profile and page title. Use a unique quoted title. Listing or searching tabs requires both `allowSelectedHttps` flags. |
 | The page did not scroll | The page may already fit or be at its edge. Scroll over the intended panel or in the other direction. |
 | Unsupported control or a page stops sharing | Select a standard page control. Text entry supports plain text and search inputs and text areas. A visible password, file, payment or one-time code field can stop sharing. Handle sensitive steps yourself in Chrome. |
 | Approval timed out | Look for the popup on the desktop running Chrome. The bridge must respond within 12 seconds and sends heartbeats while waiting. The popup closes after 110 seconds. The server ends the request within two minutes. Check the page before sending a fresh instruction. |

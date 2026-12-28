@@ -17,6 +17,10 @@ export class ChatControl {
     private readonly selector: NonNullable<ReturnType<typeof chromeSelector>>,
   ) {}
 
+  get directoryOnly() {
+    return 'directoryOnly' in this.selector && this.selector.directoryOnly === true;
+  }
+
   async start(signal: AbortSignal) {
     requireCode(!this.signal, 'Chrome request already started.', 409);
     this.signal = AbortSignal.any([this.lifetime.signal, signal]);
@@ -48,11 +52,12 @@ export class ChatControl {
       await this.verifySelection();
       this.tabs = tabs;
     }
-    return { tabs: this.tabs, available: ['read', 'selectTab'] };
+    return { tabs: this.tabs, available: this.directoryOnly ? ['read'] : ['read', 'selectTab'] };
   }
 
   async choose(token: string) {
     const signal = await this.verifySelection();
+    requireCode(!this.directoryOnly, 'This request only allows listing Chrome tabs.', 403);
     requireCode(
       this.tabs?.some((tab) => tab.id === token),
       'Choose a tab returned by the current request.',

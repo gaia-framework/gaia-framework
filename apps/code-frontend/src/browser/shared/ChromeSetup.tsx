@@ -53,20 +53,21 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
         </button>
         <span role="status">{feedback}</span>
         <p>Register the extension ID with the desktop bridge and pair it with your Code server.</p>
-        <strong>Share tabs from Chrome</strong>
+        <strong>Connect from chat</strong>
+        <p>
+          If available, enable <b>Connect from chat</b> in the extension. In a task, try “Use my open
+          YouTube tab and summarize it” or <code>@chrome youtube.com Summarize this page</code>.
+          Your desktop matches one tab for this turn. Chrome may ask for permission.
+        </p>
+        <p>
+          “List my open Chrome tabs” or <code>@chrome tabs</code> shares eligible tab titles and sites
+          with your model.
+        </p>
+        <strong>Or share tabs manually</strong>
         <p>
           If prompted, enable <b>Toolbar sharing</b> in Chrome access. Click GAIA Code on each tab or use
           Ctrl+Shift+Y (⌘+Shift+Y on Mac). Use one window and the same site. Then refresh connections and
           choose your desktop.
-        </p>
-        <strong>Or connect from chat</strong>
-        <p>
-          If available, enable <b>Connect from chat</b> in the extension options. For one turn, start your
-          instructions with <code>@chrome youtube.com</code> or <code>@chrome "title phrase"</code>.
-        </p>
-        <p>
-          To let the agent choose, use <code>@chrome tabs</code>. This shares eligible site names and tab
-          titles with your model.
         </p>
         {checked && (
           <span role="status" className="chrome-availability">
