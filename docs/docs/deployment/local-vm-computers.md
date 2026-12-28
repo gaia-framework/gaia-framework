@@ -48,6 +48,8 @@ limactl shell --workdir /tmp gaia-desktop
 
 ## Create the VM on a Windows x64 host
 
+These steps use Hyper-V Manager. If you run a custom QEMU launcher with `-accel whpx` or `accel=whpx`, [check the guest before enrollment](#check-a-custom-qemu-whpx-guest) instead of changing Windows security settings.
+
 1. On a Windows edition with Hyper-V enabled, open Hyper-V Manager and choose **New → Virtual Machine**. Select **Generation 2**, allocate 9 GiB of memory and create a 50 GiB OS VHDX. Before starting, open **Settings → Processor** and set the virtual processor count (6 in this example). Select a virtual switch that gives the guest outbound access to GAIA and the image sources. [Install Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/install-hyper-v)
 2. Attach the Ubuntu Server 24.04 LTS **amd64** ISO. For Secure Boot, select the **Microsoft UEFI Certificate Authority** template. Install Ubuntu on the OS disk. [Create a Hyper-V virtual machine](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/create-a-virtual-machine-in-hyper-v)
 3. Shut down the new guest, attach a separate new DATA VHDX on its SCSI controller, and start Ubuntu. Use `lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID,MOUNTPOINTS` to identify the added disk. Partition and format **only that blank disk** as ext4. Mount it at `/srv/gaia-data` by filesystem UUID in `/etc/fstab`, then verify the mount after a reboot. If attaching an existing DATA disk, use its existing UUID and preserve its contents.
@@ -67,8 +69,12 @@ findmnt --mountpoint /srv/gaia-data --output TARGET,SOURCE,FSTYPE,UUID
 
 Use the same GAIA release or exact Git commit as the backend. Clone or copy that checkout into the guest. Run the following in a root shell from the checkout root on Ubuntu. Install rootful Docker, Buildx and Compose v2 from your Ubuntu package source. These commands build one native platform at a time. Run them in each target guest when offering both architectures.
 
+The first check skips guests outside the known QEMU WHPX configuration. If it stops the build, [review the guest's CPU state](#check-a-custom-qemu-whpx-guest) before continuing.
+
 ```bash
 set -eu
+bash scripts/workspaces/vm/qualification/check-whpx-guest.sh --if-applicable
+
 apt-get update
 apt-get install -y docker.io docker-buildx docker-compose-v2 jq
 systemctl enable --now docker
@@ -167,6 +173,30 @@ docker compose -f "$compose_file" run --no-deps --rm --pull never agent --check
 | Agent preflight fails | Run `findmnt -M /srv/gaia-data -o TARGET,FSTYPE,UUID` and inspect both image IDs in the guest's Docker engine. Compare them with `config.json`. |
 | Agent keeps reconnecting | Check the agent logs, DNS, route, certificate chain and WebSocket upgrade for the exact management audience. Verify that gateway and agent were built from the same release. Preserve the existing enrollment and DATA disk while diagnosing the connection. |
 | Computer connects but the desktop is unavailable | Verify the workspace is running with a GUI profile, the supervisor can reach the configured runner callback, and the viewer is signed in as the owner. For missing WebRTC frames, check the [media diagnostics](./azure/personal-computers.md#diagnose-a-webrtc-viewer-with-no-frames). |
+
+### Check a custom QEMU WHPX guest
+
+Use this check **only** for an x86-64 Linux guest started with [QEMU's Windows Hypervisor Platform accelerator](https://www.qemu.org/docs/master/system/whpx.html). The standard Hyper-V Manager setup above needs no change. The check reads the current boot inside the guest, outside Docker. It makes no configuration changes.
+
+The build instructions check for the observed combination of x86-64, QEMU firmware vendor and Microsoft hypervisor. To check before enrollment or after changing QEMU, the virtual CPU or the kernel, run this from the framework checkout in the guest with access to the kernel journal.
+
+```bash
+bash scripts/workspaces/vm/qualification/check-whpx-guest.sh
+```
+
+If the build skipped the check because your guest uses custom vendor identifiers, first confirm on the host that QEMU is running with WHPX. Then append `--confirmed-whpx` to the command above to check the x86-64 guest's kernel directly.
+
+| Exit code | Next step |
+| --- | --- |
+| 0 | The check found no matching conflict. If it reports a workaround, keep track of the protection disabled below. Continue with desktop verification. |
+| 1 | Pause enrollment. Linux reported inconsistent CPU state or a boot warning. Check the virtual CPU configuration and retest on a disposable guest. |
+| 2 | The guest is outside the check's scope or evidence is incomplete. Confirm the launcher and kernel journal access. |
+
+On Ubuntu 24.04 with kernel `6.8.0-147-generic` and QEMU 11.1.0, Linux advertised `user_shstk` without the corresponding user CET register state. A firmware metadata refresh triggered a PID 1 crash even with Docker stopped. A failed refresh on its own is insufficient evidence. Check the guest's serial log or the previous boot's kernel journal for `systemd[1]` faults with error `44` or `46` and `Attempted to kill init! exitcode=0x0000008b`. A panic can prevent the last messages from reaching the journal.
+
+Prefer a virtual CPU and kernel combination that supports the protection without boot warnings. If you reproduce this failure and accept the tradeoff, test the Linux parameter [`nousershstk`](https://docs.kernel.org/arch/x86/shstk.html) **only on the affected guest**. It disables userspace shadow stacks throughout that guest. For direct kernel boot, append the parameter to the existing `-append` string, preserving the disk, root and console settings. Keep the firmware refresh timer enabled.
+
+For an enrolled Computer, [drain and restart the same guest](#restart-the-same-guest) with both disks and its original identity. Rerun the check, confirm the timer runs without new kernel faults, then [verify desktop input and handback](#verify-the-owners-desktop-and-files). After a kernel or hypervisor update, test a disposable guest without the parameter before removing it from the enrolled guest.
 
 ## Restart the same guest
 

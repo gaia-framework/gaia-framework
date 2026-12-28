@@ -63,7 +63,7 @@ The desktop bridge polls `POST /code/browser-bridge` with signed, sequenced mess
 
 #### Optional connection from chat
 
-The **Connect from chat** build includes the same toolbar controls. It starts with chat access off. Follow the [desktop setup guide](../../../apps/local-agent/docs/chrome.md) to prepare the extension and register its ID. This build uses Chrome's debugger permission to capture only the selected viewport. It keeps that tab rendering while it is hidden, detaches at the end of the turn and does not forward screencast events to the server.
+The **Connect from chat** build includes the same toolbar controls. It starts with chat access off. Follow the [desktop setup guide](https://github.com/gaia-framework/gaia-framework/blob/305b996769b330c1ddb4243eb4045b52d886415a/apps/local-agent/docs/chrome.md) to prepare the extension and register its ID. This build uses Chrome's debugger permission to capture only the selected viewport. It keeps that tab rendering while it is hidden, detaches at the end of the turn and does not forward screencast events to the server.
 
 Set `allowTaskRequests: true` on the target's individual Chrome entry and on the native host. The target also requires `interactive` and `agentDebug`. Both policies must approve the requested origin. Setting `allowSelectedHttps: true` on both sides permits all eligible HTTPS sites and enables directory requests. Plain HTTP is limited to explicitly listed loopback origins. Keep the narrower origin list on shared hosts.
 
@@ -77,7 +77,7 @@ A direct message in a paired Code task can request an open Chrome tab in plain E
 | `List my open Chrome tabs` | Eligible titles and origins only. This request cannot select or control a tab. |
 | `Search my open Chrome tabs for the supplies page and select it` | Eligible titles and origins. The agent can select a single tab using a temporary opaque identifier. |
 
-The existing `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` and `@chrome tabs` selectors still accept instructions. See [chat examples](../../../apps/local-agent/docs/chrome.md#connect-from-a-task-message) for the one-turn scope and directory requirements.
+The existing `@chrome youtube.com`, `@chrome "Field notes"`, `@chrome active` and `@chrome tabs` selectors still accept instructions. See [chat examples](https://github.com/gaia-framework/gaia-framework/blob/305b996769b330c1ddb4243eb4045b52d886415a/apps/local-agent/docs/chrome.md#connect-from-a-task-message) for the one-turn scope and directory requirements.
 
 The extension applies its local permission policy to the intersection of the desktop and backend grants. An approval can cover one request, an exact origin or all eligible sites. The directory is a separate disclosure. A waiting popup sends an immediate pending message. Signed polls keep the same lookup alive for up to two minutes. A decision needs a current acknowledgement before attachment, and the extension checks the selected tab and URL again. Stop, dismissal or timeout cancels the offer. The host ignores late responses.
 
