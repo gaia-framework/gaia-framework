@@ -8,6 +8,7 @@ import {
   type WorkspaceGuiHumanInput,
 } from '../../../modules/workspaces/application/services/gui/WorkspaceGuiHumanService.js';
 import type { HumanAuthorizationSession } from '../../../shared/application/services/authorization/HumanAuthorizationSessionLookup.js';
+import type { ComputerAppService } from '../../../shared/application/services/computers/ComputerAppService.js';
 import type { WorkspaceRunAppService } from '../../../shared/application/services/workspaces/WorkspaceRunAppService.js';
 import { SharedTypes } from '../../../shared/di/types.js';
 import type { AuthenticatedRequest } from '../../../shared/types/authTypes.js';
@@ -32,6 +33,10 @@ export class Computers {
       runs: getActiveContainer().get<WorkspaceRunAppService>(SharedTypes.WorkspaceRunAppService),
       gui: getActiveContainer().get(WorkspaceGuiHumanService),
     }),
+    private readonly computerName = async (owner: string, id: string) => {
+      const service = getActiveContainer().get<ComputerAppService>(SharedTypes.ComputerAppService);
+      return (await service.inspect(owner, id)).name;
+    },
   ) {
     const timer = setInterval(() => {
       for (const [key, approval] of this.grants) {
@@ -139,7 +144,7 @@ export class Computers {
       options.push({
         target: {
           id: 'computer-' + run.id + '-' + view.generation,
-          label: 'Computer · ' + computerId + ' · ' + run.id.slice(0, 8),
+          label: run.id.slice(0, 8),
           kind: 'computer',
           hint: 'Manual control of a private desktop. Stop to return control to its original run.',
         },
@@ -173,6 +178,16 @@ export class Computers {
           );
         },
       });
+    }
+    // One paired Computer can have several active desktops. Only show a
+    // run suffix when the owner needs to distinguish them.
+    if (options.length) {
+      const name = await this.computerName(session.userId, computerId).catch(() => undefined);
+      const display = name?.trim().replace(/\s+/g, ' ');
+      const label = display ? 'Computer · ' + Array.from(display).slice(0, 40).join('') : 'Computer';
+      for (const { target } of options) {
+        target.label = options.length > 1 ? label + ' · ' + target.label : label;
+      }
     }
     return options;
   }

@@ -135,7 +135,7 @@ export class CodeSpeech {
       if (path === '/speech') {
         const account = await speechServices().users.findByUserId(owner);
         await recheck();
-        return { account: account?.name?.trim() || account?.email, calls: [], tts: [] };
+        return { account: account?.name?.trim() || account?.email, historyEnabled: false, calls: [], tts: [] };
       }
       throw new CodeError(404, 'Code speech is disabled on this server.');
     }
@@ -144,7 +144,7 @@ export class CodeSpeech {
       await recheck();
       const allowed = (entry: { provider: string }) =>
         permittedProvider(config.speechProviders, entry.provider);
-      return { ...result, tts: result.tts.filter(allowed), calls: result.calls.filter(allowed) };
+      return { ...result, historyEnabled: true, tts: result.tts.filter(allowed), calls: result.calls.filter(allowed) };
     }
     if (path === '/voice/exchange' || path === '/voice/stop') {
       const call = this.calls.get(device);

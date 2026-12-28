@@ -168,7 +168,9 @@ function fixture(sandbox: sinon.SinonSandbox, signal: AbortSignal, image: string
   const dispatcher = new WorkspaceGuiInputDispatcher(controls, router, receipts);
   const profiles = new WorkspaceExecutionProfileRegistry([profile], profile.id);
   const gui = new WorkspaceGuiHumanService(runs, sessions, controls, dispatcher, profiles);
-  const computers = new Computers(signal, () => ({ runs, gui }));
+  const computers = new Computers(signal, () => ({ runs, gui }), async (user, id) => {
+    return user === owner && id === computerId ? 'Studio desktop' : '';
+  });
   const hub = new BrowserHub(signal);
   const access: Access = {
     key: digest('paired-device'),
@@ -342,6 +344,7 @@ describe('Code paired private computers', () => {
     sinon.assert.notCalled(runs.listActiveRuns);
     const [destination] = await targets(access);
     assert.equal(destination.target.id, targetId);
+    assert.equal(destination.target.label, 'Computer · Studio desktop');
     assert.equal(destination.agent, false);
     sinon.assert.calledOnceWithExactly(runs.listActiveRuns, owner);
     test.computers.revoke(access.key);
