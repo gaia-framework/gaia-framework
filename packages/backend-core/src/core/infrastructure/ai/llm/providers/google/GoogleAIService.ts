@@ -35,6 +35,7 @@ import {
 } from "./GoogleErrorPolicy.js";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
 import { buildGoogleFunctionTools } from "./tools/GoogleToolAdapter.js";
+import { withBrowserScreenshots } from "./tools/GoogleBrowserScreenshots.js";
 import type { LLMResponseOptions } from '../../../../../domain/ports/ai/llm/LLMProvider.js';
 import { googleStructuredOutputConfig } from './GoogleStructuredOutputPolicy.js';
 import { buildGoogleTokenCountRequest } from "./GoogleTokenCountRequest.js";
@@ -93,7 +94,7 @@ export class GoogleAIService {
     const profile = this.requireProfile(model);
 
     try {
-      const response = await this.videos.dispatch(messages, profile, options.abortSignal, contents => {
+      const response = await this.videos.dispatch(withBrowserScreenshots(messages), profile, options.abortSignal, contents => {
         const config = this.buildGenerationConfig(profile, options, false);
         const send = () => this.client.models.generateContent({ model: profile.info.providerModel, contents, config });
 
@@ -123,7 +124,7 @@ export class GoogleAIService {
     }
 
     try {
-      const stream = await this.videos.dispatch(messages, profile, options.abortSignal, contents => {
+      const stream = await this.videos.dispatch(withBrowserScreenshots(messages), profile, options.abortSignal, contents => {
         const config = this.buildGenerationConfig(profile, options, true);
         const send = () => this.client.models.generateContentStream({ model: profile.info.providerModel, contents, config });
 
@@ -152,7 +153,7 @@ export class GoogleAIService {
     const profile = this.requireProfile(model);
 
     try {
-      const response = await this.videos.dispatch(messages, profile, abortSignal, contents => {
+      const response = await this.videos.dispatch(withBrowserScreenshots(messages), profile, abortSignal, contents => {
         const request = buildGoogleTokenCountRequest(
           profile.info.providerModel,
           contents,

@@ -34,7 +34,7 @@ function describe(call: Call) {
   const value = call.displayArguments?.value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const lines: string[] = [];
-  for (const key of ['action', 'path', 'revision', 'runtime', 'mode', 'breakpointPath', 'lines', 'label']) {
+  for (const key of ['action', 'path', 'revision', 'runtime', 'mode', 'breakpointPath', 'lines', 'label', 'op']) {
     const item = value[key];
     if (key === 'lines') {
       if (!Array.isArray(item) || !item.length || !item.every(Number.isSafeInteger)) continue;
@@ -57,7 +57,7 @@ export function projectCodeApproval(pending: PendingRunApproval, debugging: bool
     pending.status === 'pending' &&
       pending.gatedToolCalls.length &&
       pending.gatedToolCalls.every(
-        ({ toolName }) => toolName === 'code_workspace' || (debugging && isDebugToolName(toolName)),
+        ({ toolName }) => toolName === 'code_workspace' || toolName === 'code_browser' || (debugging && isDebugToolName(toolName)),
       ),
     'This request cannot be approved in Code.',
     403,

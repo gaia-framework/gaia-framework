@@ -80,10 +80,22 @@ export function connectResolved(host: string, port: number, addresses: ResolvedA
  */
 export class BrowserEgress {
   private readonly budget = new AbortController();
+  private periodStart = performance.now();
+
+  // Short Assistant tool calls keep the original lifetime budget. Only an
+  // explicitly renewable interactive browser has a per-period budget.
+  private renewBudget() {
+    if (this.periodMs && performance.now() - this.periodStart >= this.periodMs) {
+      this.periodStart = performance.now();
+      this.bytesRemaining = 128 * 1024 * 1024;
+      this.connectionsRemaining = 512;
+    }
+  }
   private bytesRemaining = 128 * 1024 * 1024;
   private connectionsRemaining = 512;
   private readonly clients = new Set<Socket>();
   private readonly server = createServer(client => {
+    this.renewBudget();
     if (--this.connectionsRemaining < 0) {
       this.budget.abort(new Error('Browser connection limit reached'));
       client.destroy();
@@ -100,6 +112,7 @@ export class BrowserEgress {
     private readonly guard?: (address: string) => void,
     private readonly resolver?: AddressResolver,
     private readonly dial = connectResolved,
+    private readonly periodMs?: number,
   ) {
     this.server.maxConnections = 96;
   }
@@ -122,6 +135,7 @@ export class BrowserEgress {
   }
 
   private readonly accountForTransfer = (chunk: Buffer): void => {
+    this.renewBudget();
     this.bytesRemaining -= chunk.length;
     if (this.bytesRemaining < 0 && !this.signal.aborted) {
       this.budget.abort(new Error('Browser transfer limit reached'));

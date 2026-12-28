@@ -1,0 +1,166 @@
+.studio .browser-activity-card {
+  margin-block: 6px 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 12px;
+  max-width: 100%;
+  color: var(--hint);
+}
+.browser-activity-card span {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.browser-activity-card strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.studio .shared-browser {
+  gap: 8px;
+  container-type: inline-size;
+}
+.studio .shared-browser .browser-launcher {
+  margin-block: auto;
+}
+.shared-browser .browser-launcher label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.shared-browser .browser-launcher :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.shared-controls,
+.shared-nav,
+.shared-tabs,
+.shared-tabs > div,
+.shared-address,
+.shared-consent > div,
+.shared-controls > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.shared-controls,
+.shared-nav {
+  flex-wrap: wrap;
+}
+.shared-controls > span {
+  flex: 1 0 110px;
+  font-weight: 600;
+}
+.shared-nav > span,
+.shared-address {
+  flex: 1 1 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shared-address {
+  padding-inline-start: 8px;
+  background: var(--side);
+  border-radius: 10px;
+}
+.shared-address > input {
+  border: 0;
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+}
+.shared-address > svg {
+  flex: none;
+}
+.studio .shared-nav button,
+.studio .shared-controls button {
+  padding: 7px;
+  min-width: 32px;
+}
+.shared-tabs {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.shared-tabs > div {
+  flex-shrink: 0;
+  gap: 0;
+}
+.shared-tabs button {
+  display: block;
+  max-width: min(270px, 68cqi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shared-tabs [aria-pressed='true'] {
+  background: var(--side);
+}
+.studio .shared-stop {
+  color: var(--red);
+}
+.shared-stop svg {
+  fill: currentColor;
+}
+.studio .shared-local {
+  font-size: 13px;
+  color: var(--hint);
+  align-self: center;
+}
+.shared-consent {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.shared-consent > div {
+  justify-content: end;
+  flex-wrap: wrap;
+}
+.shared-history {
+  color: var(--hint);
+  font-size: 13px;
+  max-height: 160px;
+  overflow: auto;
+}
+.shared-history summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--ink);
+}
+.shared-history summary span {
+  color: var(--hint);
+}
+.shared-history p {
+  margin-block: 0 8px;
+  line-height: 1.4;
+}
+.shared-history[open] summary {
+  position: sticky;
+  top: 0;
+  background: var(--side);
+}
+.shared-history time {
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+}
+@container (max-width: 360px) {
+  .shared-controls > span {
+    flex-basis: 100%;
+  }
+  .shared-nav > .shared-address {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .studio .shared-browser button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

@@ -61,6 +61,17 @@ async function resizeAndCapture(channel: Channel, active: () => boolean, args: o
   throw browserFailure('browser_input_unconfirmed');
 }
 
+function elements(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  return value.slice(0, 48).flatMap(item => {
+    if (!item || typeof item.name !== 'string' || typeof item.role !== 'string' ||
+      !Number.isInteger(item.x) || !Number.isInteger(item.y) ||
+      item.x < 0 || item.y < 0 || item.x >= 4096 || item.y >= 4096) return [];
+    return [{ role: String(item.role).slice(0, 24), name: String(item.name).slice(0, 100),
+      x: Number(item.x), y: Number(item.y) }];
+  });
+}
+
 async function captureFrame(channel: Channel, active: () => boolean, resizable: boolean) {
   // Chromium can decline a screenshot during a resize or document swap.
   // A timeout is different: the previous request may still be in flight.
@@ -75,6 +86,7 @@ async function captureFrame(channel: Channel, active: () => boolean, resizable: 
       }
       return {
         jpeg,
+        ...(Array.isArray(frame.elements) ? { elements: elements(frame.elements) } : {}),
         page: typeof page === 'string' ? page.slice(0, 512) : '',
         viewport: resizable ? browserViewport(frame) : undefined,
       };

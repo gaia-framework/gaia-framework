@@ -91,9 +91,13 @@ After reloading, open **Files** in the same task and choose **Restore tab draft*
 - Markdown and HTML parse in dedicated workers. Changing files cancels pending parsing and stylesheet reads. Long Markdown documents mount progressively, and the Markdown preview remembers its scroll position while a file stays open.
 - Opening a document never starts an app. If an HTML file depends entirely on JavaScript, a hint explains how to run it. **Show static layout** displays the underlying layout with scripts disabled.
 
-## Running a web app
+## Open a task browser
 
-1. Save your edits. Choose **Run app** on a supported HTML preview or use **New tab → Browser**. Select an HTML entry, a JavaScript or TypeScript file, or a React component. **Enter a path instead** accepts a path within this workspace.
+Choose **New tab → Browser** to open a saved project, an approved website, explicitly shared Chrome tabs or an authorized Computer. You start in control. See [Use the task browser](./docs/task-browser.md) for handoff, privacy, navigation and recovery.
+
+## Running a standalone web app
+
+1. Save your edits. Choose **Run app** on a supported HTML preview or use **New tab → Browser**. If the destination picker appears, choose **Open standalone app preview**. Select an HTML entry, a JavaScript or TypeScript file, or a React component. **Enter a path instead** accepts a path within this workspace.
 2. Review the file and press **Run app** in the Browser tab. A managed host with the Chromium adapter runs the saved snapshot. Browser and Terminal share a temporary session. Visible sessions renew automatically on supported hosts, including while paused or with automatic refresh off. Hidden panes stop polling. The host clears inactive sessions after its configured idle interval. Use **Open or resume snapshot** to reconnect.
 3. Click the page to interact, scroll with the wheel and type. Tab moves focus back to the surrounding controls. Use **Send key** for Tab or Shift+Tab in the guest. The text field is available for touch and composed text. Use only test data. Only services configured for the app are available.
 4. On current hosts the app adapts to the space inside the pane. Resize the pane or use full view to change the guest's layout. **Desktop** switches to a fixed 1280 × 720 layout and **Fit pane** restores responsive sizing. **Refresh view** requests a new image without reloading the app. Older hosts may support only fixed-size screenshots, zoom and clicking.

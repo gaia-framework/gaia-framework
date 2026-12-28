@@ -21,6 +21,7 @@ import { LoggerService } from "../../../../../../domain/ports/services/LoggerSer
 import { DefaultToolExecutor } from "../../../../tools/executors/DefaultToolExecutor.js";
 import { getAzureModelInfo, resolveAzureModelBaseModel } from "../AzureConfig.js";
 import { resolveAnthropicRequestBudget } from "../../anthropic/AnthropicThinkingPolicy.js";
+import { withBrowserScreenshots } from '../../anthropic/AnthropicBrowserScreenshots.js';
 import { resolveClaudeContextSummaryInstructions } from "../../anthropic/AnthropicModelCapabilities.js";
 import { ConfigService } from "@gaia-framework/config";
 import { ClaudeChatMessageTransformer } from "../../../../../transformers/anthropic/ClaudeChatMessageTransformer.js";
@@ -333,9 +334,11 @@ export class AzureAnthropicHandler extends BaseAzureModelHandler {
     const summaryInstructions = resolveClaudeContextSummaryInstructions(policyModel);
     const adapter = new PortableContextAdapter(model.maxContextLength, reserved, anthropicContextCodec, {
       mediaRetrievalAvailable: this.azureAnthropicService.canRetrieveContextMedia(model, tools),
-      countTokens: items => Promise.resolve(estimateChatRequestTokens({ messages: items, tools, instructions })),
+      countTokens: items => Promise.resolve(estimateChatRequestTokens({ messages: withBrowserScreenshots(items), tools, instructions })),
       maxSummaryOutputTokens: contextSummaryOutputCap(model.maxOutputTokens, reserved, context),
-      countSummaryTokens: history => Promise.resolve(estimateChatRequestTokens({ messages: summaryInput(history), instructions: summaryInstructions })),
+      countSummaryTokens: history => Promise.resolve(estimateChatRequestTokens({
+        messages: withBrowserScreenshots(summaryInput(history)), instructions: summaryInstructions,
+      })),
       summarize: async (history, output, signal) => {
         const settle = await reserveContextSummary(output, context);
         const response = await this.azureAnthropicService.summarizeContext(summaryInput(history), model,

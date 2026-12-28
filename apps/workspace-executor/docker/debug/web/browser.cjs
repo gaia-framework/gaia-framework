@@ -251,6 +251,28 @@ async function setPoints(args) {
   return { breakpoints };
 }
 
+// A click target must be visible and reachable at the point we report.
+// Labels are page data. Never copy values from inputs or editable fields.
+async function visibleControls() {
+  const result = await remote('Runtime.evaluate', {
+    returnByValue: true,
+    expression: `(() => {
+      const controls = [];
+      for (const node of document.querySelectorAll('button,a[href],input,textarea,select,[role=button]')) {
+        const r = node.getBoundingClientRect();
+        const x = Math.floor(r.left + r.width / 2);
+        const y = Math.floor(r.top + r.height / 2);
+        if (!r.width || !r.height || !node.contains(document.elementFromPoint(x, y))) continue;
+        const label = node.getAttribute('aria-label') || node.labels?.[0]?.innerText || node.innerText || node.placeholder || '';
+        controls.push({ role: node.tagName.toLowerCase(), name: label.slice(0, 100), x, y });
+        if (controls.length === 48) break;
+      }
+      return controls;
+    })()`,
+  });
+  return result.result?.value;
+}
+
 async function handle(cmd, a) {
   switch (cmd) {
     case 'initialize':
@@ -307,6 +329,7 @@ async function handle(cmd, a) {
       return {
         ...viewport,
         jpeg: await capture(remote, viewport),
+        elements: frames.length ? undefined : await visibleControls().catch(() => undefined),
         page: frames.length
           ? undefined
           : (

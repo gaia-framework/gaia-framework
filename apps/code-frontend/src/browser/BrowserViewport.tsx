@@ -3,6 +3,8 @@ import { FiCornerDownLeft, FiSend, FiRefreshCw } from 'react-icons/fi';
 import { delta, keys, point, printable, fitViewport, type Viewport, type BrowserInput } from './session';
 
 interface ViewportProps {
+  shared?: boolean;
+  paused?: boolean;
   image?: string;
   viewport: Viewport;
   onSize: (size: Viewport) => void;
@@ -17,6 +19,8 @@ interface ViewportProps {
 }
 
 export function BrowserViewport({
+  shared,
+  paused,
   image,
   viewport,
   onSize,
@@ -36,7 +40,7 @@ export function BrowserViewport({
   const [text, type] = useState('');
   const [key, choose] = useState<(typeof keys)[number]>('Tab');
   const help = useId();
-  const canType = running && enhanced;
+  const canType = running && enhanced && !paused;
   const hasImage = !!image;
 
   useLayoutEffect(() => {
@@ -86,7 +90,7 @@ export function BrowserViewport({
         ) : image ? (
           <img
             ref={target}
-            alt="Running app in isolated Chromium"
+            alt={shared ? 'Shared browser page' : 'Running app in isolated Chromium'}
             aria-describedby={help}
             tabIndex={canType ? 0 : -1}
             draggable={false}
@@ -127,7 +131,7 @@ export function BrowserViewport({
               });
             }}
             onClick={(event) => {
-              if (!running || !event.detail || swiped.current) return;
+              if (!running || paused || !event.detail || swiped.current) return;
               const node = event.currentTarget;
               const location = point(node.getBoundingClientRect(), event.clientX, event.clientY, viewport);
               if (!location) return;
@@ -163,7 +167,7 @@ export function BrowserViewport({
         {error
           ? 'Input paused. You can also stop the app without refreshing the page.'
           : !running && !loading
-            ? 'Page input is available when the app is running.'
+            ? shared ? 'Page input is paused.' : 'Page input is available when the app is running.'
             : enhanced
               ? 'Select the page to type or scroll. Tab leaves the page. Use test data only.'
               : 'Click the page to interact. Update the host and Chromium image for typing, scrolling and navigation.'}

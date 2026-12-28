@@ -344,7 +344,7 @@ export function SessionManager({
         {!singleForm && (
           <div>
             <div className="d-flex flex-wrap gap-2 mb-3 code-toolbar">
-              {caps.canPair && !origin && <PairCode api={api} />}
+              {caps.canPair && !origin && <PairCode api={api} computers={caps.pairingComputers} />}
               {caps.routines && !origin && (
                 <Button
                   variant="outline-secondary"

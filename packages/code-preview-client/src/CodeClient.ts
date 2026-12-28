@@ -157,7 +157,11 @@ export type AgentActivity = {
   context?: ContextUsage;
 };
 
+export type * from './SharedBrowser';
+
 export interface CodeCapabilities {
+  browserSessions?: boolean;
+  pairingComputers?: string[];
   mediaInputs?: Record<string, InputKind[]>;
   delegationModes?: DelegationMode[];
   agentEdits?: boolean;
@@ -299,6 +303,7 @@ export interface CodeSteeringNote {
 }
 
 export interface CodeSession extends CodeSummary {
+  browserActivity?: import('./SharedBrowser').BrowserActivity;
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
   attempt?: string;
@@ -647,8 +652,8 @@ export class CodeClient {
     );
   }
 
-  pair() {
-    return this.read<{ code: string; expiresAt: string }>('/code/pairings', {});
+  pair(computerId?: string) {
+    return this.read<{ code: string; expiresAt: string }>('/code/pairings', computerId ? { computerId } : {});
   }
 
   exchange(code: string) {
@@ -774,6 +779,10 @@ export class CodeClient {
     },
   ) {
     return this.read<RebasePlan | CodeSession>(sessionPath(id) + '/rebase', input);
+  }
+
+  browser(id: string, body: import('./SharedBrowser').BrowserPacket, signal?: AbortSignal) {
+    return this.read<import('./SharedBrowser').BrowserResponse>(sessionPath(id) + '/browser', body, { signal });
   }
 
   shell(

@@ -1,0 +1,169 @@
+import { randomUUID } from 'node:crypto';
+import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
+import { BrowserSession } from './Session.js';
+import { targets, type Access, type Destination } from './Targets.js';
+import type { Command } from './Protocol.js';
+
+type Input = Command & { id?: string; version?: number; targetId?: string };
+
+export class BrowserHub {
+  private readonly sessions = new Map<string, BrowserSession>();
+  private readonly opening = new Set<string>();
+  private readonly grants = new Map<string, Access>();
+
+  constructor(
+    private readonly lifetime: AbortSignal,
+    private readonly discover = targets,
+  ) {
+    lifetime.addEventListener(
+      'abort',
+      () => {
+        for (const session of this.sessions.values()) void session.close();
+      },
+      { once: true },
+    );
+  }
+
+  async disconnect(key: string) {
+    await Promise.all([...this.sessions.values()].filter((s) => s.key === key).map((s) => s.close()));
+  }
+
+  active(task: string, key?: string) {
+    const session = this.sessions.get(task);
+    return session && session.key === key ? session : undefined;
+  }
+
+  private async start(scope: string, access: Access, option: Destination, input: Input) {
+    requireCode(!this.opening.has(scope) && !this.sessions.has(scope), 'A browser is already open.', 409);
+    requireCode(this.sessions.size + this.opening.size < 12, 'Browser capacity reached.', 429);
+    this.opening.add(scope);
+    try {
+      await access.verify();
+      const driver = await option.open(input);
+      const session = new BrowserSession(
+        access.key,
+        option.target,
+        driver,
+        option.agent,
+        access.verify,
+        () => {
+          for (const [name, child] of this.sessions) {
+            if (name.startsWith(session.id + '/')) void child.close();
+          }
+          this.sessions.delete(scope);
+          this.grants.delete(scope);
+        },
+      );
+      this.sessions.set(scope, session);
+      this.grants.set(scope, access);
+      try {
+        this.lifetime.throwIfAborted();
+        await access.verify();
+        return session;
+      } catch (error) {
+        await session.close();
+        throw error;
+      }
+    } finally {
+      this.opening.delete(scope);
+    }
+  }
+
+  async request(access: Access, input: Input) {
+    this.lifetime.throwIfAborted();
+    const scope = access.task.id;
+    const current = this.active(scope, access.key);
+    if (input.op === 'list') {
+      const options = await this.discover(access);
+      return {
+        targets: options.map((option) => option.target),
+        session: current ? await current.human({ op: 'read' }, 0) : undefined,
+      };
+    }
+    if (input.op === 'open') {
+      const option = (await this.discover(access)).find((item) => item.target.id === input.targetId);
+      requireCode(option, 'Browser destination unavailable.', 403);
+      const session = await this.start(scope, access, option, input);
+      try {
+        return await session.human({ op: 'read' }, 0);
+      } catch (error) {
+        await session.close();
+        throw error;
+      }
+    }
+    requireCode(current && input.id === current.id, 'Browser session ended.', 410);
+    if (input.op === 'takeover' && current.delegated) {
+      const result = await current.human(input, input.version ?? -1);
+      await this.finish(current);
+      return result;
+    }
+    if (input.op === 'close') {
+      await current.close();
+      return { closed: true };
+    }
+    return current.human(input, input.version ?? -1);
+  }
+
+  // Workers receive a fresh profile or project snapshot, never a connected tab,
+  // user cookies, an Assistant desktop or any input from the lead's browser.
+  async worker(parent: BrowserSession, workerId: string, input: Command, signal: AbortSignal) {
+    const entry = [...this.sessions].find(([, value]) => value === parent);
+    const access = entry && this.grants.get(entry[0]);
+    requireCode(
+      access?.grant.browser?.workers === true &&
+        parent.delegated &&
+        ['private', 'workspace'].includes(parent.target.kind) &&
+        !access.grant.local,
+      'Isolated worker browsers not enabled.',
+      403,
+    );
+    const scope = parent.id + '/' + workerId;
+    const check = () => {
+      signal.throwIfAborted();
+      requireCode(
+        parent.delegated && this.sessions.get(access.task.id) === parent,
+        'Browser access ended.',
+        403,
+      );
+    };
+    check();
+    let session = this.sessions.get(scope);
+    if (!session) {
+      const option = (await this.discover(access)).find((item) => item.target.id === parent.target.id);
+      requireCode(option?.agent, 'Worker browser unavailable.', 403);
+      const selected = await parent.human({ op: 'read' }, 0);
+      check();
+      const child = await this.start(
+        scope,
+        {
+          ...access,
+          key: randomUUID(),
+          verify: async () => {
+            await access.verify();
+            check();
+          },
+        },
+        option,
+        { op: 'open', address: selected.address },
+      );
+      const close = () => void child.close();
+      if (signal.aborted) close();
+      else signal.addEventListener('abort', close, { once: true });
+      await child.human({ op: 'release' }, 1);
+      session = child;
+    }
+    if (input.op === 'screenshot') return { error: 'Worker browsers support structured read. Use read.' };
+    return session.agent(input);
+  }
+
+  async finish(session: BrowserSession) {
+    session.reclaim();
+    const group = [...this.sessions].filter(([scope]) => scope.startsWith(session.id + '/'));
+    await Promise.all(group.map(([, child]) => child.close()));
+  }
+}
+
+export function browserError(error: unknown): never {
+  if (error instanceof CodeError) throw error;
+  throw new CodeError(503, 'Browser unavailable. Check the destination and try again.');
+}

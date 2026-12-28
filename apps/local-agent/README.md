@@ -1,5 +1,7 @@
 # GAIA Local Agent App
 
+For optional browser access, see [Connect selected Chrome tabs to GAIA Code](docs/chrome.md).
+
 This private workspace builds the standalone host for the shared [local-agent runtime](../../packages/local-agent). Use it on the machine you intend GAIA to operate. The [Windows app](https://github.com/gaia-framework/gaia-windows) can supervise its packaged executable. Use the published `@gaia-framework/local-agent` library when writing your own host, or the user CLI’s `gaia agent start` command for an interactive session. See [local agent setup and session management](../../docs/docs/using-gaia/local-agent.mdx).
 
 ## Desktop installation

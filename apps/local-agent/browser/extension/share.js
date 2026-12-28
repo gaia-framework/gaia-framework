@@ -1,0 +1,242 @@
+import { interact } from './page.js';
+import { TabGroup } from './groups.js';
+
+let share;
+let cleanup = Promise.resolve();
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function bounded(operation) {
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Capture did not respond')), 10000);
+    });
+    return await Promise.race([operation, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function badge(text, title, tabId) {
+  const scope = tabId === undefined ? {} : { tabId };
+  void Promise.resolve(chrome.action.setBadgeText({ text, ...scope })).catch(() => {});
+  void Promise.resolve(chrome.action.setTitle({ title, ...scope })).catch(() => {});
+}
+
+function indicate(session) {
+  if (share !== session) return;
+  const agent = session.controller === 'agent';
+  const label = session.bound ? 'Stop sharing from a shared tab' : 'Click to add another tab from this site';
+  badge('', label);
+  for (const entry of session.tabs.values()) {
+    const selected = entry === session.current && agent;
+    badge(
+      selected ? '↖' : 'ON',
+      (selected ? 'Agent controlling this tab. ' : '') + 'Click to stop sharing all selected tabs',
+      entry.tabId,
+    );
+  }
+  const index = Array.from(session.tabs.values()).indexOf(session.current);
+  session.group.indicate(session.current.tabId, agent, index + 1, session.tabs.size);
+}
+
+function stop(problem = false) {
+  const previous = share;
+  share = undefined;
+  previous?.port?.disconnect();
+  for (const entry of previous?.tabs.values() ?? []) {
+    badge('', 'Share this tab with GAIA Code', entry.tabId);
+  }
+  cleanup = cleanup
+    .then(async () => {
+      await chrome.offscreen.closeDocument().catch(() => {});
+      await previous?.group.restore(previous.tabs).catch(() => {});
+    })
+    .catch(() => {});
+  badge(
+    problem ? '!' : '',
+    problem ? 'Sharing ended. Check the tabs and host connection.' : 'Share this tab with GAIA Code',
+  );
+}
+
+function active(entry) {
+  return share && share.tabs.get(entry.tabId) === entry;
+}
+
+async function check(entry) {
+  if (!active(entry)) throw new Error('Closed');
+  const tab = await bounded(chrome.tabs.get(entry.tabId));
+  if (tab.url !== entry.url || tab.status !== 'complete' || tab.discarded || !active(entry))
+    throw new Error('Tab changed');
+}
+
+async function run(entry, input) {
+  await check(entry);
+  const target = entry.documentId
+    ? { tabId: entry.tabId, documentIds: [entry.documentId] }
+    : { tabId: entry.tabId, frameIds: [0] };
+  const [result] = await bounded(
+    chrome.scripting.executeScript({ target, func: interact, args: [input, entry.origin] }),
+  );
+  if (!result?.documentId || !result.result) throw new Error('Unavailable');
+  entry.documentId = result.documentId;
+  return result.result;
+}
+
+async function respond(session, command) {
+  if (share !== session) return;
+  if (command.stopped) return stop();
+  if (command.connected) {
+    indicate(session);
+    return;
+  }
+  session.bound = true;
+  if (command.controller) {
+    session.controller = command.controller;
+    indicate(session);
+    return;
+  }
+  await cleanup;
+  if (share !== session) return;
+  const entries = [...session.tabs.values()];
+  let input = command.input;
+  if (input.op === 'selectTab') {
+    const selected = entries.find((tab) => tab.id === input.tabId);
+    if (!selected) {
+      session.port.postMessage({ id: command.id, rejected: true });
+      return;
+    }
+    session.current = selected;
+    indicate(session);
+    input = { op: 'read' };
+  }
+
+  const entry = session.current;
+  let frame = await run(entry, input);
+  if (frame.rejected) {
+    await check(entry);
+    session.port.postMessage({ id: command.id, rejected: true });
+    return;
+  }
+  if (input.op !== 'read') {
+    await wait(180);
+    frame = await run(entry, { op: 'read' });
+  }
+  await check(entry);
+  const { width, height } = frame;
+  const { jpeg } = await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, width, height }));
+  await check(entry);
+  if (!jpeg) throw new Error('Capture unavailable');
+  if (entries.length > 1) {
+    frame.tabs = entries.map(({ id, title }, index) => ({
+      id,
+      title: index + 1 + ' · ' + title,
+      active: entry.id === id,
+    }));
+  }
+  session.port.postMessage({ id: command.id, frame: { ...frame, jpeg } });
+}
+
+async function begin(session, entry, first) {
+  await check(entry);
+  await run(entry, { op: 'read' });
+  await check(entry);
+  if (first) {
+    if (await bounded(chrome.offscreen.hasDocument())) await bounded(chrome.offscreen.closeDocument());
+    await check(entry);
+    await bounded(
+      chrome.offscreen.createDocument({
+        url: 'capture.html',
+        reasons: ['USER_MEDIA'],
+        justification:
+          'Stream only the tabs explicitly shared with GAIA Code, even while another tab is active.',
+      }),
+    );
+  }
+  await check(entry);
+  const streamId = await bounded(chrome.tabCapture.getMediaStreamId({ targetTabId: entry.tabId }));
+  await check(entry);
+  const response = await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, streamId }));
+  if (!response?.ready) throw new Error('Could not capture this tab.');
+  await check(entry);
+  await session.group.include(entry).catch(() => {});
+  await check(entry);
+  if (!first) {
+    indicate(session);
+    return;
+  }
+
+  const port = chrome.runtime.connectNative('org.gaiaframework.code.tab');
+  session.port = port;
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (share === session) stop(true);
+  });
+  port.onMessage.addListener((command) => {
+    respond(session, command).catch(() => {
+      if (share === session) stop(true);
+    });
+  });
+  port.postMessage({ origin: entry.origin });
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  if (share?.tabs.has(tab.id)) return stop();
+  if (!tab.active || !tab.url || tab.incognito || tab.status !== 'complete') {
+    if (!share) stop(true);
+    return;
+  }
+  const { origin, protocol, hostname } = new URL(tab.url);
+  if (!(protocol === 'https:' || (protocol === 'http:' && hostname === '127.0.0.1'))) {
+    return badge('!', 'Choose an approved website', tab.id);
+  }
+  if (
+    share &&
+    (share.bound || share.origin !== origin || share.windowId !== tab.windowId || share.tabs.size >= 8)
+  ) {
+    return badge('!', 'Stop the current share before sharing this tab', tab.id);
+  }
+  const entry = {
+    id: crypto.randomUUID(),
+    tabId: tab.id,
+    origin,
+    url: tab.url,
+    title: (tab.title || 'Shared tab').slice(0, 90),
+  };
+  const first = !share;
+  const session = (share ??= {
+    group: new TabGroup(),
+    origin,
+    windowId: tab.windowId,
+    tabs: new Map(),
+    current: entry,
+    bound: false,
+  });
+  session.tabs.set(tab.id, entry);
+  badge('…', 'Connecting to GAIA Code', tab.id);
+  // A new group cannot reuse the previous offscreen document.
+  cleanup = cleanup
+    .then(() => begin(session, entry, first))
+    .catch(() => {
+      if (share === session) stop(true);
+    });
+});
+
+chrome.runtime.onMessage.addListener(({ ended }, sender) => {
+  if (
+    sender.id === chrome.runtime.id &&
+    ended &&
+    share &&
+    [...share.tabs.values()].some((t) => t.id === ended)
+  )
+    stop();
+});
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (share?.tabs.has(id) && (change.status === 'loading' || change.url || change.discarded)) stop();
+});
+chrome.tabs.onRemoved.addListener((id) => {
+  if (share?.tabs.has(id)) stop();
+});
+chrome.tabs.onReplaced.addListener((_, removed) => {
+  if (share?.tabs.has(removed)) stop();
+});

@@ -867,6 +867,23 @@ test('keeps a manual request identity after closing the chat panel during an unc
   expect(screen.getByText('Start task')).toBeDisabled();
 });
 
+test('only extends one manual pairing to a Computer after explicit selection', async () => {
+  const request = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({ code: 'fixture', expiresAt: new Date(Date.now() + 60000).toISOString() }),
+  );
+  render(<PairCode api={new CodeClient({ request })} computers={['QA Desktop']} />);
+  const selector = screen.getByLabelText('Desktop access for this pairing') as HTMLSelectElement;
+  expect(selector.value).toBe('');
+  fireEvent.change(selector, { target: { value: 'QA Desktop' } });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Pair with desktop access' }));
+  await screen.findByLabelText('Pairing code');
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ computerId: 'QA Desktop' });
+  fireEvent.click(screen.getByText('Done'));
+  await waitFor(() => expect(selector.value).toBe(''));
+  expect(screen.getByRole('button', { name: 'Pair GAIA Code' })).toBeTruthy();
+});
+
 test('pairing shows the configured API address and an unshared one-time code only on request', async () => {
   const request = vi.fn(async () =>
     Response.json({

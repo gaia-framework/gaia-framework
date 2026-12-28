@@ -18,6 +18,13 @@ export type Grant = {
   interactive?: boolean;
   shell?: boolean;
   agentDebug?: boolean;
+  browser?: {
+    workspace?: boolean;
+    origins?: string[];
+    workers?: boolean;
+    chrome?: { id: string; label: string; owner: string; keyFile: string; origins: string[] }[];
+    computers?: string[];
+  };
 };
 
 export type Routine = {

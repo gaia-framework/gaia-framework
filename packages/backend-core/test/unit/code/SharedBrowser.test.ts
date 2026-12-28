@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict';
+import { visualToolResult } from '../../../src/infrastructure/code/browser/Tool.js';
+import { BrowserSession } from '../../../src/infrastructure/code/browser/Session.js';
+import { BrowserHub } from '../../../src/infrastructure/code/browser/BrowserHub.js';
+import {
+  command,
+  size,
+  website,
+  type Command,
+  type Frame,
+} from '../../../src/infrastructure/code/browser/Protocol.js';
+import type { Access, Destination } from '../../../src/infrastructure/code/browser/Targets.js';
+
+const target = { id: 'workspace', label: 'Project', kind: 'workspace' as const };
+const frame: Frame = { width: 640, height: 480, jpeg: '/9j/abc', address: 'index.html' };
+const press = { op: 'click', x: 12, y: 28 };
+
+function fixture() {
+  const lifetime = new AbortController();
+  const calls: Command[][] = [];
+  const closed: number[] = [];
+  const destination: Destination = {
+    target,
+    agent: true,
+    async open() {
+      const index = calls.push([]) - 1;
+      return {
+        actions: ['click', 'text'],
+        async perform(cmd) {
+          calls[index].push(cmd);
+          return frame;
+        },
+        async close() {
+          closed.push(index);
+        },
+      };
+    },
+  };
+  const access = {
+    key: 'device',
+    task: { id: 'a' },
+    grant: { browser: { workers: true } },
+    async verify() {},
+  } as unknown as Access;
+  const hub = new BrowserHub(lifetime.signal, async () => [destination]);
+  const open = async () => {
+    await hub.request(access, { op: 'open', targetId: 'workspace' });
+    return hub.active('a', 'device')!;
+  };
+  return { lifetime, calls, closed, access, hub, open };
+}
+
+describe('Shared Code browser', () => {
+  it('does not offer a screenshot to a text-only result adapter', () => {
+    for (const provider of ['openai', 'azure', 'google', 'vertex', 'anthropic']) {
+      assert.equal(visualToolResult(provider + '/vision', true), true);
+      assert.equal(visualToolResult(provider + '/text', false), false);
+    }
+    assert.equal(visualToolResult('lmstudio/image-model', true), false);
+    assert.equal(visualToolResult('unregistered/image-model', true), false);
+  });
+
+  it('scopes discovery to the paired device and requires a fresh version for input', async () => {
+    const { lifetime, access, hub, open, calls } = fixture();
+    try {
+      const session = await open();
+      const other = { ...access, key: 'other' };
+      const listing = await hub.request(other, { op: 'list' });
+      assert.ok('targets' in listing && !listing.session);
+      await assert.rejects(hub.request(other, { op: 'close', id: session.id }), { status: 410 });
+      await assert.rejects(session.agent(press), { status: 409 });
+      const view = await session.human({ op: 'release' }, 1);
+      await assert.rejects(session.human(press, view.version), { status: 409 });
+      const observation = await session.agent(press);
+      assert.ok(!('jpeg' in observation));
+      assert.ok(!observation.available.includes('screenshot'));
+      assert.ok((await session.agent({ op: 'read' }, true)).available.includes('screenshot'));
+      assert.equal((await session.screenshot())[0].type, 'input_image');
+      const manual = await session.human({ op: 'takeover' }, view.version);
+      await assert.rejects(session.human(press, view.version), { status: 409 });
+      await assert.rejects(session.agent(press), { status: 409 });
+      await session.human(press, manual.version);
+      assert.deepEqual(
+        calls[0].filter((c) => c.op === 'click'),
+        [press, press],
+      );
+    } finally {
+      lifetime.abort();
+    }
+  });
+
+  it('invalidates queued input and consent on tab switches, even at identical URLs', async () => {
+    const applied: string[] = [];
+    let id = 'one';
+    const driver = {
+      actions: ['selectTab', 'text'],
+      async perform(input: Command) {
+        applied.push(input.op);
+        if (input.op === 'selectTab') id = input.tabId!;
+        return { ...frame, tabs: [{ id, title: 'Home', active: true }] };
+      },
+      async close() {},
+    };
+    const session = new BrowserSession(
+      'key',
+      { ...target, kind: 'private' },
+      driver,
+      true,
+      async () => {},
+      () => {},
+    );
+    try {
+      const first = await session.human({ op: 'read' }, 0);
+      const changing = session.human({ op: 'selectTab', tabId: 'two' }, first.version);
+      await assert.rejects(session.human({ op: 'text', text: 'old' }, first.version), { status: 409 });
+      const next = await changing;
+      assert.equal(next.version, first.version + 1);
+      await assert.rejects(session.human({ op: 'release' }, first.version), { status: 409 });
+      id = 'three';
+      await assert.rejects(session.human({ op: 'release' }, next.version), { status: 409 });
+      assert.equal(session.delegated, false);
+      const updated = await session.human({ op: 'read' }, 0);
+      await session.human({ op: 'release' }, updated.version);
+      await assert.rejects(session.human({ op: 'release' }, updated.version), { status: 409 });
+      assert.equal(session.delegated, true);
+      assert.ok(!applied.includes('text'));
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('isolates siblings and ends worker access on takeover and revocation', async () => {
+    const { lifetime, hub, open, access, calls, closed } = fixture();
+    try {
+      const session = await open();
+      const { version } = await session.human({ op: 'release' }, 1);
+      const worker = (id: string) => hub.worker(session, id, press, lifetime.signal);
+      await Promise.all([worker('one'), worker('two')]);
+      assert.deepEqual(
+        calls.map((list) => list.filter((c) => c.op === 'click').length),
+        [0, 1, 1],
+      );
+      await hub.request(access, { id: session.id, op: 'takeover', version });
+      assert.deepEqual(closed.sort(), [1, 2]);
+      await assert.rejects(worker('one'), { status: 403 });
+      await hub.disconnect(access.key);
+      assert.equal(hub.active('a', access.key), undefined);
+      assert.equal(closed.length, 3);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
+  it('does not queue a second physical action after losing control', async () => {
+    const started = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<Frame>();
+    let count = 0;
+    const driver = {
+      actions: ['click'],
+      async perform(cmd: Command) {
+        if (cmd.op === 'read') return frame;
+        count++;
+        started.resolve();
+        return result.promise;
+      },
+      async close() {},
+    };
+    const session = new BrowserSession(
+      'device',
+      target,
+      driver,
+      true,
+      async () => {},
+      () => {},
+    );
+    try {
+      await session.human({ op: 'release' }, 1);
+      const first = session.agent(press);
+      await started.promise;
+      const next = session.agent(press);
+      session.reclaim();
+      result.resolve(frame);
+      await assert.rejects(first, { status: 409 });
+      await assert.rejects(next, { status: 409 });
+      assert.equal(count, 1);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('closes on authority loss, even after a successful capture', async () => {
+    let checks = 0;
+    let ended = 0;
+    const verify = async () => {
+      if (++checks === 2) throw new Error('Revoked');
+    };
+    const session = new BrowserSession(
+      'device',
+      target,
+      {
+        actions: [],
+        perform: async () => frame,
+        close: async () => {
+          ended++;
+        },
+      },
+      false,
+      verify,
+      () => {},
+    );
+    await assert.rejects(session.human({ op: 'read' }, 0), { status: 410 });
+    assert.equal(ended, 1);
+    await assert.rejects(session.human({ op: 'read' }, 0), { status: 410 });
+    assert.equal(ended, 1);
+  });
+
+  it('keeps only bounded action labels and never records typed data or frames in activity', async () => {
+    const { lifetime, open } = fixture();
+    try {
+      const session = await open();
+      for (let i = 0; i < 1000; i++) await session.human({ op: 'text', text: 'private value' }, 1);
+      const view = await session.human({ op: 'read' }, 1);
+      assert.equal(view.events.length, 40);
+      assert.equal(session.summary.count, 1001);
+      assert.doesNotMatch(JSON.stringify(view.events), /private value|jpeg/);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
+  it('validates origin, bounds and printable input before dispatch', () => {
+    const allowed = ['https://example.com'];
+    assert.equal(website('https://example.com/path', allowed), 'https://example.com/path');
+    for (const address of [
+      'http://example.com',
+      'https://example.com.example.org',
+      'https://user@example.com',
+      'file:///index.html',
+    ]) {
+      assert.throws(() => website(address, allowed));
+    }
+    assert.throws(() => command({ ...press, x: 640 }, frame, target));
+    assert.throws(() => command({ op: 'text', text: 'line\n' }, frame, target));
+    assert.throws(() => command({ op: 'script' }, frame, target));
+    assert.deepEqual(command({ ...press, text: 'ignored' }, frame, target), press);
+    const { width, height } = size({ width: 4096, height: 4096 });
+    assert.ok(width * height <= 8388608);
+  });
+});

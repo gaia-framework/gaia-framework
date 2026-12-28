@@ -25,6 +25,9 @@ import type { GaiaBackendBuilder } from '../builders/GaiaBackendBuilder.js';
 import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware/AuthMiddleware.js';
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
+import { Computers } from './browser/Computers.js';
+import { DesktopShares } from './browser/DesktopShares.js';
+import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
 import { agentThread } from './agents/AgentThread.js';
 import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
@@ -154,6 +157,16 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
   const speech = new CodeSpeech(host);
   const router = express.Router();
   router.use(express.json({ limit: '512kb' }));
+  const computers = new Computers(host.lifetimeSignal);
+  const desktop = new DesktopShares(() => host.config().targets, host.lifetimeSignal);
+  router.post('/browser-bridge', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      res.json(await desktop.poll(req.body));
+    } catch {
+      res.status(403).json({ error: 'Tab sharing unavailable.' });
+    }
+  });
   router.use(async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -172,6 +185,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             CodeHost.renewalSeconds(host.config()),
           );
         });
+        computers.bind(code, token.token);
         res.json(token);
         return;
       }
@@ -206,6 +220,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const principal = req as AuthenticatedRequest;
       if (!token) checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
       const grants = host.grants(owner);
+      const allowedComputers = () => grants.flatMap(g => g.interactive ? g.browser?.computers ?? [] : []);
       requireCode(owner && grants.length, 'Code unavailable', 403);
       const path = req.path.replace(/%2d/gi, '-').replace(/%5f/gi, '_'),
         post = req.method === 'POST',
@@ -220,6 +235,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const sensitive =
           post &&
           (body.allowDebug === true ||
+            (path.endsWith('/browser') && ['open', 'release'].includes(body.op)) ||
             (path.endsWith('/approval') && body.decision === 'approve') ||
             (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
             path === '/pairings' ||
@@ -286,7 +302,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         if (post && path === '/logout' && token) {
           host.journal.revoke(token);
+          computers.revoke(digest(token));
           speech.disconnect(digest(token));
+          await host.browsers.disconnect(digest(token));
           await terminals.disconnect(digest(token));
           send({});
           return;
@@ -295,6 +313,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           requireCode(!token, 'Manage paired sessions in Assistant', 403);
           if (post) {
             const device = host.journal.disconnect(owner, field(body.id, 64));
+            computers.revoke(device);
+            await host.browsers.disconnect(device);
             speech.disconnect(device);
             await terminals.disconnect(device);
           }
@@ -303,6 +323,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         if (post && path === '/pairings') {
           requireCode(!token, 'Create pairings in Assistant', 403);
+          const computer = body.computerId ? computers.authorize(
+            principal, field(body.computerId, 128), allowedComputers(),
+          ) : undefined;
           const { token: code, expiresAt } = host.journal.issue(
             owner,
             'pair',
@@ -311,6 +334,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             policy().pairingSeconds,
             principal.authenticatedAt,
           );
+          if (computer) computers.offer(code, computer, expiresAt);
           send({ code, expiresAt });
           return;
         }
@@ -339,8 +363,12 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             enabled: true,
             version: 1,
             canPair: !token,
+            pairingComputers: !token && allowedComputers().length
+              ? await computers.available(principal, allowedComputers()).catch(() => [])
+              : undefined,
             questions: true,
             groupedQuestions: true,
+            browserSessions: !!token && grants.some(g => g.interactive && !!g.browser),
             steering: true,
             toolApprovals: true,
             sessionPermissions: !!token,
@@ -486,11 +514,31 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           return;
         }
         const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|steer|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|rebase|events))?$/.exec(
+          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|steer|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|browser|rebase|events))?$/.exec(
             path,
           );
         requireCode(match, 'Missing route', 404);
         const [, id, kind] = match;
+        if (kind === 'browser') {
+          requireCode(post && token && verifySession, 'Pair a Code client first.', 403);
+          res.setHeader('Cache-Control', 'no-store');
+          const task = host.read(owner, id);
+          const grant = host.authorize(task);
+          requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
+          const key = digest(token);
+          try {
+            send(await host.browsers.request({
+              key, grant, task, desktop, computers, repository: host.repository(task),
+              verify: async () => {
+                await verifySession();
+                host.read(owner, id);
+              },
+            }, body));
+          } catch (error) {
+            browserError(error);
+          }
+          return;
+        }
         if (post && kind === 'permissions') {
           requireCode(token, 'Paired access required', 403);
           send(host.revokePermissions(owner, id, body));
@@ -578,12 +626,13 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 403,
               );
           };
-          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession));
+          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession, token ? digest(token) : undefined));
           return;
         }
         const row = host.read(owner, id);
         if (!kind) {
-          send(project(row, true));
+          const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
+          send({ ...project(row, true), browserActivity });
           return;
         }
         if (kind === 'stream') {
@@ -685,7 +734,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
         next();
       };
-      if (post && path !== '/attachments' && !path.endsWith('/shell') && !isSpeechRoute(path))
+      if (post && path !== '/attachments' && !path.endsWith('/shell') && !path.endsWith('/browser') && !isSpeechRoute(path))
         await host.write(dispatch);
       else await dispatch();
       if (post && reply !== undefined) res.json(reply);
@@ -701,7 +750,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     else res.status(500).json({ error: 'Code request could not be completed.' });
   };
   router.use(errors);
-  builder.addTool(host.tool).addTool(host.debuggerTool)
+  builder.addTool(host.tool).addTool(host.debuggerTool).addTool(host.browserTool)
     .addTool(host.workerDraftTool).addTool(host.workerReviewTool).registerRouter('/code', router);
   return { host, automation };
 }

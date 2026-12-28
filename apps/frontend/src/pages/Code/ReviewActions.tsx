@@ -101,13 +101,36 @@ function CodeSessions({ api, close }: { api: CodeClient; close: () => void }) {
   );
 }
 
-export function PairCode({ api }: { api: CodeClient }) {
+export function PairCode({ api, computers = [] }: { api: CodeClient; computers?: string[] }) {
+  const [selected, select] = useState('');
+  const desktop = computers.includes(selected) ? selected : '';
   const [pair, setPair] = useState<Awaited<ReturnType<CodeClient['pair']>>>();
   const [creating, setCreating] = useState(false);
   const [manage, setManage] = useState(false);
   const [error, setError] = useState('');
   return (
     <>
+      {computers.length > 0 && (
+        <div className="w-100">
+          <Form.Label htmlFor="code-pairing-computer">Desktop access for this pairing</Form.Label>
+          <Form.Select
+            id="code-pairing-computer"
+            value={desktop}
+            disabled={creating}
+            onChange={(event) => select(event.target.value)}
+            aria-describedby={desktop ? 'code-desktop-notice' : undefined}
+          >
+            <option value="">No desktop access</option>
+            {computers.map((id) => <option key={id} value={id}>{id}</option>)}
+          </Form.Select>
+          {desktop && (
+            <Form.Text id="code-desktop-notice">
+              Only pair a device you trust. It can view and control this Computer’s running desktop
+              until your current access expires. Coding agents can’t take over this desktop.
+            </Form.Text>
+          )}
+        </div>
+      )}
       <Button
         variant="outline-secondary"
         disabled={creating}
@@ -115,9 +138,10 @@ export function PairCode({ api }: { api: CodeClient }) {
           setCreating(true);
           try {
             setError('');
-            const issued = await api.pair();
+            const issued = await api.pair(desktop || undefined);
             if (!issued.code || !(Date.parse(issued.expiresAt) > Date.now())) throw new Error('Expired');
             setPair(issued);
+            select('');
           } catch (cause) {
             setError(actionHint(cause) ?? 'Could not create a pairing code. Sign in again and check your repository access.');
           } finally {
@@ -125,7 +149,7 @@ export function PairCode({ api }: { api: CodeClient }) {
           }
         }}
       >
-        Pair GAIA Code
+        {desktop ? 'Pair with desktop access' : 'Pair GAIA Code'}
       </Button>
       <Button variant="outline-secondary" disabled={creating} onClick={() => setManage(true)}>
         Paired sessions

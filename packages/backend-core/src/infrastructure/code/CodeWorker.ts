@@ -1,4 +1,5 @@
 import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
+import { browserTool } from './browser/Tool.js';
 import { debugTools } from './DebugTools.js';
 import { codeDelegation } from './CodeDelegation.js';
 import { createServer, request } from 'node:https';
@@ -55,6 +56,7 @@ export function repositoryTool(execute: Execute): ToolSpec {
             'Code tool unavailable',
             403,
           );
+          requireCode(args.action !== 'browser' && args.action !== 'debug', 'Use the selected tool.', 403);
           return execute({ args, actor, conversation, runId: context.runId });
         },
       },
@@ -88,6 +90,10 @@ async function decode(stream: AsyncIterable<Buffer>, max: number) {
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+export function codeWorkerBrowserTool() {
+  return browserTool(transport('/workspace'));
 }
 
 export function codeWorkerDebugTool() {

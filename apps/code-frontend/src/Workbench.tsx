@@ -44,6 +44,7 @@ import { useBuffers } from './components/Buffers';
 import { FileDocument } from './preview/FileDocument';
 import { Divider } from './components/Divider';
 import { Shell } from './Shell';
+import { SharedBrowser } from './browser/shared/SharedBrowser';
 import { LiveBrowser } from './browser/LiveBrowser';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -80,6 +81,8 @@ import {
   FiSidebar,
   FiSun,
   FiTerminal,
+  FiGlobe,
+  FiChevronRight,
 } from 'react-icons/fi';
 import './style.css';
 import './workspace.css';
@@ -184,6 +187,7 @@ function Studio({
   const taskRequest = useRef<TaskRequest | undefined>(undefined);
   const modelFiles = useBuffers();
   const [launchPage, setLaunchPage] = useState<string>();
+  const [standalone, setStandalone] = useState(false);
   const [browserLease, setBrowserLease] = useState<string>();
   const [fragment, setFragment] = useState<{ path: string; value?: string }>();
   const { draft, edit, text, dirty, restore, buffers } = modelFiles;
@@ -451,6 +455,7 @@ function Studio({
       focus(false);
       setFragment(undefined);
       setLaunchPage(undefined);
+      setStandalone(false);
       setBrowserLease(undefined);
       pending.current = undefined;
       steeringPost.current?.abort();
@@ -473,7 +478,14 @@ function Studio({
   );
 
   function accept(s: CodeSession) {
-    setSession((prev) => (prev?.id === s.id && prev.version >= s.version ? prev : s));
+    setSession((prev) => {
+      if (prev?.id !== s.id || prev.version < s.version) return s;
+      if (prev.version === s.version &&
+          JSON.stringify(prev.browserActivity) !== JSON.stringify(s.browserActivity)) {
+        return { ...prev, browserActivity: s.browserActivity };
+      }
+      return prev;
+    });
   }
   useEffect(() => {
     const abort = new AbortController(),
@@ -1148,6 +1160,14 @@ function Studio({
                       : 'Context compaction was interrupted'}
                 </small>
               )}
+              {selected?.browserActivity && caps?.browserSessions && (
+                <button className="browser-activity-card" onClick={() => {setStandalone(false); inspect('Browser');}}>
+                  <FiGlobe aria-hidden />
+                  <span><strong>{selected.browserActivity.target}</strong>
+                  <small>{selected.browserActivity.controller === 'agent' ? 'Agent has control' : 'You have control'} · View activity</small></span>
+                  <FiChevronRight aria-hidden />
+                </button>
+              )}
               {!!selected?.debugEvidence?.length && (
                 <details
                   className="debug-evidence"
@@ -1604,7 +1624,7 @@ function Studio({
             busy={busy}
             interactive={!!interactive}
             terminal={!local || !!targetGrant?.shell}
-            browser={!!targetGrant?.shell && !local}
+            browser={!!caps?.browserSessions || (!!targetGrant?.shell && !local)}
             chat={!!caps?.sideChat}
             agents={!!(selected.delegation || agentTurn || caps?.delegationModes?.length)}
             focus={full}
@@ -1686,6 +1706,7 @@ function Studio({
                     debug={
                       targetGrant?.shell && !local
                         ? () => {
+                            setStandalone(true);
                             inspect('Browser');
                             setLaunchPage(draft.path);
                           }
@@ -1745,7 +1766,14 @@ function Studio({
             </div>
           )}
           {pane === 'Browser' &&
-            (interactive && !local && targetGrant?.shell ? (
+            (interactive && caps?.browserSessions && !standalone ? (
+              <SharedBrowser key={'shared-' + id} api={api} task={id} dirty={!!dirty}
+                ready={selected?.state === 'review' && !!selected.review} refresh={refreshNow}
+                localPreview={!local && targetGrant?.shell ? () => setStandalone(true) : undefined} />
+            ) : interactive && !local && targetGrant?.shell ? (
+              <>
+              {caps?.browserSessions && !browserLease && <button className="shared-local"
+                onClick={() => setStandalone(false)}>Back to shared browser</button>}
               <LiveBrowser
                 key={'browser-' + id}
                 api={api}
@@ -1760,6 +1788,7 @@ function Studio({
                   setLaunchPage(path);
                 }}
               />
+              </>
             ) : (
               <p role="status">This workspace does not offer an isolated browser.</p>
             ))}
@@ -1784,6 +1813,7 @@ function Studio({
                 local
                   ? undefined
                   : (lease) => {
+                      setStandalone(true);
                       setBrowserLease(lease.id);
                       inspect('Browser');
                     }

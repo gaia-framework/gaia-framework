@@ -62,6 +62,7 @@ type Snapshot = {
   viewportWidth?: number;
   viewportHeight?: number;
   page?: string;
+  elements?: { role: string; name: string; x: number; y: number }[];
 };
 
 export class Debugger {
@@ -181,6 +182,7 @@ export class Debugger {
     // subsequent poll of a shared terminal.
     delete this.snapshot.screenshot;
     delete this.snapshot.page;
+    delete this.snapshot.elements;
     this.browser?.close();
     this.active = undefined;
     for (const channel of this.channels.splice(0)) channel.close();
@@ -516,6 +518,7 @@ export class Debugger {
           }
           state.screenshot = frame.jpeg;
           state.page = frame.page;
+          state.elements = frame.elements;
           this.needsCapture = false;
         } catch (error) {
           // A reconciling shell read must never present the previous page as
@@ -523,6 +526,7 @@ export class Debugger {
           this.needsCapture = true;
           delete state.screenshot;
           delete state.page;
+          delete state.elements;
           throw error;
         }
       } else if (['next', 'stepIn', 'stepOut', 'continue', 'pause'].includes(action)) {
