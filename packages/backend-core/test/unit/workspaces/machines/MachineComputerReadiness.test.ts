@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import sinon from 'sinon';
+import { MachineRouteUnavailableError } from '../../../../src/shared/domain/errors/MachineRouteUnavailableError.js';
+import type { WorkspaceRun } from '../../../../src/shared/domain/models/workspaces/WorkspaceRun.js';
 import type { Computer } from '../../../../src/shared/domain/models/workspaces/Computer.js';
 import type { WorkspaceExecutionProfile } from '../../../../src/shared/domain/models/workspaces/WorkspaceExecutionPlacement.js';
 import type { ExecutionMachineIdentity } from '../../../../src/modules/workspaces/domain/models/machines/ExecutionMachineIdentity.js';
@@ -15,7 +17,7 @@ import { KnexComputerRepository } from '../../../../src/modules/workspaces/infra
 import { WorkspaceMachineOperationService } from '../../../../src/modules/workspaces/application/services/machines/WorkspaceMachineOperationService.js';
 import { RoutedMachineOperationDelivery } from '../../../../src/modules/workspaces/infrastructure/providers/machine/RoutedMachineOperationDelivery.js';
 import { MachineWorkspaceRunnerProviderService } from '../../../../src/modules/workspaces/infrastructure/providers/machine/MachineWorkspaceRunnerProviderService.js';
-import { approvePendingMachineCapacity } from '../../../../src/modules/workspaces/domain/models/machines/MachineCapacityRegistration.js';
+import { approvePendingMachineCapacity, machineWorkspaceSpec } from '../../../../src/modules/workspaces/domain/models/machines/MachineCapacityRegistration.js';
 
 describe('Machine Computer readiness authority', () => {
   const sandbox = sinon.createSandbox();
@@ -69,6 +71,107 @@ describe('Machine Computer readiness authority', () => {
     connections.assertCurrent.rejects(new Error('Connection replaced'));
     await assert.rejects(resolver.resolve(computer), /Connection replaced/);
   });
+
+  describe('running desktop management renewal', () => {
+    function desktop() {
+      const clock = sandbox.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+      computer.status = 'ready';
+      profile = {
+        ...profile,
+        capabilities: { ...profile.capabilities, gui: true },
+        machine: { ...profile.machine!, guiProfile: 'gui-v1', memoryBytes: 2 * 1024 ** 3 },
+      };
+      const run: WorkspaceRun = {
+        id: randomUUID(), userId: computer.userId, computerId: computer.id, parentRunId: randomUUID(),
+        runnerId: randomUUID(), durable: true, gui: true, generation: 1, status: 'running',
+        runnerProvider: profile.provider, runnerImage: profile.machine!.supervisorImage,
+        placement: computer.placement, createdAt: new Date(),
+      };
+      const original = {
+        machineId: machine.id, computerId: computer.id, userId: machine.userId,
+        assignmentGeneration: machine.assignmentGeneration, credentialEpoch: machine.credentialEpoch,
+        architecture: machine.architecture, publicKeySha256: 'a'.repeat(64),
+        ensureOperationId: randomUUID(), ensureRequestDigest: 'b'.repeat(64),
+      };
+      const operations = sandbox.createStubInstance(WorkspaceMachineOperationService);
+      operations.readGuiWaitIdentity.resolves(original);
+      operations.hasRunningMachineEnsure.resolves(true);
+      const spec = machineWorkspaceSpec(profile);
+      const read = () => resolver.hasRunningEnsure(computer, run, spec, operations);
+
+      return { clock, run, operations, original, read };
+    }
+
+    it('waits through the reconnect and first heartbeat before checking the original ensure once', async () => {
+      const { clock, operations, read } = desktop();
+      connections.findFresh.resolves(null);
+      const pending = read();
+      await clock.tickAsync(900);
+      sinon.assert.notCalled(operations.hasRunningMachineEnsure);
+      connections.findFresh.resolves(connection);
+      await clock.tickAsync(500);
+
+      assert.equal(await pending, true);
+      sinon.assert.calledTwice(operations.readGuiWaitIdentity);
+      sinon.assert.calledOnce(operations.hasRunningMachineEnsure);
+      sinon.assert.notCalled(operations.prepare);
+      sinon.assert.notCalled(connections.findManagement);
+    });
+
+    it('checks the replacement route if the first one closes during the fenced read', async () => {
+      const { clock, operations, read } = desktop();
+      const renewed = { ...connection, connectionId: randomUUID(), generation: connection.generation + 1 };
+      connections.findFresh.onSecondCall().resolves(renewed);
+      operations.hasRunningMachineEnsure.onFirstCall().rejects(new MachineRouteUnavailableError());
+      const pending = read();
+      await clock.tickAsync(150);
+
+      assert.equal(await pending, true);
+      sinon.assert.calledTwice(operations.hasRunningMachineEnsure);
+      assert.equal(operations.hasRunningMachineEnsure.lastCall.args[1].connection, renewed);
+    });
+
+    it('bounds an offline wait without granting access from a saved allocation', async () => {
+      const { clock, operations, read } = desktop();
+      connections.findFresh.resolves(null);
+      const pending = assert.rejects(read(), MachineRouteUnavailableError);
+      await clock.tickAsync(2_500);
+      await pending;
+
+      sinon.assert.notCalled(operations.hasRunningMachineEnsure);
+      assert.ok(connections.findFresh.callCount < 12);
+      assert.equal(clock.countTimers(), 0);
+    });
+
+    for (const changed of ['credential', 'assignment', 'ensure', 'revoked', 'expired'] as const) {
+      it(`rejects a changed desktop while waiting (${changed})`, async () => {
+        const { clock, run, operations, original, read } = desktop();
+        connections.findFresh.onFirstCall().resolves(null);
+        if (changed === 'credential') connections.findFresh.onSecondCall().resolves({ ...connection, credentialEpoch: 4 });
+        if (changed === 'assignment') operations.readGuiWaitIdentity.onSecondCall().resolves({ ...original, assignmentGeneration: 3 });
+        if (changed === 'ensure') operations.readGuiWaitIdentity.onSecondCall().resolves({ ...original, ensureOperationId: randomUUID() });
+        if (changed === 'revoked') operations.readGuiWaitIdentity.onSecondCall().resolves(null);
+        if (changed === 'expired') run.expiresAt = new Date(Date.now() + 50);
+        const pending = read();
+        await clock.tickAsync(150);
+
+        assert.equal(await pending, false);
+        sinon.assert.notCalled(operations.hasRunningMachineEnsure);
+      });
+    }
+
+    it('never retries a rejected ensure or unrelated authority error', async () => {
+      const { operations, read } = desktop();
+      operations.hasRunningMachineEnsure.resolves(false);
+      assert.equal(await read(), false);
+      operations.hasRunningMachineEnsure.rejects(new Error('revoked'));
+      await assert.rejects(read(), /revoked/);
+
+      sinon.assert.calledTwice(operations.hasRunningMachineEnsure);
+      sinon.assert.notCalled(operations.readGuiWaitIdentity);
+    });
+  });
+
   it('keeps one owner Start open while its first heartbeat arrives, then applies the observed profile budget', async () => {
     computer.status = 'starting';
     const operationId = randomUUID(), native = sandbox.stub().resolves(false);
