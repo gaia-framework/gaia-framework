@@ -1,7 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { CodeError, field, requireCode, type Grant } from '../../../modules/code/domain/Session.js';
+import { CodeError, requireCode, type Grant } from '../../../modules/code/domain/Session.js';
 import { ChatTabs, type Selector, type TabInfo } from './ChatTabs.js';
+import { desktopBridgeRequest } from './DesktopBridgeRequest.js';
 import type { BrowserDriver, Command, Frame } from './Protocol.js';
 import type { Access, Destination } from './Targets.js';
 
@@ -138,8 +139,10 @@ export class DesktopShares {
     }
   }
 
-  async poll(input: { host: string; body: string; signature: string }) {
-    const name = field(input.host, 64);
+  async poll(input: unknown) {
+    const parsed = desktopBridgeRequest.safeParse(input);
+    requireCode(parsed.success, 'Invalid share.', 403);
+    const { host: name, body: payload, signature } = parsed.data;
     const configured = this.grants().flatMap((g) =>
       (g.browser?.chrome ?? []).filter(
         (c) => g.interactive === true && c.id === name && g.users.includes(c.owner),
@@ -148,8 +151,7 @@ export class DesktopShares {
     requireCode(configured.length === 1, 'Unknown host.', 403);
     const connection = configured[0];
     const key = await readFile(connection.keyFile);
-    const payload = field(input.body, 490000);
-    const mac = Buffer.from(field(input.signature, 64), 'hex');
+    const mac = Buffer.from(signature, 'hex');
     requireCode(
       key.length === 32 &&
         mac.length === 32 &&

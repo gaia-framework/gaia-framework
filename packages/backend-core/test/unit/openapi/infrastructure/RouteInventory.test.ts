@@ -193,6 +193,19 @@ describe('HTTP route inventory', () => {
     assert.equal(routes[0]?.path, '/new-built-in');
   });
 
+  it('checks the API mount of a built-in router registered through the backend builder', () => {
+    const path = '/src/infrastructure/optional/feature.ts';
+    const prefix = 'import express from "express"; const router = express.Router();';
+    const inspect = (args: string) => inventorySource(`${prefix} builder.addTool(tool).registerRouter(${args});`, path);
+
+    assert.deepEqual(inspect("'/feature', router").mounts, [
+      { parent: 'GaiaHttpServer', child: 'feature', path: '$api/feature' },
+    ]);
+    assert.deepEqual(inspect('router').mounts, [{ parent: 'GaiaHttpServer', child: 'feature', path: '$api' }]);
+    assert.throws(() => inspect('dynamicPath, router'), /Unsupported HTTP route path/);
+    assert.throws(() => inspect("'/feature', unresolved"), /Cannot resolve builder router/);
+  });
+
   it('resolves an inline typed container router mount without omitting middleware', () => {
     const prefix = 'import express from "express"; const router = express.Router();';
     const { mounts } = inventorySource(`${prefix}

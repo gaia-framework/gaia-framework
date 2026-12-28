@@ -499,6 +499,23 @@ function collectMounts(
   }
 }
 
+/** A built-in Express router passed through the builder still mounts under the API base path. */
+function collectBuilderMount(
+  node: ts.CallExpression,
+  source: ts.SourceFile,
+  resolve: ReceiverResolver,
+  mounts: RouterMount[],
+): void {
+  const [first, second] = node.arguments;
+  const base = first && resolve(first);
+  const child = base ?? (second && resolve(second));
+  if (!child || child.kind !== 'router' || child.unsupported)
+    throw new Error(`Cannot resolve builder router in ${source.fileName}: ${node.getText(source)}`);
+
+  const path = base ? '' : literalPath(first, source);
+  mounts.push({ parent: 'GaiaHttpServer', child: child.router, path: '$api' + path });
+}
+
 function collectRoute(
   node: ts.CallExpression,
   receiver: ExpressReceiver,
@@ -524,6 +541,10 @@ function inspectSource(source: ts.SourceFile, root: string, routes: RouteEntry[]
   visit(source, (node) => {
     if (!ts.isCallExpression(node)) return;
     validateReceiverDeclaration(node, source, resolve);
+    if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'registerRouter') {
+      collectBuilderMount(node, source, resolve, mounts);
+      return;
+    }
     const registration = registrationReceiver(node, source, resolve);
     if (!registration) return;
     const { receiver, method } = registration;

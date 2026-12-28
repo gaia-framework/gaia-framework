@@ -27,6 +27,7 @@ import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
 import { Computers } from './browser/Computers.js';
 import { isChromeRequest } from './browser/ChromeRequest.js';
+import { pollDesktop } from './browser/DesktopBridge.js';
 import { DesktopShares } from './browser/DesktopShares.js';
 import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
@@ -160,17 +161,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
   router.use(express.json({ limit: '512kb' }));
   const computers = new Computers(host.lifetimeSignal);
   const desktop = new DesktopShares(() => host.config().targets, host.lifetimeSignal);
-  router.post('/browser-bridge', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    try {
-      res.json(await desktop.poll(req.body));
-    } catch (error) {
-      // Only authenticated requests can reach a share conflict. A retiring
-      // desktop may still be completing its final exchange.
-      const status = error instanceof CodeError && error.status === 409 ? 409 : 403;
-      res.status(status).json({ error: 'Tab sharing unavailable.' });
-    }
-  });
+  router.post('/browser-bridge', pollDesktop(desktop));
   router.use(async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
