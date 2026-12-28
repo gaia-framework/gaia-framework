@@ -1,10 +1,30 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Do not search the working directory or PATH for an executable. Docker
+// Desktop, distribution packages and the Homebrew CLI install here.
+const candidates = process.platform === 'win32'
+  ? ['C:/Program Files/Docker/Docker/resources/bin/docker.exe']
+  : [
+      '/usr/bin/docker',
+      '/usr/local/bin/docker',
+      '/snap/bin/docker',
+      '/opt/homebrew/bin/docker',
+      '/Applications/Docker.app/Contents/Resources/bin/docker',
+    ];
+const docker = candidates.find(existsSync);
+if (!docker) throw new Error('Install the Docker CLI in a standard system location.');
+
+const install = process.argv[2] === '--install';
+const images = process.argv.slice(install ? 3 : 2);
+if (!images.length || images.some((image) => !/^[A-Za-z0-9][A-Za-z0-9./_:@-]*$/.test(image))) {
+  throw new Error('Pass locally available Node 24 image references to qualify.');
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'gaia-linux-'));
 try {
@@ -18,8 +38,6 @@ try {
     target: 'node24',
     format: 'cjs',
   });
-  const install = process.argv[2] === '--install';
-  const images = process.argv.slice(install ? 3 : 2);
   if (install) {
     copyFileSync(createRequire(import.meta.url).resolve('postject'), join(dir, 'postject.cjs'));
     for (const name of ['package.sh', 'test-installed.sh', 'gaia-code-agent.service']) {
@@ -32,16 +50,15 @@ try {
       );
     }
   }
-  if (!images.length) throw new Error('Pass the locally available Node 24 image references to qualify.');
   for (const image of images) {
-    const digest = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', image], {
+    const digest = execFileSync(docker, ['image', 'inspect', '--format', '{{.Id}}', '--', image], {
       encoding: 'utf8',
     }).trim();
     if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw Error('Cannot resolve image');
     console.log(image, digest);
     if (install) {
       execFileSync(
-        'docker',
+        docker,
         [
           'run',
           '--rm',
@@ -61,7 +78,7 @@ try {
       continue;
     }
     execFileSync(
-      'docker',
+      docker,
       [
         'run',
         '--rm',

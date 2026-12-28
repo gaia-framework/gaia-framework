@@ -17,7 +17,7 @@ The ordinary GAIA Run service called OpenAI GPT-6 Luna. The test profile supplie
 | Isolation | Personal messages could not read the private transcript, Run or workspace. A competing writer and an unrelated conversation failed. The outgoing model request check found neither the personal marker nor other tools. |
 | Browser | The local workbench showed the original failure and passing check. Rerunning a fixed check used the fixture provider and a new Docker process. Reloading during execution preserved the result. The download contained the review, without the personal note. |
 
-The [review snapshot](review.v1.json) preserves the actual base, revision, diff and test output. Its public session identifier is replaced with an example UUID. Treat imported results as unverified display data. They grant no authority.
+The [review snapshot](./fixtures/review.v1.json) preserves the actual base, revision, diff and test output. Its public session identifier is replaced with an example UUID. Treat imported results as unverified display data. They grant no authority.
 
 ## Coexistence sample
 

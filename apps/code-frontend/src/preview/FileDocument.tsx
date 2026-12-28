@@ -11,15 +11,15 @@ import {
   FiTrash2,
   FiColumns,
 } from 'react-icons/fi';
-import type { FileModel } from '../components/Buffers';
+import type { FileModel } from '../components/editor/Buffers';
 import { previewKind, type FileMode } from './links';
 import { CopyPath, CopyText } from './CopyText';
 import './document.css';
 
-const Markdown = lazy(() => import('./Markdown'));
-const WebPage = lazy(() => import('./WebPage'));
+const Markdown = lazy(() => import('./markdown/Markdown'));
+const WebPage = lazy(() => import('./html/WebPage'));
 const FileDiff = lazy(() => import('./FileDiff'));
-const Editor = lazy(() => import('../components/Editor'));
+const Editor = lazy(() => import('../components/editor/Editor'));
 
 export type FileLink = (path: string, fragment?: string) => void;
 

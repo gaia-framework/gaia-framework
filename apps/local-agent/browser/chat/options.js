@@ -65,7 +65,7 @@ function savedOrigins(settings) {
         return false;
       }
     })
-    .sort();
+    .sort((left, right) => left.localeCompare(right));
 }
 
 function showPolicy(settings) {

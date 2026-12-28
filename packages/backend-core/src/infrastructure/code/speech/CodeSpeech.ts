@@ -1,14 +1,14 @@
 import type { Request, Response } from 'express';
 import type { CodeHost } from '../CodeHost.js';
 import { CodeError, field, requireCode, type Task } from '../../../modules/code/domain/Session.js';
-import { CallArchive } from './CallArchive.js';
-import type { AudioSink } from './CallEvents.js';
-import { VoiceDelegation, voiceTarget } from './VoiceDelegation.js';
+import { CallArchive } from './archive/CallArchive.js';
+import type { AudioSink } from './archive/CallEvents.js';
+import { VoiceDelegation, voiceTarget } from './delegation/VoiceDelegation.js';
 import { VoiceCall } from './VoiceCall.js';
 import { recoverableCall } from './RecoverableCall.js';
 import { managedCall, type ManagedCall } from './ManagedCall.js';
-import { liveConnection } from './LiveConnection.js';
-import { realtimeConnection } from './RealtimeConnection.js';
+import { liveConnection } from './providers/LiveConnection.js';
+import { realtimeConnection } from './providers/RealtimeConnection.js';
 import {
   callOptions,
   catalog,

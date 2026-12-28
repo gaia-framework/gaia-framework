@@ -57,9 +57,9 @@ configured on the test host, after building the framework packages.
 | Exercise | What to verify |
 | --- | --- |
 | `node --test apps/workspace-executor/docker/debug/web/input.test.cjs` | Key events, scroll mapping, same-origin history and capture size |
-| `node packages/backend-core/test/acceptance/code/terminal-fence.mjs` | Authorized reads renew the lease. Rejected reads cannot extend it. Expiry and fencing release the right resources. A shared terminal survives preview attachment. |
-| `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated` | Breakpoints, input, form submission, viewport changes, link navigation and withdrawal of a synthetic API grant |
-| `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --vanilla` | TypeScript without React, input handling and operator-approved routes |
+| `node packages/backend-core/test/acceptance/code/storage/terminal-fence.mjs` | Authorized reads renew the lease. Rejected reads cannot extend it. Expiry and fencing release the right resources. A shared terminal survives preview attachment. |
+| `node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated` | Breakpoints, input, form submission, viewport changes, link navigation and withdrawal of a synthetic API grant |
+| `node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --vanilla` | TypeScript without React, input handling and operator-approved routes |
 | `GAIA_CODE_TEST_LOCAL_BROWSER=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts` | The signed Local Agent path, focused input and resizing while original working files remain untouched |
 
 ## Local distributed drill
@@ -91,7 +91,7 @@ model. No personal checkout or remote repository was changed.
    A new pairing recovered the identical task version, Git revision and
    winning file contents.
 
-Run `node packages/backend-core/test/acceptance/code/worker-transport.mjs`
+Run `node packages/backend-core/test/acceptance/code/workspace/worker-transport.mjs`
 for the isolated transport subset. It requires built backend-core and OpenSSL.
 The two-API drill was manual.
 
@@ -134,7 +134,7 @@ Inspect the command and exit status before drawing conclusions from the label.
 
 ## Earlier pilot qualification
 
-Run `node packages/backend-core/test/acceptance/code/debug-adapters.mjs`
+Run `node packages/backend-core/test/acceptance/code/debugger/debug-adapters.mjs`
 after building backend-core and setting the immutable debug image described
 in the operator guide. The fixture launches both adapters in a disposable
 container. It checks fragmented and coalesced protocol frames, entry,

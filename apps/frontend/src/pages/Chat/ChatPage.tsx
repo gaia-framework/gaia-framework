@@ -43,7 +43,7 @@ import { applyAcknowledgedToolApproval, getApprovalToolInvocationIds, mergeToolI
 
 const inflightConversationMessageLoads = new Map<string, Promise<ChatMessage[]>>();
 const CHAT_MESSAGE_DEBUG_PREFIX = '[ChatMessages]';
-const ChatCode = React.lazy(() => import('../Code/ChatCode'));
+const ChatCode = React.lazy(() => import('../Code/conversation/ChatCode'));
 const CHAT_MESSAGE_DEBUG_ENABLED = import.meta.env.VITE_DEBUG_CHAT_MESSAGES === 'true';
 const CHAT_MESSAGE_DEBUG_MESSAGE_LIMIT = 12;
 

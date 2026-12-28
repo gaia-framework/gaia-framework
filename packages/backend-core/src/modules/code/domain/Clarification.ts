@@ -40,7 +40,7 @@ export function collectReplies(question: PendingQuestion, input: Input): Clarifi
   return {
     question: 'Grouped questions',
     answers: replies,
-    answer: replies.some((reply) => reply.answer) ? replies.map(summaryLine).join('\n') : undefined,
+    answer: replies.some((reply) => reply.answer) ? replies.map((reply, index) => summaryLine(reply, index)).join('\n') : undefined,
   };
 }
 

@@ -2,16 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { Debugger } from './debug/Debugger.js';
-import { browserViewport } from './debug/BrowserInput.js';
+import { browserViewport } from './debug/browser/BrowserInput.js';
 import { startInteractiveGuest } from './debug/InteractiveGuest.js';
-import { catalog, launchSettings } from './debug/DebugAdapters.js';
+import { guestMounts } from './debug/adapters/GuestStorage.js';
+import { catalog, launchSettings } from './debug/adapters/DebugAdapters.js';
 import { docker, requireCode, CodeError } from './debug/Guard.js';
 import { checkoutCapacity, transferCheckout, type CheckoutEntry } from './checkout.js';
 
 export { Debugger, CodeError as DebugError };
 export { remoteBrowserFailure } from './debug/Guard.js';
 export { startInteractiveGuest, interactiveIdleSeconds } from './debug/InteractiveGuest.js';
-export { Frames } from './debug/DapChannel.js';
+export { Frames } from './debug/adapters/DapChannel.js';
 export const adapters = () => catalog().map((item) => item.descriptor);
 
 // Linux counts threads in the PID budget. A sandboxed Chromium, its
@@ -21,7 +22,7 @@ export const browserResources = ['--pids-limit=384', '--env=GOMAXPROCS=2'] as co
 
 export type DebugSource = {
   root: string;
-  serviceScope?: import('./debug/BrowserServices.js').ServiceScope;
+  serviceScope?: import('./debug/browser/BrowserServices.js').ServiceScope;
   revision: string;
   files: () => Promise<CheckoutEntry[]>;
   tree: () => Promise<string>;
@@ -121,13 +122,7 @@ export class DebugSession {
             '--memory=' + (capacity + 1024) + 'm',
             '--cpus=2',
             ...(runtime === 'browser' ? browserResources : ['--pids-limit=256']),
-            '--tmpfs',
-            '/tmp:rw,size=512m',
-            '--tmpfs',
-            '/work:rw,uid=1000,gid=1000,size=' + capacity + 'm',
-            ...(['go', 'rust', 'cpp'].includes(runtime)
-              ? ['--tmpfs', '/build:rw,exec,nosuid,nodev,uid=1000,gid=1000,size=128m']
-              : []),
+            ...guestMounts(capacity, ['go', 'rust', 'cpp'].includes(runtime)),
             '-w',
             '/work',
           ];

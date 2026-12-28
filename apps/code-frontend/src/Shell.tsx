@@ -1,10 +1,10 @@
-import { DebugControls, type DebugRequest } from './components/DebugControls';
+import { DebugControls, type DebugRequest } from './components/debugger/DebugControls';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession, ShellOutput } from '@gaia-framework/code-preview-client';
 import { FiGlobe, FiRefreshCw, FiTerminal } from 'react-icons/fi';
 import { expired, idleHint, withoutFrame } from './browser/session';
 
-const Console = lazy(() => import('./components/Console'));
+const Console = lazy(() => import('./components/tools/Console'));
 
 export function Shell({
   api,
@@ -271,7 +271,7 @@ export function Shell({
               <div className="ops">
                 {!terminal.debugOnly && (
                   <>
-                    <button className="primary" disabled={blocked || !line.trim()}>
+                    <button type="submit" className="primary" disabled={blocked || !line.trim()}>
                       Send
                     </button>
                     <button type="button" disabled={blocked} onClick={() => send('interrupt')}>

@@ -1,6 +1,6 @@
-import { CodeHistory } from './CodeHistory';
-import type { CodeDraft, CodeInput, CodeRequest } from './codeDraft';
-import { CodeMonitor } from './CodeMonitor';
+import { CodeHistory } from './conversation/CodeHistory';
+import type { CodeDraft, CodeInput, CodeRequest } from './conversation/codeDraft';
+import { CodeMonitor } from './automation/CodeMonitor';
 import {
   Routines,
   Checks,
@@ -9,13 +9,13 @@ import {
   useCodeReasoning,
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
-import { AuthorizeCode } from './AuthorizeCode';
-import { Sessions } from './Sessions';
+import { AuthorizeCode } from './access/AuthorizeCode';
+import { Sessions } from './navigation/Sessions';
 import type { Organization } from '@gaia-framework/code-preview-client';
-import { codeLink } from './handoff';
+import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
-import { ReviewDiff } from './ReviewDiff';
-import { PairCode, ReviewActions } from './ReviewActions';
+import { ReviewDiff } from './review/ReviewDiff';
+import { PairCode, ReviewActions } from './review/ReviewActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeCapabilities,
@@ -29,7 +29,7 @@ import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
-import { useCodeAccess } from './useCodeCapabilities';
+import { useCodeAccess } from './access/useCodeCapabilities';
 import './CodePage.css';
 
 export default function CodePage() {

@@ -167,7 +167,7 @@ On an uncertain result, pause input and rediscover with `list`. Never automatica
 From `packages/backend-core` with workspace dependencies installed, run the focused host tests.
 
 ```sh
-node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --exit -t 15000 test/unit/code/SharedBrowser.test.ts test/unit/code/DesktopShares.test.ts test/unit/code/Computers.test.ts
+node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --exit -t 15000 test/unit/code/browser/SharedBrowser.test.ts test/unit/code/browser/DesktopShares.test.ts test/unit/code/browser/Computers.test.ts
 ```
 
 The fixtures cover stale input and handoffs, sibling isolation, revoked access, desktop delivery and human GUI control. The provider tests in `src/core/infrastructure/ai/llm/providers/google/tools/GoogleBrowserScreenshots.test.ts` check request serialization and approval recovery with a simulated transport. Use a disposable site and account for live verification. Confirm a distinct visual detail, switch between two selected tabs, leave a third unshared, take control during a turn and verify that stopping removes access.

@@ -12,8 +12,8 @@ import {
   FiSquare,
   FiTerminal,
 } from 'react-icons/fi';
-import { useFilePage } from '../components/useFilePage';
-import { scriptAllowed } from '../debugger';
+import { useFilePage } from '../components/files/useFilePage';
+import { scriptAllowed } from '../components/debugger/debugger';
 import { BrowserViewport } from './BrowserViewport';
 import {
   active,

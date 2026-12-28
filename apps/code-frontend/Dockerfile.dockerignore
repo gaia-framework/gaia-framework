@@ -15,6 +15,7 @@
 !apps/code-frontend/vite.config.ts
 !apps/code-frontend/code.conf.template
 !apps/code-frontend/src/**
+!apps/code-frontend/public/code-microphone.js
 **/.env*
 **/config.local.yaml
 **/config.*.local.yaml

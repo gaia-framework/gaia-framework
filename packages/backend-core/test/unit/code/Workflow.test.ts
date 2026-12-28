@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { WorkflowRunner } from '../../../src/modules/code/application/WorkflowRunner.js';
 import type { Task } from '../../../src/modules/code/domain/Session.js';
 import type { ApprovedRoutine } from '../../../src/modules/code/domain/Routine.js';
-import { Journal, digest } from '../../../src/modules/code/infrastructure/Journal.js';
-import { WorkflowStore } from '../../../src/modules/code/infrastructure/WorkflowStore.js';
+import { Journal, digest } from '../../../src/modules/code/infrastructure/persistence/Journal.js';
+import { WorkflowStore } from '../../../src/modules/code/infrastructure/persistence/WorkflowStore.js';
 
 describe('Code workflow dispatcher', () => {
   const owner = 'demo';

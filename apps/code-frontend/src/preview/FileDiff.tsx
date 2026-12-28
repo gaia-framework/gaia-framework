@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { createTwoFilesPatch } from 'diff';
 import { parseDiff, type Patch } from '@gaia-framework/code-preview-client';
-import type { EditBuffer } from '../drafts';
-import { FileChanges, Stats } from '../components/Changes';
+import type { EditBuffer } from '../state/drafts';
+import { FileChanges, Stats } from '../components/review/Changes';
 
 type Props = { file: EditBuffer['file']; text: string; patch?: Patch; changed: boolean; truncated: boolean };
 

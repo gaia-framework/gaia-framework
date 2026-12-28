@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, rmdir } from 'node:fs/promises';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
@@ -48,6 +50,9 @@ sockets.on('connection', (socket, request) => {
     }
   });
 });
+const root = tmpdir();
+assert.ok(path.isAbsolute(root), 'Tray smoke requires an absolute temporary directory');
+const scratch = await mkdtemp(path.join(root, 'gaia-tray-'));
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
@@ -56,8 +61,8 @@ try {
     stdio: 'ignore',
     env: {
       SystemRoot: process.env.SystemRoot,
-      TEMP: process.env.TEMP,
-      TMP: process.env.TMP,
+      TEMP: scratch,
+      TMP: scratch,
       USERPROFILE: process.env.USERPROFILE,
       LOCALAPPDATA: process.env.LOCALAPPDATA,
       APPDATA: process.env.APPDATA,
@@ -82,4 +87,5 @@ try {
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
   server.close();
+  await rmdir(scratch);
 }

@@ -223,7 +223,7 @@ For the paired worktree browser check set `GAIA_CODE_QA_LOCAL=true` and provide 
 For a browser regression check, create a disposable reviewed task with several uncommitted text changes and a last-turn snapshot. Use a loopback preview. Supply `GAIA_CODE_QA_URL` (origin), `GAIA_CODE_QA_SESSION` (task ID) and `GAIA_CODE_QA_PAIR` (a fresh single-use pairing code) privately to the test process. Optionally set `PUPPETEER_EXECUTABLE_PATH` for an existing Chrome installation. From the Framework root, run the following.
 
 ```sh
-node packages/backend-core/test/acceptance/code/managed-browser.mjs
+node packages/backend-core/test/acceptance/code/workspace/managed-browser.mjs
 ```
 
 The test validates JSON response shapes against the preview contract. It checks all six comparisons, file navigation, split view, comment cancellation, phone and tablet widths, and sign-out. It rejects network writes except exchange and logout. It never sends a follow-up prompt or approves a repository change.
@@ -530,7 +530,7 @@ endpoint is needed. Losing the owner interrupts Code operations even if
 other workers are healthy.
 
 For a transport regression check, build backend-core and run
-`node packages/backend-core/test/acceptance/code/worker-transport.mjs`
+`node packages/backend-core/test/acceptance/code/workspace/worker-transport.mjs`
 from the repository root with OpenSSL 3 on PATH. It creates a disposable CA,
 verifies worker identity and rejection paths, and removes the test keys.
 
@@ -556,7 +556,7 @@ For encrypted storage recovery, add `"replicateStorage": true` alongside `coordi
 - With a clean, current generation, start the new combined host with a **nonexistent** destination directory on a private disk. Keep target grants and paths consistent. Restore authenticates the data, validates the journal and installs it from a staging directory. Existing stale directories, wrong keys and configuration downgrades fail closed. Do not modify markers or database flags to bypass these checks.
 - For a dirty generation reconnect the original disk. If lost, stop and reconcile the last verified backup and any external effects manually. Check pending publication receipts against the remote. Never replay a push, draft or destructive change automatically. A supervisor remains responsible for promotion and routing. See the [two-computer partition drill](../../packages/backend-core/test/acceptance/code/README.md#repeat-the-automatic-partition-exercise) for a disposable rehearsal. Missing management access must block promotion until an independent mechanism confirms the old writer is isolated.
 
-After building backend-core, run `node packages/backend-core/test/acceptance/code/standby.mjs` and `node packages/backend-core/test/acceptance/code/replicated-storage.mjs` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.
+After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.mjs` and `node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.
 
 ### Desktop installation
 

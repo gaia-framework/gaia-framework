@@ -1,6 +1,6 @@
-import { clearTabEdits } from '../tabDraft';
+import { clearTabEdits } from '../state/tabDraft';
 import { clearQuestionDrafts } from '@gaia-framework/code-preview-client/react';
-import { InterruptedDraft } from '../drafts';
+import { InterruptedDraft } from '../state/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
 import { trustedCodeOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
@@ -36,9 +36,7 @@ function storeExpiry({ expiresAt, renewable }: { expiresAt: string; renewable?: 
   }
 }
 
-export function Access({
-  Studio,
-}: {
+type AccessProps = {
   Studio: ComponentType<{
     drafts: InterruptedDraft;
     expiryWarning?: number;
@@ -48,9 +46,32 @@ export function Access({
     toggle: () => void;
     light: boolean;
   }>;
-}) {
+};
+
+export function Access(props: AccessProps) {
+  try {
+    window.sessionStorage.getItem('gaia-code');
+    window.localStorage.getItem('code-theme');
+  } catch {
+    return (
+      <div className="app studio">
+        <main className="pair">
+          <img src={mark} alt="" />
+          <h1>Storage is blocked</h1>
+          <p>Allow site data for GAIA Code in your browser, then reload to connect.</p>
+          <button type="button" className="primary" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </main>
+      </div>
+    );
+  }
+  return <Pairing {...props} />;
+}
+
+function Pairing({ Studio }: AccessProps) {
   const [drafts] = useState(() => new InterruptedDraft());
-  const [token, set] = useState(sessionStorage.getItem('gaia-code') || '');
+  const [token, set] = useState(() => sessionStorage.getItem('gaia-code') || '');
   const [discarded, discard] = useState(false);
   const [expired, ended] = useState(false);
   const [expiryWarning, alertSoon] = useState<number>();
@@ -61,7 +82,7 @@ export function Access({
   const [code, input] = useState(''),
     [error, warn] = useState(false),
     [busy, setBusy] = useState(false);
-  const [light, theme] = useState(localStorage.getItem('code-theme') === 'light');
+  const [light, theme] = useState(() => localStorage.getItem('code-theme') === 'light');
   const api = useMemo(() => makeClient(token), [token]);
   useEffect(() => {
     if (!token) return;
@@ -186,6 +207,7 @@ export function Access({
       setPopupError(true);
     };
     const receive = (event: MessageEvent) => {
+      if (event.origin !== origin || event.source !== peer) return;
       if (accessMessage(event, peer, origin, 'gaia.code.response') !== state) return;
       window.removeEventListener('message', receive);
       setPopup(undefined);
@@ -303,7 +325,7 @@ export function Access({
             onChange={(e) => input(e.target.value)}
           />
           {error && <p role="alert">Pairing failed. Check the server and request a fresh code.</p>}
-          <button disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>
+          <button type="submit" disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>
             Connect <FiChevronRight />
           </button>
         </form>

@@ -7,9 +7,9 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import express from 'express';
 import request from 'supertest';
 import { createGaiaOpenApiDocument } from '../../../../src/infrastructure/api/openapi/createGaiaOpenApiDocument.js';
-import { pollDesktop } from '../../../../src/infrastructure/code/browser/DesktopBridge.js';
-import { DesktopShares } from '../../../../src/infrastructure/code/browser/DesktopShares.js';
-import type { Access } from '../../../../src/infrastructure/code/browser/Targets.js';
+import { pollDesktop } from '../../../../src/infrastructure/code/browser/desktop/DesktopBridge.js';
+import { DesktopShares } from '../../../../src/infrastructure/code/browser/desktop/DesktopShares.js';
+import type { Access } from '../../../../src/infrastructure/code/browser/targets/Targets.js';
 
 describe('Code browser bridge contract', () => {
   it('describes native host authentication, parser failures and the configured API prefix', () => {

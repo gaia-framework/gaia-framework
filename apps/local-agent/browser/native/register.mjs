@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { readFile, mkdir, writeFile, stat, rename, lstat, unlink } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, rename, lstat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extensionAccess } from './extensions.mjs';
+import { readBridgeKey, readConfiguration } from './configuration.mjs';
 
 const name = 'org.gaiaframework.code.tab';
 const windows = process.platform === 'win32';
@@ -13,7 +14,7 @@ async function install() {
   if (!windows && !mac) throw new Error('Use a Windows or macOS desktop.');
   if (!process.argv[2]) throw new Error('Specify a local bridge configuration file.');
   const file = resolve(process.argv[2]);
-  const configFile = JSON.parse(await readFile(file, 'utf8'));
+  const configFile = await readConfiguration(file);
   const { keyFile, endpoint, host, origins } = configFile;
   const allowedOrigins = [...extensionAccess(configFile).keys()];
   const url = new URL(endpoint);
@@ -36,10 +37,10 @@ async function install() {
     throw new Error('Check the extension ID, host, allowed origins and bridge URL.');
   }
 
-  const key = await stat(keyFile);
-  if (!isAbsolute(keyFile) || !key.isFile() || key.size !== 32 || (mac && key.mode & 0o077)) {
+  if (!isAbsolute(keyFile) || (mac && (await lstat(keyFile)).mode & 0o077)) {
     throw new Error('Provide the absolute path to a private 32-byte key.');
   }
+  await readBridgeKey(keyFile);
   const dir = windows
     ? join(process.env.LOCALAPPDATA, 'GAIA', 'Code', 'Tab')
     : join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts');

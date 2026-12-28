@@ -1,7 +1,7 @@
 import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
 import { browserTool } from './browser/Tool.js';
-import { debugTools } from './DebugTools.js';
-import { codeDelegation } from './CodeDelegation.js';
+import { debugTools } from './workspace/DebugTools.js';
+import { codeDelegation } from './assistant/CodeDelegation.js';
 import { createServer, request } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';

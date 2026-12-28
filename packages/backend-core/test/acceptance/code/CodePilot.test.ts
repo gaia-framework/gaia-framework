@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SessionJournal } from './SessionJournal.ts';
+import { SessionJournal } from './fixtures/SessionJournal.ts';
 import {
   authorizeCode,
   canReviewRevision,
   codeProfile,
 } from '../../../src/modules/code/domain/CodeProfile.ts';
-import { evidence, repair, fixturePatch } from './calendar.ts';
+import { evidence, repair, fixturePatch } from './fixtures/calendar.ts';
 
 const card = {
   owner: 'alice',

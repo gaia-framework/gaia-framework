@@ -1,8 +1,8 @@
-import { pausedSource, scriptAllowed, position } from '../src/debugger.ts';
-import { verification, failuresFirst } from '../src/verification.ts';
+import { pausedSource, scriptAllowed, position } from '../src/components/debugger/debugger.ts';
+import { verification, failuresFirst } from '../src/components/review/verification.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidates, available, plan, runLinked, pendingChecks, runCheckBatch } from '../src/linked.ts';
+import { candidates, available, plan, runLinked, pendingChecks, runCheckBatch } from '../src/components/linked/linked.ts';
 
 const caps = {
   enabled: true,

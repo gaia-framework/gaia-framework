@@ -16,11 +16,11 @@ import {
   type CodeAttachment,
 } from '../../../modules/code/domain/Attachments.js';
 import { CodeError, requireCode, type Task } from '../../../modules/code/domain/Session.js';
-import { AttachmentStore } from '../../../modules/code/infrastructure/AttachmentStore.js';
-import type { StorageReplica } from '../../../modules/code/infrastructure/StorageReplica.js';
+import { AttachmentStore } from '../../../modules/code/infrastructure/persistence/AttachmentStore.js';
+import type { StorageReplica } from '../../../modules/code/infrastructure/replication/StorageReplica.js';
 import { AppError } from '../../../shared/types/errorTypes.js';
 import { getActiveConfigService, getActiveContainer } from '../../runtime/runtimeContext.js';
-import type { CodeReasoning } from '../CodeReasoning.js';
+import type { CodeReasoning } from '../runs/CodeReasoning.js';
 
 function services() {
   const container = getActiveContainer();

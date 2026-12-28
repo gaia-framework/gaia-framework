@@ -1,5 +1,6 @@
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
+import { hostExecutable } from '../runtime/HostExecutable.js';
 
 const browserErrors = {
   browser_disconnected: 'The browser closed. Reopen the app to continue.',
@@ -64,7 +65,7 @@ export function runtimeEnv() {
 }
 
 export async function docker(args: string[], signal?: AbortSignal) {
-  const result = await promisify(execFile)('docker', args, {
+  const result = await promisify(execFile)(hostExecutable('docker'), args, {
     signal,
     windowsHide: true,
     timeout: 42000,

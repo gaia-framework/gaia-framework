@@ -1,10 +1,10 @@
-import { readBrowserFrame } from './BrowserFrame.js';
-import { BrowserServices, type ServiceScope } from './BrowserServices.js';
-import { browserInput, browserPoint, browserViewport, defaultViewport } from './BrowserInput.js';
+import { readBrowserFrame } from './browser/BrowserFrame.js';
+import { BrowserServices, type ServiceScope } from './browser/BrowserServices.js';
+import { browserInput, browserPoint, browserViewport, defaultViewport } from './browser/BrowserInput.js';
 import { randomInt } from 'node:crypto';
 import { allowedPath, docker, field, requireCode } from './Guard.js';
-import { AdapterDeclined, DapChannel, type Packet } from './DapChannel.js';
-import { buildArgs, configuration, launchSettings } from './DebugAdapters.js';
+import { AdapterDeclined, DapChannel, type Packet } from './adapters/DapChannel.js';
+import { buildArgs, configuration, launchSettings } from './adapters/DebugAdapters.js';
 
 const list = (value: unknown) => (Array.isArray(value) ? value.slice(0, 64) : []);
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 512) : '');

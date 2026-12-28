@@ -5,7 +5,9 @@ on the developer host. From the Framework root, use local Node 24 images
 with Git and the appropriate package tools. For example, run
 `node apps/local-agent/scripts/qualify-linux.mjs --install node:24.23.0-bookworm`.
 Omit `--install` for an unprivileged CLI check. Pass multiple image names
-to test them sequentially.
+to test them sequentially. The launcher looks for Docker Desktop or a
+system-wide Docker CLI installation instead of searching the current directory
+or the shell's command path.
 
 | Family | Guest tools | Tested locally on x86-64 |
 | --- | --- | --- |
@@ -33,7 +35,7 @@ On Apple silicon, use a disposable ARM64 Debian guest with Apple Virtualization,
 mounts disabled and no container runtime. Check `uname -m` for `aarch64` and
 `systemd-detect-virt` for `apple`. Install Git and the ARM64 DEB inside the guest.
 Use a fresh unprivileged test account with lingering disabled. Configure the
-synthetic loopback device and empty grants as in `lifecycle/boot.sh`. Sign in
+synthetic loopback device and empty grants as in [the guest fixture](lifecycle/prepare.sh). Sign in
 through PAM over guest-local SSH. Enable the unit, record its MainPID and close
 the last login. Wait for systemd-logind to stop the user manager, then verify
 the process is gone. Log back in and check that the unit starts under a new
@@ -43,8 +45,10 @@ Bare-metal Linux boot and hardware integration need a separate host.
 
 ### Login, logout and second login
 
-Use the disposable QEMU guest under `lifecycle`. Supply the absolute
-path to a matching Debian package. The default architecture is amd64. The guest boots a real kernel,
+Use Docker BuildKit to prepare the disposable QEMU guest under `lifecycle`.
+The container runs as UID 1000. Supply the absolute path to a matching Debian
+package that this user can read. The guest installs it with `dpkg` before the
+first login. The default architecture is amd64. The guest boots a real kernel,
 uses PAM and systemd-logind, verifies a new agent process after a second
 login and checks that disabling the user unit stops the process. The dummy
 device points to an unused guest loopback port. This tests service lifecycle,

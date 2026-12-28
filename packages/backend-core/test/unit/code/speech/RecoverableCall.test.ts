@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import type { AudioSink } from '../../../../src/infrastructure/code/speech/CallEvents.js';
+import type { AudioSink } from '../../../../src/infrastructure/code/speech/archive/CallEvents.js';
 import { recoverableCall } from '../../../../src/infrastructure/code/speech/RecoverableCall.js';
 
 const speech = Buffer.from([0, 22, 0, 20]);

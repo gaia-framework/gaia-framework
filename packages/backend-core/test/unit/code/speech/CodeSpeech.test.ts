@@ -10,7 +10,7 @@ import {
   needsCodeReadback,
 } from '../../../../src/infrastructure/code/speech/CodeSpeech.js';
 import { VoiceCall } from '../../../../src/infrastructure/code/speech/VoiceCall.js';
-import { VoiceDelegation, voiceTarget } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
+import { VoiceDelegation, voiceTarget } from '../../../../src/infrastructure/code/speech/delegation/VoiceDelegation.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 
 describe('Code voice delegation instructions', () => {

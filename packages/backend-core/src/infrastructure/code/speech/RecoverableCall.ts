@@ -1,5 +1,5 @@
-import type { AudioConnection, AudioSink } from './CallEvents.js';
-import { hasMicrophoneActivity } from './VertexQuestionAudio.js';
+import type { AudioConnection, AudioSink } from './archive/CallEvents.js';
+import { hasMicrophoneActivity } from './providers/VertexQuestionAudio.js';
 
 type Open = (sink: AudioSink, current: () => boolean) => Promise<AudioConnection>;
 type Input = { pcm: Buffer } | { text: string } | { notice: string };

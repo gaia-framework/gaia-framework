@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
-import type { Selector } from './ChatTabs.js';
+import type { Selector } from './chat/ChatTabs.js';
 import { BrowserSession } from './Session.js';
-import { targets, type Access, type Destination } from './Targets.js';
+import { targets, type Access, type Destination } from './targets/Targets.js';
 import type { Command } from './Protocol.js';
 
 type Input = Command & { id?: string; version?: number; targetId?: string };

@@ -1,16 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession, HostedChecks } from './CodeClient';
-import { WorkflowPanel } from './WorkflowPanel';
+import { WorkflowPanel } from './workflow/WorkflowPanel';
 import './code-actions.css';
 
-export { QuestionCard } from './QuestionCard';
+export { QuestionCard } from './questions/QuestionCard';
 export { clearQuestionDrafts } from './questions/answers';
-export { ApprovalCard } from './ApprovalCard';
-export { TaskRequests } from './TaskRequests';
-export { TurnPopover, ModelPicker } from './ModelPicker';
-export { TurnActivity, TurnText, Inspector as RunInspector } from './TurnActivity';
-export { useCodeReasoning, reasoningLabel } from './Reasoning';
-export { ContextMeter } from './ContextMeter';
+export { ApprovalCard } from './requests/ApprovalCard';
+export { TaskRequests } from './requests/TaskRequests';
+export { TurnPopover, ModelPicker } from './models/ModelPicker';
+export { TurnActivity, TurnText, Inspector as RunInspector } from './activity/TurnActivity';
+export { useCodeReasoning, reasoningLabel } from './models/Reasoning';
+export { ContextMeter } from './models/ContextMeter';
 export { useTurnPages } from './history/useTurnPages';
 
 export function Routines({

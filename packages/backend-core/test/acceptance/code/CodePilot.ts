@@ -9,12 +9,12 @@ import type { ToolSpec } from '../../../src/core/infrastructure/ai/tools/base/To
 import type { WorkspaceToolService } from '../../../src/core/infrastructure/ai/tools/implementations/workspace/WorkspaceToolService.js';
 import type { TaskDefinitionService } from '../../../src/core/application/services/tasks/TaskDefinitionService.js';
 import type { WorkspaceRunAppService } from '../../../src/shared/application/services/workspaces/WorkspaceRunAppService.js';
-import { SessionJournal } from './SessionJournal.ts';
+import { SessionJournal } from './fixtures/SessionJournal.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { preview } from './preview.ts';
+import { preview } from './fixtures/preview.ts';
 import { authorizeCode, codeProfile } from '../../../src/modules/code/domain/CodeProfile.ts';
-import { evidence, repair, reproduce, rerun, fixturePatch } from './calendar.ts';
+import { evidence, repair, reproduce, rerun, fixturePatch } from './fixtures/calendar.ts';
 
 const canary = randomUUID();
 let vendorCalls = 0;

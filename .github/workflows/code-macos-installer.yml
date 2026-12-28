@@ -23,9 +23,11 @@ jobs:
         with:
           node-version: '24.23.0'
       - name: Build the local agent from this revision
+        env:
+          YARN_ENABLE_SCRIPTS: "false"
         run: |
           corepack enable
-          yarn install --immutable
+          yarn install --immutable --mode=skip-build
           yarn build:local-agent
           yarn workspace @gaia-framework/local-agent-app sea:build
       - name: Install, upgrade, restore and remove the test packages

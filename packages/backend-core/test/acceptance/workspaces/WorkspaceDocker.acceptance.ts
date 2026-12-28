@@ -315,11 +315,11 @@ async function runAcceptance(image: string) {
       const chat = await request('/conversations', { title: 'Pairing', model: 'workspace-fixture/actions' });
       const session = await request('/sessions/local-agent', { label: 'Calendar', conversationId: chat.id });
       assert(typeof session.sessionId === 'string');
-      const { discover } = await import('../code/discovery.ts');
+      const { discover } = await import('../code/fixtures/discovery.ts');
       await discover(base, login, directory, owner.id, session.sessionId,
         getActiveContainer().get(types.LocalAgentToolService));
     }
-    const voice = speech ? (await import('../code/speech.ts')).speechProbe(base, login, directory) : undefined;
+    const voice = speech ? (await import('../code/fixtures/speech.ts')).speechProbe(base, login, directory) : undefined;
     await code.prove(request, workspaceService!, codeMode === 'live', previewPort, voice);
     return;
   }

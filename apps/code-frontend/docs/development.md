@@ -18,7 +18,9 @@ Vite exposes `VITE_` values to the browser. Keep bridge keys and server credenti
 | Area | Responsibility |
 | --- | --- |
 | [Access](../src/pages/Access.tsx) and [Workbench](../src/Workbench.tsx) | Pairing, task selection and authorized operations |
-| [Buffers](../src/components/Buffers.tsx), [panels](../src/components/Panels.tsx) and [previews](../src/preview) | Per-task editor state, tab layout, lazy readers and local diffs |
+| [State](../src/state) | Session selection, message drafts and editor tab drafts |
+| [Shared client](../../../packages/code-preview-client/src) | Typed Code requests and responses shared with the Assistant pairing page |
+| [Buffers](../src/components/editor/Buffers.tsx), [panels](../src/components/layout/Panels.tsx) and [previews](../src/preview) | Per-task editor state, tab layout, lazy readers and local diffs |
 | [Agents](../src/agents), [attachments](../src/attachments) and [speech](../src/speech) | Delegation, media selection, call state and playback |
 | [Browser](../src/browser) | Destination selection, input, frame updates and handoff. See the [host contract](../../../docs/docs/architecture/code-task-browser.md). |
 

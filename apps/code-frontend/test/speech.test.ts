@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choose, bytes, preferences, savePreferences } from '../src/speech/Preferences.ts';
-import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/mergeTranscript.ts';
+import { choose, bytes, preferences, savePreferences } from '../src/speech/settings/Preferences.ts';
+import { isTaskStatus, transcriptGroups, transcriptText } from '../src/speech/transcript/mergeTranscript.ts';
 import { CodeSpeechClient } from '../../../packages/code-preview-client/src/speech/CodeSpeechClient.ts';
 import { VoiceSession } from '../src/speech/VoiceSession.ts';
-import { inputLevel } from '../src/speech/Microphone.ts';
-import { exchangeFrame } from '../src/speech/exchangeFrame.ts';
-import { canLoadCallHistory, transcriptPage } from '../src/speech/transcriptPage.ts';
+import { inputLevel } from '../src/speech/audio/Microphone.ts';
+import { exchangeFrame } from '../src/speech/audio/exchangeFrame.ts';
+import { canLoadCallHistory, transcriptPage } from '../src/speech/transcript/transcriptPage.ts';
 
 test('call history waits for the catalog and respects a disabled speech service', async () => {
   const requests: string[] = [];
@@ -361,6 +361,10 @@ test('changing coding preferences keeps a disabled voice provider unavailable af
     savePreferences('device', { ...current, codingModel: 'new' });
     assert.equal(preferences('device', limited).calls, undefined);
     assert.deepEqual(preferences('device', { ...limited, calls: models }).calls, calls);
+
+    store.set('device', JSON.stringify({ calls: { ...calls, extra: 'ignore' }, tts: [], codingModel: 42 }));
+    savePreferences('device', {});
+    assert.deepEqual(JSON.parse(store.get('device')), { calls });
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else delete globalThis.localStorage;

@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
+import { hostExecutable } from './runtime/HostExecutable.js';
+
+export { hostExecutable };
 
 export type CheckoutEntry = { path: string; mode: string; hash: string };
 
@@ -121,7 +124,9 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
     signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
     windowsHide: true,
   };
-  const read = spawn('git', ['cat-file', '--batch'], {
+  // Resolve both before opening either pipe so a missing CLI does not leave a reader running.
+  const docker = hostExecutable('docker', cwd);
+  const read = spawn(hostExecutable('git', cwd), ['cat-file', '--batch'], {
     ...common,
     env: options.gitEnv,
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -129,7 +134,7 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
   const gitDone = once(read, 'close').then(([code]) => {
     if (code !== 0) throw Error('Unable to read checkout');
   });
-  const dest = execFile('docker', [...options.docker, '-e', receiver], {
+  const dest = execFile(docker, [...options.docker, '-e', receiver], {
     ...common,
     env: options.dockerEnv,
     timeout: checkoutTransferMs + (options.checkHost ? timeout : 0),

@@ -1,12 +1,13 @@
 // HTML entries run as multi-module applications. The operator may bake
 // route, module aliases and an optional local API into the debug image.
-const { readFile, symlink } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { projectPath } = require('./paths.cjs');
+const { mkdtemp, readFile, symlink } = require('node:fs/promises');
 const { dirname, resolve, relative, basename } = require('node:path');
 const { SourceMapConsumer } = require('source-map-js');
 
 function location(root, file) {
-  const absolute = resolve('/work', file);
-  if (!absolute.startsWith('/work/')) throw Error('Invalid project file');
+  const absolute = projectPath(file);
   const path = relative(root, absolute);
   return path.startsWith('../') ? '/@fs/' + absolute : '/' + path;
 }
@@ -17,7 +18,7 @@ function escaped(value) {
 
 async function start(entry, routes = [], readService) {
   const { createServer } = await import('vite');
-  const root = dirname(resolve('/work', entry));
+  const root = dirname(projectPath(entry));
   const configs = await readFile('/opt/web/projects.json', 'utf8').catch((error) => {
     if (error.code !== 'ENOENT') throw error;
     return '{}';
@@ -26,16 +27,16 @@ async function start(entry, routes = [], readService) {
   await symlink('/opt/web/node_modules', '/work/node_modules', 'dir');
   const alias = Object.entries(config.alias ?? {}).map(([find, path]) => ({
     find: new RegExp('^' + escaped(find) + '$'),
-    replacement: resolve('/work', path),
+    replacement: projectPath(path),
   }));
 
   const logger = (message) => process.stderr.write(String(message).slice(0, 1000) + '\n');
   const server = await createServer({
     root,
     configFile: false,
-    envFile: false,
+    envDir: false,
     clearScreen: false,
-    cacheDir: '/tmp/vite-cache',
+    cacheDir: await mkdtemp(resolve(tmpdir(), 'gaia-vite-')),
     customLogger: {
       info() {},
       warn: logger,

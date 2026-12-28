@@ -102,7 +102,7 @@ export class Checkout {
     const checked = new Set<string>();
     for (let i = 0; i < files.length; i += 96) {
       const batch = files.slice(i, i + 96);
-      const groups = new Set(batch.map(dirname));
+      const groups = new Set(batch.map((file) => dirname(file)));
       for (const parent of groups) {
         if (parent === '.' || checked.has(parent)) continue;
         try {

@@ -13,7 +13,7 @@ import {
 import type { CallLine, VoiceTarget, VoiceChoice } from '@gaia-framework/code-preview-client';
 import { SpeechContext } from './AnswerActions';
 import { VoiceSession } from './VoiceSession';
-import { providerLabel } from './Preferences';
+import { providerLabel } from './settings/Preferences';
 
 type Props = {
   workspace: HTMLDivElement | null;

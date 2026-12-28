@@ -1,5 +1,5 @@
-export * from './browserAccess';
-export * from './diff';
+export * from './browser/browserAccess';
+export * from './review/diff';
 
 export type Scope = 'branch' | 'last' | 'committed' | 'uncommitted' | 'staged' | 'unstaged';
 
@@ -157,7 +157,7 @@ export type AgentActivity = {
   context?: ContextUsage;
 };
 
-export type * from './SharedBrowser';
+export type * from './browser/SharedBrowser';
 
 export interface CodeCapabilities {
   browserSessions?: boolean;
@@ -303,7 +303,7 @@ export interface CodeSteeringNote {
 }
 
 export interface CodeSession extends CodeSummary {
-  browserActivity?: import('./SharedBrowser').BrowserActivity;
+  browserActivity?: import('./browser/SharedBrowser').BrowserActivity;
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
   attempt?: string;
@@ -781,8 +781,8 @@ export class CodeClient {
     return this.read<RebasePlan | CodeSession>(sessionPath(id) + '/rebase', input);
   }
 
-  browser(id: string, body: import('./SharedBrowser').BrowserPacket, signal?: AbortSignal) {
-    return this.read<import('./SharedBrowser').BrowserResponse>(sessionPath(id) + '/browser', body, { signal });
+  browser(id: string, body: import('./browser/SharedBrowser').BrowserPacket, signal?: AbortSignal) {
+    return this.read<import('./browser/SharedBrowser').BrowserResponse>(sessionPath(id) + '/browser', body, { signal });
   }
 
   shell(
@@ -871,4 +871,4 @@ export class CodeClient {
     );
   }
 }
-export { watchLocalReview, type LocalReviewState } from './LocalReview';
+export { watchLocalReview, type LocalReviewState } from './review/LocalReview';

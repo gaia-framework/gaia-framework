@@ -2,7 +2,7 @@
 
 This is a disposable acceptance host. It does not install a production Code router, change existing accounts, or enable an unrestricted coding agent. The default Workspace acceptance path remains offline. The separate web app is a single-user local review surface for this exercise.
 
-See the [local results and limitations](RESULTS.md) and [portable review example](review.v1.json).
+See the [local results and limitations](RESULTS.md) and [portable review example](./fixtures/review.v1.json).
 
 ## Reproduce on Windows
 
@@ -46,7 +46,7 @@ With the preview already listening, use a second shell at the repository root. T
 $env:GAIA_RUN_WORKSPACE_DOCKER_ACCEPTANCE = 'true'
 $env:GAIA_CODE_PREVIEW_PORT = '24552'
 $env:PUPPETEER_EXECUTABLE_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
-node --test packages/backend-core/test/acceptance/code/Browser.test.ts
+node --test packages/backend-core/test/acceptance/code/workspace/Browser.test.ts
 ```
 
 ## What this proves
@@ -65,15 +65,15 @@ The Assistant navigation requires VITE_GAIA_CODE_PREVIEW=true plus a compatible 
 The local review host implements only the capability, list, detail and fixed rerun subset. Creation, arbitrary turns and stop are exercised by client contract tests. Session journal reload tests cover local state only. Run the independent RunRecoveryApi and WorkspaceRecoveryDocker suites for actual worker interruption, command replay and retention behavior. A combined production Code restart still requires qualification.
 ## Standby takeover
 
-After building backend-core, run `node packages/backend-core/test/acceptance/code/standby.mjs` from the workspace root with Docker available. It starts a disposable PostgreSQL 17 instance on a loopback port and uses two local processes against an isolated journal. It exercises duplicate writer exclusion, forced exit, wrong-volume rejection, takeover and coordination loss. It never connects to an existing cluster. Storage attachment, routing and supervisor behavior require separate deployment tests.
+After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.mjs` from the workspace root with Docker available. It starts a disposable PostgreSQL 17 instance on a loopback port and uses two local processes against an isolated journal. It exercises duplicate writer exclusion, forced exit, wrong-volume rejection, takeover and coordination loss. It never connects to an existing cluster. Storage attachment, routing and supervisor behavior require separate deployment tests.
 
 ### Production-mode access and replicated recovery
 
 From the repository root with Node 24, Docker, Git and a compiled backend-core, run
 
 ```sh
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --with-api
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --with-api
 ```
 
 The shorter mode exercises nested writers and a retained lease. Both use a private temporary directory and two disposable PostgreSQL 17 containers. If Docker has exhausted its bridge subnet pool, set `GAIA_TEST_DOCKER_SUBNET` to a free private subnet. Use a local Linux Docker engine with the GAIA workspace executor image cached or accessible. The test removes its own database containers, network and temporary repository.
@@ -85,10 +85,10 @@ The second mode boots GAIA twice on loopback with production mode, an isolated i
 Build action-executor-core, local-agent and backend-core first. Run the tests sequentially using a local Docker engine. Use an SSD with free space for disposable Git worktrees, WAL and two database containers.
 
 ```sh
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --large
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --with-api --large
-node packages/backend-core/test/acceptance/code/large-worktree.mjs
-node packages/backend-core/test/acceptance/code/large-worktree.mjs --huge
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --large
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --with-api --large
+node packages/backend-core/test/acceptance/code/workspace/large-worktree.mjs
+node packages/backend-core/test/acceptance/code/workspace/large-worktree.mjs --huge
 ```
 
 The first command checks a directory with 20,050 files plus a 72 MiB random binary after standby promotion. The second uses the same scale in Git and checks paged search and Docker checkout integrity as part of the production-mode flow. The Local Agent commands exercise signed operations, ignored files, stale cursors, edits, a binary and an offline check. They create 20,010 or 100,010 text files respectively. They do not exercise a hosted provider.
@@ -104,11 +104,11 @@ request. Restoring the token must allow another click to fetch fresh data in
 the same session. This runs against both React and plain TypeScript.
 
 ```sh
-node packages/backend-core/test/acceptance/code/debug-matrix.mjs
-node packages/backend-core/test/acceptance/code/debug-project.mjs
-node packages/backend-core/test/acceptance/code/debug-project.mjs --release
-node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated
-node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated --vanilla
+node packages/backend-core/test/acceptance/code/debugger/debug-matrix.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-project.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-project.mjs --release
+node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated
+node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated --vanilla
 ```
 
 The matrix runs configured adapters only. Check the printed runtime and file
@@ -125,7 +125,7 @@ the stack and Continue available. Use Debug when inspecting local values.
 Run from the repository root with the compiled backend, Node 24 and OpenSSL 3 on PATH.
 
 ```sh
-node packages/backend-core/test/acceptance/code/tls-mfa.mjs
+node packages/backend-core/test/acceptance/code/identity/tls-mfa.mjs
 ```
 
 To include the actual Assistant sign-in and pairing screens, build
@@ -184,8 +184,8 @@ alone cannot establish that a provider required a second factor.
 ### Synchronous replication and identity recovery
 
 ```sh
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync --replicate-identity
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --sync
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --sync --replicate-identity
 ```
 
 The synchronous drill uses three disposable PostgreSQL containers over two promotions. It pauses replay and checks that a test commit waits in PostgreSQL's SyncRep state. With the Code host stopped, it kills the first primary. A coordinator with `requireSynchronousReplica` enabled must reject the promoted primary until a new physical standby has been seeded and `remote_apply` is in effect. The drill repeats the replay test and verifies that a downgrade fences an active coordinator. It restores the policy before the application resumes. After a second primary loss it recovers a post-promotion receipt on a fresh volume. This last step is an isolated recovery inspection with the strict guard off, and does not resume the application on an unprotected node.
@@ -196,7 +196,7 @@ The second command adds the API checks and puts GAIA's identity and application 
 Run from the repository root after compiling the backend. Use a free Docker subnet through `GAIA_TEST_DOCKER_SUBNET` when the local address pool is full.
 
 ```sh
-node packages/backend-core/test/acceptance/code/replicated-storage.mjs --sync --replicate-identity --google-fixture --entra-fixture --monitor --large
+node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs --sync --replicate-identity --google-fixture --entra-fixture --monitor --large
 ```
 
 The Google fixture generates a throwaway signing pair in the test process. Only discovery of the verification key is substituted in the isolated child. The test uses the Google library, links the QA owner through GAIA, rejects nonce mismatch and replay, exchanges a pairing, promotes PostgreSQL and checks revocation. The Microsoft Entra fixture similarly substitutes metadata and the public key in this child. It exercises the Microsoft verifier, rejects the wrong tenant and missing delegated scope, and checks a linked, paired session before and after promotion. Both fixtures use ephemeral keys. They do not call hosted identity providers. A staging tenant is still required to verify redirects, real credentials, MFA and deployed TLS. The monitor fixture uses the Assistant template with a failing Docker check, verifies a one-shot alert and a workflow notification, and checks that neither mutated the task. These flags are for the disposable acceptance server only.
@@ -231,8 +231,8 @@ Promotion and host isolation are operator actions. A broken tunnel alone never p
 From the repository root after compiling backend-core, run the following checks with Node 24. The terminal test requires the same pinned executor image as the other local checks.
 
 ```powershell
-node --test packages/backend-core/test/acceptance/code/partition-drill.test.mjs
-node packages/backend-core/test/acceptance/code/terminal-fence.mjs
+node --test packages/backend-core/test/acceptance/code/storage/partition-drill.test.mjs
+node packages/backend-core/test/acceptance/code/storage/terminal-fence.mjs
 ```
 
 The optional live drill needs a second trusted Mac running Docker Desktop with amd64 support. Use two test Docker engines with the PostgreSQL 17 images referenced by `two-computer.mjs`. Install Git and Node 24 on both machines. Configure a known SSH host with loopback forwarding in both directions. Run only on approved test machines. The script transfers compiled Code storage modules, PostgreSQL client dependencies and the synthetic test worker. It never uses the configured GAIA database.
@@ -241,7 +241,7 @@ The optional live drill needs a second trusted Mac running Docker Desktop with a
 $env:GAIA_TEST_CODE_SSH_TARGET = 'qa-mac'
 $env:GAIA_TEST_CODE_REMOTE_NODE = '/absolute/path/to/node'
 $env:GAIA_TEST_CODE_PARTITION = 'two-disposable-hosts'
-node packages/backend-core/test/acceptance/code/two-computer.mjs
+node packages/backend-core/test/acceptance/code/storage/two-computer.mjs
 ```
 
 The remote Node path is optional when Node is already in the login path. An optional `GAIA_TEST_CODE_SSH_KEY` specifies the local identity file. PostgreSQL traffic uses separate loopback tunnels. Keep the management channel available. A random per-run name scopes the two fixture containers and cleanup.

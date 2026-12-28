@@ -1,14 +1,15 @@
 import { useSpeech } from './speech/useSpeech';
+import { initialSelection, rememberSelection, selectionId } from './state/selection';
 import { SpeechContext } from './speech/AnswerActions';
-import { defaultModel } from './speech/Preferences';
-import { ConversationTurns } from './components/ConversationTurns';
-import { appendTurn, promptLimit, type InsertTurn } from './components/turnDraft';
-import { SessionAccess, type AccessChoice } from './components/SessionAccess';
-import { TabDraft } from './components/TabDraft';
-import { RebaseDialog } from './components/RebaseDialog';
-import { verification } from './verification';
-import { MergeDialog } from './components/MergeDialog';
-import { Extensions } from './components/Extensions';
+import { defaultModel } from './speech/settings/Preferences';
+import { ConversationTurns } from './components/conversation/ConversationTurns';
+import { appendTurn, promptLimit, type InsertTurn } from './components/conversation/turnDraft';
+import { SessionAccess, type AccessChoice } from './components/repository/SessionAccess';
+import { TabDraft } from './components/editor/TabDraft';
+import { RebaseDialog } from './components/review/RebaseDialog';
+import { verification } from './components/review/verification';
+import { MergeDialog } from './components/review/MergeDialog';
+import { Extensions } from './components/tools/Extensions';
 import {
   type InterruptedDraft,
   type SteeringRequest,
@@ -17,8 +18,8 @@ import {
   prepareSteering,
   prepareTask,
   submitTask,
-} from './drafts';
-import { useFilePage } from './components/useFilePage';
+} from './state/drafts';
+import { useFilePage } from './components/files/useFilePage';
 import {
   Routines,
   Checks,
@@ -29,20 +30,20 @@ import {
   useTurnPages,
   reasoningLabel,
 } from '@gaia-framework/code-preview-client/react';
-import { LinkedTasks } from './components/LinkedTasks';
+import { LinkedTasks } from './components/linked/LinkedTasks';
 import {
   worktreeIssue,
   LocalStatus,
   useInspection,
   useWorktreeState,
   WorkingFolder,
-} from './components/LocalCheckout';
+} from './components/repository/LocalCheckout';
 import { Access } from './pages/Access';
-import { ReviewDecision } from './components/ReviewDecision';
-import { FileBrowser, NewFile } from './components/FileBrowser';
-import { useBuffers } from './components/Buffers';
+import { ReviewDecision } from './components/review/ReviewDecision';
+import { FileBrowser, NewFile } from './components/files/FileBrowser';
+import { useBuffers } from './components/editor/Buffers';
 import { FileDocument } from './preview/FileDocument';
-import { Divider } from './components/Divider';
+import { Divider } from './components/layout/Divider';
 import { Shell } from './Shell';
 import { SharedBrowser } from './browser/shared/SharedBrowser';
 import { LiveBrowser } from './browser/LiveBrowser';
@@ -84,16 +85,16 @@ import {
   FiGlobe,
   FiChevronRight,
 } from 'react-icons/fi';
-import './style.css';
-import './workspace.css';
+import './styles/style.css';
+import './styles/workspace.css';
 
 const mark = new URL('./gaia.svg', import.meta.url).href;
-import './review.css';
-import './conversation.css';
-import { Stats, Changes } from './components/Changes';
-import { Navigation } from './components/Navigation';
-import { useTaskList } from './components/useTaskList';
-import { CheckReports, Tabs, SideChat, type Pane } from './components/Panels';
+import './styles/review.css';
+import './styles/conversation.css';
+import { Stats, Changes } from './components/review/Changes';
+import { Navigation } from './components/navigation/Navigation';
+import { useTaskList } from './components/navigation/useTaskList';
+import { CheckReports, Tabs, SideChat, type Pane } from './components/layout/Panels';
 
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
@@ -120,9 +121,7 @@ function Studio({
   const [linked, showLinked] = useState(false);
   const [routines, showRoutines] = useState(false);
   const [caps, setCaps] = useState<CodeCapabilities | null>();
-  const [id, select] = useState(
-    new URLSearchParams(location.search).get('session') ?? sessionStorage.getItem('code-selection') ?? '',
-  );
+  const [id, select] = useState(initialSelection);
   const [model, selectModel] = useState('');
   const [target, choose] = useState(''),
     [session, setSession] = useState<CodeSession>(),
@@ -438,7 +437,7 @@ function Studio({
   const hasDraft = !!(dirty || prompt || media.files.length);
   const pick = useCallback(
     (next: string, followVoice = false) => {
-      if (busy && !followVoice) return;
+      if ((busy && !followVoice) || next !== selectionId(next)) return;
       if (next === id && next) {
         if (innerWidth < 1150) nav(false);
         return;
@@ -450,7 +449,7 @@ function Studio({
       setAccess(undefined);
       taskRequest.current = undefined;
       setRecoveryNotice('');
-      sessionStorage.setItem('code-selection', next);
+      rememberSelection(next);
       history.replaceState(null, '', next ? '?session=' + encodeURIComponent(next) : location.pathname);
       focus(false);
       setFragment(undefined);
@@ -538,7 +537,7 @@ function Studio({
             if (recovered) {
               accept(recovered);
               select(recovered.id);
-              sessionStorage.setItem('code-selection', recovered.id);
+              rememberSelection(recovered.id);
               if (saved.files.length) {
                 restore(saved.files);
                 show('Files');
@@ -580,7 +579,7 @@ function Studio({
           show(undefined);
           focus(false);
           setSession(undefined);
-          sessionStorage.removeItem('code-selection');
+          rememberSelection('');
           history.replaceState(null, '', location.pathname);
           warn('This task is no longer available.');
         }
@@ -788,7 +787,7 @@ function Studio({
         edit(undefined);
         chooseTurn(undefined);
         select(value.id);
-        sessionStorage.setItem('code-selection', value.id);
+        rememberSelection(value.id);
         history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
         accept(value);
       } else if (kind === 'snapshot' && selected?.interruptedBase) {
@@ -1588,7 +1587,7 @@ function Studio({
                 <span className="composer-buttons">
                   <ContextMeter usage={context} />
                   {speech.button}
-                  <button
+                  <button type="submit"
                     className="primary"
                     title="Send task"
                     aria-label="Send task"
@@ -1844,7 +1843,7 @@ function Studio({
                 value={command}
                 onChange={(e) => cmd(e.target.value)}
               />
-              <button disabled={!ready || !command.trim()}>Run command</button>
+              <button type="submit" disabled={!ready || !command.trim()}>Run command</button>
             </form>
           )}
         </section>

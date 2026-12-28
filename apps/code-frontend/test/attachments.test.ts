@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addFiles, download, upload } from '../src/attachments/transfer.ts';
-import { InterruptedDraft, prepareTask, submitTask } from '../src/drafts.ts';
+import { InterruptedDraft, prepareTask, submitTask } from '../src/state/drafts.ts';
 
 const image = () => new File(['image'], 'preview.png', { type: 'image/png' });
 

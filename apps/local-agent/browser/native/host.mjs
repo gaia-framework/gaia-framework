@@ -1,10 +1,10 @@
 // Native messaging host. Each share and the opt-in request listener use distinct ports.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readBridgeKey, readConfiguration } from './configuration.mjs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { extensionAccess } from './extensions.mjs';
 
-const config = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const config = await readConfiguration(process.argv[2]);
 const { host, endpoint, keyFile } = config;
 const client = extensionAccess(config).get(process.argv[3]);
 const chatClient = client === 'chat';
@@ -16,13 +16,13 @@ if (
   url.password ||
   url.search ||
   url.hash ||
+  !url.pathname.endsWith('/code/browser-bridge') ||
   !(url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1'))
 ) {
   process.exit(1);
 }
 
-const key = await readFile(keyFile);
-if (key.length !== 32) process.exit(1);
+const key = await readBridgeKey(keyFile);
 
 function sign(direction, body) {
   return createHmac('sha256', key)

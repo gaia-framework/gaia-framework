@@ -56,9 +56,10 @@ Outputs:
 - macOS/Linux: `apps/local-agent/dist/sea/gaia-local-agent`
 
 For side-by-side builds, append `--output-dir <absolute-path>` to the command.
-Use a fresh directory with an existing parent. The build refuses to reuse a
-custom directory, so rebuilding cannot replace a signed binary there.
-The default build still refreshes `dist/sea`.
+Use a fresh local directory with an existing parent and an absolute path
+without `.` or `..` components. The build refuses to reuse a custom directory,
+so rebuilding cannot replace a signed binary there. The default build refreshes
+only generated SEA files in `dist/sea`. Keep signed releases elsewhere.
 
 The executable is a packaging artifact for desktop installers and service hosts. It should not replace the normal TypeScript build or workspace package flow.
 
@@ -66,7 +67,7 @@ The executable is a packaging artifact for desktop installers and service hosts.
 
 The SEA builder performs these packaging steps:
 
-1. Bundle `src/index.ts` with `esbuild` into `dist/sea/local-agent.bundle.cjs`.
+1. Bundle `src/index.ts` with `esbuild` into `local-agent.bundle.cjs` in a private staging directory.
 2. Check whether the active Node runtime supports `node --build-sea`.
 3. If `--build-sea` is available, ask Node to generate the executable directly.
 4. If `--build-sea` is not available, use the Node 24 compatible fallback:
@@ -74,7 +75,8 @@ The SEA builder performs these packaging steps:
    - copy the current Node executable
    - best-effort remove the copied binary signature with `signtool` or `codesign`
    - inject the blob with `postject`
-5. Leave final signing to release CI before bundling the executable with a desktop installer.
+5. Copy the generated files to the output directory and remove the temporary staging directory.
+6. Leave final signing to release CI before bundling the executable with a desktop installer.
 
 The script uses erasable TypeScript and runs directly under Node 24 with ESM imports and top-level `await`, without a separate compilation step.
 

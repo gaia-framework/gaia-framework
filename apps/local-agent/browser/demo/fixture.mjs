@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { DesktopShares } from '../../../../packages/backend-core/src/infrastructure/code/browser/DesktopShares.ts';
-import { chromeSelector } from '../../../../packages/backend-core/src/infrastructure/code/browser/ChatTabs.ts';
+import { DesktopShares } from '../../../../packages/backend-core/src/infrastructure/code/browser/desktop/DesktopShares.ts';
+import { chromeSelector } from '../../../../packages/backend-core/src/infrastructure/code/browser/chat/ChatTabs.ts';
 
 const title = 'GAIA Observatory ' + randomBytes(4).toString('hex').toUpperCase();
 const heading = 'The moon rises at 8:42 pm';
@@ -92,8 +92,7 @@ export async function startFixture(keyFile, signal) {
   );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const address = '127.0.0.1:' + server.address().port;
-  const origin = 'http://' + address;
+  const { host: address, origin } = new URL(`http://127.0.0.1:${server.address().port}`);
   const policy = { keyFile, origins: [origin], allowTaskRequests: true, allowSelectedHttps: false };
   const connection = { id: host, label: 'Sample tab', owner, ...policy };
   grant = { users: [owner], interactive: true, agentDebug: true, browser: { chrome: [connection] } };

@@ -10,6 +10,15 @@ const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
 export default [
   js.configs.recommended,
   {
+    files: ["test/acceptance/code/**/*.mjs"],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    // Playwright page callbacks execute in the browser.
+    files: ["test/acceptance/code/identity/browser-mfa.mjs", "test/acceptance/code/workspace/managed-browser.mjs"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
     files: ["src/**/*.ts", "scripts/**/*.ts", "knexfile.ts"],
     languageOptions: {
       parser: typescriptParser,

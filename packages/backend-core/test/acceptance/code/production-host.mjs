@@ -124,10 +124,10 @@ Object.assign(env, auth, {
   WORKSPACE_EXECUTOR_CALLBACK_HTTP_URL: base + '/api/v1',
   WORKSPACE_EXECUTOR_CALLBACK_WEBSOCKET_URL: base.replace('http', 'ws') + '/runner',
 });
-if (jwk) (await import('./entra-session.mjs')).discovery(env, jwk);
+if (jwk) (await import('./identity/entra-session.mjs')).discovery(env, jwk);
 if (pem) {
   const { OAuth2Client } = await import('google-auth-library');
-  const { audience } = await import('./federated-session.mjs');
+  const { audience } = await import('./identity/federated-session.mjs');
   OAuth2Client.prototype.getFederatedSignonCertsAsync = async () => ({ certs: { qa: pem }, format: 'PEM' });
   env.GAIA_AUTH_GOOGLE_ENABLED = 'true';
   env.GOOGLE_AUTH_CLIENT_ID = audience;

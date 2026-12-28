@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import { VoiceCall } from '../../../../src/infrastructure/code/speech/VoiceCall.js';
-import { VoiceDelegation } from '../../../../src/infrastructure/code/speech/VoiceDelegation.js';
+import { VoiceDelegation } from '../../../../src/infrastructure/code/speech/delegation/VoiceDelegation.js';
 
 const allowed = async () => {};
 const unexpectedRead = (): never => assert.fail('No task has been created');

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { formatPatch, structuredPatch } from 'diff';
 import type { AgentActivity } from '../../../modules/code/domain/Activity.js';
 import { allowedPath, CodeError, requireCode, type Task } from '../../../modules/code/domain/Session.js';
-import type { Repository } from '../../../modules/code/infrastructure/Repository.js';
-import type { LocalRepository } from '../LocalRepository.js';
+import type { Repository } from '../../../modules/code/infrastructure/repository/Repository.js';
+import type { LocalRepository } from '../workspace/LocalRepository.js';
 import type { WorkspaceCall } from '../CodeWorker.js';
 
 type Change = {

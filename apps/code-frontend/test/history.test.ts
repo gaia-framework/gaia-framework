@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { navigationRows } from '../src/components/navigationRows.ts';
+import { selectionId } from '../src/state/selection.ts';
+import { navigationRows } from '../src/components/navigation/navigationRows.ts';
 import {
   endOf,
   extendWindow,
   refreshWindow,
   tailOf,
 } from '../../../packages/code-preview-client/src/history/turnWindow.ts';
+
+test('only session identifiers accepted by Code routes can be restored', () => {
+  assert.equal(selectionId('a-B_01'), 'a-B_01');
+  for (const invalid of [null, '', 'a/b', 'a?x', 'a#anchor', 'a'.repeat(101)]) {
+    assert.equal(selectionId(invalid), '');
+  }
+});
 
 test('project search and pinning include deep matches while keeping archives version-aware', () => {
   const rows = Array.from({ length: 10000 }, (_, index) => ({

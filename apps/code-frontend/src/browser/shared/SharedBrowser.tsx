@@ -114,7 +114,7 @@ function Launch({
         </small>
       )}
       {target ? (
-        <button className="primary" disabled={disabled}>
+        <button type="submit" className="primary" disabled={disabled}>
           {busy === 'open' ? 'Opening…' : openLabel} <FiChevronRight />
         </button>
       ) : (

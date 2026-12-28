@@ -1,7 +1,7 @@
-import { PairCode, ReviewActions } from './ReviewActions';
+import { PairCode, ReviewActions } from './review/ReviewActions';
 import { config } from '../../config/config';
-import { latestCodeDraft } from './codeDraft';
-import { Sessions } from './Sessions';
+import { latestCodeDraft } from './conversation/codeDraft';
+import { Sessions } from './navigation/Sessions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
@@ -13,9 +13,9 @@ import {
   TurnText,
 } from '@gaia-framework/code-preview-client/react';
 import { SessionManager } from './CodePage';
-import { codeAccessMessage } from './codeAccessMessage';
-import { PairingDialog } from './PairingDialog';
-import { CodeHistory } from './CodeHistory';
+import { codeAccessMessage } from './access/codeAccessMessage';
+import { PairingDialog } from './access/PairingDialog';
+import { CodeHistory } from './conversation/CodeHistory';
 
 const caps: CodeCapabilities = {
   enabled: true,

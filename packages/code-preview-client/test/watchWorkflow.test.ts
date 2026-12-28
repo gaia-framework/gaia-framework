@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
-import { watchWorkflow } from '../src/WatchWorkflow.ts';
+import { watchWorkflow } from '../src/workflow/WatchWorkflow.ts';
 import type { CodeWorkflow } from '../src/CodeClient.ts';
 
 class Page extends EventTarget {

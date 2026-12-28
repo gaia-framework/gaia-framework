@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reproduce, fixturePatch, repair } from './calendar.ts';
+import { reproduce, fixturePatch, repair } from './fixtures/calendar.ts';
 
 test(
   'managed Git discovery is read-only and repair refuses an intervening edit',

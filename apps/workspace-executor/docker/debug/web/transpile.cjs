@@ -1,8 +1,16 @@
 const ts = require('typescript');
 const path = require('node:path');
 const fs = require('node:fs');
-const target = '/tmp/generated';
-const entry = path.resolve('/work', process.argv[2]);
+const { tmpdir } = require('node:os');
+const { projectPath } = require('./paths.cjs');
+
+const entry = projectPath(process.argv[2]);
+if (!/\.(?:ts|tsx|mts|cts)$/.test(entry)) throw Error('Expected a TypeScript file');
+
+// One build per disposable guest. Never follow a pre-existing output directory.
+const target = path.join(tmpdir(), 'generated');
+fs.mkdirSync(target, { mode: 0o700 });
+
 const program = ts.createProgram([entry], {
   sourceMap: true,
   jsx: ts.JsxEmit.ReactJSX,
@@ -22,6 +30,7 @@ const pkg = fs.existsSync('/work/package.json')
 fs.writeFileSync(
   path.join(target, 'package.json'),
   JSON.stringify({ type: pkg.type === 'module' ? 'module' : 'commonjs' }),
+  { flag: 'wx', mode: 0o600 },
 );
 fs.symlinkSync(
   fs.existsSync('/work/node_modules') ? '/work/node_modules' : '/opt/web/node_modules',

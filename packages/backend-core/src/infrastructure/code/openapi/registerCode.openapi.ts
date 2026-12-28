@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { HttpApiContract } from '../../../shared/http/openapi/HttpApiContract.js';
 import { jsonBody, jsonResponse } from '../../../shared/http/openapi/contractHelpers.js';
-import { desktopBridgeRequest } from '../browser/DesktopBridgeRequest.js';
+import { desktopBridgeRequest } from '../browser/desktop/DesktopBridgeRequest.js';
 
 const signedResponse = z.object({
   body: z.string().describe(

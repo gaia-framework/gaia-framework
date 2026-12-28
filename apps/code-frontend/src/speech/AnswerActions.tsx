@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { FiCheck, FiCopy, FiEdit2, FiSquare, FiVolume2 } from 'react-icons/fi';
 import { LuQuote } from 'react-icons/lu';
-import type { InsertTurn } from '../components/turnDraft';
+import type { InsertTurn } from '../components/conversation/turnDraft';
 import type { CodeSpeechClient, SpeechClip, VoiceChoice } from '@gaia-framework/code-preview-client';
 
 export type AudioActions = {

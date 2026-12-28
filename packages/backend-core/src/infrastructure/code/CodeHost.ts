@@ -1,37 +1,37 @@
-import { ChatControl } from './browser/ChatControl.js';
-import { chromeSelector } from './browser/ChatTabs.js';
-import { isChromeRequest } from './browser/ChromeRequest.js';
-import type { DesktopShares } from './browser/DesktopShares.js';
+import { ChatControl } from './browser/chat/ChatControl.js';
+import { chromeSelector } from './browser/chat/ChatTabs.js';
+import { isChromeRequest } from './browser/chat/ChromeRequest.js';
+import type { DesktopShares } from './browser/desktop/DesktopShares.js';
 import { BrowserHub } from './browser/BrowserHub.js';
 import type { BrowserSession } from './browser/Session.js';
 import { browserTool, visualToolResult } from './browser/Tool.js';
-import { sameRequest, workspaceGroup, workspaceQuestion } from './WorkspaceQuestion.js';
+import { sameRequest, workspaceGroup, workspaceQuestion } from './workspace/WorkspaceQuestion.js';
 import { clarificationPrompt, collectReplies, type Clarification } from '../../modules/code/domain/Clarification.js';
 import { addActivity, finishActivity, startActivity } from '../../modules/code/domain/Activity.js';
-import { finalCodeAnswer, RunActivity } from './RunActivity.js';
+import { finalCodeAnswer, RunActivity } from './runs/RunActivity.js';
 import { RunSteeringSource, type RunSteering } from '../../core/domain/services/runs/RunSteering.js';
-import { addGuidance, readGuidance } from './CodeSteering.js';
+import { addGuidance, readGuidance } from './runs/CodeSteering.js';
 import { configuredToolApprovalPolicy } from '../../core/infrastructure/services/runs/approval/resolveToolApprovalPolicy.js';
-import { ToolTrace } from './ToolActivity.js';
-import { CodeReasoning } from './CodeReasoning.js';
-import { cancelCodeRun, RunPausedError, waitForCodeRun } from './WaitForCodeRun.js';
-import { projectCodeApproval, sessionPermissions, sessionTools } from './CodeApproval.js';
+import { ToolTrace } from './runs/ToolActivity.js';
+import { CodeReasoning } from './runs/CodeReasoning.js';
+import { cancelCodeRun, RunPausedError, waitForCodeRun } from './runs/WaitForCodeRun.js';
+import { projectCodeApproval, sessionPermissions, sessionTools } from './runs/CodeApproval.js';
 import type { PendingRunApproval } from '../../core/domain/models/runs/RunApproval.js';
 import type { ToolRegistry } from '../../core/infrastructure/ai/tools/registry/ToolRegistry.js';
 import type { ModelService } from '../../core/domain/services/models/ModelService.js';
 import { RunInspectionService } from '../../core/application/services/runs/RunInspectionService.js';
 import { adapters } from '@gaia-framework/action-executor-core/debug';
-import { AgentDebugger, debugTools } from './DebugTools.js';
+import { AgentDebugger, debugTools, isDebugToolName } from './workspace/DebugTools.js';
 import { approvedExtensions } from '../../modules/code/domain/Extensions.js';
 import type { GitHubInstallationTokenProvider } from '../../shared/integrations/github/GitHubInstallationTokenProvider.js';
 import { accessPolicy } from '../../modules/code/domain/CodeAccess.js';
 import { savedChecks, type ApprovedRoutine } from '../../modules/code/domain/Routine.js';
-import { Coordinator } from '../../modules/code/infrastructure/Coordinator.js';
+import { Coordinator } from '../../modules/code/infrastructure/replication/Coordinator.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { LocalRepository, LocalChannel } from './LocalRepository.js';
+import { LocalRepository, LocalChannel } from './workspace/LocalRepository.js';
 import type { LocalAgentToolService } from '../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js';
-import { GithubPublication } from '../../modules/code/infrastructure/GithubPublication.js';
+import { GithubPublication } from '../../modules/code/infrastructure/repository/GithubPublication.js';
 import { SharedTypes } from '../../shared/di/types.js';
 import { waitForSharedPromise } from '../../shared/runtime/waitForSharedPromise.js';
 import type { NotificationAppService } from '../../shared/application/services/notifications/NotificationAppService.js';
@@ -44,16 +44,16 @@ import type { RunEventBus, RunEventListener } from '../../core/domain/services/r
 import type { ConversationAppService } from '../../core/application/services/conversations/ConversationAppService.js';
 import type { UserAppService } from '../../modules/user/application/services/UserAppService.js';
 import type { AgentTeamAppService } from '../../core/application/services/subagents/AgentTeamAppService.js';
-import { delegationInstructions, delegationModes, reportBlocker } from './CodeAgentDelegation.js';
+import { delegationInstructions, delegationModes, reportBlocker } from './agents/CodeAgentDelegation.js';
 import { ParallelEdits } from './agents/ParallelEdits.js';
 import { SharedEdits } from './agents/SharedEdits.js';
 import { draftTool, reviewTool } from './agents/AgentTools.js';
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveConfigService, getActiveContainer } from '../runtime/runtimeContext.js';
-import { Journal, digest, type TurnReceipt } from '../../modules/code/infrastructure/Journal.js';
+import { Journal, digest, type TurnReceipt } from '../../modules/code/infrastructure/persistence/Journal.js';
 import type { CodeAttachment } from '../../modules/code/domain/Attachments.js';
 import { CodeMedia, CodeMediaError } from './media/CodeMedia.js';
-import { Repository } from '../../modules/code/infrastructure/Repository.js';
+import { Repository } from '../../modules/code/infrastructure/repository/Repository.js';
 import {
   CodeError,
   finishSteering,
@@ -404,7 +404,7 @@ export class CodeHost {
       job.queuedConsent = undefined;
       if (row.permissions?.debug) {
         job.debuggerRevoked = true;
-        if (row.approval?.tools.some((tool) => tool.name !== 'code_workspace')) row.approval = undefined;
+        if (row.approval?.tools.some((tool) => isDebugToolName(tool.name))) row.approval = undefined;
         job.debug?.close();
         job.debug = undefined;
       }
@@ -1205,7 +1205,7 @@ export class CodeHost {
     if (row.approval?.id !== pending?.approvalRequestId) {
       if (pending && (await this.trySessionApproval(job, pending))) return run;
       if (row.run !== runId || job.abort.signal.aborted || row.state !== 'running') return run;
-      if (job.debuggerRevoked && pending?.gatedToolCalls.some((call) => call.toolName !== 'code_workspace')) {
+      if (job.debuggerRevoked && pending?.gatedToolCalls.some((call) => isDebugToolName(call.toolName))) {
         // Decline a debugger proposal that was already pending when the user revoked access.
         row.approval = projectCodeApproval(pending, true);
         await this.decideApproval(

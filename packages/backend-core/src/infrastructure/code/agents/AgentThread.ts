@@ -4,7 +4,7 @@ import type { SubagentRepository } from '../../../core/domain/ports/repositories
 import type { RunRecoveryProjectionRepository } from '../../../core/domain/ports/repositories/runs/RunRecoveryProjectionRepository.js';
 import Types from '../../../core/infrastructure/di/types.js';
 import { allowedPath, requireCode, type Task } from '../../../modules/code/domain/Session.js';
-import type { Journal } from '../../../modules/code/infrastructure/Journal.js';
+import type { Journal } from '../../../modules/code/infrastructure/persistence/Journal.js';
 import { getActiveContainer } from '../../runtime/runtimeContext.js';
 
 type Item = {

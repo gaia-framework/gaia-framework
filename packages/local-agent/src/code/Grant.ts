@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile, rename, lstat, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -30,6 +32,27 @@ export type LocalGrant = {
   revision: string;
 };
 
+let commandScratch: string | undefined;
+
+// Git and Docker launch frequently. Allocate a private directory once per agent process,
+// including for Git for Windows, which may consult either spelling of the temp variable.
+export function commandTempEnv() {
+  if (!commandScratch) {
+    const root = tmpdir();
+    guard(isAbsolute(root));
+    const scratch = mkdtempSync(join(realpathSync(root), 'gaia-code-'));
+    process.once('exit', () => {
+      try {
+        rmdirSync(scratch);
+      } catch {
+        // Never recursively remove leftovers that a child process may still be using.
+      }
+    });
+    commandScratch = scratch;
+  }
+  return { TMPDIR: commandScratch, TEMP: commandScratch, TMP: commandScratch };
+}
+
 export async function git(cwd: string, args: string[], index?: string, input?: string) {
   const running = promisify(execFile)(
     'git',
@@ -57,8 +80,7 @@ export async function git(cwd: string, args: string[], index?: string, input?: s
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
-        TEMP: process.env.TEMP,
-        TMP: process.env.TMP,
+        ...commandTempEnv(),
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
         GIT_TERMINAL_PROMPT: '0',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearTabEdits, hasTabEdit, readEdits, stashEdits, discardTabEdit } from '../src/tabDraft.ts';
+import { clearTabEdits, hasTabEdit, readEdits, stashEdits, discardTabEdit } from '../src/state/tabDraft.ts';
 
 const context = { scope: 'user', target: 'approved', id: 'task' };
 const file = { path: 'web/app.ts', revision: 'abc', content: 'original' };

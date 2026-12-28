@@ -8,8 +8,8 @@ import type {
   CaptionTiming,
   ClipMessage,
   Speaker,
-} from './CallEvents.js';
-import { maxClip, ReplyAudio } from './ReplyAudio.js';
+} from './archive/CallEvents.js';
+import { maxClip, ReplyAudio } from './archive/ReplyAudio.js';
 import {
   clippedSubmit,
   needsVoiceRetry,
@@ -18,7 +18,7 @@ import {
   unclearNavigation,
   voiceCommand,
   type VoiceDelegation,
-} from './VoiceDelegation.js';
+} from './delegation/VoiceDelegation.js';
 
 const bytesPerSecond = 48000;
 const maxBacklog = bytesPerSecond * 30;

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
-import { monitorPlan } from '../../../../../apps/frontend/src/pages/Code/codeAutomation.ts';
+import { monitorPlan } from '../../../../../apps/frontend/src/pages/Code/automation/codeAutomation.ts';
 
 async function eventually(read) {
   for (let i = 0; i < 100; i++) {

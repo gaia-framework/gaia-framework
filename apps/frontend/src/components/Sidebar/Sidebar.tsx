@@ -1,6 +1,6 @@
 import { ChatHistory } from './ChatHistory';
 import CodeIcon from '@mui/icons-material/Code';
-import { useCodeCapabilities } from '../../pages/Code/useCodeCapabilities';
+import { useCodeCapabilities } from '../../pages/Code/access/useCodeCapabilities';
 import TimelineOutlined from '@mui/icons-material/TimelineOutlined';
 import ProjectsSection from './ProjectsSection';
 import MoveConversationDialog from '../../pages/Projects/MoveConversationDialog';

@@ -1,5 +1,5 @@
 import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
-import { codeDelegation } from './CodeDelegation.js';
+import { codeDelegation } from './assistant/CodeDelegation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import {
   checkPrincipal,
@@ -9,26 +9,26 @@ import {
 import type { AuthenticatedRequest } from '../../shared/types/authTypes.js';
 import type { AuthorizationSessionService } from '../../modules/auth/application/services/sessions/AuthorizationSessionService.js';
 import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
-import { codeObservation } from './CodeObservation.js';
+import { codeObservation } from './assistant/CodeObservation.js';
 import { WorkflowRunner } from '../../modules/code/application/WorkflowRunner.js';
-import { WorkflowStore } from '../../modules/code/infrastructure/WorkflowStore.js';
+import { WorkflowStore } from '../../modules/code/infrastructure/persistence/WorkflowStore.js';
 import { CodeAutomation } from '../../modules/code/application/CodeAutomation.js';
 import { approvedRoutines } from '../../modules/code/domain/Routine.js';
-import { RoutineStore } from '../../modules/code/infrastructure/RoutineStore.js';
+import { RoutineStore } from '../../modules/code/infrastructure/persistence/RoutineStore.js';
 import type { UserService } from '../../modules/user/domain/services/UserService.js';
 import UserTypes from '../../modules/user/infrastructure/di/types.js';
-import { Repository } from '../../modules/code/infrastructure/Repository.js';
-import { Terminals } from '../../modules/code/infrastructure/Terminal.js';
-import { digest } from '../../modules/code/infrastructure/Journal.js';
+import { Repository } from '../../modules/code/infrastructure/repository/Repository.js';
+import { Terminals } from '../../modules/code/infrastructure/repository/Terminal.js';
+import { digest } from '../../modules/code/infrastructure/persistence/Journal.js';
 import express from 'express';
 import type { GaiaBackendBuilder } from '../builders/GaiaBackendBuilder.js';
 import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware/AuthMiddleware.js';
 import Types from '../../core/infrastructure/di/types.js';
 import { getActiveContainer } from '../runtime/runtimeContext.js';
-import { Computers } from './browser/Computers.js';
-import { isChromeRequest } from './browser/ChromeRequest.js';
-import { pollDesktop } from './browser/DesktopBridge.js';
-import { DesktopShares } from './browser/DesktopShares.js';
+import { Computers } from './browser/targets/Computers.js';
+import { isChromeRequest } from './browser/chat/ChromeRequest.js';
+import { pollDesktop } from './browser/desktop/DesktopBridge.js';
+import { DesktopShares } from './browser/desktop/DesktopShares.js';
 import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
 import { agentThread } from './agents/AgentThread.js';
@@ -658,7 +658,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           };
           res.once('close', off);
           host.journal.changes.on(id, update);
-          update(row.version);
+          await update(row.version);
           return;
         }
         if (kind === 'events') {

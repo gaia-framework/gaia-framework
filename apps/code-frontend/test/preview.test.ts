@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { turnBlocks } from '../../../packages/code-preview-client/src/TurnBlocks.ts';
+import { turnBlocks } from '../../../packages/code-preview-client/src/activity/TurnBlocks.ts';
 import { destination, previewKind } from '../src/preview/links.ts';
-import { markdownTree } from '../src/preview/markdownTree.ts';
-import { staticPage } from '../src/preview/staticHtml.ts';
-import { sectionUrl, styledPage } from '../src/preview/staticStyles.ts';
+import { markdownTree } from '../src/preview/markdown/markdownTree.ts';
+import { staticPage } from '../src/preview/html/staticHtml.ts';
+import { sectionUrl, styledPage } from '../src/preview/html/staticStyles.ts';
 
 test('copyable examples preserve indentation, internal CRLF, blank lines and literal markup', () => {
   const ticks = '\x60'.repeat(3);

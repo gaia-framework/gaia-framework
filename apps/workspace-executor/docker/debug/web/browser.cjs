@@ -294,7 +294,7 @@ async function handle(cmd, a) {
     case 'threads':
       return { threads: [{ id: 1, name: 'Page' }] };
     case 'stackTrace':
-      return { stackFrames: await Promise.all(frames.map(frameInfo)) };
+      return { stackFrames: await Promise.all(frames.map((frame, index) => frameInfo(frame, index))) };
     case 'scopes':
       return {
         scopes: frames[a.frameId].scopeChain.map((scope) => ({

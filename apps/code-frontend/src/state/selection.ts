@@ -1,0 +1,24 @@
+// Match the task ID accepted by the Code session routes. The empty string opens New task.
+export function selectionId(value: string | null) {
+  return value && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : '';
+}
+
+export function initialSelection() {
+  const requested = new URLSearchParams(location.search).get('session');
+  if (requested !== null) return selectionId(requested);
+  try {
+    return selectionId(sessionStorage.getItem('code-selection'));
+  } catch {
+    return '';
+  }
+}
+
+export function rememberSelection(value: string) {
+  const id = selectionId(value);
+  try {
+    if (id) sessionStorage.setItem('code-selection', id);
+    else sessionStorage.removeItem('code-selection');
+  } catch {
+    // The current selection can still be used when session storage is disabled.
+  }
+}

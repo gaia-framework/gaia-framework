@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { InterruptedDraft, hasSteeringReceipt, prepareSteering, prepareTask, submitTask } from '../src/drafts.ts';
-import { appendTurn, promptLimit } from '../src/components/turnDraft.ts';
+import { InterruptedDraft, hasSteeringReceipt, prepareSteering, prepareTask, submitTask } from '../src/state/drafts.ts';
+import { appendTurn, promptLimit } from '../src/components/conversation/turnDraft.ts';
 
 test('only an unchanged instruction on the same turn reuses a steering receipt', () => {
   const draft = { id: 'session', attempt: 'first', prompt: 'List the tests.' };

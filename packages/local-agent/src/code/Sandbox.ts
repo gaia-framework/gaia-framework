@@ -1,5 +1,5 @@
 import { checkoutCapacity, transferCheckout } from '@gaia-framework/action-executor-core/checkout';
-import { guard, type LocalGrant } from './Grant.js';
+import { commandTempEnv, guard, type LocalGrant } from './Grant.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -7,8 +7,7 @@ export function runtimeEnv(program: string) {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot,
-    TEMP: process.env.TEMP,
-    TMP: process.env.TMP,
+    ...commandTempEnv(),
     LANG: 'C.UTF-8',
   };
   if (program === 'git')

@@ -51,6 +51,7 @@ const run = (program, args) =>
 const adb = exe(join(sdk, 'platform-tools', 'adb'));
 const packageId = 'org.gaiaframework.previewcheck';
 let emulator;
+let shutdownPending = false;
 try {
   if (!existsSync(join(sdk, image, 'system.img')))
     throw Error('Install the API 37.0 Google Play x86_64 image.');
@@ -82,6 +83,8 @@ try {
   ]);
   run(exe(join(tools, 'aapt2')), [
     'link',
+    // Only the disposable emulator APK needs run-as to read its private capture.
+    '--debug-mode',
     '-I',
     jar,
     '--manifest',
@@ -245,7 +248,9 @@ try {
       await Promise.race([once(emulator, 'exit'), pause(20000, null, { ref: false })]);
   }
 } finally {
-  if (emulator && emulator.exitCode === null && emulator.signalCode === null)
-    throw Error('Emulator shutdown unconfirmed. Scratch retained at ' + tmp);
-  await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  shutdownPending = emulator?.exitCode === null && emulator.signalCode === null;
+  if (shutdownPending) console.warn('Emulator shutdown unconfirmed. Scratch retained at ' + tmp);
+  else await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }
+
+if (shutdownPending) process.exitCode = 1;

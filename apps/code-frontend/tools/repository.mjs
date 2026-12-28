@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { hostExecutable } from '../../../packages/action-executor-core/src/runtime/HostExecutable.ts';
 
 const [action, config, id, source, branch, user, test, ...extra] = process.argv.slice(2);
 
@@ -67,8 +68,9 @@ function main() {
     );
     check(/^[a-zA-Z0-9][\w./-]*$/.test(branch), 'Use a local branch name.');
     const repo = realpathSync(source);
+    const executable = hostExecutable('git', repo);
     const git = (...args) =>
-      execFileSync('git', ['-c', 'core.fsmonitor=false', '-C', repo, ...args], {
+      execFileSync(executable, ['-c', 'core.fsmonitor=false', '-C', repo, ...args], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,

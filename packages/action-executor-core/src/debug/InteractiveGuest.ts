@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { hostExecutable } from '../runtime/HostExecutable.js';
 import { CodeError, runtimeEnv } from './Guard.js';
 
 export const interactiveIdleSeconds = 30 * 60;
@@ -22,7 +23,7 @@ export function startInteractiveGuest(
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(
-      'docker',
+      hostExecutable('docker'),
       ['run', '--init', '--rm', '-i', ...sandbox, '--entrypoint', 'node', image, '-e', guard],
       { windowsHide: true, env: runtimeEnv() },
     );

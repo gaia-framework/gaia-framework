@@ -149,7 +149,7 @@ HTTP 409 until a successful capture. Clients must also handle a lost HTTP
 reply after a successful capture, which the host cannot detect.
 
 With the optional browser guest configured, run
-`node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated --lost-reply`
+`node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated --lost-reply`
 to exercise a real counter in Chromium with a deliberately dropped tap reply
 and a dropped picture. Both cases should require just one new capture.
 
@@ -218,7 +218,7 @@ For a service that requires authentication, add this optional property to **one*
 
 Provide the scoped read-only credential through `GAIA_CODE_BROWSER_TOKEN_COUNT_QA` on the debugger host. Keep it out of the JSON, guest, repository and launch arguments. The managed backend supplies the owner and task from its authorized session. Launches without that scope cannot see the route. The host checks the expiry again on each read and rejects a direct token echo. Never point this at endpoints that echo headers, return private records or mutate state on GET. All response data is visible to the untrusted project. Restrict credentials and responses to synthetic QA data, prefer HTTPS, and revoke at the provider to end access immediately. Restart the executor after deployment configuration changes.
 
-Run `node packages/backend-core/test/acceptance/code/debug-web-project.mjs --authenticated` from a configured checkout for the synthetic React service test. The test requires the pinned browser image and sandbox policy. It does not access a production account.
+Run `node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated` from a configured checkout for the synthetic React service test. The test requires the pinned browser image and sandbox policy. It does not access a production account.
 
 ## Authorization and isolation
 
@@ -234,11 +234,11 @@ The action executor package exports `./debug`. Its registry maps profile IDs to 
 With the libraries built, run the following tests from the repository root. The matrix covers configured profiles only. Pass profile IDs as arguments to require specific ones.
 
 ```sh
-node packages/backend-core/test/acceptance/code/debug-matrix.mjs
-node packages/backend-core/test/acceptance/code/debug-project.mjs
-node packages/backend-core/test/acceptance/code/debug-web-project.mjs
-node packages/backend-core/test/acceptance/code/debug-web-project.mjs --vanilla
-node packages/backend-core/test/acceptance/code/debug-adapters.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-matrix.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-project.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs
+node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --vanilla
+node packages/backend-core/test/acceptance/code/debugger/debug-adapters.mjs
 GAIA_CODE_TEST_LOCAL_DEBUG=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```
 
@@ -250,7 +250,7 @@ To run the GAIA Code workbench itself, add its React, editor and terminal depend
 
 ```sh
 docker build --build-arg WEB=gaia-debug:web -t gaia-debug:workbench "$root/web/gaia-code"
-GAIA_CODE_DEBUG_WEB_IMAGE="$(image_id gaia-debug:workbench)" node packages/backend-core/test/acceptance/code/debug-workbench.mjs
+GAIA_CODE_DEBUG_WEB_IMAGE="$(image_id gaia-debug:workbench)" node packages/backend-core/test/acceptance/code/debugger/debug-workbench.mjs
 GAIA_CODE_TEST_LOCAL_BROWSER=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```
 

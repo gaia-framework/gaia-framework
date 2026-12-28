@@ -22,7 +22,7 @@ import {
   FiX,
   FiXCircle,
 } from 'react-icons/fi';
-import './style.css';
+import './styles/style.css';
 
 const mark = new URL('./gaia.svg', import.meta.url).href;
 const api = new CodeClient({
@@ -103,11 +103,22 @@ function Counts({ review }: { review: CodeEvidence }) {
 
 function Notes({ id, review }: { id: string; review: CodeEvidence }) {
   const key = 'code-review/' + id + '/' + review.revision;
-  const [note, setNote] = useState(() => localStorage.getItem(key) || '');
+  const [note, setNote] = useState(() => {
+    try {
+      return localStorage.getItem(key) || '';
+    } catch {
+      return '';
+    }
+  });
   const [notice, setNotice] = useState('');
   function save() {
     try {
-      localStorage.setItem(key, note);
+      if (note.length > 65536) {
+        setNotice('Shorten the note to 65,536 characters before saving.');
+        return;
+      }
+      if (note) localStorage.setItem(key, note);
+      else localStorage.removeItem(key);
       setNotice('Saved on this device');
     } catch {
       setNotice('Storage unavailable');
@@ -420,7 +431,7 @@ function Workbench() {
             <>
               {tab === 'Changes' && <Changes review={review} />}
               {tab === 'Checks' && <CheckOutput evidence={review} />}
-              {tab === 'Notes' && <Notes key={review.revision} id={session.id} review={review} />}
+              {tab === 'Notes' && <Notes key={session.id + '/' + review.revision} id={session.id} review={review} />}
             </>
           ) : (
             <p role="status">{phase}</p>

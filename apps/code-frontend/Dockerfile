@@ -24,13 +24,18 @@ COPY packages/core-sdk/rollup.config.mjs packages/core-sdk/tsconfig*.json packag
 COPY packages/core-sdk/src packages/core-sdk/src
 COPY apps/code-frontend/index.html apps/code-frontend/tsconfig.json apps/code-frontend/vite.config.ts apps/code-frontend/
 COPY apps/code-frontend/src apps/code-frontend/src
+COPY apps/code-frontend/public/code-microphone.js apps/code-frontend/public/code-microphone.js
 ARG VITE_GAIA_ASSISTANT_ORIGIN
 ARG VITE_GAIA_CODE_CHROME_EXTENSION_ID
 RUN node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/core-sdk build && \
     node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/code-frontend build
 
 FROM nginx:alpine
+RUN mkdir -p /run/nginx && \
+    sed -i -e '/^user /d' -e 's@^pid .*@pid /run/nginx/nginx.pid;@' /etc/nginx/nginx.conf && \
+    chown nginx:nginx /run/nginx /var/cache/nginx /etc/nginx/conf.d /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/apps/code-frontend/build /usr/share/nginx/html
 COPY apps/code-frontend/code.conf.template /etc/nginx/templates/default.conf.template
 ENV CODE_API_ORIGIN=http://backend:3001
+USER nginx
 EXPOSE 8080

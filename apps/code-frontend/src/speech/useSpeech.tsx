@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FiHeadphones, FiSettings, FiX } from 'react-icons/fi';
 import type { CallLine, CodeClient, SpeechOptions, VoiceTarget } from '@gaia-framework/code-preview-client';
 import { type AudioActions } from './AnswerActions';
-import { SpeechSettings } from './SpeechSettings';
-import { Transcript } from './Transcript';
-import { canLoadCallHistory } from './transcriptPage';
+import { SpeechSettings } from './settings/SpeechSettings';
+import { Transcript } from './transcript/Transcript';
+import { canLoadCallHistory } from './transcript/transcriptPage';
 import { VoicePanel } from './VoicePanel';
-import { Playback } from './Playback';
-import { preferences, savePreferences, type Preferences } from './Preferences';
+import { Playback } from './audio/Playback';
+import { preferences, savePreferences, type Preferences } from './settings/Preferences';
 import './speech.css';
 
 type Options = {

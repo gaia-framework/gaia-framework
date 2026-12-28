@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { AgentWorktree, type AgentFile } from '../../../modules/code/infrastructure/AgentWorktree.js';
-import type { Repository } from '../../../modules/code/infrastructure/Repository.js';
-import { SharedFileIndex } from '../../../modules/code/infrastructure/SharedFileIndex.js';
-import type { LocalRepository } from '../LocalRepository.js';
+import { AgentWorktree, type AgentFile } from '../../../modules/code/infrastructure/repository/AgentWorktree.js';
+import type { Repository } from '../../../modules/code/infrastructure/repository/Repository.js';
+import { SharedFileIndex } from '../../../modules/code/infrastructure/repository/SharedFileIndex.js';
+import type { LocalRepository } from '../workspace/LocalRepository.js';
 import type { AgentActivity } from '../../../modules/code/domain/Activity.js';
 import { CodeError, requireCode, type Task } from '../../../modules/code/domain/Session.js';
 

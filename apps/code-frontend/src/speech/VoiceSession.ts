@@ -4,9 +4,9 @@ import type {
   VoiceChoice,
   VoiceTarget,
 } from '@gaia-framework/code-preview-client';
-import { bytes } from './Preferences.ts';
-import { inputLevel, openMicrophone } from './Microphone.ts';
-import { exchangeFrame } from './exchangeFrame.ts';
+import { bytes } from './settings/Preferences.ts';
+import { inputLevel, openMicrophone } from './audio/Microphone.ts';
+import { exchangeFrame } from './audio/exchangeFrame.ts';
 
 type Observer = {
   connected: () => void;

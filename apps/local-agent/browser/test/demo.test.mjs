@@ -28,7 +28,7 @@ async function exportDemo(t) {
 test('exports a standalone companion without extension files, secrets or configurable endpoints', async (t) => {
   const output = await exportDemo(t);
   assert.deepEqual((await readdir(output)).sort(), ['LICENSE', 'README.md', 'demo.mjs', 'native']);
-  const nativeFiles = ['extensions.mjs', 'host.mjs', 'register.mjs'];
+  const nativeFiles = ['configuration.mjs', 'extensions.mjs', 'host.mjs', 'register.mjs'];
   assert.deepEqual((await readdir(join(output, 'native'))).sort(), nativeFiles);
   for (const file of nativeFiles) {
     assert.deepEqual(
@@ -38,7 +38,11 @@ test('exports a standalone companion without extension files, secrets or configu
   }
   const bundle = await readFile(join(output, 'demo.mjs'), 'utf8');
   assert.match(bundle, /class DesktopShares|var DesktopShares = class/);
-  assert.doesNotMatch(bundle, /https:\/\/|child_process|node_modules/);
+  // Zod embeds a schema identifier. It is a literal, not an outbound request.
+  const schema = '"https://json-schema.org/draft/2020-12/schema"';
+  assert.doesNotMatch(bundle.replaceAll(schema, '""'), /https:\/\/|child_process|node_modules/);
+  assert.ok(!bundle.includes(dirname(build).replaceAll('\\', '/')));
+  assert.match(await readFile(join(output, 'LICENSE'), 'utf8'), /Zod\s+MIT License/);
   assert.throws(() => execFileSync(process.execPath, [build, output], options), /new, empty output path/);
   const script = join(output, 'demo.mjs');
   for (const args of [['invalid'], [extensionId, 'http://127.0.0.1:1/']]) {
