@@ -188,13 +188,19 @@ If the build skipped the check because your guest uses custom vendor identifiers
 
 | Exit code | Next step |
 | --- | --- |
-| 0 | The check found no matching conflict. If it reports a workaround, keep track of the protection disabled below. Continue with desktop verification. |
+| 0 | No matching conflict was found. Shadow stacks may still be unavailable. Verify the protection separately if you require it. |
 | 1 | Pause enrollment. Linux reported inconsistent CPU state or a boot warning. Check the virtual CPU configuration and retest on a disposable guest. |
 | 2 | The guest is outside the check's scope or evidence is incomplete. Confirm the launcher and kernel journal access. |
 
 On Ubuntu 24.04 with kernel `6.8.0-147-generic` and QEMU 11.1.0, Linux advertised `user_shstk` without the corresponding user CET register state. A firmware metadata refresh triggered a PID 1 crash even with Docker stopped. A failed refresh on its own is insufficient evidence. Check the guest's serial log or the previous boot's kernel journal for `systemd[1]` faults with error `44` or `46` and `Attempted to kill init! exitcode=0x0000008b`. A panic can prevent the last messages from reaching the journal.
 
 Prefer a virtual CPU and kernel combination that supports the protection without boot warnings. If you reproduce this failure and accept the tradeoff, test the Linux parameter [`nousershstk`](https://docs.kernel.org/arch/x86/shstk.html) **only on the affected guest**. It disables userspace shadow stacks throughout that guest. For direct kernel boot, append the parameter to the existing `-append` string, preserving the disk, root and console settings. Keep the firmware refresh timer enabled.
+
+#### Verify shadow stacks after a change
+
+[QEMU 11.2 changed how WHPX reports CET](https://github.com/qemu/qemu/commit/632b0c71d358b64139af06676a2d279a6ad0cbdd). On the same Ubuntu guest kernel, the `qemu64` model booted without the workaround but offered no shadow stacks. The `host` model allowed a test process to enable them, yet Linux warned about `misordered xstate`. A successful refresh alone cannot establish that the protection works correctly.
+
+On a disposable guest, check for `user_shstk` in `/proc/cpuinfo`. Run an application that opts into shadow stacks and look for `shstk` on the `x86_Thread_features:` line in that process's `/proc/<pid>/status`. An empty line only describes that thread. Check the boot journal for CPU state warnings and exercise the desktop under sustained load through scheduled refreshes before switching. [Linux per-process status](https://docs.kernel.org/arch/x86/shstk.html#proc-status)
 
 For an enrolled Computer, [drain and restart the same guest](#restart-the-same-guest) with both disks and its original identity. Rerun the check, confirm the timer runs without new kernel faults, then [verify desktop input and handback](#verify-the-owners-desktop-and-files). After a kernel or hypervisor update, test a disposable guest without the parameter before removing it from the enrolled guest.
 
