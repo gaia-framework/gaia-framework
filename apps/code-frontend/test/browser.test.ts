@@ -46,7 +46,8 @@ test('a tab change preserves the viewer but invalidates page drafts and handoff 
 test('only a configured Chrome extension ID produces a Web Store link', () => {
   const id = 'abcdefghijklmnop'.repeat(2);
   assert.equal(chromeListing(id), 'https://chromewebstore.google.com/detail/' + id);
-  for (const invalid of [undefined, '', id + 'q', id.toUpperCase(), id.slice(1), 'q'.repeat(32), id + '/x']) {
+  const malformed = [undefined, '', id + 'a', id.toUpperCase(), id.slice(1), 'q'.repeat(32)];
+  for (const invalid of [...malformed, id + '/x', id + '\n', 'https://example.test/' + id]) {
     assert.equal(chromeListing(invalid), undefined);
   }
 });

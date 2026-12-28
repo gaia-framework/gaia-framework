@@ -11,10 +11,12 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
 
   async function copyAddress() {
     try {
-      await navigator.clipboard.writeText(extensions);
-      setFeedback('Copied. Paste in the address bar in Chrome.');
+      await navigator.clipboard.writeText(listing ?? extensions);
+      setFeedback('Copied. Paste in Chrome on your paired desktop.');
     } catch {
-      setFeedback('Select and copy the address above, then paste it in Chrome.');
+      setFeedback(
+        listing ? 'Use the link above to copy the store address.' : 'Select and copy the address above.',
+      );
     }
   }
 
@@ -22,32 +24,40 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
     <details className="chrome-setup">
       <summary>
         <FiChrome aria-hidden />
-        Connect Chrome
+        Install Chrome extension
         <FiChevronRight aria-hidden />
       </summary>
       <div>
-        <strong>Set up once on your desktop</strong>
+        <strong>Set up Chrome on your paired desktop</strong>
+        <p>
+          Sharing sends sites, tab titles, screenshots, controls and page text, including off-screen text,
+          to GAIA Code. Your model may receive this data and it may be saved with the run.
+        </p>
         {listing ? (
-          <a href={listing} target="_blank" rel="noopener noreferrer">
-            Install from Chrome Web Store <FiExternalLink aria-hidden />
-          </a>
-        ) : (
           <>
-            <p>
-              In the Chrome profile you use, open <code>{extensions}</code>. Turn on Developer mode and choose{' '}
-              <b>Load unpacked</b>. Select the GAIA Code extension folder from your desktop setup.
-            </p>
-            <button type="button" onClick={copyAddress}>
-              <FiCopy aria-hidden /> Copy extensions address
-            </button>
-            <span role="status">{feedback}</span>
+            <a href={listing} target="_blank" rel="noopener noreferrer">
+              Install from Chrome Web Store <FiExternalLink aria-hidden />
+            </a>
+            <p>Open the listing in your Chrome profile. Review the permissions and confirm there.</p>
           </>
+        ) : (
+          <p>
+            For a development build, open <code>{extensions}</code>, turn on Developer mode and choose{' '}
+            <b>Load unpacked</b>. For toolbar sharing only, select{' '}
+            <code>apps/local-agent/browser/extension</code> from a trusted framework checkout. For{' '}
+            <b>Connect from chat</b>, prepare a folder using <code>apps/local-agent/docs/chrome.md</code>.
+          </p>
         )}
-        <p>Pair the desktop bridge with your Code server. Keep the desktop awake.</p>
+        <button type="button" onClick={copyAddress}>
+          <FiCopy aria-hidden /> {listing ? 'Copy Chrome Web Store link' : 'Copy extensions address'}
+        </button>
+        <span role="status">{feedback}</span>
+        <p>Register the extension ID with the desktop bridge and pair it with your Code server.</p>
         <strong>Share tabs from Chrome</strong>
         <p>
-          Click GAIA Code in the toolbar on each tab you want to share, or use Ctrl+Shift+Y (⌘+Shift+Y on
-          Mac). Use one window and the same site. Then refresh connections and choose your desktop.
+          If prompted, enable <b>Toolbar sharing</b> in Chrome access. Click GAIA Code on each tab or use
+          Ctrl+Shift+Y (⌘+Shift+Y on Mac). Use one window and the same site. Then refresh connections and
+          choose your desktop.
         </p>
         <strong>Or connect from chat</strong>
         <p>

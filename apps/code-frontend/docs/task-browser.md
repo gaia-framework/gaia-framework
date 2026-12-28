@@ -17,7 +17,7 @@ For the original **Run app** workflow, choose **Open standalone app preview** wh
 
 ### Connect Chrome on your desktop
 
-Expand **Connect Chrome** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open.
+Expand **Install Chrome extension** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open. On a phone or tablet, choose **Copy Chrome Web Store link** when available and open the link on the paired desktop.
 
 1. If your deployment shows **Install from Chrome Web Store**, open it and confirm installation in Chrome. For a local build, run `node apps/local-agent/browser/native/prepare.mjs <new-folder>` from the framework root and follow the prompts. For manual sharing only, you can use `apps/local-agent/browser/extension`.
 2. For an unpacked build choose **Copy extensions address**, paste `chrome://extensions` in Chrome, enable **Developer mode** and choose **Load unpacked**. Select the extension folder and pin GAIA Code to the toolbar.
@@ -26,6 +26,8 @@ Expand **Connect Chrome** in the Browser pane, even if the destination list is e
 The web app cannot install extensions silently. For published builds, set `VITE_GAIA_CODE_CHROME_EXTENSION_ID` at build time or pass it as a Docker build argument. Only a 32-character Chrome ID using lowercase letters a through p enables the store link.
 
 ### Share one or more Chrome tabs
+
+For the store or chat build, enable **Toolbar sharing** in **Chrome access**. Sharing sends site names, tab titles, screenshots, controls and page text, including off-screen text, to GAIA Code. Your model may receive that data and it may be saved with the run. Avoid sharing sensitive pages.
 
 1. On the desktop, open an approved site and click GAIA Code in the toolbar. Repeat on each additional tab before connecting in Code. If available, use Ctrl+Shift+Y on Windows or Command+Shift+Y on Mac. Select up to eight tabs with the same protocol, host and port in one window. Chrome's existing tab groups do not select other tabs for you.
 2. In Code, select **Refresh connections**, choose the desktop and open it. The browser strip shows the approved tabs when there is more than one. Choose a tab to change the view and input destination without bringing Chrome to the foreground.
