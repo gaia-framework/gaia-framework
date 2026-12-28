@@ -1,4 +1,3 @@
-import type { DelegationSettings } from '../../../../domain/models/subagents/DelegationSettings.js';
 import { LLMSettingsDto } from "../../llms/LLMSettingsDto.js";
 import { ToolReference } from "../../../../domain/models/tools/ToolReference.js";
 import { ConversationActivityType } from "../../../../domain/models/conversation/Conversation.js";
@@ -6,7 +5,7 @@ import { ConversationActivityType } from "../../../../domain/models/conversation
 export interface BaseConversationDto {
   workUpdates?: 'inherit' | 'on_request';
   fresh?: boolean;
-  delegation?: DelegationSettings;
+  delegation?: import('../../../../domain/models/subagents/DelegationSettings.js').DelegationSettings;
   id?: string;
   title: string;
   createdAt?: Date;
