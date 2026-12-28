@@ -249,14 +249,33 @@ listenForChat(
   () => share?.grant,
 );
 
-if (chrome.debugger) {
+// Only the chat package has a settings page and persistent storage. The
+// separate development build remains a direct, gesture-only toolbar action.
+const hasOptions = Boolean(chrome.runtime.getManifest().options_page);
+let toolbarRevision = 0;
+if (hasOptions) {
   chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (reason === 'install') void chrome.runtime.openOptionsPage();
   });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.toolbarSharing || changes.toolbarSharing.newValue === true) return;
+    toolbarRevision++;
+    if (share && !share.request) stop();
+  });
 }
 
-chrome.action.onClicked.addListener((tab) => {
+chrome.action.onClicked.addListener(async (tab) => {
   if (share?.tabs.has(tab.id)) return stop();
+  if (hasOptions) {
+    const revision = toolbarRevision;
+    const settings = await chrome.storage.local.get('toolbarSharing').catch(() => ({}));
+    if (revision !== toolbarRevision || share?.tabs.has(tab.id)) return;
+    if (settings.toolbarSharing !== true) return chrome.runtime.openOptionsPage();
+  }
+  startToolbarShare(tab);
+});
+
+function startToolbarShare(tab) {
   if (!tab.active || !tab.url || tab.incognito || tab.status !== 'complete') {
     if (!share) stop(true);
     return;
@@ -295,7 +314,7 @@ chrome.action.onClicked.addListener((tab) => {
     .catch(() => {
       if (share === session) stop(true);
     });
-});
+}
 
 chrome.runtime.onMessage.addListener(({ ended }, sender) => {
   if (

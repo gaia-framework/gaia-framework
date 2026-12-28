@@ -84,6 +84,11 @@ async function worker(t, delays = {}) {
     },
     runtime: {
       id: 'qa-local',
+      getManifest: () => (delays.options ? { options_page: 'options.html' } : {}),
+      onInstalled: event(),
+      openOptionsPage() {
+        log.push('options');
+      },
       onMessage: event(),
       async sendMessage(message) {
         if (message.streamId) {
@@ -103,6 +108,18 @@ async function worker(t, delays = {}) {
         return port;
       },
     },
+    storage: {
+      local: {
+        async get(key) {
+          assert.equal(key, 'toolbarSharing');
+          if (delays.failRead) throw new Error('No preferences');
+          const result = { toolbarSharing: delays.allowed };
+          await delays.settings?.promise;
+          return result;
+        },
+      },
+      onChanged: event(),
+    },
   };
 
   const original = globalThis.chrome;
@@ -121,6 +138,39 @@ async function worker(t, delays = {}) {
   };
   return { tab, chrome, port, targets, log, frame, click };
 }
+
+test('the combined build needs a toolbar opt-in before reading or capturing a page', async (t) => {
+  const settings = { options: true };
+  const { click, chrome, log, targets, port } = await worker(t, settings);
+  chrome.runtime.onInstalled.fire({ reason: 'install' });
+  chrome.runtime.onInstalled.fire({ reason: 'update' });
+  await click();
+  settings.failRead = true;
+  await click();
+  assert.deepEqual(log, ['options', 'options', 'options']);
+  assert.deepEqual(targets, []);
+  settings.failRead = false;
+  settings.allowed = true;
+  await click();
+  assert.equal(log.at(-1), 'connect');
+  chrome.storage.onChanged.fire({ connectFromChat: { newValue: false } }, 'local');
+  assert.equal(port.disconnects, 0);
+  chrome.storage.onChanged.fire({ toolbarSharing: { newValue: false } }, 'local');
+  await settle();
+  assert.equal(port.disconnects, 1);
+  assert.equal(log.at(-1), 'close');
+});
+
+test('a revoked toolbar preference invalidates an in-flight click', async (t) => {
+  const settings = Promise.withResolvers();
+  const { click, chrome, log, targets } = await worker(t, { options: true, allowed: true, settings });
+  await click();
+  chrome.storage.onChanged.fire({ toolbarSharing: {} }, 'local');
+  settings.resolve();
+  await settle();
+  assert.deepEqual(log, []);
+  assert.deepEqual(targets, []);
+});
 
 test('stop during offscreen creation cleans up before a new share starts', async (t) => {
   const create = Promise.withResolvers();

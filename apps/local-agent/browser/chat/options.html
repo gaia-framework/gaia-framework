@@ -33,7 +33,28 @@
         GAIA Code
       </header>
       <h1>Chrome access</h1>
-      <p>Choose how a paired task can use tabs in this Chrome profile.</p>
+      <p>Choose how to share tabs with a paired GAIA Code task.</p>
+
+      <div class="notice">
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
+        </svg>
+        <p id="disclosure">
+          Your desktop bridge sends site names, tab titles, screenshots, controls and page text (including
+          off-screen text) to GAIA Code. Your model can receive this data and GAIA can save it with the run.
+          The agent can act as you on signed-in sites. Keep sensitive pages private.
+        </p>
+      </div>
 
       <section class="panel" aria-labelledby="chat-title">
         <div class="row">
@@ -45,36 +66,20 @@
             aria-checked="false"
             disabled
             aria-labelledby="chat-title"
-            aria-describedby="scope permissions"
+            aria-describedby="disclosure scope permissions"
           >
             <span id="state" aria-hidden="true">Off</span>
             <span class="track" aria-hidden="true"></span>
           </button>
         </div>
         <p id="scope">
-          Send <code>@chrome</code> with a site or tab title to use one matching tab for one turn. Turning
-          this off clears saved site permissions.
+          Send <code>@chrome</code> with a site or title to give the agent control of one tab for one turn.
+          <code>@chrome tabs</code> shares eligible tab titles and sites with your model.
         </p>
-        <div class="notice">
-          <svg
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
-          </svg>
-          <p id="permissions">
-            Chrome requires access to HTTPS sites and local pages at 127.0.0.1. GAIA uses Chrome’s debugger on
-            the selected tab. The model can receive page contents and screenshots, which may be saved with the
-            run. <code>@chrome tabs</code> shares eligible tab titles and sites with the model.
-          </p>
-        </div>
+        <p class="caption" id="permissions">
+          Chrome asks for access to all HTTPS sites and pages at 127.0.0.1. GAIA uses Chrome’s debugger on the
+          selected tab. Turning this off clears saved sites.
+        </p>
         <fieldset id="policy" hidden disabled>
           <legend>Website permissions</legend>
           <label>
@@ -106,6 +111,29 @@
         <p id="status" role="status"></p>
       </section>
 
+      <section class="panel" aria-labelledby="toolbar-title">
+        <div class="row">
+          <h2 id="toolbar-title">Toolbar sharing</h2>
+          <button
+            id="toolbar"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            disabled
+            aria-labelledby="toolbar-title"
+            aria-describedby="disclosure toolbar-scope"
+          >
+            <span id="toolbar-state" aria-hidden="true">Off</span>
+            <span class="track" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p id="toolbar-scope">
+          Click the extension on each tab you want to share, then connect in GAIA Code. You stay in control
+          until you choose <strong>Give control</strong>. Click again on a shared tab to stop sharing.
+        </p>
+        <p id="toolbar-status" role="status"></p>
+      </section>
+
       <section aria-labelledby="examples">
         <h2 id="examples">Choose a tab</h2>
         <p>In a paired GAIA Code task, name an open site or quote a distinctive part of the tab title.</p>
@@ -115,10 +143,6 @@
           <code><b>@chrome</b> active Summarize the page in front.</code>
           <code><b>@chrome</b> tabs List open tab titles and sites.</code>
         </div>
-        <p class="caption">
-          To share manually, click the extension in each tab before connecting. Stop sharing in Chrome or GAIA
-          Code when you’re done.
-        </p>
       </section>
 
       <section class="bridge" aria-labelledby="bridge-title">

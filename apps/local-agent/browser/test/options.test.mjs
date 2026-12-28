@@ -37,6 +37,7 @@ async function fixture(t, preferences = {}) {
             connectFromChat: state.stored,
             accessMode: state.accessMode,
             allowedOrigins: state.allowedOrigins,
+            toolbarSharing: state.toolbarSharing,
           }),
           set: async (changes) => {
             if (state.failWrite && changes.connectFromChat) throw new Error('Test write error');
@@ -46,6 +47,10 @@ async function fixture(t, preferences = {}) {
             }
             if ('accessMode' in changes) state.accessMode = changes.accessMode;
             if ('allowedOrigins' in changes) state.allowedOrigins = changes.allowedOrigins;
+            if ('toolbarSharing' in changes) {
+              if (state.failToolbarWrite) throw new Error('Test write error');
+              state.toolbarSharing = changes.toolbarSharing;
+            }
           },
         },
         onChanged: {
@@ -92,6 +97,38 @@ async function fixture(t, preferences = {}) {
   await page.waitForSelector('#connect:enabled', { timeout: 3000 });
   return page;
 }
+
+test('both methods disclose sharing and toolbar consent is independent of chat permissions', async (t) => {
+  const page = await fixture(t);
+  for (const selector of ['#connect', '#toolbar']) {
+    assert.match(await page.$eval(selector, (el) => el.getAttribute('aria-describedby')), /disclosure/);
+    assert.equal(await page.$eval(selector, (el) => el.ariaChecked), 'false');
+  }
+  const disclosure = await page.$eval('#disclosure', (el) => el.innerText);
+  assert.match(disclosure, /off-screen text/);
+  assert.match(disclosure, /model/);
+  await page.click('#toolbar');
+  assert.equal(await page.evaluate(() => window.qa.toolbarSharing), true);
+  assert.deepEqual(await page.evaluate(() => window.qa.calls), []);
+  await page.click('#connect');
+  assert.equal(await page.$eval('#ask', (el) => el.checked), true);
+  await page.click('#connect');
+  assert.equal(await page.$eval('#toolbar', (el) => el.ariaChecked), 'true');
+  await page.click('#toolbar');
+  assert.equal(await page.evaluate(() => window.qa.toolbarSharing), false);
+});
+
+test('a failed toolbar change prompts a safe disable on retry', async (t) => {
+  const page = await fixture(t, { toolbarSharing: true, failToolbarWrite: true });
+  assert.equal(await page.$eval('#toolbar', (el) => el.ariaChecked), 'true');
+  await page.click('#toolbar');
+  assert.match(await page.$eval('#toolbar-status', (el) => el.textContent), /disable the extension/);
+  await page.evaluate(() => {
+    window.qa.failToolbarWrite = false;
+  });
+  await page.click('#toolbar');
+  assert.equal(await page.evaluate(() => window.qa.toolbarSharing), false);
+});
 
 test('requires an explicit gesture and clears both the local preference and site grants', async (t) => {
   const page = await fixture(t);

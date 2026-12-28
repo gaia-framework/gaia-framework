@@ -150,6 +150,10 @@ code {
   padding-block: 11px;
 }
 
+#scope code {
+  white-space: nowrap;
+}
+
 .examples code + code {
   border-top: 1px solid var(--border);
 }

@@ -9,9 +9,37 @@ const saved = document.getElementById('saved');
 const origins = document.getElementById('origins');
 const modes = policy.querySelectorAll('input[name="mode"]');
 const preferenceKeys = ['connectFromChat', 'accessMode', 'allowedOrigins'];
+const toolbar = document.getElementById('toolbar');
+const toolbarState = document.getElementById('toolbar-state');
+const toolbarStatus = document.getElementById('toolbar-status');
 let revocationPending = false;
+let toolbarUncertain = false;
 
 document.getElementById('extension-id').textContent = chrome.runtime.id;
+
+async function updateToolbar(enabled) {
+  toolbar.disabled = true;
+  try {
+    if (typeof enabled === 'boolean') await chrome.storage.local.set({ toolbarSharing: enabled });
+    const allowed = (await chrome.storage.local.get('toolbarSharing')).toolbarSharing === true;
+    toolbarUncertain = false;
+    toolbar.setAttribute('aria-checked', String(allowed));
+    toolbarState.textContent = allowed ? 'On' : 'Off';
+    toolbarStatus.textContent = '';
+  } catch {
+    toolbarUncertain = true;
+    toolbarState.textContent = 'Check access';
+    toolbarStatus.classList.add('issue');
+    toolbarStatus.textContent = 'Couldn’t confirm toolbar access. Try again or disable the extension in Chrome.';
+  } finally {
+    toolbar.disabled = false;
+  }
+}
+
+toolbar.addEventListener('click', () => {
+  void updateToolbar(!toolbarUncertain && toolbar.getAttribute('aria-checked') !== 'true');
+});
+void updateToolbar();
 
 function display(enabled, message = '', issue = false) {
   revocationPending = false;
@@ -158,7 +186,7 @@ toggle.addEventListener('click', () => {
   void update(async () => {
     if (toggle.getAttribute('aria-checked') === 'true' || revocationPending) {
       await turnOff();
-      display(false, 'Chat access is off. You can still share a tab manually.');
+      display(false, 'Chat access is off.');
       return;
     }
 
@@ -166,7 +194,7 @@ toggle.addEventListener('click', () => {
     const granted = await chrome.permissions.request(sites);
     if (!granted || !(await chrome.permissions.contains(sites))) {
       await turnOff();
-      display(false, 'Site access was declined. You can still share a tab manually.');
+      display(false, 'Site access was declined. Chat access is off.');
       return;
     }
     await chrome.storage.local.set({ connectFromChat: true, accessMode: 'ask', allowedOrigins: [] });
@@ -180,6 +208,7 @@ function refresh() {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && preferenceKeys.some((key) => key in changes)) refresh();
+  if (area === 'local' && changes.toolbarSharing && !toolbar.disabled) void updateToolbar();
 });
 chrome.permissions.onRemoved.addListener(refresh);
 window.addEventListener('focus', refresh);

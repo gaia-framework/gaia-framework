@@ -9,6 +9,17 @@ Use Chrome 116 or later on Windows or macOS. Install the extension in the profil
 
 The chat build also supports toolbar sharing. Start with the toolbar build if you do not need chat access. Both use the profile's existing sign-in state. Choose a dedicated test profile or **Private browser** in Code to keep personal browsing separate.
 
+## Pair a client with a configured desktop
+
+Three connections work together. The administrator authorizes a desktop for one GAIA user on a repository. Chrome launches a local helper that authenticates to that server. You pair each Code client with your GAIA account. The browser talks to the desktop helper even when you send the task from a phone or tablet.
+
+1. On the computer running Chrome, install **GAIA Code · Connect from chat** from the deployment's **Install Chrome extension** link once it is published, or use the development instructions below. Check that the [native host is registered](#check-register-or-update) for that extension ID and Chrome user. Installing the extension by itself does not install the helper.
+2. Open **Extension options → Chrome access**. Choose **Connect from chat** for direct requests or **Toolbar sharing** for tab-by-tab selection. Both start off in a new combined installation. The toolbar-only development build needs just the toolbar click. Review the disclosed page data and Chrome permission prompt.
+3. In Assistant, sign in as the authorized user, open **Code** and select **Pair GAIA Code**. Enter the displayed server address and one-time code directly in the Code client. Keep **No desktop access** selected if offered. The optional **Computer** permission controls an entire desktop and is separate from Chrome tab sharing. Never paste a pairing code or desktop key into chat.
+4. Start a task in the Chrome-enabled repository. With one allowed test tab open, try `@chrome "Field notes" Read the heading without changing anything.` Approve the site on the desktop when prompted. Verify that control ends when the turn finishes. A chat listener does not appear as a manually shared tab in the destination list.
+
+Already paired on the same authorized deployment? Use that client directly. Repeat the pairing step only for a new client or when the server requires it. Keep Chrome running and the desktop awake. Neither a foreground Chrome window nor a pinned extension icon is required.
+
 ## Install a development build
 
 There is no public Chrome Web Store listing for these builds yet. Code can show setup instructions. You must load the reviewed build in Chrome and confirm its permissions yourself. Run all commands below from the framework root.
@@ -20,7 +31,7 @@ There is no public Chrome Web Store listing for these builds yet. Code can show 
    ```
 
 2. Open `chrome://extensions` in the intended profile, enable **Developer mode**, choose **Load unpacked** and select the appropriate folder. Keep that folder in place. The preparation command never overwrites an existing folder or registers a native host.
-3. Copy the extension ID. Pinning the extension is optional. The chat build opens **Chrome access** on first install. Choose **Copy ID** there or open **Details → Extension options** later. Leave **Connect from chat** off until the bridge and server are configured.
+3. Copy the extension ID. Pinning the extension is optional. The chat build opens **Chrome access** on first install. Choose **Copy ID** there or open **Details → Extension options** later. Leave both sharing switches off until the bridge and server are configured.
 
 The chat build adds Chrome's debugger, storage and alarm permissions on installation. It requests access to all HTTPS sites and HTTP pages on `127.0.0.1` only when you enable **Connect from chat**. A toolbar-only build needs neither debugger access nor persistent site permissions.
 
@@ -38,11 +49,15 @@ The unpacked folder is intended for development. An approved [Chrome Web Store l
 
 The store distributes the extension. The [native host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) still needs to be registered once on the computer running Chrome. A deployment can use the shared extension ID with its own bridge and backend. Users running modified extension code can load their own unpacked build and register its ID. Cloning the repository does not require a separate store listing.
 
+See the [release guide](chrome-store/README.md) for the packaged build, reviewer materials and screenshots. Use the issued Store ID in the native client build setting `GAIA_CODE_CHROME_EXTENSION_ID` and the web setting above after the listing is available. Never substitute the local unpacked ID.
+
 ## Configure the server and desktop
 
 Use the [task browser configuration guide](../../../docs/docs/architecture/code-task-browser.md) to configure an interactive target in the file named by `GAIA_CODE_CONFIG`. Use a new target ID when introducing a different policy so existing tasks retain their original grant. Pair an authorized user on that target. Set `agentDebug: true` on the target for agent control, including chat requests. This setting also permits debugger features.
 
-Add a unique desktop entry to the target's `browser.chrome` list. Its `owner` must be in the target's `users`. This example permits direct chat requests for a specific site and leaves tab discovery off.
+**Plan the change before issuing pairing codes.** A device credential is bound to the entire set of targets available to its user. Even an added target changes that binding for affected users. Check paired devices, outstanding codes, drafts, scheduled work and workflows before editing the policy. If there are active connections, schedule a change and re-pair the affected clients. Never rewrite stored credential hashes. A new target protects old task records but does not preserve active device credentials. Leave unrelated users outside its `users` list and keep previous targets unchanged.
+
+Add a unique desktop entry to the target's `browser.chrome` list. Its `owner` is the GAIA user ID in the target's `users`, not an email address or a Chrome profile ID. Use a unique host ID across the server. This example permits direct chat requests for a specific site and leaves tab discovery off.
 
 ```json
 {
@@ -57,6 +72,14 @@ Add a unique desktop entry to the target's `browser.chrome` list. Its `owner` mu
 ```
 
 Give the server and desktop separate protected copies of the same random **32-byte binary key**. Keep these files outside the checkout, extension and client bundle. Restrict access to the service identity or desktop user. On macOS the desktop key must have no group or other permission bits.
+
+For example, in a private directory with restricted permissions, use Node.js 24 or later to generate a new key without printing it. The command fails if the file already exists.
+
+```sh
+node -e "require('node:fs').writeFileSync('work-pc.key',require('node:crypto').randomBytes(32),{mode:0o600,flag:'wx'})"
+```
+
+Use your operating system's access controls to protect both files. On Windows set the directory ACL for the intended user or service before generating or transferring the key. Transfer the second copy through your secure provisioning channel. Keep the bridge configuration and launch scripts writable only by the intended administrator or desktop user.
 
 Create a local `bridge.json` outside the checkout. Replace the examples with the desktop's absolute key path, server endpoint, approved origins and actual extension IDs. Use escaped backslashes or forward slashes for Windows paths.
 
@@ -132,7 +155,7 @@ The chat connection ends with the turn. Use **Take over** to interrupt agent con
 ## Privacy and recovery
 
 - Only fully loaded, non-incognito web tabs are eligible. Browser controls, OS dialogs and other tabs remain outside the shared page. A toolbar share uses video-only tab capture. A chat share uses Chrome's debugger for screenshots of the selected page. Neither captures microphone or tab audio.
-- Visible content and screenshots sent to the model can be saved with the run. Stopping access preserves that history. Handle sign-in and sensitive actions yourself. Detection of sensitive fields cannot cover every site. Never expose a remote debugging socket or copy a profile directory.
+- Page text, including off-screen text, controls, tab titles and screenshots sent to the model can be saved with the run. Stopping access preserves that history. Handle sign-in and sensitive actions yourself. Detection of sensitive fields cannot cover every site. Never expose a remote debugging socket or copy a profile directory.
 - Navigation, a changed URL, a closed or discarded tab, a lost capture or a disconnected host can end sharing. Check the page before retrying. The bridge signs sequenced requests, verifies replies and does not replay a delivered action.
 - If a connection fails, check the extension ID, native host registration, access switch, server grant, desktop clock and exact origin on both sides. The desktop has 12 seconds to respond. While a decision is open, the host sends signed heartbeats. The popup closes after 110 seconds and the server ends an unanswered request after at most two minutes. Reload the extension after a desktop configuration change, then start a fresh share.
 - To retire a desktop, stop its shares, disable chat, remove its server entry, rotate its key and remove the matching extension and user registration. Verify paths before deleting only files created for this installation.
