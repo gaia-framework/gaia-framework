@@ -87,7 +87,9 @@ A desktop can serve one active share. If the previous bridge is still closing, t
 
 ### Paired Computer
 
-List permitted Computer IDs in `browser.computers`. A verified human Assistant session can select an eligible `pairingComputers` entry and include its `computerId` in `POST /code/pairings`. Redeeming the code through `POST /code/exchange` binds that optional grant to one device. An ordinary Code pairing cannot claim a desktop.
+Set `interactive: true` on the repository target and list permitted Computer IDs in its `browser.computers` array. GAIA ignores Computer IDs on noninteractive targets. When no target grants access, the capabilities response can omit `pairingComputers`.
+
+A verified human Assistant session can select an eligible `pairingComputers` entry and include its `computerId` in `POST /code/pairings`. Redeeming the code through `POST /code/exchange` binds that optional grant to one device. An ordinary Code pairing cannot claim a desktop.
 
 Discovery requires a running GUI workspace owned by that user on the selected Computer, an active parent run and a current generation. A view already controlled by another human is unavailable. Opening claims a human view through the GUI service. Each input checks the controller and revision. Closing waits for any outstanding input receipt and requests control back for the original run. The grant expires with the original Assistant access and the browser starts handing back control 15 seconds early. Pair again to renew this access.
 
