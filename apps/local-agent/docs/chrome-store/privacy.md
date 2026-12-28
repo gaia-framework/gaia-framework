@@ -11,9 +11,11 @@ This extension lets you share selected Chrome tabs with a paired GAIA Code task.
 Both sharing methods start off in a new profile. Choose either in **Chrome access**.
 
 - **Toolbar sharing** lets you click the extension on each tab you want to share. Chrome captures video from those tabs without audio. The extension creates screenshots from that video. You choose when to give the agent control in GAIA Code.
-- **Connect from chat** asks for access to HTTPS sites and local pages on 127.0.0.1. While enabled, your desktop bridge checks for task requests. A direct `@chrome` instruction lets the agent control one matching tab for that turn after any required approval. Chrome’s debugger captures screenshots of the selected tab and helps keep it rendering in the background.
+- **Connect from chat** asks for access to HTTPS sites and local pages on 127.0.0.1. While enabled, your desktop bridge checks for task requests. A direct request such as `Check my active Chrome tab` or an `@chrome` instruction lets the agent control one matching tab for that turn after any required approval. Chrome’s debugger captures screenshots of the selected tab and helps keep it rendering in the background.
 
-The extension matches open tab addresses and titles in Chrome. A named request does not send the list of other tabs. If you request `@chrome tabs` on a desktop that allows discovery, the model can receive eligible tab titles, site origins and temporary selection IDs. Titles may contain private information. The directory excludes URL paths, query strings and Chrome tab IDs. Each temporary ID expires within two minutes.
+The extension matches open tab addresses and titles in Chrome. A named request does not send the list of other tabs. On a desktop that allows discovery, asking to list or search open tabs can send the model eligible tab titles, site origins and temporary selection IDs. Titles may contain private information. The directory excludes URL paths, query strings and Chrome tab IDs. Each temporary ID expires within two minutes.
+
+A request such as `List my open Chrome tabs` only lists tabs. Asking to search and select a tab or using `@chrome tabs` can let the model choose one tab to control.
 
 By default the extension asks before using a new site. You can allow a request once, save an exact site or decline. **Allow for all sites** also allows future tab lists without another prompt. Your desktop and server rules still apply.
 

@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile, stat, rename, lstat, unlink } from 'node:fs
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extensionAccess } from './extensions.mjs';
 
 const name = 'org.gaiaframework.code.tab';
 const windows = process.platform === 'win32';
@@ -13,16 +14,14 @@ async function install() {
   if (!process.argv[2]) throw new Error('Specify a local bridge configuration file.');
   const file = resolve(process.argv[2]);
   const configFile = JSON.parse(await readFile(file, 'utf8'));
-  const { extensionId, keyFile, endpoint, host, origins } = configFile;
-  const { chatExtensionId } = configFile;
+  const { keyFile, endpoint, host, origins } = configFile;
+  const allowedOrigins = [...extensionAccess(configFile).keys()];
   const url = new URL(endpoint);
   const valid = (value) => {
     const parsed = new URL(value);
     return parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === '127.0.0.1');
   };
   if (
-    !/^[a-p]{32}$/.test(extensionId) ||
-    (configFile.allowTaskRequests === true && !/^[a-p]{32}$/.test(chatExtensionId)) ||
     !/^[a-z0-9_-]{1,64}$/i.test(host) ||
     !valid(endpoint) ||
     url.username ||
@@ -57,12 +56,7 @@ async function install() {
     description: 'GAIA Code shared tab',
     path: launcher,
     type: 'stdio',
-    allowed_origins: [
-      ...new Set([
-        'chrome-extension://' + extensionId + '/',
-        ...(configFile.allowTaskRequests === true ? ['chrome-extension://' + chatExtensionId + '/'] : []),
-      ]),
-    ],
+    allowed_origins: allowedOrigins,
   };
 
   if (process.argv[3] === '--check') {

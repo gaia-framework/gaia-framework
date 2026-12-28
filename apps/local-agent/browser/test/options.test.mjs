@@ -239,11 +239,45 @@ test('an incomplete revocation leaves chat disabled and retries without reenabli
   assert.equal(await page.evaluate(() => window.qa.calls.filter((event) => event === 'request').length), 1);
 });
 
+test('chat examples copy the chosen request without granting access', async (t) => {
+  const page = await fixture(t);
+  for (const format of ['plain', 'shortcut']) {
+    await page.click('#' + format);
+    assert.equal(await page.$eval('.format [aria-pressed="true"]', (el) => el.id), format);
+    const rows = await page.$$('#prompts li');
+    assert.equal(rows.length, 4);
+    for (const row of rows) {
+      const example = await row.$eval('span', (el) => el.textContent);
+      assert.equal(example.startsWith('@chrome '), format === 'shortcut');
+      await row.$eval('button', (el) => el.click());
+      assert.equal(await page.evaluate(() => window.qa.copied), example);
+      assert.equal(await page.$$eval('#prompts .copied', (buttons) => buttons.length), 1);
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.qa.calls), []);
+  assert.deepEqual(await page.evaluate(() => window.qa.grants), []);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new Error('Clipboard unavailable');
+    };
+  });
+  await page.click('#prompts button');
+  assert.match(await page.$eval('#example-status', (el) => el.innerText), /copy it manually/);
+  await page.click('#plain');
+  assert.equal(await page.$eval('#example-status', (el) => el.textContent), '');
+});
+
 test('the extension ID can be copied and the controls fit compact windows', async (t) => {
   const page = await fixture(t);
-  for (const width of [320, 420, 720, 1200]) {
+  for (const width of [320, 420, 720, 849, 1200]) {
     await page.setViewport({ width, height: 800 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const columns = await page.evaluate(() => {
+      const settings = document.querySelector('.controls').getBoundingClientRect();
+      const guide = document.querySelector('.guide').getBoundingClientRect();
+      return guide.left > settings.right;
+    });
+    assert.equal(columns, width > 848);
   }
   await page.click('#copy');
   assert.equal(await page.evaluate(() => window.qa.copied), 'abcdefghijklmnopabcdefghijklmnop');

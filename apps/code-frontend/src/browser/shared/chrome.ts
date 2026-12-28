@@ -1,7 +1,9 @@
 import type { BrowserTarget } from '@gaia-framework/code-preview-client';
 
-export function chromeListing(extensionId?: string) {
-  if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) return undefined;
+const gaiaChromeExtensionId = 'gdmfihlgaffpcdicfglppceflbikpmhg';
+
+export function chromeListing(extensionId = gaiaChromeExtensionId) {
+  if (!/^[a-p]{32}$/.test(extensionId)) return undefined;
   return 'https://chromewebstore.google.com/detail/' + extensionId;
 }
 

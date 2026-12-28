@@ -2,17 +2,15 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
+import { extensionAccess } from './extensions.mjs';
 
 const config = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const { host, endpoint, keyFile, extensionId } = config;
-const chatClient =
-  config.allowTaskRequests === true &&
-  /^[a-p]{32}$/.test(config.chatExtensionId) &&
-  process.argv[3] === 'chrome-extension://' + config.chatExtensionId + '/';
+const { host, endpoint, keyFile } = config;
+const client = extensionAccess(config).get(process.argv[3]);
+const chatClient = client === 'chat';
 const url = new URL(endpoint);
 if (
-  !/^[a-p]{32}$/.test(extensionId) ||
-  (!chatClient && process.argv[3] !== 'chrome-extension://' + extensionId + '/') ||
+  !client ||
   !/^[a-z0-9_-]{1,64}$/i.test(host) ||
   url.username ||
   url.password ||

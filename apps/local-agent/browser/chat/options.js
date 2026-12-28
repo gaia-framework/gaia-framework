@@ -222,3 +222,66 @@ copy.addEventListener('click', async () => {
     copyStatus.textContent = 'Select the extension ID and copy it manually.';
   }
 });
+
+const examples = {
+  plain: [
+    'Summarize my active Chrome tab.',
+    'Use my "Field notes" tab to check the heading.',
+    'Use my YouTube tab and summarize it.',
+    'List my open Chrome tabs.',
+  ],
+  shortcut: [
+    '@chrome active Summarize this page.',
+    '@chrome "Field notes" Check the heading.',
+    '@chrome youtube.com Summarize this page.',
+    '@chrome tabs Find the calendar and select it.',
+  ],
+};
+const prompts = document.getElementById('prompts');
+const exampleStatus = document.getElementById('example-status');
+const formats = document.querySelectorAll('.format button');
+const template = document.getElementById('prompt');
+let feedbackTimer;
+
+function clearFeedback() {
+  clearTimeout(feedbackTimer);
+  prompts.querySelector('.copied')?.classList.remove('copied');
+  exampleStatus.classList.remove('issue');
+  exampleStatus.textContent = '';
+}
+
+async function copyExample(button, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (!button.isConnected) return;
+    clearFeedback();
+    button.classList.add('copied');
+    exampleStatus.textContent = 'Example copied.';
+    feedbackTimer = setTimeout(clearFeedback, 1800);
+  } catch {
+    if (!button.isConnected) return;
+    clearFeedback();
+    exampleStatus.classList.add('issue');
+    exampleStatus.textContent = 'Select the example and copy it manually.';
+  }
+}
+
+function showExamples(format) {
+  clearFeedback();
+  for (const button of formats) button.setAttribute('aria-pressed', String(button.id === format));
+  prompts.replaceChildren();
+  for (const text of examples[format]) {
+    const row = template.content.cloneNode(true);
+    row.querySelector('span').textContent = text;
+    const copyButton = row.querySelector('button');
+    copyButton.setAttribute('aria-label', 'Copy example “' + text + '”');
+    copyButton.addEventListener('click', () => void copyExample(copyButton, text));
+    prompts.append(row);
+  }
+  document.getElementById('example-note').textContent = format === 'plain'
+    ? 'Listing tabs shares titles and sites without giving control. Use a quoted title to choose one tab.'
+    : 'The @chrome tabs shortcut lets the agent see eligible titles and sites and select one tab.';
+}
+
+for (const button of formats) button.addEventListener('click', () => showExamples(button.id));
+showExamples('plain');

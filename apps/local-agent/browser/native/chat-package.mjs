@@ -31,7 +31,7 @@ export async function chatPackage() {
   const manifest = {
     manifest_version: 3,
     name: 'GAIA Code · Connect from chat',
-    version: '0.5.1',
+    version: '0.5.2',
     description:
       'Share selected tabs manually or opt in to connecting an approved tab for one GAIA Code turn.',
     minimum_chrome_version: base.minimum_chrome_version,

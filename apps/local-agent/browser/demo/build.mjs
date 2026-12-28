@@ -22,6 +22,7 @@ async function main() {
     'demo.mjs': outputFiles[0].contents,
     'README.md': await source('../../docs/chrome-store/demo.md'),
     LICENSE: await source('../../LICENSE'),
+    'native/extensions.mjs': await source('../native/extensions.mjs'),
     'native/host.mjs': await source('../native/host.mjs'),
     'native/register.mjs': await source('../native/register.mjs'),
   };

@@ -14,9 +14,7 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
       await navigator.clipboard.writeText(listing ?? extensions);
       setFeedback('Copied. Paste in Chrome on your paired desktop.');
     } catch {
-      setFeedback(
-        listing ? 'Use the link above to copy the store address.' : 'Select and copy the address above.',
-      );
+      setFeedback(listing ? 'Copy the Store link above.' : 'Select and copy the address above.');
     }
   }
 
@@ -38,26 +36,26 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
             <a href={listing} target="_blank" rel="noopener noreferrer">
               Install from Chrome Web Store <FiExternalLink aria-hidden />
             </a>
-            <p>Open the listing in your Chrome profile. Review the permissions and confirm there.</p>
+            <p>In desktop Chrome, choose Add to Chrome, review permissions and confirm.</p>
           </>
         ) : (
           <p>
-            For a development build, open <code>{extensions}</code>, turn on Developer mode and choose{' '}
-            <b>Load unpacked</b>. For toolbar sharing only, select{' '}
-            <code>apps/local-agent/browser/extension</code> from a trusted framework checkout. For{' '}
-            <b>Connect from chat</b>, prepare a folder using <code>apps/local-agent/docs/chrome.md</code>.
+            Open <code>{extensions}</code>, enable Developer mode and choose <b>Load unpacked</b>.
+            For toolbar sharing only, load <code>apps/local-agent/browser/extension</code> from a
+            trusted checkout. For <b>Connect from chat</b>, follow{' '}
+            <code>apps/local-agent/docs/chrome.md</code>.
           </p>
         )}
         <button type="button" onClick={copyAddress}>
           <FiCopy aria-hidden /> {listing ? 'Copy Chrome Web Store link' : 'Copy extensions address'}
         </button>
         <span role="status">{feedback}</span>
-        <p>Register the extension ID with the desktop bridge and pair it with your Code server.</p>
+        <p>Register the extension ID with your desktop bridge. Pair GAIA Code with your server.</p>
         <strong>Connect from chat</strong>
         <p>
-          If available, enable <b>Connect from chat</b> in the extension. In a task, try “Use my open
+          If available, enable <b>Connect from chat</b> in the extension. Try “Use my open
           YouTube tab and summarize it” or <code>@chrome youtube.com Summarize this page</code>.
-          Your desktop matches one tab for this turn. Chrome may ask for permission.
+          This shares one tab for the turn. Chrome may ask for permission.
         </p>
         <p>
           “List my open Chrome tabs” or <code>@chrome tabs</code> shares eligible tab titles and sites
@@ -65,9 +63,8 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
         </p>
         <strong>Or share tabs manually</strong>
         <p>
-          If prompted, enable <b>Toolbar sharing</b> in Chrome access. Click GAIA Code on each tab or use
-          Ctrl+Shift+Y (⌘+Shift+Y on Mac). Use one window and the same site. Then refresh connections and
-          choose your desktop.
+          Enable <b>Toolbar sharing</b> if prompted. Click GAIA Code on each tab or use Ctrl+Shift+Y
+          (⌘+Shift+Y on Mac). Use one site in one window. Refresh connections and choose your desktop.
         </p>
         {checked && (
           <span role="status" className="chrome-availability">

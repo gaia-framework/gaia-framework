@@ -28,8 +28,9 @@ async function exportDemo(t) {
 test('exports a standalone companion without extension files, secrets or configurable endpoints', async (t) => {
   const output = await exportDemo(t);
   assert.deepEqual((await readdir(output)).sort(), ['LICENSE', 'README.md', 'demo.mjs', 'native']);
-  assert.deepEqual((await readdir(join(output, 'native'))).sort(), ['host.mjs', 'register.mjs']);
-  for (const file of ['host.mjs', 'register.mjs']) {
+  const nativeFiles = ['extensions.mjs', 'host.mjs', 'register.mjs'];
+  assert.deepEqual((await readdir(join(output, 'native'))).sort(), nativeFiles);
+  for (const file of nativeFiles) {
     assert.deepEqual(
       await readFile(join(output, 'native', file)),
       await readFile(new URL('../native/' + file, import.meta.url)),

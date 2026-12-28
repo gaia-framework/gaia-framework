@@ -8,9 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { extensionAccess } from '../native/extensions.mjs';
 
 const program = fileURLToPath(new URL('../native/host.mjs', import.meta.url));
 const extensionId = 'a'.repeat(32);
+const chatExtensionId = 'b'.repeat(32);
+const storeId = 'gdmfihlgaffpcdicfglppceflbikpmhg';
 const origin = 'https://example.org';
 
 function message(value) {
@@ -22,7 +25,7 @@ function message(value) {
 
 // Drive Chrome's length-prefixed protocol against a disposable loopback server.
 // Never register a browser extension or use a real desktop key.
-async function runHost(t, answer, reply, onMessage) {
+async function runHost(t, answer, reply, onMessage, { caller = extensionId, config } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'gaia-host-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const keyFile = join(directory, 'key');
@@ -67,9 +70,10 @@ async function runHost(t, answer, reply, onMessage) {
       origins: [origin],
       extensionId,
       ...(onMessage && { chatExtensionId: extensionId, allowTaskRequests: true, allowSelectedHttps: true }),
+      ...config,
     }),
   );
-  const child = spawn(process.execPath, [program, file, 'chrome-extension://' + extensionId + '/'], {
+  const child = spawn(process.execPath, [program, file, 'chrome-extension://' + caller + '/'], {
     windowsHide: true,
     timeout: 8000,
   });
@@ -100,6 +104,68 @@ async function runHost(t, answer, reply, onMessage) {
   assert.equal(signal, null);
   return { code, requests, output: Buffer.concat(chunks) };
 }
+
+test('registration keeps the two unpacked roles and adds only the opted-in Store origin', () => {
+  const config = { extensionId, chatExtensionId, allowTaskRequests: true };
+  const toolbar = ['chrome-extension://' + extensionId + '/', 'toolbar'];
+  const chat = ['chrome-extension://' + chatExtensionId + '/', 'chat'];
+  const store = ['chrome-extension://' + storeId + '/', 'chat'];
+  assert.deepEqual([...extensionAccess(config)], [toolbar, chat]);
+  assert.deepEqual([...extensionAccess({ ...config, allowStoreExtension: 'true' })], [toolbar, chat]);
+  assert.deepEqual([...extensionAccess({ ...config, allowStoreExtension: true })], [toolbar, chat, store]);
+  assert.throws(() => extensionAccess({ ...config, extensionId: [extensionId] }), /extension ID/);
+  assert.throws(() => extensionAccess({ ...config, chatExtensionId: storeId + '/' }), /extension ID/);
+});
+
+test('an existing Store chat ID works alongside an unpacked toolbar without a second opt-in', async (t) => {
+  const config = { extensionId, chatExtensionId: storeId, allowTaskRequests: true };
+  const toolbar = ['chrome-extension://' + extensionId + '/', 'toolbar'];
+  const chat = ['chrome-extension://' + storeId + '/', 'chat'];
+  assert.deepEqual([...extensionAccess(config)], [toolbar, chat]);
+  assert.deepEqual([...extensionAccess({ ...config, allowTaskRequests: false })], [toolbar]);
+
+  const { code, requests } = await runHost(t, () => directory('done'), undefined, assert.fail, {
+    caller: storeId,
+    config,
+  });
+  assert.equal(code, 0);
+  assert.equal(requests[0].listen, true);
+});
+
+test('a Store-only installation deduplicates roles and respects the separate task grant', () => {
+  const config = { extensionId: storeId, chatExtensionId: storeId };
+  const caller = 'chrome-extension://' + storeId + '/';
+  assert.deepEqual([...extensionAccess(config)], [[caller, 'toolbar']]);
+  assert.deepEqual([...extensionAccess({ ...config, allowTaskRequests: true })], [[caller, 'chat']]);
+});
+
+test('the native host checks Store opt-in, site and listener permissions independently', async (t) => {
+  const caller = storeId;
+  const stop = () => ({ stop: true });
+  const denied = await runHost(t, stop, undefined, undefined, { caller });
+  assert.equal(denied.code, 1);
+  assert.equal(denied.requests.length, 0);
+
+  const config = { allowStoreExtension: true, allowTaskRequests: false, allowSelectedHttps: false };
+  const manual = await runHost(t, stop, undefined, undefined, { caller, config });
+  assert.equal(manual.code, 0);
+  assert.equal(manual.requests[0].origin, origin);
+  const blocked = await runHost(t, stop, undefined, undefined, {
+    caller,
+    config: { ...config, origins: ['https://elsewhere.example.org'] },
+  });
+  assert.equal(blocked.requests.length, 0);
+
+  const done = () => directory('done');
+  const off = await runHost(t, done, undefined, assert.fail, { caller, config });
+  assert.equal(off.requests.length, 0);
+  const on = await runHost(t, done, undefined, assert.fail, {
+    caller,
+    config: { ...config, chatExtensionId, allowTaskRequests: true },
+  });
+  assert.equal(on.code, 0);
+  assert.equal(on.requests[0].listen, true);
+});
 
 test('an authenticated conflict on initial registration retries the identical packet', async (t) => {
   const { code, requests } = await runHost(t, (_, index) => (index === 1 ? 409 : { stop: true }));

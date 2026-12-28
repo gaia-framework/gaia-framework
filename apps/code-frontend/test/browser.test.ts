@@ -67,10 +67,19 @@ test('a background Chrome tab joining or leaving invalidates the current handoff
   assert.equal(viewScope({ ...group, tabs: group.tabs.map((tab) => ({ ...tab })) }).page, page);
 });
 
-test('only a configured Chrome extension ID produces a Web Store link', () => {
+test('Chrome setup opens the official listing by default and supports a custom extension', () => {
+  assert.equal(
+    chromeListing(),
+    'https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg',
+  );
+
   const id = 'abcdefghijklmnop'.repeat(2);
   assert.equal(chromeListing(id), 'https://chromewebstore.google.com/detail/' + id);
-  const malformed = [undefined, '', id + 'a', id.toUpperCase(), id.slice(1), 'q'.repeat(32)];
+});
+
+test('developer builds and malformed IDs show unpacked setup without a Store link', () => {
+  const id = 'abcdefghijklmnop'.repeat(2);
+  const malformed = ['', 'unpacked', id + 'a', id.toUpperCase(), id.slice(1), 'q'.repeat(32)];
   for (const invalid of [...malformed, id + '/x', id + '\n', 'https://example.test/' + id]) {
     assert.equal(chromeListing(invalid), undefined);
   }

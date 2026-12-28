@@ -43,7 +43,7 @@ node apps/local-agent/browser/native/prepare.mjs "$HOME/GAIA-Code-Chrome"
 
 1. In the profile with the pages you want to share, open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**. Select the folder containing `manifest.json` from the previous step. Keep the folder in place. The `browser/chat` folder contains only part of the extension. The [reviewer demo](chrome-store/demo.md) runs a separate sample.
 2. Confirm the name **GAIA Code · Connect from chat** or **GAIA Code · Share this tab**. The combined build adds debugger, storage and alarm permissions. Its **Chrome access** page opens on first installation. Leave both switches off for now.
-3. Copy the 32-letter ID shown by Chrome. The combined build also offers **Copy ID** under **Details → Extension options**. Use this installation's ID in `bridge.json`. Leave the client Store ID settings unset for local development.
+3. Copy the 32-letter ID shown by Chrome. The combined build also offers **Copy ID** under **Details → Extension options**. Use this installation's ID in `bridge.json`. To show developer setup in a custom client, set its [build setting](#distribution) to `unpacked`.
 4. [Configure the server and desktop](#configure-the-server-and-desktop), then [register the native host](#check-register-or-update). If an administrator already provisioned the bridge, check that it allows this exact ID before [enabling access](#pair-a-client-with-a-configured-desktop). Installing an extension alone does not register a host.
 
 ## Configure the server and desktop
@@ -101,6 +101,7 @@ Save a UTF-8 `bridge.json` file in the desktop's private directory. The followin
 - **Toolbar only** — use its ID for `extensionId`. Omit `chatExtensionId` and omit or disable `allowTaskRequests` on both sides.
 - **One combined build** — replace both sample IDs with the same ID from Chrome. Enable `allowTaskRequests` on both sides for chat. This setup can also share manually.
 - **Adding chat alongside an existing toolbar installation** — retain the original `extensionId`, set `chatExtensionId` to the new build's ID and enable `allowTaskRequests` on both sides.
+- **Keeping both development builds while testing the Store release** — leave both IDs in place and add `"allowStoreExtension": true` to the desktop configuration. Run the registration check and update below. This adds only the published GAIA extension ID. It inherits the existing desktop and server site restrictions. Chat still requires `allowTaskRequests` on both sides. Run **Connect from chat** in only one profile or build at a time for the same desktop. Toolbar sharing works independently.
 - Both the desktop and server check `origins`. Use exact protocol, hostname and port with no path or trailing slash. A matching tab title or domain never expands the allowed origins.
 - **Optional discovery** — setting `allowSelectedHttps` to `true` on both sides permits any selected HTTPS origin, including toolbar shares, and enables listing and searching tabs in chat. This is broader than an origin list. Keep `origins` as an array even if empty. HTTP loopback origins always need an explicit entry.
 
@@ -135,6 +136,8 @@ node apps/local-agent/browser/native/register.mjs "$bridge" --update
 ```
 
 The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. Reloading a prepared folder reads its existing files. It does not pick up changes from the checkout.
+
+To revoke the extra Store registration, stop its shares, turn off both switches in its **Chrome access** page, remove `allowStoreExtension` and repeat the check and update. The Store build keeps access if you explicitly set either active extension ID to its ID. Review both fields when retiring a build.
 
 To test a newer combined build, prepare a fresh folder, load it and verify the ID. If the ID changed, keep the existing primary ID while adding the new `chatExtensionId`. Disable the old listener, update the registration and enable the new build. To retire the old ID after switching, set both fields to the newly registered ID and repeat the check and update. Keep a separate toolbar ID if you still use that installation. Avoid running the same listener in multiple profiles.
 
@@ -223,8 +226,17 @@ For chat, try a unique title, an ambiguous title and a disallowed site with the 
 
 ## Distribution
 
-The unpacked folder is intended for development. An approved [Chrome Web Store listing](https://developer.chrome.com/docs/webstore/publish) lets end users install the reviewed build and receive updates without enabling Developer mode. Configure `VITE_GAIA_CODE_CHROME_EXTENSION_ID` with the published ID when building the Code web client. The store package must include only the extension files, never bridge configuration, installation scripts or keys. Document the use of the debugger, host permissions, paired site data, model processing and retention in the listing and privacy notice. Review the [distribution rules](https://developer.chrome.com/docs/extensions/how-to/distribute) before release.
+GAIA Code clients offer the official Chrome Web Store listing by default. Install the reviewed extension in desktop Chrome to receive updates without enabling Developer mode. Client builds can override the installation link using `VITE_GAIA_CODE_CHROME_EXTENSION_ID` on the web or `GAIA_CODE_CHROME_EXTENSION_ID` for native clients.
+
+| Build setting | Client behavior |
+| --- | --- |
+| Omitted | Use the official listing for `gdmfihlgaffpcdicfglppceflbikpmhg`. |
+| `unpacked` | Show developer setup for a local checkout. |
+| Another published ID | Link to that Store item. Use the 32 lowercase letters from `a` through `p` in the item's ID. |
+| Malformed ID | Show developer setup. |
+
+Use an unpacked installation's ID only for the local bridge. Keep configuration, installation scripts and keys out of the Store package. Document the use of the debugger, host permissions, paired site data, model processing and retention in the listing and privacy notice. Review the [distribution rules](https://developer.chrome.com/docs/extensions/how-to/distribute) before release.
 
 The store distributes the extension. The [native host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) still needs to be registered once on the computer running Chrome. A deployment can use the shared extension ID with its own bridge and backend. Users running modified extension code can load their own unpacked build and register its ID. Cloning the repository does not require a separate store listing.
 
-See the [release guide](chrome-store/README.md) for the packaged build, reviewer materials and screenshots. Use the issued Store ID in the native client build setting `GAIA_CODE_CHROME_EXTENSION_ID` and the web setting above after the listing is available. Never substitute the local unpacked ID.
+See the [release guide](chrome-store/README.md) for the packaged build, reviewer materials and screenshots.
