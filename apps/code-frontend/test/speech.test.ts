@@ -6,7 +6,26 @@ import { CodeSpeechClient } from '../../../packages/code-preview-client/src/spee
 import { VoiceSession } from '../src/speech/VoiceSession.ts';
 import { inputLevel } from '../src/speech/Microphone.ts';
 import { exchangeFrame } from '../src/speech/exchangeFrame.ts';
-import { transcriptPage } from '../src/speech/transcriptPage.ts';
+import { canLoadCallHistory, transcriptPage } from '../src/speech/transcriptPage.ts';
+
+test('call history waits for the catalog and respects a disabled speech service', async () => {
+  const requests: string[] = [];
+  const api = new CodeSpeechClient(async (path) => {
+    requests.push(path);
+    return { account: 'QA', tts: [], calls: [], historyEnabled: false };
+  });
+
+  assert.equal(canLoadCallHistory(), false);
+  const options = await api.options();
+  assert.equal(canLoadCallHistory(options), false);
+  assert.deepEqual(requests, ['/code/speech']);
+});
+
+test('archived calls are still available on older hosts and without active voice models', () => {
+  const empty = { tts: [], calls: [] };
+  assert.equal(canLoadCallHistory(empty), true);
+  assert.equal(canLoadCallHistory({ ...empty, historyEnabled: true }), true);
+});
 
 test('legacy voice archives stay navigable in both directions without rendering the whole call', () => {
   const messages = Array.from({ length: 100003 }, (_, i) => ({

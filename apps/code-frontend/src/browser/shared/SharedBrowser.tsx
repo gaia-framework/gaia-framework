@@ -40,6 +40,9 @@ function Launch({
   const address =
     target && (draft[target.id] ?? (target.kind === 'workspace' ? 'index.html' : target.origins?.[0]));
   const isProject = target?.kind === 'workspace';
+  const isDesktop = target?.kind === 'computer';
+  const DestinationIcon = isDesktop ? FiMonitor : FiGlobe;
+  const openLabel = isDesktop ? 'Open desktop' : 'Open browser';
   const disabled = !!error || !!busy || !target || (isProject && (dirty || !ready));
   return (
     <form
@@ -54,12 +57,12 @@ function Launch({
         });
       }}
     >
-      <FiGlobe className="browser-symbol" aria-hidden />
-      <h2>Open a browser</h2>
+      <DestinationIcon className="browser-symbol" aria-hidden />
+      <h2>{isDesktop ? 'Open a private desktop' : 'Open a browser'}</h2>
       {target && (
         <p>
-          {target.kind === 'computer'
-            ? 'Control an authorized private desktop. Only you can interact.'
+          {isDesktop
+            ? 'Only you can interact with this desktop while you have control.'
             : 'You start in control. Give the agent access when you’re ready.'}
         </p>
       )}
@@ -112,7 +115,7 @@ function Launch({
       )}
       {target ? (
         <button className="primary" disabled={disabled}>
-          {busy === 'open' ? 'Opening…' : 'Open browser'} <FiChevronRight />
+          {busy === 'open' ? 'Opening…' : openLabel} <FiChevronRight />
         </button>
       ) : (
         !error && (
@@ -204,6 +207,8 @@ function Viewer({
     resize((old) => (old?.width === next.width && old.height === next.height ? old : next));
   }, []);
   const mine = session.controller === 'human';
+  const isDesktop = session.kind === 'computer';
+  const stopLabel = isDesktop ? 'Stop desktop control' : 'Stop browser';
   const supports = (op: string) => mine && !error && session.actions.includes(op);
   const blocked = !!busy || !!error;
   const { activeTab, page } = scope;
@@ -264,8 +269,8 @@ function Viewer({
         )}
         <button
           type="button"
-          aria-label="Stop browser"
-          title="Stop browser"
+          aria-label={stopLabel}
+          title={stopLabel}
           className="shared-stop"
           disabled={busy === 'close'}
           onClick={() => send({ op: 'close' })}
@@ -397,13 +402,14 @@ function Viewer({
         actualSize={zoom}
         running={supports('click') && !confirm}
         enhanced={supports('text')}
-        shared
+        shared={isDesktop ? 'desktop' : 'browser'}
         interact={({ operation, ...rest }) => send({ op: operation, ...rest })}
         click={(x, y) => send({ op: 'click', x, y })}
       />
       <details className="shared-history">
         <summary>
-          Browser activity <span>· {session.events.at(-1)?.title ?? session.label}</span>
+          {isDesktop ? 'Desktop activity' : 'Browser activity'}{' '}
+          <span>· {session.events.at(-1)?.title ?? session.label}</span>
         </summary>
         {session.events
           .slice()

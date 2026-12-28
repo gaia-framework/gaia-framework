@@ -7,7 +7,13 @@ export type VoiceOption = {
   voices: { id: string; label: string }[];
 };
 export type VoiceChoice = { provider: string; model: string; voice: string };
-export type SpeechOptions = { account?: string; tts: VoiceOption[]; calls: VoiceOption[] };
+export type SpeechOptions = {
+  account?: string;
+  tts: VoiceOption[];
+  calls: VoiceOption[];
+  historyEnabled?: boolean;
+};
+
 export type VoiceTarget = {
   delegation?: 'standard' | 'team';
   agentEdits?: boolean;

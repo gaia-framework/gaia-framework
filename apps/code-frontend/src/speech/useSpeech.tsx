@@ -4,6 +4,7 @@ import type { CallLine, CodeClient, SpeechOptions, VoiceTarget } from '@gaia-fra
 import { type AudioActions } from './AnswerActions';
 import { SpeechSettings } from './SpeechSettings';
 import { Transcript } from './Transcript';
+import { canLoadCallHistory } from './transcriptPage';
 import { VoicePanel } from './VoicePanel';
 import { Playback } from './Playback';
 import { preferences, savePreferences, type Preferences } from './Preferences';
@@ -151,7 +152,7 @@ export function useSpeech(options: Options) {
     mount,
     mountReader,
     transcript:
-      (id || opened) && (catalog || incoming.length) ? (
+      opened || (id && canLoadCallHistory(catalog)) ? (
         <Transcript
           key={'voice:' + id}
           id={id}

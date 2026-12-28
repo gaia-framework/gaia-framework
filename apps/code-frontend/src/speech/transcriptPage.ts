@@ -1,8 +1,13 @@
-import type { CallLine } from '@gaia-framework/code-preview-client';
+import type { CallLine, SpeechOptions } from '@gaia-framework/code-preview-client';
 
 export type TranscriptPage = { messages: CallLine[]; before?: string; after?: string };
 
 const pageSize = 80;
+
+// An empty model list can still have archived calls. Older hosts omit the flag.
+export function canLoadCallHistory(options?: SpeechOptions) {
+  return options !== undefined && options.historyEnabled !== false;
+}
 
 // Older hosts return all messages without cursors. Page that single response
 // locally so opening history never mounts the entire conversation.

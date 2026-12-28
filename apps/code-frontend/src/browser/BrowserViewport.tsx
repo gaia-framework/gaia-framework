@@ -3,7 +3,7 @@ import { FiCornerDownLeft, FiSend, FiRefreshCw } from 'react-icons/fi';
 import { delta, keys, point, printable, fitViewport, type Viewport, type BrowserInput } from './session';
 
 interface ViewportProps {
-  shared?: boolean;
+  shared?: 'browser' | 'desktop';
   paused?: boolean;
   image?: string;
   viewport: Viewport;
@@ -16,6 +16,29 @@ interface ViewportProps {
   enhanced: boolean;
   interact: (input: BrowserInput) => boolean;
   click: (x: number, y: number) => void;
+}
+
+type InputState = Pick<ViewportProps, 'shared' | 'error' | 'running' | 'loading' | 'enhanced'>;
+
+function inputHelp({ shared, error, running, loading, enhanced }: InputState) {
+  if (error) {
+    return shared === 'desktop'
+      ? 'Input paused. Stop desktop control to return it to the original run.'
+      : 'Input paused. You can also stop the app without refreshing the page.';
+  }
+
+  if (!running && !loading) {
+    if (shared === 'desktop') return 'Desktop input is paused.';
+    return shared ? 'Page input is paused.' : 'Page input is available when the app is running.';
+  }
+
+  if (shared === 'desktop') {
+    return 'Select the desktop to type or scroll. To press Tab inside the desktop, use Send key.';
+  }
+
+  return enhanced
+    ? 'Select the page to type or scroll. Tab leaves the page. Use test data only.'
+    : 'Click the page to interact. Update the host and Chromium image for typing, scrolling and navigation.';
 }
 
 export function BrowserViewport({
@@ -42,6 +65,7 @@ export function BrowserViewport({
   const help = useId();
   const canType = running && enhanced && !paused;
   const hasImage = !!image;
+  const sharedLabel = shared === 'desktop' ? 'Private desktop' : 'Shared browser page';
 
   useLayoutEffect(() => {
     const node = frame.current;
@@ -90,7 +114,7 @@ export function BrowserViewport({
         ) : image ? (
           <img
             ref={target}
-            alt={shared ? 'Shared browser page' : 'Running app in isolated Chromium'}
+            alt={shared ? sharedLabel : 'Running app in isolated Chromium'}
             aria-describedby={help}
             tabIndex={canType ? 0 : -1}
             draggable={false}
@@ -164,13 +188,7 @@ export function BrowserViewport({
       </div>
       {/* Reserve the exact hint height before measuring the first frame. */}
       <small id={help} style={{ visibility: !running && loading ? 'hidden' : 'visible' }}>
-        {error
-          ? 'Input paused. You can also stop the app without refreshing the page.'
-          : !running && !loading
-            ? shared ? 'Page input is paused.' : 'Page input is available when the app is running.'
-            : enhanced
-              ? 'Select the page to type or scroll. Tab leaves the page. Use test data only.'
-              : 'Click the page to interact. Update the host and Chromium image for typing, scrolling and navigation.'}
+        {inputHelp({ shared, error, running, loading, enhanced })}
       </small>
       {enhanced && (
         <form

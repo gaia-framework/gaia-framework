@@ -4,7 +4,7 @@ Open a task and choose **New tab → Browser** in the workspace pane. If the tas
 
 ## Pick a destination
 
-Choose **Destination**, review what will open and select **Open browser**. You start in control. Availability depends on the repository, device pairing and host settings.
+Choose **Destination**, review what will open and select **Open browser** or **Open desktop**. You start in control. Availability depends on the repository, device pairing and host settings.
 
 | Destination | When to use it | What stays after Stop |
 | --- | --- | --- |
