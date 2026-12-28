@@ -25,7 +25,7 @@ export class ChatControl {
     requireCode(!this.signal, 'Chrome request already started.', 409);
     this.signal = AbortSignal.any([this.lifetime.signal, signal]);
     this.signal.throwIfAborted();
-    if (!this.selector.list) return this.hub.fromChat(this.access, this.selector, this.signal);
+    if (!('list' in this.selector)) return this.hub.fromChat(this.access, this.selector, this.signal);
     await this.read();
   }
 
@@ -36,7 +36,7 @@ export class ChatControl {
 
   private async verifySelection() {
     const signal = this.signal;
-    requireCode(signal && !signal.aborted && this.selector.list, 'Tab selection has ended.', 409);
+    requireCode(signal && !signal.aborted && 'list' in this.selector, 'Tab selection has ended.', 409);
     await this.access.verify();
     signal.throwIfAborted();
     requireCode(!this.selected, 'Tab selection has ended.', 409);
