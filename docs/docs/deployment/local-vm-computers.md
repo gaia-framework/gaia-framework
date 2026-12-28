@@ -221,6 +221,16 @@ For an enrolled Computer, [drain and restart the same guest](#restart-the-same-g
 
 Moving from QEMU to Hyper-V requires a separate migration. Before converting any disk, shut down the source and back up both disks and their backing files. Keep the original guest available for rollback. Verify firmware boot compatibility, the DATA filesystem UUID, the machine identity and network isolation on the destination. Never start two guests with the same enrolled identity. A freshly enrolled Computer has separate storage and will not inherit the old workspaces automatically.
 
+## Start the Windows guest automatically
+
+If this Computer should come up after every Windows restart, open **Hyper-V Manager → Settings** for the enrolled VM. In **Automatic Start Action**, select **Always start this virtual machine automatically** and set a startup delay, for example 30 seconds. In **Automatic Stop Action**, select **Shut down the guest operating system**. Confirm that guest shutdown integration works before relying on it. To start only when the guest was running before shutdown, choose the conditional start option. [Hyper-V startup options](https://learn.microsoft.com/en-us/powershell/module/hyper-v/set-vm)
+
+Starting a VM and starting the GAIA services are separate steps.
+
+1. In Ubuntu, use the same DATA mount, image and identity checks as [a manual restart](#restart-the-same-guest). Only start the existing Compose service after those checks pass. Do not run enrollment on boot.
+2. If the API or a private relay depends on a signed-in Windows user, arrange for those services to start at sign-in. Wait for Docker Desktop if required. Reuse healthy processes and stop on an unexpected port owner or missing configuration.
+3. Test the guest starting before the API. Confirm that the same agent reconnects when the API returns, that an owner stop stays in effect and that retained files still match. Run a desktop task and check input and handback.
+
 ## Restart the same guest
 
 Compose uses `restart: "no"` for the agent. Drain the Computer and settle active work before shutting down its VM. On the Mac, stop or start the existing VM with `limactl stop gaia-desktop` or `limactl start gaia-desktop`. On Windows, shut down Ubuntu and use **Start** on the same Hyper-V VM. Keep both disks attached.

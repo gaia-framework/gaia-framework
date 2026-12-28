@@ -12,9 +12,9 @@ SHA-256 of the demo ZIP is `c8e649871a9497ffce442c66d2918c3a3308407652ac6cc6cec7
 
 ## Distribution
 
-The Chrome Web Store item ID is `gdmfihlgaffpcdicfglppceflbikpmhg`. After an **Unlisted** release, anyone with the link can install the extension. A link alone gives no access to a GAIA task or desktop. Google describes [visibility options](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) and the [review and publication flow](https://developer.chrome.com/docs/webstore/publish).
+[GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) is published as **Unlisted**. Anyone with the link can install it. A link alone gives no access to a GAIA task or desktop. Google describes [visibility options](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) and the [review and publication flow](https://developer.chrome.com/docs/webstore/publish).
 
-After verifying that the listing is available, configure `VITE_GAIA_CODE_CHROME_EXTENSION_ID` for the web build or `GAIA_CODE_CHROME_EXTENSION_ID` for native builds with that ID. Leave it empty for unpublished deployments and local development.
+To offer the installation link in a build, set `VITE_GAIA_CODE_CHROME_EXTENSION_ID` for web or `GAIA_CODE_CHROME_EXTENSION_ID` for native clients to `gdmfihlgaffpcdicfglppceflbikpmhg`. Leave the setting empty for local development. The [desktop bridge](../chrome.md#check-register-or-update) must separately allow the installed extension ID.
 
 ## Reproduce the upload
 

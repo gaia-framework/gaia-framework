@@ -19,9 +19,10 @@ For the original **Run app** workflow, choose **Open standalone app preview** wh
 
 Expand **Install Chrome extension** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open. On a phone or tablet, choose **Copy Chrome Web Store link** when available and open the link on the paired desktop.
 
-1. For local development or while Store approval is pending, follow the [Windows and macOS setup instructions](../../local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only.
-2. Choose **Copy extensions address**, paste `chrome://extensions` in Chrome, enable **Developer mode** and choose **Load unpacked**. Select the extension folder. If a published build is available, you can instead choose **Install from Chrome Web Store** and confirm installation in Chrome.
-3. [Register the desktop bridge](../../local-agent/docs/chrome.md#check-register-or-update) for the installed ID, enable the sharing method you want and [pair your Code client](../../local-agent/docs/chrome.md#pair-a-client-with-a-configured-desktop). Keep Chrome running and the desktop awake.
+- **Store release** — Choose **Install from Chrome Web Store** or use the [unlisted extension link](../../local-agent/docs/chrome.md). Review the permissions in desktop Chrome and confirm installation.
+- **Local development** — Follow the [Windows and macOS setup instructions](../../local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only.
+
+For either installation, [register the desktop bridge](../../local-agent/docs/chrome.md#check-register-or-update) for the installed ID, enable the sharing method you want and [pair your Code client](../../local-agent/docs/chrome.md#pair-a-client-with-a-configured-desktop). Keep Chrome running and the desktop awake.
 
 The web app cannot install extensions silently. For published builds, set `VITE_GAIA_CODE_CHROME_EXTENSION_ID` at build time or pass it as a Docker build argument. Only a 32-character Chrome ID using lowercase letters a through p enables the store link.
 

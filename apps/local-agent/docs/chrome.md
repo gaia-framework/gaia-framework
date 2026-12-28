@@ -1,6 +1,12 @@
 # Connect Chrome to a GAIA Code task
 
-**Developing without the Chrome Web Store?** [Load the extension unpacked](#install-a-development-build) on the Windows PC or Mac running Chrome. The prepared build supports chat and toolbar sharing while Store approval is pending. A phone, tablet or second computer only needs a paired GAIA Code client.
+Install the extension on the Windows PC or Mac where Chrome runs. A phone, tablet or second computer only needs a paired GAIA Code client.
+
+**Using the Store release?** Open [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) in your desktop Chrome profile. The listing is unlisted, so use the direct link. Check the publisher **Johnson Tech LLC**, review Chrome's permissions and confirm installation. Leave both sharing methods off until the bridge is ready.
+
+[Configure the server and desktop](#configure-the-server-and-desktop), then [register the native host](#check-register-or-update). For a single combined Store installation, use `gdmfihlgaffpcdicfglppceflbikpmhg` for both IDs. An existing unpacked build can have a different ID. Before switching, stop sharing, disable its chat listener and update the bridge registration. Verify that the installed ID matches the bridge before enabling chat.
+
+**Developing locally?** [Load the extension unpacked](#install-a-development-build) to test changes from your checkout. Use the ID shown by Chrome for that installation.
 
 Already have the extension and bridge? [Enable access and pair the client](#pair-a-client-with-a-configured-desktop), then [choose a tab in chat](#connect-from-a-task-message) or [share tabs manually](#share-one-or-more-tabs-from-the-toolbar).
 
