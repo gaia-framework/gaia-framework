@@ -1,3 +1,4 @@
+import { captureSelected, listenForChat } from './chat.js';
 import { interact } from './page.js';
 import { TabGroup } from './groups.js';
 
@@ -49,7 +50,13 @@ function stop(problem = false) {
   }
   cleanup = cleanup
     .then(async () => {
-      await chrome.offscreen.closeDocument().catch(() => {});
+      if (previous?.request && previous.attached) {
+        const target = { tabId: previous.current.tabId };
+        await bounded(chrome.debugger.sendCommand(target, 'Page.stopScreencast')).catch(() => {});
+        await chrome.debugger.detach(target).catch(() => {});
+      } else {
+        await chrome.offscreen.closeDocument().catch(() => {});
+      }
       await previous?.group.restore(previous.tabs).catch(() => {});
     })
     .catch(() => {});
@@ -124,7 +131,9 @@ async function respond(session, command) {
   }
   await check(entry);
   const { width, height } = frame;
-  const { jpeg } = await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, width, height }));
+  const jpeg = session.request
+    ? await bounded(captureSelected(entry.tabId, width, height))
+    : (await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, width, height }))).jpeg;
   await check(entry);
   if (!jpeg) throw new Error('Capture unavailable');
   if (entries.length > 1) {
@@ -141,24 +150,43 @@ async function begin(session, entry, first) {
   await check(entry);
   await run(entry, { op: 'read' });
   await check(entry);
-  if (first) {
-    if (await bounded(chrome.offscreen.hasDocument())) await bounded(chrome.offscreen.closeDocument());
+  if (session.request) {
+    const target = { tabId: entry.tabId };
+    await chrome.debugger.attach(target, '1.3');
+    session.attached = true;
     await check(entry);
+    // Chrome may stop producing frames for an occluded tab. Keep only the
+    // selected surface rendering. No screencast events are forwarded or saved.
     await bounded(
-      chrome.offscreen.createDocument({
-        url: 'capture.html',
-        reasons: ['USER_MEDIA'],
-        justification:
-          'Stream only the tabs explicitly shared with GAIA Code, even while another tab is active.',
+      chrome.debugger.sendCommand(target, 'Page.startScreencast', {
+        format: 'jpeg',
+        quality: 25,
+        maxWidth: 32,
+        maxHeight: 32,
+        everyNthFrame: 5,
       }),
     );
+    await check(entry);
+  } else {
+    if (first) {
+      if (await bounded(chrome.offscreen.hasDocument())) await bounded(chrome.offscreen.closeDocument());
+      await check(entry);
+      await bounded(
+        chrome.offscreen.createDocument({
+          url: 'capture.html',
+          reasons: ['USER_MEDIA'],
+          justification:
+            'Stream only the tabs explicitly shared with GAIA Code, even while another tab is active.',
+        }),
+      );
+    }
+    await check(entry);
+    const streamId = await bounded(chrome.tabCapture.getMediaStreamId({ targetTabId: entry.tabId }));
+    await check(entry);
+    const response = await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, streamId }));
+    if (!response?.ready) throw new Error('Could not capture this tab.');
+    await check(entry);
   }
-  await check(entry);
-  const streamId = await bounded(chrome.tabCapture.getMediaStreamId({ targetTabId: entry.tabId }));
-  await check(entry);
-  const response = await bounded(chrome.runtime.sendMessage({ to: 'capture', id: entry.id, streamId }));
-  if (!response?.ready) throw new Error('Could not capture this tab.');
-  await check(entry);
   await session.group.include(entry).catch(() => {});
   await check(entry);
   if (!first) {
@@ -177,7 +205,52 @@ async function begin(session, entry, first) {
       if (share === session) stop(true);
     });
   });
-  port.postMessage({ origin: entry.origin });
+  port.postMessage({ origin: entry.origin, ...(session.request ? { request: session.request } : {}) });
+}
+
+async function connectFromChat(tab, request) {
+  if (share) return false;
+  const entry = {
+    id: crypto.randomUUID(),
+    tabId: tab.id,
+    origin: new URL(tab.url).origin,
+    url: tab.url,
+    title: (tab.title || 'Shared tab').slice(0, 90),
+  };
+  const session = {
+    request,
+    group: new TabGroup(),
+    origin: entry.origin,
+    windowId: tab.windowId,
+    tabs: new Map([[tab.id, entry]]),
+    current: entry,
+    bound: true,
+  };
+  share = session;
+  badge('…', 'Connecting for this turn', tab.id);
+  cleanup = cleanup
+    .then(() => begin(session, entry, true))
+    .catch(() => {
+      if (share === session) stop(true);
+    });
+  await cleanup;
+  return share === session;
+}
+
+listenForChat(
+  connectFromChat,
+  () => {
+    if (share?.request) stop();
+  },
+  (id) => {
+    if (share?.request && share.current.tabId === id) stop();
+  },
+);
+
+if (chrome.debugger) {
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'install') void chrome.runtime.openOptionsPage();
+  });
 }
 
 chrome.action.onClicked.addListener((tab) => {

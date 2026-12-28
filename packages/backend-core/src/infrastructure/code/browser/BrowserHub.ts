@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
+import type { Selector } from './ChatTabs.js';
 import { BrowserSession } from './Session.js';
 import { targets, type Access, type Destination } from './Targets.js';
 import type { Command } from './Protocol.js';
@@ -33,12 +34,20 @@ export class BrowserHub {
     return session && session.key === key ? session : undefined;
   }
 
-  private async start(scope: string, access: Access, option: Destination, input: Input) {
+  private async start(
+    scope: string,
+    access: Access,
+    option: Destination,
+    input: Input,
+    signal?: AbortSignal,
+  ) {
     requireCode(!this.opening.has(scope) && !this.sessions.has(scope), 'A browser is already open.', 409);
     requireCode(this.sessions.size + this.opening.size < 12, 'Browser capacity reached.', 429);
     this.opening.add(scope);
     try {
+      signal?.throwIfAborted();
       await access.verify();
+      signal?.throwIfAborted();
       const driver = await option.open(input);
       const session = new BrowserSession(
         access.key,
@@ -47,6 +56,7 @@ export class BrowserHub {
         option.agent,
         access.verify,
         () => {
+          signal?.removeEventListener('abort', closeOnAbort);
           for (const [name, child] of this.sessions) {
             if (name.startsWith(session.id + '/')) void child.close();
           }
@@ -54,11 +64,17 @@ export class BrowserHub {
           this.grants.delete(scope);
         },
       );
+      const closeOnAbort = () => void session.close();
       this.sessions.set(scope, session);
       this.grants.set(scope, access);
       try {
         this.lifetime.throwIfAborted();
+        signal?.throwIfAborted();
+        // Own the session as soon as the driver opens. A cancelled tool may
+        // still be awaiting its first frame when the job finishes.
+        signal?.addEventListener('abort', closeOnAbort, { once: true });
         await access.verify();
+        signal?.throwIfAborted();
         return session;
       } catch (error) {
         await session.close();
@@ -66,6 +82,42 @@ export class BrowserHub {
       }
     } finally {
       this.opening.delete(scope);
+    }
+  }
+
+  async fromChat(access: Access, selector: Selector, signal: AbortSignal) {
+    const { desktop, task, grant } = access;
+    requireCode(
+      desktop && grant.agentDebug && grant.interactive && !task.routine,
+      'Chrome access is unavailable.',
+      403,
+    );
+    const session = await this.start(
+      task.id,
+      access,
+      {
+        target: {
+          id: 'chrome-chat',
+          kind: 'chrome',
+          label: 'Chrome · From chat',
+          hint: 'Access for this turn',
+        },
+        agent: true,
+        open: () => desktop.fromChat(access, selector, signal),
+      },
+      { op: 'open' },
+      signal,
+    );
+    try {
+      const view = await session.human({ op: 'read' }, 0);
+      signal.throwIfAborted();
+      await session.human({ op: 'release' }, view.version);
+      signal.throwIfAborted();
+      return session;
+    } catch (error) {
+      await session.close();
+      signal.throwIfAborted();
+      throw error;
     }
   }
 

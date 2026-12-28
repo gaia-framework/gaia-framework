@@ -22,7 +22,15 @@ export type Grant = {
     workspace?: boolean;
     origins?: string[];
     workers?: boolean;
-    chrome?: { id: string; label: string; owner: string; keyFile: string; origins: string[] }[];
+    chrome?: {
+      id: string;
+      label: string;
+      owner: string;
+      keyFile: string;
+      origins: string[];
+      allowSelectedHttps?: boolean;
+      allowTaskRequests?: boolean;
+    }[];
     computers?: string[];
   };
 };

@@ -5,6 +5,7 @@ import type {
   BrowserTarget,
   SharedBrowserView,
 } from '@gaia-framework/code-preview-client';
+import { forgetShare } from './chrome';
 
 // Preserve typing and wheel bursts only within one observed page. Route
 // changes, clicks and handoffs are barriers until the next frame arrives.
@@ -76,6 +77,8 @@ export function useBrowser(api: CodeClient, task: string) {
           available(result.targets);
           frame = result.session;
         } else if ('closed' in result) {
+          const used = frame?.targetId;
+          available((items) => forgetShare(items, used));
           frame = undefined;
           queue.length = 0;
         } else {
@@ -92,6 +95,12 @@ export function useBrowser(api: CodeClient, task: string) {
         halted = true;
         const status = (err as { status?: number }).status;
         report(fault(status));
+        if (status === 401 || status === 403) {
+          available(undefined);
+        } else if (status === 404 || status === 410 || (status === 409 && cmd.op === 'open')) {
+          const stale = frame?.targetId ?? cmd.targetId;
+          available((items) => forgetShare(items, stale));
+        }
         if ([401, 403, 404, 410].includes(status ?? 0)) {
           frame = undefined;
           show(undefined);

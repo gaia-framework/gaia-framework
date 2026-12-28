@@ -1,50 +1,130 @@
-# Connect Chrome to a task browser
+# Connect Chrome to a GAIA Code task
 
-The optional bridge runs alongside the Local Agent. A repository pairing alone gives no access to a desktop browser. The desktop user starts sharing from a specific tab and the paired client must separately approve any agent control.
+Use Chrome 116 or later on Windows or macOS. Install the extension in the profile where the pages are already open. A paired client, including a phone or tablet, can then use that desktop through the native bridge. Pairing by itself gives no access to Chrome.
 
-## Desktop setup
+| Choose | How control starts | Best for |
+| --- | --- | --- |
+| **Share this tab** | Click the extension on each tab, connect in Code, then choose **Give control** if needed. | Reviewing a group first or keeping control yourself |
+| **Connect from chat** | Opt in on the desktop, then send a direct `@chrome` instruction from a paired task. The instruction hands control to the agent for that turn. | Working with one open tab without switching to Chrome |
 
-Use Chrome 116 or later on Windows or macOS. For development, open `chrome://extensions`, enable developer mode, choose **Load unpacked** and select `apps/local-agent/browser/extension`. Copy the displayed extension ID. Install only reviewed builds. A signed distribution should pin a stable extension ID.
+The chat build also supports toolbar sharing. Start with the toolbar build if you do not need chat access. Both use the profile's existing sign-in state. Choose a dedicated test profile or **Private browser** in Code to keep personal browsing separate.
 
-Use the profile where the site is already open, or a dedicated Chrome profile. To avoid profile data on an external site, choose **Private browser** in GAIA Code instead. Never expose a remote debugging socket or copy profile directories.
+## Install a development build
 
-Configure a unique host entry in the target's `browser.chrome` list, as described in `docs/docs/architecture/code-task-browser.md`. Give the Code server and desktop separate protected copies of the same random 32-byte binary key. Keep keys outside source control and away from browser content. Limit read access to the relevant service identity and desktop user. On macOS the bridge installer requires no group or other permission bits.
+There is no public Chrome Web Store listing for these builds yet. Code can show setup instructions. You must load the reviewed build in Chrome and confirm its permissions yourself. Run all commands below from the framework root.
 
-Create the following local JSON file outside the repository. Replace every example value, including the absolute key path, the origin list and extension ID. The host value matches the server entry's ID.
+1. For toolbar sharing only, use the existing `apps/local-agent/browser/extension` folder. For chat access, build a separate copy in a new folder under an existing parent directory.
+
+   ```sh
+   node apps/local-agent/browser/native/prepare.mjs /absolute/path/gaia-chrome-chat
+   ```
+
+2. Open `chrome://extensions` in the intended profile, enable **Developer mode**, choose **Load unpacked** and select the appropriate folder. Keep that folder in place. The preparation command never overwrites an existing folder or registers a native host.
+3. Copy the extension ID. Pinning the extension is optional. The chat build opens **Chrome access** on first install. Choose **Copy ID** there or open **Details → Extension options** later. Leave **Connect from chat** off until the bridge and server are configured.
+
+The chat build adds Chrome's debugger, storage and alarm permissions on installation. It requests access to all HTTPS sites and HTTP pages on `127.0.0.1` only when you enable **Connect from chat**. A toolbar-only build needs neither debugger access nor persistent site permissions.
+
+## Configure the server and desktop
+
+Use the [task browser configuration guide](../../../docs/docs/architecture/code-task-browser.md) to configure an interactive target in the file named by `GAIA_CODE_CONFIG`. Use a new target ID when introducing a different policy so existing tasks retain their original grant. Pair an authorized user on that target. Set `agentDebug: true` on the target for agent control, including chat requests. This setting also permits debugger features.
+
+Add a unique desktop entry to the target's `browser.chrome` list. Its `owner` must be in the target's `users`. This example permits direct chat requests for a specific site and leaves tab discovery off.
+
+```json
+{
+  "id": "work-pc",
+  "label": "Work Chrome",
+  "owner": "developer-id",
+  "keyFile": "/private/gaia/work-pc.key",
+  "origins": ["https://example.com"],
+  "allowTaskRequests": true,
+  "allowSelectedHttps": false
+}
+```
+
+Give the server and desktop separate protected copies of the same random **32-byte binary key**. Keep these files outside the checkout, extension and client bundle. Restrict access to the service identity or desktop user. On macOS the desktop key must have no group or other permission bits.
+
+Create a local `bridge.json` outside the checkout. Replace the examples with the desktop's absolute key path, server endpoint, approved origins and actual extension IDs. Use escaped backslashes or forward slashes for Windows paths.
 
 ```json
 {
   "host": "work-pc",
   "endpoint": "https://gaia.example.org/api/v1/code/browser-bridge",
-  "keyFile": "/private/gaia/work-pc.key",
+  "keyFile": "C:/private/gaia/work-pc.key",
   "origins": ["https://example.com"],
-  "extensionId": "abcdefghijklmnopabcdefghijklmnop"
+  "extensionId": "abcdefghijklmnopabcdefghijklmnop",
+  "chatExtensionId": "abcdefghijklmnopabcdefghijklmnop",
+  "allowTaskRequests": true,
+  "allowSelectedHttps": false
 }
 ```
 
-Use HTTPS. Plain HTTP is accepted for a loopback fixture at `127.0.0.1`. Match each protocol, host and port exactly. No path or trailing slash belongs in a configured origin.
+- Match `host` to the server entry's `id`. Use HTTPS. HTTP is accepted only for loopback fixtures on `127.0.0.1`.
+- **Toolbar only** — use its ID for `extensionId`. Omit `chatExtensionId` and omit or disable `allowTaskRequests` on both sides.
+- **Chat build only** — use its ID for both `extensionId` and `chatExtensionId`. Enable `allowTaskRequests` on both sides.
+- **Adding chat alongside an existing toolbar installation** — retain the original `extensionId`, set `chatExtensionId` to the new build's ID and enable `allowTaskRequests` on both sides.
+- Both the desktop and server check `origins`. Use exact protocol, hostname and port with no path or trailing slash. A matching tab title or domain never expands the allowed origins.
+- **Optional discovery** — setting `allowSelectedHttps` to `true` on both sides permits any selected HTTPS origin, including toolbar shares, and enables `@chrome tabs` for chat. This is broader than an origin list. Keep `origins` as an array even if empty. HTTP loopback origins always need an explicit entry.
 
-From the framework root run the check with the correct local path and install for the current desktop user.
+### Check, register or update
+
+Check the local configuration first. This checks the inputs and key file without connecting to the server or writing a registration.
 
 ```sh
 node apps/local-agent/browser/native/register.mjs /absolute/path/bridge.json --check
+```
+
+For a new installation, register the host for the current desktop user.
+
+```sh
 node apps/local-agent/browser/native/register.mjs /absolute/path/bridge.json
 ```
 
-Registration writes a launcher and a native messaging manifest with one allowed extension origin. Keep the absolute Node executable and checkout location stable. Windows uses the current user's Chrome NativeMessagingHosts key for `org.gaiaframework.code.tab` and files under `%LOCALAPPDATA%\GAIA\Code\Tab`. macOS uses `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`. The installer refuses to overwrite an existing launcher or manifest.
+To update the allowed extension IDs on an existing installation, stop sharing, edit the same configuration file, run the check again and use the following command instead of a new installation.
 
-## Share and control
+```sh
+node apps/local-agent/browser/native/register.mjs /absolute/path/bridge.json --update
+```
 
-1. Use a normal window on an approved site. Click **GAIA Code · Share this tab** or use Ctrl+Shift+Y on Windows or Command+Shift+Y on Mac if Chrome assigned that shortcut.
-2. Before opening the connection in Code, repeat on other tabs in that window at the same origin. Up to eight explicitly chosen tabs share one connection. Each receives its own opaque selection ID and video-only stream. An existing group or pinned tab stays where it is. Group membership alone never grants access.
-3. Open **Browser** in the paired task, refresh destinations and select the desktop. The first connection fixes the list of tabs. Switching within GAIA changes its capture and input target without focusing Chrome. You can keep another tab active or minimize Chrome. Keep the desktop awake.
-4. Choose **Give control** only if all the selected pages can be sent to the model. Send the coding agent an instruction. The temporary group switches to an arrow label and identifies the selected position during handoff. The extension badge identifies the controlled tab. Chrome retains its own capture indicator. GAIA never rewrites a site's favicon or document title.
-5. Use **Take over** to retain the connection and regain control. Use **Stop** or invoke the extension again on a shared tab to release the entire set. Chrome keeps the pages open. Unmodified temporary grouping is removed. To change the set, stop first and explicitly select the new tabs.
+The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. For a new chat build, prepare a fresh folder, load it and verify the ID. If the ID changed, keep the existing primary ID while adding the new chat ID. Disable the old build and remove obsolete grants after switching. Avoid registering the same listener in multiple profiles.
 
-## Scope and recovery
+Windows stores the launcher and manifest under `%LOCALAPPDATA%\GAIA\Code\Tab` and uses `HKCU\Software\Google\Chrome\NativeMessagingHosts\org.gaiaframework.code.tab`. On macOS the files are in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`. A first installation refuses to overwrite an existing launcher or manifest.
 
-The extension operates on the selected top-level documents in an isolated script world. It exposes supported actions and a video frame, without microphone or tab audio. It cannot control browser chrome, OS dialogs or arbitrary other tabs. The connected browser uses the site's normal network and sign-in state. Do not share confidential pages. Visible sensitive fields are a reason to stop sharing, and no automatic detection covers every site. Navigation, a replaced or closed shared document, a lost capture or a broken native connection ends the share. Authenticate or perform sensitive actions yourself and share a safe page again.
+## Share one or more tabs from the toolbar
 
-The local process signs each request and verifies responses with a per-host key. The backend checks freshness, sequence, task, owner and allowed origin. It offers each command once. After a disconnect, inspect the page before retrying. Revoke a connection by stopping the share, removing its configured grant, rotating its key and uninstalling the extension and its matching user registration. Inspect paths before removing only files created by this installer.
+1. In a normal Chrome window, open an approved site and click the extension on the tab. Use Ctrl+Shift+Y on Windows or Command+Shift+Y on Mac if Chrome assigned the shortcut.
+2. Repeat for each additional tab **before connecting**. Choose up to eight fully loaded tabs in one window at the same origin. An existing group or pinned tab stays in place. Group membership alone never grants access.
+3. Open **Browser** in the paired task, refresh connections and choose the desktop. The first connection fixes the selected set. Switch between these tabs in Code without bringing Chrome forward. You can minimize Chrome. Keep the desktop awake.
+4. Review all selected tabs before choosing **Give control**. The agent may switch among them. An arrow on the extension badge marks the controlled tab. A temporary GAIA group can also show the selected position. Site titles and favicons stay unchanged.
+5. **Take over** returns control to you. **Stop** or clicking the extension on a shared tab releases the set and removes unmodified temporary grouping. The pages stay open. To change the set, stop and select the tabs again.
 
-Run `node --test apps/local-agent/browser/test/*.test.mjs` for gesture, document, group, cleanup and frame tests. In an isolated Chrome profile, share two synthetic tabs. Open a third without sharing it, ask the model to change a field on the second, check that the first and third are unchanged, then stop. Repeat minimized and verify that no transfer occurs after Stop.
+## Connect from a task message
+
+Enable **Connect from chat** in the extension options and accept Chrome's site access prompt. Keep exactly one approved desktop online for that user and target. Stop any existing task browser or Chrome share first.
+
+Start a new task or send a direct follow-up in an idle paired task. Put the selector at the beginning of the message. **Sending it authorizes control for that turn without a separate Give control step.** Routines, queued messages, page content and model output cannot initiate this handoff.
+
+| Example | Selection |
+| --- | --- |
+| `@chrome example.com Check the heading.` | One open tab matching the hostname or a subdomain. Use a bare hostname without a scheme, port or path. |
+| `@chrome "Field notes" Check the mobile layout.` | One tab with that case-insensitive phrase in the title. Use double quotes. |
+| `@chrome active Read the selected date.` | The active tab in the last focused normal Chrome window at lookup time. Use a title if the active tab could change. |
+| `@chrome tabs Find the calendar demo and check the date.` | Share eligible titles and site origins with the model so it can choose one tab. Requires the broader HTTPS policy above. |
+
+Direct matching happens in Chrome. If several pages match, use a more specific title. A named request does not send a list of unrelated tabs. **Only use `@chrome tabs` if it is safe to share the list.** The directory uses short-lived selection IDs and excludes URL paths, query strings and native tab IDs. Titles themselves can contain private information. The agent can select one returned tab within two minutes while its URL is unchanged. Listing alone does not attach a tab.
+
+The chat connection ends with the turn. Use **Take over** to interrupt agent control or **Stop** to close the browser sooner. To disable future requests, turn off **Connect from chat**. This clears the local preference and removes the optional site permissions. Stop any separate toolbar share as well.
+
+## Privacy and recovery
+
+- Only fully loaded, non-incognito web tabs are eligible. Browser controls, OS dialogs and other tabs remain outside the shared page. A toolbar share uses video-only tab capture. A chat share uses Chrome's debugger for screenshots of the selected page. Neither captures microphone or tab audio.
+- Visible content and screenshots sent to the model can be saved with the run. Stopping access preserves that history. Handle sign-in and sensitive actions yourself. Detection of sensitive fields cannot cover every site. Never expose a remote debugging socket or copy a profile directory.
+- Navigation, a changed URL, a closed or discarded tab, a lost capture or a disconnected host can end sharing. Check the page before retrying. The bridge signs sequenced requests, verifies replies and does not replay a delivered action.
+- If a connection fails, check the extension ID, native host registration, access switch, server grant, desktop clock and exact origin on both sides. A direct request waits up to 12 seconds for a desktop response. Reload the extension after a desktop configuration change, then start a fresh share.
+- To retire a desktop, stop its shares, disable chat, remove its server entry, rotate its key and remove the matching extension and user registration. Verify paths before deleting only files created for this installation.
+
+## Verify a setup
+
+Run `node --test apps/local-agent/browser/test/*.test.mjs` from the framework root. For a live check, use an isolated profile with synthetic pages. Share two same-origin tabs and leave a third unshared. Ask the agent to edit a field on the second tab while Chrome is minimized. Check that only the second tab changed and that **Stop** ends access.
+
+For chat, try a unique title, an ambiguous title and a disallowed site with the restricted policy. Verify that only the unique approved match connects. If discovery is enabled, request the test directory and select one tab. Disable chat, confirm Chrome removed the optional site grants and verify that a new request cannot connect.

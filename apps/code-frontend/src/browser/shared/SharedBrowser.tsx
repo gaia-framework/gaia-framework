@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FiArrowLeft,
   FiArrowRight,
@@ -18,7 +18,9 @@ import {
 import type { BrowserTarget, CodeClient, SharedBrowserView } from '@gaia-framework/code-preview-client';
 import { BrowserViewport } from '../BrowserViewport';
 import type { Viewport } from '../session';
+import { ChromeSetup } from './ChromeSetup';
 import { useBrowser } from './useBrowser';
+import { viewScope } from './viewScope';
 import './shared.css';
 
 type BrowserState = ReturnType<typeof useBrowser>;
@@ -33,7 +35,8 @@ function Launch({
 }: BrowserState & { dirty: boolean; ready: boolean }) {
   const [selected, select] = useState('');
   const [draft, set] = useState<Record<string, string>>({});
-  const target = targets?.find((item) => item.id === selected) ?? targets?.[0];
+  const [checked, markChecked] = useState(false);
+  const target = selected ? targets?.find((item) => item.id === selected) : targets?.[0];
   const address =
     target && (draft[target.id] ?? (target.kind === 'workspace' ? 'index.html' : target.origins?.[0]));
   const isProject = target?.kind === 'workspace';
@@ -53,15 +56,22 @@ function Launch({
     >
       <FiGlobe className="browser-symbol" aria-hidden />
       <h2>Open a browser</h2>
-      <p>
-        {target?.kind === 'computer'
-          ? 'Control an authorized private desktop. Only you can interact.'
-          : 'You start in control. Give the agent access when you’re ready.'}
-      </p>
+      {target && (
+        <p>
+          {target.kind === 'computer'
+            ? 'Control an authorized private desktop. Only you can interact.'
+            : 'You start in control. Give the agent access when you’re ready.'}
+        </p>
+      )}
       {!!targets?.length && (
         <label>
           Destination
-          <select value={target?.id} onChange={(e) => select(e.target.value)} disabled={!!busy}>
+          <select value={target?.id ?? ''} onChange={(e) => select(e.target.value)} disabled={!!busy}>
+            {!target && (
+              <option value="" disabled>
+                Choose a destination
+              </option>
+            )}
             {targets.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.label}
@@ -91,19 +101,48 @@ function Launch({
           )}
         </label>
       )}
-      <small>
-        {isProject && !ready
-          ? 'The project preview will be ready when this turn finishes.'
-          : isProject && dirty
-            ? 'Save your changes before opening a workspace snapshot.'
-            : target?.hint}
-      </small>
+      {target && (
+        <small>
+          {isProject && !ready
+            ? 'The project preview will be ready when this turn finishes.'
+            : isProject && dirty
+              ? 'Save your changes before opening a workspace snapshot.'
+              : target.hint}
+        </small>
+      )}
       {target ? (
         <button className="primary" disabled={disabled}>
           {busy === 'open' ? 'Opening…' : 'Open browser'} <FiChevronRight />
         </button>
       ) : (
-        <p role="status">{busy ? 'Checking destinations…' : 'No browsers available for this workspace.'}</p>
+        !error && (
+          <p role="status">
+            {busy
+              ? 'Checking destinations…'
+              : targets?.length
+                ? 'The previous destination is no longer available.'
+                : 'No browsers available for this workspace.'}
+          </p>
+        )
+      )}
+      <ChromeSetup
+        checked={checked && !error && !busy}
+        desktops={targets?.filter((item) => item.kind === 'chrome')}
+      />
+      {targets && !error && (
+        <button
+          className="shared-local"
+          type="button"
+          disabled={!!busy}
+          onClick={() => {
+            if (!send({ op: 'list' })) return;
+            // A refresh can reorder the list. Keep the destination the user saw.
+            if (target) select(target.id);
+            markChecked(true);
+          }}
+        >
+          <FiRefreshCw aria-hidden /> {busy === 'list' ? 'Refreshing…' : 'Refresh connections'}
+        </button>
       )}
     </form>
   );
@@ -149,8 +188,16 @@ function Address({ session, send }: { session: SharedBrowserView; send: BrowserS
   );
 }
 
-function Viewer({ session, error, send, targets, busy }: BrowserState & { session: SharedBrowserView }) {
-  const [confirm, ask] = useState(false);
+function Viewer({
+  session,
+  error,
+  send,
+  targets,
+  busy,
+  scope,
+}: BrowserState & { session: SharedBrowserView; scope: ReturnType<typeof viewScope> }) {
+  const [handoffPage, ask] = useState<string>();
+  const giveControl = useRef<HTMLButtonElement>(null);
   const [zoom, enlarge] = useState(false);
   const [viewport, resize] = useState<Viewport>();
   const measure = useCallback((next: Viewport) => {
@@ -159,7 +206,20 @@ function Viewer({ session, error, send, targets, busy }: BrowserState & { sessio
   const mine = session.controller === 'human';
   const supports = (op: string) => mine && !error && session.actions.includes(op);
   const blocked = !!busy || !!error;
-  const page = JSON.stringify([session.version, session.address, session.tabs.find((tab) => tab.active)?.id]);
+  const { activeTab, page } = scope;
+  const confirm = handoffPage === page && supports('release') && session.agentAllowed;
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A remote tab switch can select a tab outside a compact pane. Reveal
+    // it horizontally, without focusing it or scrolling the conversation.
+    const strip = tabStrip.current;
+    const current = strip?.querySelector('[aria-pressed="true"]');
+    if (!strip || !current) return;
+    const { left, right } = current.getBoundingClientRect();
+    const area = strip.getBoundingClientRect();
+    if (left < area.left) strip.scrollLeft += left - area.left;
+    else if (right > area.right) strip.scrollLeft += right - area.right;
+  }, [activeTab, session.tabs.length]);
   const canResize = supports('resize') && !zoom && !blocked && !confirm;
   useEffect(() => {
     if (
@@ -189,8 +249,14 @@ function Viewer({ session, error, send, targets, busy }: BrowserState & { sessio
             Take over
           </button>
         )}
-        {supports('release') && session.agentAllowed && !confirm && (
-          <button type="button" disabled={blocked} onClick={() => ask(true)}>
+        {supports('release') && session.agentAllowed && (
+          <button
+            type="button"
+            ref={giveControl}
+            aria-expanded={confirm}
+            disabled={blocked}
+            onClick={() => ask(confirm ? undefined : page)}
+          >
             <FiMousePointer /> Give control
           </button>
         )}
@@ -205,46 +271,80 @@ function Viewer({ session, error, send, targets, busy }: BrowserState & { sessio
           <FiSquare /> Stop
         </button>
       </div>
-      {confirm && mine && !error && (
-        <div className="shared-consent" role="group" aria-label="Give control to agent">
+      {confirm && (
+        <div
+          className="shared-consent"
+          role="group"
+          aria-label="Give control to agent"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              ask(undefined);
+              giveControl.current?.focus();
+            }
+          }}
+        >
           <strong>Share this browser with the agent?</strong>
           <p>
             The agent can interact with this page on your next turn. Page content and screenshots can be sent
             to your model and saved in the run.
             {session.kind === 'chrome' &&
-              ' All explicitly shared tabs stay available when you switch tabs or minimize Chrome.'}{' '}
+              ' All shared tabs stay available when you switch tabs or minimize Chrome.'}{' '}
             Keep passwords and sensitive actions under your control.
           </p>
+          {session.kind === 'chrome' && (
+            <ul aria-label="Tabs shared with the agent">
+              {session.tabs.map((tab) => (
+                <li key={tab.id}>{tab.title || 'Untitled tab'}</li>
+              ))}
+            </ul>
+          )}
           <div>
-            <button onClick={() => ask(false)}>Cancel</button>
+            <button
+              autoFocus
+              onClick={() => {
+                ask(undefined);
+                giveControl.current?.focus();
+              }}
+            >
+              Cancel
+            </button>
             <button
               className="primary"
               disabled={blocked}
               onClick={() => {
-                ask(false);
+                ask(undefined);
                 send({ op: 'release' });
               }}
             >
-              <FiCheck /> Give control
+              <FiCheck aria-hidden /> Confirm handoff
             </button>
           </div>
         </div>
       )}
       {session.tabs.length > 1 && (
-        <div className="shared-tabs" inert={blocked || confirm}>
+        <div
+          ref={tabStrip}
+          className="shared-tabs"
+          role="group"
+          aria-label="Browser tabs"
+          inert={!!error || confirm}
+        >
           {session.tabs.map((tab) => (
             <div key={tab.id}>
               <button
                 disabled={!supports('selectTab')}
+                aria-disabled={!!busy || !supports('selectTab')}
                 title={tab.title}
                 aria-pressed={tab.active}
-                onClick={() => send({ op: 'selectTab', tabId: tab.id })}
+                onClick={() => !busy && !tab.active && send({ op: 'selectTab', tabId: tab.id })}
               >
-                {tab.title}
+                {tab.title || 'Untitled tab'}
               </button>
               {supports('closeTab') && (
                 <button
-                  aria-label={'Close ' + tab.title}
+                  aria-label={'Close ' + (tab.title || 'untitled tab')}
+                  disabled={!!busy}
                   onClick={() => send({ op: 'closeTab', tabId: tab.id })}
                 >
                   <FiX />
@@ -293,7 +393,7 @@ function Viewer({ session, error, send, targets, busy }: BrowserState & { sessio
         error={error}
         retry={() => send({ op: 'list' })}
         actualSize={zoom}
-        running={supports('click')}
+        running={supports('click') && !confirm}
         enhanced={supports('text')}
         shared
         interact={({ operation, ...rest }) => send({ op: operation, ...rest })}
@@ -328,15 +428,16 @@ interface Props {
 
 export function SharedBrowser({ api, task, dirty, ready, refresh, localPreview }: Props) {
   const state = useBrowser(api, task);
-  const id = state.session?.id;
+  const scope = state.session && viewScope(state.session);
+  const id = scope?.viewer;
   const controller = state.session?.controller;
   useEffect(() => {
     if (state.targets) refresh();
   }, [id, controller, refresh, state.targets]);
   return (
     <div className="live-browser shared-browser">
-      {state.session ? (
-        <Viewer {...state} session={state.session} key={state.session.id + ':' + state.session.version} />
+      {state.session && scope ? (
+        <Viewer {...state} session={state.session} key={scope.viewer} scope={scope} />
       ) : (
         <>
           {state.error && (
@@ -345,15 +446,6 @@ export function SharedBrowser({ api, task, dirty, ready, refresh, localPreview }
             </div>
           )}
           <Launch {...state} ready={ready} dirty={dirty} />
-          {state.targets && !state.error && (
-            <button
-              className="shared-local"
-              disabled={!!state.busy}
-              onClick={() => state.send({ op: 'list' })}
-            >
-              <FiRefreshCw /> Refresh connections
-            </button>
-          )}
           {localPreview && (
             <button className="shared-local" onClick={localPreview}>
               Open standalone app preview

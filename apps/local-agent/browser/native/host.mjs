@@ -1,14 +1,18 @@
-// Native messaging host. Chrome starts one process per explicit tab share.
+// Native messaging host. Each share and the opt-in request listener use distinct ports.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 
 const config = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const { host, endpoint, keyFile, extensionId } = config;
+const chatClient =
+  config.allowTaskRequests === true &&
+  /^[a-p]{32}$/.test(config.chatExtensionId) &&
+  process.argv[3] === 'chrome-extension://' + config.chatExtensionId + '/';
 const url = new URL(endpoint);
 if (
   !/^[a-p]{32}$/.test(extensionId) ||
-  process.argv[3] !== 'chrome-extension://' + extensionId + '/' ||
+  (!chatClient && process.argv[3] !== 'chrome-extension://' + extensionId + '/') ||
   !/^[a-z0-9_-]{1,64}$/i.test(host) ||
   url.username ||
   url.password ||
@@ -58,16 +62,34 @@ process.stdin.on('end', () => {
   ended = true;
 });
 
-async function poll(origin, reply, end = false) {
-  const body = JSON.stringify({ id, at: Date.now(), sequence: ++sequence, origin, reply, end });
-  const response = await fetch(url, {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(6000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ host, body, signature: sign('request', body).toString('hex') }),
-  });
-  if (!response.ok) throw new Error('Share rejected');
+// Retry only an explicitly refused initial registration. Never retry after a
+// transport error, or replay a delivered command or a response to one.
+async function postPacket(body, first) {
+  const waits = first ? [250, 500, 1000, 2000] : [];
+  for (const wait of [...waits, 0]) {
+    const response = await fetch(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (response.ok) return response;
+    await response.body?.cancel();
+    if (!wait || response.status !== 409 || ended) break;
+    await pause(wait);
+    process.stdin.read(0);
+    if (ended) break;
+  }
+  throw new Error('Share rejected');
+}
+
+async function poll(origin, reply, end = false, extra = {}) {
+  const body = JSON.stringify({ id, at: Date.now(), sequence: ++sequence, origin, reply, end, ...extra });
+  const response = await postPacket(
+    JSON.stringify({ host, body, signature: sign('request', body).toString('hex') }),
+    sequence === 1 && !end,
+  );
   const signed = await response.json();
   if (!timingSafeEqual(sign('response', signed.body), Buffer.from(signed.signature, 'hex')))
     throw new Error('Invalid reply');
@@ -76,14 +98,60 @@ async function poll(origin, reply, end = false) {
   return value;
 }
 
+// Idle connections advertise availability only. The desktop answers a
+// specific, time-bounded request. A directory requires an explicit list request.
+async function listen() {
+  let failure;
+  while (!ended) {
+    const { lookup } = await poll(undefined, undefined, false, { listen: true, ...failure });
+    failure = undefined;
+    if (lookup) {
+      // Apply the intersection of both grants before the extension reads any page.
+      const allowSelectedHttps = lookup.allowSelectedHttps === true && config.allowSelectedHttps === true;
+      const allowed = (value, policy) =>
+        policy.origins.includes(value) ||
+        (policy.allowSelectedHttps === true && value.startsWith('https://'));
+      const origins = [...new Set([...lookup.origins, ...config.origins])].filter(
+        (value) => allowed(value, lookup) && allowed(value, config),
+      );
+      send({ lookup: { ...lookup, allowSelectedHttps, origins } });
+      const next = await input.next();
+      if (next.done || next.value.id !== lookup.id) break;
+      if (lookup.selector.list && config.allowSelectedHttps === true && Array.isArray(next.value.items)) {
+        const items = next.value.items.filter(
+          ({ site }) => new URL(site).protocol === 'https:' || config.origins.includes(site),
+        );
+        failure = { result: { id: lookup.id, items } };
+      } else if (lookup.selector.list || next.value.failed) {
+        failure = { failed: lookup.id, ambiguous: !!next.value.ambiguous };
+      }
+    }
+    process.stdin.read(0);
+    await pause(failure ? 0 : 2500);
+  }
+}
+
 async function share() {
-  const { origin } = (await input.next()).value;
-  if (!config.origins.includes(origin) || new URL(origin).origin !== origin) return;
+  const { origin, listen: listening, request } = (await input.next()).value;
+  if (listening) return chatClient ? listen() : undefined;
+  if (request && !chatClient) return;
+  const site = new URL(origin);
+  if (site.origin !== origin) return;
+  const https = site.protocol === 'https:';
+  if (!https && !(site.protocol === 'http:' && site.hostname === '127.0.0.1')) return;
+  if (!(https && config.allowSelectedHttps === true) && !config.origins.includes(origin)) return;
   let reply;
   let previous;
+  let registered = false;
   try {
     while (!ended) {
-      const { command, stop, controller } = await poll(origin, reply);
+      const { command, stop, controller } = await poll(
+        origin,
+        reply,
+        false,
+        sequence === 0 ? { request } : {},
+      );
+      registered = true;
       if (stop) {
         send({ stopped: true });
         return;
@@ -107,7 +175,9 @@ async function share() {
       }
     }
   } finally {
-    await poll(origin, undefined, true).catch(() => {});
+    if (registered) {
+      await poll(origin, undefined, true).catch(() => {});
+    }
   }
 }
 

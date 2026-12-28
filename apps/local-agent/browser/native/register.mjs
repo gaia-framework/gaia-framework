@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFile, mkdir, writeFile, stat } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, stat, rename, lstat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,9 @@ async function install() {
   if (!windows && !mac) throw new Error('Use a Windows or macOS desktop.');
   if (!process.argv[2]) throw new Error('Specify a local bridge configuration file.');
   const file = resolve(process.argv[2]);
-  const { extensionId, keyFile, endpoint, host, origins } = JSON.parse(await readFile(file, 'utf8'));
+  const configFile = JSON.parse(await readFile(file, 'utf8'));
+  const { extensionId, keyFile, endpoint, host, origins } = configFile;
+  const { chatExtensionId } = configFile;
   const url = new URL(endpoint);
   const valid = (value) => {
     const parsed = new URL(value);
@@ -20,6 +22,7 @@ async function install() {
   };
   if (
     !/^[a-p]{32}$/.test(extensionId) ||
+    (configFile.allowTaskRequests === true && !/^[a-p]{32}$/.test(chatExtensionId)) ||
     !/^[a-z0-9_-]{1,64}$/i.test(host) ||
     !valid(endpoint) ||
     url.username ||
@@ -28,7 +31,7 @@ async function install() {
     url.hash ||
     !url.pathname.endsWith('/code/browser-bridge') ||
     !Array.isArray(origins) ||
-    !origins.length ||
+    (!origins.length && configFile.allowSelectedHttps !== true) ||
     origins.some((value) => !valid(value) || new URL(value).origin !== value)
   ) {
     throw new Error('Check the extension ID, host, allowed origins and bridge URL.');
@@ -54,7 +57,12 @@ async function install() {
     description: 'GAIA Code shared tab',
     path: launcher,
     type: 'stdio',
-    allowed_origins: ['chrome-extension://' + extensionId + '/'],
+    allowed_origins: [
+      ...new Set([
+        'chrome-extension://' + extensionId + '/',
+        ...(configFile.allowTaskRequests === true ? ['chrome-extension://' + chatExtensionId + '/'] : []),
+      ]),
+    ],
   };
 
   if (process.argv[3] === '--check') {
@@ -76,6 +84,32 @@ async function install() {
     if (current && !current.trimEnd().endsWith(manifest)) throw new Error('A different host is registered.');
   }
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  // Update only an installation pointing at this exact executable, checkout
+  // and configuration file. Do not substitute a different native launcher.
+  if (process.argv[3] === '--update') {
+    const prior = JSON.parse(await readFile(manifest, 'utf8'));
+    if (
+      !(await lstat(launcher)).isFile() ||
+      !(await lstat(manifest)).isFile() ||
+      (await readFile(launcher, 'utf8')) !== script ||
+      prior.name !== name ||
+      prior.path !== launcher ||
+      prior.type !== 'stdio' ||
+      !prior.allowed_origins?.includes(config.allowed_origins[0])
+    ) {
+      throw new Error('The existing registration belongs to a different installation.');
+    }
+    const temporary = manifest + '.' + process.pid + '.tmp';
+    await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
+    try {
+      await rename(temporary, manifest);
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+    console.log('Updated allowed extensions for the current installation.');
+    return;
+  }
+
   await writeFile(launcher, script, { mode: 0o700, flag: 'wx' });
   await writeFile(manifest, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
   if (windows) execFileSync(registry, ['add', location, '/ve', '/t', 'REG_SZ', '/d', manifest, '/f']);

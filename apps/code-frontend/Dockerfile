@@ -25,6 +25,7 @@ COPY packages/core-sdk/src packages/core-sdk/src
 COPY apps/code-frontend/index.html apps/code-frontend/tsconfig.json apps/code-frontend/vite.config.ts apps/code-frontend/
 COPY apps/code-frontend/src apps/code-frontend/src
 ARG VITE_GAIA_ASSISTANT_ORIGIN
+ARG VITE_GAIA_CODE_CHROME_EXTENSION_ID
 RUN node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/core-sdk build && \
     node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/code-frontend build
 

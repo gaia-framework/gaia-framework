@@ -15,14 +15,28 @@ Choose **Destination**, review what will open and select **Open browser**. You s
 
 For the original **Run app** workflow, choose **Open standalone app preview** where offered. That preview uses the temporary terminal session. See [Running a standalone web app](../README.md#running-a-standalone-web-app).
 
+### Connect Chrome on your desktop
+
+Expand **Connect Chrome** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open.
+
+1. If your deployment shows **Install from Chrome Web Store**, open it and confirm installation in Chrome. For a local build, run `node apps/local-agent/browser/native/prepare.mjs <new-folder>` from the framework root and follow the prompts. For manual sharing only, you can use `apps/local-agent/browser/extension`.
+2. For an unpacked build choose **Copy extensions address**, paste `chrome://extensions` in Chrome, enable **Developer mode** and choose **Load unpacked**. Select the extension folder and pin GAIA Code to the toolbar.
+3. Follow the [desktop bridge setup](../../local-agent/docs/chrome.md) to register the extension ID and pair this desktop with the server. Keep the desktop awake.
+
+The web app cannot install extensions silently. For published builds, set `VITE_GAIA_CODE_CHROME_EXTENSION_ID` at build time or pass it as a Docker build argument. Only a 32-character Chrome ID using lowercase letters a through p enables the store link.
+
 ### Share one or more Chrome tabs
 
-1. On the desktop, open an approved site and use **GAIA Code · Share this tab**. Repeat on each additional tab before connecting in Code. Select up to eight tabs with the same protocol, host and port in one window. Chrome's existing tab groups do not select other tabs for you.
+1. On the desktop, open an approved site and click GAIA Code in the toolbar. Repeat on each additional tab before connecting in Code. If available, use Ctrl+Shift+Y on Windows or Command+Shift+Y on Mac. Select up to eight tabs with the same protocol, host and port in one window. Chrome's existing tab groups do not select other tabs for you.
 2. In Code, select **Refresh connections**, choose the desktop and open it. The browser strip shows the approved tabs when there is more than one. Choose a tab to change the view and input destination without bringing Chrome to the foreground.
 3. Review **all** selected tabs before giving control. They remain shared when you switch tabs or minimize Chrome. The agent can select any shared tab. Code cannot add or close desktop tabs.
 4. To change the set, choose **Stop** or stop sharing from the extension, then select the new set. Navigation, closing a shared tab or losing the capture may also end the connection.
 
-The desktop must stay awake. For installation and pairing details see [Connect Chrome to a task browser](../../local-agent/docs/chrome.md).
+### Choose a tab in chat
+
+If your desktop and server support it, enable **Connect from chat** in the extension options. In an interactive paired task, start your message with `@chrome youtube.com` or `@chrome "title phrase"` followed by instructions. For example, `@chrome "Calendar demo" Check which day is selected.` This grants control of the matching tab for that turn. Review the tab for sensitive information first. Use the toolbar if you want to review a group before giving control.
+
+To let the agent choose a page, use `@chrome tabs` followed by instructions. This shares eligible site names and tab titles with the model. Give a specific site or title instead if you prefer to keep the rest of the list private.
 
 ### Connect a Computer
 
@@ -64,5 +78,7 @@ The host normally closes a task browser after 30 minutes without activity. Visib
 `src/browser/shared/SharedBrowser.tsx` renders the launcher, controls and event history. `useBrowser.ts` serializes commands, checks the session version and polls the visible view about every 1.4 seconds. It clears pending input on errors and cancels client work on unmount. The shared [BrowserViewport](../src/browser/BrowserViewport.tsx) maps pointer coordinates and handles keyboard, touch and sizing.
 
 Run `yarn test` in `apps/code-frontend` for the client regression suite. For shared sessions, also check both themes and a narrow pane against a disposable host. Switch tabs while typing, cancel a handoff, take over during a turn, interrupt a click and verify that the refreshed page shows at most one action. Test two shared Chrome tabs and leave a third unshared. Verify that a second pairing cannot operate the first device's view.
+
+Use the keyboard to select a second tab at the same address. A successful human tab switch increments the session version. Focus should stay on that tab while the page input clears. Open the handoff prompt and send a newer version of the page from the host. The old prompt should close without granting control.
 
 See [Task browser architecture](../../../docs/docs/architecture/code-task-browser.md) for host setup, API fields, limits and backend tests.

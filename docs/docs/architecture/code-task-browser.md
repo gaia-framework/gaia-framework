@@ -57,9 +57,26 @@ Each session uses a fresh Chromium context. Its pages can share site data within
 
 Configure a unique host ID, a permitted owner from the target's `users`, the host's own origin list and a protected file containing a random **32-byte binary key**. Give the native bridge a separate protected copy. Keep keys outside the checkout, extension and client bundle. The desktop setup guide is in `apps/local-agent/docs/chrome.md`.
 
-The extension user selects each tab separately, in one Chrome window at the same approved origin. A group or pinned tab does not grant access to its neighbors. Up to eight tabs can be selected before Code opens the share. The first capture fixes their opaque IDs and order. With multiple tabs the driver advertises `selectTab`. It cannot create or close Chrome tabs. A changed set requires a new share.
+With toolbar sharing the user selects each tab separately, in one Chrome window at the same approved origin. A group or pinned tab does not grant access to its neighbors. Up to eight tabs can be selected before Code opens the share. The first capture fixes their opaque IDs and order. With multiple tabs the driver advertises `selectTab`. It cannot create or close Chrome tabs. A changed set requires a new share.
 
 The desktop bridge polls `POST /code/browser-bridge` with signed, sequenced messages. The host verifies the owner, origin, freshness and session identity. Each input is offered once. A share binds to one task. Switching desktop tabs or minimizing Chrome leaves the approved tabs shared. Use **Stop** in Code or stop sharing in the extension to end access to the whole set. The underlying tabs and their signed-in state remain on the desktop.
+
+#### Optional connection from chat
+
+The **Connect from chat** build includes the same toolbar controls. It starts with chat access off. Follow the [desktop setup guide](../../../apps/local-agent/docs/chrome.md) to prepare the extension and register its ID. This build uses Chrome's debugger permission to capture only the selected viewport. It keeps that tab rendering while it is hidden, detaches at the end of the turn and does not forward screencast events to the server.
+
+Set `allowTaskRequests: true` on the target's individual Chrome entry and on the native host. The target also requires `interactive` and `agentDebug`. Both policies must approve the requested origin. Setting `allowSelectedHttps: true` on both sides permits all eligible HTTPS sites and enables directory requests. Plain HTTP is limited to explicitly listed loopback origins. Keep the narrower origin list on shared hosts.
+
+| Direct request | Information exposed to the task |
+| --- | --- |
+| `@chrome youtube.com Check the page title` | One eligible tab at that domain or a subdomain. A non-unique match requires a more specific title. |
+| `@chrome "Release notes" Summarize the visible text` | One open tab with that title fragment, matched locally. |
+| `@chrome active Read the page heading` | The active tab in the last focused normal Chrome window. |
+| `@chrome tabs Find the Field notes tab and report its status` | Eligible titles and origins. The agent can select a single tab using a temporary opaque identifier. |
+
+The request must come directly from a paired user in a new task or direct turn. A queued message, steering note, routine, page or tool output cannot initiate a connection. The authenticated listener advertises availability without supplying browsing history. List identifiers are valid for at most two minutes and stop working if the page URL changes. The server checks the requesting actor, device and active task. Treat tab titles, page text and screenshots as untrusted. The model can see returned observations and they can be retained with the run.
+
+A desktop can serve one active share. If the previous bridge is still closing, the native host retries only the initial signed registration after a confirmed HTTP 409. It never replays input, or retries a request whose delivery is uncertain. Stop, revoked permissions, browser navigation, or a completed model turn releases the chat connection. A manual toolbar share follows its own lifecycle.
 
 ### Paired Computer
 

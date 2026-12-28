@@ -15,6 +15,53 @@ import {
   viewportOf,
   type BrowserView,
 } from '../src/browser/session.ts';
+import { chromeListing, forgetShare } from '../src/browser/shared/chrome.ts';
+import { viewScope } from '../src/browser/shared/viewScope.ts';
+
+test('a tab change preserves the viewer but invalidates page drafts and handoff consent', () => {
+  const first = {
+    id: 'share',
+    version: 1,
+    address: 'https://example.org',
+    tabs: [
+      { id: 'a', title: 'Calendar', active: true },
+      { id: 'b', title: 'Calendar', active: false },
+    ],
+  };
+  const switched = {
+    ...first,
+    version: 2,
+    tabs: first.tabs.map((tab) => ({ ...tab, active: tab.id === 'b' })),
+  };
+  const before = viewScope(first);
+  const after = viewScope(switched);
+  assert.equal(before.viewer, after.viewer);
+  assert.equal(after.activeTab, 'b');
+  assert.notEqual(before.page, after.page);
+  assert.notEqual(before.page, viewScope({ ...first, version: 2 }).page);
+  assert.notEqual(before.page, viewScope({ ...switched, version: 1 }).page);
+  assert.notEqual(before.viewer, viewScope({ ...first, id: 'next' }).viewer);
+});
+
+test('only a configured Chrome extension ID produces a Web Store link', () => {
+  const id = 'abcdefghijklmnop'.repeat(2);
+  assert.equal(chromeListing(id), 'https://chromewebstore.google.com/detail/' + id);
+  for (const invalid of [undefined, '', id + 'q', id.toUpperCase(), id.slice(1), 'q'.repeat(32), id + '/x']) {
+    assert.equal(chromeListing(invalid), undefined);
+  }
+});
+
+test('closing one Chrome share removes only the consumed destination', () => {
+  const project = { id: 'workspace', label: 'Preview', kind: 'workspace' } as const;
+  const chrome = { id: 'paired', label: 'Desktop', kind: 'chrome' } as const;
+  const other = { ...chrome, id: 'second' };
+  const targets = [chrome, project, other];
+  assert.deepEqual(forgetShare(targets, chrome.id), [project, other]);
+  assert.equal(forgetShare(targets, project.id), targets);
+  assert.equal(forgetShare(targets, 'unknown'), targets);
+  assert.deepEqual(forgetShare([chrome], chrome.id), []);
+  assert.equal(forgetShare(undefined, chrome.id), undefined);
+});
 
 type Request = Parameters<CodeClient['shell']>[1];
 

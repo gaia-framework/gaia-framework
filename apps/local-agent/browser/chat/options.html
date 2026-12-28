@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Chrome access · GAIA Code</title>
+    <link rel="stylesheet" href="options.css" />
+    <script src="options.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg
+          viewBox="0 0 256 256"
+          width="32"
+          height="32"
+          aria-hidden="true"
+          fill="none"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="10"
+        >
+          <path
+            stroke="#20c9df"
+            d="M128 20v51c0 22-13 41-30 57M128 71c0 22 13 41 30 57M91 58v18c0 22-17 36-39 36H34M165 58v18c0 22 17 36 39 36h18"
+          />
+          <path
+            stroke="#7967f2"
+            d="M128 236v-51c0-22-13-41-30-57M128 185c0-22 13-41 30-57M91 198v-18c0-22-17-36-39-36H34M165 198v-18c0-22 17-36 39-36h18"
+          />
+        </svg>
+        GAIA Code
+      </header>
+      <h1>Chrome access</h1>
+      <p>Choose how a paired task can use tabs in this Chrome profile.</p>
+
+      <section class="panel" aria-labelledby="chat-title">
+        <div class="row">
+          <h2 id="chat-title">Connect from chat</h2>
+          <button
+            id="connect"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            disabled
+            aria-labelledby="chat-title"
+            aria-describedby="scope permissions"
+          >
+            <span id="state" aria-hidden="true">Off</span>
+            <span class="track" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p id="scope">
+          Send <code>@chrome</code> with a site or tab title to give the agent control of one matching tab for
+          one turn. Your desktop bridge and server must allow the site.
+        </p>
+        <div class="notice">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
+          </svg>
+          <p id="permissions">
+            Chrome requires access to all HTTPS sites and local pages at 127.0.0.1. GAIA uses Chrome’s
+            debugger on the selected tab. The model may receive its contents and screenshots, which may be
+            saved with the run. Requesting the tab list also shares tab titles and sites with your paired
+            task.
+          </p>
+        </div>
+        <p id="status" role="status"></p>
+      </section>
+
+      <section aria-labelledby="examples">
+        <h2 id="examples">Choose a tab</h2>
+        <p>In a paired GAIA Code task, name an open site or quote a distinctive part of the tab title.</p>
+        <div class="examples">
+          <code><b>@chrome</b> youtube.com Summarize the visible results.</code>
+          <code><b>@chrome</b> "Field notes" Check the mobile layout.</code>
+          <code><b>@chrome</b> active Summarize the page in front.</code>
+          <code><b>@chrome</b> tabs List open tab titles and sites.</code>
+        </div>
+        <p class="caption">
+          To share manually, click the extension in each tab before connecting. Stop sharing in Chrome or GAIA
+          Code when you’re done.
+        </p>
+      </section>
+
+      <section class="bridge" aria-labelledby="bridge-title">
+        <h2 id="bridge-title">Desktop bridge</h2>
+        <p>Use this ID as <code>chatExtensionId</code> when registering the native host on your Mac or PC.</p>
+        <div class="row identity">
+          <code id="extension-id"></code>
+          <button type="button" id="copy" aria-label="Copy extension ID">Copy ID</button>
+        </div>
+        <p id="copy-status" role="status"></p>
+      </section>
+    </main>
+  </body>
+</html>

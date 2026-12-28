@@ -183,6 +183,8 @@ export class BrowserSession {
       this.version++;
       this.controller = 'agent';
       this.driver.control?.('agent');
+      // Handoff can synchronously trigger cancellation and release the frame.
+      requireCode(!this.closed, 'Browser session ended.', 410);
       this.record('Shared with the coding agent', 'human');
     }
     if (!readOnly) this.record(labels[op] ?? 'Used browser');

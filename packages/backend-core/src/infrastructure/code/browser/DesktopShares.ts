@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { CodeError, field, requireCode, type Grant } from '../../../modules/code/domain/Session.js';
+import { ChatTabs, type Selector, type TabInfo } from './ChatTabs.js';
 import type { BrowserDriver, Command, Frame } from './Protocol.js';
 import type { Access, Destination } from './Targets.js';
 
@@ -17,6 +18,7 @@ type Share = {
   seen: number;
   sequence: number;
   task?: string;
+  request?: string;
   controller?: 'human' | 'agent';
   delivery?: Delivery;
   ending?: boolean;
@@ -25,6 +27,18 @@ type Share = {
 
 function authenticate(key: Buffer, message: string) {
   return createHmac('sha256', key).update(message).digest();
+}
+
+function permits(connection: Connection, origin: string) {
+  if (!URL.canParse(origin)) return false;
+  const site = new URL(origin);
+  if (site.origin !== origin) return false;
+  const https = site.protocol === 'https:';
+  const fixture = site.protocol === 'http:' && site.hostname === '127.0.0.1';
+  return (
+    (https && connection.allowSelectedHttps === true) ||
+    ((https || fixture) && Array.isArray(connection.origins) && connection.origins.includes(origin))
+  );
 }
 
 function observation(raw: Frame, origin: string): Frame {
@@ -94,8 +108,9 @@ function observation(raw: Frame, origin: string): Frame {
 }
 
 // Each host has an independent random key provisioned outside the extension.
-// A task can only bind to a share initiated in that desktop's current tab.
+// A task can bind a toolbar share or accept its own one-time chat request.
 export class DesktopShares {
+  private readonly chat: ChatTabs;
   private readonly live = new Map<string, Share>();
   private readonly retired = new Map<string, number>();
 
@@ -103,6 +118,7 @@ export class DesktopShares {
     private readonly grants: () => Grant[],
     lifetime: AbortSignal,
   ) {
+    this.chat = new ChatTabs(lifetime);
     lifetime.addEventListener(
       'abort',
       () => {
@@ -142,18 +158,56 @@ export class DesktopShares {
       403,
     );
 
-    const { id, sequence, at, origin, reply, end } = JSON.parse(payload);
+    const { id, sequence, at, origin, reply, end, listen, failed, ambiguous, request, result } =
+      JSON.parse(payload);
     requireCode(
       typeof id === 'string' &&
         /^[a-f0-9-]{36}$/.test(id) &&
         Number.isSafeInteger(at) &&
         Math.abs(at - Date.now()) <= 30000 &&
         Number.isSafeInteger(sequence) &&
-        typeof origin === 'string' &&
-        connection.origins.includes(origin),
+        sequence > 0,
       'Invalid share.',
       403,
     );
+    if (listen === true) {
+      requireCode(
+        connection.allowTaskRequests === true && !origin && !reply && !end,
+        'Chat connection disabled.',
+        403,
+      );
+      if (result) {
+        requireCode(
+          connection.allowSelectedHttps === true &&
+            Array.isArray(result.items) &&
+            result.items.every(
+              (item: TabInfo) =>
+                item &&
+                typeof item.id === 'string' &&
+                /^[a-f0-9-]{36}$/.test(item.id) &&
+                typeof item.site === 'string' &&
+                permits(connection, item.site) &&
+                typeof item.title === 'string' &&
+                item.title.length <= 120,
+            ),
+          'Invalid Chrome directory.',
+          403,
+        );
+        result.items = result.items.map(({ id, title, site }: TabInfo) => ({ id, title, site }));
+      }
+      const lookup = this.chat.check(name, failed, ambiguous === true, result);
+      const body = JSON.stringify({
+        id,
+        sequence,
+        lookup: lookup && {
+          ...lookup,
+          origins: connection.origins,
+          allowSelectedHttps: connection.allowSelectedHttps === true,
+        },
+      });
+      return { body, signature: authenticate(key, 'response/' + name + '/' + body).toString('hex') };
+    }
+    requireCode(typeof origin === 'string' && permits(connection, origin), 'Invalid share.', 403);
     for (const [id, expiry] of this.retired) {
       if (expiry < Date.now()) this.retired.delete(id);
     }
@@ -172,7 +226,16 @@ export class DesktopShares {
       share = undefined;
     }
     if (!share && sequence === 1 && !end) {
+      if (request !== undefined) {
+        requireCode(
+          connection.allowTaskRequests === true && typeof request === 'string',
+          'Not available.',
+          403,
+        );
+        this.chat.accept(name, request);
+      }
       share = {
+        request,
         id,
         origin,
         seen: Date.now(),
@@ -186,6 +249,7 @@ export class DesktopShares {
       'Desktop sharing expired.',
       409,
     );
+    requireCode(!share.request || connection.allowTaskRequests === true, 'Chrome access disabled.', 403);
     share.seen = Date.now();
     share.sequence = sequence;
     share.expires.refresh();
@@ -202,15 +266,54 @@ export class DesktopShares {
     return { body, signature: authenticate(key, 'response/' + name + '/' + body).toString('hex') };
   }
 
+  private desktop(access: Access) {
+    const { grant, task } = access;
+    const hosts = (grant.browser?.chrome ?? []).filter(
+      (item) => item.owner === task.owner && item.allowTaskRequests === true && this.chat.online(item.id),
+    );
+    requireCode(hosts.length === 1, 'Enable Connect from chat on one approved Chrome desktop.', 409);
+    const connection = hosts[0];
+    const existing = this.live.get(connection.id);
+    if (existing && Date.now() - existing.seen > 10_000) this.remove(connection.id);
+    else
+      requireCode(
+        !existing || existing.ending,
+        'Stop the current Chrome share before connecting another tab.',
+        409,
+      );
+    return connection;
+  }
+
+  async directory(access: Access, signal: AbortSignal) {
+    const connection = this.desktop(access);
+    requireCode(connection.allowSelectedHttps === true, 'Chrome tab discovery is disabled.', 403);
+    let items: TabInfo[] = [];
+    await this.chat.request(connection.id, { list: true }, signal, (tabs) => {
+      items = tabs;
+    });
+    return items;
+  }
+
+  async fromChat(access: Access, selector: Selector, signal: AbortSignal) {
+    const connection = this.desktop(access);
+    const id = await this.chat.request(connection.id, selector, signal);
+    const share = this.live.get(connection.id);
+    requireCode(share && share.request === id && !share.task, 'Chrome request expired.', 409);
+    share.task = access.task.id;
+    share.controller = 'human';
+    return this.driver(connection, share);
+  }
+
   targets({ grant, task }: Access): Destination[] {
     return (grant.browser?.chrome ?? []).flatMap((connection) => {
       const share = this.live.get(connection.id);
       if (
         !share ||
+        share.request ||
         share.ending ||
         Date.now() - share.seen > 10000 ||
         connection.owner !== task.owner ||
-        !connection.origins.includes(share.origin) ||
+        !permits(connection, share.origin) ||
         (share.task && share.task !== task.id)
       )
         return [];

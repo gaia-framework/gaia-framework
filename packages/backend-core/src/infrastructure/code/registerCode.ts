@@ -163,8 +163,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     res.setHeader('Cache-Control', 'no-store');
     try {
       res.json(await desktop.poll(req.body));
-    } catch {
-      res.status(403).json({ error: 'Tab sharing unavailable.' });
+    } catch (error) {
+      // Only authenticated requests can reach a share conflict. A retiring
+      // desktop may still be completing its final exchange.
+      const status = error instanceof CodeError && error.status === 409 ? 409 : 403;
+      res.status(status).json({ error: 'Tab sharing unavailable.' });
     }
   });
   router.use(async (req, res, next) => {
@@ -234,7 +237,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const dispatch = async () => {
         const sensitive =
           post &&
-          (body.allowDebug === true ||
+          ((typeof body.prompt === 'string' && /^@chrome(?:\s|$)/i.test(body.prompt.trim())) ||
+            body.allowDebug === true ||
             (path.endsWith('/browser') && ['open', 'release'].includes(body.op)) ||
             (path.endsWith('/approval') && body.decision === 'approve') ||
             (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
@@ -462,6 +466,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 undefined,
                 undefined,
                 verifySession,
+                token ? digest(token) : undefined,
+                desktop,
               ),
             );
             return;
@@ -626,7 +632,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 403,
               );
           };
-          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession, token ? digest(token) : undefined));
+          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession, token ? digest(token) : undefined, desktop));
           return;
         }
         const row = host.read(owner, id);
