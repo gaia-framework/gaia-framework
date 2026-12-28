@@ -18,6 +18,8 @@ After verifying that the listing is available, configure `VITE_GAIA_CODE_CHROME_
 
 ## Reproduce the upload
 
+For the submitted 0.5.1 ZIP, use [the submission revision](https://github.com/gaia-framework/gaia-framework/tree/b57897d6d6fe8ae1b68e7d6298852b3dc1097fb5/apps/local-agent/browser). Its SHA-256 is `62498e2b02d5bada7ba87e7ed56b6de198f283478d8e9817d67c3155c09bf75b`. Later [capture and badge fixes](https://github.com/gaia-framework/gaia-framework/commit/9a793b483bcfb3f8c8304b38457beea943084ed3) changed the extension while the manifest still read 0.5.1. Compare the revision and digest when reporting a test. For the latest development code, [load a fresh unpacked build](../chrome.md#install-a-development-build).
+
 Use the repository's Node 24 toolchain, locked Yarn dependencies and Chrome for Testing. From the framework root, choose a new ZIP path in an existing directory outside the checkout.
 
 ```sh

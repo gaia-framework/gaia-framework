@@ -95,6 +95,8 @@ After reloading, open **Files** in the same task and choose **Restore tab draft*
 
 Choose **New tab → Browser** to open a saved project, an approved website, explicitly shared Chrome tabs or an authorized Computer. You start in control. See [Use the task browser](./docs/task-browser.md) for handoff, privacy, navigation and recovery.
 
+To use an open tab directly from a message, [set up Chrome without the Store](../local-agent/docs/chrome.md#install-a-development-build) and enable **Connect from chat**. A direct `@chrome` request grants the agent access for that turn.
+
 ## Running a standalone web app
 
 1. Save your edits. Choose **Run app** on a supported HTML preview or use **New tab → Browser**. If the destination picker appears, choose **Open standalone app preview**. Select an HTML entry, a JavaScript or TypeScript file, or a React component. **Enter a path instead** accepts a path within this workspace.

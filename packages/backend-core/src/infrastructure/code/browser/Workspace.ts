@@ -30,6 +30,7 @@ export class Workspace implements BrowserDriver {
     );
     if (!(this.repository instanceof Repository)) {
       requireCode(this.task.review && this.task.state === 'review', 'Finish the current turn first.', 409);
+      this.revision = this.task.review.revision;
       this.local = (await this.repository.debug(this.key, {
         op: 'open',
         version: this.task.version,
@@ -63,6 +64,11 @@ export class Workspace implements BrowserDriver {
   }
 
   private revision?: string;
+
+  // A preview stays on its launch snapshot even after the lead edits the task.
+  get workspaceRevision() {
+    return this.revision;
+  }
 
   private async send(input: Record<string, unknown>) {
     requireCode(!this.stopped, 'Browser closed.', 410);

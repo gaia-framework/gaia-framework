@@ -19,9 +19,9 @@ For the original **Run app** workflow, choose **Open standalone app preview** wh
 
 Expand **Install Chrome extension** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open. On a phone or tablet, choose **Copy Chrome Web Store link** when available and open the link on the paired desktop.
 
-1. If your deployment shows **Install from Chrome Web Store**, open it and confirm installation in Chrome. For a local build, run `node apps/local-agent/browser/native/prepare.mjs <new-folder>` from the framework root and follow the prompts. For manual sharing only, you can use `apps/local-agent/browser/extension`.
-2. For an unpacked build choose **Copy extensions address**, paste `chrome://extensions` in Chrome, enable **Developer mode** and choose **Load unpacked**. Select the extension folder and pin GAIA Code to the toolbar.
-3. Follow the [desktop bridge setup](../../local-agent/docs/chrome.md) to register the extension ID and pair this desktop with the server. Keep the desktop awake.
+1. For local development or while Store approval is pending, follow the [Windows and macOS setup instructions](../../local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only.
+2. Choose **Copy extensions address**, paste `chrome://extensions` in Chrome, enable **Developer mode** and choose **Load unpacked**. Select the extension folder. If a published build is available, you can instead choose **Install from Chrome Web Store** and confirm installation in Chrome.
+3. [Register the desktop bridge](../../local-agent/docs/chrome.md#check-register-or-update) for the installed ID, enable the sharing method you want and [pair your Code client](../../local-agent/docs/chrome.md#pair-a-client-with-a-configured-desktop). Keep Chrome running and the desktop awake.
 
 The web app cannot install extensions silently. For published builds, set `VITE_GAIA_CODE_CHROME_EXTENSION_ID` at build time or pass it as a Docker build argument. Only a 32-character Chrome ID using lowercase letters a through p enables the store link.
 
@@ -40,7 +40,7 @@ If your desktop and server support it, enable **Connect from chat** in the exten
 
 The desktop extension controls website permissions for every paired client. New setups ask before using an unapproved site. **Allow once** authorizes this request. **Allow for this site** remembers the exact origin on that Chrome profile. **Allow for all sites** also allows future tab lists without prompting, within the desktop and server policies. Manage saved sites in the extension options. A prompt for the tab directory covers titles and sites only.
 
-To let the agent choose a page, use `@chrome tabs` followed by instructions. This shares eligible site names and tab titles with the model. Give a specific site or title instead if you prefer to keep the rest of the list private.
+Use `@chrome active Read the heading.` for the active tab in the last focused normal Chrome window. For automatic selection, try `@chrome tabs Find the calendar demo and check the date.` This requires [tab discovery](../../local-agent/docs/chrome.md#connect-from-a-task-message) and shares eligible site names and tab titles with the model. Chat needs no toolbar click. The desktop can still ask for a website or list decision.
 
 ### Connect a Computer
 
@@ -62,6 +62,8 @@ In Assistant, choose the eligible Computer when creating the Code pairing. Use t
 4. Choose **Take over** to regain control without closing the browser. The agent also returns control when the turn ends. A takeover does not cancel the coding task or reverse an action already sent.
 
 **Stop** in the Browser pane ends the browser session. Closing the pane, changing tasks or hiding the web app pauses viewing without ending the session. Stop explicitly when you are done, especially on a signed-in desktop.
+
+For a saved project, ask a vision-capable model to take a screenshot. Expand **Browser evidence** to review the latest workspace capture and its revision even after you stop the browser. A new prompt clears the captures. Chrome and private-site screenshots stay out of this section but can still be saved with the model run.
 
 ## Recover a view
 

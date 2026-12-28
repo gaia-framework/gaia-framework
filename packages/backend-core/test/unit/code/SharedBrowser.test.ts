@@ -84,7 +84,9 @@ describe('Shared Code browser', () => {
       assert.ok(!('jpeg' in observation));
       assert.ok(!observation.available.includes('screenshot'));
       assert.ok((await session.agent({ op: 'read' }, true)).available.includes('screenshot'));
-      assert.equal((await session.screenshot())[0].type, 'input_image');
+      const capture = await session.screenshot();
+      assert.equal(capture.images[0].type, 'input_image');
+      assert.equal(capture.evidence, undefined);
       const manual = await session.human({ op: 'takeover' }, view.version);
       await assert.rejects(session.human(press, view.version), { status: 409 });
       await assert.rejects(session.agent(press), { status: 409 });
@@ -95,6 +97,49 @@ describe('Shared Code browser', () => {
       );
     } finally {
       lifetime.abort();
+    }
+  });
+
+  it('keeps evidence only for explicit, bounded screenshots of versioned workspace previews', async () => {
+    for (const [kind, jpeg] of [
+      ['workspace', frame.jpeg!],
+      ['workspace', '/9j/' + 'a'.repeat(499_996)],
+      ['chrome', frame.jpeg!],
+      ['private', frame.jpeg!],
+    ] as const) {
+      const session = new BrowserSession(
+        'key',
+        { ...target, kind },
+        {
+          actions: [],
+          workspaceRevision: 'original-tree',
+          async perform() {
+            return { ...frame, jpeg };
+          },
+          async close() {},
+        },
+        true,
+        async () => {},
+        () => {},
+      );
+      try {
+        const view = await session.human({ op: 'read' }, 0);
+        await session.human({ op: 'release' }, view.version);
+        const observation = await session.agent({ op: 'read' }, true);
+        assert.ok(!('evidence' in observation));
+        const capture = await session.screenshot();
+        assert.deepEqual(
+          capture.evidence,
+          kind === 'workspace' && jpeg === frame.jpeg
+            ? { label: 'Workspace preview', jpeg, revision: 'original-tree' }
+            : undefined,
+        );
+        assert.equal(capture.images[0].image_url, 'data:image/jpeg;base64,' + jpeg);
+        session.reclaim();
+        await assert.rejects(session.screenshot(), { status: 409 });
+      } finally {
+        await session.close();
+      }
     }
   });
 

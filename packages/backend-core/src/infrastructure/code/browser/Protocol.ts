@@ -40,6 +40,7 @@ export interface Command {
 export interface BrowserDriver {
   readonly actions: readonly string[];
   readonly returnBy?: number;
+  readonly workspaceRevision?: string;
   control?(actor: 'human' | 'agent'): void;
   perform(command: Command): Promise<Frame>;
   close(): Promise<void>;

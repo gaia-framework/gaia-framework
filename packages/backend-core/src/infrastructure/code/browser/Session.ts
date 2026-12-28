@@ -245,7 +245,16 @@ export class BrowserSession {
       409,
     );
     this.record('Captured a screenshot');
-    return [{ type: 'input_image', detail: 'high', image_url: 'data:image/jpeg;base64,' + frame.jpeg }];
+    // Only a deliberate screenshot of a versioned project preview can become
+    // review evidence. Live reads and desktop or external pages stay out.
+    const revision = this.target.kind === 'workspace' && this.driver.workspaceRevision;
+    const evidence = revision && frame.jpeg.length < 500_000
+      ? { label: 'Workspace preview', jpeg: frame.jpeg, revision }
+      : undefined;
+    return {
+      images: [{ type: 'input_image', detail: 'high', image_url: 'data:image/jpeg;base64,' + frame.jpeg }],
+      evidence,
+    };
   }
 
   async agent(input: Command, vision = false) {

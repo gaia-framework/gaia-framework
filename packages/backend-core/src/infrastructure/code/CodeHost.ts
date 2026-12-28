@@ -721,13 +721,25 @@ export class CodeHost {
           return { error: 'This model cannot receive browser screenshots. Use read instead.' };
         }
         await this.validateJob(job);
-        const result = input.op === 'screenshot' ? await browser.screenshot() : await browser.agent(input, vision);
+        const capture = input.op === 'screenshot' ? await browser.screenshot() : undefined;
+        const result = capture ? capture.images : await browser.agent(input, vision);
         await this.validateJob(job);
         requireCode(browser.delegated, 'Browser control ended.', 409);
-        if (addActivity(row.history.at(-1)?.activity, 'progress',
-          'Browser · ' + browser.target.label + ' · ' + (path === 'read' ? 'Inspected the page' : browser.summary.title))) {
-          this.journal.save(row);
+        const evidence = capture?.evidence;
+        if (evidence) {
+          // Keep the latest capture alongside any explicit debugger before/after pair.
+          row.debugEvidence = [
+            ...(row.debugEvidence ?? []).filter((item) => item.label !== evidence.label),
+            evidence,
+          ];
         }
+        const title = path === 'read' ? 'Inspected the page' : browser.summary.title;
+        const recorded = addActivity(
+          row.history.at(-1)?.activity,
+          'progress',
+          'Browser · ' + browser.target.label + ' · ' + title,
+        );
+        if (recorded || evidence) this.journal.save(row);
         return result;
       }
       if (action === 'progress') {

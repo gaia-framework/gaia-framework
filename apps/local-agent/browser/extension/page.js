@@ -43,10 +43,42 @@ export function interact(input, origin) {
     );
   }
 
+  // Leave declared transfers and recognizable commitments to the person in
+  // Chrome. Site-provided labels are an extra precaution, not a trust signal.
+  function needsOwner(node) {
+    if (node.closest('a[download]')) return true;
+    const labels = [node.getAttribute('aria-label'), node.title, node.innerText];
+    if (node.matches('input[type=submit],input[type=button],input[type=image]')) {
+      labels.push(node.value, node.alt);
+    }
+    return labels.some((label) => {
+      const text = label?.trim().replace(/\s+/g, ' ');
+      if (!text) return false;
+      return (
+        /^(?:buy now|place (?:my |your )?order|confirm (?:purchase|order|payment)|complete purchase)\b/i.test(text) ||
+        /^pay(?:$| (?:now\b|with\b|[$€£]|\d))/i.test(text) ||
+        /^(?:(?:delete|close) (?:my |your |this )?account|(?:change|reset) password)\b/i.test(text)
+      );
+    });
+  }
+
+  function needsOwnerForSubmit(form) {
+    return Array.from(form.elements).some(
+      (field) =>
+        field.matches('input[type=file]') ||
+        (field.matches('button,input[type=submit],input[type=image]') && needsOwner(field)),
+    );
+  }
+
+  function canActivate(node) {
+    if (!available(node) || needsOwner(node)) return false;
+    return !node.form || !['submit', 'image'].includes(node.type) || !needsOwnerForSubmit(node.form);
+  }
+
   function activate(node) {
-    if (!available(node)) return false;
+    if (!canActivate(node)) return false;
     node.focus({ preventScroll: true });
-    if (!node.isConnected || !available(node)) return false;
+    if (!node.isConnected || !canActivate(node)) return false;
     node.click();
     return true;
   }
@@ -110,7 +142,7 @@ export function interact(input, origin) {
     if (key === 'Space') return replace(field, ' ', 'insertText');
     if (key === 'Enter') {
       if (field instanceof HTMLTextAreaElement) return replace(field, '\n', 'insertLineBreak');
-      if (!field.form || field.form.matches(':invalid')) return false;
+      if (!field.form || field.form.matches(':invalid') || needsOwnerForSubmit(field.form)) return false;
       field.form.requestSubmit();
       return true;
     }

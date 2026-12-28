@@ -394,9 +394,13 @@ export class DesktopShares {
             finish: (frame, rejected) => {
               clearTimeout(timeout);
               share.delivery = undefined;
-              if (rejected)
-                reject(new CodeError(422, 'Unsupported control. Select a page control and try again.'));
-              else if (frame) {
+              if (rejected) {
+                const message =
+                  input.op === 'scroll'
+                    ? 'The page did not scroll. Try another area or direction.'
+                    : 'Unsupported control. Select a page control and try again.';
+                reject(new CodeError(422, message));
+              } else if (frame) {
                 const ids = frame.tabs?.map((tab) => tab.id) ?? [];
                 if (tabs && (tabs.length !== ids.length || ids.some((id, i) => tabs![i] !== id))) {
                   reject(new CodeError(410, 'Shared tabs changed. Start a new share.'));

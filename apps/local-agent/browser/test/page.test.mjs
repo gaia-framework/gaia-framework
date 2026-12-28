@@ -71,6 +71,31 @@ test('read and click only expose visible enabled controls on the shared page', a
   assert.deepEqual(await click('span').then((view) => view.elements.map((item) => item.name)), ['Done']);
 });
 
+test('leaves explicit transfers, purchases and account changes for direct action in Chrome', async (t) => {
+  const { page, click, key, run } = await fixture(
+    t,
+    [
+      '<a href="#save" download>Save copy</a>',
+      '<form><input id="note"><button id="order"><span>Place my order</span></button></form>',
+      '<form><input type="file" hidden><button id="upload">Continue</button></form>',
+      '<button id="account" aria-label="Delete account">Confirm</button>',
+      '<input id="payment" type="submit" value="Pay $10">',
+      '<button id="change" onfocus="this.textContent=\'Buy now\'">Continue</button>',
+      '<script>window.actions = []; for (const name of ["click", "submit"]) {',
+      'document.addEventListener(name, e => { e.preventDefault(); actions.push(e.type) }) }</script>',
+    ].join(''),
+  );
+  for (const selector of ['a', '#order span', '#account', '#upload', '#payment', '#change']) {
+    assert.deepEqual(await click(selector), { rejected: true }, selector);
+  }
+  for (const selector of ['#order', '#note', '#account']) {
+    await page.focus(selector);
+    assert.deepEqual(await key('Enter'), { rejected: true }, selector);
+  }
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+  assert.ok((await run({ op: 'read' })).elements.length);
+});
+
 test('sensitive controls withhold the frame, including newly displayed fields', async (t) => {
   const { page, run, click } = await fixture(
     t,

@@ -72,6 +72,15 @@ describe('Explicit Chrome tab share', () => {
       const next = await poll(5);
       await poll(6, { reply: { id: next.command.id, rejected: true } });
       await rejected;
+
+      const edge = assert.rejects(driver.perform({ op: 'scroll', x: 1, y: 2, deltaY: 50 }), {
+        status: 422,
+        message: /did not scroll/,
+      });
+      const scrolled = await poll(7);
+      await poll(8, { reply: { id: scrolled.command.id, rejected: true } });
+      await edge;
+
       driver.control?.('agent');
       const first = randomUUID();
       const second = randomUUID();
@@ -80,13 +89,13 @@ describe('Explicit Chrome tab share', () => {
         { id: second, active: false, title: 'Second' },
       ];
       const multi = driver.perform({ op: 'read' });
-      const grouped = await poll(7);
+      const grouped = await poll(9);
       assert.equal(grouped.controller, 'agent');
-      await poll(8, { reply: { id: grouped.command.id, frame: { ...image, tabs } } });
+      await poll(10, { reply: { id: grouped.command.id, frame: { ...image, tabs } } });
       await assert.rejects(multi, { status: 410 });
       await driver.close();
       assert.equal(options().length, 0);
-      assert.equal((await poll(9)).stop, true);
+      assert.equal((await poll(11)).stop, true);
       await assert.rejects(poll(1), { status: 409 });
       await assert.rejects(driver.perform({ op: 'read' }), { status: 410 });
     } finally {

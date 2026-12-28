@@ -129,6 +129,12 @@ With `browser.workers` enabled on a managed workspace or private destination, an
 
 Live frames, controller state, recent browser events, Computer offers and Chrome shares are held in memory. A restart or owner change requires rediscovery and possibly a new pairing or share. `browserActivity` on the task snapshot is a device-scoped summary. Agent progress labels can persist in task history. Page observations and screenshots sent to a model can also be saved with its run. **Stop** ends access without deleting that history.
 
+### Reviewing a workspace screenshot
+
+When the lead requests a screenshot of a **Workspace preview**, the paired task's `debugEvidence` can include one **Workspace preview** image alongside the debugger's **before** and **after** captures. The preview uses the revision opened in the browser, which can predate later edits. A newer capture replaces the previous preview. Closing the browser leaves the image available for review. The next prompt clears this evidence.
+
+Only an explicit model screenshot with a known workspace revision and a JPEG under 500,000 base64 characters qualifies. Watching a live frame or reading the page adds no image. Chrome, private sites, Computers and worker views do not populate this field. This restriction applies to the review view. The run itself can still contain the material shared with the model.
+
 ## Limits and recovery
 
 | Resource | Limit |
