@@ -1,4 +1,5 @@
-import type { NotificationPushConfig, NotificationService } from '../../services/NotificationService';
+import type { NotificationPushConfig } from '../../services/NotificationService';
+import type { NotificationService } from '../../services/NotificationService';
 
 const DEVICE_ID_STORAGE_KEY = 'gaia.notifications.browserPushDeviceId';
 const DEFAULT_SERVICE_WORKER_PATH = '/push-sw.js';
@@ -50,7 +51,7 @@ const ensureBrowserPushDeviceId = (): string => {
 
 const urlBase64ToUint8Array = (value: string): Uint8Array => {
   const padding = '='.repeat((4 - (value.length % 4)) % 4);
-  const base64 = (value + padding).replaceAll("-", '+').replaceAll("_", '/');
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
   const raw = window.atob(base64);
   const output = new Uint8Array(raw.length);
 

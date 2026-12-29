@@ -55,7 +55,7 @@ export class ApnsPushDeliveryProvider implements PushDeliveryProvider {
     const teamId = this.configService.getOptionalString('notifications.push.apns.teamId');
     const keyId = this.configService.getOptionalString('notifications.push.apns.keyId');
     const bundleId = this.configService.getOptionalString('notifications.push.apns.bundleId');
-    const privateKey = this.configService.getOptionalString('notifications.push.apns.privateKey')?.replaceAll("\\n", '\n');
+    const privateKey = this.configService.getOptionalString('notifications.push.apns.privateKey')?.replaceAll(String.raw`\n`, '\n');
     const useSandbox = this.configService.getOptionalBoolean('notifications.push.apns.useSandbox') === true;
     const host = useSandbox
       ? 'https://api.sandbox.push.apple.com'
