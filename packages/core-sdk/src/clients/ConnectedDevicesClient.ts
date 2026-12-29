@@ -1,3 +1,4 @@
+import { querySuffix } from "./querySuffix";
 import { Transport } from "../transport";
 import { createApiClientError } from "./AuthClient";
 import type { RealtimeMediaSourceDescriptor } from "./RealtimeMediaClient.js";
@@ -569,7 +570,7 @@ export class ConnectedDevicesClient {
     if (options.offset !== undefined) params.set("offset", String(options.offset));
     if (options.status) params.set("status", options.status);
     const query = params.toString();
-    const response = await this.transport.request(`/connected-devices/enrollments${query ? `?${query}` : ""}`, { method: "GET" }, token);
+    const response = await this.transport.request(`/connected-devices/enrollments${querySuffix(query)}`, { method: "GET" }, token);
     if (!response.ok) throw await createApiClientError(response, `Failed to list connected device enrollments: ${response.status}`);
     const data = await response.json() as { enrollments?: ConnectedDeviceEnrollment[] };
     return data.enrollments ?? [];
@@ -598,7 +599,7 @@ export class ConnectedDevicesClient {
     if (options.limit !== undefined) params.set("limit", String(options.limit));
     if (options.offset !== undefined) params.set("offset", String(options.offset));
     const query = params.toString();
-    const response = await this.transport.request(`/connected-devices/event-rules${query ? `?${query}` : ""}`, { method: "GET" }, token);
+    const response = await this.transport.request(`/connected-devices/event-rules${querySuffix(query)}`, { method: "GET" }, token);
     if (!response.ok) throw await createApiClientError(response, `Failed to list connected device rules: ${response.status}`);
     const data = await response.json() as { rules?: ConnectedDeviceEventRule[] };
     return data.rules ?? [];
@@ -688,7 +689,7 @@ export class ConnectedDevicesClient {
 
   async listCommands(options: ListConnectedDeviceCommandsOptions = {}, token?: string): Promise<ConnectedDeviceCommandHistoryItem[]> {
     const query = this.buildCommandHistoryQuery(options);
-    const response = await this.transport.request(`/connected-devices/commands${query ? `?${query}` : ""}`, { method: "GET" }, token);
+    const response = await this.transport.request(`/connected-devices/commands${querySuffix(query)}`, { method: "GET" }, token);
     if (!response.ok) throw await createApiClientError(response, `Failed to list connected device commands: ${response.status}`);
     const data = await response.json() as { commands?: ConnectedDeviceCommandHistoryItem[] };
     return data.commands ?? [];
@@ -696,7 +697,7 @@ export class ConnectedDevicesClient {
 
   async listDeviceCommands(deviceId: string, options: Omit<ListConnectedDeviceCommandsOptions, "deviceId"> = {}, token?: string): Promise<ConnectedDeviceCommandHistoryItem[]> {
     const query = this.buildCommandHistoryQuery(options);
-    const response = await this.transport.request(`/connected-devices/${encodeURIComponent(deviceId)}/commands${query ? `?${query}` : ""}`, { method: "GET" }, token);
+    const response = await this.transport.request(`/connected-devices/${encodeURIComponent(deviceId)}/commands${querySuffix(query)}`, { method: "GET" }, token);
     if (!response.ok) throw await createApiClientError(response, `Failed to list connected device commands: ${response.status}`);
     const data = await response.json() as { commands?: ConnectedDeviceCommandHistoryItem[] };
     return data.commands ?? [];
@@ -708,7 +709,7 @@ export class ConnectedDevicesClient {
     if (typeof first !== "string") {
       const query = this.buildEventHistoryQuery(first);
       const token = typeof second === "string" ? second : third;
-      const response = await this.transport.request(`/connected-devices/events${query ? `?${query}` : ""}`, { method: "GET" }, token);
+      const response = await this.transport.request(`/connected-devices/events${querySuffix(query)}`, { method: "GET" }, token);
       if (!response.ok) throw await createApiClientError(response, `Failed to list connected device events: ${response.status}`);
       const data = await response.json() as { events?: ConnectedDeviceEvent[] };
       return data.events ?? [];
@@ -722,7 +723,7 @@ export class ConnectedDevicesClient {
     if (options.offset !== undefined) params.set("offset", String(options.offset));
     if (options.eventType) params.set("eventType", options.eventType);
     const query = params.toString();
-    const response = await this.transport.request(`/connected-devices/${encodeURIComponent(deviceId)}/events${query ? `?${query}` : ""}`, { method: "GET" }, token);
+    const response = await this.transport.request(`/connected-devices/${encodeURIComponent(deviceId)}/events${querySuffix(query)}`, { method: "GET" }, token);
     if (!response.ok) throw await createApiClientError(response, `Failed to list connected device events: ${response.status}`);
     const data = await response.json() as { events?: ConnectedDeviceEvent[] };
     return data.events ?? [];

@@ -1,3 +1,4 @@
+import { querySuffix } from "./querySuffix";
 import type { MessagePage, MessagePageQuery } from "../models/messages/Message";
 import { Transport } from "../transport";
 import { RequestOptions } from "../types";
@@ -85,7 +86,7 @@ export class MessagesClient {
     }
 
     const query = searchParams.toString();
-    const response = await this.transport.request(`/conversations/${conversationId}/messages${query ? `?${query}` : ''}`, { 
+    const response = await this.transport.request(`/conversations/${conversationId}/messages${querySuffix(query)}`, {
       method: 'GET' 
     }, options?.token);
 

@@ -1,3 +1,4 @@
+import { querySuffix } from './querySuffix';
 import { Transport } from '../transport';
 import type {
   CreateNotificationRequest,
@@ -140,7 +141,7 @@ export class NotificationsClient {
     }
 
     const query = params.toString();
-    const response = await this.transport.request(`/notifications${query ? `?${query}` : ''}`, {
+    const response = await this.transport.request(`/notifications${querySuffix(query)}`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
