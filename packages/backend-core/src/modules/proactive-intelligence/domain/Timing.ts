@@ -43,13 +43,13 @@ export function isMonth(value: string) {
 }
 const sameDay = /^(?:today|tonight|this (?:morning|afternoon|evening))$/;
 const dayBeforeMonth = new RegExp(
-  '\\b(\\d{1,2}(?:st|nd|rd|th)?) (' + months.join('|') + '),? (\\d{4})\\b',
+  String.raw`\b(\d{1,2}(?:st|nd|rd|th)?) (` + months.join('|') + String.raw`),? (\d{4})\b`,
   'gi',
 );
 const dateWords = new RegExp(
-  '\\b(?:\\d{4}-\\d\\d-\\d\\d|(?:the )?day after tomorrow|tomorrow|today|tonight|this (?:morning|afternoon|evening)|(?:' +
+  String.raw`\b(?:\d{4}-\d\d-\d\d|(?:the )?day after tomorrow|tomorrow|today|tonight|this (?:morning|afternoon|evening)|(?:` +
     months.join('|') +
-    ') \\d{1,2}(?:st|nd|rd|th)?,? \\d{4})\\b',
+    String.raw`) \d{1,2}(?:st|nd|rd|th)?,? \d{4})\b`,
   'gi',
 );
 

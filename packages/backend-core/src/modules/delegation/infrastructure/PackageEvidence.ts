@@ -47,7 +47,7 @@ function target(label: string) {
   const pkg = tracker('npm ' + coordinate);
   if (pkg?.kind !== 'npm' || pkg.name.length > 214) return;
   const identifiers = pkg.version.replace('-', '.').split('.');
-  if (identifiers.some((part) => !part || /^0[0-9]+$/.test(part))) return;
+  if (identifiers.some((part) => !part || /^0\d+$/.test(part))) return;
   const filename = pkg.name.slice(pkg.name.lastIndexOf('/') + 1) + '-' + pkg.version + '.tgz';
   return {
     ...pkg,
@@ -83,7 +83,7 @@ function declaredSize(response: Response, limit: number) {
   if (encoding && encoding.toLowerCase() !== 'identity') throw incomplete();
   const raw = response.headers.get('content-length');
   if (raw === null) return;
-  if (!/^[0-9]+$/.test(raw) || Number(raw) > limit || Number(raw) < 1) throw incomplete();
+  if (!/^\d+$/.test(raw) || Number(raw) > limit || Number(raw) < 1) throw incomplete();
   return Number(raw);
 }
 

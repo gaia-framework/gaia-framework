@@ -328,7 +328,12 @@ export class ConversationRecallIndexingWorkerImpl implements ConversationRecallI
   private positiveInteger(key: string, fallback: number): number { const value = this.config.getOptionalNumber(key); return value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback; }
   private nonNegativeInteger(key: string, fallback: number): number { const value = this.config.getOptionalNumber(key); return value !== undefined && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback; }
   private retryDelay(attempt: number, parked: boolean): number { return parked ? FAILED_RETRY_INTERVAL_MS : Math.min(MAX_RETRY_DELAY_MS, 5_000 * 2 ** Math.max(0, attempt - 1)); }
-  private classifyError(error: unknown): string { const value = error instanceof Error ? error.message.toLocaleLowerCase() : ""; return value.includes("vector") ? "invalid_embedding" : value.includes("model") ? "embedding_model_error" : "projection_error"; }
+  private classifyError(error: unknown): string {
+    const value = error instanceof Error ? error.message.toLocaleLowerCase() : "";
+    if (value.includes("vector")) return "invalid_embedding";
+    if (value.includes("model")) return "embedding_model_error";
+    return "projection_error";
+  }
   private partition<T>(values: readonly T[], size: number): T[][] {
     const result: T[][] = [];
     for (let index = 0; index < values.length; index += size) {

@@ -68,7 +68,7 @@ describe("KnexConnectedDeviceDao", () => {
     await dao.updateEventWatcher("owner", saved.id, { enabled: false });
     const reloaded = await dao.findEventWatcherById("owner", saved.id);
     expect(reloaded?.managementScope).to.deep.equal(managementScope);
-    expect(reloaded?.rule.originConversationId).to.equal(null);
+    expect(reloaded?.rule.originConversationId).to.be.null;
     await removeManagementScope(knexClient);
   });
 

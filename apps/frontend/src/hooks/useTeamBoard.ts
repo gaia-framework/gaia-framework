@@ -56,14 +56,14 @@ export function useTeamBoard(root: string, revision: number | undefined, paused:
         previous.current = result;
         setHistory(result);
         setError('');
-      } catch (issue) {
+      } catch (error_) {
         if (signal.aborted) return;
-        if (isAuthenticationRequired(issue)) setSessionExpired(true);
-        else if (issue instanceof ApiClientError && (issue.status === 403 || issue.status === 404)) {
+        if (isAuthenticationRequired(error_)) setSessionExpired(true);
+        else if (error_ instanceof ApiClientError && (error_.status === 403 || error_.status === 404)) {
           setPermissionLost(true);
           setHistory(undefined);
           previous.current = undefined;
-        } else setError(message(issue));
+        } else setError(message(error_));
       } finally {
         inFlight = false;
         if (!signal.aborted) {
@@ -102,12 +102,12 @@ export function useTeamBoard(root: string, revision: number | undefined, paused:
       window.dispatchEvent(new Event(SUBAGENT_ACTIVITY_EVENT));
       retry();
       return true;
-    } catch (issue) {
-      if (issue instanceof ApiClientError && issue.status === 409) {
-        setNotice(issue.message + ' Review the refreshed plan before retrying.');
+    } catch (error_) {
+      if (error_ instanceof ApiClientError && error_.status === 409) {
+        setNotice(error_.message + ' Review the refreshed plan before retrying.');
         retry();
-      } else if (isAuthenticationRequired(issue)) setSessionExpired(true);
-      else setNotice(message(issue));
+      } else if (isAuthenticationRequired(error_)) setSessionExpired(true);
+      else setNotice(message(error_));
       return false;
     } finally { setBusy(false); }
   };

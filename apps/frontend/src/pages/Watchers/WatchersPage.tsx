@@ -205,7 +205,7 @@ function OwnedWatchersPage() {
   );
 }
 
-function WatcherCardSummary({ watcher, onOpen }: { watcher: Watcher; onOpen: () => void }) {
+function WatcherCardSummary({ watcher, onOpen }: Readonly<{ watcher: Watcher; onOpen: () => void }>) {
   return (
     <div className="task-card__body">
       <div className="watcher-heading">
@@ -246,7 +246,7 @@ interface WatcherListFeedbackProps {
 function WatcherListFeedback({
   notice, onDismissNotice, error, status, actionError, missing, loading,
   totalCount, visibleCount, onRetry, onClearFilters,
-}: WatcherListFeedbackProps) {
+}: Readonly<WatcherListFeedbackProps>) {
   return (
     <>
       {notice && <Alert variant="success" role="status" dismissible onClose={onDismissNotice}>{notice}</Alert>}

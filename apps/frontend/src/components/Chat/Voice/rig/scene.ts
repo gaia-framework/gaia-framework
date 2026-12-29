@@ -79,7 +79,7 @@ export async function openScene(
             const w = sample.evaluate(time);
             for (let j = 0; j < w.length; j++) target[j] = w[j];
           };
-        if (field !== 'position' && field !== 'quaternion' && field !== 'scale') throw Error('Invalid track');
+        if (field !== 'position' && field !== 'quaternion' && field !== 'scale') throw new Error('Invalid track');
         return (time: number) => obj[field].fromArray(sample.evaluate(time));
       }),
     ]),

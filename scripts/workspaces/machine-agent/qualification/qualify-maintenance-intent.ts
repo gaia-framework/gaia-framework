@@ -46,8 +46,8 @@ const { selectInstalledMachineRelease } = await loadInstalledModule(
 );
 // Synthetic receipt issuer only. These fixed-boundary negatives never qualify a live coordinator.
 const syntheticAuthorizer = {
-  async capture() {
-    return { syntheticQualificationOnly: true };
+  capture() {
+    return Promise.resolve({ syntheticQualificationOnly: true });
   },
   async assertLive() {},
 };

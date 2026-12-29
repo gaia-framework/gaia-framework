@@ -233,7 +233,7 @@ describe('Desk boundary and durable decisions', () => {
     await assertRejects(ai.mail('owner', 'chat', patch));
     await decision(item).expect(409);
     const edited = await service.get('owner', item.id);
-    expect(edited.input.attachmentId).to.equal(undefined);
+    expect(edited.input.attachmentId).to.be.undefined;
     expect(edited.input.recipientSources).to.deep.equal(item.input.recipientSources);
     const review = await ai.mail('owner', 'chat', {
       reviewId: item.id, revision: 2, kind: 'draft', to: ['ada@EXAMPLE.com', 'sam@example.com'],
@@ -909,7 +909,7 @@ describe('Desk boundary and durable decisions', () => {
     expect(() => preserveDeskPermissions(['outlook.drafts'], ['outlook.read'])).to.throw(/capabilityVersion/);
     expect(preserveDeskPermissions(['contacts.read'], ['gmail.read'], 2)).to.deep.equal(['contacts.read']);
     expect(preserveDeskPermissions(['gmail.read'], ['gmail.drafts'], 2)).to.deep.equal(['gmail.read']);
-    expect(() => requireWorkspaceRead('gmail.send')).to.throw();
-    expect(() => requireWorkspaceRead('drive.delete' as never)).to.throw();
+    expect(() => requireWorkspaceRead('gmail.send')).to.throw(TypeError, 'Unsupported workspace read.');
+    expect(() => requireWorkspaceRead('drive.delete' as never)).to.throw(TypeError, 'Unsupported workspace read.');
   });
 });

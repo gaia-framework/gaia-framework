@@ -42,7 +42,7 @@ interface SessionScope {
   generation: number;
 }
 
-export function ConversationVoiceCall(props: Props) {
+export function ConversationVoiceCall(props: Readonly<Props>) {
   const selection = useVoiceSelection();
   const { conversationId } = props;
   const [scope, setScope] = useState<SessionScope>({ conversationId, generation: 0 });

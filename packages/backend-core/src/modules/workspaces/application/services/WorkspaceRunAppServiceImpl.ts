@@ -390,7 +390,7 @@ export class WorkspaceRunAppServiceImpl implements WorkspaceRunAppService {
       throw new WorkspaceRunAuthenticationError("Invalid or expired run token", { cause: err });
     }
 
-    if (!payload || payload.scope !== "runner" || !payload.sub || !payload.ownerId) {
+    if (payload?.scope !== "runner" || !payload.sub || !payload.ownerId) {
       throw new WorkspaceRunAuthenticationError("Invalid run token claims");
     }
 

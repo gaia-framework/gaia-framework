@@ -25,7 +25,7 @@ it('chooses from changing live text, once per reply, with context and the last g
   const { previous, lines } = decide.mock.calls[1][0];
   expect(previous).toEqual(choice);
   expect(lines[1]).toEqual({speaker:'assistant', text:'Wow indeed'});
-  expect(lines[2].text.length).toBe(480);
+  expect(lines[2].text).toHaveLength(480);
 });
 
 it.each(['clear','detach','new turn'])('ignores a late result after %s', async mode => {

@@ -88,7 +88,7 @@ describe("EmbeddingProviderRegistryImpl", () => {
 
     it("should return all models from all providers", () => {
       const models = registry.getAllModels();
-      expect(models.length).to.equal(2);
+      expect(models).to.have.lengthOf(2);
       expect(models[0].provider).to.equal("openai");
       expect(models[1].provider).to.equal("google");
     });

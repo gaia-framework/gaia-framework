@@ -344,7 +344,15 @@ export function commitmentSubject(text: string): string | null {
       (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
         .filter((w) => !ignore.has(w))
         .map((w) =>
-          w === 'checking' || w === 'checked' ? 'check' : w.length > 3 ? w.replace(/s$/u, '') : w,
+          {
+          if (w === 'checking' || w === 'checked') {
+            return 'check';
+          }
+          if (w.length > 3) {
+            return w.replace(/s$/u, '');
+          }
+          return w;
+        },
         ),
     ),
   ].sort((a, b) => a.localeCompare(b));
@@ -359,7 +367,13 @@ export function explicitOutcome(quote: string): 'completed' | 'cancelled' | null
   const verb = quote
     .match(/^I (?:have |just )?(completed|finished|cancelled|canceled)\s+/iu)?.[1]
     .toLowerCase();
-  return !verb ? null : verb.startsWith('cancel') ? 'cancelled' : 'completed';
+  if (!verb) {
+    return null;
+  }
+  if (verb.startsWith('cancel')) {
+    return 'cancelled';
+  }
+  return 'completed';
 }
 export function includeExplicitOutcomes(e: MemoryEvidence, claims: MemoryClaim[]): MemoryClaim[] {
   const change = scheduleChange(e.text);

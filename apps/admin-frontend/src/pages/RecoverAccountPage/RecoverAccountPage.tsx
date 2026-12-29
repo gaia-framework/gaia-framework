@@ -283,7 +283,7 @@ const RecoverAccountPage: React.FC = () => {
             {accessStatus ? (
               <div className="admin-recover-account-card__details">
                 <div><strong>Account:</strong> {accessStatus.email}</div>
-                <div><strong>Recovery type:</strong> {accessStatus.recoveryType.replace(/_/g, ' ')}</div>
+                <div><strong>Recovery type:</strong> {accessStatus.recoveryType.replaceAll('_', ' ')}</div>
                 <div><strong>Available after:</strong> {formatDateTime(accessStatus.availableAt)}</div>
                 <div><strong>Expires:</strong> {formatDateTime(accessStatus.expiresAt)}</div>
               </div>

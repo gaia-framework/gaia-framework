@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { inject, injectable, unmanaged } from 'inversify';
 import CoreTypes from '../../../di/types.js';
 import type { VoiceRecordingService, VoiceRecordingUpdate } from '../../../../domain/ports/speech/VoiceRecordingService.js';
@@ -88,7 +89,7 @@ export class GaiaVoiceRecordingService implements VoiceRecordingService {
     let failed = 0;
     const entries = (await fs.readdir(this.spool.root, { withFileTypes: true }))
       .filter(entry => entry.isDirectory() && entry.name.startsWith('segment-'))
-      .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      .sort((a, b) => compareOrdinalStrings(a.name, b.name));
     const afterCursor = entries.findIndex(entry => entry.name > this.recoveryCursor);
     const start = afterCursor < 0 ? 0 : afterCursor;
     const batch = entries.slice(start, start + 1_000);

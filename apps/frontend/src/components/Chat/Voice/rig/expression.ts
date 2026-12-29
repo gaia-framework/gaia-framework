@@ -150,7 +150,7 @@ const quietEyes: Partial<Record<Mood, Mix>> = {
 // so interrupting a closed eye never leaves the next pose half shut.
 export function makeEye(dictionary: Record<string, number>, right: boolean) {
   const indices = shapes.map(key => dictionary[key]);
-  if (!indices.every(Number.isInteger)) throw Error('Incomplete GAIA eye rig');
+  if (!indices.every(Number.isInteger)) throw new Error('Incomplete GAIA eye rig');
   const current = shapes.map(key => neutral[key] ?? 0);
   const start = current.slice();
   let previous: Expression = 'Neutral', since = 0, crossing = false;

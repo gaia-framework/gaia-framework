@@ -21,7 +21,7 @@ type Props = {
   renderStart?: (team: TeamPreset) => ReactNode;
 };
 
-export function TeamSettings({ value, onChange, compact, management, projectId, fresh, renderStart, children }: Props) {
+export function TeamSettings({ value, onChange, compact, management, projectId, fresh, renderStart, children }: Readonly<Props>) {
   const { subagentsService } = useServices();
   const service = subagentsService?.teams;
   const id = useId();
@@ -41,8 +41,8 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
     const controller = new AbortController();
     void service.client.capabilities({ signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setCapabilities(result);
-    }).catch(issue => {
-      if (controller.signal.aborted || (issue?.status === 404 && !management)) return;
+    }).catch(error_ => {
+      if (controller.signal.aborted || (error_?.status === 404 && !management)) return;
       setError('Team settings are unavailable.');
     });
     return () => controller.abort();
@@ -64,13 +64,13 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
       if (result && 'id' in result) setTeam(result.id);
       else setTeam();
       refresh();
-    } catch (issue) {
-      if (issue instanceof Error && 'status' in issue && issue.status === 409) {
+    } catch (error_) {
+      if (error_ instanceof Error && 'status' in error_ && error_.status === 409) {
         setDraft(undefined);
         setDeleting(undefined);
         setReload(current => current + 1);
         setError('This team has changed. Check the latest roles before trying again.');
-      } else setError(issue instanceof Error ? issue.message : 'Unable to save team roles.');
+      } else setError(error_ instanceof Error ? error_.message : 'Unable to save team roles.');
     } finally { setSaving(false); }
   };
 
@@ -150,7 +150,7 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
   </fieldset>;
 }
 
-function PresetSummary({ preset, children }: { preset: TeamPreset; children?: ReactNode }) {
+function PresetSummary({ preset, children }: Readonly<{ preset: TeamPreset; children?: ReactNode }>) {
   const tasks = preset.tasks ?? [];
   const projects = useContext(ProjectsContext)?.projects;
   return <section className="team-template-summary">
@@ -195,7 +195,7 @@ const keyFor = (roles: TeamRoleSpec[]) => {
   return 'role' + index;
 };
 
-function PresetEditor({ management, projectId, fresh, limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: {
+function PresetEditor({ management, projectId, fresh, limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: Readonly<{
   continuity: boolean;
   advanced: boolean;
   limit: number;
@@ -211,7 +211,7 @@ function PresetEditor({ management, projectId, fresh, limits, messaging, continu
   preset?: TeamPreset;
   onSave: (body: TeamPresetSpec) => void;
   onClose: () => void;
-}) {
+}>) {
   const id = useId();
   const { theme } = useTheme();
   const focusRole = useRef<string>('');
@@ -336,7 +336,7 @@ function PresetEditor({ management, projectId, fresh, limits, messaging, continu
   </Modal>;
 }
 
-function BackupModels({ role, change }: { role: TeamRoleSpec; change: (value: TeamRoleSpec) => void }) {
+function BackupModels({ role, change }: Readonly<{ role: TeamRoleSpec; change: (value: TeamRoleSpec) => void }>) {
   const [open, setOpen] = useState(false);
   const selected = role.fallbackModels ?? [];
   return <details style={{ gridColumn: '1 / -1' }} onToggle={event => setOpen(event.currentTarget.open)}>
@@ -353,7 +353,7 @@ function BackupModels({ role, change }: { role: TeamRoleSpec; change: (value: Te
   </details>;
 }
 
-function AddBackup({ selected, add }: { selected: string[]; add: (model: string) => void }) {
+function AddBackup({ selected, add }: Readonly<{ selected: string[]; add: (model: string) => void }>) {
   const { modelCatalog, catalogStatus } = useModels();
   const choices = modelCatalog?.filter(model => model.supportsTools && !selected.includes(model.id)) ?? [];
   return <Form.Select value="" aria-label="Add backup model" disabled={!choices.length} onChange={event => add(event.target.value)}>

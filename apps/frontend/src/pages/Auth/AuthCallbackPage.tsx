@@ -3,8 +3,7 @@ import AccountAccessPanel from '../AccountAccess/AccountAccessPanel';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks";
-import { AuthService } from "../../services/AuthService";
-import { ApiClientError } from "../../services/AuthService";
+import { AuthService, ApiClientError, type AuthLoginResponse } from "../../services/AuthService";
 import { UserService } from "../../services/UserService";
 import logger from "../../utils/logger";
 import { ensureMsalInitialized, msalClient, presentMicrosoftAuthenticationError } from "../../lib/auth/msalClient";
@@ -20,7 +19,6 @@ import {
   SELF_SERVICE_VERIFICATION_TOKEN_STORAGE_KEY,
 } from '../../constants/selfServiceVerification';
 import { PENDING_DELETION_RECOVERY_HINT_STORAGE_KEY } from '../../constants/accountRecovery';
-import type { AuthLoginResponse } from '../../services/AuthService';
 import {
   createNativeAccountAccessResultUrl,
   isValidNativeAccountAccessReturn,

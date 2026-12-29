@@ -39,6 +39,8 @@
 .memory-settings__organize .form-select {
   color-scheme: inherit;
   background-size: 1rem 0.75rem;
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .memory-settings.dark .memory-settings__organize .form-select {
@@ -63,10 +65,6 @@
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.4rem;
-}
-.memory-settings__organize .form-select {
-  flex: 1 1 12rem;
-  min-width: 0;
 }
 .memory-settings__evidence,
 .memory-settings__item {

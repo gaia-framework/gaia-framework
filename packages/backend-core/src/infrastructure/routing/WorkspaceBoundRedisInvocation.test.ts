@@ -57,6 +57,9 @@ function fields(args: string[]): Record<string, string> {
 
 /** Controlled Redis command edges exercise the owning router; no real Redis/cross-host qualification is claimed. */
 describe('Workspace-bound Redis invocation', () => {
+
+  afterEach(() => sinon.restore());
+
   it('checks the present registered private GUI connection across replicas, including replacement and old owners', async () => {
     const redis = sinon.stub(), router = createRouter(redis);
     for (const [owner, available] of [
@@ -70,7 +73,6 @@ describe('Workspace-bound Redis invocation', () => {
       assert.equal(redis.lastCall.args[0][0], 'GET');
     }
   });
-  afterEach(() => sinon.restore());
 
   it('creates cached reply provenance from the actual source socket after both credential checks', async () => {
     let stored: unknown;

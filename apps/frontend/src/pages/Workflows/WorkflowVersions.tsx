@@ -23,7 +23,7 @@ export default function WorkflowVersions({
   act,
   restore,
   publish,
-}: {
+}: Readonly<{
   record: Workflow;
   graph: WorkflowDefinition;
   resources: WorkflowResourceBindings;
@@ -34,7 +34,7 @@ export default function WorkflowVersions({
   act: WorkflowAction;
   publish: () => void;
   restore: (graph: WorkflowDefinition, bindings?: WorkflowResourceBindings) => void;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const id = record.id;
   const [compare, setCompare] = useState<number>();

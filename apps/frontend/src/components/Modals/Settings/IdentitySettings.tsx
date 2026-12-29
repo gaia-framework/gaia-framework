@@ -24,14 +24,14 @@ export default function IdentitySettings({
   freshChat,
   initialView = 'overview',
   onNavigate,
-}: {
+}: Readonly<{
   assistantId?: string;
   assistantName?: string;
   initialProjectId?: string;
   freshChat?: boolean;
   initialView?: string;
   onNavigate?: (view: string, destination: string) => void;
-}) {
+}>) {
   const { memoryService, projectsService, assistantService } = useServices();
   const [resolvedName, setResolvedName] = useState(assistantName);
   useEffect(() => {

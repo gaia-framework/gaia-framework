@@ -251,7 +251,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
 
     const first = (await service.get(owner, watcher.id)).lastGoodCheckId;
     const stored = await db("watcher_checks").where({ id: first }).first();
-    expect(stored.candidate).to.equal(null);
+    expect(stored.candidate).to.be.null;
     expect(Buffer.from(stored.candidateGzip).byteLength).to.be.lessThan(64 * 1024);
     expect(JSON.stringify(await listChecks(watcher))).not.to.contain("Private track metadata");
 
@@ -265,8 +265,8 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     await repository.prune(new Date(start - 1), 100, new Date(now + 1));
     const oldHistory = await db("watcher_checks").where({ id: first }).first();
     expect(oldHistory.decision).to.equal("quiet");
-    expect(oldHistory.candidateGzip).to.equal(null);
-    expect((await db("watcher_checks").where({ id: latest }).first()).candidateGzip).not.to.equal(null);
+    expect(oldHistory.candidateGzip).to.be.null;
+    expect((await db("watcher_checks").where({ id: latest }).first()).candidateGzip).to.not.be.null;
 
     reader.resolves("x".repeat(MAX_EVIDENCE_BYTES));
     minutes(5);
@@ -301,7 +301,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
   });
 
   it("reports the next wake for admission, lease recovery and delivery, including cancellation of a closed once-only alert", async () => {
-    expect(await repository.nextWakeAt()).to.equal(null);
+    expect(await repository.nextWakeAt()).to.be.null;
     const watcher = await service.create(owner, { ...weather, repeat: "once" });
     expect(await repository.nextWakeAt()).to.equal(date().toISOString());
     const claim = await repository.claimCheck(date());
@@ -313,7 +313,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(await repository.nextWakeAt()).to.equal(date().toISOString());
     expect((await service.pause(owner, watcher.id)).status).to.equal("completed");
     expect((await listChecks(watcher))[0].deliveryStatus).to.equal("cancelled");
-    expect(await repository.nextWakeAt()).to.equal(null);
+    expect(await repository.nextWakeAt()).to.be.null;
   });
 
   it("wakes for a pending lease before a later scheduled check", async () => {
@@ -408,7 +408,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
 
     expect((await service.get(owner, watcher.id)).status).to.equal("needs_attention");
     expect(await service.list("other")).to.deep.equal([]);
-    expect(await repository.get("other", watcher.id)).to.equal(undefined);
+    expect(await repository.get("other", watcher.id)).to.be.undefined;
     expect(await repository.history("other", watcher.id)).to.deep.equal([]);
     expect(await repository.remove("other", watcher.id)).to.equal(false);
 
@@ -443,7 +443,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     const revised = await service.update(owner, watcher.id, patch);
     expect(revised.name).to.equal(patch.name);
     expect(revised.status).to.equal("completed");
-    expect(revised.nextCheckAt).to.equal(null);
+    expect(revised.nextCheckAt).to.be.null;
     minutes(120);
     await service.runCycle();
     expect(sent).to.deep.equal([claim.checkId]);
@@ -459,7 +459,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     await repository.settle(claim, { decision: { decision: "notify", summary: "match" }, matched: true, advanceBaseline: true }, date());
 
     await service.pause(owner, watcher.id);
-    expect(await repository.claimDelivery(date())).to.equal(undefined);
+    expect(await repository.claimDelivery(date())).to.be.undefined;
     expect((await listChecks(watcher))[0].deliveryStatus).to.equal("cancelled");
 
     await service.resume(owner, watcher.id);
@@ -468,7 +468,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
 
     await service.update(owner, watcher.id, { instruction: "New criterion" });
     expect(await repository.saveCandidate(active, "1337", date())).to.equal(false);
-    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.equal(null);
+    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.be.null;
   });
 
   function event(id: string, overrides: Partial<WatcherEventInput> = {}): WatcherEventInput {
@@ -518,7 +518,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     expect(evaluate.callCount).to.equal(0);
     expect((await listChecks(watcher))[0].decision).to.equal("insufficient_evidence");
     expect(sent).to.have.length(0);
-    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.equal(null);
+    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.be.null;
   });
 
   it("records one gap when a matching reading expires before intake", async () => {
@@ -542,7 +542,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
       gapStartedAt: reading.occurredAt.toISOString(),
       gapEndedAt: date().toISOString(),
     });
-    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.equal(null);
+    expect((await service.get(owner, watcher.id)).lastGoodCheckId).to.be.null;
     expect(evaluate.called).to.equal(false);
     expect(sent).to.have.length(0);
   });

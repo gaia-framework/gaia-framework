@@ -34,7 +34,7 @@ function iconFor(kind: WorkflowNode['kind']) {
 }
 
 // Large graphs would shrink to illegible dots. Show the mix of step types instead.
-function StepMix({ nodes }: { nodes: WorkflowNode[] }) {
+function StepMix({ nodes }: Readonly<{ nodes: WorkflowNode[] }>) {
   const counts = new Map<WorkflowNode['kind'], number>();
   for (const node of nodes) counts.set(node.kind, (counts.get(node.kind) ?? 0) + 1);
   const types = [...counts].sort((a, b) => b[1] - a[1]);

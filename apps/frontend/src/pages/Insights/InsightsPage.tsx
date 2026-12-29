@@ -13,6 +13,8 @@ import type {
   InsightPage,
   InsightCatchUp,
   InsightQuiet,
+  InsightContinuity,
+  InsightContinuityChange,
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useAuth } from '../../hooks/useAuth';
@@ -21,7 +23,6 @@ import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { automaticSources } from './settings/setup';
 import InsightSettings from './InsightSettings';
 import GoalsView from './continuity/GoalsView';
-import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
 import InsightCard from './InsightCard';
 import { CatchUp, QuietView } from './VisitViews';
 import InsightHistory from './InsightHistory';
@@ -50,7 +51,7 @@ function InsightViews({
   if (compact) {
     return (
       <label className="insight-view-select">
-        View
+        {"View"}
         <select aria-label="Insight view" value={view} onChange={(event) => choose(event.target.value)}>
           {options.map(([key, title]) => (
             <option key={key} value={key}>
@@ -108,7 +109,7 @@ function missingSetup({ prefs, sources }: Data) {
   if (!prefs.categories.length) return 'topics';
 }
 
-function Health({ data }: { data: Data }) {
+function Health({ data }: Readonly<{ data: Data }>) {
   const { status, prefs } = data;
   if (!status.available) return <p>Insights are unavailable on this server.</p>;
   if (status.shadow)
@@ -206,11 +207,11 @@ function OwnedInsights({
   id,
   params,
   back,
-}: {
+}: Readonly<{
   id?: string;
   params: URLSearchParams;
   back: RefObject<ReturnPoint | null>;
-}) {
+}>) {
   const { insightsService: api, activityService } = useServices();
   const [canDelegate, setCanDelegate] = useState(false);
   const { theme } = useTheme();
@@ -226,7 +227,7 @@ function OwnedInsights({
     return () => controller.abort();
   }, [activityService, currentUser]);
   const [error, setError] = useState('');
-  const [message, notify] = useState('');
+  const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const saveWarning = useRef<HTMLDivElement>(null);
   const [editingRevision, setEditingRevision] = useState<number>();
@@ -307,9 +308,9 @@ function OwnedInsights({
   async function run(work: () => Promise<string>) {
     setBusy(true);
     setError('');
-    notify('');
+    setMessage('');
     try {
-      notify(await work());
+      setMessage(await work());
       changed();
     } catch {
       setError('Unable to save this change. Reload to review the current settings.');

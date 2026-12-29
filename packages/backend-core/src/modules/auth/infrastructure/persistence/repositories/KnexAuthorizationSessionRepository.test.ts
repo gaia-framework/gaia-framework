@@ -72,14 +72,14 @@ describe("KnexAuthorizationSessionRepository", () => {
     }
     expect(queries).to.have.length(1);
     expect(queries[0]).to.match(/where .*\bid\b.*limit/i);
-    expect(await service.getCurrent(neighbor, current.session.id, 0)).to.equal(null);
-    expect(await service.getCurrent(owner, current.session.id, 1)).to.equal(null);
+    expect(await service.getCurrent(neighbor, current.session.id, 0)).to.be.null;
+    expect(await service.getCurrent(owner, current.session.id, 1)).to.be.null;
 
     expect(await service.revoke(neighbor, phone.session.id, "user_revoked")).to.equal(false);
     const rotated = await service.rotate(current.refresh_token, "gaia-web");
     expect(rotated.session.id).to.equal(current.session.id);
     await service.revokeByRefreshToken(probe.refresh_token, "logout");
-    expect(await service.getCurrent(owner, probe.session.id, 0)).to.equal(null);
+    expect(await service.getCurrent(owner, probe.session.id, 0)).to.be.null;
     expect(await service.revoke(owner, phone.session.id, "user_revoked")).to.equal(true);
     await expect(service.rotate(phone.refresh_token, "gaia-ios")).to.be.rejectedWith("no longer active");
     expect(await service.revokeOthers(owner, current.session.id, "user_revoked")).to.equal(169);
@@ -91,7 +91,7 @@ describe("KnexAuthorizationSessionRepository", () => {
     for (const expiry of ["idleExpiresAt", "absoluteExpiresAt"]) {
       const expired = await signIn(owner, "gaia-web");
       await knex("auth_sessions").where({ id: expired.session.id }).update({ [expiry]: now });
-      expect(await service.getCurrent(owner, expired.session.id, 0)).to.equal(null);
+      expect(await service.getCurrent(owner, expired.session.id, 0)).to.be.null;
     }
   });
 

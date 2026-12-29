@@ -37,6 +37,8 @@ describe("MemoryToolService", () => {
     service = new MemoryToolService(logger, memoryAppService, memorySearchAppService, { resolve: async (_user, _chat, scope) => scope ?? PERSONAL_CONTEXT_SCOPE, forProject: async () => PERSONAL_CONTEXT_SCOPE });
   });
 
+  afterEach(() => sandbox.restore());
+
   it('does not attach unrelated commitments to quiet recall but permits a commitment lookup', async () => {
     const quiet = { ...PERSONAL_CONTEXT_SCOPE, workUpdates: 'on_request' } as const;
     const learned = sandbox.createStubInstance(KnexCognitiveMemoryStore);
@@ -76,8 +78,6 @@ describe("MemoryToolService", () => {
     memoryAppService.createMemory.rejects(new Error('write failed'));
     expect(await service.createUserMemory({content:'Charts'},'owner')).to.equal('Memory could not be stored at this time');
   });
-
-  afterEach(() => sandbox.restore());
 
   function personalContext(): ToolExecutionContext {
     return {

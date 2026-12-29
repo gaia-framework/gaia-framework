@@ -155,7 +155,15 @@ class Projection {
         this.items.push(row);
       }
     }
-    this.items.sort((a, b) => (key(a) > key(b) ? -1 : key(a) < key(b) ? 1 : 0));
+    this.items.sort((a, b) => {
+      if (key(a) > key(b)) {
+        return -1;
+      }
+      if (key(a) < key(b)) {
+        return 1;
+      }
+      return 0;
+    });
     if (this.items.length > this.limit + 1) this.items.length = this.limit + 1;
   }
 }

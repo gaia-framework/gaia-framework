@@ -9,7 +9,7 @@ interface Props {
 }
 
 /** Move one mounted editor between the page and the modal so selection and unfinished field edits survive. */
-export function WorkflowDesignerViewport({ expanded, collapse, children }: Props) {
+export function WorkflowDesignerViewport({ expanded, collapse, children }: Readonly<Props>) {
   const inline = useRef<HTMLDivElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const [surface] = useState(() => document.createElement('div'));

@@ -4,11 +4,13 @@ import type { OAuthTokenStore } from "../../../../../shared/interfaces/OauthToke
 import { OAuthRefreshRejectedError } from "../../../../../shared/interfaces/OauthTokenStore.js";
 import { GitHubInteractiveCredentialError } from "../../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js";
 import { IntegrationTypes } from "../../../infrastructure/di/types.js";
-import type { GitHubUserAccessGateway, GitHubUserInstallation, GitHubUserRepository } from "../../ports/providers/GitHubUserAccessGateway.js";
-import type { GitHubUserIdentity } from "../../ports/providers/GitHubUserAccessGateway.js";
 import {
   GitHubUserAccessDeniedError,
   GitHubUserAuthorizationRejectedError,
+  type GitHubUserAccessGateway,
+  type GitHubUserInstallation,
+  type GitHubUserRepository,
+  type GitHubUserIdentity,
 } from "../../ports/providers/GitHubUserAccessGateway.js";
 import type { GithubAppInstallationRepository } from "../../../domain/ports/repositories/GithubAppInstallationRepository.js";
 

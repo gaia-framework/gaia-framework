@@ -115,7 +115,7 @@ describe('Google PCM resampling', () => {
   };
   it('preserves sample count and exact output across arbitrary chunk boundaries', () => {
     const input = tone(1000); const whole = convert(input, input.length);
-    expect(whole.length).to.equal(32000);
+    expect(whole).to.have.lengthOf(32000);
     expect(convert(input, 134)).to.deep.equal(whole);
     expect(() => new TranscriptionPcmResampler().append(new Uint8Array(3))).to.throw(Error, 'Invalid PCM resampling input');
   });

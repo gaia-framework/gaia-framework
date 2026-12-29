@@ -2,12 +2,14 @@ import { inject, injectable } from "inversify";
 import { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
 import { ImageAppService } from "../../../../../application/services/media/ImageAppService.js";
 import CoreTypes from "../../../../di/types.js";
-import { ImageGenerationRequestSchema } from "../../requests/images/ImageGenerationRequestSchema.js";
+import {
+  ImageGenerationRequestSchema,
+  layerDocumentRequest,
+} from "../../requests/images/ImageGenerationRequestSchema.js";
 import { ImageGenerationDto } from "../../../../../application/dtos/images/requests/ImageGenerationDto.js";
 import { PreparedImageLayers } from '../../../../../application/services/media/PreparedImageLayers.js';
 import { ImageSourceGenerationService } from '../../../../../application/services/media/ImageSourceGenerationService.js';
 import { ImageEditingError } from '../../../../../domain/models/images/ImageEditing.js';
-import { layerDocumentRequest } from '../../requests/images/ImageGenerationRequestSchema.js';
 import { Response } from "express";
 import { AuthenticatedRequest } from "../../../../../../shared/types/authTypes.js";
 import { AppError } from "../../../../../../shared/types/errorTypes.js";

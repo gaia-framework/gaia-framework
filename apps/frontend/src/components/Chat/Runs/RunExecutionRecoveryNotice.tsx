@@ -1,6 +1,6 @@
 import type { RunDto } from '@gaia-framework/browser-sdk';
 
-export function RunExecutionRecoveryNotice({ run }: { run: RunDto }) {
+export function RunExecutionRecoveryNotice({ run }: Readonly<{ run: RunDto }>) {
   if (run.status !== 'running' || !['waiting_for_recovery', 'waiting_for_budget'].includes(run.statusDetail ?? '')) return null;
   if (run.statusDetail === 'waiting_for_budget') return <div className="run-failure-notice" role="status" aria-live="polite" data-run-id={run.id}>
     <div className="run-failure-notice__content"><strong>Run paused for budget</strong>

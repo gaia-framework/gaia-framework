@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { createHash } from 'node:crypto';
 import { gitBlobId as blob } from '../GitBlob.js';
 import { z } from 'zod';
@@ -29,7 +30,8 @@ const changedFiles = z.object({
     .max(8),
 });
 function digest(files: [string, string][]) {
-  return hash(JSON.stringify(files.sort(([a], [b]) => (a < b ? -1 : a === b ? 0 : 1))));
+  files.sort(([a], [b]) => compareOrdinalStrings(a, b));
+  return hash(JSON.stringify(files));
 }
 function message(a: Assignment, s: Step) {
   return (

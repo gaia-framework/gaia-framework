@@ -3,7 +3,7 @@ import type { VoiceCaptionPreviews } from '../../../utils/voice/VoiceCaptionPrev
 import './VoiceCaptionPreview.css';
 
 /** Subscribe here so streaming words don't rerender the whole call or conversation. */
-export function VoiceCaptionPreview({ previews }: { previews: VoiceCaptionPreviews }) {
+export function VoiceCaptionPreview({ previews }: Readonly<{ previews: VoiceCaptionPreviews }>) {
   const rows = useSyncExternalStore(previews.subscribe, previews.getSnapshot);
   const root = useRef<HTMLDivElement>(null);
   const previousHeight = useRef(0);

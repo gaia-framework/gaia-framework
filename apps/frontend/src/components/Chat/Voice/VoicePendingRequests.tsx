@@ -14,9 +14,9 @@ function readCommand(key: string): PendingCommand | undefined {
   } catch { return undefined; }
 }
 
-export function VoicePendingRequestCard({ sessionId, request, changed, questionInCaption = false }: {
+export function VoicePendingRequestCard({ sessionId, request, changed, questionInCaption = false }: Readonly<{
   sessionId: string; request: VoicePendingRequest; changed(): void; questionInCaption?: boolean;
-}) {
+}>) {
   const { realtimeService } = useServices(); const titleId = useId();
   const key = `gaia:voice-request-command:${sessionId}:${request.id}`;
   const [answer, setAnswer] = useState('');
@@ -37,8 +37,8 @@ export function VoicePendingRequestCard({ sessionId, request, changed, questionI
         : await realtimeService.cancelVoiceRequest(sessionId, request.id, command.input);
       localStorage.removeItem(key); setPending(undefined);
       setSubmitted(command.kind === 'answer' ? receipt.request.revision : undefined); changed();
-    } catch (failure) {
-      const status = (failure as { status?: number; statusCode?: number }).status ?? (failure as { statusCode?: number }).statusCode;
+    } catch (error_) {
+      const status = (error_ as { status?: number; statusCode?: number }).status ?? (error_ as { statusCode?: number }).statusCode;
       if (status && status >= 400 && status < 500) { localStorage.removeItem(key); setPending(undefined); changed(); }
       setError(status === 409 ? 'This request changed. Review its current question before answering.'
         : 'The response could not be confirmed. Retry to check the same command.');
@@ -66,7 +66,7 @@ export function VoicePendingRequestCard({ sessionId, request, changed, questionI
 }
 
 /** Also available from saved call history, without reconnecting audio or admitting old requests. */
-export function VoicePendingRequests({ sessionId }: { sessionId: string }) {
+export function VoicePendingRequests({ sessionId }: Readonly<{ sessionId: string }>) {
   const { realtimeService } = useServices(); const [requests, setRequests] = useState<VoicePendingRequest[]>([]);
   const [revision, setRevision] = useState(0); const [error, setError] = useState<string>();
   useEffect(() => {

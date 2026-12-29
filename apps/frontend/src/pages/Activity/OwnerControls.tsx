@@ -4,7 +4,7 @@ import { useServices } from '../../hooks/useServices';
 
 type Props = { caps: DelegationCapabilities; saved: (settings: DelegationCapabilities) => void };
 
-export function OwnerControls({ caps, saved }: Props) {
+export function OwnerControls({ caps, saved }: Readonly<Props>) {
   const { activityService } = useServices();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -70,7 +70,7 @@ export function OwnerControls({ caps, saved }: Props) {
       {caps.mode === 'execute' && (
         <>
           <label>
-            Changes per day
+            {"Changes per day"}
             <input
               type="number"
               name="dailyLimit"
@@ -90,7 +90,7 @@ export function OwnerControls({ caps, saved }: Props) {
       {caps.contextAvailable && (
         <label className="activity-check">
           <input type="checkbox" name="contextAllowed" defaultChecked={caps.contextAllowed !== false} />
-          Allow selected references and one-time handoff codes
+          {"Allow selected references and one-time handoff codes"}
         </label>
       )}
       <p>

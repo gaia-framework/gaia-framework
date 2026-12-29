@@ -79,7 +79,7 @@ export class MusicAppService {
     const id = request.referenceMediaId ?? request.editMediaId;
     if (!id) return {};
     const media = await this.media.findByIdForUser(id, userId);
-    if (!media || media.status !== 'ready' || media.type !== 'audio') {
+    if (media?.status !== 'ready' || media.type !== 'audio') {
       throw new MusicGenerationFailure('music_source_unavailable', 404, 'Choose a saved audio track you can access.');
     }
 

@@ -26,7 +26,7 @@ interface Props {
 const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const span = (a: Point, b: Point) => Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
 
-export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, selectionHint, onApply, onCancel }: Props) {
+export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, selectionHint, onApply, onCancel }: Readonly<Props>) {
   const title = useId();
   const help = useId();
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
@@ -172,7 +172,12 @@ export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels
     if (!size || !ready) return;
     const active = pointers.current;
     const previous = active.get(event.pointerId);
-    if (!previous) { if (event.pointerType !== 'touch' && !active.size) setCursor(point); return; }
+    if (!previous) {
+      if (event.pointerType !== 'touch' && !active.size) {
+        setCursor(point);
+      }
+      return;
+    }
     const before = [...active.values()];
     active.set(event.pointerId, point);
     if (active.size === 2) {
@@ -268,7 +273,7 @@ export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels
         onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerCancel={pointerEnd} onPointerUp={pointerEnd} onLostPointerCapture={pointerEnd}
         onPointerLeave={() => { if (!pointers.current.size) setCursor(undefined); }}>
         <div className="mask-image" style={fit ? { width: fit.width, height: fit.height, left: fit.left, top: fit.top } : { visibility: 'hidden' }}>
-          <img src={sourceUrl} alt="Original image" draggable={false}
+          <img src={sourceUrl} alt="Original before masking" draggable={false}
             onLoad={e => {
               const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
               if (maxInputPixels && width * height > maxInputPixels) {

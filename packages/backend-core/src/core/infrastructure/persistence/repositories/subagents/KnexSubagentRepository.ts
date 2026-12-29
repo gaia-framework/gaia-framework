@@ -6,7 +6,7 @@ import type { MetricsService } from '../../../../domain/ports/metrics/MetricsSer
 import type { Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import CoreTypes from '../../../di/types.js';
-import { SubagentStateError, type Subagent, type SubagentAdmission, type SubagentLimits, type SubagentWait } from '../../../../domain/models/subagents/Subagent.js';
+import { SubagentStateError, type Subagent, type SubagentAdmission, type SubagentLimits, type SubagentWait, type SubagentWaitRequest, type SubagentWaitDelivery, type SubagentWaitSelection, type RecoverableSubagentFinalization, type SubagentCompletion, type SubagentFinalization } from '../../../../domain/models/subagents/Subagent.js';
 import type {
   AdmitSubagentInput, SubagentAdmissionListInput, SubagentAdmissionResult, SubagentDispatchLease, SubagentListInput, SubagentRepository,
   SubagentModelRequestBudget, InitializeSubagentBudgetInput, SubagentModelUsage, ExtendSubagentBudgetInput, SubagentExecutionBudget,
@@ -14,14 +14,14 @@ import type {
 import type { SubagentScheduling } from '../../../../domain/models/subagents/SubagentScheduling.js';
 import { KnexSubagentUsageLedger } from './KnexSubagentUsageLedger.js';
 import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunExecutionSettings.js';
-import type { SubagentWaitRequest, SubagentWaitDelivery, SubagentWaitSelection } from '../../../../domain/models/subagents/Subagent.js';
 import { assertRunExecutionFence } from '../../dao/knex/RunExecutionFence.js';
 import { readySubagentWaits, saveSubagentWaitDelivery, selectSubagentWait } from './KnexSubagentWait.js';
 import { loadBoard, agentTeamFinalization, linkTeamAssignment } from './agentTeamFinalization.js';
-import type { RecoverableSubagentFinalization, SubagentCompletion, SubagentFinalization } from '../../../../domain/models/subagents/Subagent.js';
 import { classifyStoredAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
 import { assertNoResolvedMediaForPersistence } from '../../../../domain/services/media/DurableMediaGuard.js';
 import { KnexSubagentScheduler } from './KnexSubagentScheduler.js';
+
+const defaultLimits: Readonly<SubagentLimits> = Object.freeze({ maxTotal: null, maxConcurrent: 3, maxDepth: 1 });
 
 type Row = Record<string, unknown>;
 const decode = <T>(value: unknown): T => (typeof value === 'string' ? JSON.parse(value) : value) as T;
@@ -140,7 +140,7 @@ export class KnexSubagentRepository implements SubagentRepository {
     return { kind: 'needs_decision', revision: row.decisionRevision, observation: row.decisionObservation, completion };
   }
 
-  async create(subagent: Subagent, input: AdmitSubagentInput, limits: SubagentLimits = { maxTotal: null, maxConcurrent: 3, maxDepth: 1 }): Promise<SubagentAdmissionResult> {
+  async create(subagent: Subagent, input: AdmitSubagentInput, limits: SubagentLimits = defaultLimits): Promise<SubagentAdmissionResult> {
     if (limits.maxDepth < 1 || subagent.parentRunId !== subagent.rootRunId)
       throw new SubagentStateError('depth_limit');
 

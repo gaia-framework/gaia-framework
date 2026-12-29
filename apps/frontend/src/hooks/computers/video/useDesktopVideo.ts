@@ -4,8 +4,10 @@ import { playDesktopVideo } from './playDesktopVideo';
 import { playLiveKitDesktop } from './playLiveKitDesktop';
 import { canOpenDesktopVideo, canPlayLiveKitDesktop, type DesktopVideoClient } from './desktopVideoSupport';
 
+type DesktopFrameRate = 12 | 30 | 60;
+
 async function openSubscription(client: DesktopVideoClient, workspace: string, view: WorkspaceGuiView,
-  options: { signal: AbortSignal; frameRate: 12 | 30 | 60; localCursor?: boolean }): Promise<WorkspaceDesktopVideo> {
+  options: { signal: AbortSignal; frameRate: DesktopFrameRate; localCursor?: boolean }): Promise<WorkspaceDesktopVideo> {
   const open = async (): Promise<WorkspaceDesktopVideo> => client.openVideo
     ? client.openVideo(workspace, view, options)
     : { provider: 'https', stream: await client.video!(workspace, view, options) };
@@ -20,7 +22,7 @@ async function openSubscription(client: DesktopVideoClient, workspace: string, v
   }
 }
 
-function fallbackForVideoError(error: unknown, frameRate: 12 | 30 | 60, localCursor: boolean,
+function fallbackForVideoError(error: unknown, frameRate: DesktopFrameRate, localCursor: boolean,
   hasPainted: boolean, failures: number) {
   if (!(error instanceof ApiClientError)) return;
   const failedStartup = !hasPainted && failures >= 2 && error.status === 503;
@@ -31,7 +33,7 @@ function fallbackForVideoError(error: unknown, frameRate: 12 | 30 | 60, localCur
 }
 
 async function playSubscription(subscription: WorkspaceDesktopVideo, target: HTMLCanvasElement,
-  request: AbortSignal, lifetime: AbortSignal, frameRate: 12 | 30 | 60, painted: () => void, frameReceived: () => void) {
+  request: AbortSignal, lifetime: AbortSignal, frameRate: DesktopFrameRate, painted: () => void, frameReceived: () => void) {
   if (subscription.provider === 'livekit') {
     try {
       if (!canPlayLiveKitDesktop()) return false;
@@ -53,7 +55,7 @@ export function useDesktopVideo(client: DesktopVideoClient, workspace: string, v
   const paintSequence = useRef(0);
   const [displayedFps, setDisplayedFps] = useState<number>();
   const [attempt, setAttempt] = useState(0);
-  const [frameRate, setFrameRate] = useState<12 | 30 | 60>(30);
+  const [frameRate, setFrameRate] = useState<DesktopFrameRate>(30);
   const [paused, setPaused] = useState(false);
   const [embeddedCursor, setEmbeddedCursor] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);

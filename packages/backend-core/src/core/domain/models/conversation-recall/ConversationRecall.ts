@@ -1,7 +1,6 @@
 import type { ContextScope } from '../projects/ContextScope.js';
-import type { MessageRole } from "../messages/Message.js";
+import type { MessageRole, Message } from "../messages/Message.js";
 import type { Conversation } from "../conversation/Conversation.js";
-import type { Message } from "../messages/Message.js";
 
 export type ConversationRecallSemanticMode = "disabled" | "auto" | "required";
 export type ConversationRecallSearchMode = "lexical" | "semantic" | "hybrid";

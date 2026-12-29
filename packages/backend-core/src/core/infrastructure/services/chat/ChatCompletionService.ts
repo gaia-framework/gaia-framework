@@ -1,6 +1,6 @@
 import { observeChatCompletion } from './InferenceObservation.js';
 import { isRunControlSignal } from '../../ai/llm/execution/RunControlSignal.js';
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import { chatCompletionUsage } from './ProviderRequestUsage.js';
 import { settleToolBatch } from '../../ai/tools/executors/SettleToolBatch.js';
 import { DefaultToolExecutor } from "../../ai/tools/executors/DefaultToolExecutor.js";
@@ -37,7 +37,6 @@ import type {
 import type { RunApprovalService } from "../../../domain/services/runs/RunApprovalService.js";
 import type { RunToolInvocationLifecycle } from "../../../domain/services/runs/RunToolInvocationLifecycle.js";
 import type { ToolInvocationService } from "../../../domain/services/tools/ToolInvocationService.js";
-import { optional } from "inversify";
 import { ApprovalCheckpointToolExecutionCoordinator } from "../runs/approval/ApprovalCheckpointToolExecutionCoordinator.js";
 import { ToolProcessor } from "../../ai/tools/processing/ToolProcessor.js";
 

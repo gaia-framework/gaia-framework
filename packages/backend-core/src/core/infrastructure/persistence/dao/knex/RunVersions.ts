@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { createHash } from 'node:crypto';
 import type { RunVersions } from '../../../../application/dtos/runs/RunInspectionDto.js';
 import type { PersistedStartRunInput } from '../../../../domain/models/runs/RunExecutionSnapshot.js';
@@ -6,7 +7,7 @@ import { releaseLabel } from '../../../../../shared/utils/diagnostics/release.js
 function ordered(_key: string, value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
 
-  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareOrdinalStrings(a, b)));
 }
 
 /** Owner-scoped change markers for the admitted configuration. Never hash the transcript or tool payloads. */

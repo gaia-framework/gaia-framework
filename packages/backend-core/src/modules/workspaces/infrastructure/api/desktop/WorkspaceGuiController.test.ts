@@ -205,6 +205,9 @@ function fixture(profileOverride: Partial<WorkspaceExecutionProfile> = {}, track
 }
 
 describe('Authenticated human GUI HTTP contracts and authority', () => {
+
+  afterEach(() => sinon.restore());
+
   it('accepts bounded primary-button positions only with interactive pointer admission', () => {
     const p = { x: 1279, y: 799 };
     const input = { action: 'gui_drag', payload: { path: [p, p], interactive: true, buttonEdges: [p, p] } };
@@ -221,7 +224,6 @@ describe('Authenticated human GUI HTTP contracts and authority', () => {
     assert(workspaceGuiDragSampleSchema.safeParse(sample).success);
     assert(!workspaceGuiDragSampleSchema.safeParse({ ...sample, buttonEdges: [{ ...p, y: -1 }] }).success);
   });
-  afterEach(() => sinon.restore());
 
   it('returns only fresh aggregate usage for the request owner and exact workspace generation', async () => {
     const sample = {

@@ -4,10 +4,10 @@ import { voiceCallCoordinator } from '../../../services/voice/VoiceCallCoordinat
 import { notifyVoicePlaybackBlocked } from '../../../utils/voice/voicePlaybackNotice';
 
 /** Individual recording playback shares ownership with playlists and live capture. */
-export function VoiceRecordingAudio({ segment, active, refresh, error }: {
+export function VoiceRecordingAudio({ segment, active, refresh, error }: Readonly<{
   segment: VoiceRecordingSegment; active: boolean;
   refresh: () => Promise<VoiceRecordingSegment[]>; error: (message: string) => void;
-}) {
+}>) {
   const audio = useRef<HTMLAudioElement>(null);
   const owner = useRef({});
   const stop = useCallback(() => {

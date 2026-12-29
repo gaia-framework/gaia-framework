@@ -9,10 +9,10 @@ import { VoiceActivity, type VideoReview } from './VoiceActivity';
 import { VoiceRecordingsButton } from './VoiceRecordingsButton';
 export { VoiceSessionRecordings } from './VoiceSessionRecordings';
 
-export function LiveVoiceControls({ live, ready, recordingAllowed, compact = false, showInput = !compact, onReturn, onEnd }: {
+export function LiveVoiceControls({ live, ready, recordingAllowed, compact = false, showInput = !compact, onReturn, onEnd }: Readonly<{
   live: ReturnType<typeof useLiveVoiceProtocol>; ready: boolean; recordingAllowed: boolean; compact?: boolean; showInput?: boolean; onReturn?: () => void;
   onEnd?: () => void;
-}) {
+}>) {
   const recordingId = useId();
   const [videoReview, setVideoReview] = useState<VideoReview>();
   return <div className="voice-live-controls">

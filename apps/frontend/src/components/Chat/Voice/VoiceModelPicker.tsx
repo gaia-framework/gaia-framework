@@ -9,7 +9,7 @@ import type { useVoiceSelection } from '../../../hooks/voice/useVoiceSelection';
 
 type Selection = ReturnType<typeof useVoiceSelection>;
 
-function VoiceSearch({ id, selection, disabled }: { id: string; selection: Selection; disabled: boolean }) {
+function VoiceSearch({ id, selection, disabled }: Readonly<{ id: string; selection: Selection; disabled: boolean }>) {
   const { theme } = useTheme();
   const field = useRef<HTMLDivElement>(null);
 
@@ -55,7 +55,7 @@ function VoiceSearch({ id, selection, disabled }: { id: string; selection: Selec
   </div>;
 }
 
-function CatalogNotice({ selection, onRetry }: { selection: Selection; onRetry: () => void }) {
+function CatalogNotice({ selection, onRetry }: Readonly<{ selection: Selection; onRetry: () => void }>) {
   const { loading, model, voice, error } = selection;
   if (loading) return <span className="small" style={{ gridColumn: '1 / -1' }} role="status">Loading voice models…</span>;
   if (model && voice && !error) return null;
@@ -72,9 +72,9 @@ function CatalogNotice({ selection, onRetry }: { selection: Selection; onRetry: 
   </div>;
 }
 
-export function VoiceModelPicker({ selection, disabled, labelled = false, className, onRetry }: {
+export function VoiceModelPicker({ selection, disabled, labelled = false, className, onRetry }: Readonly<{
   selection: Selection; disabled: boolean; labelled?: boolean; className?: string; onRetry?: () => void;
-}) {
+}>) {
   const id = useId();
   const placeholder = selection.loading ? 'Loading…' : 'Unavailable';
   const voiceOnly = selection.model?.id === 'familiar:familiar-1';

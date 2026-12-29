@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import type { WorkflowDefinition, WorkflowExpression, WorkflowNode, WorkflowValueSchema } from './Workflow.js';
 export { nextNode } from './Workflow.js';
 import { isChildNode, planChildren, type ChildPlan } from './WorkflowChildren.js';
@@ -12,7 +13,7 @@ export function canonicalJson(value: unknown): string {
   // Optional properties omitted on the HTTP wire have the same identity for SDK and internal callers.
   const entries = Object.entries(value)
     .filter(([, entry]) => entry !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    .sort(([a], [b]) => compareOrdinalStrings(a, b));
   return '{' + entries.map(([k, v]) => JSON.stringify(k) + ':' + canonicalJson(v)).join(',') + '}';
 }
 function boolean(value: unknown): boolean {

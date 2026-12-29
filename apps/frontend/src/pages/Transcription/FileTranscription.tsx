@@ -8,7 +8,7 @@ import { useServices } from '../../hooks/useServices';
 import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments } from './TranscriptionControls';
 import { speechProviderName } from '../../utils/speechProviderName';
 
-export function FileTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
+export function FileTranscription({ capabilities }: Readonly<{ capabilities: TranscriptionCapabilities }>) {
   const { speechService } = useServices();
   const providers = capabilities.providers.filter(provider => provider.models.some(model => model.modes.includes('file')));
   const allModels = providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('file')));
@@ -170,7 +170,7 @@ export function FileTranscription({ capabilities }: { capabilities: Transcriptio
   </section>;
 }
 
-function TranscriptAnnotations({ words }: { words: NonNullable<TranscriptionResult['words']> }) {
+function TranscriptAnnotations({ words }: Readonly<{ words: NonNullable<TranscriptionResult['words']> }>) {
   const [showTimings, setShowTimings] = useState(true);
   const hasTimes = words.some(word => word.startSeconds !== undefined || word.endSeconds !== undefined);
   const hasSpeakers = words.some(word => !!word.speaker);
@@ -212,7 +212,7 @@ function TranscriptAnnotations({ words }: { words: NonNullable<TranscriptionResu
   );
 }
 
-function WordTime({ start, end }: { start?: number; end?: number }) {
+function WordTime({ start, end }: Readonly<{ start?: number; end?: number }>) {
   if (start === undefined && end === undefined) return null;
 
   let label: string;

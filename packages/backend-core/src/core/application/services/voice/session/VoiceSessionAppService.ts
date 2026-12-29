@@ -529,7 +529,7 @@ export class VoiceSessionAppService {
       ]);
       const entry = entries.find(item => item.id === entryId);
 
-      if (!entry || entry.speaker !== 'assistant')
+      if (entry?.speaker !== 'assistant')
         throw new AppError(404, 'Recorded assistant caption not found.');
 
       // Read ownership before the association so a released finalizer cannot expose an older WAV.

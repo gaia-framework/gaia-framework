@@ -36,12 +36,12 @@ export default function MicrosoftIntegrationCard({
   replaceCallbackUrl,
   onManage,
   onAvailability,
-}: {
+}: Readonly<{
   authorizationAvailable?: boolean;
   replaceCallbackUrl?: (url: URL) => void;
   onManage?: () => void;
   onAvailability?: (provider: string, visible: boolean) => void;
-}) {
+}>) {
   const { integrationsService } = useServices();
   const actions = useMicrosoftIntegrations(integrationsService, undefined, authorizationAvailable, replaceCallbackUrl);
 

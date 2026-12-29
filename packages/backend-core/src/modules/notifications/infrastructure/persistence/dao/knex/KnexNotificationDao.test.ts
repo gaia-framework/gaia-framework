@@ -46,7 +46,7 @@ describe("KnexNotificationDao", () => {
     expect(await dao.advanceCreationDelivery("owner", "receipt", "event", "push")).to.equal(true);
     expect((await dao.createOrGet("receipt", input)).pending).to.equal("push");
     expect(await dao.advanceCreationDelivery("owner", "receipt", "push", null)).to.equal(true);
-    expect((await dao.createOrGet("receipt", input)).pending).to.equal(null);
+    expect((await dao.createOrGet("receipt", input)).pending).to.be.null;
     expect((await dao.listForUser("owner")).map(item => item.id)).to.deep.equal(["receipt"]);
     await rejects(dao.createOrGet("receipt", { ...input, userId: "other" }), /identity conflict/);
   });
@@ -59,7 +59,7 @@ describe("KnexNotificationDao", () => {
     const consume = () => dao.advanceCreationDelivery("owner", "receipt", "push", null);
     const claims = await Promise.all([consume(), consume()]);
     expect(claims.filter(Boolean)).to.have.length(1);
-    expect((await dao.createOrGet("receipt", input)).pending).to.equal(null);
+    expect((await dao.createOrGet("receipt", input)).pending).to.be.null;
     expect(await dao.listForUser("owner")).to.have.length(1);
   });
 

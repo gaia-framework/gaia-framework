@@ -1,10 +1,9 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, Conversation, ConversationActivityType, UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import { conversationTitleNumbers } from '../utils/conversationTitleNumbers';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import { useServices } from '../hooks/useServices';
-import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 import { useAuth, useUserEvents } from '../hooks';
 import type { UserEvent } from '../services/UserService';
 import { voiceCallCoordinator } from '../services/voice/VoiceCallCoordinator';

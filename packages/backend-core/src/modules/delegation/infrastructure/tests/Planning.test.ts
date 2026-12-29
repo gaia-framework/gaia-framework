@@ -20,6 +20,12 @@ import { fixture, worker, epoch, decision } from './recovery/Worker.test.fixture
 describe('Assisted planning qualification', function () {
   this.timeout(30000);
 
+  let f: Awaited<ReturnType<typeof fixture>>;
+  beforeEach(async () => {
+    f = await fixture();
+  });
+  afterEach(async () => f.close());
+
   it('separates the step count and publication budget, warning only on misplaced checks for that target', () => {
     const release = 'publish owner/core 12 v2.0.0 ' + 'a'.repeat(40);
     const check = 'dependency owner/app ' + 'b'.repeat(40) + ' . demo@2.0.0';
@@ -29,11 +35,7 @@ describe('Assisted planning qualification', function () {
     const late = draft('Launch', [release, check.replace('owner/app', 'owner/core')], false);
     assert.match(late.explanation.join(' '), /prerequisite/);
   });
-  let f: Awaited<ReturnType<typeof fixture>>;
-  beforeEach(async () => {
-    f = await fixture();
-  });
-  afterEach(async () => f.close());
+
   function setup() {
     let now = epoch;
     const clock = () => now;

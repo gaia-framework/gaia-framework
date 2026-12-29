@@ -66,7 +66,7 @@ describe('Calendar appointment gate', () => {
       { evidence: [{ source: 'document:foo' }] },
     ]) {
       const read = { get: async () => ({ ...meeting, ...change }) };
-      expect(await calendarGate(read, 'owner', {}, label, now)).to.equal(undefined);
+      expect(await calendarGate(read, 'owner', {}, label, now)).to.be.undefined;
     }
   });
 
@@ -91,6 +91,6 @@ describe('Calendar appointment gate', () => {
         throw new Error('source unavailable');
       },
     };
-    expect(await calendarGate(read, 'owner', {}, label, now)).to.equal(undefined);
+    expect(await calendarGate(read, 'owner', {}, label, now)).to.be.undefined;
   });
 });

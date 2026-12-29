@@ -1,6 +1,10 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
-import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
-import type { Assistant, ToolReference, UpdateAssistantParams } from "@gaia-framework/browser-sdk";
+import {
+  GaiaFrameworkClient,
+  type DelegationSettings,
+  type Assistant,
+  type ToolReference,
+  type UpdateAssistantParams,
+} from "@gaia-framework/browser-sdk";
 
 export class AssistantService {
   constructor(private readonly client: GaiaFrameworkClient) { }

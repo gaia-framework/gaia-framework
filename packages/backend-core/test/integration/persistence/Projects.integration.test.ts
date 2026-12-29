@@ -153,6 +153,13 @@ describe(`Private projects persistence and HTTP contracts (${dialect})`, () => {
     );
   });
 
+  afterEach(async () => {
+    sandbox.restore();
+    if (schema) await database.raw('DROP SCHEMA ?? CASCADE', [schema]);
+    await database?.destroy();
+    schema = undefined;
+  });
+
   it('keeps memory mode immutable and requires explicit emptying of Project-only projects', async () => {
     const created = await request(app).post('/').send({ name: 'Private', memoryMode: 'project-only' }).expect(201);
     const project = created.body;
@@ -190,13 +197,6 @@ describe(`Private projects persistence and HTTP contracts (${dialect})`, () => {
     await database('realtime_sessions').where({ id: 'old-call' }).update({ status: 'active' });
     await repository.delete(created.body.id, 'owner');
     assert.equal((await database('conversations').where({ id: conversationId }).first()).projectId, null);
-  });
-
-  afterEach(async () => {
-    sandbox.restore();
-    if (schema) await database.raw('DROP SCHEMA ?? CASCADE', [schema]);
-    await database?.destroy();
-    schema = undefined;
   });
 
   it('filters semantic ranking before limits, deduplicates per scope and preserves cleanup receipts on account removal', async () => {

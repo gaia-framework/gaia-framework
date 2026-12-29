@@ -81,6 +81,10 @@ describe('RunsController', () => {
     });
   });
 
+  afterEach(() => {
+    sandbox.restore();
+  });
+
   it('requires authentication before extending any budget', async () => {
     req.params = { runId: 'run' };
     req.body = { idempotencyKey: 'change', expectedRevision: 0, limits: { maxRequests: null } };
@@ -137,10 +141,6 @@ describe('RunsController', () => {
       expect(res.statusCode).to.equal(400);
       sinon.assert.notCalled(runAppService.extendSharedBudget!);
     });
-
-  afterEach(() => {
-    sandbox.restore();
-  });
 
   it('authenticates original result retrieval and hides missing or unowned records', async () => {
     req.params = { runId: 'run', checkpointId: 'checkpoint', providerCallId: 'call' };

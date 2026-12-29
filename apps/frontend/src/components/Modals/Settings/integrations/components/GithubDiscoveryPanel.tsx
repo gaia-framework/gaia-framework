@@ -33,7 +33,7 @@ export default function GithubDiscoveryPanel({
   discoveryAccounts, canInstall, canList, canLink, primaryAction, canAuthorize, busy,
   discoveryLoading, enableDiscoveryLoading,
   installAppLoading, onInstallApp, onEnableGithubDiscovery, onListInstallations, onRequestDisconnect,
-}: Props) {
+}: Readonly<Props>) {
   const authorized = discoveryAccounts.length > 0;
   const help = authorizationHelp(authorized, canAuthorize, canList, canLink);
   const reauthorize = canAuthorize && (

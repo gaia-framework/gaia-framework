@@ -5,7 +5,7 @@ import type { WorkflowExpression, WorkflowNode } from '@gaia-framework/browser-s
 import { workflowFieldPaths } from '@gaia-framework/browser-sdk';
 import { SourceFields } from './workflowSourceFields';
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
   return (
     <label className="wf-field">
       <span>{label}</span>
@@ -14,7 +14,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export function JsonField<T>({ label, value, change }: { label: string; value: T; change: (value: T) => void }) {
+export function JsonField<T>({ label, value, change }: Readonly<{ label: string; value: T; change: (value: T) => void }>) {
   const formatted = JSON.stringify(value, null, 2);
   const [text, setText] = useState(formatted);
   const [error, setError] = useState('');
@@ -78,7 +78,7 @@ interface ExpressionProps {
   change: (next: WorkflowExpression) => void;
 }
 
-export function ExpressionField({ label, value, nodes, change, schema }: ExpressionProps) {
+export function ExpressionField({ label, value, nodes, change, schema }: Readonly<ExpressionProps>) {
   const [advanced, setAdvanced] = useState(false);
   const mode = advanced ? 'advanced' : modeOf(value);
   function choose(next: ValueMode) {

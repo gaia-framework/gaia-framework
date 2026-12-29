@@ -31,7 +31,8 @@ export class VoiceToolSelection {
       throw new AppError(422, 'Choose available tools without duplicate selections.', { code: 'voice_tools_invalid' });
     }
 
-    return names.sort(compareOrdinalStrings).map(name => ({ name }));
+    names.sort(compareOrdinalStrings);
+    return names.map(name => ({ name }));
   }
 
   async hostedCatalog(

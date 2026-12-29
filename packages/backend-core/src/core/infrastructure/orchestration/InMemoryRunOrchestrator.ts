@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 import CoreTypes from "../di/types.js";
 import { LoggerService } from "../../domain/ports/services/LoggerService.js";
 import { RunEngine, StartRunInput } from "../../domain/services/runs/RunEngine.js";
-import { DispatchRunOptions } from "../../domain/services/runs/RunOrchestrator.js";
-import {
-  DispatchRunResult,
-  RunOrchestrator,
-} from "../../domain/services/runs/RunOrchestrator.js";
+import type { DispatchRunOptions, DispatchRunResult, RunOrchestrator } from "../../domain/services/runs/RunOrchestrator.js";
 import { RunProcessingLeaseService } from "../../domain/services/runs/RunProcessingLeaseService.js";
 import { executeWithRunProcessingLease } from "./leases/executeWithRunProcessingLease.js";
 import { classifyAIExecutionFailure } from "../../domain/errors/AIExecutionFailure.js";

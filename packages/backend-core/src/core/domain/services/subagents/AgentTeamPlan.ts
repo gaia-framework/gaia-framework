@@ -40,6 +40,12 @@ function validateGraph(board: AgentTeam): void {
   if (edges > board.limits.maxDependencies) teamInvalid('Too many task dependencies.');
 }
 
+function dependencyState(dependencies: readonly TeamTask[], abandoned: TeamTask | undefined) {
+  if (abandoned) return 'blocked';
+  if (dependencies.every(item => item.state === 'accepted')) return 'ready';
+  return 'waiting';
+}
+
 export function refreshReadiness(board: AgentTeam): void {
   for (const task of board.tasks) {
     if (task.state !== 'waiting' && task.state !== 'ready') continue;
@@ -53,7 +59,7 @@ export function refreshReadiness(board: AgentTeam): void {
     }
     const dependencies = task.dependsOn.map(key => taskFor(board, key));
     const abandoned = dependencies.find(item => item.state === 'abandoned');
-    const next = abandoned ? 'blocked' : dependencies.every(item => item.state === 'accepted') ? 'ready' : 'waiting';
+    const next = dependencyState(dependencies, abandoned);
 
     if (task.state === next) continue;
 
@@ -86,7 +92,7 @@ function putTask(board: AgentTeam, input: TeamTaskSpec): void {
   if (current && !['ready', 'waiting', 'blocked'].includes(current.state))
     teamConflict('Only unassigned or blocked work may be edited.');
 
-  if (current && current.attempts.length && (input.maxAttempts !== current.maxAttempts || input.maxRequests !== current.maxRequests))
+  if (current?.attempts.length && (input.maxAttempts !== current.maxAttempts || input.maxRequests !== current.maxRequests))
     teamConflict('Attempt limits cannot be changed after submission.');
   const task: TeamTask = {
     ...input,

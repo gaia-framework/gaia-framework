@@ -34,9 +34,9 @@ import {
   type RecoveryHeldExecutionPhysicalExport
 } from './HyperVRecoveryPhysicalCapture.js';
 const COMMAND =
-  'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\\ProgramData\\GAIA\\Recovery\\Protect-HyperVRecoveryDeployment.ps1 -ExecutionCapture';
+  String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\ProgramData\GAIA\Recovery\Protect-HyperVRecoveryDeployment.ps1 -ExecutionCapture`;
 const READER_COMMAND =
-  'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\\ProgramData\\GAIA\\Recovery\\Read-HyperVRecoveryExport.ps1 -Run';
+  String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\ProgramData\GAIA\Recovery\Read-HyperVRecoveryExport.ps1 -Run`;
 const LIMIT = 1024 ** 2,
   LINE_LIMIT = 32768,
   REQUEST_LIMIT = 128,

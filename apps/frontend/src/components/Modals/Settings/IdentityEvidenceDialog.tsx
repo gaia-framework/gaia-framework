@@ -44,11 +44,11 @@ function Revision({
   record,
   entry,
   previous,
-}: {
+}: Readonly<{
   record: IdentityJournalRecord;
   entry: IdentityJournalRecord;
   previous?: IdentityJournalRecord;
-}) {
+}>) {
   const changes = revisionChanges(record, previous);
   const current = record.revision === entry.revision;
   const source =
@@ -92,7 +92,7 @@ export function IdentityEvidenceDialog({
   onBack,
   onInspect,
   onClose,
-}: {
+}: Readonly<{
   detail: InspectedEntry | undefined;
   busy: boolean;
   canGoBack: boolean;
@@ -100,7 +100,7 @@ export function IdentityEvidenceDialog({
   onBack: () => void;
   onInspect: (id: string) => void;
   onClose: () => void;
-}) {
+}>) {
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const returningFrom = useRef<string | undefined>(undefined);

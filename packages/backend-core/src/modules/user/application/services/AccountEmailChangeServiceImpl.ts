@@ -47,7 +47,7 @@ export class AccountEmailChangeServiceImpl implements AccountEmailChangeService 
       this.users.findByUserId(userId),
       this.reservations.findActiveByUserPurpose(userId, 'account_email_change'),
     ]);
-    if (!user || user.status !== 'active' || user.type !== 'user') {
+    if (user?.status !== 'active' || user.type !== 'user') {
       throw new AppError(403, 'Account email changes are unavailable.', { code: 'account_email_change_unavailable' });
     }
     const eligibleEmails = await this.findEligibleEmails(userId, user.email);
@@ -58,7 +58,7 @@ export class AccountEmailChangeServiceImpl implements AccountEmailChangeService 
 
   async request(input: RequestAccountEmailChangeInput): Promise<AccountEmailChangeStatus> {
     const user = await this.users.findByUserId(input.userId);
-    if (!user || user.status !== 'active' || user.type !== 'user' || !user.email) {
+    if (user?.status !== 'active' || user.type !== 'user' || !user.email) {
       throw new AppError(403, 'Account email changes are unavailable.', { code: 'account_email_change_unavailable' });
     }
     if (!input.initiatingSessionId || input.authType !== 'bearer') {
@@ -130,7 +130,7 @@ export class AccountEmailChangeServiceImpl implements AccountEmailChangeService 
       throw new AppError(429, 'The resend limit has been reached.', { code: 'resend_limit_reached' });
     }
     const user = await this.users.findByUserId(userId);
-    if (!user || user.status !== 'active') throw new AppError(404, 'No pending email change was found.', { code: 'not_found' });
+    if (user?.status !== 'active') throw new AppError(404, 'No pending email change was found.', { code: 'not_found' });
     await this.assertEligible(pending.email, userId, user.email);
     await this.assertAvailable(pending.email, userId, pending.id);
     const issued = this.issueToken();

@@ -24,7 +24,7 @@ export default function ProjectsPage() {
   return <ProjectWorkspace key={projectId ?? 'all'} projectId={projectId} />;
 }
 
-function ProjectWorkspace({ projectId }: { projectId?: string }) {
+function ProjectWorkspace({ projectId }: Readonly<{ projectId?: string }>) {
   const { projects, loading, error, refresh, remove } = useProjects();
   const { conversations } = useConversation();
   const { assistants } = useAssistant();
@@ -60,9 +60,9 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
 
     try {
       await createProjectChat(project.id, assistant);
-    } catch (failure) {
+    } catch (error_) {
       setActionError(
-        failure instanceof Error ? failure.message : 'Unable to create chat.',
+        error_ instanceof Error ? error_.message : 'Unable to create chat.',
       );
     } finally {
       mutationPending.current = false;
@@ -79,10 +79,10 @@ function ProjectWorkspace({ projectId }: { projectId?: string }) {
     try {
       await remove(project);
       navigate('/projects');
-    } catch (failure) {
+    } catch (error_) {
       setActionError(
-        failure instanceof Error
-          ? failure.message
+        error_ instanceof Error
+          ? error_.message
           : 'Unable to delete project.',
       );
       setDeleting(false);

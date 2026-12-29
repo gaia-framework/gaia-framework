@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
+import { trimTrailingSlashes } from '../../../../../shared/utils/trimSlashes.js';
 import { RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
 import type { RunExecutionBinding, RunExecutionSession } from '../../../../domain/services/runs/RunExecutionSession.js';
 import type { RunApprovalProviderContinuationBinding } from '../../../../domain/models/runs/RunApproval.js';
@@ -11,18 +12,11 @@ export function fingerprintResponsesTransport(client: Pick<OpenAI, 'baseURL' | '
     throw new RunContextManagementError('unsupported');
   }
   return createHash('sha256').update(JSON.stringify({
-    endpoint: `${endpoint.origin}${withoutTrailingSlashes(endpoint.pathname)}`,
+    endpoint: `${endpoint.origin}${trimTrailingSlashes(endpoint.pathname)}`,
     model,
     organization: client.organization ?? null,
     project: client.project ?? null,
   })).digest('hex');
-}
-
-function withoutTrailingSlashes(path: string): string {
-  let end = path.length;
-  while (end > 0 && path.charCodeAt(end - 1) === 47) end--;
-
-  return path.slice(0, end);
 }
 
 export function createResponsesExecutionBinding(model: string, transportIdentity?: string): RunExecutionBinding {

@@ -1,6 +1,5 @@
 import { inject, injectable, multiInject } from "inversify";
-import { WebhookJob } from "../../types.js";
-import { WebhookProviderHandler } from "../../types.js";
+import type { WebhookJob, WebhookProviderHandler } from "../../types.js";
 import { WebhookTypes } from "../../di/types.js";
 import CoreTypes from "../../../../../core/infrastructure/di/types.js";
 import { LoggerService } from "../../../../../core/domain/ports/services/LoggerService.js";

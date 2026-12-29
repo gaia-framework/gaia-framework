@@ -17,7 +17,7 @@ export default function WorkflowLaunchForm({
   caps,
   busy,
   act,
-}: {
+}: Readonly<{
   id: string;
   projectId: string | null;
   version: number;
@@ -26,7 +26,7 @@ export default function WorkflowLaunchForm({
   caps: WorkflowCapabilities;
   busy: boolean;
   act: WorkflowAction;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const navigate = useNavigate();
   const [input, setInput] = useState('{}');

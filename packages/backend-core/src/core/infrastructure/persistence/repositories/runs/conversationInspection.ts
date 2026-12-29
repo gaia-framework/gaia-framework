@@ -60,7 +60,7 @@ export async function readConversation(
   const options: Knex.TransactionConfig = client.client.config.client === 'pg'
     ? { isolationLevel: 'repeatable read', readOnly: true } : {};
 
-  return client.transaction(async db => {
+  return await client.transaction(async db => {
     const owned = await db('conversations').where({ id: conversationId, userId }).first('id');
     if (!owned) return null;
 

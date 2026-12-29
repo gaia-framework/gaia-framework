@@ -39,7 +39,7 @@ const ImageModal: React.FC<ImageModalProps> = ({ show, onClose, imageSrc, crossO
       </button>
       {maskUrl && <label className="image-modal-selection-toggle">
         <input type="checkbox" checked={showSelection} onChange={event => setShowSelection(event.target.checked)} />
-        Show painted selection
+        {"Show painted selection"}
       </label>}
       <div className={`image-modal-content${maskUrl ? ' image-modal-content--painted' : ''}`}>
         <img crossOrigin={crossOrigin} src={imageSrc} alt="Full-size view" className="modal-image" />

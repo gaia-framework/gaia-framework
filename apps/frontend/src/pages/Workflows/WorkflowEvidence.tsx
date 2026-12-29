@@ -10,7 +10,7 @@ import { useServices } from '../../hooks/useServices';
 import { messageOf } from './useWorkflowAction';
 import { readable } from './workflowGraph';
 
-export function WorkflowApprovalTarget({ approval }: { approval: WorkflowToolApproval }) {
+export function WorkflowApprovalTarget({ approval }: Readonly<{ approval: WorkflowToolApproval }>) {
   return (
     <dl className="wf-facts">
       {approval.target && (
@@ -51,7 +51,7 @@ export function WorkflowApprovalTarget({ approval }: { approval: WorkflowToolApp
   );
 }
 
-export function WorkflowOperationReceipt({ step }: { step: WorkflowStep }) {
+export function WorkflowOperationReceipt({ step }: Readonly<{ step: WorkflowStep }>) {
   const { workflowsService: api } = useServices();
   const [open, setOpen] = useState(false);
   const [approval, setApproval] = useState<WorkflowToolApproval>();
@@ -105,7 +105,7 @@ export function WorkflowOperationReceipt({ step }: { step: WorkflowStep }) {
   );
 }
 
-export function WorkflowTriggerEvidence({ execution }: { execution: WorkflowExecution }) {
+export function WorkflowTriggerEvidence({ execution }: Readonly<{ execution: WorkflowExecution }>) {
   const { workflowsService: api } = useServices();
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<WorkflowBinding['source']>();
@@ -148,10 +148,10 @@ export function WorkflowTriggerEvidence({ execution }: { execution: WorkflowExec
   );
 }
 
-function TriggerSourceLink({ origin, source }: {
+function TriggerSourceLink({ origin, source }: Readonly<{
   origin: NonNullable<WorkflowExecution['binding']>;
   source?: WorkflowBinding['source'];
-}) {
+}>) {
   let checkId = origin.watcherCheckId;
   if (!checkId) {
     if (source?.kind !== 'watcher' || source.id !== origin.sourceId) return <>{origin.sourceId}</>;

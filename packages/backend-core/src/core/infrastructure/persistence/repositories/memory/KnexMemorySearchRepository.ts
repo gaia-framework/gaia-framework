@@ -245,7 +245,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
       .modify(query => applyContextScope(query, "memories.projectId", userId, contextScope))
       .andWhere(builder => {
         tokens.forEach(token => {
-          builder.orWhereRaw("lower(??) LIKE ? ESCAPE '\\\\'", ["content", `%${this.escapeLike(token)}%`]);
+          builder.orWhereRaw(String.raw`lower(??) LIKE ? ESCAPE '\\'`, ["content", `%${this.escapeLike(token)}%`]);
         });
       })
       .orderBy("updatedAt", "desc")
@@ -290,7 +290,7 @@ export class KnexMemorySearchRepository implements MemorySearchRepository {
   }
 
   private escapeLike(value: string): string {
-    return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+    return value.replaceAll("\\", "\\\\").replaceAll("%", String.raw`\%`).replaceAll("_", String.raw`\_`);
   }
 
   private toCandidate(row: ScoredMemoryRow): RankedMemoryCandidate {

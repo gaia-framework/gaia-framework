@@ -12,7 +12,7 @@ interface Props {
   choose: (id: string) => void;
 }
 
-export function WorkflowStepFinder({ nodes, choose }: Props) {
+export function WorkflowStepFinder({ nodes, choose }: Readonly<Props>) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -78,7 +78,7 @@ interface FinderProps extends Props {
   destinationId?: string;
 }
 
-function FinderDialog({ nodes, choose, close, title = 'Find step', destinationId }: FinderProps) {
+function FinderDialog({ nodes, choose, close, title = 'Find step', destinationId }: Readonly<FinderProps>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const titleId = useId();

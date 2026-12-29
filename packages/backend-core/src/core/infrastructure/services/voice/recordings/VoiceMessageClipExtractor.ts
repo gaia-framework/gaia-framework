@@ -82,7 +82,7 @@ export class VoiceMessageClipExtractor implements VoiceClipExtractor {
           const segmentId = segment.id;
           const media = archives.get(segment.mediaId);
 
-          if (!media || media.status !== 'ready')
+          if (media?.status !== 'ready')
             throw new Error('Timed archive media is unavailable');
 
           const wav = await this.storage.getObject({ bucket: media.bucket, key: media.key }, { maxBytes: 2_880_044, abortSignal: signal });

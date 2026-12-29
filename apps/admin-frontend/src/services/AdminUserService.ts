@@ -1,6 +1,4 @@
-import { BrowserTransport } from '@gaia-framework/browser-sdk';
-import type { GaiaAuthOptions } from '@gaia-framework/browser-sdk';
-import type { AccountAccessRecoveryStatus } from '@gaia-framework/browser-sdk';
+import { BrowserTransport, type GaiaAuthOptions, type AccountAccessRecoveryStatus } from '@gaia-framework/browser-sdk';
 import { createApiClientError } from './AuthService';
 import { config } from '../config/config';
 

@@ -14,7 +14,7 @@ interface RowProps {
   children: ReactNode;
 }
 
-function Row({ id, label, help, children }: RowProps) {
+function Row({ id, label, help, children }: Readonly<RowProps>) {
   return <div className="companion-settings__row">
     <Form.Label htmlFor={id}>{label}</Form.Label>
     {children}
@@ -55,7 +55,7 @@ interface CompanionOptionsProps {
   change: (patch: Partial<CompanionPreferences>) => void;
 }
 
-function CompanionOptions({ prefs, change }: CompanionOptionsProps) {
+function CompanionOptions({ prefs, change }: Readonly<CompanionOptionsProps>) {
   const toggle = (id: string, key: 'auto' | 'personalize' | 'still') => (
     <Form.Check type="switch" id={id} checked={prefs[key]} aria-describedby={id + '-help'}
       onChange={event => change({ [key]: event.currentTarget.checked })} />

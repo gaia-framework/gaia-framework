@@ -25,7 +25,7 @@ export class GitHubAppProfileResolverImpl implements GitHubAppProfileResolver {
       throw new Error(`GitHub App profile ${profileName} requires exactly one private-key source`);
     }
     const privateKey = inlineKey
-      ? inlineKey.replaceAll("\\n", "\n")
+      ? inlineKey.replaceAll(String.raw`\n`, "\n")
       : await readPrivateKey(keyPath!);
     if (!privateKey.includes("PRIVATE KEY")) {
       throw new Error(`GitHub App profile ${profileName} private key is invalid`);

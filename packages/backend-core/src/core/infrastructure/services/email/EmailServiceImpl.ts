@@ -327,7 +327,7 @@ export class EmailServiceImpl implements EmailService {
 
     const html = `
       <p>Hi${details.name ? ` ${this.escapeHtmlText(details.name)}` : ''},</p>
-      <p>A ${details.recoveryType.replace(/_/g, ' ')} access-recovery request was started for your ${appName} account.</p>
+      <p>A ${details.recoveryType.replaceAll("_", ' ')} access-recovery request was started for your ${appName} account.</p>
       <p>You can continue this recovery flow after <strong>${formattedDate}</strong>.</p>
       ${reviewCopy}
       <p>Open <a href="${recoveryUrl}">this secure recovery link</a> to verify the request, monitor its status, and complete the recovery when it becomes ready.</p>
@@ -369,9 +369,9 @@ export class EmailServiceImpl implements EmailService {
       : null;
 
     const decisionCopy = details.approved
-      ? `<p>Your ${details.recoveryType.replace(/_/g, ' ')} account-recovery request has been approved.${formattedDate ? ` Recovery is available after <strong>${formattedDate}</strong>.` : ''}</p>
+      ? `<p>Your ${details.recoveryType.replaceAll("_", ' ')} account-recovery request has been approved.${formattedDate ? ` Recovery is available after <strong>${formattedDate}</strong>.` : ''}</p>
          ${recoveryUrl ? `<p>Use <a href="${recoveryUrl}">this fresh recovery link</a> to continue the flow securely.</p>` : ''}`
-      : `<p>Your ${details.recoveryType.replace(/_/g, ' ')} account-recovery request was rejected.${details.reason ? ` Reason: <strong>${details.reason}</strong>.` : ''}</p>`;
+      : `<p>Your ${details.recoveryType.replaceAll("_", ' ')} account-recovery request was rejected.${details.reason ? ` Reason: <strong>${details.reason}</strong>.` : ''}</p>`;
 
     const html = `
       <p>Hi${details.name ? ` ${this.escapeHtmlText(details.name)}` : ''},</p>

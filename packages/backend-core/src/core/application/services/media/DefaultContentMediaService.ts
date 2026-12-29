@@ -45,6 +45,12 @@ interface ParsedDataUrl {
   base64: string;
 }
 
+function base64Padding(value: string) {
+  if (value.endsWith("==")) return 2;
+  if (value.endsWith("=")) return 1;
+  return 0;
+}
+
 @injectable()
 export class DefaultContentMediaService implements ContentMediaService {
   constructor(
@@ -202,7 +208,7 @@ export class DefaultContentMediaService implements ContentMediaService {
           ? await this.mediaRepository.findById(mediaId)
           : await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-        if (!media || media.status !== "ready" || media.type !== candidate.type) {
+        if (media?.status !== "ready" || media.type !== candidate.type) {
           return OMIT_STRUCTURED_VALUE;
         }
 
@@ -453,7 +459,7 @@ export class DefaultContentMediaService implements ContentMediaService {
 
         const media = mediaById.get(item.mediaId);
 
-        if (!media || media.status !== "ready" || media.type !== item.type) {
+        if (media?.status !== "ready" || media.type !== item.type) {
           throw new ContentMediaStorageError("Stored media is unavailable");
         }
         if (purpose === 'model_input' && media.type === 'image' && (media.mimeType === 'image/gif' || media.metadata?.kind === 'image_edit_mask'))
@@ -553,7 +559,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   private async requireOwnedMedia(mediaId: string, userId: string, type: MediaType): Promise<Media> {
     const media = await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-    if (!media || media.status !== "ready" || media.type !== type) {
+    if (media?.status !== "ready" || media.type !== type) {
       throw new ContentMediaStorageError("Media is unavailable or not owned by the current user");
     }
 
@@ -709,7 +715,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   }
 
   private decodeBase64(value: string): Buffer {
-    const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+    const padding = base64Padding(value);
 
     // A repeated four-character capture can exhaust V8's regexp stack on
     // valid multi-megabyte images. Validate the alphabet and padding separately.

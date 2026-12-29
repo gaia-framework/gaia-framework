@@ -46,7 +46,15 @@ function calendarBlock(raw: unknown, id: string, zone: string) {
   if (event.calendarId !== id) throw new SourceError('blocked');
   if (event.status === 'cancelled' || event.status === 'declined' || event.showAs === 'free') return [];
   const instantFor = (v: typeof event.start) =>
-    v.dateTime ? Date.parse(v.dateTime) : v.date ? uniqueInstant(v.date, 0, 0, zone) : undefined;
+    {
+    if (v.dateTime) {
+      return Date.parse(v.dateTime);
+    }
+    if (v.date) {
+      return uniqueInstant(v.date, 0, 0, zone);
+    }
+    return undefined;
+  };
   const start = instantFor(event.start),
     end = instantFor(event.end);
   // Exchange permits timed appointments with no duration. They occupy no

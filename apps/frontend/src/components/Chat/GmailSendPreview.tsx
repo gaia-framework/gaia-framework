@@ -9,7 +9,7 @@ const recipients = (value: unknown): string => (
   Array.isArray(value) ? value.map(text).filter(Boolean).join(', ') : text(value)
 );
 
-export default function GmailSendPreview({ value }: { value: unknown }) {
+export default function GmailSendPreview({ value }: Readonly<{ value: unknown }>) {
   if (!isCompleteGmailSendPreview(value)) {
     return <p role="alert">The email preview is unavailable. Deny this request and start a new send.</p>;
   }

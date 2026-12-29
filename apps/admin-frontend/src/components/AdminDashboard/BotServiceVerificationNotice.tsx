@@ -6,7 +6,7 @@ import { useServices } from '../../hooks/useServices';
 import { config } from '../../config/config';
 import { isPasskeySupported } from '../../lib/auth/passkeys';
 
-export default function BotServiceVerificationNotice({ onSetUpPasskey }: { onSetUpPasskey: () => void }) {
+export default function BotServiceVerificationNotice({ onSetUpPasskey }: Readonly<{ onSetUpPasskey: () => void }>) {
   const { apiKeyService } = useServices();
   const { currentUser } = useAuth();
   const [status, setStatus] = useState<AdminCredentialVerification | 'loading' | 'unavailable'>('loading');

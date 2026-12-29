@@ -49,6 +49,30 @@ describe("ToolRegistry", () => {
     }
   };
 
+  beforeEach(() => {
+    const configService = {
+      getOptional: sinon.stub().returns(undefined),
+    } as unknown as ConfigService;
+
+    toolA = sinon.createStubInstance<Tool>(WeatherTool);
+    toolA.getFunctionMappings.returns({ get_weather: async () => "weather" });
+    toolA.getSchemas.returns([schemaA]);
+    toolA.handle.resolves("weather");
+
+    toolB = sinon.createStubInstance<Tool>(NewsTool);
+    toolB.getFunctionMappings.returns({ get_news: async () => "news" });
+    toolB.getSchemas.returns([schemaB]);
+    toolB.handle.resolves("news");
+
+    // Set constructor.name for getSchemasForTools
+    (toolA as any).constructor = { name: "WeatherTool" };
+    (toolB as any).constructor = { name: "NewsTool" };
+
+    registry = new ToolRegistry(configService,
+      [toolA, toolB] as any,
+      personalContextScopes);
+  });
+
   it('keeps supporting facts separate from direct readback and rejects hidden or invalid results', () => {
     const weather = new WeatherTool({} as never);
     const project = sinon.stub().returns('Observed rain');
@@ -106,30 +130,6 @@ describe("ToolRegistry", () => {
     }
   });
 
-  beforeEach(() => {
-    const configService = {
-      getOptional: sinon.stub().returns(undefined),
-    } as unknown as ConfigService;
-
-    toolA = sinon.createStubInstance<Tool>(WeatherTool);
-    toolA.getFunctionMappings.returns({ get_weather: async () => "weather" });
-    toolA.getSchemas.returns([schemaA]);
-    toolA.handle.resolves("weather");
-
-    toolB = sinon.createStubInstance<Tool>(NewsTool);
-    toolB.getFunctionMappings.returns({ get_news: async () => "news" });
-    toolB.getSchemas.returns([schemaB]);
-    toolB.handle.resolves("news");
-
-    // Set constructor.name for getSchemasForTools
-    (toolA as any).constructor = { name: "WeatherTool" };
-    (toolB as any).constructor = { name: "NewsTool" };
-
-    registry = new ToolRegistry(configService,
-      [toolA, toolB] as any,
-      personalContextScopes);
-  });
-
   it("should find tool for function name", () => {
     const found = registry.findToolForFunction("get_weather");
 
@@ -147,7 +147,7 @@ describe("ToolRegistry", () => {
   it("should get all schemas", () => {
     const schemas = registry.getAllSchemas();
 
-    expect(schemas.length).to.equal(2);
+    expect(schemas).to.have.lengthOf(2);
     expect(schemas[0]).to.equal(schemaA);
     expect(schemas[1]).to.equal(schemaB);
   });
@@ -326,51 +326,51 @@ describe("ToolRegistry", () => {
   it("should get schemas for specific tools by tool name", () => {
     const schemas = registry.getSchemasForTools(["WeatherTool"]);
 
-    expect(schemas.length).to.equal(1);
+    expect(schemas).to.have.lengthOf(1);
     expect(schemas[0]).to.equal(schemaA);
 
     const schemasB = registry.getSchemasForTools(["NewsTool"]);
 
-    expect(schemasB.length).to.equal(1);
+    expect(schemasB).to.have.lengthOf(1);
     expect(schemasB[0]).to.equal(schemaB);
 
     const schemasNone = registry.getSchemasForTools(["UnknownTool"]);
 
-    expect(schemasNone.length).to.equal(0);
+    expect(schemasNone).to.have.lengthOf(0);
   });
 
   it("should get tools for function names", () => {
     const tools = registry.getToolsForFunctionNames(["get_weather"]);
 
-    expect(tools.length).to.equal(1);
+    expect(tools).to.have.lengthOf(1);
     expect(tools[0]).to.equal(toolA);
 
     const toolsBoth = registry.getToolsForFunctionNames(["get_weather", "get_news"]);
 
-    expect(toolsBoth.length).to.equal(2);
+    expect(toolsBoth).to.have.lengthOf(2);
     expect(toolsBoth).to.include(toolA);
     expect(toolsBoth).to.include(toolB);
 
     const toolsNone = registry.getToolsForFunctionNames(["unknown"]);
 
-    expect(toolsNone.length).to.equal(0);
+    expect(toolsNone).to.have.lengthOf(0);
   });
 
   it("should get schemas for function names", () => {
     const schemas = registry.getSchemasForFunctionNames(["get_weather"]);
 
-    expect(schemas.length).to.equal(1);
+    expect(schemas).to.have.lengthOf(1);
     expect(schemas[0]).to.equal(schemaA);
 
     const schemasBoth = registry.getSchemasForFunctionNames(["get_weather", "get_news"]);
 
-    expect(schemasBoth.length).to.equal(2);
+    expect(schemasBoth).to.have.lengthOf(2);
     expect(schemasBoth).to.include(schemaA);
     expect(schemasBoth).to.include(schemaB);
 
     const schemasNone = registry.getSchemasForFunctionNames(["unknown"]);
 
-    expect(schemasNone.length).to.equal(0);
+    expect(schemasNone).to.have.lengthOf(0);
   });
 
   it("should get argument display policy for a function name", () => {

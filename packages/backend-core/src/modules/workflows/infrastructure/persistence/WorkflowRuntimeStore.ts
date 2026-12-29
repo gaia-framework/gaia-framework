@@ -43,7 +43,7 @@ export class WorkflowRuntimeStore {
   ) {}
 
   async syncChildren(c: WorkflowClaim, plan: ChildPlan, cancelling: boolean): Promise<ChildProgress> {
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       if (!(await this.fence(trx, c).update({ updatedAt: trx.ref('updatedAt') }))) return { status: 'waiting' };
       const execution = await trx<ExecutionRow>('workflow_executions')
         .where({ id: c.execution.id })
@@ -118,7 +118,7 @@ export class WorkflowRuntimeStore {
   async setRuntimeAttention(id: string, reason: string): Promise<boolean> {
     const at = clock();
     const code = reason.slice(0, 240);
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       const changed = await trx('workflow_executions')
         .where({ id, runtimeKind: 'temporal', runtimeHold: false })
         .whereNotIn('status', ['cancelled', 'completed', 'failed'])
@@ -170,7 +170,7 @@ export class WorkflowRuntimeStore {
         const run = await trx<ExecutionRow>('workflow_executions')
           .where({ id: candidate.id, leaseToken: token })
           .first();
-        if (!run || !run.currentNodeId || terminal(run.status)) throw new Error('Unavailable workflow claim');
+        if (!run?.currentNodeId || terminal(run.status)) throw new Error('Unavailable workflow claim');
         const v = await trx<VersionRow>('workflow_versions')
           .where({ workflowId: run.workflowId, version: run.version })
           .first();
@@ -228,7 +228,7 @@ export class WorkflowRuntimeStore {
   }
 
   async beginEffect(c: WorkflowClaim, input: Record<string, unknown>) {
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       const at = clock();
       if (!(await this.fence(trx, c).where({ cancelRequested: false }).update({ status: 'running', updatedAt: at })))
         return false;
@@ -251,7 +251,7 @@ export class WorkflowRuntimeStore {
   }
 
   async settle(c: WorkflowClaim, s: Settlement): Promise<boolean> {
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       const at = clock();
       if (!(await this.fence(trx, c).update({ updatedAt: at }))) return false;
       const run = await trx<ExecutionRow>('workflow_executions').where({ id: c.execution.id }).first();

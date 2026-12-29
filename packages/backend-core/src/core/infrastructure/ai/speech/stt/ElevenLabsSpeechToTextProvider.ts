@@ -1,12 +1,11 @@
 import { inject, injectable } from 'inversify';
-import { SpeechToTextProvider } from '../../../../domain/ports/speech/SpeechToTextProvider.js';
+import type { SpeechToTextProvider, SpeechRecognitionOptions } from '../../../../domain/ports/speech/SpeechToTextProvider.js';
 import type { ElevenLabs } from "@elevenlabs/elevenlabs-js";
 import type { SpeechToTextConvertResponse } from '@elevenlabs/elevenlabs-js/api/index.js';
 import { ElevenLabsClientLoader } from '../ElevenLabsClientLoader.js';
 import CoreTypes from '../../../di/types.js';
 import { ConfigService } from '@gaia-framework/config';
 import { SpeechToTextModelInfo } from '../../../../domain/models/speech/SpeechModelInfo.js';
-import { SpeechRecognitionOptions } from '../../../../domain/ports/speech/SpeechToTextProvider.js';
 import { TranscriptionProviderCapability, TranscriptionResult } from '../../../../domain/models/speech/Transcription.js';
 import { resolveTranscriptionModel, validateTranscriptionContext } from '../../../../domain/services/media/TranscriptionPolicy.js';
 import { normalizeTranscriptionFailure, transcriptionFile, transcriptionSignal } from './TranscriptionHttp.js';

@@ -93,6 +93,51 @@ const Probe = () => {
 };
 
 describe('ConversationProvider', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 1 });
+    getConversationById.mockResolvedValue(undefined);
+    createConversation.mockResolvedValue({
+      id: 'conversation-2',
+      title: 'Created locally',
+      createdAt: '2026-04-13T03:53:00.000Z',
+      lastActivityAt: '2026-04-13T03:53:00.000Z',
+      lastActivityType: 'user_message',
+      lastReadMessageSequence: 0,
+      latestMessageSequence: 0,
+      hasUnread: false,
+      model: 'openai/gpt-5.5',
+      userId: 'user-1',
+    });
+    userEventHandler = null;
+    getConversations.mockResolvedValue({
+      conversations: [
+        {
+          id: 'conversation-1',
+          title: 'Test conversation',
+          createdAt: '2026-04-13T03:50:00.000Z',
+          lastActivityAt: '2026-04-13T03:51:00.000Z',
+          lastActivityType: 'user_message',
+          lastReadMessageSequence: 1,
+          latestMessageSequence: 1,
+          hasUnread: false,
+          model: 'openai/gpt-5.5',
+          userId: 'user-1',
+        },
+      ],
+      continuation: {
+        userEvents: {
+          cursor: 0,
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it.each([null, undefined])('applies delegation=%s to the selected conversation and saved summary', async delegation => {
     const snapshots: Array<React.ContextType<typeof ConversationContext>> = [];
     const SettingsProbe = () => {
@@ -180,51 +225,6 @@ describe('ConversationProvider', () => {
     expect(snapshots.at(-1)?.currentConversation).toMatchObject({ id: 'conversation-2', delegation: { enabled: true } });
     expect(snapshots.at(-1)?.conversations.find(item => item.id === 'conversation-1')).not.toHaveProperty('delegation');
     expect(snapshots.at(-1)?.conversations.find(item => item.id === 'conversation-2')?.delegation).toEqual({ enabled: true });
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    markConversationRead.mockResolvedValue({ lastReadMessageSequence: 1 });
-    getConversationById.mockResolvedValue(undefined);
-    createConversation.mockResolvedValue({
-      id: 'conversation-2',
-      title: 'Created locally',
-      createdAt: '2026-04-13T03:53:00.000Z',
-      lastActivityAt: '2026-04-13T03:53:00.000Z',
-      lastActivityType: 'user_message',
-      lastReadMessageSequence: 0,
-      latestMessageSequence: 0,
-      hasUnread: false,
-      model: 'openai/gpt-5.5',
-      userId: 'user-1',
-    });
-    userEventHandler = null;
-    getConversations.mockResolvedValue({
-      conversations: [
-        {
-          id: 'conversation-1',
-          title: 'Test conversation',
-          createdAt: '2026-04-13T03:50:00.000Z',
-          lastActivityAt: '2026-04-13T03:51:00.000Z',
-          lastActivityType: 'user_message',
-          lastReadMessageSequence: 1,
-          latestMessageSequence: 1,
-          hasUnread: false,
-          model: 'openai/gpt-5.5',
-          userId: 'user-1',
-        },
-      ],
-      continuation: {
-        userEvents: {
-          cursor: 0,
-        },
-      },
-    });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it.each(['randomUUID', 'getRandomValues'])('correlates concurrent creates with %s', async mode => {

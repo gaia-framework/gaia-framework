@@ -29,7 +29,7 @@ async function wait<T>(read: () => Promise<T | undefined>, ms = 190_000): Promis
   throw new Error('Timed out waiting for durable fixture state');
 }
 async function stop(child?: ChildProcess) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (child?.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, 'exit');
   child.kill('SIGKILL');
   await exited;
@@ -55,7 +55,7 @@ async function localTemporal(filename: string, address: string) {
 
   try {
     await wait(async () => {
-      if (child.exitCode !== null) throw Error('Fixture Temporal exited ' + child.exitCode);
+      if (child.exitCode !== null) throw new Error('Fixture Temporal exited ' + child.exitCode);
       try {
         const c = await Connection.connect({ address, connectTimeout: 500 });
         await c.workflowService.getSystemInfo({});

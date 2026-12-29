@@ -36,7 +36,7 @@ export class McpService {
       .replace(/^_+|_+$/g, "");
 
     if (!cleaned) return "tool";
-    if (/^[0-9]/.test(cleaned)) return `_${cleaned}`;
+    if (/^\d/.test(cleaned)) return `_${cleaned}`;
     return cleaned;
   }
 

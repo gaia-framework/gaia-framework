@@ -32,12 +32,17 @@ const otherZone =
   /\b(?:[a-z]{1,2}[sd]t|gmt|eastern|pacific|mountain|central|london|tokyo|new york|local) (?:time|zone)\b|\b(?:[ecmp][sd]?t|cet|cest|gmt|ist|bst|aest|jst|pacific|eastern)\b/i;
 const explicitZone = /\b(?:[A-Z]{2,5}T|GMT|Z|[A-Za-z]+\/[A-Za-z_]+)\b|[+-]\d\d:?\d\d\b/;
 
+function clockHour(h: number, period: string | undefined) {
+  if (!period) return h;
+  return (h % 12) + (period === 'pm' ? 12 : 0);
+}
+
 function clockParts(match: RegExpMatchArray) {
   const period = (match[3] ?? match[4])?.toLowerCase();
   const h = Number(match[1]);
   const minute = Number(match[2] ?? 0);
   if (minute > 59 || h > 23 || (period && (h < 1 || h > 12))) return;
-  const hour = period ? (h % 12) + (period === 'pm' ? 12 : 0) : h;
+  const hour = clockHour(h, period);
   return { hour, minute };
 }
 

@@ -19,12 +19,12 @@ export function WorkflowTemplateFields({
   project,
   values,
   change,
-}: {
+}: Readonly<{
   template: WorkflowTemplate;
   project: string;
   values: Values;
   change: (values: Values) => void;
-}) {
+}>) {
   const parent = useMemo(() => ({ id: '', projectId: project || null }), [project]);
   const { slots } = template;
   const fields = slots.filter((s) => !childPin(s) && !teamPin(s));
@@ -154,14 +154,14 @@ function TemplateField({
   catalog,
   change,
   reset,
-}: {
+}: Readonly<{
   slot: Slot;
   slots: Slot[];
   values: Values;
   catalog: ReturnType<typeof useTemplateResources>;
   change: (id: string, value: string) => void;
   reset: (value: string, field: string) => void;
-}) {
+}>) {
   const field = slot.path[2];
   const value = values[slot.id] ?? '';
   function bound(field: string) {

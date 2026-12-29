@@ -198,25 +198,24 @@ function scopeWindows(items: Candidate[], policy: Policy, now: number) {
   const scheduled = new Map<string, WorkWindow>();
   // Reserve each estimated block once, working back from later deadlines.
   // Rebuild from current evidence every time so moves and cancellations release time.
-  return records
-    .sort((a, b) => b.due - a.due || b.item.key.localeCompare(a.item.key))
-    .map((record) => {
-      const { item, due, effort } = record;
-      const key = JSON.stringify([due, item.summary.trim().toLowerCase()]);
-      const baseline = workWindow(intervals, now, due, effort);
-      if (!policy.predictiveAlerts) return { ...record, window: baseline };
-      const prior = scheduled.get(key);
-      if (prior) return { ...record, window: prior };
-      const window = workWindow(occupied, now, due, effort);
-      // The cumulative deficit calculation already counts the other commitments.
-      window.free = baseline.free;
-      scheduled.set(key, window);
-      if (window.latest !== undefined) {
-        occupied.push({ start: window.latest, end: window.latest + effort * minute });
-        occupied.sort((a, b) => a.start - b.start);
-      }
-      return { ...record, window };
-    });
+  records.sort((a, b) => b.due - a.due || b.item.key.localeCompare(a.item.key));
+  return records.map((record) => {
+    const { item, due, effort } = record;
+    const key = JSON.stringify([due, item.summary.trim().toLowerCase()]);
+    const baseline = workWindow(intervals, now, due, effort);
+    if (!policy.predictiveAlerts) return { ...record, window: baseline };
+    const prior = scheduled.get(key);
+    if (prior) return { ...record, window: prior };
+    const window = workWindow(occupied, now, due, effort);
+    // The cumulative deficit calculation already counts the other commitments.
+    window.free = baseline.free;
+    scheduled.set(key, window);
+    if (window.latest !== undefined) {
+      occupied.push({ start: window.latest, end: window.latest + effort * minute });
+      occupied.sort((a, b) => a.start - b.start);
+    }
+    return { ...record, window };
+  });
 }
 
 // The caller supplies a single authorized destination. Keep tentative times

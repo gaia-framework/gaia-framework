@@ -57,6 +57,8 @@ describe('Layer editor gestures', () => {
     expect(screen.getByLabelText('X offset')).toHaveValue(20);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByLabelText('X offset')).toHaveValue(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Original' }));
+    expect(screen.getByRole('img', { name: 'Original before layer edits' })).toHaveAttribute('src', '/poster.png');
     expect(mediaService.createLayerDocument).toHaveBeenCalledExactlyOnceWith('poster', expect.any(AbortSignal), { layerDocumentId: 'prepared' });
   });
 });

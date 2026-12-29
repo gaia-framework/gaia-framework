@@ -36,7 +36,7 @@ export const NativeWorkspaceRetirementObservationSchema = z.discriminatedUnion('
   z.object({ ...nativeRetirementEnvelope, state: z.literal('pending') }).strict(),
   z.object({ ...nativeRetirementEnvelope, state: z.literal('observed'), parentRunId: nativeIdentity, computerId: nativeIdentity,
     workspaceGeneration: nativeGeneration, retainedGeneration: nativeGeneration,
-    expectedRunnerId: z.string().regex(/^gaia-workspace-[a-f0-9-]{36}-[1-9][0-9]{0,15}$/).max(68),
+    expectedRunnerId: z.string().regex(/^gaia-workspace-[a-f0-9-]{36}-[1-9]\d{0,15}$/).max(68),
     operation: ActiveCapacityRetirementOperationSchema,
     retirement: z.object({ semanticSha256: nativeDigest, targetsSha256: nativeDigest }).strict(),
     transport: z.object({ invocationId: nativeIdentity, targetId: nativeIdentity, action: z.literal('machine.operation'),

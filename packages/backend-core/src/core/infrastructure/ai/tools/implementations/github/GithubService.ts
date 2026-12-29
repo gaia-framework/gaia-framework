@@ -186,7 +186,7 @@ export class GithubService {
     const profile = await this.appProfiles?.resolve('interactive');
     const appId = profile?.appId ?? this.configService.getString('integrations.github.app.appId');
     const privateKey = profile?.privateKey
-      ?? this.configService.getString('integrations.github.app.privateKey').replaceAll('\\n', '\n');
+      ?? this.configService.getString('integrations.github.app.privateKey').replaceAll(String.raw`\n`, '\n');
     return new Octokit({
       authStrategy: createAppAuth,
       auth: {

@@ -21,7 +21,7 @@ type Layout = {
 };
 
 function Tabs({ label, parts: children }: Readonly<Pick<Layout, 'label' | 'parts'>>) {
-  const [current, select] = useState(0);
+  const [current, setCurrent] = useState(0);
   const id = useId();
   const bar = useRef<HTMLDivElement>(null);
   const index = Math.min(current, children.length - 1);
@@ -37,7 +37,7 @@ function Tabs({ label, parts: children }: Readonly<Pick<Layout, 'label' | 'parts
     if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
     const next = keys[event.key];
-    select(next);
+    setCurrent(next);
     bar.current?.querySelectorAll('button')[next]?.focus();
   }
 
@@ -46,7 +46,7 @@ function Tabs({ label, parts: children }: Readonly<Pick<Layout, 'label' | 'parts
       <div ref={bar} role="tablist" tabIndex={-1} aria-label={label || 'Sections'} onKeyDown={navigate}>
         {children.map((part, i) => (
           <button role="tab" type="button" key={part.id} id={id + '-tab-' + i} aria-selected={index === i}
-            aria-controls={id + '-panel-' + i} tabIndex={index === i ? 0 : -1} onClick={() => select(i)}>
+            aria-controls={id + '-panel-' + i} tabIndex={index === i ? 0 : -1} onClick={() => setCurrent(i)}>
             {part.label || 'Section ' + (i + 1)}
           </button>
         ))}

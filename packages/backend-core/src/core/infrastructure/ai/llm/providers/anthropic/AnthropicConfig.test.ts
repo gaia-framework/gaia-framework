@@ -26,7 +26,7 @@ describe("anthropicModelInfo", () => {
       });
       expect(info?.inputModalities).to.deep.equal(['text', 'image']);
       expect(info?.outputModalities).to.deep.equal(['text']);
-      expect(info?.defaultSettings?.temperature).to.equal(undefined);
+      expect(info?.defaultSettings?.temperature).to.be.undefined;
     });
   }
 

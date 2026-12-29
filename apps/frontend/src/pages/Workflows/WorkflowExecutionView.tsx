@@ -34,11 +34,11 @@ const eventNames: Record<string, string> = {
   'command.resolve': 'Resolution recorded',
 };
 
-function Value({ value }: { value: unknown }) {
+function Value({ value }: Readonly<{ value: unknown }>) {
   return <pre className="wf-result">{JSON.stringify(value, null, 2)}</pre>;
 }
 
-export default function WorkflowExecutionView({ id }: { id: string }) {
+export default function WorkflowExecutionView({ id }: Readonly<{ id: string }>) {
   const { workflowsService: api } = useServices();
   const { busy, error, act } = useWorkflowAction();
   const { record, workflow, version, steps, events, approval, loadError, refresh } = useWorkflowExecution(id);
@@ -181,12 +181,12 @@ function ExecutionTimeline({
   version,
   events,
   conversation,
-}: {
+}: Readonly<{
   steps: WorkflowStep[];
   version?: WorkflowVersion;
   events: WorkflowEvent[];
   conversation: string | null;
-}) {
+}>) {
   const pinnedNodes = new Map(version?.definition.nodes.map((node) => [node.id, node]));
   const stepNames = new Map(
     steps.map((step) => {
@@ -280,7 +280,7 @@ function ExecutionActions({
   busy,
   act,
   refresh,
-}: {
+}: Readonly<{
   id: string;
   steps: WorkflowStep[];
   version?: WorkflowVersion;
@@ -288,7 +288,7 @@ function ExecutionActions({
   busy: boolean;
   act: ReturnType<typeof useWorkflowAction>['act'];
   refresh: () => Promise<void>;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const [evidence, setEvidence] = useState('');
   const [resolution, setResolution] = useState<'completed' | 'failed' | 'repeat'>('completed');
@@ -355,7 +355,7 @@ function ExecutionActions({
                 checked={riskAccepted}
                 onChange={(e) => setRiskAccepted(e.target.checked)}
               />
-              I authorize a new attempt and understand that the destination may apply this action twice.
+              {"I authorize a new attempt and understand that the destination may apply this action twice."}
             </label>
           )}
           <Field label="Evidence">
@@ -389,7 +389,7 @@ function ExecutionActions({
   );
 }
 
-function ExecutionSummary({ record }: { record: WorkflowExecution }) {
+function ExecutionSummary({ record }: Readonly<{ record: WorkflowExecution }>) {
   return (
     <>
       {record.reason && <p role="status">{record.reason}</p>}
@@ -413,7 +413,7 @@ function ExecutionSummary({ record }: { record: WorkflowExecution }) {
   );
 }
 
-function ReturnToWorkflow({ record }: { record?: WorkflowExecution }) {
+function ReturnToWorkflow({ record }: Readonly<{ record?: WorkflowExecution }>) {
   return (
     <Link to={record ? '/workflows/' + encodeURIComponent(record.workflowId) : '/workflows'} className="wf-back">
       ← {record ? 'Workflow designer' : 'Workflows'}
@@ -428,14 +428,14 @@ function ExecutionHeader({
   refresh,
   rerun,
   cancel,
-}: {
+}: Readonly<{
   title: string;
   record?: WorkflowExecution;
   busy: boolean;
   refresh: () => Promise<void>;
   rerun: () => void;
   cancel: () => void;
-}) {
+}>) {
   return (
     <WorkspacePageHeader title={title}>
       <Button variant="outline-secondary" onClick={() => void refresh()}>

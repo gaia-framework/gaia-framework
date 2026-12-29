@@ -20,7 +20,7 @@ interface VideoOverlayProps {
   review: RefCallback<HTMLDivElement>;
 }
 
-function CameraCaption({ live }: { live: VideoCallState }) {
+function CameraCaption({ live }: Readonly<{ live: VideoCallState }>) {
   const captions = useSyncExternalStore(live.previews.subscribe, live.previews.getSnapshot);
   const latest = captions.at(-1) ?? live.entries.at(-1);
 
@@ -32,7 +32,7 @@ function CameraCaption({ live }: { live: VideoCallState }) {
   </div>;
 }
 
-function CameraPicker({ video }: { video: VideoOverlayProps['video'] }) {
+function CameraPicker({ video }: Readonly<{ video: VideoOverlayProps['video'] }>) {
   const { capture, cameras, start } = video;
   if (capture?.source !== 'camera') return null;
   if (cameras.length < 2) return null;
@@ -52,7 +52,7 @@ function videoStatus({ pending, capture }: VideoOverlayProps['video']) {
   return capture.source === 'screen' ? 'Sharing screen' : 'Sharing camera';
 }
 
-export function VideoCallOverlay({ title, video, live, fps, onClose, onEnd, review }: VideoOverlayProps) {
+export function VideoCallOverlay({ title, video, live, fps, onClose, onEnd, review }: Readonly<VideoOverlayProps>) {
   const { capture, pending, shareCamera } = video;
   const screen = (capture?.source ?? pending) === 'screen';
   const sharing = capture?.sharing;

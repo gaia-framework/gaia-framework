@@ -140,11 +140,10 @@
 .voice-task-heading + * { margin-top: 1rem; }
 .voice-activity-item:last-child { border-bottom: 0; }
 .App.light .voice-activity > .btn-outline-warning { --bs-btn-color: #795000; --bs-btn-border-color: #946200; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #795000; --bs-btn-active-color: #fff; --bs-btn-active-bg: #795000; }
-.voice-clarification { margin: .75rem 0; padding: .75rem 1rem; border-inline-start: 3px solid var(--bs-warning, #e5b800); border-radius: .25rem; text-align: start; max-width: 40rem; }
+.voice-clarification { margin: .75rem 0; padding: .75rem 1rem; border-inline-start: 3px solid var(--bs-warning, #e5b800); border-radius: .25rem; text-align: start; max-width: 40rem; scroll-margin-top: 11rem; }
 .voice-clarification strong { display: block; margin-bottom: .4rem; }
 .App.dark .voice-clarification { color-scheme: dark; }
 .App.dark .voice-clarification .form-control { background: #292929; color: #f3f4f6; border-color: #8d969f; }
-.voice-clarification { scroll-margin-top: 11rem; }
 
 .voice-activity-modal .modal-dialog { max-width: 58rem; }
 .voice-activity-modal .modal-content { height: min(100%, 55rem); }

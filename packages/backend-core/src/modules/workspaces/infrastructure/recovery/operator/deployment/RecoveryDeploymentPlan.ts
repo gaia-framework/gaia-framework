@@ -1095,7 +1095,7 @@ const computeResource = (kind: 'virtualMachines' | 'disks') =>
     .max(2048)
     .regex(
       new RegExp(
-        '^/subscriptions/[a-f0-9-]{36}/resourceGroups/[^/?#]+/providers/Microsoft\\.Compute/' + kind + '/[^/?#]+$'
+        String.raw`^/subscriptions/[a-f0-9-]{36}/resourceGroups/[^/?#]+/providers/Microsoft\.Compute/` + kind + '/[^/?#]+$'
       )
     );
 const certificate = z
@@ -1212,7 +1212,7 @@ export const CurrentColdAuthorityStartupSchema = z
     plan: CurrentColdInputReferenceSchema,
     signedFirstEnrollment: CurrentColdInputReferenceSchema,
     catalog: z
-      .object({ path, device: z.string().regex(/^[0-9]{1,32}$/), inode: z.string().regex(/^[0-9]{1,32}$/) })
+      .object({ path, device: z.string().regex(/^\d{1,32}$/), inode: z.string().regex(/^\d{1,32}$/) })
       .strict(),
     issuerKey: CurrentColdInputReferenceSchema,
     tls: z.object({ ca: CurrentColdInputReferenceSchema, server: CurrentColdInputReferenceSchema }).strict(),
@@ -1899,7 +1899,7 @@ function canonical(value: unknown, ancestors: Set<object>, depth: number): unkno
  * separately enrolled execution participant; Azure source disks never imply
  * that physical custody. Only Host's same-original base factory grants use. */
 const currentCaptureDirectory = z
-  .object({ path, device: z.string().regex(/^(0|[1-9][0-9]{0,29})$/), inode: z.string().regex(/^[1-9][0-9]{0,29}$/) })
+  .object({ path, device: z.string().regex(/^(0|[1-9]\d{0,29})$/), inode: z.string().regex(/^[1-9]\d{0,29}$/) })
   .strict();
 export const CurrentExecutionCaptureHostSchema = z
   .object({

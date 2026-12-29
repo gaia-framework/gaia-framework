@@ -34,7 +34,7 @@ export default function WorkflowDesignBoard({
   selected,
   setSelected,
   change,
-}: {
+}: Readonly<{
   parent: Pick<Workflow, 'id' | 'projectId'>;
   graph: WorkflowDefinition;
   resources: WorkflowResourceBindings;
@@ -44,7 +44,7 @@ export default function WorkflowDesignBoard({
   selected: string;
   setSelected: (id: string) => void;
   change: (graph: WorkflowDefinition) => void;
-}) {
+}>) {
   const [expanded, setExpanded] = useState(false);
   const expandControl = useRef<HTMLButtonElement>(null);
   function collapse() {
@@ -253,10 +253,10 @@ export default function WorkflowDesignBoard({
   );
 }
 
-function GraphSummary({ graph, view }: {
+function GraphSummary({ graph, view }: Readonly<{
   graph: WorkflowDefinition;
   view: ReturnType<typeof useWorkflowGroupView>;
-}) {
+}>) {
   return (
     <div className="wf-graph-summary">
       <span>{countLabel(graph.nodes.length, 'step')} · {countLabel(graph.edges.length, 'connection')}</span>
@@ -312,7 +312,7 @@ function ConnectionControls({
   connecting,
   toggle,
   availableTargets,
-}: {
+}: Readonly<{
   node: WorkflowNode;
   outgoing: string[];
   activePort: string;
@@ -320,7 +320,7 @@ function ConnectionControls({
   connecting: boolean;
   toggle: () => void;
   availableTargets: boolean;
-}) {
+}>) {
   if (!outgoing.length) return null;
   return (
     <div className="wf-connect wf-row">

@@ -53,6 +53,12 @@ const artifact = {
 };
 
 describe('Workspace contracts match real HTTP outputs', () => {
+
+  const sandbox = sinon.createSandbox();
+  let service: sinon.SinonStubbedInstance<WorkspaceRunAppServiceImpl>;
+  beforeEach(() => { service = sandbox.createStubInstance(WorkspaceRunAppServiceImpl); });
+  afterEach(() => sandbox.restore());
+
   it('preserves published desktop inputs and recovery forms alongside ordered drags and optional admission recovery', () => {
     const prefix = '/runs/{runId}/gui/input', schemaPath = 'post/requestBody/content/application~1json/schema';
     const inputDoc = validator(prefix, schemaPath), recoveryDoc = validator(prefix + '/result', schemaPath);
@@ -94,10 +100,6 @@ describe('Workspace contracts match real HTTP outputs', () => {
       checkRecovery({ ...recover, ...flags }, false);
     }
   });
-  const sandbox = sinon.createSandbox();
-  let service: sinon.SinonStubbedInstance<WorkspaceRunAppServiceImpl>;
-  beforeEach(() => { service = sandbox.createStubInstance(WorkspaceRunAppServiceImpl); });
-  afterEach(() => sandbox.restore());
 
   function app(workspaces = new WorkspacesController(unused(), unused(), unused(), unused(), unused()), authenticated = true) {
     const router = new WorkspacesRouter(workspaces, new WorkspaceLifecycleController(service), {

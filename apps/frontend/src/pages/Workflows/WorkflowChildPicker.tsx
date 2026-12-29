@@ -29,7 +29,7 @@ function eligible(workflow: Workflow, parent: Scope) {
   );
 }
 
-export function WorkflowChildCatalog({ parent, children }: { parent: Scope; children: ReactNode }) {
+export function WorkflowChildCatalog({ parent, children }: Readonly<{ parent: Scope; children: ReactNode }>) {
   const { workflowsService: api } = useServices();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -139,11 +139,11 @@ export function WorkflowChildPicker({
   workflowId,
   version,
   change,
-}: {
+}: Readonly<{
   workflowId: string;
   version: number;
   change: (id: string, version: number) => void;
-}) {
+}>) {
   const { children, publications } = useContext(Catalog)!;
   const { resolved, retry } = usePublication(workflowId, publications);
   const versions = resolved?.data?.versions ?? [];
@@ -192,13 +192,13 @@ function PinnedVersion({
   versions,
   loaded,
   change,
-}: {
+}: Readonly<{
   workflowId: string;
   version: number;
   versions: number[];
   loaded: boolean;
   change: (version: number) => void;
-}) {
+}>) {
   return (
     <Field label="Pinned version">
       <select

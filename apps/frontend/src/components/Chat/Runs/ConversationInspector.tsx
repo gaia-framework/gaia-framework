@@ -173,7 +173,7 @@ function Page({ paged, ...turns }: TurnProps & { readonly paged: boolean }) {
 
 function usePage(conversationId: string, before?: string) {
   const { runChatService } = useServices();
-  const [revision, refresh] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
     conversationId: string; before?: string; revision: number; data?: ConversationInspection; error?: string;
   }>();
@@ -192,13 +192,13 @@ function usePage(conversationId: string, before?: string) {
   }, [conversationId, before, revision, runChatService]);
 
   const current = result?.conversationId === conversationId && result.before === before && result.revision === revision ? result : undefined;
-  return { current, retry: () => refresh(value => value + 1) };
+  return { current, retry: () => setRevision(value => value + 1) };
 }
 
 export default function ConversationInspector({ conversationId, onClose }: Props) {
   const { theme } = useTheme();
   const [cursors, setCursors] = useState<string[]>([]);
-  const [selected, select] = useState<string>();
+  const [selected, setSelected] = useState<string>();
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const scroll = useRef(0);
@@ -222,7 +222,7 @@ export default function ConversationInspector({ conversationId, onClose }: Props
   function inspect(runId: string) {
     scroll.current = content.current?.scrollTop ?? 0;
     returnTo.current = page?.turns.findIndex(turn => turn.runId === runId);
-    select(runId);
+    setSelected(runId);
   }
 
   function navigate(next: string[]) {
@@ -230,7 +230,7 @@ export default function ConversationInspector({ conversationId, onClose }: Props
     setCursors(next);
   }
 
-  if (selected) return <RunInspector runId={selected} onBack={() => select(undefined)} onClose={onClose} />;
+  if (selected) return <RunInspector runId={selected} onBack={() => setSelected(undefined)} onClose={onClose} />;
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={id}

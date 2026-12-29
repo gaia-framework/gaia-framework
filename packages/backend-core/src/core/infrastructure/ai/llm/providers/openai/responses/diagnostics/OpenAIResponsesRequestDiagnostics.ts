@@ -10,6 +10,12 @@ import {
 const MAXIMUM_TOOLS = 256;
 const MAXIMUM_SCHEMA_BYTES = 1024 * 1024;
 
+function requestChoiceType(choice: Responses.ResponseCreateParamsNonStreaming['tool_choice']) {
+  if (choice === undefined) return 'unspecified';
+  if (typeof choice === 'string') return choice;
+  return choice.type;
+}
+
 /** Fingerprint the final submitted tool shape without retaining names or schemas. */
 export function observeOpenAIResponsesRequestShape(
   logger: LatencyLogger | undefined,
@@ -22,8 +28,7 @@ export function observeOpenAIResponsesRequestShape(
   try {
     const tools = request.tools ?? [];
     const choice = request.tool_choice;
-    const choiceType = choice === undefined ? 'unspecified'
-      : typeof choice === 'string' ? choice : choice.type;
+    const choiceType = requestChoiceType(choice);
     const toolChoice = ['unspecified', 'auto', 'none', 'required', 'function', 'custom', 'allowed_tools'].includes(choiceType)
       ? choiceType : 'other';
     const fields = {

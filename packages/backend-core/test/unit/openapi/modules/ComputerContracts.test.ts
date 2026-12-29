@@ -57,13 +57,6 @@ function assertResponse(contract: HttpApiContract, path: string, method: string,
 }
 
 describe('Computer and conditional machine contracts match actual owner adapters', () => {
-  it('publishes known placement providers while accepting future response identifiers', () => {
-    const schema = workspaceProviderResponseSchema.toJSONSchema();
-    assert.equal(schema.type, 'string');
-    assert.equal(schema.enum, undefined);
-    assert.deepEqual(schema['x-extensible-enum'], [...WORKSPACE_RUNNER_PROVIDERS]);
-    assert.equal(workspaceProviderResponseSchema.parse('future-provider'), 'future-provider');
-  });
 
   const sandbox = sinon.createSandbox();
   let computers: sinon.SinonStubbedInstance<ComputerAppServiceImpl>;
@@ -73,6 +66,14 @@ describe('Computer and conditional machine contracts match actual owner adapters
     machines = sandbox.createStubInstance(MachineAuthenticationService);
   });
   afterEach(() => sandbox.restore());
+
+  it('publishes known placement providers while accepting future response identifiers', () => {
+    const schema = workspaceProviderResponseSchema.toJSONSchema();
+    assert.equal(schema.type, 'string');
+    assert.equal(schema.enum, undefined);
+    assert.deepEqual(schema['x-extensible-enum'], [...WORKSPACE_RUNNER_PROVIDERS]);
+    assert.equal(workspaceProviderResponseSchema.parse('future-provider'), 'future-provider');
+  });
 
   function computerApp(actor: string | null = 'owner-example') {
     return express().use(express.json()).use(new ComputersRouter(new ComputersController(computers), {

@@ -12,14 +12,14 @@ export function DraftConflict({
   act,
   acceptServerDraft,
   keepLocal,
-}: {
+}: Readonly<{
   record: Workflow;
   graph: WorkflowDefinition;
   status?: number;
   act: WorkflowAction;
   acceptServerDraft: (workflow: Workflow) => void;
   keepLocal: (workflow: Workflow) => void;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const id = record.id;
   const [latest, setLatest] = useState<Workflow>();
@@ -70,10 +70,10 @@ export function DraftConflict({
 export function ValidationNotice({
   validation,
   select,
-}: {
+}: Readonly<{
   validation?: WorkflowValidation;
   select: (id: string) => void;
-}) {
+}>) {
   return (
     <>
       {validation && (

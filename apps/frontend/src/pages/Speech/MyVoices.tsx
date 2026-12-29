@@ -115,11 +115,11 @@ export default function MyVoices() {
         ),
       );
       await refresh();
-    } catch (failure) {
+    } catch (error_) {
       if (mounted.current)
         setError(
-          failure instanceof Error
-            ? failure.message
+          error_ instanceof Error
+            ? error_.message
             : 'Voice creation could not be confirmed. Refresh before trying again.',
         );
     } finally {

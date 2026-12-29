@@ -15,7 +15,7 @@ import {
   restoreChatCompletionContext,
 } from "../../../../services/chat/ChatCompletionService.js";
 import CoreTypes from "../../../../di/types.js";
-import { OpenAIResponsesApiService } from "./responses/OpenAIResponsesApiService.js";
+import { OpenAIResponsesApiService, type OpenAIResponsesApiApprovalRequiredResult, type OpenAIResponsesApiResult } from "./responses/OpenAIResponsesApiService.js";
 import { Message, MessageContentInput, MessageRole } from "../../../../../domain/models/messages/Message.js";
 import { isAssistantDisplayContentItem, mergeAssistantDisplayContentPrefix, withGaiaTextContentItemIds } from "../../../../../domain/models/messages/ContentItemGuards.js";
 import { BaseLLMProvider } from "../../base/BaseLLMProvider.js";
@@ -31,7 +31,6 @@ import {
   toOperationCancelledError,
 } from "../../../../../domain/errors/OperationCancelledError.js";
 import { RunApprovalCheckpoint } from "../../../../../domain/models/runs/RunApproval.js";
-import { OpenAIResponsesApiApprovalRequiredResult, OpenAIResponsesApiResult } from "./responses/OpenAIResponsesApiService.js";
 import { OpenAIChatMessageMapper } from "../../../../mappers/chat/openai/OpenAIChatMessageMapper.js";
 import { OpenAIResponsesApiMessageMapper } from "../../../../mappers/chat/openai/OpenAIResponsesApiMessageMapper.js";
 import { ChatCompletionStreamService } from "../../../../services/chat/ChatCompletionStreamService.js";

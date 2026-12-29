@@ -18,7 +18,7 @@ interface LiveVideoControlProps {
   reviewRef?: (target?: VideoReview) => void;
 }
 
-export function LiveVideoControl({ send, providerDelegation, streamOptions, live, onEnd, reviewRef }: LiveVideoControlProps) {
+export function LiveVideoControl({ send, providerDelegation, streamOptions, live, onEnd, reviewRef }: Readonly<LiveVideoControlProps>) {
   const title = useId();
   const { theme } = useTheme();
   const [expanded, setExpanded] = useState(false);

@@ -8,9 +8,9 @@ import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import { Tooltip } from '@mui/material';
 
 /** Call discovery does not depend on whether a provider produced any caption text. */
-export function VoiceConversationHistory({ conversationId, fallbackSessionIds = [] }: {
+export function VoiceConversationHistory({ conversationId, fallbackSessionIds = [] }: Readonly<{
   conversationId: string; fallbackSessionIds?: string[];
-}) {
+}>) {
   const { realtimeService } = useServices();
   const { theme } = useTheme();
   const [open, setOpen] = useState(false);

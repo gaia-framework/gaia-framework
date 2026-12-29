@@ -11,14 +11,14 @@ export function MemoryLearningSettings({
   historySaving = false,
   onRequestClear,
   children,
-}: {
+}: Readonly<{
   theme?: string;
   historyOff?: boolean;
   readHistoryOff?: () => Promise<boolean | undefined>;
   historySaving?: boolean;
   onRequestClear?: (onCleared: () => void) => void;
   children?: ReactNode;
-}) {
+}>) {
   const [cleared, setCleared] = useState(false);
   const [forgetting, setForgetting] = useState<string>();
   const { memoryService, projectsService } = useServices();
@@ -127,9 +127,9 @@ export function MemoryLearningSettings({
     setError("");
     try {
       await action();
-    } catch (failure) {
+    } catch (error_) {
       setError(
-        conflictMessage && (failure as ApiClientError)?.status === 409
+        conflictMessage && (error_ as ApiClientError)?.status === 409
           ? conflictMessage
           : "Could not complete the memory request.",
       );

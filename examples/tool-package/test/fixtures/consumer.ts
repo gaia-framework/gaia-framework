@@ -8,8 +8,8 @@ const client: ExampleToolClient = {
 
     return { status: `${subject}: available` };
   },
-  async sendMessage() {
-    return { receiptId: "consumer-receipt" };
+  sendMessage() {
+    return Promise.resolve({ receiptId: "consumer-receipt" });
   },
 };
 const tools: ToolSpec[] = createTools({ client });

@@ -29,6 +29,13 @@ function progress(a: Assignment) {
   return proof + owner + ' Open Activity to review the evidence.';
 }
 
+function spokenStatus(a: Assignment) {
+  if (outcomeConcern(a)) return 'needs another check';
+  if (a.status === 'uncertain') return 'has an unconfirmed result';
+  if (a.status === 'completed') return 'is complete';
+  return 'needs your attention';
+}
+
 export async function spoken(
   store: Repository,
   app: DelegationService,
@@ -67,13 +74,7 @@ export async function spoken(
       .replace(/https?:\/\/\S+/gi, 'link in Activity')
       .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
       .slice(0, 135);
-    const status = outcomeConcern(a)
-      ? 'needs another check'
-      : a.status === 'uncertain'
-        ? 'has an unconfirmed result'
-        : a.status === 'completed'
-          ? 'is complete'
-          : 'needs your attention';
+    const status = spokenStatus(a);
     return {
       announcement: null,
       briefing: 'Your assignment “' + title + '” ' + status + '.' + progress(a),

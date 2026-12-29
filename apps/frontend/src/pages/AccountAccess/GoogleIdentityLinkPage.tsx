@@ -16,7 +16,7 @@ export const isValidLoopbackReturn = (value: string): boolean => {
 
 const createNonce = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return btoa(String.fromCodePoint(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 };
 
 const readyMessage = 'Choose the Google account you want to use to sign in to GAIA.';

@@ -43,7 +43,7 @@ export interface WorkspacePanelDefinition<C extends string, S extends string> {
   permissions: { id: C; name: string; description: string }[];
 }
 
-function PermissionChoices<C extends string>({ value, onChange, disabled, prefix, permissions, services, granted, label, fieldsetRef }: {
+function PermissionChoices<C extends string>({ value, onChange, disabled, prefix, permissions, services, granted, label, fieldsetRef }: Readonly<{
   value: C[];
   onChange(value: C[]): void;
   disabled: boolean;
@@ -53,7 +53,7 @@ function PermissionChoices<C extends string>({ value, onChange, disabled, prefix
   services: WorkspacePanelDefinition<C, string>['services'];
   granted?: C[];
   label: string;
-}) {
+}>) {
   const groups = services.map(service => ({
     id: service.id,
     label: service.label,
@@ -103,12 +103,12 @@ function PermissionChoices<C extends string>({ value, onChange, disabled, prefix
   );
 }
 
-function PreferredCalendar({ provider, account, disabled, onSaved }: {
+function PreferredCalendar({ provider, account, disabled, onSaved }: Readonly<{
   provider: 'google' | 'microsoft';
   account: WorkspacePanelAccount<string, string>;
   disabled: boolean;
   onSaved(): Promise<void>;
-}) {
+}>) {
   const { integrationsService } = useServices();
   const { calendars, selected, setSelected, loading, error: loadError, notice, nextPage, retry, loadMore } =
     useIntegrationCalendars(provider, account.providerAccountId, account.preferredCalendarId);
@@ -157,12 +157,12 @@ function sameCapabilities<C extends string>(left: C[], right: C[]): boolean {
   return left.length === right.length && left.every(capability => right.includes(capability));
 }
 
-function AccountPanel<C extends string, S extends string, A extends WorkspacePanelAccount<C, S>>({ account, actions, definition, onDisconnect }: {
+function AccountPanel<C extends string, S extends string, A extends WorkspacePanelAccount<C, S>>({ account, actions, definition, onDisconnect }: Readonly<{
   account: A;
   actions: PanelActions<C, S, A>;
   definition: WorkspacePanelDefinition<C, S>;
   onDisconnect(): void;
-}) {
+}>) {
   const [selected, setSelected] = useState(account.enabledCapabilities);
   const permissionsRef = useRef<HTMLFieldSetElement>(null);
   const permissionPrefix = `${definition.provider}-${account.providerAccountId}`;
@@ -270,12 +270,12 @@ function AccountPanel<C extends string, S extends string, A extends WorkspacePan
   );
 }
 
-export default function WorkspaceIntegrationCard<C extends string, S extends string, A extends WorkspacePanelAccount<C, S>>({ definition, actions, onManage, onAvailability }: {
+export default function WorkspaceIntegrationCard<C extends string, S extends string, A extends WorkspacePanelAccount<C, S>>({ definition, actions, onManage, onAvailability }: Readonly<{
   definition: WorkspacePanelDefinition<C, S>;
   actions: PanelActions<C, S, A>;
   onManage?(): void;
   onAvailability?(provider: string, visible: boolean): void;
-}) {
+}>) {
   const { theme } = useTheme();
   const [selected, setSelected] = useState<C[]>([]);
   const [disconnect, setDisconnect] = useState<A>();

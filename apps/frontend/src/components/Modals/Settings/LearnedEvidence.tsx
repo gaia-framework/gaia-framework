@@ -11,7 +11,7 @@ const kinds = {
 
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function EvidenceDate({ value }: { value: number | string }) {
+function EvidenceDate({ value }: Readonly<{ value: number | string }>) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
   return (
@@ -21,7 +21,7 @@ function EvidenceDate({ value }: { value: number | string }) {
   );
 }
 
-function MemorySource({ source }: { source: Pick<LearnedMemory, "conversationId" | "messageId"> }) {
+function MemorySource({ source }: Readonly<{ source: Pick<LearnedMemory, "conversationId" | "messageId"> }>) {
   const conversation = "/conversations/" + encodeURIComponent(source.conversationId);
   const href = source.messageId
     ? conversation + "?messageId=" + encodeURIComponent(source.messageId)
@@ -39,7 +39,7 @@ function readableLabel(name: string) {
   return name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ");
 }
 
-export function LearnedEvidence({ item, projectName }: { item: LearnedMemory; projectName?: string }) {
+export function LearnedEvidence({ item, projectName }: Readonly<{ item: LearnedMemory; projectName?: string }>) {
   const kind = kinds[item.kind];
   const Icon = kind?.icon;
   const label =

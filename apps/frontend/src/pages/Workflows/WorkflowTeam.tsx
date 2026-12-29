@@ -22,7 +22,7 @@ export function WorkflowTeamCatalog({ projectId, saved, required, children }: Pi
   const client = useContext(ServicesContext)?.subagentsService?.teams?.client;
   const [teams, setTeams] = useState<TeamPreset[]>();
   const [failed, setFailed] = useState(false);
-  const [attempt, retry] = useState(0);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!client) return;
@@ -42,7 +42,7 @@ export function WorkflowTeamCatalog({ projectId, saved, required, children }: Pi
   if (!client) return required ? <p role="alert">This template requires Agent Teams.</p> : null;
   if (failed) return <div role="alert">
     Couldn’t load teams. {saved && 'The saved selection is unchanged.'}
-    <button type="button" className="btn btn-link btn-sm" onClick={() => retry(n => n + 1)}>Retry</button>
+    <button type="button" className="btn btn-link btn-sm" onClick={() => setAttempt(n => n + 1)}>Retry</button>
   </div>;
   if (!teams) return saved || required ? <small role="status">Checking saved team…</small> : null;
 
@@ -53,12 +53,12 @@ export function WorkflowTeamCatalog({ projectId, saved, required, children }: Pi
   return children(choices);
 }
 
-export function WorkflowTeamPicker({ teams: choices, node, update, required }: {
+export function WorkflowTeamPicker({ teams: choices, node, update, required }: Readonly<{
   teams: TeamPreset[];
   node: AgentStep;
   update: (node: AgentStep) => void;
   required?: boolean;
-}) {
+}>) {
   const stale = node.teamId && !choices.some(team => team.id === node.teamId && team.revision === node.teamRevision);
   return <>
     <Field label="Agent team">

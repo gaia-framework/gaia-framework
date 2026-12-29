@@ -1,6 +1,6 @@
 import { defineFunctionToolSchemas } from "../../../../../domain/models/tools/schemas/FunctionToolSchema.js";
-import { MAX_MEMORY_CONTENT_CHARACTERS } from "../../../../../domain/services/memory/MemoryPolicy.js";
 import {
+  MAX_MEMORY_CONTENT_CHARACTERS,
   MAX_MEMORY_SEARCH_QUERY_CHARACTERS,
   MAX_MEMORY_SEARCH_RESULTS,
 } from "../../../../../domain/services/memory/MemoryPolicy.js";

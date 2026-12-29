@@ -21,7 +21,7 @@ export interface WorkspaceProviderSummaryProps {
   onManage(): void;
 }
 
-export default function WorkspaceProviderSummary(props: WorkspaceProviderSummaryProps) {
+export default function WorkspaceProviderSummary(props: Readonly<WorkspaceProviderSummaryProps>) {
   const {
     provider, label, description, actionLabel, status, disabled, reconnectRequired, accountCount, attentionCount,
     loading, authorizationAvailable, error, notice, onManage,

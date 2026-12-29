@@ -1,16 +1,16 @@
 import { mediaStage } from '../../../../../shared/utils/diagnostics/MediaStages.js';
-import { inlineReferenceBytes } from '../../../../domain/models/videos/VideoGenerationRequest.js';
-import { setTimeout as delay } from 'node:timers/promises';
-import { ConfigService } from '@gaia-framework/config';
-import { inject, injectable } from 'inversify';
-import { z } from 'zod';
-import CoreTypes from '../../../di/types.js';
 import {
+  inlineReferenceBytes,
   miniMaxH3VideoModels,
   throwIfVideoAborted,
   validateVideoOptions,
   VideoGenerationFailure,
 } from '../../../../domain/models/videos/VideoGenerationRequest.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { ConfigService } from '@gaia-framework/config';
+import { inject, injectable } from 'inversify';
+import { z } from 'zod';
+import CoreTypes from '../../../di/types.js';
 import type {
   GenerateVideoParams,
   VideoGenerationProvider,

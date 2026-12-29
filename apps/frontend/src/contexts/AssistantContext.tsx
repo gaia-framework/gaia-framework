@@ -1,6 +1,5 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, Assistant } from '@gaia-framework/browser-sdk';
 import { createContext } from 'react';
-import type { Assistant } from '@gaia-framework/browser-sdk';
 
 interface AssistantContextValue {
   assistants: Assistant[];

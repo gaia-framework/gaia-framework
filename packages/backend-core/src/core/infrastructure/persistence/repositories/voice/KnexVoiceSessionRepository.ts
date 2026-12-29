@@ -632,7 +632,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
 
       const task = await lockVoiceTask(trx, identity.sessionId, current.taskId ?? current.id, identity.userId);
 
-      if (!task || task.state !== 'active' || task.runId !== current.runId
+      if (task?.state !== 'active' || task.runId !== current.runId
         || task.taskRevision !== (current.taskRevision ?? 1))
         return false;
 
@@ -716,13 +716,13 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
     withoutHolds: boolean): Promise<VoiceDelegationRecord | undefined> {
     const task = await lockVoiceTask(trx, identity.sessionId, parent.taskId ?? parent.id, identity.userId);
 
-    if (!task || task.state !== 'active' || task.runId !== parent.runId || task.taskRevision !== (parent.taskRevision ?? 1)
+    if (task?.state !== 'active' || task.runId !== parent.runId || task.taskRevision !== (parent.taskRevision ?? 1)
       || withoutHolds && (task.holds?.length || task.hold)) return;
 
     const row = await trx('voice_delegations').where({ id: parent.id, sessionId: identity.sessionId }).first('delegation');
     const current = row ? json<VoiceDelegationRecord>(row.delegation) : undefined;
 
-    if (!current || current.status !== 'dispatched' || current.runAdmitted !== true || current.runId !== parent.runId
+    if (current?.status !== 'dispatched' || current.runAdmitted !== true || current.runId !== parent.runId
       || (current.taskId ?? current.id) !== (parent.taskId ?? parent.id) || (current.taskRevision ?? 1) !== (parent.taskRevision ?? 1)) return;
 
     return current;
@@ -750,7 +750,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
 
     const request = await trx('run_approval_requests').where({ id: offer.requestId, runId: target.runId, userId: identity.userId }).first();
 
-    if (!request || request.status !== 'pending' || request.checkpointId !== offer.checkpointId) return false;
+    if (request?.status !== 'pending' || request.checkpointId !== offer.checkpointId) return false;
 
     const calls = json<Array<{ providerCallId: string; toolName: string; toolArgumentsHash: string }>>(request.gatedToolCalls);
 
@@ -1159,7 +1159,7 @@ export class KnexVoiceSessionRepository implements VoiceSessionRepository {
     work: (trx: Knex.Transaction, session: { status: VoiceSessionRecord['status']; state: string | VoiceSessionRecord | null }) => Promise<T>,
     lockConversation = false,
   ): Promise<T> {
-    return this.db.transaction(async trx => {
+    return await this.db.transaction(async trx => {
       if (lockConversation) await trx('conversations').where({id:identity.conversationId, userId:identity.userId}).forShare().first('id');
       let query = trx('voice_sessions').where(fence(identity));
 

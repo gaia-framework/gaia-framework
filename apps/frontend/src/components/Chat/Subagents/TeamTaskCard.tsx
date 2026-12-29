@@ -21,7 +21,7 @@ const stateText = {
   blocked: 'Blocked', accepted: 'Accepted', abandoned: 'Abandoned', cancelled: 'Cancelled',
 };
 
-export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: TaskProps) {
+export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: Readonly<TaskProps>) {
   const [editing, setEditing] = useState(false);
   const role = board.roles.find(item => item.key === task.role);
   const attempt = task.attempts.at(-1);
@@ -97,7 +97,7 @@ export function TeamTaskCard({ board, task, workers, submit, inspect, anchor }: 
   </li>;
 }
 
-function Assignment({ board, task, submit }: Pick<TaskProps, 'board' | 'task' | 'submit'>) {
+function Assignment({ board, task, submit }: Readonly<Pick<TaskProps, 'board' | 'task' | 'submit'>>) {
   const id = useId();
   const [selected, setSelected] = useState<TeamInput[]>([]);
   const role = board.roles.find(item => item.key === task.role)!;

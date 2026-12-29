@@ -54,6 +54,36 @@ vi.mock('./CodeBlock', () => ({
 }));
 
 describe('Message', () => {
+  beforeEach(() => {
+    googleDownload.mockReset();
+    microsoftDownload.mockReset();
+    entryReplay.mockReset();
+    audioInstances.length = 0;
+    synthesize.mockReset().mockResolvedValue(new Blob());
+    audioStarted.mockReset();
+    audioEnded.mockReset();
+    voice.current = { name: 'alloy', platform: 'openai' };
+    vi.stubGlobal('Audio', class {
+      constructor(url: string) {
+        const audio = document.createElement('audio');
+
+        audio.src = url;
+        audio.play = vi.fn().mockResolvedValue(undefined);
+        audio.pause = vi.fn();
+        audio.load = vi.fn();
+        audioInstances.push(audio);
+
+        return audio;
+      }
+    });
+  });
+
+  afterEach(() => {
+    mediaGetMedia.mockReset();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it('allows inspection of a streamed reply before the saved conversation ID arrives', async () => {
     const inspect = vi.fn();
     const message: ChatMessage = { role: 'assistant', content: [{ type: 'text', text: 'Answer' }] };
@@ -467,30 +497,6 @@ describe('Message', () => {
     }],
   });
 
-  beforeEach(() => {
-    googleDownload.mockReset();
-    microsoftDownload.mockReset();
-    entryReplay.mockReset();
-    audioInstances.length = 0;
-    synthesize.mockReset().mockResolvedValue(new Blob());
-    audioStarted.mockReset();
-    audioEnded.mockReset();
-    voice.current = { name: 'alloy', platform: 'openai' };
-    vi.stubGlobal('Audio', class {
-      constructor(url: string) {
-        const audio = document.createElement('audio');
-
-        audio.src = url;
-        audio.play = vi.fn().mockResolvedValue(undefined);
-        audio.pause = vi.fn();
-        audio.load = vi.fn();
-        audioInstances.push(audio);
-
-        return audio;
-      }
-    });
-  });
-
   it.each(['caption', 'recording', 'text'] as const)('blocks %s playback with a transient notice without touching the live call', async (kind) => {
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -735,12 +741,6 @@ describe('Message', () => {
     expect(container.querySelector('audio')).toBeNull();
     expect(container.querySelector('.read-aloud-button')).not.toBeNull();
     expect(container.querySelector('.copy-button')).not.toBeNull();
-  });
-
-  afterEach(() => {
-    mediaGetMedia.mockReset();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
   });
 
   it('plays the voice recording without a TTS voice and toggles Stop without overlapping audio', async () => {

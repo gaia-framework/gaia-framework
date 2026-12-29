@@ -1,7 +1,7 @@
 import { useProjects } from '../../contexts/ProjectsContext';
 import { Field } from './WorkflowFields';
 
-export function WorkflowProjectField({ value, change }: { value: string; change: (id: string) => void }) {
+export function WorkflowProjectField({ value, change }: Readonly<{ value: string; change: (id: string) => void }>) {
   const { projects, loading, error, refresh } = useProjects();
   return (
     <>

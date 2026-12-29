@@ -16,7 +16,7 @@ interface Props {
   onChange: (sourceId: string, area?: PaintedArea) => void;
 }
 
-export default function PaintedAreaActions({ image, editors, defaultEditor, disabled, multipleSources, maxInputPixels, onChange }: Props) {
+export default function PaintedAreaActions({ image, editors, defaultEditor, disabled, multipleSources, maxInputPixels, onChange }: Readonly<Props>) {
   const [open, setOpen] = useState(false);
   const paintButton = useRef<HTMLButtonElement>(null);
   const area = image.paintedArea;

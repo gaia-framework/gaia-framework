@@ -169,7 +169,7 @@ function ComputerPageContent({ state }: Readonly<{ state: ReturnType<typeof useC
       </WorkspacePageHeader>
       {adding && <form id="computer-create-form" onSubmit={event => void create(event)} className="computer-create">
         <label>Computer name<input ref={nameInput} required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
-        <label>Execution profile
+        <label>{"Execution profile"}
           <select value={profileId} onChange={event => setProfileId(event.target.value)}>
             <option value="">Installation default</option>
             {!profileAvailable && <option value={profileId} disabled>{profileOptionLabel(profileId, state)} (unavailable)</option>}

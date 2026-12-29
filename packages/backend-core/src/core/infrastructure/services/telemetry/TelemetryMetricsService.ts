@@ -2,14 +2,7 @@ import { ConfigService } from '@gaia-framework/config';
 import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { MetricAttributes, MetricsService } from '../../../domain/ports/metrics/MetricsService.js';
 import { injectable, inject } from 'inversify';
-import { metrics } from '@opentelemetry/api';
-import {
-  Counter as OtelCounter,
-  Histogram as OtelHistogram,
-  ObservableGauge as OtelObservableGauge,
-  ObservableResult,
-  UpDownCounter as OtelUpDownCounter,
-} from '@opentelemetry/api';
+import { metrics, type Counter as OtelCounter, type Histogram as OtelHistogram, type ObservableGauge as OtelObservableGauge, type ObservableResult, type UpDownCounter as OtelUpDownCounter } from '@opentelemetry/api';
 import CoreTypes from '../../di/types.js';
 
 interface MetricDefinition {

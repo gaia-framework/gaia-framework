@@ -183,6 +183,9 @@ function composeExistingConsumers(test: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe('Concrete Workspace GUI original-journal delivery', () => {
+
+  afterEach(() => sinon.restore());
+
   it('requests a wheel receipt wait only after a verified status from the same workspace generation', async () => {
     const test = await fixture(), commandId = 'wheel-claim', requestHash = workspaceCommandHash('gui_scroll', { x: 3 });
     const input = { commandId, requestHash, action: 'gui_scroll' };
@@ -571,7 +574,6 @@ describe('Concrete Workspace GUI original-journal delivery', () => {
       assert.equal(test.observations.inputs.length, 0);
     });
   });
-  afterEach(() => sinon.restore());
 
   it('routes the existing AI tool and its later Run recovery through the same original authority and journal identity', async () => {
     const test = await fixture(), app = composeExistingConsumers(test);

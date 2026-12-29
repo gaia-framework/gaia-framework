@@ -56,7 +56,7 @@ interface ImportProps {
   opened: (id: string) => void;
 }
 
-export function WorkflowTemplateImport({ close, opened }: ImportProps) {
+export function WorkflowTemplateImport({ close, opened }: Readonly<ImportProps>) {
   const { theme } = useTheme();
   const [template, setTemplate] = useState<WorkflowTemplate>();
   const action = useWorkflowAction();
@@ -94,7 +94,7 @@ export function WorkflowTemplateImport({ close, opened }: ImportProps) {
   );
 }
 
-function TemplateSource({ select, close }: { select: (value: WorkflowTemplate) => void; close: () => void }) {
+function TemplateSource({ select, close }: Readonly<{ select: (value: WorkflowTemplate) => void; close: () => void }>) {
   const file = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
@@ -245,7 +245,7 @@ function TemplateDraft({ template, back, opened, close, action }: ImportProps & 
   );
 }
 
-function TemplateSummary({ template }: { template: WorkflowTemplate }) {
+function TemplateSummary({ template }: Readonly<{ template: WorkflowTemplate }>) {
   const [review, setReview] = useState(false);
   return (
     <>

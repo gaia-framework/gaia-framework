@@ -74,7 +74,7 @@ export default function ReminderPicker({ deadline, zone, busy, choose, cancel }:
         </span>
       )}
       <label>
-        Reminder time
+        {"Reminder time"}
         <select ref={picker} value={timing} onChange={(e) => setTiming(e.target.value as ReminderTiming)}>
           {options.map(([id, title]) => (
             <option key={id} value={id}>

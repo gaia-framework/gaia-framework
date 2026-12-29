@@ -10,7 +10,7 @@ class RecordProcessor extends AudioWorkletProcessor {
   process(inputs) {
     // inputs[0][0] is a Float32Array of audio data for the first channel
     const input = inputs[0];
-    if (input && input[0]) {
+    if (input?.[0]) {
       const channelData = input[0]; // Float32Array of PCM samples
       // Send the raw PCM float32 data to the main thread
       if (this.voiceState) this.port.postMessage({ generation: this.voiceState.generation,

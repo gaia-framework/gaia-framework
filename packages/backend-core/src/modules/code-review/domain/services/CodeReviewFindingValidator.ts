@@ -314,7 +314,7 @@ export function parseIntroducedLines(patch: string | undefined): ReadonlySet<num
       rightLine = Number(header[1]);
       continue;
     }
-    if (rightLine === 0 || patchLine.startsWith("\\ No newline")) continue;
+    if (rightLine === 0 || patchLine.startsWith(String.raw`\ No newline`)) continue;
     if (patchLine.startsWith("+")) {
       lines.add(rightLine);
       rightLine += 1;

@@ -15,11 +15,10 @@ import type { FeedbackReflection } from '../../../../core/infrastructure/persist
 import { KnexInsightReview } from './KnexInsightReview.js';
 import { indexDecision, recordRevision, revokeDecisions } from './DecisionIndex.js';
 import type { ChangeReason } from '../../application/Review.js';
-import type { Candidate } from '../../domain/Insight.js';
 import { KnexOperations } from './KnexOperations.js';
 import { trackZone } from '../../domain/CommitmentDate.js';
 import type { Knex } from 'knex';
-import { day, defaults, type Preferences, type Scope } from '../../domain/Insight.js';
+import { day, defaults, type Preferences, type Scope, type Candidate } from '../../domain/Insight.js';
 import type {
   Account,
   ChannelChanges,

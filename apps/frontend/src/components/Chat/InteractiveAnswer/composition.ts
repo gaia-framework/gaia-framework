@@ -11,7 +11,7 @@ export const kinds = [
   'heading', 'text', 'markdown', 'icon', 'badge', 'divider', 'checklist', 'quiz',
 ] as const;
 
-const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/)
+const name = z.string().regex(/^[A-Za-z]\w{0,39}$/)
   .refine(key => key !== 'root' && key !== 'prototype' && !Object.hasOwn(Object.prototype, key));
 const item = z.object({
   label: z.string().min(1).max(140),
@@ -108,11 +108,11 @@ function evaluate(source: string, read: (key: string) => Scalar): Scalar {
 
   // Cap expanded strings as well as the wire payload. A repeated reference
   // chain must not grow the data model exponentially.
-  const exact = /^\{([A-Za-z][A-Za-z0-9_]{0,39})\}$/.exec(source);
+  const exact = /^\{([A-Za-z]\w{0,39})\}$/.exec(source);
   if (exact) return read(exact[1]);
   let result = '';
   let offset = 0;
-  for (const match of source.matchAll(/\{([A-Za-z][A-Za-z0-9_]{0,39})\}/g)) {
+  for (const match of source.matchAll(/\{([A-Za-z]\w{0,39})\}/g)) {
     result += source.slice(offset, match.index) + format(read(match[1]));
     if (result.length >= 1200) return result.slice(0, 1200);
     offset = match.index + match[0].length;

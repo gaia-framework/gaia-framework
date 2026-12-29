@@ -237,7 +237,7 @@ export function QuietView({
           </p>
           <div className="insight-choices">
             <label>
-              Alert level
+              {"Alert level"}
               <select name="level" defaultValue={prefs.level}>
                 <option value="minimal">Briefing only</option>
                 <option value="balanced">Time-sensitive updates</option>
@@ -246,15 +246,15 @@ export function QuietView({
               </select>
             </label>
             <label>
-              Quiet from
+              {"Quiet from"}
               <input required name="start" type="time" defaultValue={prefs.quietStart} />
             </label>
             <label>
-              Quiet until
+              {"Quiet until"}
               <input required name="end" type="time" defaultValue={prefs.quietEnd} />
             </label>
             <label>
-              Daily limit
+              {"Daily limit"}
               <input
                 required
                 name="limit"

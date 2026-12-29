@@ -178,6 +178,12 @@ describe('Proactive deadline planning', () => {
     assert.equal(estimateEffort(history, now, personal, 0)(deadline()).effortHistory, undefined);
     const samples = [...history, episode(5, '3')];
     const estimate = estimateEffort(samples, now, personal, 0);
+    for (const opening of ["I'll", 'I’ll']) {
+      assert.deepEqual(
+        estimate(deadline(60, `${opening} prepare release notes by 11 AM`)).effortHistory,
+        estimate(deadline()).effortHistory,
+      );
+    }
     assert.equal(
       estimate(deadline(10, 'I will prepare release notes on GitHub by 10 AM')).effortHistory,
       undefined,

@@ -68,7 +68,7 @@ function results(items: FileInfo[], more: boolean) {
 
 export async function searchFiles(http: DeskHttp, google: boolean, query: string) {
   if (google) {
-    const escaped = query.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+    const escaped = query.replaceAll('\\', '\\\\').replaceAll("'", String.raw`\'`);
     const filter = encodeURIComponent("trashed = false" + (query ? " and name contains '" + escaped + "'" : ''));
     const result = await http.json<{ files: FileInfo[]; nextPageToken?: string; incompleteSearch?: boolean }>(
       drive + '?pageSize=25&fields=nextPageToken,incompleteSearch,files(' + driveFields + ')&q=' + filter,

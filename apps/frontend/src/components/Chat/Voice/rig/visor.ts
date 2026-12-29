@@ -135,7 +135,7 @@ export function addEyeShapes(eye: Mesh, right: boolean) {
   const position = geometry.attributes.position;
   const targets = geometry.morphAttributes.position;
   if (!index || !values || !geometry.morphTargetsRelative || !targets?.[index.Surprised])
-    throw Error('Missing GAIA eye surface');
+    throw new Error('Missing GAIA eye surface');
   const disc = targets[index.Surprised];
   const lens = right ? rightLens : leftLens;
   const side = right ? 1 : -1;

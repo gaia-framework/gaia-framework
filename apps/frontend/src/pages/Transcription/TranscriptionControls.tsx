@@ -7,7 +7,7 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import type { TranscriptionContext, TranscriptionModelCapability } from '@gaia-framework/browser-sdk';
 
-export function TranscriptionContextControls({ model, value, change, disabled }: { model?: TranscriptionModelCapability; value: TranscriptionContext; change: (value: TranscriptionContext) => void; disabled: boolean }) {
+export function TranscriptionContextControls({ model, value, change, disabled }: Readonly<{ model?: TranscriptionModelCapability; value: TranscriptionContext; change: (value: TranscriptionContext) => void; disabled: boolean }>) {
   if (!model?.settings.length) return null;
   const excludesKeywords = !!model.annotationExcludesKeywords;
   const annotationBlocked = (value.mode === 'smart' && !model.annotationsWithSmart) || (excludesKeywords && !!value.keywords?.length);
@@ -30,16 +30,16 @@ export function TranscriptionContextControls({ model, value, change, disabled }:
   </details>;
 }
 
-export function TranscriptionStatus({ status }: { status: string }) {
+export function TranscriptionStatus({ status }: Readonly<{ status: string }>) {
   const tone = status === 'Recording' ? 'recording' : ['Listening', 'Transcribing', 'Finalizing', 'Connecting'].includes(status) ? 'active'
     : status === 'Completed' ? 'complete' : ['Error', 'Failed'].includes(status) ? 'error' : 'idle';
   return <span role="status" className={`transcription-status ${tone}`}><span aria-hidden="true" />{status}</span>;
 }
 
-export function TranscriptPanel({ title = 'Transcript', text, emptyTitle, emptyDescription, label, status, children, actions }: {
+export function TranscriptPanel({ title = 'Transcript', text, emptyTitle, emptyDescription, label, status, children, actions }: Readonly<{
   title?: string; text: string; emptyTitle: string; emptyDescription: string; label: string;
   status: string; children?: ReactNode; actions: ReactNode;
-}) {
+}>) {
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const activity: Record<string, [string, string]> = {
     Connecting: ['Connecting to transcription', 'Preparing a secure audio connection. You can cancel at any time.'],
@@ -75,7 +75,7 @@ export function formatTranscriptSegments(segments: { text: string; speaker?: str
   }).join('\n');
 }
 
-export function TranscriptActions({ text, data, clear, disabled }: { text: string; data: unknown; clear: () => void; disabled?: boolean }) {
+export function TranscriptActions({ text, data, clear, disabled }: Readonly<{ text: string; data: unknown; clear: () => void; disabled?: boolean }>) {
   const [notice, setNotice] = useState('');
   const download = (json: boolean) => {
     const blob = new Blob([json ? JSON.stringify(data, null, 2) : text], { type: json ? 'application/json' : 'text/plain;charset=utf-8' });

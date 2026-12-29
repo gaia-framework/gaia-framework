@@ -66,7 +66,7 @@ describe('buildFcmDataPayload', () => {
       url: '/conversations/conversation-1',
       conversationId: 'conversation-1',
     });
-    expect(payload.title.length).to.equal(128);
+    expect(payload.title).to.have.lengthOf(128);
     expect(Object.values(payload).every(value => typeof value === 'string')).to.equal(true);
     expect(Buffer.byteLength(JSON.stringify(payload), 'utf8')).to.be.lessThan(3_500);
   });
