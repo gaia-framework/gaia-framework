@@ -135,26 +135,26 @@ On Windows, use PowerShell.
 
 ```powershell
 $bridge = "$env:LOCALAPPDATA\GAIA-Code-Bridge\bridge.json"
-node apps/local-agent/browser/native/register.mts "$bridge" --check
+node apps/local-agent/browser/native/register.ts "$bridge" --check
 ```
 
 On macOS, use Terminal.
 
 ```sh
 bridge="$HOME/.gaia-code-bridge/bridge.json"
-node apps/local-agent/browser/native/register.mts "$bridge" --check
+node apps/local-agent/browser/native/register.ts "$bridge" --check
 ```
 
 For a **first installation**, run this once in the same terminal on either platform. Chrome starts the helper automatically when it needs it.
 
 ```sh
-node apps/local-agent/browser/native/register.mts "$bridge"
+node apps/local-agent/browser/native/register.ts "$bridge"
 ```
 
 To update the allowed extension IDs on an existing installation, stop sharing, edit the same configuration file, run the check again and use the following command instead of a new installation.
 
 ```sh
-node apps/local-agent/browser/native/register.mts "$bridge" --update
+node apps/local-agent/browser/native/register.ts "$bridge" --update
 ```
 
 The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. The combined build reads only the files copied during preparation. To update it, prepare a new folder and replace the contents of the original unpacked folder with those generated files before choosing **Reload** in Chrome. Keep the same path to retain its unpacked ID.

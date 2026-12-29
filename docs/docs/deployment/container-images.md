@@ -31,6 +31,14 @@ Pin a deployment by using a full reference such as `ghcr.io/gaia-framework/backe
 
 To run a complete installation, use the [single-host Compose recipe](./self-hosted.md) or [backend Helm chart](./kubernetes.md). Both handle service dependencies, secrets and volumes. For an application-owned backend, start with the [example application](https://github.com/gaia-framework/gaia-example-app) and [container configuration](./overriding-containers.md). See [realtime media](../using-gaia/realtime-media.mdx) for voice and [workspace execution](../core-concepts/workflow-runs.md) for executor configuration.
 
+### Pair GAIA Code
+
+1. On the backend that serves Code, set `GAIA_CODE_CONFIG` to the absolute path of a private configuration file with approved repositories. Mount that file inside the backend container. See the [server configuration guide](https://github.com/gaia-framework/gaia-framework/blob/develop/docs/proposals/gaia-code-local.md).
+2. Set `VITE_GAIA_CODE_PREVIEW=true` on `frontend`. This shows **Code → Pair GAIA Code** in Assistant. The backend checks who can pair.
+3. Set `CODE_API_ORIGIN` on `code-frontend` to the trusted backend origin without `/api/v1`. Expose the workbench through HTTPS. Enter the one-time code from Assistant in the workbench.
+
+For optional popup pairing, set `VITE_GAIA_CODE_ORIGIN` on Assistant to the public workbench origin and `CODE_ASSISTANT_ORIGIN` on the workbench to the public Assistant origin. Use exact origins without paths or queries. Restart the affected containers and reload the pages after configuration changes.
+
 ## Execution runtimes
 
 | Image | Role |

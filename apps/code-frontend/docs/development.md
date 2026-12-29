@@ -6,6 +6,9 @@ Start with the [local setup](../README.md#run-locally). Run commands from the Fr
 
 | Setting | Read by | Purpose |
 | --- | --- | --- |
+| `GAIA_CODE_CONFIG` | Code backend | Absolute path to the private [server configuration](../../../docs/proposals/gaia-code-local.md). The backend must be able to read this file. |
+| `VITE_GAIA_CODE_PREVIEW` | Assistant | Set to `true` to show the Code page and pairing action. The backend still controls access. |
+| `VITE_GAIA_CODE_ORIGIN` | Assistant | Public origin of the workbench for task links and optional popup pairing. |
 | `GAIA_CODE_UPSTREAM` | [Vite](../vite.config.ts) at startup | Backend origin for the development proxy. Supply the scheme and host with an optional port, without `/api/v1`. |
 | `VITE_GAIA_ASSISTANT_ORIGIN` | [Access page](../src/pages/Access.tsx) at build time | Trusted Assistant origin for the optional sign-in window. A one-time pairing code also works. |
 | `VITE_GAIA_CODE_CHROME_EXTENSION_ID` | [Chrome setup](../src/browser/shared/chrome.ts) at build time | Leave unset for the official listing. An override changes the install link only. Register the installed ID on the paired desktop separately. |

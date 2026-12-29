@@ -83,7 +83,9 @@ Forks and ordinary CI build without either registry's publishing credentials.
 1. Set the repository variable `DOCKERHUB_USERNAME` to the login that can
    push to `docker.io/gaiaframework`. Add the corresponding write token as
    the Actions secret `DOCKERHUB_TOKEN`.
-2. Set up the Docker Hub repositories with public pull access. GHCR uses
+2. Set up the Docker Hub repositories with public pull access. Before the
+   first release of a new image such as `gaiaframework/code-frontend`,
+   confirm that the publishing account can push to its repository. GHCR uses
    the publishing job's `GITHUB_TOKEN` with `packages: write`. Verify each
    package is linked to the Framework repository and make it public when
    ready for anonymous pulls.

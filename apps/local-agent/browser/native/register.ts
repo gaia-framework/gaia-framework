@@ -3,8 +3,8 @@ import { readFile, mkdir, writeFile, rename, lstat, unlink } from 'node:fs/promi
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extensionAccess } from './extensions.mts';
-import { readBridgeKey, readBridge } from './configuration.mts';
+import { extensionAccess } from './extensions.ts';
+import { readBridgeKey, readBridge } from './configuration.ts';
 
 const name = 'org.gaiaframework.code.tab';
 const windows = process.platform === 'win32';

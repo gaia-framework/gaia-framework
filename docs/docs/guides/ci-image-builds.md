@@ -106,7 +106,7 @@ The backend, frontend, Code and Admin validation jobs restrict build inputs to t
 owner, simulating a checkout with `umask 077`. The backend job also restricts the
 restored build artifact and builds the optional MCP gateway, which checks its
 entrypoint and imports its runtime as the Node user. The images set permissions
-on the public files their runtime users need. Both web images check their startup
+on the public files their runtime users need. All three web images check their startup
 script, templates, license and static assets as the Nginx user.
 
 Both backend and voice-media targets run

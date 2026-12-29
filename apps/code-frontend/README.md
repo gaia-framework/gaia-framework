@@ -6,7 +6,9 @@ Work on a repository in a paired GAIA session. Ask the coding agent to make a ch
 
 ## Run locally
 
-Use Node.js 24 and the repository's Yarn version. Start with a [GAIA server](../../docs/docs/getting-started/setup.md) that exposes Code and an approved repository. Run these commands from the Framework root.
+Use Node.js 24 and the repository's Yarn version. On your [GAIA server](../../docs/docs/getting-started/setup.md), set `GAIA_CODE_CONFIG` to the absolute path of the [private configuration file](../../docs/proposals/gaia-code-local.md) with an approved repository. Set `VITE_GAIA_CODE_PREVIEW=true` on GAIA Assistant to show the Code page. Restart the affected services after changing their settings.
+
+Run these commands from the Framework root.
 
 ```sh
 yarn install --immutable

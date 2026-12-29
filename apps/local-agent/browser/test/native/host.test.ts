@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { extensionAccess } from '../../native/extensions.mts';
+import { extensionAccess } from '../../native/extensions.ts';
 
 const program = fileURLToPath(new URL('../../native/host.mjs', import.meta.url));
 const extensionId = 'a'.repeat(32);

@@ -1,9 +1,9 @@
 // Native messaging host. Each share and the opt-in request listener use distinct ports.
 import type { ClientMessage, PollResult, SitePolicy } from './protocol.ts';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readBridgeKey, readBridge } from './configuration.mts';
+import { readBridgeKey, readBridge } from './configuration.ts';
 import { setTimeout as pause } from 'node:timers/promises';
-import { extensionAccess } from './extensions.mts';
+import { extensionAccess } from './extensions.ts';
 
 const config = await readBridge(process.argv[2]);
 const { host, endpoint, keyFile } = config;

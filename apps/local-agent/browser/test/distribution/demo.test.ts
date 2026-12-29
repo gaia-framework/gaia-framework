@@ -1,4 +1,3 @@
-import { compile } from '../../native/compile.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -29,13 +28,14 @@ async function exportDemo(t: import('node:test').TestContext) {
 test('exports a standalone companion without extension files, secrets or configurable endpoints', async (t) => {
   const output = await exportDemo(t);
   assert.deepEqual((await readdir(output)).sort(), ['LICENSE', 'README.md', 'demo.mjs', 'native']);
-  const nativeFiles = ['configuration.mjs', 'extensions.mjs', 'host.mjs', 'register.mjs'];
+  const nativeFiles = ['host.mjs', 'register.mjs'];
   assert.deepEqual((await readdir(join(output, 'native'))).sort(), nativeFiles);
   for (const file of nativeFiles) {
-    assert.deepEqual(
-      await readFile(join(output, 'native', file)),
-      await compile(new URL('../../native/' + file.replace('.mjs', '.mts'), import.meta.url)),
-    );
+    const script = join(output, 'native', file);
+    const program = await readFile(script, 'utf8');
+    assert.doesNotMatch(program, /node_modules|from ['"]\.|import\(['"]\./);
+    assert.ok(!program.includes(dirname(build).replaceAll('\\', '/')));
+    execFileSync(process.execPath, ['--check', script], options);
   }
   const bundle = await readFile(join(output, 'demo.mjs'), 'utf8');
   assert.match(bundle, /class DesktopShares|var DesktopShares = class/);
@@ -152,11 +152,11 @@ test(
       if (process.platform !== 'win32') assert.equal(key.mode & 0o077, 0);
       if (['darwin', 'win32'].includes(process.platform)) {
         // Validation only. No installation, registry access or Chrome profile.
-        const result = execFileSync(process.execPath, ['native/register.mjs', file, '--check'], {
-          ...options,
-          cwd,
-        });
-        assert.match(result, /No changes made/);
+        const source = fileURLToPath(new URL('../../native/register.ts', import.meta.url));
+        for (const command of [source, 'native/register.mjs']) {
+          const result = execFileSync(process.execPath, [command, file, '--check'], { ...options, cwd });
+          assert.match(result, /No changes made/);
+        }
       }
 
       const response = await fetch(origin);

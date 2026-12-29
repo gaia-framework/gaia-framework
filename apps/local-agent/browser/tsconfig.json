@@ -12,5 +12,5 @@
     "experimentalDecorators": true,
     "moduleDetection": "force"
   },
-  "include": ["**/*.ts", "**/*.mts"]
+  "include": ["**/*.ts"]
 }

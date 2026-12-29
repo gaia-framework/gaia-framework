@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { readBridgeKey, readConfiguration } from '../../native/configuration.mts';
+import { readBridgeKey, readConfiguration } from '../../native/configuration.ts';
 
 async function fixture(t: import('node:test').TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'gaia-browser-test-'));
