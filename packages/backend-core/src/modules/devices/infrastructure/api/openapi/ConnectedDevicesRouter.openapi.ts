@@ -82,7 +82,7 @@ const eventParameters = [
   queryParameter(
     'hasMedia',
     z.string(),
-    'Boolean coercion uses JavaScript truthiness: any nonempty query string is true.',
+    'Use true for events with media or false for events without media. Omit or leave empty for all events. Other nonempty values retain their legacy true meaning.',
   ),
   ...rangeParameters,
 ];
@@ -322,7 +322,7 @@ export const connectedDevicesHttpContract: HttpApiContract = {
           ...auditParameters,
           queryParameter('deviceId', z.string().min(1)),
           queryParameter('eventType', z.string().min(1).max(160)),
-          queryParameter('enabled', z.string(), 'JavaScript truthiness coercion; nonempty strings are true.'),
+          queryParameter('enabled', z.string(), 'Use true for enabled rules or false for disabled rules. Omit for both. An empty value still means false and other nonempty values mean true.'),
         ],
       }),
       post: operation('createDeviceEventRule', 'Create an event rule', z.object({ rule: deviceRule }), {

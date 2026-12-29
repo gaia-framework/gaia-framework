@@ -7,6 +7,29 @@ import { ConnectedDeviceDao } from "../ConnectedDeviceDao.js";
 import { randomUUID } from "node:crypto";
 import type { MediaReferenceRecorder } from "../../../../../../core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js";
 
+// Test complete JSON values, including nested media objects. A missing payload, an
+// empty array or the word "mediaId" in an unrelated field is not an attachment.
+function eventHasMedia(db: Knex): Knex.Raw {
+  if (db.client.config.client === "pg") {
+    return db.raw(
+      "COALESCE(jsonb_path_exists(payload, ?::jsonpath) OR jsonb_path_exists(payload, ?::jsonpath), false)",
+      [
+        '$.** ? (@.mediaId.type() == "string" && @.mediaId like_regex "[^[:space:]]")',
+        '$.** ? (@.mediaIds.type() == "array").mediaIds[*] ? (@.type() == "string" && @ like_regex "[^[:space:]]")',
+      ],
+    );
+  }
+
+  return db.raw(`EXISTS (
+    SELECT 1 FROM json_tree(CASE WHEN json_valid(payload) THEN payload END) AS field
+    WHERE (field.key = 'mediaId' AND field.type = 'text' AND trim(field.value, char(9,10,11,12,13,32)) <> '')
+       OR (field.key = 'mediaIds' AND field.type = 'array' AND EXISTS (
+         SELECT 1 FROM json_each(field.value) AS item
+         WHERE item.type = 'text' AND trim(item.value, char(9,10,11,12,13,32)) <> ''
+       ))
+  )`);
+}
+
 const ONLINE_CONNECTION_STATUSES = ["connecting", "connected"];
 const COMMAND_HISTORY_SUMMARY_LIMIT = 240;
 const MAX_COMMAND_HISTORY_OFFSET = 10_000;
@@ -1671,12 +1694,13 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
     if (options.severity) {
       query.andWhere({ severity: options.severity });
     }
-    if (options.hasMedia === true) {
-      query.andWhere(builder => {
-        builder
-          .whereRaw("CAST(?? AS TEXT) like ?", ["payload", "%\"mediaId\"%"])
-          .orWhereRaw("CAST(?? AS TEXT) like ?", ["payload", "%\"mediaIds\"%"]);
-      });
+    if (options.hasMedia !== undefined) {
+      const matchesMedia = eventHasMedia(this.knex);
+      if (options.hasMedia) {
+        query.andWhere(matchesMedia);
+      } else {
+        query.andWhereNot(matchesMedia);
+      }
     }
 
     return query;

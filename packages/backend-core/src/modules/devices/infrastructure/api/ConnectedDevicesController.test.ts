@@ -50,6 +50,7 @@ describe("ConnectedDevicesController", () => {
       recordDeviceEvent: sandbox.stub(),
       listEvents: sandbox.stub(),
       listUserEvents: sandbox.stub(),
+      listEventRules: sandbox.stub(),
       pruneEvents: sandbox.stub(),
     } as sinon.SinonStubbedInstance<ConnectedDeviceAppService>;
     localAgentToolService = sandbox.createStubInstance(LocalAgentToolService);
@@ -168,6 +169,18 @@ describe("ConnectedDevicesController", () => {
       deliveryMode: "latest_state",
     });
   });
+
+  for (const [input, expected] of [["false", false], ["true", true], ["", false], ["1", true], [undefined, undefined]] as const) {
+    it(`passes enabled=${input} to the event rule filter without confusing false and omission`, async () => {
+      appService.listEventRules.resolves([]);
+      req = nodeMocksHttp.createRequest({ userId: "user-1", query: input === undefined ? {} : { enabled: input } });
+
+      await controller.listEventRules(req, res);
+
+      expect(res.statusCode).to.equal(200);
+      expect(appService.listEventRules.firstCall.args[1]?.enabled).to.equal(expected);
+    });
+  }
 
   it("lists fleet events with device and media filters", async () => {
     appService.listEvents.resolves([]);

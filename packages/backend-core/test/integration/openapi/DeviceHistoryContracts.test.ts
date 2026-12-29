@@ -62,6 +62,40 @@ describe('Persisted device history HTTP contracts', () => {
     validateResponse('/{deviceId}/audit', body);
   });
 
+  it('filters media before pagination, including events without a payload in the false set', async () => {
+    const event = {
+      userId: 'owner', deviceId: 'device-example', sessionId: 'session-example',
+      eventType: 'motion', ingressTransport: 'mqtt', severity: 'info', occurredAt: at, receivedAt: at,
+    };
+    await database('connected_device_events').insert([
+      { ...event, id: '9', payload: JSON.stringify({ note: 'mediaId' }) },
+      { ...event, id: '8', payload: JSON.stringify({ mediaIds: [] }) },
+      { ...event, id: '7', payload: JSON.stringify({ mediaId: '  ', mediaIds: [null, 1, ''] }) },
+      { ...event, id: '6', payload: JSON.stringify({ nested: { type: 'image', mediaId: 'nested' } }) },
+      { ...event, id: '5', payload: JSON.stringify({ mediaIds: [null, 'second'] }) },
+      { ...event, id: '4', payload: JSON.stringify({ mediaId: 'single' }) },
+      { ...event, id: '3', payload: null },
+      { ...event, id: '2', payload: JSON.stringify({ mediaIds: ['multiple'] }) },
+      { ...event, id: '1', payload: JSON.stringify({ motion: true }) },
+    ]);
+    for (const [method, path] of [['listEvents', '/{deviceId}/events'], ['listFleetEvents', '/events']] as const) {
+      for (const [query, expected] of [
+        [{}, ['9', '8', '7', '6', '5', '4', '3', '2', '1']],
+        [{ hasMedia: '' }, ['9', '8', '7', '6', '5', '4', '3', '2', '1']],
+        [{ hasMedia: 'true' }, ['6', '5', '4', '2']],
+        [{ hasMedia: 'false' }, ['9', '8', '7', '3', '1']],
+        [{ hasMedia: 'false', offset: '3', limit: '1' }, ['3']],
+      ] as const) {
+        const response = createResponse();
+        await controller[method](createRequest({ userId: 'owner', params: { deviceId: 'device-example' }, query }), response);
+        assert.equal(response.statusCode, 200);
+        const body = response._getJSONData();
+        validateResponse(path, body);
+        assert.deepEqual(body.events.map((entry: { id: string }) => entry.id), expected);
+      }
+    }
+  });
+
   it('preserves nullable event delivery references in both device and fleet history', async () => {
     await database('connected_device_events').insert({
       id: 'event-example', userId: 'owner', deviceId: 'device-example', sessionId: 'session-example',

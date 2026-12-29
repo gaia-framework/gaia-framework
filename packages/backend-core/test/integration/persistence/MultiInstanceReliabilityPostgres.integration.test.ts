@@ -350,6 +350,32 @@ describePostgres("multi-instance PostgreSQL reliability", function () {
     expect(deviceClaimOne.items.length + deviceClaimTwo.items.length).to.equal(1);
   });
 
+  it("filters device media references written by a different connection", async () => {
+    const userId = randomUUID();
+    const deviceId = randomUUID();
+    const now = new Date();
+    await first("connected_devices").insert({
+      id: deviceId, userId, runtimeKind: "local_agent", status: "connected",
+      firstSeenAt: now, createdAt: now, updatedAt: now,
+    });
+
+    const writer = createConnectedDeviceDao(first);
+    const reader = createConnectedDeviceDao(second);
+    const withMedia = [
+      { mediaId: randomUUID() },
+      { mediaIds: ["", randomUUID()] },
+      { nested: { mediaId: randomUUID() } },
+    ];
+    const withoutMedia = [undefined, { mediaIds: [] }, { mediaId: " " }, { note: "mediaId" }];
+    const events = [...withMedia, ...withoutMedia].map(payload => ({ ...createDeviceEvent(userId, deviceId), payload }));
+    for (const event of events) await writer.createEvent(event);
+
+    const attached = await reader.listEvents(userId, deviceId, { hasMedia: true });
+    const plain = await reader.listUserEvents(userId, { hasMedia: false });
+    expect(attached.map(event => event.id)).to.have.members(events.slice(0, withMedia.length).map(event => event.id));
+    expect(plain.map(event => event.id)).to.have.members(events.slice(withMedia.length).map(event => event.id));
+  });
+
   it("deduplicates watcher and effect claims across connections", async () => {
     const userId = randomUUID();
     const deviceId = randomUUID();
