@@ -33,7 +33,7 @@ import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
 import { agentThread } from './agents/AgentThread.js';
 import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
-import { CodeError, field, requireCode, project } from '../../modules/code/domain/Session.js';
+import { CodeError, field, requireCode, project, type Task } from '../../modules/code/domain/Session.js';
 
 /** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
 export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
@@ -256,6 +256,18 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       };
       const verifySession = token ? sessionVerifier(token, owner) : undefined;
 
+      // A local agent or Git operation can finish after the device was revoked
+      // or another turn replaced the checkout. Verify both before sending bytes.
+      const sendCheckoutRead = async (
+        { id, version }: Pick<Task, 'id' | 'version'>,
+        value: unknown,
+        changed = 'Task changed',
+      ) => {
+        await recheck();
+        requireCode(host.read(owner, id).version === version, changed, 409);
+        send(value);
+      };
+
       const browserRequest = async (id: string) => {
         requireCode(post && token && verifySession, 'Pair a Code client first.', 403);
         res.setHeader('Cache-Control', 'no-store');
@@ -264,13 +276,19 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
         const key = digest(token);
         try {
-          send(await host.browsers.request({
+          const result = await host.browsers.request({
             key, grant, task, desktop, computers, repository: host.repository(task),
             verify: async () => {
               await verifySession();
               host.read(owner, id);
             },
-          }, body));
+          }, body);
+          // Discovery can return desktop targets without an active browser session.
+          if (body.op === 'list') {
+            await recheck();
+            host.read(owner, id);
+          }
+          send(result);
         } catch (error) {
           browserError(error);
         }
@@ -346,19 +364,16 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const repo = host.repository(row);
         if (kind === 'location') {
           requireCode(!(repo instanceof Repository), 'Local target required', 403);
-          send(await repo.location());
-          return;
+          return sendCheckoutRead(row, await repo.location());
         }
         if (kind === 'restore-preview') {
-          send(await repo.previewRestore(field(req.query.checkpoint, 64)));
-          return;
+          return sendCheckoutRead(row, await repo.previewRestore(field(req.query.checkpoint, 64)));
         }
 
         const readTree = async () => {
           const { q = '', limit = '250', cursor } = req.query;
           if (req.query.limit === undefined && req.query.q === undefined && cursor === undefined) {
-            send({ files: (await repo.entries()).map((e) => e.path) });
-            return;
+            return sendCheckoutRead(row, { files: (await repo.entries()).map((e) => e.path) });
           }
           requireCode(
             typeof limit === 'string' &&
@@ -372,7 +387,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           );
           const page = await repo.page({ session: id, limit: Number(limit), q, cursor });
           requireCode(!page.stale, 'Files changed. Start again from the first page.', 409);
-          send(page);
+          return sendCheckoutRead(row, page);
         };
         const readFile = async () => {
           const filePath = field(req.query.path, 512);
@@ -382,21 +397,15 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               'Managed branch comparison required',
               403,
             );
-            const preview = await repo.mergePreview(filePath);
-            await recheck();
-            requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
-            send(preview);
+            return sendCheckoutRead(row, await repo.mergePreview(filePath));
           } else {
             const read = new AbortController();
             const cancel = () => read.abort();
             res.once('close', cancel);
             try {
               const file = await repo.file(filePath, read.signal);
-              // A remote read may outlive the device pairing or the reviewed checkout.
               if (read.signal.aborted) return;
-              await recheck();
-              requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
-              send(file);
+              await sendCheckoutRead(row, file);
             } finally {
               res.off('close', cancel);
             }
@@ -427,8 +436,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             return;
           }
           if (!post && kind === 'ci') {
-            send(await hostedChecks(owner, id));
-            return;
+            return sendCheckoutRead(host.read(owner, id), await hostedChecks(owner, id));
           }
           if (kind === 'side') {
             host.read(owner, id);
@@ -436,7 +444,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             return;
           }
           if (!post && kind === 'freshness') {
-            send(await host.freshness(owner, id));
+            const result = await host.freshness(owner, id);
+            return sendCheckoutRead({ id, version: result.version }, result, 'Review changed');
           }
         };
         const reviewRequest = async () => {
@@ -450,9 +459,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 'Managed access required',
                 403,
               );
-              send(await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
-            } else send(await repo.scoped(field(req.query.scope, 30)));
-            return;
+              return sendCheckoutRead(task, await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
+            }
+            return sendCheckoutRead(task, await repo.scoped(field(req.query.scope, 30)));
           }
           if (kind === 'rebase' && (!post || body.apply !== true)) {
             const task = host.read(owner, id);
@@ -462,10 +471,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               'Paired managed checkout required',
               403,
             );
-            const preview = await repo.rebase(post ? body : undefined);
-            await recheck();
-            requireCode(host.read(owner, id).version === task.version, 'Session changed', 409);
-            send(preview);
+            return sendCheckoutRead(task, await repo.rebase(post ? body : undefined), 'Session changed');
           }
         };
         const shellRequest = async () => {
@@ -762,7 +768,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           }
           if (!post && path === '/repositories/status') {
             requireCode(token, 'Pairing required', 403);
-            send(await host.inspectLocal(owner, field(req.query.target, 80)));
+            const status = await host.inspectLocal(owner, field(req.query.target, 80));
+            await recheck();
+            send(status);
             return;
           }
           if (path === '/projects') {
