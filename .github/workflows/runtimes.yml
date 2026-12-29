@@ -34,7 +34,8 @@ jobs:
       - id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          base: ${{ github.ref }}
+          # Pull requests use GitHub's changed-file list, including changes from forks.
+          base: ${{ github.event_name != 'pull_request' && github.ref || '' }}
           filters: |
             node:
               - 'runtimes/node/**'
