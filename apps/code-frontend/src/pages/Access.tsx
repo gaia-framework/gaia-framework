@@ -4,8 +4,11 @@ import { InterruptedDraft } from '../state/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
 import { usePairingTarget } from '../state/usePairingTarget';
-import { accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
+import { accessMessage, CodeClient, trustedCodeOrigin } from '@gaia-framework/code-preview-client';
 
+// Static deployments have a build-time destination. Packaged deployments
+// navigate through a fixed path whose destination is configured by the operator.
+const buildOrigin = trustedCodeOrigin(import.meta.env.VITE_GAIA_ASSISTANT_ORIGIN);
 const mark = new URL('../gaia.svg', import.meta.url).href;
 
 function makeClient(token: string) {
@@ -153,15 +156,15 @@ function Pairing({ Studio }: AccessProps) {
       window.removeEventListener('focus', resume);
     };
   }, [api, token]);
-  const target = usePairingTarget(!token);
-  const origin = target?.origin;
+  const origin = usePairingTarget(!token);
   const [popup, setPopup] = useState<{ peer: Window; state: string }>();
   const [popupError, setPopupError] = useState(false);
   function startSignIn() {
-    if (!target || busy || popup) return;
+    if (!origin || busy || popup) return;
     setPopupError(false);
     warn(false);
-    const peer = window.open(target, '_blank', 'popup,width=680,height=760');
+    const destination = buildOrigin && origin === buildOrigin ? buildOrigin + '/code?pair=window' : '/pair-assistant';
+    const peer = window.open(destination, '_blank', 'popup,width=680,height=760');
     if (!peer) {
       setPopupError(true);
       return;

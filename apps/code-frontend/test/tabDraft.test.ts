@@ -133,7 +133,7 @@ test('local review notes preserve plain text, migrate existing notes and isolate
   store.setItem('code-review/id/abc', 'older note');
   assert.equal(readNote(store, 'id', 'abc'), 'older note');
 
-  const note = '<button>literal code</button>\n"quoted"';
+  const note = '<button>literal code 100% > & ≤ 🧪</button>\n"quoted"';
   writeNote(store, 'id', 'abc', note);
   assert.equal(readNote(store, 'id', 'abc'), note);
   assert.equal(readNote(store, 'id', 'other'), '');
@@ -151,7 +151,7 @@ test('local review notes preserve plain text, migrate existing notes and isolate
 
 test('malformed review data never becomes a draft', () => {
   const store = tab();
-  for (const value of ['{', '{}', 'null', JSON.stringify('x'.repeat(reviewNoteLimit + 1))]) {
+  for (const value of ['{', '{}', 'null', '"%yy"', JSON.stringify('x'.repeat(reviewNoteLimit + 1))]) {
     store.setItem('code-review-v1/id/abc', value);
     assert.equal(readNote(store, 'id', 'abc'), '');
   }

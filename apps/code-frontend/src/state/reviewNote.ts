@@ -24,10 +24,12 @@ export function readNote(storage: Storage, id: string, revision: string) {
     const text = storage.getItem(legacy);
     return validReviewNote(text) ? text : '';
   }
-  if (encoded.length > 6 * reviewNoteLimit + 2) return '';
+  if (encoded.length > 9 * reviewNoteLimit + 2) return '';
 
   try {
-    const text: unknown = JSON.parse(encoded);
+    const stored: unknown = JSON.parse(encoded);
+    if (typeof stored !== 'string') return '';
+    const text = decodeURIComponent(stored);
     return validReviewNote(text) ? text : '';
   } catch {
     return '';
@@ -38,12 +40,10 @@ export function writeNote(storage: Storage, id: string, revision: string, text: 
   if (!validReviewNote(text)) throw new RangeError('Invalid review note');
   const { current, legacy } = keys(id, revision);
   if (text) {
-    // Keep code snippets inert in storage while round-tripping the exact text.
-    const encoded = JSON.stringify(text)
-      .replaceAll('<', '\\u003c')
-      .replaceAll('>', '\\u003e')
-      .replaceAll('&', '\\u0026');
-    storage.setItem(current, encoded);
+    // Encode the text as a single inert field. This preserves code snippets,
+    // percent signs and non-ASCII text without placing markup in storage.
+    const encoded = encodeURIComponent(text);
+    storage.setItem(current, JSON.stringify(encoded));
   } else {
     storage.removeItem(current);
   }

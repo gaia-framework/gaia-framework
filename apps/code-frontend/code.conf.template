@@ -32,6 +32,13 @@ server {
     return 200 '{"assistantOrigin":"${CODE_ASSISTANT_ORIGIN}"}';
   }
 
+  # The popup destination is fixed at startup. Never forward a caller's query.
+  location = /pair-assistant {
+    set $assistant_origin "${CODE_ASSISTANT_ORIGIN}";
+    if ($assistant_origin = "") { return 404; }
+    return 302 $assistant_origin/code?pair=window;
+  }
+
   location /api/v1/code/ {
     limit_except GET POST { deny all; }
     proxy_buffering off;

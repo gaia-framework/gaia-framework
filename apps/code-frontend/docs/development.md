@@ -47,6 +47,6 @@ docker build -f apps/code-frontend/Dockerfile -t gaia-code-web .
 docker run --rm -p 127.0.0.1:8080:8080 -e CODE_API_ORIGIN=https://gaia.example.org gaia-code-web
 ```
 
-For popup pairing across origins, configure the exact trusted origin on each side. Serve the Assistant pairing window at `/code?pair=window` with its opener intact. The browser checks the origin, opener and request state, and the user approves before a pairing code is returned. A manual one-time code also works when popups are unavailable.
+For popup pairing across origins, configure the exact trusted origin on each side. The packaged workbench uses a fixed `/pair-assistant` redirect to the configured Assistant origin and discards incoming query parameters. Serve the Assistant pairing window at `/code?pair=window` with its opener intact. The browser checks the origin, opener and request state, and the user approves before a pairing code is returned. A manual one-time code also works when popups are unavailable.
 
 Replace the example backend before running. Serve through HTTPS outside local development. Keep the [Nginx template](../code.conf.template) API path restrictions, response streaming and cookie isolation if you supply a different reverse proxy.
