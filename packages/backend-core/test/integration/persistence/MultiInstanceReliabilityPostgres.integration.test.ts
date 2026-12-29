@@ -366,7 +366,7 @@ describePostgres("multi-instance PostgreSQL reliability", function () {
       { mediaIds: ["", randomUUID()] },
       { nested: { mediaId: randomUUID() } },
     ];
-    const withoutMedia = [undefined, { mediaIds: [] }, { mediaId: " " }, { note: "mediaId" }];
+    const withoutMedia = [undefined, { mediaIds: [] }, { mediaId: " \u00a0 ", mediaIds: ["\t\u2003\ufeff"] }, { note: "mediaId" }];
     const events = [...withMedia, ...withoutMedia].map(payload => ({ ...createDeviceEvent(userId, deviceId), payload }));
     for (const event of events) await writer.createEvent(event);
 

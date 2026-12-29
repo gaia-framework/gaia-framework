@@ -7,6 +7,12 @@ import { ConnectedDeviceDao } from "../ConnectedDeviceDao.js";
 import { randomUUID } from "node:crypto";
 import type { MediaReferenceRecorder } from "../../../../../../core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js";
 
+// Match JavaScript trim() in the media recorder. SQLite trim() defaults to a
+// single space and PostgreSQL character classes vary with database locale.
+const mediaIdWhitespace = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+  + "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const nonBlankMediaId = JSON.stringify("[^" + mediaIdWhitespace + "]");
+
 // Test complete JSON values, including nested media objects. A missing payload, an
 // empty array or the word "mediaId" in an unrelated field is not an attachment.
 function eventHasMedia(db: Knex): Knex.Raw {
@@ -14,20 +20,20 @@ function eventHasMedia(db: Knex): Knex.Raw {
     return db.raw(
       "COALESCE(jsonb_path_exists(payload, ?::jsonpath) OR jsonb_path_exists(payload, ?::jsonpath), false)",
       [
-        '$.** ? (@.mediaId.type() == "string" && @.mediaId like_regex "[^[:space:]]")',
-        '$.** ? (@.mediaIds.type() == "array").mediaIds[*] ? (@.type() == "string" && @ like_regex "[^[:space:]]")',
+        `$.** ? (@.mediaId.type() == "string" && @.mediaId like_regex ${nonBlankMediaId})`,
+        `$.** ? (@.mediaIds.type() == "array").mediaIds[*] ? (@.type() == "string" && @ like_regex ${nonBlankMediaId})`,
       ],
     );
   }
 
   return db.raw(`EXISTS (
     SELECT 1 FROM json_tree(CASE WHEN json_valid(payload) THEN payload END) AS field
-    WHERE (field.key = 'mediaId' AND field.type = 'text' AND trim(field.value, char(9,10,11,12,13,32)) <> '')
+    WHERE (field.key = 'mediaId' AND field.type = 'text' AND trim(field.value, ?) <> '')
        OR (field.key = 'mediaIds' AND field.type = 'array' AND EXISTS (
          SELECT 1 FROM json_each(field.value) AS item
-         WHERE item.type = 'text' AND trim(item.value, char(9,10,11,12,13,32)) <> ''
+         WHERE item.type = 'text' AND trim(item.value, ?) <> ''
        ))
-  )`);
+  )`, [mediaIdWhitespace, mediaIdWhitespace]);
 }
 
 const ONLINE_CONNECTION_STATUSES = ["connecting", "connected"];

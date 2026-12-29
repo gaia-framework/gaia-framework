@@ -70,7 +70,7 @@ describe('Persisted device history HTTP contracts', () => {
     await database('connected_device_events').insert([
       { ...event, id: '9', payload: JSON.stringify({ note: 'mediaId' }) },
       { ...event, id: '8', payload: JSON.stringify({ mediaIds: [] }) },
-      { ...event, id: '7', payload: JSON.stringify({ mediaId: '  ', mediaIds: [null, 1, ''] }) },
+      { ...event, id: '7', payload: JSON.stringify({ mediaId: ' \u00a0 ', mediaIds: [null, 1, '', '\t\u2003\ufeff'] }) },
       { ...event, id: '6', payload: JSON.stringify({ nested: { type: 'image', mediaId: 'nested' } }) },
       { ...event, id: '5', payload: JSON.stringify({ mediaIds: [null, 'second'] }) },
       { ...event, id: '4', payload: JSON.stringify({ mediaId: 'single' }) },
