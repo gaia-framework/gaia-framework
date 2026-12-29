@@ -49,7 +49,7 @@ export function formatDocument(
   resolveDestination: (destination: string) => string,
   settings?: readonly ConfigSetting[],
 ): string {
-  const body = source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  const body = source.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n')
     .replace(/^---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/, '');
   const events = postprocess(parse().document().write(preprocess()(body, undefined, true)));
   const parts: string[] = [];

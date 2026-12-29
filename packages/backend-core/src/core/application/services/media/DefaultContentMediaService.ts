@@ -45,6 +45,12 @@ interface ParsedDataUrl {
   base64: string;
 }
 
+function base64Padding(value: string) {
+  if (value.endsWith("==")) return 2;
+  if (value.endsWith("=")) return 1;
+  return 0;
+}
+
 @injectable()
 export class DefaultContentMediaService implements ContentMediaService {
   constructor(
@@ -709,7 +715,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   }
 
   private decodeBase64(value: string): Buffer {
-    const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+    const padding = base64Padding(value);
 
     // A repeated four-character capture can exhaust V8's regexp stack on
     // valid multi-megabyte images. Validate the alphabet and padding separately.

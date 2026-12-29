@@ -16,6 +16,12 @@ export function voiceClipBoundaryKey(entry: VoiceTranscriptEntry, neighbors: Voi
     .sort((left, right) => String(left[0]).localeCompare(String(right[0]))));
 }
 
+function coverageStatus(slices: VoiceMessageClip['sources'], gaps: VoiceAudioRange[]) {
+  if (!slices.length) return 'unavailable';
+  if (gaps.length) return 'partial';
+  return 'available';
+}
+
 /** Provider samples only. Arrival times, RTP clocks and playback estimates cannot establish coverage. */
 export function voiceClipCoverage(
   entry: VoiceTranscriptEntry,
@@ -84,7 +90,7 @@ export function voiceClipCoverage(
       });
   }
 
-  const status = !slices.length ? 'unavailable' : gaps.length ? 'partial' : 'available';
+  const status = coverageStatus(slices, gaps);
 
   return {
     startSample: paddedStart,

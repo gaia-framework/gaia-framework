@@ -273,7 +273,7 @@ export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels
         onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerCancel={pointerEnd} onPointerUp={pointerEnd} onLostPointerCapture={pointerEnd}
         onPointerLeave={() => { if (!pointers.current.size) setCursor(undefined); }}>
         <div className="mask-image" style={fit ? { width: fit.width, height: fit.height, left: fit.left, top: fit.top } : { visibility: 'hidden' }}>
-          <img src={sourceUrl} alt="Original image" draggable={false}
+          <img src={sourceUrl} alt="Original before masking" draggable={false}
             onLoad={e => {
               const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
               if (maxInputPixels && width * height > maxInputPixels) {

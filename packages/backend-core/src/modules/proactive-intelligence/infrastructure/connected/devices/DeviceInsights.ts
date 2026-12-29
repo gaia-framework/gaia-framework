@@ -163,7 +163,7 @@ function trend(source: string, label: string, events: Event[], now: number): Can
 
 function deviceError(source: string, label: string, events: Event[], now: number): Candidate[] {
   const last = events.at(-1);
-  if (!last || last.severity !== 'error') return [];
+  if (last?.severity !== 'error') return [];
   const expires = Math.min(last.occurredAt.getTime() + 30 * minute, last.expiresAt?.getTime() ?? Infinity);
   if (expires <= now) return [];
   return [

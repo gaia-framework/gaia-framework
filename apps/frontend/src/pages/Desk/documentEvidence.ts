@@ -8,7 +8,7 @@ export function documentEvidence(item: DeskItem) {
   const line = item.details[index];
   if (!line) return;
   const parts = suffix.exec(line);
-  if (!parts || !parts.index || Number(parts[1]) > 1_000_000) return;
+  if (!parts?.index || Number(parts[1]) > 1_000_000) return;
 
   return { line, name: line.slice(0, parts.index), bytes: Number(parts[1]), hash: parts[2] };
 }

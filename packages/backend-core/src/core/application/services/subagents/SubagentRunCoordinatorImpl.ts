@@ -1,6 +1,5 @@
 import { ConfigService } from '@gaia-framework/config';
 import type { RunExecutionAuthority } from '../../../domain/models/runs/RunExecutionSettings.js';
-import type { SubagentCompletion, SubagentFinalization } from '../../../domain/models/subagents/Subagent.js';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { SubagentBudgetLimits, SubagentModelUsage, SubagentRepository } from '../../../domain/ports/repositories/subagents/SubagentRepository.js';
@@ -15,7 +14,7 @@ import { attributeSubagentReports, subagentProgressGuidance } from '../../mapper
 import type { RunExecutionSnapshotRepository } from '../../../domain/ports/repositories/runs/RunExecutionSnapshotRepository.js';
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { AppError } from '../../../../shared/types/errorTypes.js';
-import { SubagentStateError, type SubagentAdmission } from '../../../domain/models/subagents/Subagent.js';
+import { SubagentStateError, type SubagentAdmission, type SubagentCompletion, type SubagentFinalization } from '../../../domain/models/subagents/Subagent.js';
 import { OperationCancelledError } from '../../../domain/errors/OperationCancelledError.js';
 import { RUN_TOOL_RESULT_FUNCTIONS } from '../../../domain/services/runs/RunToolResultContext.js';
 import type { ModelService } from '../../../domain/services/models/ModelService.js';

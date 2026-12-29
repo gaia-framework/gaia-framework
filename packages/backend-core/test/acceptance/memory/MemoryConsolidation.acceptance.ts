@@ -755,7 +755,7 @@ try {
       const rows = (await api<{ memories: Claim[] }>('/memories/learned')).memories;
       const record = rows.find((r) => r.id === commitment);
       const delivery = record?.actions.find((a) => a.kind === 'reminder')?.deliveryReceipt;
-      if (!delivery || delivery.status !== 'sent') return false;
+      if (delivery?.status !== 'sent') return false;
       assert.equal(record!.state, 'open');
       assert(delivery.id && Number.isFinite(Date.parse(delivery.at)));
       return true;

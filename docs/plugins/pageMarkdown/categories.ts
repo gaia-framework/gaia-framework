@@ -10,7 +10,7 @@ export function categoryPages(version: LoadedVersion, siteUrl: string): Map<stri
 
   function formatCard(card: Card): string {
     const label = card.label.replace(/[\\\[\]]/g, '\\$&');
-    const href = new URL(card.href, siteUrl).href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+    const href = new URL(card.href, siteUrl).href.replaceAll('(', '%28').replaceAll(')', '%29');
     const link = `- [${label}](${href})`;
     return card.description ? `${link} — ${card.description}` : link;
   }

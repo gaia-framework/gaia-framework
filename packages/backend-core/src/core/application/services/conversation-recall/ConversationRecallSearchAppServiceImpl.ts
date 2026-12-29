@@ -29,6 +29,12 @@ import type { EmbeddingProjectionGenerationRepository } from "../../../domain/po
 
 const DEFAULT_MODEL = "openai/text-embedding-3-small";
 
+function searchMode(lexical: readonly RankedConversationRecallChunk[], semantic: readonly RankedConversationRecallChunk[]) {
+  if (lexical.length > 0 && semantic.length > 0) return "hybrid";
+  if (semantic.length > 0) return "semantic";
+  return "lexical";
+}
+
 @injectable()
 export class ConversationRecallSearchAppServiceImpl implements ConversationRecallSearchAppService {
   constructor(
@@ -73,7 +79,7 @@ export class ConversationRecallSearchAppServiceImpl implements ConversationRecal
     }
     const lexical = lexicalResult.status === "fulfilled" ? lexicalResult.value : [];
     const semantic = semanticResult.status === "fulfilled" ? semanticResult.value : [];
-    const mode = lexical.length > 0 && semantic.length > 0 ? "hybrid" : semantic.length > 0 ? "semantic" : "lexical";
+    const mode = searchMode(lexical, semantic);
     const ranked = fuseConversationRecallRanks(
       lexical,
       semantic,

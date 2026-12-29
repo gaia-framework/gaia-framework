@@ -164,7 +164,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
       }
       if (params.has('patchStep') && caps.drafts && openDraft && ['review', 'release'].includes(permission)) {
         const patch = checks.find((line) => line.startsWith('apply-patch '))?.split(' ');
-        if (!patch || patch.length !== 5 || !draftBase.trim() || /\s/.test(draftBase.trim()))
+        if (patch?.length !== 5 || !draftBase.trim() || /\s/.test(draftBase.trim()))
           throw new Error('Check the new branch and choose a valid target branch for the draft.');
         checks.push(['draft-pr', patch[1], patch[4], draftBase.trim()].join(' '));
       }

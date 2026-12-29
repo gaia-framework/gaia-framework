@@ -63,6 +63,12 @@ function commonParameters(input: GenerateVideoParams) {
   };
 }
 
+function wanEditInstruction(input: GenerateVideoParams) {
+  if (input.operation === 'edit') return 'Edit Video 1. ';
+  if (input.operation === 'extend') return 'Extend Video 1. ';
+  return '';
+}
+
 function wan3Request(
   input: GenerateVideoParams,
   media: MediaInput[],
@@ -72,12 +78,7 @@ function wan3Request(
   if (videoSeconds + (input.duration === -1 ? 0 : (input.duration ?? 5)) > maximum)
     return invalid('Wan input video and output duration together must fit within 30 seconds.');
   // Wan 3.0 expresses edit and extension intent in the prompt.
-  const instruction =
-    input.operation === 'edit'
-      ? 'Edit Video 1. '
-      : input.operation === 'extend'
-        ? 'Extend Video 1. '
-        : '';
+  const instruction = wanEditInstruction(input);
   return {
     input: { prompt: instruction + input.prompt, ...(media.length ? { media } : {}) },
     parameters: commonParameters(input),

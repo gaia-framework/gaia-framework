@@ -145,6 +145,13 @@ const description = {
   blocked: 'No uninterrupted opening remained',
   recovered: 'An uninterrupted opening became available',
 };
+function timelineAction(row: Match['row']) {
+  if (row.response === 'resolve') return 'Marked resolved';
+  if (row.seen) return 'Reviewed';
+  if (row.revision > 1) return 'Updated';
+  return 'First seen';
+}
+
 function timeline(goal: Goal, choices: Map<string, LinkChoice>, records: Match[]) {
   const events = (goal.changes ?? []).map((change) => ({
     at: iso(change.at),
@@ -171,14 +178,7 @@ function timeline(goal: Goal, choices: Map<string, LinkChoice>, records: Match[]
       events.push({ at: iso(change.at), detail: label + ' · ' + candidate.title });
     }
     if (updates.length && !row.response && !row.seen) continue;
-    const action =
-      row.response === 'resolve'
-        ? 'Marked resolved'
-        : row.seen
-          ? 'Reviewed'
-          : row.revision > 1
-            ? 'Updated'
-            : 'First seen';
+    const action = timelineAction(row);
     events.push({ at: iso(row.updatedAt), detail: action + ' · ' + candidate.title });
   }
   events.sort((a, b) => b.at.localeCompare(a.at));

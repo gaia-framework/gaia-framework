@@ -107,7 +107,7 @@ export async function startSubagentBackendFixture(options: SubagentBackendFixtur
     if (gate) await gate.release();
 
     for (const ownedProcess of new Set([child, apiChild, ...workers.map(worker => worker.process)])) {
-      if (!ownedProcess || ownedProcess.exitCode !== null || ownedProcess.signalCode !== null) continue;
+      if (ownedProcess?.exitCode !== null || ownedProcess.signalCode !== null) continue;
 
       const exited = new Promise<void>((done) => ownedProcess.once('exit', () => done()));
       const timer = setTimeout(() => ownedProcess.kill(), 10_000);

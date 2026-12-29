@@ -17,6 +17,7 @@ describe('attachment preview', () => {
     expect(screen.getByText('scene.mp4')).toBeVisible();
     expect(screen.getByLabelText('Video attachment 2')).toHaveAttribute('playsinline');
     const remove = screen.getByRole('button', { name: 'Remove attachment 2' });
+    expect(remove.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     await user.click(remove);
     expect(onRemove).not.toHaveBeenCalled();
 
