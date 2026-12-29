@@ -132,6 +132,14 @@
   box-shadow: 0 8px 32px #0002;
 }
 
+.code-run .code-message-menu[data-side='below'] {
+  inset-block: calc(100% + 0.25rem) auto;
+}
+
+.code-run .code-message-menu[data-side='above'] {
+  inset-block: auto calc(100% + 0.25rem);
+}
+
 .code-run .code-message-menu button {
   justify-content: flex-start;
   padding: 8px 12px;

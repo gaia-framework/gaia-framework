@@ -65,10 +65,10 @@
 .code-timeline {
   scrollbar-color: var(--gaia-scrollbar-thumb) transparent;
   scrollbar-width: thin;
-  overscroll-behavior: contain;
 }
 
 .code-task-list {
+  overscroll-behavior: contain;
   margin-top: 0.5rem;
   overflow-y: auto;
   max-height: max(12rem, calc(100dvh - 18rem));
@@ -156,6 +156,31 @@
   text-transform: capitalize;
   border-radius: 1rem;
   padding: 0.15rem 0.65rem;
+}
+
+/* Fit history between the actual task header and composer. Keep the page
+   scrollable when larger text, a review or an on-screen keyboard needs room. */
+.code-page .workspace-page-body:has(.code-timeline) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.code-page .code-grid:has(.code-timeline) {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.code-page .code-workspace:has(> .code-timeline) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.code-page .code-timeline {
+  flex: 1 1 auto;
+  min-height: 13rem;
 }
 
 .code-timeline {
@@ -250,6 +275,11 @@
   line-height: 1.6;
 }
 
+.code-page .code-timeline ~ .code-task-form textarea.form-control {
+  min-height: 4rem;
+  height: 4rem;
+}
+
 .code-page .code-composer .code-submit {
   border-top: 1px solid var(--shell-border);
   margin-top: 0.65rem;
@@ -270,6 +300,23 @@
   .code-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
+  }
+
+  .code-page .workspace-page-body:has(.code-timeline) .workspace-page-header {
+    margin-bottom: 0.85rem;
+    gap: 0.5rem;
+  }
+
+  .code-page .workspace-page-body:has(.code-timeline) .workspace-heading {
+    flex-basis: auto;
+  }
+
+  .code-page .workspace-page-body:has(.code-timeline) .workspace-heading p {
+    display: none;
+  }
+
+  .code-page .code-grid:has(.code-timeline) {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .code-navigation {
@@ -304,5 +351,15 @@
 
   .code-workspace > h2 {
     display: none;
+  }
+}
+
+@container (max-width: 22rem) {
+  .code-page .workspace-page-body:has(.code-timeline) .workspace-heading__icon {
+    display: none;
+  }
+
+  .code-page .workspace-page-actions .btn {
+    padding-inline: 0.5rem;
   }
 }

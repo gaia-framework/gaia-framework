@@ -40,6 +40,7 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
   return (
     <section
       className="code-timeline"
+      data-message-viewport=""
       aria-label="Task conversation"
       aria-busy={pages.loading}
       ref={attachViewport}

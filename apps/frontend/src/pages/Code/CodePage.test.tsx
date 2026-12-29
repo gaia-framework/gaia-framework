@@ -85,6 +85,31 @@ function simulateRowPosition(view: HTMLElement, row: HTMLElement) {
   });
 }
 
+test('message actions open below an older response at the top of the conversation', () => {
+  render(
+    <CodeHistory
+      api={new CodeClient({ request: vi.fn() })}
+      selected={{
+        ...row,
+        state: 'review',
+        updatedAt: new Date().toISOString(),
+        history: [{ prompt: 'Review the calendar', summary: 'No changes needed.' }],
+        historyStart: 0,
+        historyTotal: 1,
+      }}
+    />,
+  );
+  const view = screen.getByRole('region', { name: 'Task conversation' });
+  vi.spyOn(view, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 320, 240));
+  const opener = screen.getByRole('button', { name: 'Message actions' });
+  fireEvent.click(opener);
+  const menu = screen.getByRole('button', { name: 'Inspect run' }).parentElement;
+  expect(menu).toHaveAttribute('data-side', 'below');
+  fireEvent.keyDown(opener, { key: 'Escape' });
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Inspect run' })).toBeNull();
+});
+
 test('restoring a compact page does not fetch in reverse until the reader scrolls down', async () => {
   const request = vi.fn(async (url: string) => {
     const query = new URL(url, 'https://example.org').searchParams;

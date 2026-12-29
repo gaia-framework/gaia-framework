@@ -167,6 +167,19 @@ function RunDuration({ activity }: Readonly<{ activity: CodeActivity }>) {
   );
 }
 
+function placeMessageMenu(menu: HTMLDivElement | null) {
+  const viewport = menu?.closest('[data-message-viewport]');
+  if (!menu || !viewport) return;
+
+  const bounds = viewport.getBoundingClientRect();
+  const rect = menu.getBoundingClientRect();
+  if (rect.top < Math.max(0, bounds.top)) {
+    menu.dataset.side = 'below';
+  } else if (rect.bottom > Math.min(window.innerHeight, bounds.bottom)) {
+    menu.dataset.side = 'above';
+  }
+}
+
 export function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Readonly<Omit<Props, 'message' | 'actionsBelow' | 'openFile'>>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLFieldSetElement>(null);
@@ -249,7 +262,7 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
         </svg>
       </button>
       {open && (
-        <div className="code-message-menu">
+        <div className="code-message-menu" ref={placeMessageMenu}>
           <button
             type="button"
             onClick={() => {
