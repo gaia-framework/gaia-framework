@@ -58,6 +58,20 @@ test("develop labels its alpha build for validation without publishing", () => {
     });
 });
 
+test("fork pushes validate without release history even with a release-shaped ref", () => {
+    for (const refName of ["feature/code/test", "main", "release/2.0.0", "v2.0.0"]) {
+        const result = resolveGaiaReleaseChannel({
+            refType: "fork", refName, semVer: undefined, majorMinorPatch: undefined,
+        });
+        assert.deepEqual(result, {
+            version: "0.0.0-fork",
+            channel: "ci",
+            publishImages: false,
+            baseImageTag: "latest",
+        });
+    }
+});
+
 test("release and hotfix branches publish beta", () => {
     for (const [refName, version] of [
         ["release/18.1.0", "18.1.0"],

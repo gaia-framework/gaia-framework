@@ -3,11 +3,17 @@ name: Code macOS Installer rehearsal
 on:
   workflow_dispatch:
   push:
-    branches: [feature/gaia-code-pilot]
-    paths:
+    branches: [main, develop, 'feature/**']
+    paths: &affected
       - .github/workflows/code-macos-installer.yml
       - apps/local-agent/installers/macos/**
       - apps/local-agent/tray/macos/**
+      - apps/local-agent/scripts/**
+      - apps/local-agent/src/**
+      - packages/local-agent/**
+  pull_request:
+    branches: [develop, main, 'release/**', 'hotfix/**']
+    paths: *affected
 
 permissions:
   contents: read
