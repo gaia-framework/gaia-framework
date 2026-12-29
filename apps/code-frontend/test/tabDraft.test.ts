@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readNote, reviewNoteLimit, writeNote } from '../src/state/reviewNote.ts';
+import { legacyNote, reviewNoteLimit, validReviewNote, writeNote } from '../src/state/reviewNote.ts';
 import { clearTabEdits, hasTabEdit, readEdits, stashEdits, discardTabEdit } from '../src/state/tabDraft.ts';
 
 const context = { scope: 'user', target: 'approved', id: 'task' };
@@ -128,31 +128,28 @@ test('disconnect invalidates writes and in-flight reads and only forgets the Cod
   assert.equal(store.length, 0);
 });
 
-test('local review notes preserve plain text, migrate existing notes and isolate revisions', () => {
+test('local review notes preserve plain text and isolate legacy revisions', () => {
   const store = tab();
-  store.setItem('code-review/id/abc', 'older note');
-  assert.equal(readNote(store, 'id', 'abc'), 'older note');
-
   const note = '<button>literal code 100% > & ≤ 🧪</button>\n"quoted"';
-  writeNote(store, 'id', 'abc', note);
-  assert.equal(readNote(store, 'id', 'abc'), note);
-  assert.equal(readNote(store, 'id', 'other'), '');
-  assert.doesNotMatch(store.getItem('code-review-v1/id/abc')!, /[<>&]/);
-  assert.equal(store.getItem('code-review/id/abc'), null);
+  store.setItem('code-review/id/abc', note);
+  assert.equal(legacyNote(store, 'id', 'abc'), note);
+  assert.equal(legacyNote(store, 'id', 'other'), '');
 
-  assert.throws(() => writeNote(store, 'id', 'abc', 'x'.repeat(reviewNoteLimit + 1)), RangeError);
-  assert.equal(readNote(store, 'id', 'abc'), note);
-  for (const invalid of ['a\0b', '\u001b[0m', '\ud800']) {
-    assert.throws(() => writeNote(store, 'id', 'abc', invalid), RangeError);
-  }
-  writeNote(store, 'id', 'abc', '');
-  assert.equal(readNote(store, 'id', 'abc'), '');
+  store.setItem('code-review-v1/id/abc', JSON.stringify(encodeURIComponent(note)));
+  assert.equal(legacyNote(store, 'id', 'abc'), note);
 });
 
-test('malformed review data never becomes a draft', () => {
+test('invalid note content is rejected before writing to the database', async () => {
+  assert.equal(validReviewNote('🐙\n\tcode'), true);
+  for (const text of ['a\0b', '\u001b[0m', '\ud800', 'x'.repeat(reviewNoteLimit + 1)]) {
+    await assert.rejects(writeNote('id', 'abc', text), RangeError);
+  }
+});
+
+test('malformed legacy review data never becomes a draft', () => {
   const store = tab();
   for (const value of ['{', '{}', 'null', '"%yy"', JSON.stringify('x'.repeat(reviewNoteLimit + 1))]) {
     store.setItem('code-review-v1/id/abc', value);
-    assert.equal(readNote(store, 'id', 'abc'), '');
+    assert.equal(legacyNote(store, 'id', 'abc'), '');
   }
 });

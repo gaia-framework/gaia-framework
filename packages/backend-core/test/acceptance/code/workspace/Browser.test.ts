@@ -34,12 +34,16 @@ test(
       assert.equal(first.repository, 'Calendar');
       assert.equal(first.state, 'review');
       await page.click('.right header button:nth-child(3)');
+      await page.waitForSelector('#note:not([readonly])');
       await page.type('#note', 'Review the winter and summer cases.');
       await page.click('.notes button');
-      await page.waitForSelector('.notes [role=status]');
+      await page.waitForFunction(
+        () => document.querySelector('.notes [role=status]')?.textContent === 'Saved on this device',
+      );
       await page.reload();
       await page.waitForSelector('.summary');
       await page.click('.right header button:nth-child(3)');
+      await page.waitForSelector('#note:not([readonly])');
       assert.equal(
         await page.$eval('#note', (node) => (node as HTMLTextAreaElement).value),
         'Review the winter and summer cases.',

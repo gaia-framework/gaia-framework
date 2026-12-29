@@ -12,16 +12,18 @@ export function validReviewNote(text: unknown): text is string {
   );
 }
 
-function keys(id: string, revision: string) {
+// The calendar preview previously persisted plain text in localStorage.
+// Read it until the next successful edit, including the intermediate JSON format.
+function legacyKeys(id: string, revision: string) {
   const suffix = encodeURIComponent(id) + '/' + encodeURIComponent(revision);
-  return { current: 'code-review-v1/' + suffix, legacy: 'code-review/' + suffix };
+  return ['code-review-v1/' + suffix, 'code-review/' + suffix];
 }
 
-export function readNote(storage: Storage, id: string, revision: string) {
-  const { current, legacy } = keys(id, revision);
-  const encoded = storage.getItem(current);
+export function legacyNote(storage: Storage, id: string, revision: string) {
+  const [encodedKey, plainKey] = legacyKeys(id, revision);
+  const encoded = storage.getItem(encodedKey);
   if (encoded === null) {
-    const text = storage.getItem(legacy);
+    const text = storage.getItem(plainKey);
     return validReviewNote(text) ? text : '';
   }
   if (encoded.length > 9 * reviewNoteLimit + 2) return '';
@@ -36,16 +38,47 @@ export function readNote(storage: Storage, id: string, revision: string) {
   }
 }
 
-export function writeNote(storage: Storage, id: string, revision: string, text: string) {
-  if (!validReviewNote(text)) throw new RangeError('Invalid review note');
-  const { current, legacy } = keys(id, revision);
-  if (text) {
-    // Encode the text as a single inert field. This preserves code snippets,
-    // percent signs and non-ASCII text without placing markup in storage.
-    const encoded = encodeURIComponent(text);
-    storage.setItem(current, JSON.stringify(encoded));
-  } else {
-    storage.removeItem(current);
+function database(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gaia-code-review', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('notes');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// Store structured notes separately from credentials and app preferences.
+// Waiting for transaction completion also catches quota failures after put().
+async function transact(id: string, revision: string, text?: string): Promise<unknown> {
+  const db = await database();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('notes', text === undefined ? 'readonly' : 'readwrite');
+      const notes = tx.objectStore('notes');
+      const key = [id, revision];
+      const request = text === undefined ? notes.get(key) : notes.put({ text }, key);
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error ?? new Error('Review note storage unavailable'));
+    });
+  } finally {
+    db.close();
   }
-  storage.removeItem(legacy);
+}
+
+export async function readNote(id: string, revision: string) {
+  const row = await transact(id, revision);
+  if (row === undefined) return legacyNote(localStorage, id, revision);
+  return row && typeof row === 'object' && 'text' in row && validReviewNote(row.text) ? row.text : '';
+}
+
+export async function writeNote(id: string, revision: string, text: string) {
+  if (!validReviewNote(text)) throw new RangeError('Invalid review note');
+  // An empty record keeps a cleared legacy note from reappearing if browser
+  // policy blocks access to localStorage during migration.
+  await transact(id, revision, text);
+  try {
+    for (const key of legacyKeys(id, revision)) localStorage.removeItem(key);
+  } catch {
+    // The new record is already committed and takes precedence on load.
+  }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readNote, reviewNoteLimit, validReviewNote, writeNote } from './state/reviewNote';
+import { RevisionNotes } from './components/review/RevisionNotes';
 import { CodeClient, type CodeSession, type CodeEvidence } from '@gaia-framework/code-preview-client';
 import {
   FiCheck,
@@ -86,7 +86,7 @@ function Changes({ review }: { review: CodeEvidence }) {
         })}
       </div>
       <div className="footnote">
-        <FiGitCommit /> Base <code>{review.base?.slice(0, 8)}</code> · Uncommitted
+        <FiGitCommit /> Base <code>{review.base?.slice(0, 8)}</code> Â· Uncommitted
       </div>
     </>
   );
@@ -97,58 +97,8 @@ function Counts({ review }: { review: CodeEvidence }) {
   return (
     <span className="counts">
       <b>+{lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length}</b>
-      <b>−{lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length}</b>
+      <b>âˆ’{lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length}</b>
     </span>
-  );
-}
-
-function Notes({ id, review }: { id: string; review: CodeEvidence }) {
-  const [saved, setSaved] = useState(() => {
-    try {
-      return readNote(localStorage, id, review.revision);
-    } catch {
-      return '';
-    }
-  });
-  const [draft, setDraft] = useState<string>();
-  const [notice, setNotice] = useState('');
-  function save() {
-    if (draft === undefined) return;
-    try {
-      if (draft.length > reviewNoteLimit) {
-        setNotice('Shorten the note to 65,536 characters before saving.');
-        return;
-      }
-      if (!validReviewNote(draft)) {
-        setNotice('Remove unsupported control characters before saving.');
-        return;
-      }
-      writeNote(localStorage, id, review.revision, draft);
-      setSaved(draft);
-      setDraft(undefined);
-      setNotice('Saved on this device');
-    } catch {
-      setNotice('Storage unavailable');
-    }
-  }
-  return (
-    <section className="notes">
-      <label htmlFor="note">Note for this revision</label>
-      <textarea
-        id="note"
-        value={draft ?? saved}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setNotice('');
-        }}
-        placeholder="Add a private review note…"
-        rows={6}
-      />
-      <button type="button" onClick={save} disabled={draft === undefined || draft === saved}>
-        Save locally
-      </button>{' '}
-      <small role="status">{notice}</small>
-    </section>
   );
 }
 
@@ -334,7 +284,7 @@ function Workbench() {
             </button>
           )}
           <span className="crumb">Calendar &nbsp; /</span>
-          <strong>{session?.title ?? 'Connecting…'}</strong>
+          <strong>{session?.title ?? 'Connectingâ€¦'}</strong>
           {session && review && (
             <button
               className="icon export"
@@ -362,7 +312,7 @@ function Workbench() {
                 </div>
                 <div className="brand">
                   <img src={mark} alt="" />
-                  GAIA <small>Run summary · {session.model.replace('openai/', '')}</small>
+                  GAIA <small>Run summary Â· {session.model.replace('openai/', '')}</small>
                 </div>
                 <p>The calendar used UTC. At 04:30 UTC on January 1, it was still December 31 in New York.</p>
                 {session.initial && (
@@ -412,14 +362,14 @@ function Workbench() {
         <div className="actions">
           <div>
             <FiGitBranch />
-            develop <small>· Calendar pilot</small>
+            develop <small>Â· Calendar pilot</small>
             <button
               title="Run the fixed test in a new container without another model call"
               onClick={run}
               disabled={busy || session?.state !== 'review' || !!error}
             >
               <FiPlay />
-              {busy ? 'Running…' : 'Rerun checks'}
+              {busy ? 'Runningâ€¦' : 'Rerun checks'}
             </button>
           </div>
         </div>
@@ -441,7 +391,9 @@ function Workbench() {
             <>
               {tab === 'Changes' && <Changes review={review} />}
               {tab === 'Checks' && <CheckOutput evidence={review} />}
-              {tab === 'Notes' && <Notes key={session.id + '/' + review.revision} id={session.id} review={review} />}
+              {tab === 'Notes' && (
+                <RevisionNotes key={session.id + '/' + review.revision} id={session.id} revision={review.revision} />
+              )}
             </>
           ) : (
             <p role="status">{phase}</p>

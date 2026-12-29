@@ -22,7 +22,7 @@ docker pull $env:WORKSPACE_EXECUTOR_TEST_IMAGE
 $env:GAIA_CODE_ACCEPTANCE = 'fixture'
 $env:GAIA_CODE_DISCOVERY = 'true'
 node --test packages/backend-core/test/acceptance/code/CodePilot.test.ts packages/backend-core/test/acceptance/code/CalendarDocker.test.ts
-node --import tsx --test packages/code-preview-client/test/codeClient.test.ts
+node --import tsx --test "packages/code-preview-client/test/*.test.ts"
 node packages/backend-core/test/acceptance/workspaces/WorkspaceDocker.acceptance.ts
 ```
 
@@ -56,7 +56,7 @@ node --test packages/backend-core/test/acceptance/code/workspace/Browser.test.ts
 - The agent receives a failing test and the source. The live model supplies the new Calendar function in a narrowly permitted JavaScript form. The fixture model uses a known patch. A preimage check protects the one allowed file. Git must have no remote and no staged changes. A second Run reuses retained storage after the first executor exits.
 - The check compares the original Git base and exact diff, tests the daylight-saving boundary, verifies the owner and conversation boundary, samples notification and voice catalogs, and waits for an independent scheduled message. The negative writer and conversation tests deliberately produce failed Runs in the isolated backend.
 - Optional paired discovery starts an actual Local Agent with only read access to a synthetic folder. Voice probes measure connection and non-silent output from the start of synthetic input. Neither timing is a latency guarantee.
-- The browser can inspect results, rerun the fixed check using the deterministic provider, and download a JSON snapshot for offline review. Notes are browser-local and excluded from export. No arbitrary shell, repository picker, push, PR creation or credentials are available in this preview.
+- The browser can inspect results, rerun the fixed check using the deterministic provider, and download a JSON snapshot for offline review. Notes are stored by session and revision in IndexedDB and excluded from export. Edits migrate legacy local notes after the transaction succeeds. No arbitrary shell, repository picker, push, PR creation or credentials are available in this preview.
 
 ## Next integration boundary
 
