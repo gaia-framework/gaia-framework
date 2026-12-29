@@ -11,6 +11,7 @@ on:
       - 'infra/azure/computers/*.py'
       - 'packages/workspace-machine-protocol/**'
       - 'packages/action-executor-core/**'
+      - 'packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator/**'
       - 'scripts/workspaces/machine-agent/**'
       - 'scripts/workspaces/recovery/**'
       - 'scripts/workspaces/vm/**'

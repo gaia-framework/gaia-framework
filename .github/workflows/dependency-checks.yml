@@ -6,6 +6,7 @@ on:
     paths:
       - 'apps/frontend/package.json'
       - 'apps/code-frontend/package.json'
+      - 'apps/code-frontend/Dockerfile'
       - 'packages/code-preview-client/package.json'
       - 'apps/admin-frontend/package.json'
       - 'docker-compose.yml'
@@ -41,6 +42,7 @@ jobs:
           filters: |
             frontend: ['apps/frontend/package.json', 'packages/code-preview-client/package.json']
             code: ['apps/code-frontend/package.json', 'packages/code-preview-client/package.json']
+            code_image: ['apps/code-frontend/Dockerfile']
             admin: ['apps/admin-frontend/package.json']
             compose:
               - 'docker-compose.yml'
@@ -90,6 +92,10 @@ jobs:
           yarn workspace @gaia-framework/code-frontend build
           yarn workspace @gaia-framework/code-frontend test
           node --import tsx --test "packages/code-preview-client/test/*.test.ts"
+
+      - name: Build the Code image with the proposed base images
+        if: steps.files.outputs.code_image == 'true'
+        run: docker build --file apps/code-frontend/Dockerfile --tag gaia-code-frontend:check .
 
       - name: Build and test the admin frontend
         if: steps.files.outputs.admin == 'true'
