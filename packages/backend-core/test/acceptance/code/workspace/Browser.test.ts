@@ -41,7 +41,7 @@ test(
       await page.waitForSelector('.summary');
       await page.click('.right header button:nth-child(3)');
       assert.equal(
-        await page.$eval('#note', (node) => (node as { value: string }).value),
+        await page.$eval('#note', (node) => (node as HTMLTextAreaElement).value),
         'Review the winter and summer cases.',
       );
       await page.click('[title="Light theme"]');

@@ -1,3 +1,9 @@
+// Let Vite bundle the worklet with the app and version its URL with the rest of the release.
+export async function loadMicrophone(context: AudioContext) {
+  const { default: url } = await import('./CodeMicrophone.ts?worker&url');
+  await context.audioWorklet.addModule(url);
+}
+
 export function openMicrophone() {
   return navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },

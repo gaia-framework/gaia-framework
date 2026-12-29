@@ -41,9 +41,9 @@ The editor and command APIs require both `interactive` and a paired Code client.
 An administrator with direct access to the backend machine can grant a small, reviewed repository in the JSON file. Run from the framework root, substitute the actual user ID and keep the command in one argument.
 
 ```sh
-node apps/code-frontend/tools/repository.mjs grant /private/code.json demo /srv/approved/demo develop USER_ID 'node --test'
-node apps/code-frontend/tools/repository.mjs list /private/code.json all
-node apps/code-frontend/tools/repository.mjs revoke /private/code.json demo
+node apps/code-frontend/tools/repository.ts grant /private/code.json demo /srv/approved/demo develop USER_ID 'node --test'
+node apps/code-frontend/tools/repository.ts list /private/code.json all
+node apps/code-frontend/tools/repository.ts revoke /private/code.json demo
 ```
 
 Grant creates an interactive target with a shell and no push destination. It checks the selected branch, an approximate snapshot size and common restricted paths. It cannot prove future commits or the repo history contain no secrets. Review the branch yourself. Do not run concurrent config writers. Stop active jobs before revoking a target. Existing data is retained. This command administers a backend-local copy. Pairing a client does not allow that client to grant its desktop filesystem.
@@ -223,7 +223,7 @@ For the paired worktree browser check set `GAIA_CODE_QA_LOCAL=true` and provide 
 For a browser regression check, create a disposable reviewed task with several uncommitted text changes and a last-turn snapshot. Use a loopback preview. Supply `GAIA_CODE_QA_URL` (origin), `GAIA_CODE_QA_SESSION` (task ID) and `GAIA_CODE_QA_PAIR` (a fresh single-use pairing code) privately to the test process. Optionally set `PUPPETEER_EXECUTABLE_PATH` for an existing Chrome installation. From the Framework root, run the following.
 
 ```sh
-node packages/backend-core/test/acceptance/code/workspace/managed-browser.mjs
+node packages/backend-core/test/acceptance/code/workspace/managed-browser.ts
 ```
 
 The test validates JSON response shapes against the preview contract. It checks all six comparisons, file navigation, split view, comment cancellation, phone and tablet widths, and sign-out. It rejects network writes except exchange and logout. It never sends a follow-up prompt or approves a repository change.
@@ -251,7 +251,7 @@ node apps/local-agent/dist/index.js --auto-session --reconnect --code-config /pr
 3. On the development backend, bind the grant to the registered device ID and one authorized owner. The helper reads the local grant metadata and records the signing file path. It is intended for a backend and agent on the same trusted machine. Cross-host secret provisioning is not automated. Do not copy keys into source control. For later connections, preserve the same registered device ID.
 
 ```sh
-node apps/code-frontend/tools/repository.mjs link /private/code.json desktop-example /private/agent/grants.json example OWNER_ID DEVICE_ID 'Development PC'
+node apps/code-frontend/tools/repository.ts link /private/code.json desktop-example /private/agent/grants.json example OWNER_ID DEVICE_ID 'Development PC'
 ```
 
 4. In a paired GAIA Code client select **New task** and the local host. Web shows the approved branch tip and a bounded list of changed paths. When supplied, `expectedBase` must match the tip on the host. The checkout starts from the selected local commit. Staged, unstaged and untracked edits remain in the original directory. A new branch and linked worktree use the task ID. Opening the working folder reveals its path on the host. Other devices cannot use that path to grant access.
@@ -264,7 +264,7 @@ node apps/code-frontend/tools/repository.mjs link /private/code.json desktop-exa
 Stop active work first. Revoke on both the backend and the device. Archive and revocation both retain the checkout and previous task evidence. Do not automatically remove branches or user work.
 
 ```sh
-node apps/code-frontend/tools/repository.mjs revoke /private/code.json desktop-example
+node apps/code-frontend/tools/repository.ts revoke /private/code.json desktop-example
 node apps/local-agent/dist/index.js --code-config /private/agent/grants.json --code-revoke example
 ```
 
@@ -530,7 +530,7 @@ endpoint is needed. Losing the owner interrupts Code operations even if
 other workers are healthy.
 
 For a transport regression check, build backend-core and run
-`node packages/backend-core/test/acceptance/code/workspace/worker-transport.mjs`
+`node packages/backend-core/test/acceptance/code/workspace/worker-transport.ts`
 from the repository root with OpenSSL 3 on PATH. It creates a disposable CA,
 verifies worker identity and rejection paths, and removes the test keys.
 
@@ -556,7 +556,7 @@ For encrypted storage recovery, add `"replicateStorage": true` alongside `coordi
 - With a clean, current generation, start the new combined host with a **nonexistent** destination directory on a private disk. Keep target grants and paths consistent. Restore authenticates the data, validates the journal and installs it from a staging directory. Existing stale directories, wrong keys and configuration downgrades fail closed. Do not modify markers or database flags to bypass these checks.
 - For a dirty generation reconnect the original disk. If lost, stop and reconcile the last verified backup and any external effects manually. Check pending publication receipts against the remote. Never replay a push, draft or destructive change automatically. A supervisor remains responsible for promotion and routing. See the [two-computer partition drill](../../packages/backend-core/test/acceptance/code/README.md#repeat-the-automatic-partition-exercise) for a disposable rehearsal. Missing management access must block promotion until an independent mechanism confirms the old writer is isolated.
 
-After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.mjs` and `node packages/backend-core/test/acceptance/code/storage/replicated-storage.mjs` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.
+After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.ts` and `node packages/backend-core/test/acceptance/code/storage/replicated-storage.ts` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.
 
 ### Desktop installation
 
@@ -796,7 +796,7 @@ in a recipe. Authorized users can read its command. A configuration example
 can be generated with the following command from the Framework root.
 
 ```sh
-node apps/code-frontend/tools/browser-check.mjs app "$PINNED_PLAYWRIGHT_IMAGE" index.html phone
+node apps/code-frontend/tools/browser-check.ts app "$PINNED_PLAYWRIGHT_IMAGE" index.html phone
 ```
 
 The browser recipe supports phone, tablet and desktop viewports. Use it only
@@ -829,8 +829,8 @@ Use a local disk with room for a fresh AVD. Set `GAIA_PREVIEW_TEMP` to choose
 a scratch directory.
 
 ```sh
-node apps/code-frontend/tools/android-check/capture.mjs example.html phone.png phone
-node apps/code-frontend/tools/android-check/capture.mjs example.html tablet.png tablet
+node apps/code-frontend/tools/android-check/capture.ts example.html phone.png phone
+node apps/code-frontend/tools/android-check/capture.ts example.html tablet.png tablet
 ```
 
 ### Installer and availability boundaries
@@ -839,7 +839,7 @@ The manual `code-macos-installer.yml` workflow builds two ad hoc test versions
 from the same revision on a GitHub-hosted Mac. It checks the receipt, app version
 and embedded helper after each Installer transaction, simulates failed validation,
 restores the earlier package and removes it. Use a disposable hosted guest.
-For a developer Mac use `test-payloads.sh` on an isolated sparse APFS image.
+For a developer Mac use `apps/local-agent/installers/macos/test/test-payloads.sh` on an isolated sparse APFS image.
 Neither rehearsal qualifies Developer ID trust, notarization or a real user upgrade.
 
 A standalone deployment can use backups and manual recovery. Keep the previous
@@ -871,7 +871,7 @@ A paired client reads the latest plan via `GET /code/workflow`. To submit, use `
 ## Capturing a review on an isolated Android emulator
 
 On a trusted workstation with the Android capture prerequisites, run
-`node apps/code-frontend/tools/android-check/session.mjs <API-base> <task-id> index.html phone new.png`
+`node apps/code-frontend/tools/android-check/session.ts <API-base> <task-id> index.html phone new.png`
 with one fresh pairing code on redirected standard input. Use the full HTTPS URL ending in `/api/v1` or HTTP on loopback. Use `tablet` for the larger layout. Never include the code in the command line, environment, repository or logs.
 
 The tool reads an authorized HTML file up to 256 KiB. It launches a new temporary emulator, then rechecks the task and file before writing the PNG and adjacent JSON receipt. A stale review invalidates the result. Keep both files private. This is a static WebView check without JavaScript, network or access to existing devices. It does not exercise a native APK or upload evidence. For interactive web apps use the sandboxed browser debugger and its [operator-approved service routes](../../apps/workspace-executor/docker/debug/README.md).

@@ -54,7 +54,7 @@ same digests under `docker.io/gaiaframework`.
 
 | Group | Image names |
 | --- | --- |
-| Platform | `base`, `backend`, `voice-media`, `frontend`, `admin-frontend`, `gaia-workspace-executor`, `gaia-workspace-executor-gui` |
+| Platform | `base`, `backend`, `voice-media`, `frontend`, `code-frontend`, `admin-frontend`, `gaia-workspace-executor`, `gaia-workspace-executor-gui` |
 | Execution runtimes | `node-runtime`, `python-runtime`, `ubuntu-runtime`, `jupyter-runtime`, `dotnet-runtime` |
 
 Each release builds `linux/amd64` and `linux/arm64` on native runners.
@@ -99,7 +99,7 @@ gh workflow run release.yml --repo gaia-framework/gaia-framework --ref main -f c
 ```
 
 The workflow checks that the tag resolves to the dispatch commit and that the
-GitHub Release is published and stable. It builds and tests the twelve images,
+GitHub Release is published and stable. It builds and tests the thirteen images,
 publishes their version and source tags, verifies both registries, advances
 `latest`, and attaches `containers.json` to the release. This dispatch only
 publishes container images. A private source repository requires the manual

@@ -40,10 +40,10 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
           </>
         ) : (
           <p>
-            Open <code>{extensions}</code>, enable Developer mode and choose <b>Load unpacked</b>.
-            For toolbar sharing only, load <code>apps/local-agent/browser/extension</code> from a
-            trusted checkout. For <b>Connect from chat</b>, follow{' '}
-            <code>apps/local-agent/docs/chrome.md</code>.
+            Follow <code>apps/local-agent/docs/chrome.md</code> to build the extension. Open{' '}
+            <code>{extensions}</code>, enable Developer mode and choose <b>Load unpacked</b>.
+            Select the prepared folder for <b>Connect from chat</b> or{' '}
+            <code>apps/local-agent/dist/browser/extension</code> for toolbar sharing only.
           </p>
         )}
         <button type="button" onClick={copyAddress}>

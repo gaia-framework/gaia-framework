@@ -10,15 +10,6 @@ const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
 export default [
   js.configs.recommended,
   {
-    files: ["test/acceptance/code/**/*.mjs"],
-    languageOptions: { globals: globals.node },
-  },
-  {
-    // Playwright page callbacks execute in the browser.
-    files: ["test/acceptance/code/identity/browser-mfa.mjs", "test/acceptance/code/workspace/managed-browser.mjs"],
-    languageOptions: { globals: globals.browser },
-  },
-  {
     files: ["src/**/*.ts", "scripts/**/*.ts", "knexfile.ts"],
     languageOptions: {
       parser: typescriptParser,
@@ -76,6 +67,19 @@ export default [
     files: ["src/**/*.test.ts", "test/**/*.ts"],
     rules: {
       "@typescript-eslint/no-unused-expressions": "off",
+    },
+  },
+  {
+    files: [
+      "test/acceptance/code/identity/browser-mfa.ts",
+      "test/acceptance/code/identity/tls-mfa.ts",
+      "test/acceptance/code/workspace/Browser.test.ts",
+      "test/acceptance/code/workspace/managed-browser.ts",
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: [join(tsconfigRootDir, "test/acceptance/code/tsconfig.json")],
+      },
     },
   },
   {

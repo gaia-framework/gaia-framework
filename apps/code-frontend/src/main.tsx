@@ -103,22 +103,26 @@ function Counts({ review }: { review: CodeEvidence }) {
 
 function Notes({ id, review }: { id: string; review: CodeEvidence }) {
   const key = 'code-review/' + id + '/' + review.revision;
-  const [note, setNote] = useState(() => {
+  const [saved, setSaved] = useState(() => {
     try {
       return localStorage.getItem(key) || '';
     } catch {
       return '';
     }
   });
+  const [draft, setDraft] = useState<string>();
   const [notice, setNotice] = useState('');
   function save() {
+    if (draft === undefined) return;
     try {
-      if (note.length > 65536) {
+      if (draft.length > 65536) {
         setNotice('Shorten the note to 65,536 characters before saving.');
         return;
       }
-      if (note) localStorage.setItem(key, note);
+      if (draft) localStorage.setItem(key, draft);
       else localStorage.removeItem(key);
+      setSaved(draft);
+      setDraft(undefined);
       setNotice('Saved on this device');
     } catch {
       setNotice('Storage unavailable');
@@ -129,15 +133,18 @@ function Notes({ id, review }: { id: string; review: CodeEvidence }) {
       <label htmlFor="note">Note for this revision</label>
       <textarea
         id="note"
-        value={note}
+        value={draft ?? saved}
         onChange={(event) => {
-          setNote(event.target.value);
+          setDraft(event.target.value);
           setNotice('');
         }}
         placeholder="Add a private review note…"
         rows={6}
       />
-      <button onClick={save}>Save locally</button> <small role="status">{notice}</small>
+      <button type="button" onClick={save} disabled={draft === undefined || draft === saved}>
+        Save locally
+      </button>{' '}
+      <small role="status">{notice}</small>
     </section>
   );
 }

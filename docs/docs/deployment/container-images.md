@@ -4,7 +4,7 @@ title: Container images
 
 # Container images
 
-All twelve images now build for `linux/amd64` and `linux/arm64`. Each version tag resolves to the same image index on `ghcr.io/gaia-framework/<image>` and `docker.io/gaiaframework/<image>`. Docker selects the matching Linux image automatically, including ARM64 on Apple silicon. Pin the index digest from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases) `containers.json` to use one reference across both architectures.
+All thirteen images build for `linux/amd64` and `linux/arm64`. Each version tag resolves to the same image index on `ghcr.io/gaia-framework/<image>` and `docker.io/gaiaframework/<image>`. Docker selects the matching Linux image automatically, including ARM64 on Apple silicon. Pin the index digest from the [Framework release](https://github.com/gaia-framework/gaia-framework/releases) `containers.json` to use one reference across both architectures.
 
 Previously published tags keep their original platforms. Check a specific version with `docker buildx imagetools inspect ghcr.io/gaia-framework/backend:<version>`. The `unknown/unknown` entries are build attestations.
 
@@ -23,6 +23,7 @@ Pin a deployment by using a full reference such as `ghcr.io/gaia-framework/backe
 | `base` | Build a GAIA backend of your own. The Debian-based image supplies Node.js, Deno, Chromium, FFmpeg and yt-dlp. Add your own compiled app, production dependencies, configuration and startup command. |
 | `backend` | Run the stock HTTP API and workers. Supply persistent storage, authentication keys and configuration for the selected process roles. |
 | `frontend` | Serve the chat web client. Configure the public origin and the proxy upstream for your backend. |
+| `code-frontend` | Serve the standalone GAIA Code workbench on port `8080`. Set `CODE_API_ORIGIN` to a trusted backend origin. Only the Code API is proxied. |
 | `admin-frontend` | Serve the separate administration UI for authorized operators. Configure its backend and sign-in methods. |
 | `voice-media` | Run the dedicated realtime media worker when the deployment enables that topology. Configure the worker's service credentials, storage and network route to the backend. |
 | `gaia-workspace-executor` | Run the workspace executor for a compatible execution profile. Configure its callbacks and workspace lifecycle in the backend. |

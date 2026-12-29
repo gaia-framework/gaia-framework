@@ -3,7 +3,7 @@
 The test installs into disposable Linux containers. It never runs an installer
 on the developer host. From the Framework root, use local Node 24 images
 with Git and the appropriate package tools. For example, run
-`node apps/local-agent/scripts/qualify-linux.mjs --install node:24.23.0-bookworm`.
+`node apps/local-agent/installers/linux/test/qualify-linux.ts --install node:24.23.0-bookworm`.
 Omit `--install` for an unprivileged CLI check. Pass multiple image names
 to test them sequentially. The launcher looks for Docker Desktop or a
 system-wide Docker CLI installation instead of searching the current directory
@@ -57,7 +57,7 @@ not device enrollment. Never run the guest bootstrap on your host.
 ```sh
 # Set arch=arm64 for an ARM64 Debian package, or use amd64 for x86-64.
 arch=amd64
-docker build --build-arg GUEST_ARCH="$arch" -t gaia-code-login:qa apps/local-agent/installers/linux/lifecycle
+docker build --build-arg GUEST_ARCH="$arch" -t gaia-code-login:qa apps/local-agent/installers/linux/test/lifecycle
 docker run --rm --network none --mount "type=bind,source=$DEB,target=/qa/test.deb,readonly" gaia-code-login:qa
 ```
 

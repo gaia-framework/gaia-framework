@@ -8,8 +8,18 @@
       "react",
       "react/jsx-runtime",
       "react/jsx-dev-runtime",
+      "react-dom",
       "react-dom/client",
       "react-icons/fi",
+      "react-icons/lu",
+      "diff",
+      "decode-named-character-reference",
+      "hast-util-to-jsx-runtime",
+      "parse5",
+      "remark-gfm",
+      "remark-parse",
+      "remark-rehype",
+      "unified",
       "@xterm/xterm",
       "@xterm/addon-fit"
     ]

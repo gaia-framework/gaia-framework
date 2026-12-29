@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FiMic, FiSquare, FiVolume2 } from 'react-icons/fi';
-import { inputLevel, openMicrophone } from '../audio/Microphone.ts';
+import { inputLevel, loadMicrophone, openMicrophone } from '../audio/Microphone.ts';
 
 type Check = 'microphone' | 'speaker';
 
@@ -70,7 +70,7 @@ export function DeviceCheck() {
         return;
       }
 
-      await context.audioWorklet.addModule(new URL('code-microphone.js', document.baseURI));
+      await loadMicrophone(context);
       if (signal.aborted) return;
       const stream = await openMicrophone();
       const release = () => stream.getTracks().forEach((track) => track.stop());

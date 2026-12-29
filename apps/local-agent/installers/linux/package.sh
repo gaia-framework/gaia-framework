@@ -14,7 +14,7 @@ mkdir -p "$root/usr/bin"
 install -m 755 "$1" "$root/usr/bin/$name"
 "$root/usr/bin/$name" --capabilities-json | grep -q '"requireCodeOnly":true' || exit 65
 if ! command -v apk >/dev/null; then
-  install -Dm644 "$(dirname "$0")/gaia-code-agent.service" "$root/usr/lib/systemd/user/gaia-code-agent.service"
+  install -Dm644 "$(dirname "$0")/systemd/gaia-code-agent.service" "$root/usr/lib/systemd/user/gaia-code-agent.service"
 fi
 if command -v dpkg-deb >/dev/null; then
   arch=$(dpkg --print-architecture)

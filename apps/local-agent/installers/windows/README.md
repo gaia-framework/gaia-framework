@@ -2,9 +2,25 @@
 
 This developer build packages the existing Windows Node SEA and a self-contained .NET 10 desktop tray as a separate per-user x64 MSI. It leaves the Assistant-owned helper and the current signed ZIP release flow unchanged. Local builds are unsigned by default. Use only a local build you control. This MSI has no publishing or automatic installation step.
 
+## Installer layout
+
+The WiX project and [package definition](Package.wxs) live beside this guide.
+[Signing](Signing/) contains the release helpers and update manifest generator.
+The [release test](test/Test-Release.ps1) exercises the extracted package.
+[Lifecycle tests](test/Lifecycle/) use Windows Sandbox, and [signing tests](test/Signing/) use offline fixtures.
+
+To check the installer guards without building, installing or signing a package, run these commands in PowerShell 7.2 or later from `apps/local-agent/installers/windows`.
+
+```powershell
+./test/Lifecycle/Test-AgentLifecycleGuards.ps1
+./test/Signing/Test-SigningPrivacy.ps1
+./test/Signing/Test-ArtifactSigningAccessGuards.ps1
+./test/Signing/Test-WindowsReleaseSigningGuards.ps1
+```
+
 ## Build and test without installing
 
-Install the .NET 10 Windows Desktop runtime and SDK separately on the build machine. Build the SEA as described in [the local agent README](../../README.md). Run the following from `apps/local-agent` in PowerShell.
+Install the .NET 10 Windows Desktop runtime and SDK separately on the build machine. Build the SEA as described in [the local agent README](../../README.md). Run the following from `apps/local-agent` in PowerShell with Node 24.
 
 ```powershell
 dotnet publish tray/windows/Gaia.Agent.Tray.csproj -c Release
@@ -12,10 +28,10 @@ $dir = (Resolve-Path tray/windows/bin/Release/net10.0-windows/win-x64/publish).P
 Copy-Item -LiteralPath dist/sea/gaia-local-agent.exe -Destination $dir
 $probe = Start-Process -FilePath "$dir/Gaia.Agent.Tray.exe" -ArgumentList '--self-test' -WindowStyle Hidden -PassThru -Wait
 if ($probe.ExitCode) { throw "Tray probe failed with $($probe.ExitCode)" }
-node tray/windows/restart-smoke.mjs "$dir/Gaia.Agent.Tray.exe"
+node tray/windows/test/restart-smoke.ts "$dir/Gaia.Agent.Tray.exe"
 if ($LASTEXITCODE) { throw "Restart probe failed" }
 dotnet build installers/windows/GaiaAgent.wixproj -c Release -t:Rebuild
-./installers/windows/Test-Release.ps1
+./installers/windows/test/Test-Release.ps1
 ```
 
 The probe exercises a same-user pipe with an explicit process allowlist, rejected operation and version, interrupted peer, grant and revoke. It verifies the child launch policy and the SEA’s failure on missing credentials. The test starts a disposable loopback listener, verifies automatic retries across an outage, and responds with HTTP 401 to exercise the device key prompt state. It never uses an actual device key or an external service. Set GAIA_TEST_GRANT to an isolated single-grant test configuration for the Code-only launch probe. The MSI is under `installers/windows/bin/Release`. WiX reports ICE91 for both files because their destination is always per-user. There is no all-users install mode.
@@ -40,12 +56,12 @@ foreach ($version in '0.3.0','0.3.1') {
 }
 dotnet build GaiaAgent.wixproj -t:Rebuild -c Release -p:ProductVersion=0.3.2 -p:TrayDirectory="$lab\0.3.0\tray" -p:OutputPath="$lab\rollback-fixture\msi"
 if ($LASTEXITCODE) { throw 'Fixture build failed.' }
-./Test-AgentLifecycleGuards.ps1
+./test/Lifecycle/Test-AgentLifecycleGuards.ps1
 $msi = 'msi\GaiaLocalAgent-preview-x64.msi'
-./New-AgentLifecycleSandbox.ps1 -Destination $lab -Baseline "$lab\0.3.0\$msi" -Candidate "$lab\0.3.1\$msi" -RollbackFixture "$lab\rollback-fixture\$msi"
+./test/Lifecycle/New-AgentLifecycleSandbox.ps1 -Destination $lab -Baseline "$lab\0.3.0\$msi" -Candidate "$lab\0.3.1\$msi" -RollbackFixture "$lab\rollback-fixture\$msi"
 ```
 
-For the combined test, append `-CodeInput` with the absolute path of the `input` directory prepared by the Windows Code client's `New-LifecycleSandbox.ps1`. This includes its verified candidate MSI and file hashes. The host checks compiled upgrade, rollback and removal rules, extracts each tray and runtime and tests their version and IPC health. These checks require no trusted signing or installation. `Test-AgentLifecycleGuards.ps1` uses synthetic inputs, including mismatched hashes, duplicate products and an invalid rollback payload.
+For the combined test, append `-CodeInput` with the absolute path of the `input` directory prepared by the Windows Code client's `New-LifecycleSandbox.ps1`. This includes its verified candidate MSI and file hashes. The host checks compiled upgrade, rollback and removal rules, extracts each tray and runtime and tests their version and IPC health. These checks require no trusted signing or installation. `test/Lifecycle/Test-AgentLifecycleGuards.ps1` uses synthetic inputs, including mismatched hashes, duplicate products and an invalid rollback payload.
 
 Open the generated `Agent.wsb` on the same Windows Sandbox host. The guest has networking and clipboard sharing disabled. It reads only the designated input directory and exports logs into its own empty results directory. The guest checks registration, shortcut, file hashes and native startup after installation, upgrade, a refused downgrade and failed-upgrade rollback. It verifies synthetic journal, grant and checkout files remain intact. When Code is included, it removes Code while the Agent remains usable, reinstalls Code and removes the Agent while Code remains usable. Finally it removes the remaining test client.
 
@@ -74,7 +90,7 @@ The bundled Windows helper uses a personal access token in memory, a per-account
 
 ## Signing and independent updates
 
-The Windows channel is **preview**, x64, protocol 1. See [the shared release contract](../UPDATE.md). Publish the tray with `-p:UpdateKey=<absolute public SPKI DER path>`. Without a verification key update controls are disabled. For versions after 0.2.0 set matching `-p:Version=x.y.z` on tray publish and `-p:ProductVersion=x.y.z` on the MSI rebuild. Sign the SEA and tray with your Windows publisher before packaging, then sign and timestamp the MSI. Use `New-Update.ps1` with the final trusted MSI, a new output folder, the same public key, the ECDSA signing provider, version, minimum version and expiry. Keep private keys out of the client and build logs. No local script publishes an artifact.
+The Windows channel is **preview**, x64, protocol 1. See [the shared release contract](../UPDATE.md). Publish the tray with `-p:UpdateKey=<absolute public SPKI DER path>`. Without a verification key update controls are disabled. For versions after 0.2.0 set matching `-p:Version=x.y.z` on tray publish and `-p:ProductVersion=x.y.z` on the MSI rebuild. Sign the SEA and tray with your Windows publisher before packaging, then sign and timestamp the MSI. Use `Signing/New-Update.ps1` with the final trusted MSI, a new output folder, the same public key, the ECDSA signing provider, version, minimum version and expiry. Keep private keys out of the client and build logs. No local script publishes an artifact.
 
 Choose **Check for updates** and select the local release folder's `manifest.json`. The tray checks the detached signature, platform, channel, protocol, monotonic release version, expiry, size, SHA-256, native publisher trust and MSI product identity. It rechecks a private staged copy before asking Windows Installer to install. The account must finish its local work and disconnect first. An update whose security floor excludes the current version requires a managed upgrade. The installer removes the prior version within its transaction. A deferred pre-finalization check validates the tray version, runtime capabilities and current-user IPC. Failure requests Windows Installer rollback. Reopen the tray and reconnect explicitly. No work is replayed. The health check does not certify remote account or backend availability.
 
@@ -99,14 +115,14 @@ the identity is approved, create the Public Trust profile in the same subscripti
 Leave **Include street address** and **Include postal code** unchecked and inspect
 the certificate subject preview. The validation record can still contain both fields.
 
-[PublicTrustProfile.json](PublicTrustProfile.json) defines the profile with both
+[PublicTrustProfile.json](Signing/PublicTrustProfile.json) defines the profile with both
 fields disabled. Supply the existing account name, a new profile name and the
 approved identity validation ID as deployment parameters. Use the signing
 account's resource group and incremental mode. Review the deployment preview
 before creating a profile. The template does not create the account, submit
 validation, accept legal terms or grant access.
 
-Run `./Test-SigningPrivacy.ps1` offline to check the template and certificate
+Run `./test/Signing/Test-SigningPrivacy.ps1` offline to check the template and certificate
 subject filter. The signing helper checks the leaf certificate by attribute ID
 before replacing any file. A rejected signature can still consume quota. Fix the
 profile before retrying.
@@ -129,7 +145,7 @@ $access = @{
     Account = $env:AZURE_SIGNING_ACCOUNT
     Profile = $env:AZURE_SIGNING_PROFILE
 }
-./Test-ArtifactSigningAccess.ps1 @access -RequireReady
+./Signing/Test-ArtifactSigningAccess.ps1 @access -RequireReady
 ```
 
 This reads the selected Azure CLI identity's effective permissions and the
@@ -139,11 +155,11 @@ address exclusions and signing data action. It does not switch subscriptions,
 grant roles, submit a file or consume signatures. Omit `-RequireReady` to
 inspect a missing or conditional grant. Review indeterminate results with the
 profile administrator. Even a passing check needs verification of the signed
-output. Run `./Test-ArtifactSigningAccessGuards.ps1` and `./Test-WindowsReleaseSigningGuards.ps1` for offline regression tests.
+output. Run `./test/Signing/Test-ArtifactSigningAccessGuards.ps1` and `./test/Signing/Test-WindowsReleaseSigningGuards.ps1` for offline regression tests.
 
 ### Automated and manual signing
 
-Use `Invoke-WindowsReleaseSigning.ps1` for a batch. Keep the signing workspace
+Use `Signing/Invoke-WindowsReleaseSigning.ps1` for a batch. Keep the signing workspace
 separate from the build and run only reviewed signing scripts. The script
 does not build, publish or install software. It uses the CLI login and the
 environment variables in the examples above and below. Never source those
@@ -179,7 +195,7 @@ $batch = @{
     Directory = $stagedFiles
     ApprovedManifest = $reviewedPayloadHashes
 }
-./Invoke-WindowsReleaseSigning.ps1 @batch
+./Signing/Invoke-WindowsReleaseSigning.ps1 @batch
 # After approval, run the same command with -Sign.
 ```
 
@@ -197,7 +213,7 @@ receipts before distribution.
 
 ### Sign and verify release files
 
-Use `Invoke-ArtifactSigning.ps1` on one **unsigned first-party** binary at a
+Use `Signing/Invoke-ArtifactSigning.ps1` on one **unsigned first-party** binary at a
 time, after all executable modifications and before packaging. Use it again
 on the completed MSI. Never overwrite vendor signatures. In PowerShell, with
 the release parameters supplied by your own environment, run
@@ -213,7 +229,7 @@ $options = @{
     Profile = $env:AZURE_SIGNING_PROFILE
     Publisher = $env:AZURE_SIGNING_PUBLISHER
 }
-./Invoke-ArtifactSigning.ps1 @options -File $artifact
+./Signing/Invoke-ArtifactSigning.ps1 @options -File $artifact
 ```
 
 This preflight checks the input, Microsoft tools and requested CLI subscription.
@@ -233,8 +249,8 @@ sign the two installers and inspect their embedded payloads on Windows.
 
 ```powershell
 $publisher = $env:AZURE_SIGNING_PUBLISHER
-./Test-SignedInstaller.ps1 -Product Agent -Package $agentMsi -Publisher $publisher
-./Test-SignedInstaller.ps1 -Product Code -Package $codeMsi -Publisher $publisher
+./Signing/Test-SignedInstaller.ps1 -Product Agent -Package $agentMsi -Publisher $publisher
+./Signing/Test-SignedInstaller.ps1 -Product Code -Package $codeMsi -Publisher $publisher
 ```
 
 The check uses WiX 5.0.2 by default. It verifies trust, timestamp, exact

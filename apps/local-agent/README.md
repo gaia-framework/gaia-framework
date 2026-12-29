@@ -56,10 +56,20 @@ Outputs:
 - macOS/Linux: `apps/local-agent/dist/sea/gaia-local-agent`
 
 For side-by-side builds, append `--output-dir <absolute-path>` to the command.
-Use a fresh local directory with an existing parent and an absolute path
-without `.` or `..` components. The build refuses to reuse a custom directory,
-so rebuilding cannot replace a signed binary there. The default build refreshes
-only generated SEA files in `dist/sea`. Keep signed releases elsewhere.
+Choose a fresh directory under `apps/local-agent/dist/`, the repository's
+`artifacts/` directory, or the system temporary directory (including `/tmp` on
+macOS). Use an absolute local path without `.` or `..` components. The parent
+must already exist and resolve inside an approved staging directory.
+
+For an external release drive, set `GAIA_SEA_OUTPUT_ROOT` in the trusted build
+environment to an existing, dedicated staging directory. For example, set it
+to `D:\Releases\GAIA` on Windows or `/srv/releases/gaia` on Linux. Pass a fresh
+child path under that directory to `--output-dir`. A filesystem root cannot
+authorize a whole drive.
+
+The build refuses to reuse a custom directory, so rebuilding cannot replace a
+signed binary there. The default build refreshes only generated SEA files
+in `dist/sea`. Keep signed releases elsewhere.
 
 The executable is a packaging artifact for desktop installers and service hosts. It should not replace the normal TypeScript build or workspace package flow.
 

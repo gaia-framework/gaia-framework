@@ -38,6 +38,7 @@ jobs:
         with:
           filters: |
             frontend: ['apps/frontend/package.json']
+            code: ['apps/code-frontend/package.json', 'packages/code-preview-client/package.json']
             admin: ['apps/admin-frontend/package.json']
             compose:
               - 'docker-compose.yml'
@@ -56,14 +57,14 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js for web or Compose checks
-        if: steps.files.outputs.compose == 'true' || steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        if: steps.files.outputs.compose == 'true' || steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true' || steps.files.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'
           package-manager-cache: false
 
       - name: Install locked dependencies
-        if: &web_changed steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        if: &web_changed steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true' || steps.files.outputs.code == 'true'
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
@@ -80,6 +81,12 @@ jobs:
         run: |
           yarn workspace @gaia-framework/frontend build
           yarn workspace @gaia-framework/frontend test --run --maxWorkers=2
+
+      - name: Build and test the Code frontend
+        if: steps.files.outputs.code == 'true'
+        run: |
+          yarn workspace @gaia-framework/code-frontend build
+          yarn workspace @gaia-framework/code-frontend test
 
       - name: Build and test the admin frontend
         if: steps.files.outputs.admin == 'true'

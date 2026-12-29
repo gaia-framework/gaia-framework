@@ -37,6 +37,20 @@ test('every image is built, with the backend base linked to this solve rather th
     }
 });
 
+test('Code ships with the web clients on both architectures', () => {
+    const validation = readFileSync(new URL('../.github/workflows/main.yml', import.meta.url), 'utf8');
+    const publish = readFileSync(new URL('../.github/workflows/container-release.yml', import.meta.url), 'utf8');
+    assert.match(validation, /group: \[[^\]]*\bcode-frontend\b/);
+    assert.match(publish, /^\s*- code-frontend\s*$/m);
+    for (const architecture of ['amd64', 'arm64'] as const) {
+        const plan = bakePlan('code-frontend', { ...release, architecture });
+        const target = plan.target['code-frontend'];
+        assert.equal(target.dockerfile, 'apps/code-frontend/Dockerfile');
+        assert.deepEqual(target.platforms, ['linux/' + architecture]);
+        assert(target.output[0].includes('/gaiaframework/code-frontend,'));
+    }
+});
+
 test('build-only mode exports every target with no registry credentials or pushes', () => {
     assert.throws(() => bakePlan('backend', { ...release, registry: '' }));
     for (const group of groups) {
@@ -68,14 +82,14 @@ test('caches have distinct scopes, bounded best-effort exports, and one full bac
             assert.match(target['cache-to'][0], /timeout=3m,ignore-error=true$/);
         }
     }
-    assert.equal(new Set(scopes).size, 7);
+    assert.equal(new Set(scopes).size, 8);
     const backend = bakePlan('backend', release).target;
     assert.match(backend.backend['cache-to'][0], /mode=max/);
     assert.match(backend['voice-media']['cache-to'][0], /mode=min/);
 });
 
-test('receipts require all seven valid digests from the same run and revision', () => {
-    assert.equal(Object.keys(collectImages(release, receipts())).length, 7);
+test('receipts require all eight valid digests from the same run and revision', () => {
+    assert.equal(Object.keys(collectImages(release, receipts())).length, 8);
     assert.throws(() => collectImages(release, receipts().slice(1)), /Incomplete/);
     assert.throws(() => collectImages(release, [...receipts(), receipts()[0]]), /Duplicate/);
     for (const changed of [{ revision: 'c'.repeat(40) }, { run: '124' }, { version: '6.0.1' }, { publish: false }]) {
@@ -102,10 +116,10 @@ test('publication preflights every digest and version before writing any of the 
         calls.push(args);
         return metadata();
     });
-    assert.equal(calls.length, 21);
-    assert(calls.slice(0, 14).every(args => args[2] === 'inspect'));
-    assert(calls.slice(14).every(args => args[2] === 'create'));
-    for (const args of calls.slice(14)) {
+    assert.equal(calls.length, 24);
+    assert(calls.slice(0, 16).every(args => args[2] === 'inspect'));
+    assert(calls.slice(16).every(args => args[2] === 'create'));
+    for (const args of calls.slice(16)) {
         const repo = args.at(-1)!.split('@')[0];
         assert.deepEqual(args.slice(3), ['--prefer-index=false', '--tag', `${repo}:${release.version}`,
             '--tag', `${repo}:${release.revision}`, '--tag', `${repo}:${release.channel}`, `${repo}@${digest}`]);
@@ -146,7 +160,7 @@ test('a genuinely absent semantic tag allows first publication, and publish fail
         throw Object.assign(new Error('absent'), { stderr: 'manifest unknown' });
     };
     promoteImages(release, receipts(), docker);
-    assert.equal(writes, 7);
+    assert.equal(writes, 8);
     assert.throws(() => promoteImages(release, receipts(), args => {
         if (args[2] === 'create') throw new Error('registry write failed');
         return docker(args);
@@ -181,6 +195,6 @@ test('both production backend images require offline runtime checks instead of a
     assert(workflow.includes('yarn workspace @gaia-framework/backend-core coverage'));
     const imageJob = workflow.split('  image-build:')[1].split('  build-images:')[0];
     assert(imageJob.includes("runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"));
-    assert(imageJob.includes('needs: [build, build-sdks, version]'));
+    assert(imageJob.includes('needs: [build, build-sdks, browser-bridge, version]'));
     assert(imageJob.includes('arch: [amd64, arm64]'));
 });

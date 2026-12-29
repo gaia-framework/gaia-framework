@@ -5,7 +5,7 @@ import type {
   VoiceTarget,
 } from '@gaia-framework/code-preview-client';
 import { bytes } from './settings/Preferences.ts';
-import { inputLevel, openMicrophone } from './audio/Microphone.ts';
+import { inputLevel, loadMicrophone, openMicrophone } from './audio/Microphone.ts';
 import { exchangeFrame } from './audio/exchangeFrame.ts';
 
 type Observer = {
@@ -49,7 +49,7 @@ export class VoiceSession {
   async begin(target: { sessionId: string } | { newTask: VoiceTarget }, choice: VoiceChoice) {
     await this.context.resume();
     if (this.closed) return;
-    await this.context.audioWorklet.addModule(new URL('code-microphone.js', document.baseURI));
+    await loadMicrophone(this.context);
     if (this.closed) return;
     await this.unmute();
     if (this.closed) return;

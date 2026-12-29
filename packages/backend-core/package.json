@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "test": "yarn test:unit && yarn test:integration",
-    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit && tsc -p test/acceptance/realtime/browser/tsconfig.json",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit && tsc -p test/acceptance/realtime/browser/tsconfig.json && tsc -p test/acceptance/code/tsconfig.json",
     "test:storage-integration": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --timeout 15000 \"test/integration/storage/*.test.ts\"",
     "test:provider-acceptance": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config \"test/acceptance/providers/*.acceptance.ts\"",
     "test:voice-provider-acceptance": "node --expose-gc --import tsx ../../node_modules/mocha/bin/mocha.js --no-config \"test/acceptance/voice/*.acceptance.ts\"",

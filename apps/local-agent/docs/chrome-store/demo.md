@@ -50,8 +50,8 @@ The demo generates a new 32-byte key and a temporary configuration each run. Bot
 Developers with the repository’s Yarn dependencies installed can export a standalone companion and a separate unpacked extension. From the framework root choose two new paths in an existing parent directory.
 
 ```sh
-node apps/local-agent/browser/demo/build.mjs ../gaia-review-demo
-node apps/local-agent/browser/native/prepare.mjs ../gaia-review-extension
+node apps/local-agent/browser/demo/build.ts ../gaia-review-demo
+node apps/local-agent/browser/native/prepare.ts ../gaia-review-extension
 ```
 
-The first command bundles the framework’s `DesktopShares` and chat selector with the loopback demo and copies the native host, registration helper, license and this guide. Only the second folder is an unpacked extension. Keep the companion outside the extension ZIP. Neither command registers software, launches Chrome or generates a key.
+The first command bundles the framework’s `DesktopShares` and chat selector with the loopback demo and compiles the native host and registration helper to standalone JavaScript. It also copies the license and this guide. Only the second folder is an unpacked extension. Keep the companion outside the extension ZIP. Neither command registers software, launches Chrome or generates a key.

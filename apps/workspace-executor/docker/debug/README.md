@@ -2,6 +2,12 @@
 
 Personal Assistant and the standard workspace executor need none of these layers. Build only the profiles wanted on a trusted Code host or Local Agent. Install each image on that host and set its immutable ID in the environment of the process that runs Docker. A remote worker never needs a debugger image.
 
+## Guest source and runtime
+
+Run `yarn workspace @gaia-framework/workspace-executor test:debug` from the repository root after installing the workspace dependencies. This checks the TypeScript sources and runs the browser and .NET helper tests without Docker.
+
+The guest sources use TypeScript modules. BuildKit runs a pinned esbuild during image construction to create the Node entrypoints that the debugger launches. The script target supplies `/opt/web/transpile.cjs`. The web target adds `/opt/web/browser.cjs`. The independent .NET target supplies `/opt/compile.cjs`. These paths are a runtime contract. Rebuild and repin the affected image after changing its sources.
+
 ## Build on Linux containers
 
 Start with the pinned standard executor specified in your Code configuration. Run these commands from the repository root in a POSIX shell. The first command builds the Python and Node base required by the script and browser targets. The native, JVM and .NET images build independently.
@@ -50,12 +56,14 @@ Use preinstalled dependencies and an offline build. The pilot does not install p
 
 ## Chromium isolation
 
-Provision a browser-only profile on each machine running Docker for this task. Use an administrator-controlled path outside repositories, checkouts, upload directories and shared writable folders. The helper verifies a pinned upstream Moby default profile before adding the namespace operations and chroot Chromium needs. It never modifies Docker's global configuration. For offline provisioning pass a local copy of the pinned Moby file as the second argument.
+Provision a browser-only profile on each machine running Docker for this task. Use an administrator-controlled path outside repositories, checkouts, upload directories and shared writable folders. The helper verifies a pinned upstream Moby default profile before adding the namespace operations and chroot Chromium needs. It never modifies Docker's global configuration. For offline provisioning, pass a local copy of the pinned Moby file as the second argument. Place this regular file in the destination directory, your home directory or the working directory. The helper refuses paths containing parent traversal and never overwrites an existing output.
 
 ```sh
-node apps/workspace-executor/docker/debug/web/profile.mjs /absolute/path/gaia-chromium.json
+node --import tsx apps/workspace-executor/docker/debug/web/profile.ts /absolute/path/gaia-chromium.json
 export GAIA_CODE_DEBUG_BROWSER_SECCOMP=/absolute/path/gaia-chromium.json
 ```
+
+For offline use, keep the pinned input under your home directory, the current working directory or the profile output directory. The helper reads a regular file and checks the exact upstream digest before creating the output.
 
 The host checks the profile digest before launch. If no profile is specified Docker applies its default. A compatible host must support unprivileged user namespaces. Keep all Linux capabilities dropped, the read-only root, network isolation and no-new-privileges. The browser checks PID and network namespaces and Seccomp-BPF before loading application content. It terminates on failure. Rebuild the web image, update its digest and regenerate earlier static check recipes to pick up these protections. Remove any older browser images from the configured profiles once active sessions drain.
 
@@ -149,7 +157,7 @@ HTTP 409 until a successful capture. Clients must also handle a lost HTTP
 reply after a successful capture, which the host cannot detect.
 
 With the optional browser guest configured, run
-`node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated --lost-reply`
+`node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-web-project.ts --authenticated --lost-reply`
 to exercise a real counter in Chromium with a deliberately dropped tap reply
 and a dropped picture. Both cases should require just one new capture.
 
@@ -163,7 +171,7 @@ and page text even if the terminal stays open. Repeated variable expansions
 share Chromium handles for the current pause. Resuming invalidates those
 handles, and destroying a document removes its script mappings. To check
 the guest bookkeeping without launching Docker, run
-`node --test apps/workspace-executor/docker/debug/web/*.test.cjs` from the
+`yarn workspace @gaia-framework/workspace-executor test:debug` from the
 repository root.
 
 ## Debug an existing web app
@@ -218,7 +226,7 @@ For a service that requires authentication, add this optional property to **one*
 
 Provide the scoped read-only credential through `GAIA_CODE_BROWSER_TOKEN_COUNT_QA` on the debugger host. Keep it out of the JSON, guest, repository and launch arguments. The managed backend supplies the owner and task from its authorized session. Launches without that scope cannot see the route. The host checks the expiry again on each read and rejects a direct token echo. Never point this at endpoints that echo headers, return private records or mutate state on GET. All response data is visible to the untrusted project. Restrict credentials and responses to synthetic QA data, prefer HTTPS, and revoke at the provider to end access immediately. Restart the executor after deployment configuration changes.
 
-Run `node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --authenticated` from a configured checkout for the synthetic React service test. The test requires the pinned browser image and sandbox policy. It does not access a production account.
+Run `node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-web-project.ts --authenticated` from a configured checkout for the synthetic React service test. The test requires the pinned browser image and sandbox policy. It does not access a production account.
 
 ## Authorization and isolation
 
@@ -234,11 +242,11 @@ The action executor package exports `./debug`. Its registry maps profile IDs to 
 With the libraries built, run the following tests from the repository root. The matrix covers configured profiles only. Pass profile IDs as arguments to require specific ones.
 
 ```sh
-node packages/backend-core/test/acceptance/code/debugger/debug-matrix.mjs
-node packages/backend-core/test/acceptance/code/debugger/debug-project.mjs
-node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs
-node packages/backend-core/test/acceptance/code/debugger/debug-web-project.mjs --vanilla
-node packages/backend-core/test/acceptance/code/debugger/debug-adapters.mjs
+node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-matrix.ts
+node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-project.ts
+node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-web-project.ts
+node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-web-project.ts --vanilla
+node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-adapters.ts
 GAIA_CODE_TEST_LOCAL_DEBUG=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```
 
@@ -246,11 +254,11 @@ The project tests require the respective .NET or web image. The last two command
 
 ### Debug an existing checkout
 
-To run the GAIA Code workbench itself, add its React, editor and terminal dependencies to the optional browser image. The example `web/gaia-code/projects.json` supplies the workspace package alias and dependency list. Keep the browser seccomp profile configured as described above.
+To run the GAIA Code workbench itself, add its React, Markdown, diff, editor and terminal dependencies to the optional browser image. The example `web/gaia-code/projects.json` supplies the workspace package alias and dependency list. Keep the browser seccomp profile configured as described above.
 
 ```sh
 docker build --build-arg WEB=gaia-debug:web -t gaia-debug:workbench "$root/web/gaia-code"
-GAIA_CODE_DEBUG_WEB_IMAGE="$(image_id gaia-debug:workbench)" node packages/backend-core/test/acceptance/code/debugger/debug-workbench.mjs
+GAIA_CODE_DEBUG_WEB_IMAGE="$(image_id gaia-debug:workbench)" node --import tsx packages/backend-core/test/acceptance/code/debugger/debug-workbench.ts
 GAIA_CODE_TEST_LOCAL_BROWSER=1 node --import tsx --test packages/local-agent/src/runtime/CodeWorktree.test.ts
 ```
 

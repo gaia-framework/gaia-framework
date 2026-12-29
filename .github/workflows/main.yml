@@ -359,7 +359,7 @@ jobs:
         run: |
           yarn workspace @gaia-framework/code-frontend lint
           yarn workspace @gaia-framework/code-frontend test
-          node --import tsx --test packages/code-preview-client/test/codeClient.test.ts
+          node --import tsx --test "packages/code-preview-client/test/*.test.ts"
           yarn workspace @gaia-framework/code-frontend build
 
       - name: Build admin frontend
@@ -427,16 +427,31 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Exercise native messaging on Windows and Chrome with its sandbox enabled.
+  browser-bridge:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - run: corepack enable
+      - run: yarn install --immutable --mode=skip-build
+      - run: yarn workspace @gaia-framework/backend-core puppeteer browsers install chrome
+      - run: yarn workspace @gaia-framework/local-agent-app browser:build
+      - run: yarn workspace @gaia-framework/local-agent-app browser:check
+
   # Backend/base/voice share a solve; independent image families run in parallel.
   # Keep all images selected: SDK and shared-package inputs cross app boundaries.
   image-build:
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    needs: [build, build-sdks, version]
+    needs: [build, build-sdks, browser-bridge, version]
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        group: [backend, frontend, admin-frontend, workspace, workspace-gui]
+        group: [backend, frontend, code-frontend, admin-frontend, workspace, workspace-gui]
     env:
       PUBLISH_IMAGES: 'false'
       IMAGE_VERSION: ${{ needs.version.outputs.version }}
@@ -479,7 +494,7 @@ jobs:
 
       # Exercise the real non-root image checks without a second set of builds.
       - name: Simulate a checkout with umask 077
-        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'admin-frontend'
+        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'code-frontend' || matrix.group == 'admin-frontend'
         run: |
           chmod -R go-rwx apps packages .yarn/releases docker package.json yarn.lock LICENSE
           if [ -d out/ci-backend-build ]; then

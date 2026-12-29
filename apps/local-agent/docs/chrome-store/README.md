@@ -22,18 +22,20 @@ For the published 0.5.1 ZIP, use [the submission revision](https://github.com/ga
 
 Version 0.5.2 was submitted for unlisted review on December 28, 2026. It adds a responsive **Chrome access** page with copyable plain-English and `@chrome` examples. It improves capture startup and badge cleanup and leaves more sensitive controls to the person in Chrome. It requests the same permissions as 0.5.1. The submitted ZIP's SHA-256 is `bd0dfb5a6adda929261b67132f02c11b43724073a9635632386891844e6ac7f3`.
 
+To reproduce the submitted ZIP, use [the 0.5.2 submission revision](https://github.com/gaia-framework/gaia-framework/tree/b01d2387acabc5bf2c9b0a3a812f7f0197ddaf26/apps/local-agent/browser) with its original `native/store.mjs` command. Today's checkout compiles TypeScript into JavaScript and generates different bytes. Set a new extension version before a future upload.
+
 Test a [fresh unpacked build](../chrome.md#install-a-development-build) and record its version and digest. Verify Store delivery separately in a signed-out desktop Chrome profile. Confirm the installed version, check that both sharing switches start off and enable only toolbar sharing. Share a sample page, open **Browser** in a paired task and select the matching Chrome destination. Verify the live page, choose **Stop** and refresh connections. The share should disappear from both Chrome and the task. Turn toolbar sharing off and disconnect the test client.
 
 Use the repository's Node 24 toolchain, locked Yarn dependencies and Chrome for Testing. From the framework root, choose a new ZIP path in an existing directory outside the checkout.
 
 ```sh
-node --test apps/local-agent/browser/test/*.test.mjs
-node apps/local-agent/browser/native/store.mjs ../gaia-code-connect-0.5.2.zip
+yarn workspace @gaia-framework/local-agent-app browser:check
+node apps/local-agent/browser/native/store.ts ../gaia-code-connect.zip
 ```
 
 The command prints the manifest version, file count, size and SHA-256. It refuses an existing output path. For the same inputs it uses fixed entry order, line endings, ZIP timestamps and compression settings. To compare builds, run it again with a different name and compare the digests.
 
-The [package definition](../../browser/native/chat-package.mjs) is shared with `prepare.mjs`. It reads the reviewed extension sources and four PNGs based on the GAIA mark in the options page. The [upload ZIP](https://developer.chrome.com/docs/webstore/prepare) has a root-level `manifest.json` and contains no native host, installer, configuration, key, test or reviewer demo. The tests compare the archive to the unpacked build, load the extracted ZIP in a temporary Chrome profile and verify the initial sharing settings. Building performs no signing, registration or upload.
+The [package definition](../../browser/native/chat-package.ts) is shared with `prepare.ts`. It reads the reviewed extension sources and four PNGs based on the GAIA mark in the options page. The [upload ZIP](https://developer.chrome.com/docs/webstore/prepare) has a root-level `manifest.json` and contains no native host, installer, configuration, key, test or reviewer demo. The tests compare the archive to the unpacked build, load the extracted ZIP in a temporary Chrome profile and verify the initial sharing settings. Building performs no signing, registration or upload.
 
 ## Store listing
 

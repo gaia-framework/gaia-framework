@@ -20,7 +20,7 @@ For the original **Run app** workflow, choose **Open standalone app preview** wh
 Expand **Install Chrome extension** in the Browser pane, even if the destination list is empty. Use the Chrome profile where your tabs are open. On a phone or tablet, choose **Copy Chrome Web Store link** when available and open the link on the paired desktop.
 
 - **Store release** — Choose **Install from Chrome Web Store** or open [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg). Review the permissions in desktop Chrome and confirm installation.
-- **Local development** — Follow the [Windows and macOS setup instructions](../../local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. The checked-in `apps/local-agent/browser/extension` folder supports toolbar sharing only.
+- **Local development** — Follow the [Windows and macOS setup instructions](../../local-agent/docs/chrome.md#install-a-development-build). Prepare the combined build for **Connect from chat**. For toolbar sharing only, run `yarn workspace @gaia-framework/local-agent-app browser:build` in the framework root and load `apps/local-agent/dist/browser/extension`.
 
 For either installation, [register the desktop bridge](../../local-agent/docs/chrome.md#check-register-or-update) for the installed ID, enable the sharing method you want and [pair your Code client](../../local-agent/docs/chrome.md#pair-a-client-with-a-configured-desktop). Keep Chrome running and the desktop awake.
 

@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/code-macos-installer.yml
       - apps/local-agent/installers/macos/**
+      - apps/local-agent/tray/macos/**
 
 permissions:
   contents: read
@@ -31,4 +32,4 @@ jobs:
           yarn build:local-agent
           yarn workspace @gaia-framework/local-agent-app sea:build
       - name: Install, upgrade, restore and remove the test packages
-        run: bash apps/local-agent/installers/macos/test-transactions.sh
+        run: bash apps/local-agent/installers/macos/test/test-transactions.sh

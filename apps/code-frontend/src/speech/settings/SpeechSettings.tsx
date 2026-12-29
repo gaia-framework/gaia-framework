@@ -76,7 +76,10 @@ function VoiceFields({
         <select
           aria-label={section + ' voice'}
           value={current.voice}
-          onChange={(e) => change({ ...current, voice: e.target.value })}
+          onChange={(e) => {
+            const voice = voices.find((v) => v.id === e.target.value);
+            if (voice) change({ ...current, voice: voice.id });
+          }}
         >
           {voices.map((v) => (
             <option key={v.id} value={v.id}>
@@ -158,8 +161,10 @@ export function SpeechSettings({
           <select
             value={preferences.codingModel || codingModel}
             onChange={(e) => {
-              selectModel(e.target.value);
-              save({ ...preferences, codingModel: e.target.value });
+              const model = models.find((id) => id === e.target.value);
+              if (!model) return;
+              selectModel(model);
+              save({ ...preferences, codingModel: model });
             }}
           >
             {models.map((model) => (

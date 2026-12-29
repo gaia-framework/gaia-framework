@@ -33,6 +33,8 @@ Stop active shares and disable **Connect from chat** on the old build. Keep the 
 
 Use Chrome 116 or later, [Node.js 24](../../../CONTRIBUTING.md) and a trusted GAIA Framework checkout. Run the commands from the framework root on the desktop, as the same operating system user who runs Chrome. Keep the checkout and Node executable in place. Chrome launches the native helper from those paths.
 
+For a **source build**, run `yarn install --immutable` once on the build machine. The build compiles TypeScript into standard JavaScript. Chrome reads only the generated folder. A Store installation needs no build tools.
+
 ### Choose one folder
 
 **For chat and optional toolbar sharing**, prepare a new folder outside the checkout. The script uses the same files as a Store package built **from that checkout**. Later development fixes can share a version number with an earlier [submitted build](chrome-store/README.md#reproduce-the-upload). Record the Git revision when testing. Preparation refuses to overwrite a folder and leaves registration to you.
@@ -40,16 +42,22 @@ Use Chrome 116 or later, [Node.js 24](../../../CONTRIBUTING.md) and a trusted GA
 On Windows, use PowerShell.
 
 ```powershell
-node apps/local-agent/browser/native/prepare.mjs "$env:LOCALAPPDATA\GAIA-Code-Chrome"
+node apps/local-agent/browser/native/prepare.ts "$env:LOCALAPPDATA\GAIA-Code-Chrome"
 ```
 
 On macOS, use Terminal.
 
 ```sh
-node apps/local-agent/browser/native/prepare.mjs "$HOME/GAIA-Code-Chrome"
+node apps/local-agent/browser/native/prepare.ts "$HOME/GAIA-Code-Chrome"
 ```
 
-**For toolbar sharing only**, skip preparation and use [`apps/local-agent/browser/extension`](../browser/extension). This build has no chat switch, debugger access or persistent site permissions.
+**For toolbar sharing only**, run the following command, then load `apps/local-agent/dist/browser/extension`. Keep the build directory in place while using this development install. To pick up changes, rerun the command and click **Reload** in Chrome.
+
+```sh
+yarn workspace @gaia-framework/local-agent-app browser:build
+```
+
+The [source directory](../browser/extension) contains TypeScript and cannot be loaded directly. This build has no chat switch, debugger access or persistent site permissions.
 
 ### Load the extension in Chrome
 
@@ -119,35 +127,39 @@ Save a UTF-8 `bridge.json` file in the desktop's private directory. The followin
 
 ### Check, register or update
 
+Keep the JSON configuration under the desktop user's home directory or local app data. For an existing installation outside those locations, set `GAIA_CODE_BRIDGE_CONFIG_ROOT` to the dedicated parent directory in the desktop environment before registration. Restart Chrome so the native host inherits the same setting. Keep permanent installations out of temporary directories used by tests.
+
 Return to the framework root. Check the local configuration first, using the actual `bridge.json` location. A successful check prints `Bridge configuration checked. No changes made.` It validates the inputs and desktop key file without contacting the server or inspecting an existing registration.
 
 On Windows, use PowerShell.
 
 ```powershell
 $bridge = "$env:LOCALAPPDATA\GAIA-Code-Bridge\bridge.json"
-node apps/local-agent/browser/native/register.mjs "$bridge" --check
+node apps/local-agent/browser/native/register.mts "$bridge" --check
 ```
 
 On macOS, use Terminal.
 
 ```sh
 bridge="$HOME/.gaia-code-bridge/bridge.json"
-node apps/local-agent/browser/native/register.mjs "$bridge" --check
+node apps/local-agent/browser/native/register.mts "$bridge" --check
 ```
 
 For a **first installation**, run this once in the same terminal on either platform. Chrome starts the helper automatically when it needs it.
 
 ```sh
-node apps/local-agent/browser/native/register.mjs "$bridge"
+node apps/local-agent/browser/native/register.mts "$bridge"
 ```
 
 To update the allowed extension IDs on an existing installation, stop sharing, edit the same configuration file, run the check again and use the following command instead of a new installation.
 
 ```sh
-node apps/local-agent/browser/native/register.mjs "$bridge" --update
+node apps/local-agent/browser/native/register.mts "$bridge" --update
 ```
 
-The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. Reloading a prepared folder reads its existing files. It does not pick up changes from the checkout.
+The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. The combined build reads only the files copied during preparation. To update it, prepare a new folder and replace the contents of the original unpacked folder with those generated files before choosing **Reload** in Chrome. Keep the same path to retain its unpacked ID.
+
+Existing native registrations still point to `native/host.mjs`, which launches the TypeScript host directly on Node.js 24. This source upgrade does not change bridge keys or device pairings. If you change an unpacked extension’s folder, verify its new ID in Chrome and update the bridge allowlist.
 
 To revoke the extra Store registration, stop its shares, turn off both switches in its **Chrome access** page, remove `allowStoreExtension` and repeat the check and update. The Store build keeps access if you explicitly set either active extension ID to its ID. Review both fields when retiring a build.
 
@@ -232,7 +244,7 @@ The chat connection ends with the turn. Use **Take over** to interrupt agent con
 
 ## Verify a setup
 
-With the repository's Yarn dependencies and Chrome for Testing installed, run `node --test apps/local-agent/browser/test/*.test.mjs` from the framework root. For a live check, use an isolated profile with synthetic pages. Share two same-origin tabs and leave a third unshared. Ask the agent to edit a field on the second tab while Chrome is minimized. Check that only the second tab changed and that **Stop** ends access.
+With the repository's Yarn dependencies and Chrome for Testing installed, run `yarn workspace @gaia-framework/local-agent-app browser:check` from the framework root. For a live check, use an isolated profile with synthetic pages. Share two same-origin tabs and leave a third unshared. Ask the agent to edit a field on the second tab while Chrome is minimized. Check that only the second tab changed and that **Stop** ends access.
 
 For chat, try a unique title, an ambiguous title and a disallowed site with the restricted policy. Verify that only the unique approved match connects. If discovery is enabled, request the test directory and select one tab. Disable chat, confirm Chrome removed the optional site grants and verify that a new request cannot connect.
 

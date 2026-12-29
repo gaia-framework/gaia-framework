@@ -16,8 +16,8 @@ bash installers/macos/package.sh dist/sea/gaia-local-agent 1.0.0 /tmp/Agent.pkg
 pkgutil --expand-full /tmp/Agent.pkg /tmp/Agent-inspection
 codesign --verify --deep --strict "/tmp/Agent-inspection/Payload/GAIA Local Agent.app"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" \
-  tray/macos/AgentIPC.swift tray/macos/CodeGrant.swift tray/macos/Reconnect.swift \
-  tray/macos/AgentTests.swift -o /tmp/AgentTests
+  tray/macos/IPC/AgentIPC.swift tray/macos/Connection/CodeGrant.swift tray/macos/Connection/Reconnect.swift \
+  tray/macos/test/AgentTests.swift -o /tmp/AgentTests
 codesign -f -s - --identifier org.gaiaframework.LocalAgentProbe /tmp/AgentTests
 /tmp/AgentTests
 ```
@@ -41,7 +41,7 @@ No release credentials are required for local inspection.
 Build two increasing versions in separate files, then run the following as an ordinary user from the app directory.
 
 ```sh
-bash installers/macos/test-payloads.sh /tmp/Agent-0.2.0.pkg /tmp/Agent-0.2.1.pkg
+bash installers/macos/test/test-payloads.sh /tmp/Agent-0.2.0.pkg /tmp/Agent-0.2.1.pkg
 ```
 
 The test creates a temporary APFS sparse image, verifies each expanded app and embedded runtime, checks the replacement, forces a version mismatch, restores the baseline and removes the app from its test location. Independent state and sibling data must survive. The image is ejected on exit. This does not register a package receipt, install a service, enable automatic rollback or verify Gatekeeper trust. Separately qualify the real Installer on a clean disposable Mac with the release identities.
@@ -197,8 +197,8 @@ To test the verifier with a disposable unsigned package on a Mac, run
 
 ~~~sh
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" \
-  tray/macos/AgentIPC.swift tray/macos/CodeGrant.swift tray/macos/AgentUpdate.swift \
-  tray/macos/UpdatePolicy.swift tray/macos/UpdateTests.swift -o /tmp/UpdateTests
+  tray/macos/IPC/AgentIPC.swift tray/macos/Connection/CodeGrant.swift tray/macos/Updates/AgentUpdate.swift \
+  tray/macos/Updates/UpdatePolicy.swift tray/macos/test/UpdateTests.swift -o /tmp/UpdateTests
 /tmp/UpdateTests /tmp/Agent.pkg
 ~~~
 

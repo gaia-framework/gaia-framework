@@ -9,7 +9,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is ["--health-test", var version]) return Smoke.CheckInstallation(version);
+        if (args is ["--health-test", var version]) return StatusProbe.CheckInstallation(version);
         if (args is ["--remove-login"]) return Startup.Remove();
         if (args is ["--self-test"]) return Smoke.Run();
         if (args is ["--self-test-restart", var value] && ushort.TryParse(value, out var port) && port > 0)

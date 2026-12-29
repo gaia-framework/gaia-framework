@@ -65,14 +65,41 @@ async function newOutput(requested: string) {
     }
 
     const parent = await fs.realpath(path.dirname(requested));
-    const output = path.join(parent, name);
-    if (path.dirname(output) !== parent) {
-        throw new Error("SEA output must be a direct child of its parent.");
+    const roots = await stagingRoots();
+    const root = roots.find(dir => parent === dir || parent.startsWith(dir + path.sep));
+    if (!root) {
+        throw new Error("Use a SEA staging directory or authorize its parent with GAIA_SEA_OUTPUT_ROOT.");
+    }
+
+    const output = path.resolve(root, path.relative(root, parent), name);
+    if (!output.startsWith(root + path.sep) || path.dirname(output) !== parent) {
+        throw new Error("SEA output must stay within the approved staging directory.");
     }
 
     // Exclusive creation protects previously signed side-by-side releases.
     await fs.mkdir(output);
     return output;
+}
+
+async function stagingRoots() {
+    // Compare physical parents to fixed project paths. A symlink inside the
+    // checkout must not authorize its target. Resolve OS temp aliases separately.
+    const roots = [
+        path.dirname(defaultDir),
+        path.join(repoRoot, "artifacts"),
+        await fs.realpath(tmpdir()),
+    ];
+    if (process.platform === "darwin") roots.push(await fs.realpath("/tmp"));
+
+    // External release staging is a build-environment decision, not a CLI option.
+    const configured = process.env.GAIA_SEA_OUTPUT_ROOT;
+    if (configured) {
+        if (!path.isAbsolute(configured) || !isLocalPath(configured)) {
+            throw new Error("GAIA_SEA_OUTPUT_ROOT must be an absolute local directory.");
+        }
+        roots.push(await fs.realpath(configured));
+    }
+    return roots.filter(root => root !== path.parse(root).root);
 }
 
 function isLocalPath(requested: string) {

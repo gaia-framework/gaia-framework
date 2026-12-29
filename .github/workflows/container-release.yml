@@ -111,6 +111,7 @@ jobs:
         group:
           - backend
           - frontend
+          - code-frontend
           - admin-frontend
           - workspace
           - workspace-gui

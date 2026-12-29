@@ -17,7 +17,7 @@ trap 'rm -rf "$tmp"' EXIT
 app="$tmp/payload/GAIA Local Agent.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Library/LaunchAgents"
-cp "$root/org.gaiaframework.LocalAgent.plist" "$contents/Library/LaunchAgents/"
+cp "$root/resources/org.gaiaframework.LocalAgent.plist" "$contents/Library/LaunchAgents/"
 # Stage only the executable bytes. Per-machine file attributes on the build
 # input can produce AppleDouble sidecars that aren't part of the signed app.
 cp -X "$sea" "$contents/Helpers/gaia-local-agent"
@@ -54,8 +54,8 @@ SWIFT
 fi
 plutil -lint "$contents/Info.plist" "$contents/Library/LaunchAgents/org.gaiaframework.LocalAgent.plist"
 xcrun swiftc -O -swift-version 6 -target "$arch-apple-macos14.0" \
-    "$sourceDir/AgentIPC.swift" "$sourceDir/CodeGrant.swift" "$sourceDir/Reconnect.swift" \
-    "$sourceDir/AgentUpdate.swift" "$sourceDir/UpdatePolicy.swift" "$sourceDir/MenuHost.swift" \
+    "$sourceDir/IPC/AgentIPC.swift" "$sourceDir/Connection/CodeGrant.swift" "$sourceDir/Connection/Reconnect.swift" \
+    "$sourceDir/Updates/AgentUpdate.swift" "$sourceDir/Updates/UpdatePolicy.swift" "$sourceDir/MenuHost.swift" \
     -o "$contents/MacOS/LocalAgent"
 sign=(-s -)
 pkg=()
@@ -66,7 +66,7 @@ if [[ $# -eq 4 ]]; then
     sign=(--timestamp -s "$GAIA_APP_IDENTITY")
     pkg=(--sign "$GAIA_INSTALLER_IDENTITY" --timestamp)
 fi
-codesign -f "${sign[@]}" --options runtime --entitlements "$root/Runtime.entitlements" "$contents/Helpers/gaia-local-agent"
+codesign -f "${sign[@]}" --options runtime --entitlements "$root/resources/Runtime.entitlements" "$contents/Helpers/gaia-local-agent"
 codesign -f "${sign[@]}" --options runtime "$app"
 codesign --verify --deep --strict "$app"
 # Staging first prevents a failed notarization from leaving a release at the requested path.
