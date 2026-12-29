@@ -8,7 +8,7 @@ export const InteractiveStateParams = z.object({
 
 export const InteractiveStateSchema = z.strictObject({
   revision: z.number().int().min(0).max(2_147_483_647),
-  values: z.record(z.string().regex(/^[A-Za-z]\w{0,39}$/), z.string().min(1).max(32))
+  values: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/), z.string().min(1).max(32))
     .refine(values => Object.keys(values).length <= 48)
     .meta({ maxProperties: 48 }),
 });

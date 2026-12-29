@@ -9,7 +9,7 @@ function resourceId(providerPath: string) {
 }
 
 const profileIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/);
-const vmSizeSchema = z.string().regex(/^Standard_\w+$/);
+const vmSizeSchema = z.string().regex(/^Standard_[A-Za-z0-9_]+$/);
 const label = z.string().trim().min(1).max(80);
 const galleryVersion = resourceId(String.raw`Microsoft\.Compute/galleries/` + resource + '/images/' + resource + String.raw`/versions/[0-9]+\.[0-9]+\.[0-9]+`);
 const hardware = z.object({ vcpus: z.number().int().positive(), memoryGiB: z.number().positive() }).strict().optional();

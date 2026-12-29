@@ -349,8 +349,6 @@ export const NotificationsProvider: React.FC<NotificationsProviderProps> = ({ ch
         }));
         return;
       case 'notification.archived':
-        patchNotification((event.payload as any).notificationId, () => null);
-        return;
       case 'notification.deleted':
         patchNotification((event.payload as any).notificationId, () => null);
         return;

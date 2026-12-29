@@ -134,7 +134,7 @@ const zStringArray = z.preprocess(v => {
 const zAssurancePrincipalClassArray = zStringArray.pipe(z.array(z.enum(ASSURANCE_PRINCIPAL_CLASSES)));
 
 const AAGUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ANDROID_PACKAGE_PATTERN = /^[A-Za-z]\w*(?:\.[A-Za-z]\w*)+$/;
+const ANDROID_PACKAGE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const SHA256_CERTIFICATE_FINGERPRINT_PATTERN = /^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/;
 const DNS_DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
@@ -1577,7 +1577,7 @@ const ObjectStorageSchema = z.object({
       recipientAccount: z.string().regex(/^[a-z0-9]{3,24}$/),
       role: z.enum(['source', 'recipient']),
       enrollmentId: z.string().check(z.uuid()),
-      generation: z.string().regex(/^[1-9]\d{0,14}$/),
+      generation: z.string().regex(/^[1-9][0-9]{0,14}$/),
       writerOrigin: z.string().check(z.url()),
       readOrigin: z.string().check(z.url()),
       containers: z.string().min(3).max(1023),
@@ -3555,7 +3555,7 @@ export const BackendConfigSchema = z.object({
       }
 
       if (auth.providers.google.clientId
-        && !/^\d+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(auth.providers.google.clientId)) {
+        && !/^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(auth.providers.google.clientId)) {
         ctx.addIssue({
           code: "custom",
           path: ['auth', 'providers', 'google', 'clientId'],
@@ -3733,7 +3733,7 @@ export const BackendConfigSchema = z.object({
         );
 
         if (fcm.workloadIdentityProviderAudience
-          && !/^\/\/iam\.googleapis\.com\/projects\/\d+\/locations\/global\/workloadIdentityPools\/[A-Za-z0-9_-]+\/providers\/[A-Za-z0-9_-]+$/.test(fcm.workloadIdentityProviderAudience)) {
+          && !/^\/\/iam\.googleapis\.com\/projects\/[0-9]+\/locations\/global\/workloadIdentityPools\/[A-Za-z0-9_-]+\/providers\/[A-Za-z0-9_-]+$/.test(fcm.workloadIdentityProviderAudience)) {
           ctx.addIssue({
             code: "custom",
             path: ['notifications', 'push', 'fcm', 'workloadIdentityProviderAudience'],
