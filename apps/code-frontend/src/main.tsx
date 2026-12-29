@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import { readNote, reviewNoteLimit, writeNote } from './state/reviewNote';
 import { CodeClient, type CodeSession, type CodeEvidence } from '@gaia-framework/code-preview-client';
 import {
   FiCheck,
@@ -102,10 +103,9 @@ function Counts({ review }: { review: CodeEvidence }) {
 }
 
 function Notes({ id, review }: { id: string; review: CodeEvidence }) {
-  const key = 'code-review/' + id + '/' + review.revision;
   const [saved, setSaved] = useState(() => {
     try {
-      return localStorage.getItem(key) || '';
+      return readNote(localStorage, id, review.revision);
     } catch {
       return '';
     }
@@ -115,12 +115,11 @@ function Notes({ id, review }: { id: string; review: CodeEvidence }) {
   function save() {
     if (draft === undefined) return;
     try {
-      if (draft.length > 65536) {
+      if (draft.length > reviewNoteLimit) {
         setNotice('Shorten the note to 65,536 characters before saving.');
         return;
       }
-      if (draft) localStorage.setItem(key, draft);
-      else localStorage.removeItem(key);
+      writeNote(localStorage, id, review.revision, draft);
       setSaved(draft);
       setDraft(undefined);
       setNotice('Saved on this device');

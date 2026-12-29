@@ -5,6 +5,8 @@ on:
     branches: [develop, main]
     paths:
       - 'apps/frontend/package.json'
+      - 'apps/code-frontend/package.json'
+      - 'packages/code-preview-client/package.json'
       - 'apps/admin-frontend/package.json'
       - 'docker-compose.yml'
       - 'infra/compose/distributed/*.yml'
@@ -37,7 +39,7 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            frontend: ['apps/frontend/package.json']
+            frontend: ['apps/frontend/package.json', 'packages/code-preview-client/package.json']
             code: ['apps/code-frontend/package.json', 'packages/code-preview-client/package.json']
             admin: ['apps/admin-frontend/package.json']
             compose:
@@ -87,6 +89,7 @@ jobs:
         run: |
           yarn workspace @gaia-framework/code-frontend build
           yarn workspace @gaia-framework/code-frontend test
+          node --import tsx --test "packages/code-preview-client/test/*.test.ts"
 
       - name: Build and test the admin frontend
         if: steps.files.outputs.admin == 'true'

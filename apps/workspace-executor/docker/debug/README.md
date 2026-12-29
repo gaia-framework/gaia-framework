@@ -56,14 +56,16 @@ Use preinstalled dependencies and an offline build. The pilot does not install p
 
 ## Chromium isolation
 
-Provision a browser-only profile on each machine running Docker for this task. Use an administrator-controlled path outside repositories, checkouts, upload directories and shared writable folders. The helper verifies a pinned upstream Moby default profile before adding the namespace operations and chroot Chromium needs. It never modifies Docker's global configuration. For offline provisioning, pass a local copy of the pinned Moby file as the second argument. Place this regular file in the destination directory, your home directory or the working directory. The helper refuses paths containing parent traversal and never overwrites an existing output.
+Provision a browser-only profile on each machine running Docker for this task. Use an administrator-controlled path outside repositories, checkouts, upload directories and shared writable folders. The helper verifies a pinned upstream Moby default profile before adding the namespace operations and chroot Chromium needs. It never modifies Docker's global configuration. Run the helper with Node 24 from an existing private provisioning directory. It creates a file named `gaia-chromium.json` and refuses to overwrite an existing file.
 
 ```sh
-node --import tsx apps/workspace-executor/docker/debug/web/profile.ts /absolute/path/gaia-chromium.json
-export GAIA_CODE_DEBUG_BROWSER_SECCOMP=/absolute/path/gaia-chromium.json
+helper="$PWD/apps/workspace-executor/docker/debug/web/profile.ts"
+cd /absolute/path/to/private/profiles
+node "$helper"
+export GAIA_CODE_DEBUG_BROWSER_SECCOMP="$PWD/gaia-chromium.json"
 ```
 
-For offline use, keep the pinned input under your home directory, the current working directory or the profile output directory. The helper reads a regular file and checks the exact upstream digest before creating the output.
+For offline use, put the pinned upstream Moby file in the private directory as `moby.json` and run `node "$helper" --offline` instead. The input must be a regular file. Both modes verify the same upstream digest before creating the output.
 
 The host checks the profile digest before launch. If no profile is specified Docker applies its default. A compatible host must support unprivileged user namespaces. Keep all Linux capabilities dropped, the read-only root, network isolation and no-new-privileges. The browser checks PID and network namespaces and Seccomp-BPF before loading application content. It terminates on failure. Rebuild the web image, update its digest and regenerate earlier static check recipes to pick up these protections. Remove any older browser images from the configured profiles once active sessions drain.
 
@@ -95,7 +97,7 @@ axis. The host scales large pairs proportionally within 8,388,608 pixels.
 The actual live values are `debug.viewportWidth` and `debug.viewportHeight`.
 Use them to map gestures from the visible image, excluding any letterbox
 space. The encoded JPEG may be smaller than the layout. If a pinned guest
-omits the dimensions, use 1280 × 720 and disable live resizing. Debounce
+omits the dimensions, use 1280 Ã— 720 and disable live resizing. Debounce
 layout changes and wait for the latest frame before accepting clicks.
 Authorized coding agents can use `workspace_debug_resize` to verify breakpoints
 in a responsive layout.
@@ -230,7 +232,7 @@ Run `node --import tsx packages/backend-core/test/acceptance/code/debugger/debug
 
 ## Authorization and isolation
 
-1. A managed target needs `interactive: true` and `shell: true`. Pair a dedicated Code client. Open **Terminal → Open or resume shell → Debugger**. Launch uses the reviewed Git tree even if you changed a file in the terminal. A new revision requires reopening the shell.
+1. A managed target needs `interactive: true` and `shell: true`. Pair a dedicated Code client. Open **Terminal â†’ Open or resume shell â†’ Debugger**. Launch uses the reviewed Git tree even if you changed a file in the terminal. A new revision requires reopening the shell.
 2. A Local Agent requires the same target flags plus the local grant option `--allow-debug`, shell execution permission, Docker and locally installed images. Its lease accepts only open, read, debug and close. There is no general host shell. The signed grant revision and worktree revision must both match.
 3. Model access additionally needs `agentDebug: true` on a managed target. Review **Allow debugging for this turn** for each manual request. It allows program output, selected locals and browser text to reach the model. Treat these as sensitive. Never use a checkout with live credentials or private customer data. Before and after JPEGs stay on the Code review with their revision. The next prompt clears the previous pair. Side conversations, Assistant drafts, queued prompts and routines have no debugger approval.
 4. Each launch uses a new unprivileged, read-only, networkless Docker container with temporary filesystems, process and memory restrictions and no host mounts or exposed ports. Manual sessions renew on successful authorized reads and input. Use `idleTimeoutSeconds` (currently 1800) to time visible keepalives. The guest exits on loss of its host pipe or after 90 seconds without the host heartbeat. Automated debugger runs have a separate five-minute deadline. Closing a client does not grant another client access. Use Stop or end the lease to release resources. Debug output does not satisfy project checks.

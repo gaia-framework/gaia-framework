@@ -3,7 +3,7 @@ import { clearQuestionDrafts } from '@gaia-framework/code-preview-client/react';
 import { InterruptedDraft } from '../state/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
-import { trustedCodeOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
+import { assistantOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
 
 const mark = new URL('../gaia.svg', import.meta.url).href;
 
@@ -152,14 +152,24 @@ function Pairing({ Studio }: AccessProps) {
       window.removeEventListener('focus', resume);
     };
   }, [api, token]);
-  const origin = trustedCodeOrigin(import.meta.env.VITE_GAIA_ASSISTANT_ORIGIN);
+  const [origin, setOrigin] = useState<string>();
+  useEffect(() => {
+    if (token) return;
+
+    const controller = new AbortController();
+    void assistantOrigin(import.meta.env.VITE_GAIA_ASSISTANT_ORIGIN, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setOrigin(value);
+    });
+    return () => controller.abort();
+  }, [token]);
+
   const [popup, setPopup] = useState<{ peer: Window; state: string }>();
   const [popupError, setPopupError] = useState(false);
   function startSignIn() {
     if (!origin || busy || popup) return;
     setPopupError(false);
     warn(false);
-    const peer = window.open(origin + '/code', '_blank', 'popup,width=680,height=760');
+    const peer = window.open(origin + '/code?pair=window', '_blank', 'popup,width=680,height=760');
     if (!peer) {
       setPopupError(true);
       return;

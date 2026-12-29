@@ -1,42 +1,18 @@
 // Operator provisioning only. Never fetch policy during a debugging session.
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, realpath, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { basename, dirname, join, parse, sep } from 'node:path';
+import { lstat, open, stat, writeFile } from 'node:fs/promises';
 
 const upstream =
   'https://raw.githubusercontent.com/moby/profiles/4b8214fc4971e06172938a1f1554ccff6647ee80/seccomp/default.json';
 const digest = '6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6';
 
-// Operators choose the directory. Require an existing, canonical parent
-// and a single filename. Never follow an output link or overwrite a policy.
-async function policyPath(input: string, output: boolean) {
-  const name = basename(input);
-  const path = input.slice(parse(input).root.length);
-  if (
-    !name ||
-    name === '.' ||
-    path.includes(':') ||
-    path.split(/[\\/]/).includes('..') ||
-    /[\\/]$/.test(input) ||
-    Array.from(input).some((ch) => ch.charCodeAt(0) < 32)
-  ) {
-    throw new Error('Expected a profile file path without traversal');
-  }
-  const parent = await realpath(dirname(input));
-  if (output && process.platform !== 'win32' && ((await stat(parent)).mode & 0o002)) {
-    throw new Error('Use a private directory to store the profile');
-  }
-  return join(parent, name);
-}
+// Run in the operator's private provisioning directory. No path supplied
+// by a task or a command-line argument ever reaches the filesystem.
+const target = 'gaia-chromium.json';
 
-async function localProfile(input: string, destination: string) {
-  const file = await policyPath(input, false);
-  const roots = [dirname(destination), await realpath(process.cwd()), await realpath(homedir())];
-  if (!roots.some((root) => dirname(root) !== root && file.startsWith(root + sep))) {
-    throw new Error('Read the offline profile from the output directory, your home or the working directory.');
-  }
+async function localProfile() {
+  const file = 'moby.json';
   const info = await lstat(file);
   if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('Expected a regular Moby profile');
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -58,11 +34,15 @@ async function localProfile(input: string, destination: string) {
   }
 }
 
-const [, , destination, local] = process.argv;
-if (!destination) throw new Error('Usage: node --import tsx profile.ts OUTPUT [PATH_TO_MOBY_DEFAULT_JSON]');
-const target = await policyPath(destination, true);
-const data = local
-  ? await localProfile(local, target)
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 1 || args[0] !== '--offline')) {
+  throw new Error('Usage: node profile.ts [--offline]');
+}
+if (process.platform !== 'win32' && ((await stat('.')).mode & 0o022)) {
+  throw new Error('Run in a private directory that only the operator can write to');
+}
+const data = args.length
+  ? await localProfile()
   : Buffer.from(await (await fetch(upstream, { signal: AbortSignal.timeout(15000) })).arrayBuffer());
 if (createHash('sha256').update(data).digest('hex') !== digest) {
   throw new Error('Unexpected Moby seccomp profile. Check the source and version.');

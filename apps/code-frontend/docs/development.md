@@ -9,6 +9,7 @@ Start with the [local setup](../README.md#run-locally). Run commands from the Fr
 | `GAIA_CODE_UPSTREAM` | [Vite](../vite.config.ts) at startup | Backend origin for the development proxy. Supply the scheme and host with an optional port, without `/api/v1`. |
 | `VITE_GAIA_ASSISTANT_ORIGIN` | [Access page](../src/pages/Access.tsx) at build time | Trusted Assistant origin for the optional sign-in window. A one-time pairing code also works. |
 | `VITE_GAIA_CODE_CHROME_EXTENSION_ID` | [Chrome setup](../src/browser/shared/chrome.ts) at build time | Leave unset for the official listing. An override changes the install link only. Register the installed ID on the paired desktop separately. |
+| `CODE_ASSISTANT_ORIGIN` | Container startup | Optional Assistant origin. Use HTTPS or loopback HTTP. Overrides the build value. Set the corresponding Code origin on Assistant. |
 | `CODE_API_ORIGIN` | [Nginx](../code.conf.template) at container startup | Upstream API origin. The image defaults to `http://backend:3001`. |
 
 Vite exposes `VITE_` values to the browser. Keep bridge keys and server credentials out of the build. Set the proxy target only to a server you trust with pairing requests. Both development and production forward `/api/v1/code/` and strip browser cookies from proxied requests.
@@ -29,7 +30,7 @@ Vite exposes `VITE_` values to the browser. Keep bridge keys and server credenti
 ```sh
 yarn workspace @gaia-framework/code-frontend lint
 yarn workspace @gaia-framework/code-frontend test
-node --import tsx --test packages/code-preview-client/test/codeClient.test.ts
+node --import tsx --test "packages/code-preview-client/test/*.test.ts"
 yarn workspace @gaia-framework/code-frontend build
 ```
 
@@ -45,5 +46,7 @@ Build with the repository root as the Docker context. Pass optional `VITE_` sett
 docker build -f apps/code-frontend/Dockerfile -t gaia-code-web .
 docker run --rm -p 127.0.0.1:8080:8080 -e CODE_API_ORIGIN=https://gaia.example.org gaia-code-web
 ```
+
+For popup pairing across origins, configure the exact trusted origin on each side. Serve the Assistant pairing window at `/code?pair=window` with its opener intact. The browser checks the origin, opener and request state, and the user approves before a pairing code is returned. A manual one-time code also works when popups are unavailable.
 
 Replace the example backend before running. Serve through HTTPS outside local development. Keep the [Nginx template](../code.conf.template) API path restrictions, response streaming and cookie isolation if you supply a different reverse proxy.

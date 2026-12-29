@@ -18,6 +18,13 @@ map $android_return_referrer_policy $frontend_cache_control {
     no-referrer "no-store";
 }
 
+# Only the explicit Code pairing popup needs a cross-origin opener. The
+# Assistant checks the configured origin and window before asking for consent.
+map $request_uri $frontend_opener_policy {
+    default "same-origin-allow-popups";
+    ~^/code\?pair=window$ "unsafe-none";
+}
+
 map $uri $frontend_asset_cache_control {
     default "";
     ~^/assets/ "public, max-age=31536000, immutable";
@@ -46,7 +53,7 @@ server {
     gzip_vary on;
     gzip_types text/css application/javascript application/json application/manifest+json application/xml image/svg+xml;
     add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self'$companion_worker_wasm https://accounts.google.com/gsi/client https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/ https://challenges.cloudflare.com; connect-src 'self' https: wss: https://accounts.google.com/gsi/; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob: https://cdnjs.cloudflare.com" always;
-    add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+    add_header Cross-Origin-Opener-Policy $frontend_opener_policy always;
     add_header Referrer-Policy $android_return_referrer_policy always;
     add_header Cache-Control $frontend_cache_control always;
 

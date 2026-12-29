@@ -189,6 +189,12 @@ async function verifyWebApp(base: string, kind: string, html: string, index: Res
 }
 
 async function verifyFrontendRoutes(base: string, env: Response, index: Response, assets: string[]): Promise<void> {
+  const pairing = await response(`${base}/code?pair=window`);
+  assert.equal(pairing.headers.get('cross-origin-opener-policy'), 'unsafe-none');
+  for (const path of ['/code', '/code?pair=window&extra=1', '/other?pair=window']) {
+    const regular = await response(base + path);
+    assert.equal(regular.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
+  }
   for (const path of ['apple-app-site-association', 'assetlinks.json', 'oauth-authorization-server', 'jwks.json']) {
     const discovery = await response(`${base}/.well-known/${path}`);
     assert.equal((await discovery.json()).url, `/.well-known/${path}`);

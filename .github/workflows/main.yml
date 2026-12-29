@@ -209,6 +209,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: yarn workspace @gaia-framework/backend-core typecheck:tests
 
+      - name: Check Code workspace isolation, debugging and recovery
+        run: |
+          node --test "packages/action-executor-core/dist/**/*.test.js" packages/local-agent/dist/runtime/CodeWorktree.test.js
+          node --test packages/backend-core/test/acceptance/code/storage/partition-drill.test.ts packages/backend-core/test/acceptance/code/CodePilot.test.ts
+
       - name: Run backend unit and integration tests with coverage
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -438,6 +443,10 @@ jobs:
           node-version: '24.23.0'
       - run: corepack enable
       - run: yarn install --immutable --mode=skip-build
+      # The standalone reviewer demo uses the same contracts and tab policy as the host.
+      - run: yarn workspace @gaia-framework/connected-device-protocol build
+      - run: yarn workspace @gaia-framework/workspace-machine-protocol build
+      - run: yarn workspace @gaia-framework/action-executor-core build
       - run: yarn workspace @gaia-framework/backend-core puppeteer browsers install chrome
       - run: yarn workspace @gaia-framework/local-agent-app browser:build
       - run: yarn workspace @gaia-framework/local-agent-app browser:check

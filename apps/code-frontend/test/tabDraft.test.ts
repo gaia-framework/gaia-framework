@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readNote, reviewNoteLimit, writeNote } from '../src/state/reviewNote.ts';
 import { clearTabEdits, hasTabEdit, readEdits, stashEdits, discardTabEdit } from '../src/state/tabDraft.ts';
 
 const context = { scope: 'user', target: 'approved', id: 'task' };
@@ -125,4 +126,29 @@ test('disconnect invalidates writes and in-flight reads and only forgets the Cod
   store.removeItem('gaia-code');
   await assert.rejects(pending);
   assert.equal(store.length, 0);
+});
+
+test('local review notes preserve plain text, migrate existing notes and isolate revisions', () => {
+  const store = tab();
+  store.setItem('code-review/id/abc', 'older note');
+  assert.equal(readNote(store, 'id', 'abc'), 'older note');
+
+  const note = '<button>literal code</button>\n"quoted"';
+  writeNote(store, 'id', 'abc', note);
+  assert.equal(readNote(store, 'id', 'abc'), note);
+  assert.equal(readNote(store, 'id', 'other'), '');
+  assert.equal(store.getItem('code-review/id/abc'), null);
+
+  assert.throws(() => writeNote(store, 'id', 'abc', 'x'.repeat(reviewNoteLimit + 1)), RangeError);
+  assert.equal(readNote(store, 'id', 'abc'), note);
+  writeNote(store, 'id', 'abc', '');
+  assert.equal(readNote(store, 'id', 'abc'), '');
+});
+
+test('malformed review data never becomes a draft', () => {
+  const store = tab();
+  for (const value of ['{', '{}', 'null', JSON.stringify('x'.repeat(reviewNoteLimit + 1))]) {
+    store.setItem('code-review-v1/id/abc', value);
+    assert.equal(readNote(store, 'id', 'abc'), '');
+  }
 });

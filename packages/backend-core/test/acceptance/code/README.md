@@ -205,7 +205,7 @@ The Google fixture generates a throwaway signing pair in the test process. Only 
 
 The cross-host drill records a workflow with an accepted task and a dependent step. Recovery checks the original submission ID, advances the next step and verifies both receipts on a fresh volume. The fixture does not launch a real agent. The drill covers database promotion and coordinator fencing. Site routing, quorum and external identity availability require separate infrastructure.
 
-Use two computers with Node 24, Git, the same compiled backend-core and its pg dependencies. Provision a disposable PostgreSQL database accessible over loopback, using authenticated SSH forwarding from the second computer. Keep the database private. Run `cross-host.mjs` from an empty temporary directory on each computer by its absolute path. Each invocation reads one JSON line on standard input with the local loopback `url`, a freshly generated random 32-byte hex `key` and a shared `cluster` of `qa_` followed by 16 lowercase hex digits. Supply the credentials through a pipe. Do not place them in shell arguments or logs.
+Use two computers with Node 24, Git, the same compiled backend-core and its pg dependencies. Provision a disposable PostgreSQL database accessible over loopback, using authenticated SSH forwarding from the second computer. Keep the database private. Run `storage/cross-host.ts` from an empty temporary directory on each computer by its absolute path. Each invocation reads one JSON line on standard input with the local loopback `url`, a freshly generated random 32-byte hex `key` and a shared `cluster` of `qa_` followed by 16 lowercase hex digits. Supply the credentials through a pipe. Do not place them in shell arguments or logs.
 
 1. Run `seed` on A and keep stdin open when it prints READY.
 2. Run `blocked` on B. The second writer must be refused.
@@ -235,7 +235,7 @@ node --test packages/backend-core/test/acceptance/code/storage/partition-drill.t
 node packages/backend-core/test/acceptance/code/storage/terminal-fence.ts
 ```
 
-The optional live drill needs a second trusted Mac running Docker Desktop with amd64 support. Use two test Docker engines with the PostgreSQL 17 images referenced by `two-computer.mjs`. Install Git and Node 24 on both machines. Configure a known SSH host with loopback forwarding in both directions. Run only on approved test machines. The script transfers compiled Code storage modules, PostgreSQL client dependencies and the synthetic test worker. It never uses the configured GAIA database.
+The optional live drill needs a second trusted Mac running Docker Desktop with amd64 support. Use two test Docker engines with the PostgreSQL 17 images referenced by `storage/two-computer.ts`. Install Git and Node 24 on both machines. Configure a known SSH host with loopback forwarding in both directions. Run only on approved test machines. The script transfers compiled Code storage modules, PostgreSQL client dependencies and the synthetic test worker. It never uses the configured GAIA database.
 
 ```powershell
 $env:GAIA_TEST_CODE_SSH_TARGET = 'qa-mac'

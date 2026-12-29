@@ -14,6 +14,28 @@ export function trustedCodeOrigin(value?: string) {
   }
 }
 
+/** Use a same-origin deployment setting if available. Static builds can omit this endpoint. */
+export async function assistantOrigin(buildOrigin: string | undefined, signal: AbortSignal, request = fetch) {
+  const fallback = trustedCodeOrigin(buildOrigin);
+  try {
+    const response = await request('/code-settings.json', {
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) return fallback;
+
+    const data: unknown = await response.json();
+    if (!data || typeof data !== 'object' || !('assistantOrigin' in data)) return fallback;
+    const origin = data.assistantOrigin;
+    if (origin === '') return fallback;
+    return typeof origin === 'string' ? trustedCodeOrigin(origin) : undefined;
+  } catch {
+    return fallback;
+  }
+}
+
 export function accessMessage(event: MessageEvent, peer: Window | null, origin: string, type: string) {
   const data = event.data;
   if (

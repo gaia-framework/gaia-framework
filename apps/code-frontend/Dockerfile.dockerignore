@@ -1,5 +1,6 @@
 # The Code image needs workspace manifests for yarn focus, not other application sources or local credentials.
 **
+!LICENSE
 !package.json
 !yarn.lock
 !.yarn/releases/*.cjs
@@ -14,6 +15,7 @@
 !apps/code-frontend/tsconfig.json
 !apps/code-frontend/vite.config.ts
 !apps/code-frontend/code.conf.template
+!apps/code-frontend/docker/start.sh
 !apps/code-frontend/src/**
 **/.env*
 **/config.local.yaml
