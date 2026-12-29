@@ -4,19 +4,22 @@
 set -euo pipefail
 umask 077
 [[ $# == 2 && $EUID != 0 && "$(uname -s)" == Darwin ]] || exit 64
+source "$(dirname "$0")/volume.sh"
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/gaia-lifecycle.XXXXXXXX")"
 work="$(cd "$work" && pwd -P)"
 mount="$work/volume"
 mkdir "$mount"
+
 cleanup() {
-    if mount | grep -Fq " on $mount ("; then
-        diskutil eject "$mount" || return 1
-    fi
-    # The mount must be empty and detachable before removing scratch data.
+    detach_test_volume "$mount" || return 1
+    # Never recurse into a live or unexpectedly nonempty mount point.
     if [[ -d "$mount" ]]; then rmdir "$mount" || return 1; fi
     rm -rf -- "$work"
 }
-trap cleanup EXIT
+
+trap 'cleanup || exit 1' EXIT
+
 hdiutil create -quiet -size 1g -type SPARSE -fs APFS -volname "GAIA-Disposable" "$work/test.sparseimage"
 hdiutil attach -quiet -nobrowse -mountpoint "$mount" "$work/test.sparseimage"
 diskutil info -plist "$mount" | plutil -extract MountPoint raw - | grep -Fxq "$mount"

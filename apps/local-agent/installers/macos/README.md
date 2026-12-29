@@ -44,7 +44,7 @@ Build two increasing versions in separate files, then run the following as an or
 bash installers/macos/test/test-payloads.sh /tmp/Agent-0.2.0.pkg /tmp/Agent-0.2.1.pkg
 ```
 
-The test creates a temporary APFS sparse image, verifies each expanded app and embedded runtime, checks the replacement, forces a version mismatch, restores the baseline and removes the app from its test location. Independent state and sibling data must survive. The image is ejected on exit. This does not register a package receipt, install a service, enable automatic rollback or verify Gatekeeper trust. Separately qualify the real Installer on a clean disposable Mac with the release identities.
+The test creates a temporary APFS sparse image, verifies each expanded app and embedded runtime, checks the replacement, forces a version mismatch, restores the baseline and removes the app from its test location. Independent state and sibling data must survive. Cleanup retries a busy image for up to 15 seconds of backoff. If it cannot confirm the volume is detached, the rehearsal fails and keeps the scratch directory. This does not register a package receipt, install a service, enable automatic rollback or verify Gatekeeper trust. Separately qualify the real Installer on a clean disposable Mac with the release identities.
 
 ## User control
 
