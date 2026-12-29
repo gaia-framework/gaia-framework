@@ -211,7 +211,7 @@ export const Sidebar: React.FC = () => {
           }}
         />
 
-        {code && <SimpleSection title="Code preview" icon={<CodeIcon className="section-icon" />}
+        {code && <SimpleSection title="Code" icon={<CodeIcon className="section-icon" />}
           isActive={location.pathname === '/code'} onClick={() => { navigate('/code'); finishNavigation(); }} />}
 
         <SimpleSection

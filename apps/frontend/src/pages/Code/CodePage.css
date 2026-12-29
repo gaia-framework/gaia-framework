@@ -54,7 +54,7 @@
   --bs-secondary-bg: var(--shell-hover, ButtonFace);
   --bs-border-color: var(--shell-border-strong, ButtonBorder);
   display: grid;
-  grid-template-columns: minmax(13rem, 19rem) minmax(0, 1fr);
+  grid-template-columns: minmax(16rem, 22%) minmax(0, 1fr);
   gap: 1.25rem;
 }
 .code-grid section,
@@ -90,16 +90,6 @@
   background: var(--bs-secondary-bg);
   border-color: var(--bs-border-color);
 }
-@media (max-width: 760px) {
-  .code-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .code-grid > div {
-    max-height: 35dvh;
-    overflow: auto;
-  }
-}
-
 html[data-gaia-theme="dark"] .code-modal .btn-close {
   filter: invert(1) grayscale(100%) brightness(1.8);
 }
@@ -169,19 +159,11 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   background: var(--bs-secondary-bg);
   color: var(--bs-body-color);
 }
+.code-page .workspace-page-body,
 .code-sheet {
   container-type: inline-size;
 }
 
-@container (max-width:680px) {
-  .code-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .code-grid > div {
-    max-height: 27dvh;
-    overflow: auto;
-  }
-}
 @media (max-width: 600px) {
   .code-shortcut button {
     flex-wrap: wrap;
@@ -240,17 +222,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
 .code-group > .code-row small:last-child {
   font-size: 0.75rem;
 }
-.code-grid > div:first-child {
-  overflow-y: auto;
-  max-height: 72dvh;
-  padding-inline-end: 0.5rem;
-  scrollbar-gutter: stable;
-}
-@media (max-width: 760px) {
-  .code-grid > div:first-child {
-    max-height: 35dvh;
-  }
-}
 .code-grid .btn-outline-secondary {
   --bs-btn-color: var(--shell-text, CanvasText);
   --bs-btn-border-color: var(--shell-border-strong, ButtonBorder);
@@ -279,11 +250,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
 }
 .code-grid .code-row {
   grid-template-columns: minmax(0, 1fr);
-}
-@container (max-width:680px) {
-  .code-grid > div:first-child {
-    max-height: 28dvh;
-  }
 }
 .code-sheet.offcanvas,
 .code-modal.modal {

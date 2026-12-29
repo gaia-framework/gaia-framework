@@ -315,7 +315,7 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
             </>
           )}
           <p>
-            {origin ? 'Or use a pairing code. ' : ''}In GAIA, open Code and choose <b>Pair GAIA Code</b>.
+            {origin ? 'Or use a pairing code. ' : ''}In GAIA Assistant on the web, open <b>Code → Devices</b> and choose <b>Pair GAIA Code</b>.
             Enter the one-time code to access your approved repositories.
           </p>
           <label htmlFor="pair">Pairing code</label>

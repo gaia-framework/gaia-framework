@@ -1,7 +1,13 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { Button } from 'react-bootstrap';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
-import { occurrenceKeys, TurnActivity, TurnText, useTurnPages, useScrollRegion } from '@gaia-framework/code-preview-client/react';
+import {
+  occurrenceKeys,
+  TurnActivity,
+  TurnText,
+  useTurnPages,
+  useScrollRegion,
+} from '@gaia-framework/code-preview-client/react';
 
 export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selected: CodeSession }>) {
   const viewport = useRef<HTMLElement>(null);
@@ -26,6 +32,7 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
 
   return (
     <section
+      className="code-timeline"
       aria-label="Task conversation"
       aria-busy={pages.loading}
       ref={attachViewport}
@@ -42,7 +49,13 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
           key={selected.id + ':' + (start + i)}
           open={latest && i === turns.length - 1}
         >
-          <summary>{latest && i === turns.length - 1 ? 'Current turn' : turn.prompt.slice(0, 80)}</summary>
+          <summary>
+            {latest && i === turns.length - 1
+              ? 'Current turn'
+              : turn.prompt.length > 80
+                ? turn.prompt.slice(0, 80) + '…'
+                : turn.prompt}
+          </summary>
           <p>{turn.prompt}</p>
           <TurnActivity
             api={api}

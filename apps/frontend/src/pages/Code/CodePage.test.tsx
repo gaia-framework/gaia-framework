@@ -1,4 +1,5 @@
-import { PairCode, ReviewActions } from './review/ReviewActions';
+import { PairCode } from './access/PairCode';
+import { ReviewActions } from './review/ReviewActions';
 import { config } from '../../config/config';
 import { latestCodeDraft } from './conversation/codeDraft';
 import { Sessions } from './navigation/Sessions';
@@ -713,6 +714,24 @@ test('starts a task, recovers the returned session and stops by version', async 
   expect(calls).toEqual(['/code/sessions', '/code/sessions/c/stop']);
 });
 
+test('keeps new instructions and follow-ups separate when switching tasks', async () => {
+  const task = { ...row, state: 'review', historyStart: 0, historyTotal: 1, history: [{ prompt: 'Previous request' }] };
+  const api = new CodeClient({
+    request: async (path) => Response.json(
+      path.endsWith('/sessions') ? { sessions: [row] } : task,
+    ),
+  });
+  render(<SessionManager api={api} caps={caps} />);
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'New instructions' } });
+  fireEvent.click(await screen.findByText(row.title));
+  fireEvent.change(await screen.findByLabelText('Follow-up'), { target: { value: 'Another check' } });
+  fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+  expect(screen.queryByRole('region', { name: 'Task conversation' })).toBeNull();
+  expect(screen.getByLabelText('Task')).toHaveValue('New instructions');
+  fireEvent.click(screen.getByRole('button', { name: /Timezone task/ }));
+  expect(await screen.findByLabelText('Follow-up')).toHaveValue('Another check');
+});
+
 test('only reviewable sessions offer follow-up and uncertain requests retain their retry ID', async () => {
   const turn = vi.fn().mockResolvedValue({ ...row, version: 3 });
   turn.mockRejectedValueOnce(new Error('offline'));
@@ -878,11 +897,25 @@ test('keeps a manual request identity after closing the chat panel during an unc
   expect(screen.getByText('Start task')).toBeDisabled();
 });
 
+test('opening the device list clears any unissued desktop grant', async () => {
+  const request = vi.fn(async () => Response.json({ devices: [] }));
+  render(<PairCode api={new CodeClient({ request })} computers={['QA Desktop']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Devices' }));
+  const label = 'Desktop access for this pairing';
+  fireEvent.change(screen.getByLabelText(label), { target: { value: 'QA Desktop' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Paired sessions' }));
+  await screen.findByText('No active pairings.');
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(''));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 test('only extends one manual pairing to a Computer after explicit selection', async () => {
   const request = vi.fn(async (_url: string, _init?: RequestInit) =>
     Response.json({ code: 'fixture', expiresAt: new Date(Date.now() + 60000).toISOString() }),
   );
   render(<PairCode api={new CodeClient({ request })} computers={['QA Desktop']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Devices' }));
   const selector = screen.getByLabelText('Desktop access for this pairing') as HTMLSelectElement;
   expect(selector.value).toBe('');
   fireEvent.change(selector, { target: { value: 'QA Desktop' } });
@@ -891,7 +924,7 @@ test('only extends one manual pairing to a Computer after explicit selection', a
   await screen.findByLabelText('Pairing code');
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ computerId: 'QA Desktop' });
   fireEvent.click(screen.getByText('Done'));
-  await waitFor(() => expect(selector.value).toBe(''));
+  await waitFor(() => expect(screen.getByLabelText('Desktop access for this pairing')).toHaveValue(''));
   expect(screen.getByRole('button', { name: 'Pair GAIA Code' })).toBeTruthy();
 });
 
@@ -903,6 +936,7 @@ test('pairing shows the configured API address and an unshared one-time code onl
     }),
   );
   render(<PairCode api={new CodeClient({ request })} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Devices' }));
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Pair GAIA Code' }));
   expect(((await screen.findByLabelText('Server address')) as HTMLTextAreaElement).value).toBe(
@@ -965,6 +999,7 @@ test.each([
 test('an old login cannot generate a code and is given a specific recovery action', async () => {
   const request = vi.fn(async () => Response.json({ reason: 'recent_login' }, { status: 403 }));
   render(<PairCode api={new CodeClient({ request })} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Devices' }));
   fireEvent.click(screen.getByRole('button', { name: 'Pair GAIA Code' }));
   expect(await screen.findByText(/requires a recent sign-in/)).toBeTruthy();
   expect(screen.queryByLabelText('Pairing code')).toBeNull();

@@ -11,11 +11,12 @@ import {
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './access/AuthorizeCode';
-import { Sessions } from './navigation/Sessions';
+import { sessionBranch, Sessions } from './navigation/Sessions';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
-import { PairCode, ReviewActions } from './review/ReviewActions';
+import { PairCode } from './access/PairCode';
+import { ReviewActions } from './review/ReviewActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeCapabilities,
@@ -26,13 +27,26 @@ import type {
   Organization,
 } from '@gaia-framework/code-preview-client';
 import { Button, Form, Alert } from 'react-bootstrap';
-import { FiArrowUp, FiCode, FiGitBranch, FiLock, FiPlay, FiSquare } from 'react-icons/fi';
+import {
+  FiArrowUp,
+  FiClock,
+  FiCode,
+  FiExternalLink,
+  FiGitBranch,
+  FiList,
+  FiLock,
+  FiPlay,
+  FiPlus,
+  FiRefreshCw,
+  FiSquare,
+} from 'react-icons/fi';
 import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useServices } from '../../hooks/useServices';
 import { useTheme } from '../../hooks/useTheme';
 import { useCodeAccess } from './access/useCodeCapabilities';
 import './CodePage.css';
+import './navigation/TaskWorkspace.css';
 
 export default function CodePage() {
   const { currentUser } = useAuth();
@@ -41,17 +55,13 @@ export default function CodePage() {
   const { caps, loading, failed, message, retry } = useCodeAccess();
   const unavailable = failed
     ? 'Couldn’t reach GAIA Code. Retrying…'
-    : message ?? 'Code sessions are unavailable for this account.';
+    : (message ?? 'Code sessions are unavailable for this account.');
   return (
     <main className="workspace-page-scroll code-page" data-bs-theme={theme}>
       <div className="workspace-page-body">
-        <WorkspacePageHeader
-          title="Code"
-          icon={<FiCode />}
-          description="Delegate a task and review changes on an approved checkout."
-        />
+        {(!caps || !currentUser || !codeService) && <WorkspacePageHeader title="Code" icon={<FiCode />} />}
         {caps?.canPair && codeService && currentUser && (
-          <AuthorizeCode key={currentUser.id} api={codeService} />
+          <AuthorizeCode key={'authorization:' + currentUser.id} api={codeService} />
         )}
         {caps && codeService && currentUser ? (
           <SessionManager
@@ -86,7 +96,13 @@ function compactionLabel(state: string) {
   return state === 'compacted' ? 'Context automatically compacted' : 'Context compaction was interrupted';
 }
 
-function SessionDetails({ selected, api, caps, origin, onUpdate }: Readonly<{
+function SessionDetails({
+  selected,
+  api,
+  caps,
+  origin,
+  onUpdate,
+}: Readonly<{
   selected: CodeSession;
   api: CodeClient;
   caps: CodeCapabilities;
@@ -107,25 +123,31 @@ function SessionDetails({ selected, api, caps, origin, onUpdate }: Readonly<{
             target="_blank"
             rel="noopener noreferrer"
           >
-            Open in GAIA Code
+            Open in GAIA Code <FiExternalLink aria-hidden="true" />
           </a>
         )}
       </div>
-      <p className="session-location">
-        {selected.repository} / {selected.branch} · {selected.host}
-      </p>
-      <output className="d-block mb-3">
-        {selected.state}{!selected.history?.length && ' · ' + selected.model}
-      </output>
-      {selected.compaction && !selected.history?.some((turn) =>
-        turn.activity?.entries.some((entry) => entry.kind === 'compaction' && entry.at === selected.compaction?.at)
-      ) && (
-        <output className="small text-body-secondary">
-          {compactionLabel(selected.compaction.state)}
+      <div className="code-metadata">
+        <output className="code-state" data-state={selected.state}>
+          {selected.state}
+          {!selected.history?.length && ' · ' + selected.model}
         </output>
-      )}
+        <span>{selected.repository}</span>
+        <span className="session-location" title={selected.branch}>
+          <FiGitBranch aria-hidden="true" /> {sessionBranch(selected.branch)}
+        </span>
+        <span>{selected.host}</span>
+      </div>
+      {selected.compaction &&
+        !selected.history?.some((turn) =>
+          turn.activity?.entries.some(
+            (entry) => entry.kind === 'compaction' && entry.at === selected.compaction?.at,
+          ),
+        ) && (
+          <output className="small text-body-secondary">{compactionLabel(selected.compaction.state)}</output>
+        )}
       <TaskRequests
-        key={selected.id}
+        key={'requests:' + selected.id}
         id={selected.id}
         api={api}
         approval={caps.toolApprovals ? selected.approval : undefined}
@@ -133,17 +155,18 @@ function SessionDetails({ selected, api, caps, origin, onUpdate }: Readonly<{
         refresh={() => onUpdate()}
       />
       {caps.ci && selected.github && selected.pushed && (
-        <Checks key={selected.id + selected.pushed} api={api} session={selected} />
+        <Checks key={'checks:' + selected.id + ':' + selected.pushed} api={api} session={selected} />
       )}
       {!origin && caps.statusTools && caps.ci && selected.github && selected.pushed && (
         <CodeMonitor
           caps={caps}
-          key={selected.id + selected.pushed}
+          key={'monitor:' + selected.id + ':' + selected.pushed}
           source={{ sessionId: selected.id, publishedSha: selected.pushed }}
         />
       )}
-      <CodeHistory key={selected.id} selected={selected} api={api} />
-      {selected.message && selected.message !== selected.history?.at(-1)?.summary &&
+      <CodeHistory key={'history:' + selected.id} selected={selected} api={api} />
+      {selected.message &&
+        selected.message !== selected.history?.at(-1)?.summary &&
         selected.history?.at(-1)?.activity?.status !== 'running' && <p>{selected.message}</p>}
       {selected.queuedPrompt && (
         <Alert variant="info">
@@ -184,7 +207,7 @@ function SessionDetails({ selected, api, caps, origin, onUpdate }: Readonly<{
         </>
       )}
       <ReviewActions
-        key={selected.id}
+        key={'review:' + selected.id}
         api={api}
         caps={caps}
         session={selected}
@@ -209,7 +232,12 @@ function useTurnOptions(caps: CodeCapabilities, selected?: CodeSession, selectio
   return { override, settings, usage, showModel, turnModel, reasoning, setChoice };
 }
 
-function TargetField({ caps, target, busy, setTarget }: Readonly<{
+function TargetField({
+  caps,
+  target,
+  busy,
+  setTarget,
+}: Readonly<{
   caps: CodeCapabilities;
   target: string;
   busy: boolean;
@@ -227,11 +255,7 @@ function TargetField({ caps, target, busy, setTarget }: Readonly<{
         onChange={(e) => setTarget(e.target.value)}
         disabled={busy}
         aria-label="Repository"
-        title={
-          destination
-            ? [destination.name, destination.host, destination.branch].join(' · ')
-            : undefined
-        }
+        title={destination ? [destination.name, destination.host, destination.branch].join(' · ') : undefined}
         aria-describedby={destination ? 'code-destination' : undefined}
       >
         {!target && (
@@ -243,8 +267,7 @@ function TargetField({ caps, target, busy, setTarget }: Readonly<{
           <option key={item.id} value={item.id}>
             {item.name} · {item.host}
             {caps.targets.some(
-              (other) =>
-                other.id !== item.id && other.host === item.host && other.name === item.name,
+              (other) => other.id !== item.id && other.host === item.host && other.name === item.name,
             )
               ? ' / ' + item.branch
               : ''}
@@ -260,7 +283,15 @@ function TargetField({ caps, target, busy, setTarget }: Readonly<{
   );
 }
 
-function TaskInput({ draft, singleForm, selection, queueable, busy, prompt, setPrompt }: Readonly<{
+function TaskInput({
+  draft,
+  singleForm,
+  selection,
+  queueable,
+  busy,
+  prompt,
+  setPrompt,
+}: Readonly<{
   draft: boolean;
   singleForm: boolean;
   selection?: string;
@@ -275,7 +306,7 @@ function TaskInput({ draft, singleForm, selection, queueable, busy, prompt, setP
     : 'Describe what you want to change, investigate or test…';
   return (
     <>
-      <Form.Label htmlFor="code-request" className="mt-2 mb-0">
+      <Form.Label htmlFor="code-request" className="mb-0">
         {selection ? 'Follow-up' : 'Task'}
       </Form.Label>
       <Form.Control
@@ -292,7 +323,12 @@ function TaskInput({ draft, singleForm, selection, queueable, busy, prompt, setP
   );
 }
 
-function SubmitTask({ selection, queueable, origin, disabled }: Readonly<{
+function SubmitTask({
+  selection,
+  queueable,
+  origin,
+  disabled,
+}: Readonly<{
   selection?: string;
   queueable: boolean;
   origin?: string;
@@ -331,7 +367,12 @@ function useTaskInputs(caps: CodeCapabilities, draft?: CodeDraft, initial?: stri
   return { prompt, setPrompt, model, setModel, target, setTarget };
 }
 
-function taskAvailability(caps: CodeCapabilities, target: string, selection?: string, selected?: CodeSession) {
+function taskAvailability(
+  caps: CodeCapabilities,
+  target: string,
+  selection?: string,
+  selected?: CodeSession,
+) {
   const queueable = selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
   const canContinue = queueable || !!(selected && ['review', 'failed', 'stopped'].includes(selected.state));
   const canSend = selection ? canContinue : caps.canCreate && !!target;
@@ -364,13 +405,21 @@ export function SessionManager({
   request?: { current: CodeRequest | null };
   onSelection?: (id?: string) => void;
 }>) {
+  const [tasksOpen, setTasksOpen] = useState(false);
+  // Keep drafts out of persistent storage and scoped to the mounted account.
+  const drafts = useRef(new Map<string | undefined, string>());
   const [routines, setRoutines] = useState(false);
   const [org, setOrg] = useState<Organization>();
   const [list, setList] = useState<CodeSummary[]>([]);
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
   const [pendingDraft, setPendingDraft] = useState(draft);
-  const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(caps, draft, initial, manual);
+  const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(
+    caps,
+    draft,
+    initial,
+    manual,
+  );
   // Preserve edits while the sheet is closed without putting source text in browser storage.
   useEffect(() => {
     if (pendingDraft) onDraftChange?.({ id: pendingDraft.id, task: prompt, targetId: target, model });
@@ -453,7 +502,10 @@ export function SessionManager({
   }, [selection, api, receive, reload, origin, caps.projects]);
 
   function select(id?: string) {
-    if (id && id === selection) return;
+    setTasksOpen(false);
+    if (id === selection) return;
+    if (prompt && !origin) drafts.current.set(selection, prompt);
+    else drafts.current.delete(selection);
     latest.current = undefined;
     setDetail(undefined);
     setChoice(undefined);
@@ -461,7 +513,8 @@ export function SessionManager({
     onSelection?.(id);
     onManualChange?.();
     setPendingDraft(undefined);
-    setPrompt('');
+    setPrompt(drafts.current.get(id) ?? '');
+    drafts.current.delete(id);
     setNotice('');
     operation.current = null;
   }
@@ -482,9 +535,14 @@ export function SessionManager({
     else url.searchParams.delete('session');
     history.replaceState(history.state, '', url);
   }, [origin, selection]);
-  const { override, settings, usage, showModel, turnModel, reasoning, setChoice } =
-    useTurnOptions(caps, selected, selection, model);
-  const singleForm = !!pendingDraft || !!(origin && caps.canCreate && !list.length && !selection && !connection);
+  const { override, settings, usage, showModel, turnModel, reasoning, setChoice } = useTurnOptions(
+    caps,
+    selected,
+    selection,
+    model,
+  );
+  const singleForm =
+    !!pendingDraft || !!(origin && caps.canCreate && !list.length && !selection && !connection);
   const { queueable, canContinue, canSend, canStop } = taskAvailability(caps, target, selection, selected);
 
   function dispatch(requestId: string, stop: boolean) {
@@ -499,7 +557,16 @@ export function SessionManager({
   }
 
   function requestFor(stop: boolean) {
-    const key = JSON.stringify([selection, selected?.version, target, model, override, settings, prompt, stop]);
+    const key = JSON.stringify([
+      selection,
+      selected?.version,
+      target,
+      model,
+      override,
+      settings,
+      prompt,
+      stop,
+    ]);
     if (operation.current?.key !== key) {
       const requestId = pendingDraft && !selection ? 'draft-' + pendingDraft.id : crypto.randomUUID();
       operation.current = { key, requestId };
@@ -520,6 +587,7 @@ export function SessionManager({
         onSubmitted?.(pendingDraft.id);
         setPendingDraft(undefined);
       }
+      setTasksOpen(false);
       setSelection(value.id);
       onSelection?.(value.id);
       if (!selected && !pendingDraft) onManualChange?.();
@@ -551,6 +619,24 @@ export function SessionManager({
 
   return (
     <>
+      {!origin && (
+        <WorkspacePageHeader
+          title="Code"
+          icon={<FiCode />}
+          description="Start tasks, review changes and manage connected devices."
+        >
+          {caps.routines && (
+            <Button
+              variant="outline-secondary"
+              disabled={busy || !!prompt.trim()}
+              onClick={() => setRoutines(true)}
+            >
+              <FiClock aria-hidden="true" /> Routines
+            </Button>
+          )}
+          {caps.canPair && <PairCode api={api} computers={caps.pairingComputers} />}
+        </WorkspacePageHeader>
+      )}
       {connection && (
         <Alert role="status" variant="warning">
           {connection}
@@ -573,38 +659,44 @@ export function SessionManager({
       )}
       <div className={singleForm ? 'code-grid code-draft' : 'code-grid'}>
         {!singleForm && (
-          <div>
-            <div className="d-flex flex-wrap gap-2 mb-3 code-toolbar">
-              {caps.canPair && !origin && <PairCode api={api} computers={caps.pairingComputers} />}
-              {caps.routines && !origin && (
-                <Button
-                  variant="outline-secondary"
-                  disabled={busy || !!prompt.trim()}
-                  onClick={() => setRoutines(true)}
-                >
-                  Routines
-                </Button>
-              )}
-              {caps.canCreate && (
-                <Button disabled={busy} onClick={() => select()}>
-                  New task
-                </Button>
-              )}
+          <div className="code-navigation" data-open={tasksOpen}>
+            <div className="code-toolbar">
+              <h2>Tasks</h2>
+              <Button
+                className="code-mobile-tasks"
+                variant="outline-secondary"
+                aria-expanded={tasksOpen}
+                onClick={() => setTasksOpen(!tasksOpen)}
+              >
+                <FiList aria-hidden="true" /> Tasks
+              </Button>
               <Button
                 disabled={busy}
+                className="code-refresh"
                 variant="outline-secondary"
+                title="Refresh"
+                aria-label="Refresh"
                 onClick={() => {
                   setNotice('');
                   setReload((n) => n + 1);
                 }}
               >
-                Refresh
+                <FiRefreshCw aria-hidden="true" />
               </Button>
+              {caps.canCreate && (
+                <Button disabled={busy} onClick={() => select()}>
+                  <FiPlus aria-hidden="true" /> New task
+                </Button>
+              )}
             </div>
-            <Sessions list={list} org={org} selection={selection} busy={busy} select={select} />
+            <div className="code-task-browser">
+              <Sessions list={list} org={org} selection={selection} busy={busy} select={select} />
+            </div>
           </div>
         )}
-        <section aria-label="Task details">
+        <section aria-label="Task details" className="code-workspace">
+          {!selection && caps.canCreate && !origin && <h2>New task</h2>}
+          {selection && !selected && !connection && <output>Loading task…</output>}
           {selected && (
             <>
               <SessionDetails
@@ -634,7 +726,7 @@ export function SessionManager({
           {!selection && !caps.canCreate && <p>Choose a task to see its changes and checks.</p>}
           {(selection ? canContinue : caps.canCreate) && (
             <Form
-              className="d-grid gap-2"
+              className="code-task-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void submit();
@@ -647,46 +739,46 @@ export function SessionManager({
                 </p>
               )}
               <div className="code-target-fields">
-                {!selection && (
-                  <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />
-                )}
-                {(showModel || reasoning.available) && (
-                  <div className="code-turn-options">
-                    <ModelPicker
-                      models={showModel && caps.models ? caps.models : [turnModel]}
-                      model={turnModel}
-                      disabled={busy}
-                      reasoning={reasoning}
-                      onModel={(value) =>
-                        selected ? setChoice({ id: selected.id, model: value }) : setModel(value)
-                      }
-                    />
-                  </div>
-                )}
+                {!selection && <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />}
               </div>
-              <TaskInput
-                draft={!!pendingDraft}
-                singleForm={singleForm}
-                selection={selection}
-                queueable={queueable}
-                busy={busy}
-                prompt={prompt}
-                setPrompt={setPrompt}
-              />
-              <div className="code-submit">
-                <ContextMeter usage={usage} />
-                {origin && !selection && (
-                  <span className="code-privacy text-body-secondary">
-                    <FiLock aria-hidden="true" />
-                    Only task instructions are shared from this chat.
-                  </span>
-                )}
-                <SubmitTask
+              <div className="code-composer">
+                <TaskInput
+                  draft={!!pendingDraft}
+                  singleForm={singleForm}
                   selection={selection}
                   queueable={queueable}
-                  origin={origin}
-                  disabled={busy || !prompt.trim() || !canSend}
+                  busy={busy}
+                  prompt={prompt}
+                  setPrompt={setPrompt}
                 />
+                <div className="code-submit">
+                  {(showModel || reasoning.available) && (
+                    <div className="code-turn-options">
+                      <ModelPicker
+                        models={showModel && caps.models ? caps.models : [turnModel]}
+                        model={turnModel}
+                        disabled={busy}
+                        reasoning={reasoning}
+                        onModel={(value) =>
+                          selected ? setChoice({ id: selected.id, model: value }) : setModel(value)
+                        }
+                      />
+                    </div>
+                  )}
+                  <ContextMeter usage={usage} />
+                  {origin && !selection && (
+                    <span className="code-privacy text-body-secondary">
+                      <FiLock aria-hidden="true" />
+                      Only task instructions are shared from this chat.
+                    </span>
+                  )}
+                  <SubmitTask
+                    selection={selection}
+                    queueable={queueable}
+                    origin={origin}
+                    disabled={busy || !prompt.trim() || !canSend}
+                  />
+                </div>
               </div>
             </Form>
           )}

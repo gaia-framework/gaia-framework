@@ -1,5 +1,4 @@
 import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
-import { PairingDialog } from '../access/PairingDialog';
 import { actionHint } from '../access/codeAccessMessage';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
@@ -10,158 +9,6 @@ import {
   type CodeCapabilities,
   type CodeSession,
 } from '@gaia-framework/code-preview-client';
-
-function CodeSessions({ api, close }: Readonly<{ api: CodeClient; close: () => void }>) {
-  const [sessions, setSessions] = useState<{ id: string; expiresAt: string }[]>([]);
-  const [selected, setSelected] = useState<string>();
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let current = true;
-    api
-      .pairedSessions()
-      .then((data) => {
-        if (current) setSessions(data.devices);
-      })
-      .catch(() => {
-        if (current) setError(true);
-      })
-      .finally(() => {
-        if (current) setBusy(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [api]);
-  async function disconnect() {
-    if (!selected || busy) return;
-    setBusy(true);
-    setError(false);
-    try {
-      setSessions((await api.pairedSessions(selected)).devices);
-      setSelected(undefined);
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal className="code-modal" show onHide={close} centered scrollable>
-      <Modal.Header closeButton>
-        <Modal.Title>Paired Code sessions</Modal.Title>
-      </Modal.Header>
-      <Modal.Body>
-        <p>Disconnect a session to block its next request. Work already running will continue.</p>
-        {error && <Alert variant="warning">Couldn’t update sessions. Reopen this list to refresh it.</Alert>}
-        {busy && <output className="d-block">Updating sessions…</output>}
-        {!busy && !error && !sessions.length && <p>No active pairings.</p>}
-        {sessions.map((item) => (
-          <div
-            className="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 border-top"
-            key={item.id}
-          >
-            <div>
-              <strong>Session {item.id.slice(0, 8)}</strong>
-              <div className="small text-body-secondary">
-                Expires {new Date(item.expiresAt).toLocaleString()}
-              </div>
-            </div>
-            {selected === item.id ? (
-              <div className="d-flex gap-2">
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  variant="outline-secondary"
-                  onClick={() => setSelected(undefined)}
-                >
-                  Cancel
-                </Button>
-                <Button size="sm" disabled={busy} variant="danger" onClick={disconnect}>
-                  Confirm disconnect
-                </Button>
-              </div>
-            ) : (
-              <Button
-                size="sm"
-                disabled={busy}
-                variant="outline-secondary"
-                aria-label={'Disconnect session ' + item.id.slice(0, 8)}
-                onClick={() => setSelected(item.id)}
-              >
-                Disconnect
-              </Button>
-            )}
-          </div>
-        ))}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button onClick={close}>Done</Button>
-      </Modal.Footer>
-    </Modal>
-  );
-}
-
-export function PairCode({ api, computers = [] }: Readonly<{ api: CodeClient; computers?: string[] }>) {
-  const [selected, setSelected] = useState('');
-  const desktop = computers.includes(selected) ? selected : '';
-  const [pair, setPair] = useState<Awaited<ReturnType<CodeClient['pair']>>>();
-  const [creating, setCreating] = useState(false);
-  const [manage, setManage] = useState(false);
-  const [error, setError] = useState('');
-  return (
-    <>
-      {computers.length > 0 && (
-        <div className="w-100">
-          <Form.Label htmlFor="code-pairing-computer">Desktop access for this pairing</Form.Label>
-          <Form.Select
-            id="code-pairing-computer"
-            value={desktop}
-            disabled={creating}
-            onChange={(event) => setSelected(event.target.value)}
-            aria-describedby={desktop ? 'code-desktop-notice' : undefined}
-          >
-            <option value="">No desktop access</option>
-            {computers.map((id) => <option key={id} value={id}>{id}</option>)}
-          </Form.Select>
-          {desktop && (
-            <Form.Text id="code-desktop-notice">
-              Only pair a device you trust. It can view and control this Computer’s running desktop
-              until your current access expires. Coding agents can’t take over this desktop.
-            </Form.Text>
-          )}
-        </div>
-      )}
-      <Button
-        variant="outline-secondary"
-        disabled={creating}
-        onClick={async () => {
-          setCreating(true);
-          try {
-            setError('');
-            const issued = await api.pair(desktop || undefined);
-            const expires = Date.parse(issued.expiresAt);
-            if (!issued.code || !Number.isFinite(expires) || expires <= Date.now()) throw new Error('Expired');
-            setPair(issued);
-            setSelected('');
-          } catch (cause) {
-            setError(actionHint(cause) ?? 'Could not create a pairing code. Sign in again and check your repository access.');
-          } finally {
-            setCreating(false);
-          }
-        }}
-      >
-        {desktop ? 'Pair with desktop access' : 'Pair GAIA Code'}
-      </Button>
-      <Button variant="outline-secondary" disabled={creating} onClick={() => setManage(true)}>
-        Paired sessions
-      </Button>
-      {manage && <CodeSessions api={api} close={() => setManage(false)} />}
-      {error && <Alert variant="warning">{error}</Alert>}
-      {pair && <PairingDialog pair={pair} close={() => setPair(undefined)} />}
-    </>
-  );
-}
 
 const actionLabels = {
   draft: {
@@ -189,7 +36,11 @@ function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabil
     session.state === 'review' && caps.targets.find((t) => t.id === session.targetId)?.local
       ? r?.revision
       : undefined;
-  const [validation, setValidation] = useState<{ version: number; revision: string; state: LocalReviewState }>();
+  const [validation, setValidation] = useState<{
+    version: number;
+    revision: string;
+    state: LocalReviewState;
+  }>();
   const state =
     validation?.version === session.version && validation.revision === revision
       ? validation.state
@@ -206,7 +57,11 @@ function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabil
   return { current, notice: reviewNotice(state) };
 }
 
-function ReviewSummary({ session, action, stale }: Readonly<{
+function ReviewSummary({
+  session,
+  action,
+  stale,
+}: Readonly<{
   session: CodeSession;
   action: ReviewAction | '';
   stale: boolean;
@@ -221,9 +76,7 @@ function ReviewSummary({ session, action, stale }: Readonly<{
         Branch <code>{session.branch}</code>
       </p>
       <p className="text-break font-monospace small">{hosted ? session.commitSha : r.revision}</p>
-      {stale && (
-        <Alert variant="warning">This review changed. Close and inspect the latest revision.</Alert>
-      )}
+      {stale && <Alert variant="warning">This review changed. Close and inspect the latest revision.</Alert>}
       {hosted && session.github && (
         <Alert variant="warning">
           This sends information to GitHub. Check the repository visibility, branch and commit before
@@ -231,9 +84,7 @@ function ReviewSummary({ session, action, stale }: Readonly<{
         </Alert>
       )}
       {action === 'commit' && (
-        <small>
-          The commit includes every reviewed file. Partial staging must be resolved in GAIA Code.
-        </small>
+        <small>The commit includes every reviewed file. Partial staging must be resolved in GAIA Code.</small>
       )}
       {r.files?.map((f) => (
         <div className="text-break" key={f.path}>
@@ -289,7 +140,9 @@ export function ReviewActions({
       setBody('');
       onUpdate(next);
     } catch (cause) {
-      setError(actionHint(cause) ?? 'Could not confirm the action. Review the latest status before trying again.');
+      setError(
+        actionHint(cause) ?? 'Could not confirm the action. Review the latest status before trying again.',
+      );
       onUpdate();
     } finally {
       setSending(false);
@@ -325,11 +178,7 @@ export function ReviewActions({
           </small>
         </blockquote>
       ))}
-      {!current && (
-        <output className="text-body-secondary">
-          {notice}
-        </output>
-      )}
+      {!current && <output className="text-body-secondary">{notice}</output>}
       <div className="d-flex gap-2 flex-wrap">
         {button('rerun', 'Rerun checks')}
         {button('comment', 'Add comment')}
