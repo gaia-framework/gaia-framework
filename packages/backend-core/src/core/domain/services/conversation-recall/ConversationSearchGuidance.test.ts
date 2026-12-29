@@ -27,8 +27,8 @@ describe("Conversation search guidance", () => {
   it("retains an omitted project identifier but never guesses among identifiers or dates", () => {
     expect(preserveTopic("release", topicReference("Compare both dates for Reef-109."), [])).to.equal("reef-109 release");
     expect(preserveTopic("release", undefined, ["Reef-109 release"])).to.equal("reef-109 release");
-    expect(topicReference("Reef-109 and Reef-110")).to.equal(undefined);
-    expect(topicReference("2025-10-02 design v3.0")).to.equal(undefined);
+    expect(topicReference("Reef-109 and Reef-110")).to.be.undefined;
+    expect(topicReference("2025-10-02 design v3.0")).to.be.undefined;
   });
 
   it("distinguishes a request for both decisions from choosing one of two subjects", () => {
@@ -199,9 +199,9 @@ describe("Conversation search guidance", () => {
 
   it("retains both named alternatives ahead of unrelated matches before hydration", () => {
     const query = "Which day did we set for the Thistle-301 rehearsal?";
-    expect(requiredIdentifier(query, [])).to.equal(undefined);
+    expect(requiredIdentifier(query, [])).to.be.undefined;
     expect(requiredIdentifier(query, ["Thistle-301"])).to.equal("thistle-301");
-    expect(requiredIdentifier(query + " or T-302", ["Thistle-301"])).to.equal(undefined);
+    expect(requiredIdentifier(query + " or T-302", ["Thistle-301"])).to.be.undefined;
     const hit = (title: string, body = "") => ({ chunk: { title, body } });
     const first = hit("Thistle-301 rehearsal", "Monday");
     const second = hit("Thistle-301 rehearsal", "Thursday");

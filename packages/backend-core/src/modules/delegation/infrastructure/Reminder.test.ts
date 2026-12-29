@@ -93,7 +93,7 @@ describe('Delegated personal reminders', () => {
   });
   it('recovers a lost scheduler receipt without creating a second task or inferring delivery', async () => {
     const { api, assignment, step, records, effects } = fixture();
-    expect(await api.receipt(owner, assignment, step)).to.equal(undefined);
+    expect(await api.receipt(owner, assignment, step)).to.be.undefined;
     const id = await api.dispatch(owner, assignment, step);
     const task = records.get(id)!;
     expect(task.deliveryChannels).to.deep.equal(['conversation']);

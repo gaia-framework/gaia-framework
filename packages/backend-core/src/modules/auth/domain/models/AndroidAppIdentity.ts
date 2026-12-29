@@ -1,6 +1,6 @@
 import type { ConfigService } from '@gaia-framework/config';
 
-const ANDROID_PACKAGE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
+const ANDROID_PACKAGE_PATTERN = /^[A-Za-z]\w*(?:\.[A-Za-z]\w*)+$/;
 const SHA256_CERTIFICATE_FINGERPRINT_PATTERN = /^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/;
 
 export const ANDROID_APP_LINK_RELATIONS = Object.freeze([

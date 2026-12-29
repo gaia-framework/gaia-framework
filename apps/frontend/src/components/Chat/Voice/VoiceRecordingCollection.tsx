@@ -9,9 +9,9 @@ type SavePicker = (options: { suggestedName: string; types: Array<{ description:
   Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
 
 /** One fresh media URL at a time; intervals with recording disabled remain omitted. */
-export function VoiceRecordingCollection({ sessionId, kind, segments, active }: {
+export function VoiceRecordingCollection({ sessionId, kind, segments, active }: Readonly<{
   sessionId: string; kind: Kind; segments: VoiceRecordingSegment[]; active: boolean;
-}) {
+}>) {
   const { realtimeService } = useServices();
   const playback = useVoiceRecordingPlayback(sessionId, undefined, active);
   const download = useRef<AbortController | undefined>(undefined);

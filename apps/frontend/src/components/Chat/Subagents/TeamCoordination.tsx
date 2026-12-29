@@ -10,7 +10,7 @@ export const strategies = {
   supervised: ['Human supervised', 'You assign each task and decide whether to accept it.'],
 } as const;
 
-export function Strategy({ value, change }: { value: TeamStrategy; change: (strategy: TeamStrategy) => void }) {
+export function Strategy({ value, change }: Readonly<{ value: TeamStrategy; change: (strategy: TeamStrategy) => void }>) {
   const id = useId();
   return <Form.Group controlId={id}>
     <Form.Label>Execution strategy</Form.Label>
@@ -71,7 +71,7 @@ export function requirementProblem(task: TeamRequirements & Partial<TaskLink>, t
 type ResultSchema = NonNullable<TeamRequirements['resultSchema']>;
 type FieldType = ResultSchema['properties'][string]['type'];
 
-function ResultFields({ schema, change }: { schema?: ResultSchema; change: (value?: ResultSchema) => void }) {
+function ResultFields({ schema, change }: Readonly<{ schema?: ResultSchema; change: (value?: ResultSchema) => void }>) {
   const [name, setName] = useState('');
   const [type, setType] = useState<FieldType>('string');
   const props = schema?.properties ?? {};
@@ -102,10 +102,10 @@ function ResultFields({ schema, change }: { schema?: ResultSchema; change: (valu
   </fieldset>;
 }
 
-export function Requirements({ value, update, frozen, continuity }: {
+export function Requirements({ value, update, frozen, continuity }: Readonly<{
   continuity?: boolean;
   value: TeamRequirements; update: (input: TeamRequirements) => void; frozen?: boolean;
-}) {
+}>) {
   const id = useId();
   return <details className="team-record">
     <summary>Evidence and limits</summary>
@@ -142,12 +142,12 @@ export function Requirements({ value, update, frozen, continuity }: {
 
 type Options = Omit<TeamPresetSpec, 'roles' | 'name'>;
 
-export function TemplateOptions({ options, roles, update, limit, continuity, keyDrafts, onKeyDrafts, limits, messaging }: {
+export function TemplateOptions({ options, roles, update, limit, continuity, keyDrafts, onKeyDrafts, limits, messaging }: Readonly<{
   limits?: TeamBoard['limits']; messaging: boolean;
   keyDrafts: Map<string, string>; onKeyDrafts: (drafts: Map<string, string>) => void;
   continuity?: boolean;
   options: Options; roles: TeamPresetSpec['roles']; limit: number; update: (options: Options) => void;
-}) {
+}>) {
   const id = useId();
   const tasks = options.tasks ?? [];
   const atLimit = tasks.reduce((count, task) => count + task.dependsOn.length, 0) >= (limits?.maxDependencies ?? 256);
@@ -234,10 +234,10 @@ export function TemplateOptions({ options, roles, update, limit, continuity, key
   </section>;
 }
 
-function TaskKey({ id, value, tasks, rename, draft, edit }: {
+function TaskKey({ id, value, tasks, rename, draft, edit }: Readonly<{
   draft: string; edit: (draft: string) => void;
   id: string; value: string; tasks: TeamTaskSpec[]; rename: (key: string) => void;
-}) {
+}>) {
 
   const used = draft !== value && tasks.some(task => task.key === draft);
   const valid = keyPattern.test(draft) && !used;
@@ -255,7 +255,7 @@ function TaskKey({ id, value, tasks, rename, draft, edit }: {
   </Form.Group>;
 }
 
-export function Workspace({ board }: { board: TeamBoard }) {
+export function Workspace({ board }: Readonly<{ board: TeamBoard }>) {
   const files = board.artifacts ?? [];
   const findings = board.tasks.flatMap(task => task.state === 'accepted'
     ? task.findings?.map(finding => ({ ...finding, taskKey: task.key })) ?? [] : []);
@@ -308,7 +308,7 @@ export function Workspace({ board }: { board: TeamBoard }) {
   })}</div>;
 }
 
-export function BoardOptions({ board, submit }: { board: TeamBoard; submit: SubmitTeamCommand }) {
+export function BoardOptions({ board, submit }: Readonly<{ board: TeamBoard; submit: SubmitTeamCommand }>) {
   const [draft, change] = useState<TeamStrategy>();
   const value = board.strategy ?? 'lead';
   if (board.status !== 'active') return <p className="team-muted">{strategies[value][0]}</p>;

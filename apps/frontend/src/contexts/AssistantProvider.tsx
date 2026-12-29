@@ -1,7 +1,6 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, Assistant } from '@gaia-framework/browser-sdk';
 import React, { useEffect, useMemo, useState } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
-import type { Assistant } from '@gaia-framework/browser-sdk';
 import { useAuth } from '../hooks';
 import { useConversation } from '../hooks/useConversation';
 import { useServices } from '../hooks/useServices';

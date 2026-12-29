@@ -8,14 +8,14 @@ import OpenInFull from '@mui/icons-material/OpenInFull';
 import type { VoiceCallView } from './ConversationVoiceCall';
 import './FloatingVoiceCall.css';
 
-export function MinimizeCall({ onClick }: { onClick: () => void }) {
+export function MinimizeCall({ onClick }: Readonly<{ onClick: () => void }>) {
   return <Button type="button" size="sm" variant="outline-secondary" aria-label="Minimize voice call"
     title="Minimize voice call" onClick={onClick}>
     <Remove fontSize="small" />
   </Button>;
 }
 
-export function CallDuration({ startedAt }: { startedAt?: number }) {
+export function CallDuration({ startedAt }: Readonly<{ startedAt?: number }>) {
   const [seconds, setSeconds] = useState(() => startedAt === undefined ? 0 : Math.floor((performance.now() - startedAt) / 1000));
   useEffect(() => {
     if (startedAt === undefined) return;
@@ -43,7 +43,7 @@ interface Props extends Pick<VoiceCallView, 'call' | 'controls'> {
   onEnd: () => void;
 }
 
-export function FloatingVoiceCall({ call, startedAt, onRestore, onEnd, controls }: Props) {
+export function FloatingVoiceCall({ call, startedAt, onRestore, onEnd, controls }: Readonly<Props>) {
   const { live, connectionStatus } = call;
   const [docked, setDocked] = useState(false);
   const move = docked ? 'Float call' : 'Dock below navigation';

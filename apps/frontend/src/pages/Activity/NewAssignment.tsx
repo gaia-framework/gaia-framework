@@ -19,7 +19,7 @@ function githubLink(raw: string) {
   return url.origin + url.pathname;
 }
 
-export default function NewAssignment({ caps }: { caps: DelegationCapabilities }) {
+export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapabilities }>) {
   const { activityService: api } = useServices();
   const [params] = useSearchParams();
   const navigate = useNavigate();

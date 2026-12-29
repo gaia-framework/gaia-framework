@@ -11,7 +11,7 @@ import { useAuth, useUserEvents } from '../hooks';
 import { useConversation } from '../hooks/useConversation';
 import { ProjectsContext } from './ProjectsContext';
 
-export function ProjectsProvider({ children }: { children: ReactNode }) {
+export function ProjectsProvider({ children }: Readonly<{ children: ReactNode }>) {
   const { currentUser } = useAuth();
 
   return (
@@ -21,7 +21,7 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function OwnedProjectsProvider({ children }: { children: ReactNode }) {
+function OwnedProjectsProvider({ children }: Readonly<{ children: ReactNode }>) {
   const { projectsService } = useServices();
   const { conversations, setConversationProject } = useConversation();
   const { subscribe } = useUserEvents();

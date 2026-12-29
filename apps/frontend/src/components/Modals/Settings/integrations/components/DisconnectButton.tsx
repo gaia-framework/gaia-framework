@@ -9,7 +9,7 @@ interface Props {
   onRequest(provider: string, accountId: string, username: string, authType?: string): void;
 }
 
-export default function DisconnectButton({ account, disabled, onRequest }: Props) {
+export default function DisconnectButton({ account, disabled, onRequest }: Readonly<Props>) {
   const { provider, providerAccountId, providerAccountUsername, authType } = account;
   const name = connectionLabel(authType);
   const authorization = authType === 'app_oauth';

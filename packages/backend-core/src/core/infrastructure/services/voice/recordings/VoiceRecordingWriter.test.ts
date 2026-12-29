@@ -64,7 +64,7 @@ describe('GAIA-owned voice recordings', () => {
 
     expect(stereo.readInt16LE(44)).to.equal(3);
     expect(stereo.readInt16LE(46)).to.equal(4);
-    expect(stereo.length).to.equal(48);
+    expect(stereo).to.have.lengthOf(48);
     expect(mono.readInt16LE(44)).to.equal(2);
     expect(mono.readInt16LE(44 + 100 * 48)).to.equal(4);
     expect(mono.readInt16LE(44 + 200 * 48)).to.equal(6);

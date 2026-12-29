@@ -32,7 +32,7 @@ function useLibraryLocation() {
   return { pathname: '/workflows', search: typeof state?.librarySearch === 'string' ? state.librarySearch : '' };
 }
 
-export default function WorkflowDesigner({ id }: { id: string }) {
+export default function WorkflowDesigner({ id }: Readonly<{ id: string }>) {
   const library = useLibraryLocation();
   const { workflowsService: api } = useServices();
   const [loaded, setLoaded] = useState<{
@@ -87,11 +87,11 @@ function LoadedWorkflowDesigner({
   initial,
   caps,
   initialVersions,
-}: {
+}: Readonly<{
   initial: Workflow;
   caps: WorkflowCapabilities;
   initialVersions: WorkflowVersion[];
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const library = useLibraryLocation();
   const id = initial.id;
@@ -341,7 +341,7 @@ function DesignerHeader({
   validate,
   publish,
   run,
-}: {
+}: Readonly<{
   record: Workflow;
   panel: Panel;
   dirty: boolean;
@@ -352,7 +352,7 @@ function DesignerHeader({
   validate: () => void;
   publish: () => void;
   run: () => void;
-}) {
+}>) {
   return (
     <>
       <WorkspacePageHeader title={record.name}>
@@ -411,7 +411,7 @@ function PublicationReview({
   busy,
   publish,
   dismiss,
-}: {
+}: Readonly<{
   previous: WorkflowDefinition;
   draft: WorkflowDefinition;
   versionNumber: number | null;
@@ -420,7 +420,7 @@ function PublicationReview({
   busy: boolean;
   publish: () => void;
   dismiss: () => void;
-}) {
+}>) {
   return (
     <section className="wf-panel" aria-label="Publication review">
       <h3>Changes since version {versionNumber}</h3>

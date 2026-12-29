@@ -4,7 +4,7 @@ import { useServices } from '../../hooks/useServices';
 
 type Props = { caps: DelegationCapabilities; saved: (settings: DelegationCapabilities) => void };
 
-export function OwnerControls({ caps, saved }: Props) {
+export function OwnerControls({ caps, saved }: Readonly<Props>) {
   const { activityService } = useServices();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');

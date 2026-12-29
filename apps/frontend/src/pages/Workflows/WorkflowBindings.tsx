@@ -22,12 +22,12 @@ export default function WorkflowBindings({
   projectId,
   versions,
   caps,
-}: {
+}: Readonly<{
   id: string;
   projectId: string | null;
   versions: WorkflowVersion[];
   caps: WorkflowCapabilities;
-}) {
+}>) {
   const { workflowsService: api, watchersService, connectedDevicesService } = useServices();
   const [rows, setRows] = useState<WorkflowBinding[]>([]);
   const [watchers, setWatchers] = useState<Watcher[]>([]);
@@ -218,7 +218,7 @@ interface SourceProps {
   watchers: Watcher[];
   devices: ConnectedDevice[];
 }
-function SourceFields({ source, setSource, devices, watchers }: SourceProps) {
+function SourceFields({ source, setSource, devices, watchers }: Readonly<SourceProps>) {
   if (source.kind === 'device_event')
     return <DeviceEventFields source={source} setSource={setSource} devices={devices} />;
   return (

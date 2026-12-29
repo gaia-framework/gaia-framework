@@ -65,7 +65,7 @@ describe('Vertex video generation', () => {
     ]);
 
     for (const call of fetch.getCalls()) {
-      expect(new Headers(call.args[1]?.headers).get('authorization') === 'Bearer synthetic').to.equal(true);
+      expect(new Headers(call.args[1]?.headers).get('authorization') === 'Bearer synthetic').to.be.true;
       expect(new Headers(call.args[1]?.headers).has('x-goog-api-key')).to.equal(false);
     }
   });
@@ -104,7 +104,7 @@ describe('Vertex video generation', () => {
     const [url, init] = fetch.secondCall.args;
 
     expect(String(url)).to.equal('https://storage.googleapis.com/storage/v1/b/private-output/o/' + encodeURIComponent(outputUri.slice('gs://private-output/'.length)) + '?alt=media');
-    expect(new Headers(init?.headers).get('authorization') === 'Bearer synthetic').to.equal(true);
+    expect(new Headers(init?.headers).get('authorization') === 'Bearer synthetic').to.be.true;
     expect(init?.redirect).to.equal('error');
     expect(fetch.callCount).to.equal(2);
   });

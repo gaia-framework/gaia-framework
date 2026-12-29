@@ -1,4 +1,4 @@
-export default function PersonalMemoryPreview({ value }: { value: { content: string } | null }) {
+export default function PersonalMemoryPreview({ value }: Readonly<{ value: { content: string } | null }>) {
   if (!value) {
     return <p role="alert">The exact memory preview is unavailable. Reject this request and ask GAIA to prepare it again.</p>;
   }

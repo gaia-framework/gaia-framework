@@ -18,7 +18,7 @@ type HistoryProps = Pick<ItemListProps,
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const shortTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function ActivityDate({ chat, duplicate }: { chat: Conversation; duplicate: boolean }) {
+function ActivityDate({ chat, duplicate }: Readonly<{ chat: Conversation; duplicate: boolean }>) {
   const time = chat.lastActivityAt ?? chat.createdAt;
   if (!time) return null;
   const date = new Date(time);

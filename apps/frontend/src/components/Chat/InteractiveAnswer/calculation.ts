@@ -4,7 +4,7 @@ export function calculate(expression: string, read: (name: string) => string | n
   let index = 0;
   let operands = 0;
   const source = expression.trim();
-  const literal = /(?:\d+(?:\.\d*)?|\.\d+)|\{[A-Za-z][A-Za-z0-9_]{0,39}\}/y;
+  const literal = /(?:\d+(?:\.\d*)?|\.\d+)|\{[A-Za-z]\w{0,39}\}/y;
 
   function peek() {
     while (index < source.length && /\s/.test(source[index])) index++;

@@ -5,7 +5,7 @@ import { useServices } from '../../../hooks/useServices';
 import { VoiceRecordingCollection } from './VoiceRecordingCollection';
 import './LiveVoiceControls.css';
 
-export function VoiceSessionRecordings({ sessionId, active = false }: { sessionId: string; active?: boolean }) {
+export function VoiceSessionRecordings({ sessionId, active = false }: Readonly<{ sessionId: string; active?: boolean }>) {
   const { realtimeService } = useServices();
   const [segments, setSegments] = useState<VoiceRecordingSegment[]>([]);
   const [error, setError] = useState<string>();

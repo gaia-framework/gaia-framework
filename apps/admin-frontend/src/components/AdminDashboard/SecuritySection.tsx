@@ -13,7 +13,7 @@ import {
   ADMIN_SECURITY_RETURN_ROUTE,
   createAdminCredentialReauthenticationUrl,
 } from '../../utils/credentialReauthentication';
-import type { UserIdentitySummary } from '../../services/UserService';
+import type { UserIdentitySummary, AccountEmailChangeStatus } from '../../services/UserService';
 import AdminCredentialSecurityPanel from './AdminCredentialSecurityPanel';
 import AdminGoogleIdentityCard from './AdminGoogleIdentityCard';
 import AdminConfirmationDialog from './AdminConfirmationDialog';
@@ -21,7 +21,6 @@ import AuthorizationSessionsPanel from './AuthorizationSessionsPanel';
 import logger from '../../utils/logger';
 import './SecuritySection.css';
 import { AccountEmailChangeCard, SignedInAccountSummary } from '@gaia-framework/auth-ui';
-import type { AccountEmailChangeStatus } from '../../services/UserService';
 import { completePasskeyStepUpFlow } from '../../services/AuthService';
 import { isPasskeySupported, verifyWithPasskey } from '../../lib/auth/passkeys';
 

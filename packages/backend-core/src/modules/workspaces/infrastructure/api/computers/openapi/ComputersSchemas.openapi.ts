@@ -40,7 +40,7 @@ export const computerWorkspaceSchema = workspaceRunSchema.pick({
 }).meta({ id: 'ComputerWorkspace' });
 export const computerWorkspacePageSchema = z.object({ workspaces: z.array(computerWorkspaceSchema), nextCursor: z.string().optional() }).meta({ id: 'ComputerWorkspacePage' });
 
-const capacityDecimal = z.string().regex(/^(0|[1-9][0-9]*)$/);
+const capacityDecimal = z.string().regex(/^(0|[1-9]\d*)$/);
 const capacityDigest = z.string().regex(/^[a-f0-9]{64}$/);
 export const computerCapacityPendingReceiptSchema = z.object({
   version: z.literal(1), computerId: z.string().check(z.uuid()), policyId: z.string().check(z.uuid()), policyRevision: z.literal(1),

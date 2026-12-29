@@ -5,7 +5,7 @@ async function open(canvas: OffscreenCanvas, url: string) {
   const [model, thread] = await Promise.all(
     ['companion.glb', 'thread.bin'].map(async (name) => {
       const response = await fetch(url + name);
-      if (!response.ok) throw Error('Missing companion asset');
+      if (!response.ok) throw new Error('Missing companion asset');
       return response.arrayBuffer();
     }),
   );

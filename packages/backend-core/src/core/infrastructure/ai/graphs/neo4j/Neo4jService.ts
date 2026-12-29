@@ -53,7 +53,7 @@ export class Neo4jService {
       const cleanLabel = objectLabel.trim();
 
       // Must start with a capital letter & only contain letters/digits/underscores
-      if (!/^[A-Z][A-Za-z0-9_]*$/.test(cleanLabel)) {
+      if (!/^[A-Z]\w*$/.test(cleanLabel)) {
         throw new Error(`Invalid objectLabel: "${objectLabel}"`);
       }
 

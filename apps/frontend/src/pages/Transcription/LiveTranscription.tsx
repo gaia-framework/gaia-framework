@@ -9,7 +9,7 @@ import { useLiveTranscription } from '../../hooks/useLiveTranscription';
 import { normalizedContext, TranscriptionContextControls, TranscriptActions, TranscriptPanel, formatTranscriptSegments } from './TranscriptionControls';
 import { speechProviderName } from '../../utils/speechProviderName';
 
-export function LiveTranscription({ capabilities }: { capabilities: TranscriptionCapabilities }) {
+export function LiveTranscription({ capabilities }: Readonly<{ capabilities: TranscriptionCapabilities }>) {
   const models = capabilities.providers.filter(provider => provider.configured).flatMap(provider => provider.models.filter(model => model.modes.includes('live')).map(model => ({ ...model, providerId: provider.id })));
   const [modelId, setModelId] = useState(() => {
     const saved = localStorage.getItem('gaia.transcription.live.model');

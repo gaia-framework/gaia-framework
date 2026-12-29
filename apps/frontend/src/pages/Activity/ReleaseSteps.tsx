@@ -114,11 +114,11 @@ export function ReleaseSteps({
   permission,
   caps,
   add,
-}: {
+}: Readonly<{
   permission: AssignmentLevel;
   caps: DelegationCapabilities;
   add: (step: string) => void;
-}) {
+}>) {
   const [verb, setVerb] = useState(permission === 'release' ? 'merge' : 'patch');
   const [repo, setRepo] = useState('');
   const [values, setValues] = useState<string[]>([]);
@@ -218,7 +218,7 @@ export function ReleaseSteps({
   );
 }
 
-export function ReviewRelease({ plan }: { plan: Delegation }) {
+export function ReviewRelease({ plan }: Readonly<{ plan: Delegation }>) {
   return (
     <div className="activity-release-review">
       <h3>Authorize these changes once?</h3>
@@ -279,7 +279,7 @@ function targetLink(s: Delegation['steps'][number]) {
   }
 }
 
-export function ReleaseStep({ step: s, current }: { step: Delegation['steps'][number]; current: boolean }) {
+export function ReleaseStep({ step: s, current }: Readonly<{ step: Delegation['steps'][number]; current: boolean }>) {
   const [, repo, x, y, z] = s.label.split(' ');
   const caption: Record<string, string> = {
     branch: y,

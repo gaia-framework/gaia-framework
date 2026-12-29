@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InsightDiagnostics, InsightSource, InsightsClient } from '@gaia-framework/browser-sdk';
 
-function When({ value }: { value: string }) {
+function When({ value }: Readonly<{ value: string }>) {
   return (
     <time dateTime={value}>
       {new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}

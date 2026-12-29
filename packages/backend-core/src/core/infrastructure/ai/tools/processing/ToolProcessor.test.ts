@@ -41,7 +41,7 @@ describe("ToolProcessor", () => {
   it("should convert schemas to LLMTool format with toTools (all tools)", () => {
     toolRegistryStub.getAllSchemas.returns([schemaA, schemaB]);
     const result = processor.toTools();
-    expect(result.length).to.equal(2);
+    expect(result).to.have.lengthOf(2);
     expect(result[0]).to.deep.equal({ type: "function", function: schemaA });
     expect(result[1]).to.deep.equal({ type: "function", function: schemaB });
   });
@@ -50,14 +50,14 @@ describe("ToolProcessor", () => {
     toolRegistryStub.getSchemasForReferences.returns([schemaA]);
     const tools: ToolReference[] = [{ name: "get_weather" }];
     const result = processor.toTools(tools);
-    expect(result.length).to.equal(1);
+    expect(result).to.have.lengthOf(1);
     expect(result[0]).to.deep.equal({ type: "function", function: schemaA });
   });
 
   it("should get schemas for all tools if no argument is passed", () => {
     toolRegistryStub.getAllSchemas.returns([schemaA, schemaB]);
     const result = processor.getSchemasForTools();
-    expect(result.length).to.equal(2);
+    expect(result).to.have.lengthOf(2);
     expect(result[0]).to.equal(schemaA);
     expect(result[1]).to.equal(schemaB);
   });
@@ -66,7 +66,7 @@ describe("ToolProcessor", () => {
     toolRegistryStub.getSchemasForReferences.returns([schemaB]);
     const tools: ToolReference[] = [{ name: "get_news" }];
     const result = processor.getSchemasForTools(tools);
-    expect(result.length).to.equal(1);
+    expect(result).to.have.lengthOf(1);
     expect(result[0]).to.equal(schemaB);
   });
 

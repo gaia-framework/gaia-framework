@@ -29,7 +29,13 @@ interface ProxyEvent {
   sessionId?: string;
 }
 function bytes(data: RawData): Buffer {
-  return Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+  if (Buffer.isBuffer(data)) {
+    return data;
+  }
+  if (Array.isArray(data)) {
+    return Buffer.concat(data);
+  }
+  return Buffer.from(data);
 }
 function readEvent(data: RawData): ProxyEvent {
   const event: unknown = JSON.parse(data.toString());

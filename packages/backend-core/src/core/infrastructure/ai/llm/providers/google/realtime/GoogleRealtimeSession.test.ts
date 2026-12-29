@@ -45,14 +45,14 @@ describe('GoogleRealtimeSession', () => {
   it('resumes only a completed checkpoint and never replays previously sent text', () => {
     ready(); session.send({ realtimeInput: { text: 'remember' } }); checkpoint();
     sockets[0].events.emit('close', 1006);
-    expect(sockets.length).to.equal(2);
+    expect(sockets).to.have.lengthOf(2);
     session.send({ realtimeInput: { text: 'new input' } });
     ready();
     const sends = sockets[1].ws.send.getCalls().map(call => JSON.parse(call.args[0] as string));
     expect(sends[0].setup.sessionResumption).to.deep.equal({ handle: 'private-handle' });
     expect(sends[0].setup.model).to.equal(setup.setup.model);
     expect(sends[1]).to.deep.equal({ realtimeInput: { text: 'new input' } });
-    expect(sends.length).to.equal(2);
+    expect(sends).to.have.lengthOf(2);
     expect(callbacks.ready.lastCall.args[1]).to.equal(true);
     expect(JSON.stringify(callbacks.ready.args)).not.to.contain('private-handle');
   });
@@ -61,7 +61,7 @@ describe('GoogleRealtimeSession', () => {
     ready(); checkpoint(); session.send({ realtimeInput: { text: 'unconfirmed' } });
     sockets[0].events.emit('close', 1006);
     sinon.assert.calledWith(callbacks.failed, 'realtime_resumption_unconfirmed');
-    expect(sockets.length).to.equal(1);
+    expect(sockets).to.have.lengthOf(1);
   });
 
   it('queues new audio on GoAway while allowing a synchronous tool reply to drain', () => {
@@ -70,7 +70,7 @@ describe('GoogleRealtimeSession', () => {
     session.send({ realtimeInput: { text: 'queued' } });
     session.send({ toolResponse: { functionResponses: [{ id: 'call', name: 'lookup', response: { output: 'ok' } }] } });
     expect(sockets[0].ws.send.lastCall.args[0]).to.contain('toolResponse');
-    checkpoint(); expect(sockets.length).to.equal(2); ready();
+    checkpoint(); expect(sockets).to.have.lengthOf(2); ready();
     expect(sockets[1].ws.send.lastCall.args[0]).to.contain('queued');
   });
 
@@ -233,14 +233,14 @@ describe('GoogleRealtimeSession', () => {
     receive({ goAway: {} });
     await clock.tickAsync(20001);
     sinon.assert.calledWithExactly(callbacks.failed, 'realtime_resumption_unconfirmed');
-    expect(sockets.length).to.equal(1);
+    expect(sockets).to.have.lengthOf(1);
   });
 
   it('allows at most two replacement attempts', () => {
     ready(); checkpoint(); receive({ goAway: {} });
     sockets[1].events.emit('error', new Error('private error'));
     sockets[2].events.emit('close', 1006);
-    expect(sockets.length).to.equal(3);
+    expect(sockets).to.have.lengthOf(3);
     sinon.assert.calledWithExactly(callbacks.failed, 'realtime_reconnect_failed');
   });
 
@@ -249,7 +249,7 @@ describe('GoogleRealtimeSession', () => {
     receive({ serverContent: { outputTranscription: { text: 'partial' } } });
     receive({ sessionResumptionUpdate: { resumable: true, newHandle: 'uncertain' } });
     sockets[0].events.emit('close', 1006);
-    expect(sockets.length).to.equal(1);
+    expect(sockets).to.have.lengthOf(1);
     sinon.assert.calledWithExactly(callbacks.failed, 'realtime_resumption_unconfirmed');
   });
 

@@ -8,7 +8,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { AdminPageHeader, AdminSectionCard, AdminStatusBadge } from './AdminPresentation';
 import './AccountSection.css';
 
-export default function AccountSection({ onOpenSecurity }: { onOpenSecurity: () => void }) {
+export default function AccountSection({ onOpenSecurity }: Readonly<{ onOpenSecurity: () => void }>) {
   const { currentUser } = useAuth();
   const account = getAdminAccountIdentity(currentUser);
 

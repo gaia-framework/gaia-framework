@@ -19,7 +19,7 @@ function lineIssue(steps: string[], limit: number, name: 'milestone' | 'step') {
 }
 
 type Links = { id: string; title: string }[];
-function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (value: boolean) => void }) {
+function Planner({ act, onDirty, links }: Readonly<{ links?: Links; act: Act; onDirty: (value: boolean) => void }>) {
   const [objective, setObjective] = useState('');
   const [steps, setSteps] = useState('');
   const [ongoing, setOngoing] = useState(false);
@@ -138,13 +138,13 @@ export function Preview({
   act,
   edits,
   onChange,
-}: {
+}: Readonly<{
   context?: AdviceContext;
   plan?: ActivityPlan;
   act: Act;
   edits?: PlanEdits;
   onChange: (value?: PlanEdits) => void;
-}) {
+}>) {
   if (edits && edits.id !== plan?.id) {
     return (
       <section className="activity-card">
@@ -272,12 +272,12 @@ export function Objectives({
   links,
   act,
   onDirty,
-}: {
+}: Readonly<{
   goals: OngoingObjective[];
   links?: Links;
   act: Act;
   onDirty: (value: boolean) => void;
-}) {
+}>) {
   const finished = goals.filter((goal) => goal.status === 'completed');
   const renderGoal = (goal: OngoingObjective) => (
     // A refresh can move the next milestone while a confirmation is open.
@@ -297,7 +297,7 @@ export function Objectives({
   );
 }
 
-function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
+function Objective({ goal, act }: Readonly<{ goal: OngoingObjective; act: Act }>) {
   const [confirm, setConfirm] = useState<'advance' | 'deleteGoal' | 'finish'>();
   const run = (action: 'pause' | 'resume' | 'advance' | 'deleteGoal' | 'finish') =>
     void act({ action, goalId: goal.id }).then(() => setConfirm(undefined));

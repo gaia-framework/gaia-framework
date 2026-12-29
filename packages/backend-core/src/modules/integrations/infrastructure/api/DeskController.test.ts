@@ -233,7 +233,7 @@ describe('Desk boundary and durable decisions', () => {
     await assertRejects(ai.mail('owner', 'chat', patch));
     await decision(item).expect(409);
     const edited = await service.get('owner', item.id);
-    expect(edited.input.attachmentId).to.equal(undefined);
+    expect(edited.input.attachmentId).to.be.undefined;
     expect(edited.input.recipientSources).to.deep.equal(item.input.recipientSources);
     const review = await ai.mail('owner', 'chat', {
       reviewId: item.id, revision: 2, kind: 'draft', to: ['ada@EXAMPLE.com', 'sam@example.com'],

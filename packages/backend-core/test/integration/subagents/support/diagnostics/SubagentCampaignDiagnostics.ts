@@ -42,7 +42,13 @@ export function sanitizedSubagentWorkerTail(logs: string): string[] {
     const marker = /^(?:Synthetic fixture (?:loading backend modules|loaded backend modules|preparing API|prepared runtime|runtime ready)|Synthetic execution failure|Synthetic cause)/.exec(line);
     const frame = /[/\\]([A-Za-z0-9_-]+\.(?:ts|js)):(\d+):(\d+)/.exec(line);
 
-    return marker ? [marker[0]] : frame ? [`${frame[1]}:${frame[2]}:${frame[3]}`] : [];
+    if (marker) {
+      return [marker[0]];
+    }
+    if (frame) {
+      return [`${frame[1]}:${frame[2]}:${frame[3]}`];
+    }
+    return [];
   }).slice(-32);
 }
 

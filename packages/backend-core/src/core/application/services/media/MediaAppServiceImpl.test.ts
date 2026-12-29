@@ -152,7 +152,7 @@ describe("MediaAppServiceImpl", () => {
     expect(storage.getObject.called).to.equal(false);
     const result = await service.inspectVideoReferenceClip("media-1","user-1",wav.length);
     expect(result.duration).to.equal(3);
-    expect(result.video).to.equal(undefined);
+    expect(result.video).to.be.undefined;
   });
 
   it('delivers original WAV samples through owned storage and rechecks deletion before returning', async () => {

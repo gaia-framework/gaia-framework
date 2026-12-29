@@ -225,7 +225,7 @@ describe('GoogleRealtimeProvider', () => {
     );
 
     expect(responses.args.some(args => args[0].data.delta === 'Hello')).to.equal(true);
-    expect(responses.args.filter(args => args[0].data.type === 'session.created').length).to.equal(1);
+    expect(responses.args.filter(args => args[0].data.type === 'session.created')).to.have.lengthOf(1);
   });
 
   it('sanitizes malformed fallback input and closes its session', async () => {

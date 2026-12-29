@@ -11,11 +11,11 @@ export function Assistance({
   options,
   act,
   onEdit,
-}: {
+}: Readonly<{
   options: Options;
   act: Act;
   onEdit: (base?: string) => void;
-}) {
+}>) {
   const [prefs, change] = useState(options);
   const [base] = useState(JSON.stringify(options));
   const stale = JSON.stringify(options) !== base;
@@ -101,7 +101,7 @@ export function Assistance({
   );
 }
 
-export function Results({ state, act }: { state: ActivityContinuity; act: Act }) {
+export function Results({ state, act }: Readonly<{ state: ActivityContinuity; act: Act }>) {
   const counts = state.reliability;
   return (
     <>
@@ -150,7 +150,7 @@ export function Results({ state, act }: { state: ActivityContinuity; act: Act })
   );
 }
 
-function RecentRuns({ routine }: { routine: Routine }) {
+function RecentRuns({ routine }: Readonly<{ routine: Routine }>) {
   if (!routine.executions?.length) return null;
   return (
     <details className="routine-runs">
@@ -168,7 +168,7 @@ function RecentRuns({ routine }: { routine: Routine }) {
   );
 }
 
-function PreviousDefaults({ snapshot }: { snapshot: NonNullable<Routine['history']>[number] }) {
+function PreviousDefaults({ snapshot }: Readonly<{ snapshot: NonNullable<Routine['history']>[number] }>) {
   const saved = snapshot.parameters?.filter((p) => p.value);
   return (
     <details className="routine-previous">
@@ -209,11 +209,11 @@ export function RoutineEditor({
   routine: r,
   act,
   onEdit,
-}: {
+}: Readonly<{
   routine: Routine;
   act: Act;
   onEdit: (id: string, dirty: boolean) => void;
-}) {
+}>) {
   const initial = Object.fromEntries((r.parameters ?? []).map((p) => [p.key, p.value ?? '']));
   const saved = { inputs: initial, enabled: r.enabled !== false, title: r.title };
   const [fields, setFields] = useState(saved);

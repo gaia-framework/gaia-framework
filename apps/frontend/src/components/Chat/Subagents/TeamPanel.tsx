@@ -29,7 +29,7 @@ const eventLabels: Record<string, string> = {
   complete: 'Completed', partial: 'Partial result', failed: 'Failed', cancelled: 'Cancelled',
 };
 
-export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspect }: Props) {
+export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspect }: Readonly<Props>) {
   const anchor = useId();
   const team = useTeamBoard(group.run.id, group.team?.revision, paused);
   const [view, setView] = useState<View>('Plan');
@@ -72,7 +72,7 @@ export function TeamPanel({ group, workers, agents, paused, followUpFor, onInspe
   </section>;
 }
 
-function PendingWork({ board, workers, inspect }: { board: TeamBoard; workers: SubagentDto[]; inspect: OpenAssignment }) {
+function PendingWork({ board, workers, inspect }: Readonly<{ board: TeamBoard; workers: SubagentDto[]; inspect: OpenAssignment }>) {
   return <>{board.tasks.map(task => {
     const attempt = task.attempts.at(-1);
     if (task.state !== 'assigned' || !attempt) return null;
@@ -88,7 +88,7 @@ function PendingWork({ board, workers, inspect }: { board: TeamBoard; workers: S
   })}</>;
 }
 
-function TeamAgents({ board, workers, inspect }: { board: TeamBoard; workers: SubagentDto[]; inspect: OpenAssignment }) {
+function TeamAgents({ board, workers, inspect }: Readonly<{ board: TeamBoard; workers: SubagentDto[]; inspect: OpenAssignment }>) {
   // Reused workers can have newer assignments outside this plan. Use each attempt's saved ID.
   const assignments = board.tasks.flatMap(task => task.attempts.map(attempt => ({ task, attempt })));
   const ids = [...new Set(assignments.map(({ attempt }) => attempt.subagentId))];
@@ -134,7 +134,7 @@ function TeamAgents({ board, workers, inspect }: { board: TeamBoard; workers: Su
   </div>;
 }
 
-function TeamNotices({ team, conversationId }: { team: TeamState; conversationId: string }) {
+function TeamNotices({ team, conversationId }: Readonly<{ team: TeamState; conversationId: string }>) {
   if (team.sessionExpired) return <SubagentSessionNotice conversationId={conversationId} onRetry={team.retry} />;
   if (team.offline) return <Alert variant="warning">Offline. The plan will refresh when you reconnect.</Alert>;
   return <>
@@ -150,7 +150,7 @@ function TeamNotices({ team, conversationId }: { team: TeamState; conversationId
   </>;
 }
 
-function TeamSummary({ board, children, onReview }: { board: TeamBoard; children: ReactNode; onReview: (runId: string) => void }) {
+function TeamSummary({ board, children, onReview }: Readonly<{ board: TeamBoard; children: ReactNode; onReview: (runId: string) => void }>) {
   const accepted = board.tasks.filter(task => task.state === 'accepted').length;
   const omitted = board.tasks.filter(task => task.state === 'abandoned');
   const review = board.tasks.filter(task => task.state === 'review');
@@ -178,9 +178,9 @@ function TeamSummary({ board, children, onReview }: { board: TeamBoard; children
   </header>;
 }
 
-function TeamPlan({ team, workers, followUpFor, inspect, anchor }: {
+function TeamPlan({ team, workers, followUpFor, inspect, anchor }: Readonly<{
   anchor: string; team: TeamState; workers: SubagentDto[]; followUpFor?: string; inspect: OpenAssignment;
-}) {
+}>) {
   const [adding, setAdding] = useState<true | string | undefined>(followUpFor);
   const board = team.history?.board;
   const worker = workers.find(item => item.id === adding);
@@ -200,7 +200,7 @@ function TeamPlan({ team, workers, followUpFor, inspect, anchor }: {
   </fieldset>;
 }
 
-function DependencyMap({ board, anchor }: { board: TeamBoard; anchor: string }) {
+function DependencyMap({ board, anchor }: Readonly<{ board: TeamBoard; anchor: string }>) {
   const link = (key: string) => {
     const task = board.tasks.find(item => item.key === key);
     if (!task) return null;
@@ -227,7 +227,7 @@ function DependencyMap({ board, anchor }: { board: TeamBoard; anchor: string }) 
   </details>;
 }
 
-function TeamActivity({ history, inspect }: { history: BoardHistory; inspect: OpenAssignment }) {
+function TeamActivity({ history, inspect }: Readonly<{ history: BoardHistory; inspect: OpenAssignment }>) {
   const { board, events, truncated } = history;
   const attempts = new Map<string, number>();
   const entries = events.map(event => {
@@ -277,7 +277,7 @@ function retrievalLabel(
   return 'Pending retrieval';
 }
 
-function PeerMessages({ board, inspect }: { board: TeamBoard; inspect: OpenAssignment }) {
+function PeerMessages({ board, inspect }: Readonly<{ board: TeamBoard; inspect: OpenAssignment }>) {
   const participants = board.tasks.filter(task => task.allowMessages);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();

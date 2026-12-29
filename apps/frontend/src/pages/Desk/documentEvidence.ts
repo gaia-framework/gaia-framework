@@ -1,6 +1,6 @@
 import type { DeskItem } from '@gaia-framework/core-sdk';
 
-const suffix = / · ([1-9][0-9]{0,6}) bytes · SHA-256 ([a-f0-9]{64})$/;
+const suffix = / · ([1-9]\d{0,6}) bytes · SHA-256 ([a-f0-9]{64})$/;
 
 export function documentEvidence(item: DeskItem) {
   if (!item.input.attachmentId && item.input.kind !== 'document') return;

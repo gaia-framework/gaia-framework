@@ -14,7 +14,7 @@ interface DesktopDialogProps {
   onClose: () => void;
 }
 
-export function WorkspaceDesktopDialog({ id, workspaceId, expectedParentRunId, client, onClose }: DesktopDialogProps) {
+export function WorkspaceDesktopDialog({ id, workspaceId, expectedParentRunId, client, onClose }: Readonly<DesktopDialogProps>) {
   const titleId = useId();
   const { theme } = useTheme();
   const [expanded, setExpanded] = useState(false);

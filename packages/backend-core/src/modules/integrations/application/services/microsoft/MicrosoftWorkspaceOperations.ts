@@ -162,7 +162,7 @@ export class MicrosoftWorkspaceOperations {
     const parameters = new URLSearchParams({ $select: MAIL_FIELDS, $top: String(pageSize(args)) });
 
     if (conversationId)
-      parameters.set('$filter', `conversationId eq '${conversationId.replace(/'/g, "''")}'`);
+      parameters.set('$filter', `conversationId eq '${conversationId.replaceAll("'", "''")}'`);
     else if (args.query !== undefined)
       parameters.set(
         '$search',
@@ -200,7 +200,7 @@ export class MicrosoftWorkspaceOperations {
       : undefined;
     const collection =
       query !== undefined
-        ? `${root}/search(q='${encodeURIComponent(query.replace(/'/g, "''"))}')`
+        ? `${root}/search(q='${encodeURIComponent(query.replaceAll("'", "''"))}')`
         : `${root}/children`;
     const parameters = new URLSearchParams({ $select: DRIVE_FIELDS, $top: String(pageSize(args)) });
 

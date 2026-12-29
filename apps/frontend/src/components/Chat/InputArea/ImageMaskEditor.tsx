@@ -26,7 +26,7 @@ interface Props {
 const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const span = (a: Point, b: Point) => Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
 
-export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, selectionHint, onApply, onCancel }: Props) {
+export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels, selectionHint, onApply, onCancel }: Readonly<Props>) {
   const title = useId();
   const help = useId();
   const [stage, setStage] = useState<HTMLDivElement | null>(null);

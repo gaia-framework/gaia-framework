@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Tooltip } from '@mui/material';
 
-export function AdminPageHeader({ title, description, count, actions }: {
+export function AdminPageHeader({ title, description, count, actions }: Readonly<{
   title: string; description: string; count?: string; actions?: ReactNode;
-}) {
+}>) {
   return (
     <header className="admin-page-header">
       <div className="admin-page-header__intro">
@@ -15,9 +15,9 @@ export function AdminPageHeader({ title, description, count, actions }: {
   );
 }
 
-export function AdminSectionCard({ title, description, actions, children }: {
+export function AdminSectionCard({ title, description, actions, children }: Readonly<{
   title: string; description?: string; actions?: ReactNode; children: ReactNode;
-}) {
+}>) {
   return (
     <section className="admin-section-card">
       <header className="admin-section-card__header">
@@ -29,7 +29,7 @@ export function AdminSectionCard({ title, description, actions, children }: {
   );
 }
 
-export function AdminCellValue({ value, mono = false, hasFocus = false }: { value: unknown; mono?: boolean; hasFocus?: boolean }) {
+export function AdminCellValue({ value, mono = false, hasFocus = false }: Readonly<{ value: unknown; mono?: boolean; hasFocus?: boolean }>) {
   const text = value == null || value === '' ? '—' : String(value);
   return (
     <Tooltip title={text}>
@@ -38,13 +38,13 @@ export function AdminCellValue({ value, mono = false, hasFocus = false }: { valu
   );
 }
 
-export function AdminStatusBadge({ value }: { value: unknown }) {
+export function AdminStatusBadge({ value }: Readonly<{ value: unknown }>) {
   const label = String(value || '—');
   const tone = ['active', 'enabled', 'completed', 'succeeded'].includes(label.toLowerCase()) ? 'success'
     : ['revoked', 'failed', 'error'].includes(label.toLowerCase()) ? 'danger' : 'neutral';
   return <span className={`admin-status admin-status--${tone}`}>{label}</span>;
 }
 
-export function AdminEmptyState({ title, description }: { title: string; description: string }) {
+export function AdminEmptyState({ title, description }: Readonly<{ title: string; description: string }>) {
   return <div className="admin-empty-state"><strong>{title}</strong><span>{description}</span></div>;
 }

@@ -207,7 +207,7 @@ async function finish(request: WorkflowRequest, id: string, scenario: Scenario) 
     await delay(450);
   }
 
-  throw Error('Timed out waiting for ' + scenario.title + ' ' + id);
+  throw new Error('Timed out waiting for ' + scenario.title + ' ' + id);
 }
 
 async function childExecutions(

@@ -21,7 +21,7 @@ type Props = {
   renderStart?: (team: TeamPreset) => ReactNode;
 };
 
-export function TeamSettings({ value, onChange, compact, management, projectId, fresh, renderStart, children }: Props) {
+export function TeamSettings({ value, onChange, compact, management, projectId, fresh, renderStart, children }: Readonly<Props>) {
   const { subagentsService } = useServices();
   const service = subagentsService?.teams;
   const id = useId();
@@ -150,7 +150,7 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
   </fieldset>;
 }
 
-function PresetSummary({ preset, children }: { preset: TeamPreset; children?: ReactNode }) {
+function PresetSummary({ preset, children }: Readonly<{ preset: TeamPreset; children?: ReactNode }>) {
   const tasks = preset.tasks ?? [];
   const projects = useContext(ProjectsContext)?.projects;
   return <section className="team-template-summary">
@@ -195,7 +195,7 @@ const keyFor = (roles: TeamRoleSpec[]) => {
   return 'role' + index;
 };
 
-function PresetEditor({ management, projectId, fresh, limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: {
+function PresetEditor({ management, projectId, fresh, limits, messaging, continuity, advanced, preset, onSave, onClose, limit, saving, error, pending, recover }: Readonly<{
   continuity: boolean;
   advanced: boolean;
   limit: number;
@@ -211,7 +211,7 @@ function PresetEditor({ management, projectId, fresh, limits, messaging, continu
   preset?: TeamPreset;
   onSave: (body: TeamPresetSpec) => void;
   onClose: () => void;
-}) {
+}>) {
   const id = useId();
   const { theme } = useTheme();
   const focusRole = useRef<string>('');
@@ -336,7 +336,7 @@ function PresetEditor({ management, projectId, fresh, limits, messaging, continu
   </Modal>;
 }
 
-function BackupModels({ role, change }: { role: TeamRoleSpec; change: (value: TeamRoleSpec) => void }) {
+function BackupModels({ role, change }: Readonly<{ role: TeamRoleSpec; change: (value: TeamRoleSpec) => void }>) {
   const [open, setOpen] = useState(false);
   const selected = role.fallbackModels ?? [];
   return <details style={{ gridColumn: '1 / -1' }} onToggle={event => setOpen(event.currentTarget.open)}>
@@ -353,7 +353,7 @@ function BackupModels({ role, change }: { role: TeamRoleSpec; change: (value: Te
   </details>;
 }
 
-function AddBackup({ selected, add }: { selected: string[]; add: (model: string) => void }) {
+function AddBackup({ selected, add }: Readonly<{ selected: string[]; add: (model: string) => void }>) {
   const { modelCatalog, catalogStatus } = useModels();
   const choices = modelCatalog?.filter(model => model.supportsTools && !selected.includes(model.id)) ?? [];
   return <Form.Select value="" aria-label="Add backup model" disabled={!choices.length} onChange={event => add(event.target.value)}>

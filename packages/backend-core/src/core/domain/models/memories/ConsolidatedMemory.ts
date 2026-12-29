@@ -359,7 +359,13 @@ export function explicitOutcome(quote: string): 'completed' | 'cancelled' | null
   const verb = quote
     .match(/^I (?:have |just )?(completed|finished|cancelled|canceled)\s+/iu)?.[1]
     .toLowerCase();
-  return !verb ? null : verb.startsWith('cancel') ? 'cancelled' : 'completed';
+  if (!verb) {
+    return null;
+  }
+  if (verb.startsWith('cancel')) {
+    return 'cancelled';
+  }
+  return 'completed';
 }
 export function includeExplicitOutcomes(e: MemoryEvidence, claims: MemoryClaim[]): MemoryClaim[] {
   const change = scheduleChange(e.text);

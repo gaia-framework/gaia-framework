@@ -206,7 +206,7 @@ function WorkflowLibrary() {
   );
 }
 
-function CreateWorkflowDialog({ close }: { close: () => void }) {
+function CreateWorkflowDialog({ close }: Readonly<{ close: () => void }>) {
   const nameInput = useRef<HTMLInputElement>(null);
   const { theme } = useTheme();
   const { workflowsService: api } = useServices();

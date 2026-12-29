@@ -1054,8 +1054,8 @@ describePostgres("multi-instance PostgreSQL reliability", function () {
   it("treats malformed and missing Run IDs alike on PostgreSQL", async () => {
     await first.raw("ALTER TABLE runs ALTER COLUMN id TYPE uuid USING id::uuid");
     const runs = new KnexRunDao(logger, first, noOpMediaReferenceRecorder);
-    expect(await runs.getById("missing")).to.equal(null);
-    expect(await runs.getById(randomUUID())).to.equal(null);
+    expect(await runs.getById("missing")).to.be.null;
+    expect(await runs.getById(randomUUID())).to.be.null;
   });
 
   it("prevents Run lifecycle regression and preserves independent notification state", async () => {

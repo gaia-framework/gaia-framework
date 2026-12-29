@@ -1,5 +1,5 @@
 import { outcomeAdvice } from './OutcomeAdvice.js';
-import type { AdviceRequest } from './Contract.js';
+import type { AdviceRequest, Change, Destination, PlanRequest, State } from './Contract.js';
 import { routineLibrary } from './RoutineLibrary.js';
 import { linkedPlan } from './LinkedPlan.js';
 import { enabled } from './Notices.js';
@@ -10,13 +10,11 @@ import type { Activity } from '../../../activity/application/Activity.js';
 import type { InsightService } from '../../../proactive-intelligence/application/InsightService.js';
 import { time, type Assignment } from '../../domain/Assignment.js';
 import type { DelegationService } from '../DelegationService.js';
-import type { Change, Destination, PlanRequest, State } from './Contract.js';
-import { matches, type RecordState, type Repository } from './Repository.js';
+import { matches, type RecordState, type Repository, type Archive } from './Repository.js';
 import { briefing } from './Briefing.js';
 import { eligible, learn, outcomeTime, successful, template } from './Learning.js';
 import { settings, investigate, replacement, measure, recommend } from './Assistance.js';
 import { createRoutine, revise, defaults, resolveRoutine, routineDigest } from './Routine.js';
-import type { Archive } from './Repository.js';
 import { draft, permission, personalize, previewSummary } from './Planning.js';
 import { capacity, conflict, find, objective, segment, updateGoal } from './Objectives.js';
 

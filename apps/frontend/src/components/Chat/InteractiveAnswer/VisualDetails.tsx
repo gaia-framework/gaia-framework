@@ -25,7 +25,7 @@ function tableCells(items: VisualItem[], value: string) {
   return { headings, cells: simple.map(row => row.slice(0, count)) };
 }
 
-export function VisualTable({ label, value, items, search }: VisualProps) {
+export function VisualTable({ label, value, items, search }: Readonly<VisualProps>) {
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<Sort>();
   const [requestedPage, setPage] = useState(0);

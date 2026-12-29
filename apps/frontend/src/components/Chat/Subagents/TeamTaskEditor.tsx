@@ -1,8 +1,7 @@
-import type { TeamRequirements, TeamStrategy } from '@gaia-framework/browser-sdk';
+import type { TeamRequirements, TeamStrategy, SubagentDto, TeamBoard, TeamRole, TeamTask, TeamTaskSpec } from '@gaia-framework/browser-sdk';
 import { requirementProblem, downstream, taskRequirements, Strategy, Requirements } from './TeamCoordination';
 import { useEffect, useId, useState } from 'react';
 import { Button, Form } from 'react-bootstrap';
-import type { SubagentDto, TeamBoard, TeamRole, TeamTask, TeamTaskSpec } from '@gaia-framework/browser-sdk';
 import type { BoardCommand } from '../../../services/AgentTeamsService';
 
 import { useServices } from '../../../hooks/useServices';
@@ -24,7 +23,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose }: Props) {
+export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose }: Readonly<Props>) {
   const id = useId();
   const { subagentsService, assistantService } = useServices();
   const [specialist, setSpecialist] = useState('');

@@ -24,7 +24,7 @@ export default function AgentTeamsPage() {
   </div>;
 }
 
-function StartChat({ team }: { team: TeamPreset }) {
+function StartChat({ team }: Readonly<{ team: TeamPreset }>) {
   const id = useId();
   const { addConversation, setActiveConversation } = useConversation();
   const { selectedModel, modelCatalog, catalogStatus } = useModels();

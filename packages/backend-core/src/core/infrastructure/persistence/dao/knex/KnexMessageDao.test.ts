@@ -86,10 +86,10 @@ describe('KnexMessageDao', () => {
       .map(type => JSON.stringify([{ type, text: 'earlier' }]))
       .concat(['[]', '[{}]', 'invalid', '[{"type":"text","text":"hello"},{"type":"video"}]'])) {
       await knexClient('messages').where({ sequence: 1 }).update({ content });
-      expect(await read()).to.equal(undefined);
+      expect(await read()).to.be.undefined;
     }
     await knexClient('messages').where({ sequence: 1 }).update({ content: plain, sequence: null });
-    expect(await read()).to.equal(undefined);
+    expect(await read()).to.be.undefined;
     await knexClient('messages').whereNull('sequence').update({ sequence: 1 });
     expect((await dao.getPlainTextHistory('chat', () => true))?.map(message => message.id)).to.deep.equal(['1', '2']);
   });

@@ -31,7 +31,7 @@ interface AccountFieldProps {
   change: (value: string) => void;
 }
 
-export function WorkflowAccountField(props: AccountFieldProps) {
+export function WorkflowAccountField(props: Readonly<AccountFieldProps>) {
   const { source, value, change, required, label } = props;
   if (!source && !value) return null;
   if (source === 'manual' || !source) {
@@ -44,7 +44,7 @@ export function WorkflowAccountField(props: AccountFieldProps) {
   return <CatalogAccountField {...props} />;
 }
 
-function CatalogAccountField({ source, label, required, value, change }: AccountFieldProps) {
+function CatalogAccountField({ source, label, required, value, change }: Readonly<AccountFieldProps>) {
   const { integrationsService } = useServices();
   const [options, setOptions] = useState<Array<{ id: string; label: string }>>([]);
   const [error, setError] = useState('');

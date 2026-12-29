@@ -1,7 +1,7 @@
 import type { ConfigService } from '@gaia-framework/config';
 import type { MemoryContextAppService } from '../../memory/MemoryContextAppService.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';
-import type { LLMProvider } from '../../../../domain/ports/ai/llm/LLMProvider.js';
+import type { LLMProvider, LLMResponseOptions } from '../../../../domain/ports/ai/llm/LLMProvider.js';
 import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import { createHash } from 'node:crypto';
 import type { VoiceRunAdmission } from '../runs/VoiceRunAdmission.js';
@@ -13,7 +13,6 @@ import { continuationInstructions } from '../intake/VoiceDelegationContinuation.
 import { scopedVoiceIntentPrompt } from './VoiceIntentReviewPrompt.js';
 import type { InstructionResolver } from '../../instructions/InstructionResolver.js';
 import type { Conversation } from '../../../../domain/models/conversation/Conversation.js';
-import type { LLMResponseOptions } from '../../../../domain/ports/ai/llm/LLMProvider.js';
 import { inject, injectable, optional } from 'inversify';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { LLMProviderRegistry } from '../../../../domain/ports/ai/llm/LLMProviderRegistry.js';

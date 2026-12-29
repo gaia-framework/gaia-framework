@@ -19,7 +19,7 @@ type Props = {
   returnTo?: string;
 };
 
-export function IdentityPageLink({ assistantId, projectId, fresh, children, editor, returnTo }: Props) {
+export function IdentityPageLink({ assistantId, projectId, fresh, children, editor, returnTo }: Readonly<Props>) {
   const inRouter = useInRouterContext();
   const to = identityPath(assistantId, projectId, fresh);
   const className = 'btn btn-outline-secondary btn-sm';
@@ -49,12 +49,12 @@ function RoutedLink({
   children,
   className,
   returnTo,
-}: {
+}: Readonly<{
   to: string;
   children: ReactNode;
   className: string;
   returnTo?: string;
-}) {
+}>) {
   const location = useLocation();
   return (
     <Link

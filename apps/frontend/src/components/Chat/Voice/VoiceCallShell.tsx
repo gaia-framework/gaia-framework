@@ -34,12 +34,12 @@ export interface CallDock {
   restore: () => void;
 }
 
-function MountedCall({ dock, conversationId, close, onApproval }: {
+function MountedCall({ dock, conversationId, close, onApproval }: Readonly<{
   dock: CallDock;
   conversationId?: string;
   close: () => void;
   onApproval: (value: RealtimeApprovalSession | null) => void;
-}) {
+}>) {
   const { settings } = useSettings();
   const { markConversationActivity } = useConversation();
   const persisted = useCallback((role: 'user' | 'assistant', sequence?: number | null) => {
@@ -55,7 +55,7 @@ function MountedCall({ dock, conversationId, close, onApproval }: {
 // Inside the authenticated, account-keyed app shell, outside the routed pages.
 // Only an admitted Live session can pin a conversation. Never persist a call
 // or try to join one on a reload, login or route change.
-export function VoiceCallShell({ children }: { children: ReactNode }) {
+export function VoiceCallShell({ children }: Readonly<{ children: ReactNode }>) {
   const navigate = useNavigate();
   const routeId = useMatch('/conversations/:conversationId')?.params.conversationId;
   const inChat = !!useMatch('/') || !!routeId;

@@ -24,7 +24,7 @@ export default function ProjectsPage() {
   return <ProjectWorkspace key={projectId ?? 'all'} projectId={projectId} />;
 }
 
-function ProjectWorkspace({ projectId }: { projectId?: string }) {
+function ProjectWorkspace({ projectId }: Readonly<{ projectId?: string }>) {
   const { projects, loading, error, refresh, remove } = useProjects();
   const { conversations } = useConversation();
   const { assistants } = useAssistant();

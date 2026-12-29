@@ -835,7 +835,7 @@ describe("conversation recall SQLite persistence", () => {
       conversationId: "10000000-0000-0000-0000-000000000001",
       limit: 10,
     });
-    expect(page).to.not.equal(null);
+    expect(page).to.not.be.null;
     const sources = [{
       conversationId: page!.conversationId,
       title: page!.title,
@@ -1152,7 +1152,7 @@ describe("conversation recall SQLite persistence", () => {
     const repository = new KnexConversationRecallIndexRepository(knex, new KnexConversationRecallMutationRecorder());
 
     expect(await repository.deleteUnneededProjections(true, 10)).to.equal(0);
-    expect(await knex("conversation_recall_chunks").where({ id: chunkId }).first()).to.not.equal(undefined);
+    expect(await knex("conversation_recall_chunks").where({ id: chunkId }).first()).to.not.be.undefined;
 
     await knex("conversation_recall_preferences").insert({ userId: "user-2", enabled: false });
     expect(await repository.deleteUnneededProjections(true, 10)).to.equal(1);

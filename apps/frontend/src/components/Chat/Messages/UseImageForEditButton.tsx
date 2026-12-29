@@ -9,7 +9,7 @@ export default function UseImageForEditButton({ mediaId }: { mediaId?: string })
   return mediaId && hasRouter ? <SelectionButton mediaId={mediaId} /> : null;
 }
 
-function SelectionButton({ mediaId }: { mediaId: string }) {
+function SelectionButton({ mediaId }: Readonly<{ mediaId: string }>) {
   const select = useSelectImageForEdit();
   return <button type="button" className="use-image-for-edit" onClick={() => select(mediaId)}
     title="Attach this image, then describe your changes. This does not switch models or enable tools.">

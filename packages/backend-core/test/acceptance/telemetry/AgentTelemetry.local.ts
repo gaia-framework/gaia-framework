@@ -410,7 +410,7 @@ try {
   ] });
   const durations: number[] = [];
   const variants = ['missing', 'partial', 'zero'] as const;
-  for (const scenario of ['approve', 'reject', ...Array<string>(10).fill('text')]) {
+  for (const scenario of ['approve', 'reject', ...new Array<string>(10).fill('text')]) {
     receipt = scenario === 'text' ? variants.at(durations.length) ?? 'full' : 'full';
     const chat = z.object({ id: z.string() }).parse(await api('conversations', { title: 'Telemetry ' + scenario, model }));
     const start = performance.now();

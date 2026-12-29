@@ -15,7 +15,7 @@ type Props = {
 
 const same = (a: Preferences, b: Preferences) => a.alerts === b.alerts && a.learning === b.learning;
 
-export function Delivery({ state, act, scope, draft, onChange }: Props) {
+export function Delivery({ state, act, scope, draft, onChange }: Readonly<Props>) {
   const original = draft?.original ?? { alerts: state.alerts, learning: state.learning };
   const values = draft?.values ?? original;
   const stale = !same(original, state);

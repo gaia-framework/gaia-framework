@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { Store } from '../Ports.js';
+import type { Store, Capabilities } from '../Ports.js';
 import { type Assignment, done, external, outcomeConcern } from '../../domain/Assignment.js';
-import type { Capabilities } from '../Ports.js';
 import type { RecordState } from './Repository.js';
 import type { State } from './Contract.js';
 import { draft, successor } from './Planning.js';

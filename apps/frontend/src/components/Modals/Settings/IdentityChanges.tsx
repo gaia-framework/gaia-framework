@@ -12,11 +12,11 @@ export function IdentityChanges({
   load,
   projectId,
   inspect,
-}: {
+}: Readonly<{
   load: Load;
   projectId?: string;
   inspect: (id: string) => void;
-}) {
+}>) {
   const [page, setPage] = useState<IdentityJournalPage>();
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);

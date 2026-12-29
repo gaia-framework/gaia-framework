@@ -35,7 +35,7 @@ export default function ProviderDetails({
   integration, providerInfo, accounts, discoveryAccounts, actionLoading,
   onConnect, onInstallApp, onEnableGithubDiscovery, onListInstallations,
   onSetPrimary, onRequestDisconnect,
-}: Props) {
+}: Readonly<Props>) {
   const { provider, enabled, supportsOAuthFlow, supportsAppInstallFlow, supportsAppOAuthFlow } = integration;
   const github = provider === 'github';
   const canAuthorize = !!(enabled && (supportsAppOAuthFlow ?? supportsAppInstallFlow));

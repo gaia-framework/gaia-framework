@@ -1,10 +1,9 @@
 import { followAllowed } from '../../domain/MailFollowUp.js';
 import { observeSituations } from '../../application/continuity/Observations.js';
-import type { Candidate } from '../../domain/Insight.js';
 import { outcomes } from '../../domain/reliability/Policy.js';
 import { observed } from '../../application/reliability/Behavior.js';
 import type { Knex } from 'knex';
-import { day, type Preferences, type Scope } from '../../domain/Insight.js';
+import { day, type Preferences, type Scope, type Candidate } from '../../domain/Insight.js';
 import {
   emptyContinuity,
   retained,

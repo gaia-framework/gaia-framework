@@ -37,12 +37,12 @@ export function WorkflowGroups({
   selected,
   change,
   resetView,
-}: {
+}: Readonly<{
   graph: WorkflowDefinition;
   selected: string;
   resetView: () => void;
   change: (graph: WorkflowDefinition) => void;
-}) {
+}>) {
   const [label, setLabel] = useState('');
   const groups = graph.groups ?? [];
   const step = graph.nodes.find((node) => node.id === selected);

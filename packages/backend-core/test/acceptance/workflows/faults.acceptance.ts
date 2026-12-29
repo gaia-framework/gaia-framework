@@ -55,7 +55,7 @@ async function localTemporal(filename: string, address: string) {
 
   try {
     await wait(async () => {
-      if (child.exitCode !== null) throw Error('Fixture Temporal exited ' + child.exitCode);
+      if (child.exitCode !== null) throw new Error('Fixture Temporal exited ' + child.exitCode);
       try {
         const c = await Connection.connect({ address, connectTimeout: 500 });
         await c.workflowService.getSystemInfo({});

@@ -8,10 +8,10 @@ import './Projects.css';
 export default function MoveConversationDialog({
   conversation,
   onClose,
-}: {
+}: Readonly<{
   conversation: Conversation;
   onClose: () => void;
-}) {
+}>) {
   const { projects, move, loading, error: loadError } = useProjects();
   const { theme } = useTheme();
   const [projectId, setProjectId] = useState(conversation.projectId ?? '');

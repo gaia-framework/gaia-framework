@@ -14,7 +14,7 @@ interface AdminConfirmationDialogProps {
 
 export default function AdminConfirmationDialog({
   open, title, children, confirmLabel, onConfirm, onCancel, busy = false, error,
-}: AdminConfirmationDialogProps) {
+}: Readonly<AdminConfirmationDialogProps>) {
   const id = useId();
 
   return (

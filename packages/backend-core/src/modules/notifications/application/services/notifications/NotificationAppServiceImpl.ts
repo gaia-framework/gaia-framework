@@ -1,4 +1,4 @@
-import type { PushStatusReporter } from '../push/PushDeliveryService.js';
+import type { PushStatusReporter, PushDeliveryService } from '../push/PushDeliveryService.js';
 import { inject, injectable } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import type { UserEventDispatcher } from "../../../../../core/domain/services/user-events/UserEventDispatcher.js";
@@ -14,7 +14,6 @@ import type {
 } from "../../../domain/models/Notification.js";
 import type { NotificationRepository } from "../../../domain/ports/repositories/NotificationRepository.js";
 import type { NotificationAppService } from "./NotificationAppService.js";
-import type { PushDeliveryService } from '../push/PushDeliveryService.js';
 import NotificationTypes from "../../../infrastructure/di/types.js";
 
 type NotificationEventType =

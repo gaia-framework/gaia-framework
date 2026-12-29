@@ -6,7 +6,7 @@ import { canLeaveBriefing } from './useBriefingEdits';
 
 // Activity can be scoped to an owned project or assistant without granting
 // Insights permission to monitor it. Reuse the same lists as the sidebar.
-export function AssignmentDestination({ scope }: { scope: ActivityDestination }) {
+export function AssignmentDestination({ scope }: Readonly<{ scope: ActivityDestination }>) {
   const { projects } = useProjects();
   const { assistants } = useAssistant();
   const project = projects.find((p) => p.id === scope.projectId)?.name;
@@ -19,7 +19,7 @@ export function AssignmentDestination({ scope }: { scope: ActivityDestination })
   );
 }
 
-export function Choices({ scope, dirty }: { scope: ActivityDestination; dirty: boolean }) {
+export function Choices({ scope, dirty }: Readonly<{ scope: ActivityDestination; dirty: boolean }>) {
   const [params, update] = useSearchParams();
   const { projects, error, refresh } = useProjects();
   const { assistants } = useAssistant();

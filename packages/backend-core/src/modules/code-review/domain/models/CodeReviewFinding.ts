@@ -69,7 +69,13 @@ function compareEvidenceIdentity(
 ): number {
   const leftEncoded = JSON.stringify(left);
   const rightEncoded = JSON.stringify(right);
-  return leftEncoded < rightEncoded ? -1 : leftEncoded > rightEncoded ? 1 : 0;
+  if (leftEncoded < rightEncoded) {
+    return -1;
+  }
+  if (leftEncoded > rightEncoded) {
+    return 1;
+  }
+  return 0;
 }
 
 export function validateProposedFinding(

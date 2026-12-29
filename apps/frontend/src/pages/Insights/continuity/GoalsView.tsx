@@ -1,5 +1,12 @@
 import { PlanningAssistant, tracker } from './PlanningAssistant';
-import type { InsightDestination } from '@gaia-framework/browser-sdk';
+import type {
+  InsightDestination,
+  InsightContinuity,
+  InsightLearning,
+  InsightContinuityChange,
+  InsightPreferences,
+  InsightGoal,
+} from '@gaia-framework/browser-sdk';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Form } from 'react-bootstrap';
@@ -7,13 +14,6 @@ import AddIcon from '@mui/icons-material/Add';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import ScheduleIcon from '@mui/icons-material/Schedule';
-import type {
-  InsightContinuity,
-  InsightLearning,
-  InsightContinuityChange,
-  InsightPreferences,
-  InsightGoal,
-} from '@gaia-framework/browser-sdk';
 import './GoalsView.css';
 import { deviceZone, targetInstant, timeInZone, wallTime, zoneKey } from '../timeZones';
 import { FeedbackReview, SpokenSettings } from './Horizon';
@@ -45,7 +45,7 @@ const actions: Record<string, string> = {
   behavior_resolved_early: 'Resolved before an alert',
 };
 
-function ItemLinks({ ids }: { ids: string[] }) {
+function ItemLinks({ ids }: Readonly<{ ids: string[] }>) {
   const [params] = useSearchParams();
   if (!ids.length) return null;
   return (

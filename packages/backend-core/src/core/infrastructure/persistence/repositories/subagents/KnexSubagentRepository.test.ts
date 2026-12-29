@@ -989,11 +989,11 @@ describe('Subagent durable FIFO and root reservations (SQLite)', () => {
     await repository.create(child(), admission);
     expect(await db('subagent_admissions')).to.have.length(1);
     expect(await teams.replay(teamOperation)).to.include({ childRunId: 'run-1', attempt: 1 });
-    expect(await teams.get('other', 'root')).to.equal(undefined);
+    expect(await teams.get('other', 'root')).to.be.undefined;
     const invalid = { ...input('extra', 'bad'), teamOperation: { ...teamOperation, idempotencyKey: 'bad' } };
     await expectCode(repository.create(child('extra'), invalid), 'team_revision_conflict');
     expect(await db('runs').where({ id: 'bad' })).to.have.length(0);
-    expect(await repository.get('owner', 'extra')).to.equal(undefined);
+    expect(await repository.get('owner', 'extra')).to.be.undefined;
 
     await db('runs').where('id', 'run-1').update({ status: 'completed', resultMessageId: 'evidence' });
     await repository.markObservedRunIds('owner', 'root', ['run-1']);

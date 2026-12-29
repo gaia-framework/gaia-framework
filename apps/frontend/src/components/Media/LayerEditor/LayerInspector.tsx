@@ -86,9 +86,9 @@ export default function LayerInspector({
   </fieldset>;
 }
 
-function OffsetField({ id, axis, value, onChange }: {
+function OffsetField({ id, axis, value, onChange }: Readonly<{
   id: string; axis: 'x' | 'y'; value: number; onChange: (value: number) => void;
-}) {
+}>) {
   const [input, setInput] = useState<string>();
   const display = String(Number(value.toFixed(1)));
 
@@ -105,7 +105,7 @@ function OffsetField({ id, axis, value, onChange }: {
   </Form.Group>;
 }
 
-function LayerColor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function LayerColor({ value, onChange }: Readonly<{ value: string; onChange: (value: string) => void }>) {
   const [hex, setHex] = useState(value);
   useEffect(() => setHex(value), [value]);
   return <div className="layer-color">

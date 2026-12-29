@@ -1,7 +1,13 @@
 import { topicReference } from '../../../../domain/services/conversation-recall/ConversationSearchGuidance.js';
 import { readMessageTimes, recordedMessageTime } from '../../dao/knex/MessageTimes.js';
 import { checkConversationChoice, readOriginalStatements, readConversationSources, recordConversationSources } from '../../dao/knex/ConversationSources.js';
-import type { OriginalEvidence, OriginalEvidenceLookup, RecallObservation, RecallOrigin } from '../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
+import type {
+  OriginalEvidence,
+  OriginalEvidenceLookup,
+  RecallObservation,
+  RecallOrigin,
+  ConversationRecallCanonicalRepository,
+} from '../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
 import { restrictToJournal } from '../identity/IdentityRecallCandidates.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
@@ -23,7 +29,6 @@ import type {
   ConversationRecapSourcePage,
 } from "../../../../domain/models/conversation-recall/ConversationRecap.js";
 import { ConversationRecallValidationError } from "../../../../domain/models/conversation-recall/ConversationRecall.js";
-import type { ConversationRecallCanonicalRepository } from "../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js";
 import {
   containsSensitiveConversationRecallText,
   extractConversationRecallText,

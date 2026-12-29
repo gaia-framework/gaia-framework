@@ -4,7 +4,7 @@ import AttachFileIcon from '@mui/icons-material/AttachFile';
 import type { useLiveVoiceProtocol } from '../../../hooks/voice/useLiveVoiceProtocol';
 import { useVoiceInputDraft } from '../../../hooks/voice/useVoiceInputDraft';
 
-export function LiveVoiceInput({ live, ready }: { live: ReturnType<typeof useLiveVoiceProtocol>; ready: boolean }) {
+export function LiveVoiceInput({ live, ready }: Readonly<{ live: ReturnType<typeof useLiveVoiceProtocol>; ready: boolean }>) {
   const draft = useVoiceInputDraft(live.sessionId, ready, live.sendText);
   const busy = draft.busy || live.pendingText;
   const file = useRef<HTMLInputElement>(null);

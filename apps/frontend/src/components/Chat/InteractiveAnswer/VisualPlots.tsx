@@ -55,7 +55,7 @@ function getRange(data: Datum[]) {
   return { low: Math.min(low, 0), high: Math.max(high, 0) || 1 };
 }
 
-export function LinePlot({ data, unit, active, preview }: PlotProps) {
+export function LinePlot({ data, unit, active, preview }: Readonly<PlotProps>) {
   const fillId = useId();
   const { low, high } = getRange(data);
   const points = data.map((row, i) => ({

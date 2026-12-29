@@ -14,9 +14,9 @@ function readCommand(key: string): PendingCommand | undefined {
   } catch { return undefined; }
 }
 
-export function VoicePendingRequestCard({ sessionId, request, changed, questionInCaption = false }: {
+export function VoicePendingRequestCard({ sessionId, request, changed, questionInCaption = false }: Readonly<{
   sessionId: string; request: VoicePendingRequest; changed(): void; questionInCaption?: boolean;
-}) {
+}>) {
   const { realtimeService } = useServices(); const titleId = useId();
   const key = `gaia:voice-request-command:${sessionId}:${request.id}`;
   const [answer, setAnswer] = useState('');
@@ -66,7 +66,7 @@ export function VoicePendingRequestCard({ sessionId, request, changed, questionI
 }
 
 /** Also available from saved call history, without reconnecting audio or admitting old requests. */
-export function VoicePendingRequests({ sessionId }: { sessionId: string }) {
+export function VoicePendingRequests({ sessionId }: Readonly<{ sessionId: string }>) {
   const { realtimeService } = useServices(); const [requests, setRequests] = useState<VoicePendingRequest[]>([]);
   const [revision, setRevision] = useState(0); const [error, setError] = useState<string>();
   useEffect(() => {

@@ -18,7 +18,7 @@ interface Props {
   onChange: (value: string) => void;
 }
 
-export function IdentityChoicePicker({ id, label, value, choices, disabled, onChange }: Props) {
+export function IdentityChoicePicker({ id, label, value, choices, disabled, onChange }: Readonly<Props>) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
   const selectedLabel = choices.find((choice) => choice.value === value)?.label ?? 'Loading destination…';

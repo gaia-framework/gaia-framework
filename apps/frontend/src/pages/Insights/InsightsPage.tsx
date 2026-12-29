@@ -13,6 +13,8 @@ import type {
   InsightPage,
   InsightCatchUp,
   InsightQuiet,
+  InsightContinuity,
+  InsightContinuityChange,
 } from '@gaia-framework/browser-sdk';
 import { useServices } from '../../hooks/useServices';
 import { useAuth } from '../../hooks/useAuth';
@@ -21,7 +23,6 @@ import WorkspacePageHeader from '../../components/Layout/WorkspacePageHeader';
 import { automaticSources } from './settings/setup';
 import InsightSettings from './InsightSettings';
 import GoalsView from './continuity/GoalsView';
-import type { InsightContinuity, InsightContinuityChange } from '@gaia-framework/browser-sdk';
 import InsightCard from './InsightCard';
 import { CatchUp, QuietView } from './VisitViews';
 import InsightHistory from './InsightHistory';
@@ -108,7 +109,7 @@ function missingSetup({ prefs, sources }: Data) {
   if (!prefs.categories.length) return 'topics';
 }
 
-function Health({ data }: { data: Data }) {
+function Health({ data }: Readonly<{ data: Data }>) {
   const { status, prefs } = data;
   if (!status.available) return <p>Insights are unavailable on this server.</p>;
   if (status.shadow)
@@ -206,11 +207,11 @@ function OwnedInsights({
   id,
   params,
   back,
-}: {
+}: Readonly<{
   id?: string;
   params: URLSearchParams;
   back: RefObject<ReturnPoint | null>;
-}) {
+}>) {
   const { insightsService: api, activityService } = useServices();
   const [canDelegate, setCanDelegate] = useState(false);
   const { theme } = useTheme();

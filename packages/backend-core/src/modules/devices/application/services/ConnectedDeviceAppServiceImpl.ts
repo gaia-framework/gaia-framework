@@ -2563,7 +2563,7 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
       const name = this.normalizeDescriptorText(parameter.name, 64);
       const label = this.normalizeDescriptorText(parameter.label, 120);
       const type = parameter.type;
-      if (!name || !label || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) continue;
+      if (!name || !label || !/^[A-Za-z_]\w*$/.test(name) || seen.has(name)) continue;
       if (type !== "string" && type !== "number" && type !== "integer" && type !== "boolean" && type !== "enum") continue;
 
       const options = this.normalizeActionParameterOptions(parameter);

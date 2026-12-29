@@ -14,7 +14,7 @@ interface Props {
   onRequestDisconnect(provider: string, accountId: string, username: string, authType?: string): void;
 }
 
-export default function AccountRow({ acc, onlyAccount, actionLoading, onSetPrimary, onRequestDisconnect }: Props) {
+export default function AccountRow({ acc, onlyAccount, actionLoading, onSetPrimary, onRequestDisconnect }: Readonly<Props>) {
   const username = acc.providerAccountUsername || 'Unknown';
   const { provider, providerAccountId, authType, createdAt, isPrimary } = acc;
   const primaryLoading = actionLoading === `primary-${provider}-${providerAccountId}`;

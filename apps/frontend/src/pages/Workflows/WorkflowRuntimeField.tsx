@@ -8,11 +8,11 @@ export function runtimeAcceptsWork(caps: Profiles, selection: string) {
   return !!profile && profile.acceptingNewExecutions !== false;
 }
 
-export function WorkflowRuntimeField({ caps, value, change }: {
+export function WorkflowRuntimeField({ caps, value, change }: Readonly<{
   caps: Profiles;
   value: string;
   change: (id: string) => void;
-}) {
+}>) {
   if (caps.runtimeProfiles.length <= 1) {
     const profile = caps.runtimeProfiles[0];
     return (

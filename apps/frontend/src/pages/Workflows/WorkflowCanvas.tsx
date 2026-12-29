@@ -30,7 +30,7 @@ export default function WorkflowCanvas({
   focusRequest,
   expanded = false,
   initialFit = false,
-}: {
+}: Readonly<{
   graph: WorkflowDefinition;
   selected: string;
   select: (id: string) => void;
@@ -39,7 +39,7 @@ export default function WorkflowCanvas({
   focusRequest?: { id: string };
   expanded?: boolean;
   initialFit?: boolean;
-}) {
+}>) {
   const drag = useRef<NodeDrag | null>(null);
   const dragFrame = useRef<number | null>(null);
   useLayoutEffect(() => () => {

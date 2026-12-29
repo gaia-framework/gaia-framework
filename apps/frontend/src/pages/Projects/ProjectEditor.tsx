@@ -12,12 +12,12 @@ export default function ProjectEditor({
   onClose,
   onSaved,
   onDelete,
-}: {
+}: Readonly<{
   project?: Project;
   onClose: () => void;
   onSaved: (project: Project) => void;
   onDelete?: () => void;
-}) {
+}>) {
   const { projectsService } = useServices();
   const { refresh } = useProjects();
   const { assistants } = useAssistant();

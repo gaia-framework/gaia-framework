@@ -24,11 +24,11 @@ export function prepareFindings(drafts: DraftFinding[]) {
   return { findings };
 }
 
-export function FindingEditor({ required, artifacts, draft, index, update }: {
+export function FindingEditor({ required, artifacts, draft, index, update }: Readonly<{
   required?: boolean;
   artifacts: string[];
   draft: DraftFinding; index: number; update: (value: DraftFinding) => void;
-}) {
+}>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   return <div className="team-record team-fields">
@@ -63,7 +63,7 @@ export function FindingEditor({ required, artifacts, draft, index, update }: {
   </div>;
 }
 
-function EvidencePicker({ selected, add }: { selected: MediaDto[]; add: (file: MediaDto) => void }) {
+function EvidencePicker({ selected, add }: Readonly<{ selected: MediaDto[]; add: (file: MediaDto) => void }>) {
   const id = useId();
   const { mediaService } = useServices();
   const [query, setQuery] = useState('');

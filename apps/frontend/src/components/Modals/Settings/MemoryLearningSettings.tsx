@@ -11,14 +11,14 @@ export function MemoryLearningSettings({
   historySaving = false,
   onRequestClear,
   children,
-}: {
+}: Readonly<{
   theme?: string;
   historyOff?: boolean;
   readHistoryOff?: () => Promise<boolean | undefined>;
   historySaving?: boolean;
   onRequestClear?: (onCleared: () => void) => void;
   children?: ReactNode;
-}) {
+}>) {
   const [cleared, setCleared] = useState(false);
   const [forgetting, setForgetting] = useState<string>();
   const { memoryService, projectsService } = useServices();

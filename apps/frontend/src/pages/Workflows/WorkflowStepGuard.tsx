@@ -29,14 +29,14 @@ export class WorkflowStepGuard extends Component<Props, { failed: boolean }> {
   }
 }
 
-function RepairStep({ node, apply }: { node: WorkflowNode; apply: (value: WorkflowNode) => void }) {
+function RepairStep({ node, apply }: Readonly<{ node: WorkflowNode; apply: (value: WorkflowNode) => void }>) {
   const [value, setValue] = useState(() => JSON.stringify(node, null, 2));
   const [error, setError] = useState('');
   function repair() {
     try {
       const next = JSON.parse(value);
       if (next?.id !== node.id || typeof next.kind !== 'string' || !next.kind.trim())
-        throw Error('Keep the original step ID and provide a step type.');
+        throw new Error('Keep the original step ID and provide a step type.');
       apply(next);
       setError('');
     } catch (cause) {

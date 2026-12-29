@@ -1,10 +1,9 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, LLMInfo } from '@gaia-framework/browser-sdk';
 import { TeamSettings } from '../Subagents/TeamSettings';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
 import { useId, useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { Popover } from '@mui/material';
-import type { LLMInfo } from '@gaia-framework/browser-sdk';
 import type { ModelCatalogStatus } from '../../../contexts/ModelsContext';
 import { useTheme } from '../../../hooks/useTheme';
 import './GenerationSettingsMenu.css';

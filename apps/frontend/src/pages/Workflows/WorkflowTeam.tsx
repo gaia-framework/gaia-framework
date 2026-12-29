@@ -53,12 +53,12 @@ export function WorkflowTeamCatalog({ projectId, saved, required, children }: Pi
   return children(choices);
 }
 
-export function WorkflowTeamPicker({ teams: choices, node, update, required }: {
+export function WorkflowTeamPicker({ teams: choices, node, update, required }: Readonly<{
   teams: TeamPreset[];
   node: AgentStep;
   update: (node: AgentStep) => void;
   required?: boolean;
-}) {
+}>) {
   const stale = node.teamId && !choices.some(team => team.id === node.teamId && team.revision === node.teamRevision);
   return <>
     <Field label="Agent team">

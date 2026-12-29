@@ -67,7 +67,7 @@ export function Forecast({ plan, timeZone }: Readonly<{ plan: Outlook; timeZone:
   );
 }
 
-export function FeedbackReview({ report }: { report: NonNullable<InsightContinuity['evaluation']> }) {
+export function FeedbackReview({ report }: Readonly<{ report: NonNullable<InsightContinuity['evaluation']> }>) {
   return (
     <section className="insight-panel goal-review">
       <h3>How useful were your insights?</h3>
@@ -126,13 +126,13 @@ export function SpokenSettings({
   prefs,
   busy,
   change,
-}: {
+}: Readonly<{
   data: Pick<InsightContinuity, 'spokenBriefings' | 'briefingLength'>;
   available: boolean;
   prefs: VoicePreferences;
   busy: boolean;
   change: (action: InsightContinuityChange) => Promise<boolean>;
-}) {
+}>) {
   const id = useId();
   if (data.spokenBriefings === undefined) return null;
   return (

@@ -21,7 +21,7 @@ const labels: Record<Work['phase'], string> = {
   cancelled: 'Cancelled',
 };
 
-function Duration({ work }: { work: Work }) {
+function Duration({ work }: Readonly<{ work: Work }>) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (work.ended) return;

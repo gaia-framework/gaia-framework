@@ -6,10 +6,10 @@ export type WorkUpdates = 'inherit' | 'on_request';
 export function WorkUpdatesField({
   value,
   change,
-}: {
+}: Readonly<{
   value: WorkUpdates;
   change: (mode: WorkUpdates) => void;
-}) {
+}>) {
   const id = useId();
   return (
     <Form.Group controlId={id} className="mt-3">

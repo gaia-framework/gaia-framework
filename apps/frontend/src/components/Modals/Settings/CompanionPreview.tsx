@@ -11,7 +11,7 @@ const samples = {
   lively: { gesture: 'jump', face: 'Excited', mood: 'bright', delivery: 'emphatic' },
 } satisfies Record<Style, Direction>;
 
-function PreviewCanvas({ style, replay, onFailure }: { style: Style; replay: number; onFailure: () => void }) {
+function PreviewCanvas({ style, replay, onFailure }: Readonly<{ style: Style; replay: number; onFailure: () => void }>) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pending = useRef<Style | undefined>(style);
   useEffect(() => { pending.current = style; }, [style, replay]);
@@ -45,7 +45,7 @@ interface PreviewProps {
   still: boolean;
 }
 
-export default function CompanionPreview({ style, onStyle, still }: PreviewProps) {
+export default function CompanionPreview({ style, onStyle, still }: Readonly<PreviewProps>) {
   const activeCall = useVoiceCallDock()?.active;
   const [failed, setFailed] = useState(false);
   const onFailure = useCallback(() => setFailed(true), []);

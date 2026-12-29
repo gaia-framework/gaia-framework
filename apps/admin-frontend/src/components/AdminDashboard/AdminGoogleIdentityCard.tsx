@@ -35,7 +35,7 @@ const getGoogleLinkError = (error: unknown) => {
   }
 };
 
-export default function AdminGoogleIdentityCard({ identities, disabled, onBusyChange, onRefresh, onReauthenticate }: Props) {
+export default function AdminGoogleIdentityCard({ identities, disabled, onBusyChange, onRefresh, onReauthenticate }: Readonly<Props>) {
   const { accessToken, currentUser } = useAuth();
   const { authService, userService } = useServices();
   const { theme } = useTheme();
