@@ -3,6 +3,12 @@ export function selectionId(value: string | null) {
   return value && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : '';
 }
 
+// Default only on first load. A revoked grant must never redirect an existing draft.
+export function repositorySelection(previous: string | undefined, targets: readonly { id: string }[]) {
+  if (previous === undefined) return targets[0]?.id;
+  return targets.some((item) => item.id === previous) ? previous : '';
+}
+
 export function initialSelection() {
   const requested = new URLSearchParams(location.search).get('session');
   if (requested !== null) return selectionId(requested);

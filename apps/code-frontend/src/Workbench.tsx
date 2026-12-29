@@ -1,5 +1,5 @@
 import { useSpeech } from './speech/useSpeech';
-import { initialSelection, rememberSelection, selectionId } from './state/selection';
+import { initialSelection, rememberSelection, repositorySelection, selectionId } from './state/selection';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/settings/Preferences';
 import { ConversationTurns } from './components/conversation/ConversationTurns';
@@ -124,7 +124,7 @@ function Studio({
   const [caps, setCaps] = useState<CodeCapabilities | null>();
   const [id, select] = useState(initialSelection);
   const [model, selectModel] = useState('');
-  const [target, choose] = useState(''),
+  const [target = '', choose] = useState<string>(),
     [session, setSession] = useState<CodeSession>(),
     [search, filter] = useState('');
   const [side, nav] = useState(innerWidth >= 1150),
@@ -437,14 +437,8 @@ function Studio({
   }, [selected]);
   const refreshNow = useCallback(() => refresh((n) => n + 1), []);
   const hasDraft = !!(dirty || prompt || media.files.length);
-  const pick = useCallback(
+  const openTask = useCallback(
     (next: string, followVoice = false) => {
-      if ((busy && !followVoice) || next !== selectionId(next)) return;
-      if (next === id && next) {
-        if (innerWidth < 1150) nav(false);
-        return;
-      }
-      if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
       if (!followVoice) resetMedia();
       delegate(undefined);
       setWorkspace(undefined);
@@ -467,7 +461,11 @@ function Studio({
       setSession(undefined);
       if (!followVoice) type('');
       edit(undefined);
-
+      confirm('');
+      note('');
+      decision.current = undefined;
+      merge(false);
+      setInspected(undefined);
       cmd('');
       result('');
       warn('');
@@ -475,7 +473,20 @@ function Studio({
       if (innerWidth < 1150) nav(false);
       show(innerWidth >= 1000 && next ? 'Changes' : undefined);
     },
-    [busy, id, hasDraft, edit, resetMedia],
+    [edit, resetMedia],
+  );
+
+  const pick = useCallback(
+    (next: string, followVoice = false) => {
+      if ((busy && !followVoice) || next !== selectionId(next)) return;
+      if (next === id && next) {
+        if (innerWidth < 1150) nav(false);
+        return;
+      }
+      if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
+      openTask(next, followVoice);
+    },
+    [busy, id, hasDraft, openTask],
   );
 
   function accept(s: CodeSession) {
@@ -560,7 +571,7 @@ function Studio({
               ? preferred
               : (c.model ?? ''),
         );
-        choose((old) => (c.targets.some((t) => t.id === old) ? old : (c.targets[0]?.id ?? '')));
+        choose((old) => repositorySelection(old, c.targets));
         const item = id
           ? await api.get(id, options).catch((e) => {
               if (e.status === 404 || e.status === 403) return undefined;
@@ -571,18 +582,7 @@ function Studio({
         warn((old) => (old.includes('offline') ? '' : old));
         if (item) accept(item);
         else if (id) {
-          select('');
-          edit(undefined);
-          result('');
-          cmd('');
-          type('');
-
-          confirm('');
-          show(undefined);
-          focus(false);
-          setSession(undefined);
-          rememberSelection('');
-          history.replaceState(null, '', location.pathname);
+          openTask('');
           warn('This task is no longer available.');
         }
         timer = window.setTimeout(poll, waiting(item) ? 1500 : 8000);
@@ -608,7 +608,7 @@ function Studio({
       window.removeEventListener('online', reconnect);
       document.removeEventListener('visibilitychange', reconnect);
     };
-  }, [api, id, reload, edit, drafts, restore, restoreAttachments, restoreEffort, refreshNow]);
+  }, [api, id, reload, edit, openTask, drafts, restore, restoreAttachments, restoreEffort, refreshNow]);
   const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
   const openingFile = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => openingFile.current?.abort(), [id]);
@@ -616,15 +616,14 @@ function Studio({
     if (pane !== 'Files') openingFile.current?.abort();
   }, [pane]);
   useEffect(() => {
+    if (!hasDraft) return;
     const protect = (e: BeforeUnloadEvent) => {
-      if (dirty || prompt) {
-        e.preventDefault();
-        e.returnValue = true;
-      }
+      e.preventDefault();
+      e.returnValue = true;
     };
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
-  }, [dirty, prompt]);
+  }, [hasDraft]);
   function inspect(name?: Pane) {
     setLaunchPage(undefined);
     if (!name) focus(false);
@@ -850,7 +849,7 @@ function Studio({
       ? 'check-failed'
       : 'muted';
   const disconnect = () => {
-    if ((!dirty && !prompt) || window.confirm('Discard the unsaved edit?')) logout();
+    if (!hasDraft || window.confirm('Discard the unsaved draft and disconnect?')) logout();
   };
   const composer = useRef<HTMLTextAreaElement>(null);
   const insertTurn = useCallback<InsertTurn>((mode, text) => {
@@ -995,8 +994,8 @@ function Studio({
               <button
                 className="project"
                 style={{ marginTop: 0 }}
-                title={dirty || prompt ? 'Save or discard the draft first' : undefined}
-                disabled={busy || !!dirty || !!prompt}
+                title={hasDraft ? 'Save or discard the draft first' : undefined}
+                disabled={busy || hasDraft}
                 onClick={() => showLinked(true)}
               >
                 <FiGitMerge /> Linked tasks
@@ -1390,6 +1389,11 @@ function Studio({
                     delegate(undefined);
                   }}
                 >
+                  {!target && (
+                    <option value="" disabled>
+                      {caps?.targets.length ? 'Choose a repository' : 'No repositories available'}
+                    </option>
+                  )}
                   {caps?.targets.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name}

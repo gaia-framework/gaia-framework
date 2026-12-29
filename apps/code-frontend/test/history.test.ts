@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectionId } from '../src/state/selection.ts';
+import { repositorySelection, selectionId } from '../src/state/selection.ts';
 import { navigationRows } from '../src/components/navigation/navigationRows.ts';
 import {
   endOf,
@@ -14,6 +14,16 @@ test('only session identifiers accepted by Code routes can be restored', () => {
   for (const invalid of [null, '', 'a/b', 'a?x', 'a#anchor', 'a'.repeat(101)]) {
     assert.equal(selectionId(invalid), '');
   }
+});
+
+test('a revoked repository needs an explicit replacement even after later refreshes', () => {
+  const targets = [{ id: 'first' }, { id: 'second' }];
+  assert.equal(repositorySelection(undefined, []), undefined);
+  assert.equal(repositorySelection(undefined, targets), 'first');
+  assert.equal(repositorySelection('second', targets), 'second');
+  const revoked = repositorySelection('second', [targets[0]]);
+  assert.equal(revoked, '');
+  assert.equal(repositorySelection(revoked, targets), '');
 });
 
 test('project search and pinning include deep matches while keeping archives version-aware', () => {

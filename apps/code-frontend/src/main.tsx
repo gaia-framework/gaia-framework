@@ -87,7 +87,7 @@ function Changes({ review }: { review: CodeEvidence }) {
         })}
       </div>
       <div className="footnote">
-        <FiGitCommit /> Base <code>{review.base?.slice(0, 8)}</code> Â· Uncommitted
+        <FiGitCommit /> Base <code>{review.base?.slice(0, 8)}</code> · Uncommitted
       </div>
     </>
   );
@@ -98,7 +98,7 @@ function Counts({ review }: { review: CodeEvidence }) {
   return (
     <span className="counts">
       <b>+{lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length}</b>
-      <b>âˆ’{lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length}</b>
+      <b>−{lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length}</b>
     </span>
   );
 }
@@ -285,7 +285,7 @@ function Workbench() {
             </button>
           )}
           <span className="crumb">Calendar &nbsp; /</span>
-          <strong>{session?.title ?? 'Connectingâ€¦'}</strong>
+          <strong>{session?.title ?? 'Connecting…'}</strong>
           {session && review && (
             <button
               className="icon export"
@@ -313,7 +313,7 @@ function Workbench() {
                 </div>
                 <div className="brand">
                   <img src={mark} alt="" />
-                  GAIA <small>Run summary Â· {session.model.replace('openai/', '')}</small>
+                  GAIA <small>Run summary · {session.model.replace('openai/', '')}</small>
                 </div>
                 <p>The calendar used UTC. At 04:30 UTC on January 1, it was still December 31 in New York.</p>
                 {session.initial && (
@@ -363,14 +363,14 @@ function Workbench() {
         <div className="actions">
           <div>
             <FiGitBranch />
-            develop <small>Â· Calendar pilot</small>
+            develop <small>· Calendar pilot</small>
             <button
               title="Run the fixed test in a new container without another model call"
               onClick={run}
               disabled={busy || session?.state !== 'review' || !!error}
             >
               <FiPlay />
-              {busy ? 'Runningâ€¦' : 'Rerun checks'}
+              {busy ? 'Running…' : 'Rerun checks'}
             </button>
           </div>
         </div>

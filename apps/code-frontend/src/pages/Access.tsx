@@ -298,7 +298,7 @@ function Pairing({ Studio }: AccessProps) {
           {origin && origin !== location.origin && (
             <>
               <button type="button" className="primary" onClick={startSignIn} disabled={busy || !!popup}>
-                {popup ? 'Waiting for approvalâ€¦' : 'Sign in with GAIA'} <FiChevronRight />
+                {popup ? 'Waiting for approval…' : 'Sign in with GAIA'} <FiChevronRight />
               </button>
               {popup && (
                 <button
