@@ -3,7 +3,8 @@ import { clearQuestionDrafts } from '@gaia-framework/code-preview-client/react';
 import { InterruptedDraft } from '../state/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { FiChevronRight } from 'react-icons/fi';
-import { assistantOrigin, accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
+import { usePairingTarget } from '../state/usePairingTarget';
+import { accessMessage, CodeClient } from '@gaia-framework/code-preview-client';
 
 const mark = new URL('../gaia.svg', import.meta.url).href;
 
@@ -152,24 +153,15 @@ function Pairing({ Studio }: AccessProps) {
       window.removeEventListener('focus', resume);
     };
   }, [api, token]);
-  const [origin, setOrigin] = useState<string>();
-  useEffect(() => {
-    if (token) return;
-
-    const controller = new AbortController();
-    void assistantOrigin(import.meta.env.VITE_GAIA_ASSISTANT_ORIGIN, controller.signal).then((value) => {
-      if (!controller.signal.aborted) setOrigin(value);
-    });
-    return () => controller.abort();
-  }, [token]);
-
+  const target = usePairingTarget(!token);
+  const origin = target?.origin;
   const [popup, setPopup] = useState<{ peer: Window; state: string }>();
   const [popupError, setPopupError] = useState(false);
   function startSignIn() {
-    if (!origin || busy || popup) return;
+    if (!target || busy || popup) return;
     setPopupError(false);
     warn(false);
-    const peer = window.open(origin + '/code?pair=window', '_blank', 'popup,width=680,height=760');
+    const peer = window.open(target, '_blank', 'popup,width=680,height=760');
     if (!peer) {
       setPopupError(true);
       return;
@@ -303,7 +295,7 @@ function Pairing({ Studio }: AccessProps) {
           {origin && origin !== location.origin && (
             <>
               <button type="button" className="primary" onClick={startSignIn} disabled={busy || !!popup}>
-                {popup ? 'Waiting for approval…' : 'Sign in with GAIA'} <FiChevronRight />
+                {popup ? 'Waiting for approvalâ€¦' : 'Sign in with GAIA'} <FiChevronRight />
               </button>
               {popup && (
                 <button

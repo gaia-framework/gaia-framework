@@ -137,10 +137,14 @@ test('local review notes preserve plain text, migrate existing notes and isolate
   writeNote(store, 'id', 'abc', note);
   assert.equal(readNote(store, 'id', 'abc'), note);
   assert.equal(readNote(store, 'id', 'other'), '');
+  assert.doesNotMatch(store.getItem('code-review-v1/id/abc')!, /[<>&]/);
   assert.equal(store.getItem('code-review/id/abc'), null);
 
   assert.throws(() => writeNote(store, 'id', 'abc', 'x'.repeat(reviewNoteLimit + 1)), RangeError);
   assert.equal(readNote(store, 'id', 'abc'), note);
+  for (const invalid of ['a\0b', '\u001b[0m', '\ud800']) {
+    assert.throws(() => writeNote(store, 'id', 'abc', invalid), RangeError);
+  }
   writeNote(store, 'id', 'abc', '');
   assert.equal(readNote(store, 'id', 'abc'), '');
 });

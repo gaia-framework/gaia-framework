@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readNote, reviewNoteLimit, writeNote } from './state/reviewNote';
+import { readNote, reviewNoteLimit, validReviewNote, writeNote } from './state/reviewNote';
 import { CodeClient, type CodeSession, type CodeEvidence } from '@gaia-framework/code-preview-client';
 import {
   FiCheck,
@@ -117,6 +117,10 @@ function Notes({ id, review }: { id: string; review: CodeEvidence }) {
     try {
       if (draft.length > reviewNoteLimit) {
         setNotice('Shorten the note to 65,536 characters before saving.');
+        return;
+      }
+      if (!validReviewNote(draft)) {
+        setNotice('Remove unsupported control characters before saving.');
         return;
       }
       writeNote(localStorage, id, review.revision, draft);
