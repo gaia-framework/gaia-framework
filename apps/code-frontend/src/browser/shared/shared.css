@@ -139,6 +139,9 @@
   min-width: 32px;
 }
 .shared-tabs {
+  margin: 0;
+  padding: 0;
+  border: none;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -169,6 +172,8 @@
   align-self: center;
 }
 .shared-consent {
+  min-width: 0;
+  margin: 0;
   display: grid;
   gap: 8px;
   padding: 12px;

@@ -10,6 +10,14 @@ const list = (value: unknown) => (Array.isArray(value) ? value.slice(0, 64) : []
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 512) : '');
 const identifier = /^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*){0,5}$/;
 
+function validCondition(condition: string) {
+  const comparison = /^[a-zA-Z_$][\w$]* *(?:==|!=|[<>]=?) *(\S.*)$/.exec(condition);
+  if (!comparison) return false;
+  const value = comparison[1];
+  return /^-?\d+(?:\.\d+)?$/.test(value) ||
+    /^(?:true|false|True|False|"[\w .-]*")$/.test(value);
+}
+
 function points(path: string, lines: unknown = [], conditions: unknown = []) {
   requireCode(
     allowedPath(path) &&
@@ -27,10 +35,7 @@ function points(path: string, lines: unknown = [], conditions: unknown = []) {
         line <= 1_000_000 &&
         typeof condition === 'string' &&
         condition.length <= 120 &&
-        (!condition ||
-          /^[a-zA-Z_$][\w$]* *(?:==|!=|<=?|>=?) *(?:-?\d+(?:\.\d+)?|true|false|True|False|"[\w .-]*")$/.test(
-            condition,
-          )),
+        (!condition || validCondition(condition)),
       'Invalid breakpoint',
       422,
     );
@@ -80,15 +85,15 @@ export class Debugger {
   private thread?: number;
   private epoch = 0;
   private requested: ReturnType<typeof points>;
-  private watchNames = new Set<string>();
+  private readonly watchNames = new Set<string>();
   private localsUnavailable = false;
   private warnedAboutLocals = false;
-  private variables = new Set<number>();
+  private readonly variables = new Set<number>();
   private readonly browser?: BrowserServices;
   private viewport = defaultViewport;
   private resizable = false;
   private needsCapture = false;
-  private port: number;
+  private readonly port: number;
   private busy = false;
   private filters: string[] = [];
   private readonly test: boolean;
@@ -283,50 +288,12 @@ export class Debugger {
   private async receive(channel: DapChannel, packet: Packet) {
     const body = packet.body || {};
     if (packet.type === 'request') {
-      if (packet.command === 'readService' && this.browser) {
-        try {
-          const result = await this.browser.read(packet.arguments?.route);
-          channel.reply(packet, true, result);
-        } catch {
-          channel.reply(packet, false);
-        }
-        return;
-      }
-      const cfg = packet.arguments?.configuration as Record<string, unknown> | undefined;
-      const child =
-        ['node', 'typescript'].includes(this.snapshot.runtime) &&
-        packet.command === 'startDebugging' &&
-        this.channels.length === 1 &&
-        typeof cfg?.__pendingTargetId === 'string';
-      channel.reply(packet, child);
-      if (child)
-        await this.connect({
-          type: 'pwa-node',
-          name: 'Script',
-          request: packet.arguments?.request,
-          __pendingTargetId: cfg?.__pendingTargetId,
-        });
-      return;
+      return this.respond(channel, packet);
     }
     if (packet.type !== 'event') return;
     switch (packet.event) {
       case 'initialized':
-        this.active = channel;
-        for (const path of new Set(this.requested.map((point) => point.path))) {
-          await this.configure(
-            channel,
-            path,
-            this.requested.filter((point) => point.path === path),
-          );
-        }
-        if (this.snapshot.breakOnExceptions && this.filters.length)
-          await channel.request('setExceptionBreakpoints', { filters: this.filters });
-        await channel.request('configurationDone');
-        if (
-          this.snapshot.state === 'starting' &&
-          (!this.port || this.snapshot.runtime === 'go' || this.channels.length === 2)
-        )
-          this.snapshot.state = 'running';
+        await this.initializeChannel(channel);
         break;
       case 'output':
         if (
@@ -336,16 +303,7 @@ export class Debugger {
           this.snapshot.output = (this.snapshot.output + body.output).slice(-16000);
         break;
       case 'breakpoint': {
-        const bp = body.breakpoint as
-          { line?: number; verified?: boolean; source?: { path?: string } } | undefined;
-        const path = bp?.source?.path?.replace(/^\/work\//, '') || this.snapshot.path;
-        const point = this.requested.find((p) => p.path === path && p.line === bp?.line);
-        if (point) {
-          const keep = this.snapshot.points.filter((p) => p.line !== point.line || p.path !== path);
-          if (bp?.verified && body.reason !== 'removed') keep.push(point);
-          this.snapshot.points = keep;
-          this.syncLines();
-        }
+        this.updateBreakpoint(body);
         break;
       }
       case 'thread':
@@ -368,6 +326,85 @@ export class Debugger {
         }
         this.close();
         break;
+    }
+  }
+
+  private async respond(channel: DapChannel, packet: Packet) {
+    if (packet.command === 'readService' && this.browser) {
+      try {
+        const result = await this.browser.read(packet.arguments?.route);
+        channel.reply(packet, true, result);
+      } catch {
+        channel.reply(packet, false);
+      }
+      return;
+    }
+    const cfg = packet.arguments?.configuration as Record<string, unknown> | undefined;
+    const child =
+      ['node', 'typescript'].includes(this.snapshot.runtime) &&
+      packet.command === 'startDebugging' &&
+      this.channels.length === 1 &&
+      typeof cfg?.__pendingTargetId === 'string';
+    channel.reply(packet, child);
+    if (child)
+      await this.connect({
+        type: 'pwa-node',
+        name: 'Script',
+        request: packet.arguments?.request,
+        __pendingTargetId: cfg?.__pendingTargetId,
+      });
+  }
+
+  private async initializeChannel(channel: DapChannel) {
+    this.active = channel;
+    for (const path of new Set(this.requested.map((point) => point.path))) {
+      await this.configure(
+        channel,
+        path,
+        this.requested.filter((point) => point.path === path),
+      );
+    }
+    if (this.snapshot.breakOnExceptions && this.filters.length)
+      await channel.request('setExceptionBreakpoints', { filters: this.filters });
+    await channel.request('configurationDone');
+    if (
+      this.snapshot.state === 'starting' &&
+      (!this.port || this.snapshot.runtime === 'go' || this.channels.length === 2)
+    )
+      this.snapshot.state = 'running';
+  }
+
+  private updateBreakpoint(body: Record<string, unknown>) {
+    const bp = body.breakpoint as
+      { line?: number; verified?: boolean; source?: { path?: string } } | undefined;
+    const path = bp?.source?.path?.replace(/^\/work\//, '') || this.snapshot.path;
+    const point = this.requested.find((p) => p.path === path && p.line === bp?.line);
+    if (point) {
+      const keep = this.snapshot.points.filter((p) => p.line !== point.line || p.path !== path);
+      if (bp?.verified && body.reason !== 'removed') keep.push(point);
+      this.snapshot.points = keep;
+      this.syncLines();
+    }
+  }
+
+  private async readLocals(channel: DapChannel, reference: number | undefined, epoch: number): Promise<Variable[]> {
+    // Optimized .NET frames can have usable source and stack information
+    // while the adapter rejects a locals request. Preserve the stopped frame.
+    if (reference === undefined) return [];
+    try {
+      return await this.children(channel, reference, epoch);
+    } catch (error) {
+      if (epoch !== this.epoch) return [];
+      if (this.snapshot.runtime !== 'dotnet-release' || !(error instanceof AdapterDeclined)) throw error;
+      this.localsUnavailable = true;
+      if (!this.warnedAboutLocals) {
+        this.warnedAboutLocals = true;
+        this.snapshot.output = (
+          this.snapshot.output +
+          '\nGAIA Code: Locals unavailable for this Release frame. Try a Debug build.\n'
+        ).slice(-16000);
+      }
+      return [];
     }
   }
 
@@ -402,25 +439,8 @@ export class Debugger {
     const local =
       scopes.find((scope) => scope.presentationHint === 'locals' || /^(local|arguments)/i.test(scope.name)) ??
       scopes[0];
-    // Optimized .NET frames can have usable source and stack information
-    // while the adapter rejects a locals request. Preserve the stopped frame.
-    let variables: Variable[] = [];
-    if (local) {
-      try {
-        variables = await this.children(channel, local.variablesReference, epoch);
-      } catch (error) {
-        if (epoch !== this.epoch) return;
-        if (this.snapshot.runtime !== 'dotnet-release' || !(error instanceof AdapterDeclined)) throw error;
-        this.localsUnavailable = true;
-        if (!this.warnedAboutLocals) {
-          this.warnedAboutLocals = true;
-          this.snapshot.output = (
-            this.snapshot.output +
-            '\nGAIA Code: Locals unavailable for this Release frame. Try a Debug build.\n'
-          ).slice(-16000);
-        }
-      }
-    }
+    const variables = await this.readLocals(channel, local?.variablesReference, epoch);
+    if (epoch !== this.epoch) return;
     let exception: string | undefined;
     if (reason === 'exception') {
       const info = await channel
@@ -500,85 +520,100 @@ export class Debugger {
         await channel.request('setExceptionBreakpoints', { filters: input.enabled ? this.filters : [] });
         state.breakOnExceptions = input.enabled;
       } else if (action === 'capture' || action === 'click' || action === 'browserInput') {
-        requireCode(state.runtime === 'browser');
-        let gesture: { command: 'click' | 'browserInput'; args: object } | undefined;
-        if (action !== 'capture') {
-          requireCode(state.state === 'running', 'Resume the page before interacting.', 409);
-          requireCode(!this.needsCapture, 'Refresh the browser view before sending more input.', 409);
-          if (action === 'click') {
-            gesture = { command: action, args: browserPoint(input, this.viewport) };
-          } else {
-            requireCode(state.browserInput, 'Update the Chromium guest to use browser input.', 422);
-            if (input.operation === 'resize') {
-              requireCode(this.resizable, 'Update the Chromium guest to resize the browser.', 422);
-            }
-            gesture = { command: 'browserInput', args: browserInput(input, this.viewport) };
-          }
-        }
-        try {
-          const frame = await readBrowserFrame(
-            channel,
-            () => !this.done && this.active === channel,
-            this.resizable,
-            gesture,
-          );
-          if (this.done || this.active !== channel) return;
-          if (frame.viewport) {
-            this.viewport = frame.viewport;
-            state.viewportWidth = this.viewport.width;
-            state.viewportHeight = this.viewport.height;
-          }
-          state.screenshot = frame.jpeg;
-          state.page = frame.page;
-          state.elements = frame.elements;
-          this.needsCapture = false;
-        } catch (error) {
-          // A reconciling shell read must never present the previous page as
-          // the current result, especially after a lost resize or submit.
-          this.needsCapture = true;
-          delete state.screenshot;
-          delete state.page;
-          delete state.elements;
-          throw error;
-        }
+        await this.browserAction(channel, action, input);
       } else if (['next', 'stepIn', 'stepOut', 'continue', 'pause'].includes(action)) {
-        requireCode(
-          action === 'pause' ? state.state === 'running' : state.state === 'paused',
-          'Invalid debugger step',
-          409,
-        );
-        await channel.request(action, { threadId: this.thread });
-        if (action !== 'pause' && epoch === this.epoch) {
-          this.clear();
-          state.state = 'running';
-        }
+        await this.step(channel, action, epoch);
       } else {
-        requireCode(state.state === 'paused' && this.thread !== undefined, 'Pause before inspecting', 409);
-        if (action === 'thread') {
-          const thread = state.threads.find((t) => t.id === input.threadId);
-          requireCode(thread);
-          await this.inspect(channel, thread.id, 'thread');
-        } else if (action === 'frame') {
-          const frame = state.frames.find((f) => f.id === input.frameId);
-          requireCode(frame);
-          await this.inspect(channel, this.thread, state.reason ?? 'frame', frame.id);
-        } else if (action === 'watch') {
-          const name = field(input.expression, 120);
-          requireCode(identifier.test(name));
-          if (!this.watchNames.delete(name)) {
-            requireCode(this.watchNames.size < 8);
-            this.watchNames.add(name);
-          }
-          await this.refreshWatches(channel, epoch);
-        } else {
-          const ref = input.reference;
-          requireCode(action === 'expand' && typeof ref === 'number' && this.variables.has(ref));
-          const children = await this.children(channel, ref, epoch);
-          if (epoch === this.epoch) state.expanded = children;
-        }
+        await this.inspectAction(channel, action, input, epoch);
       }
     } finally {
       this.busy = false;
+    }
+  }
+
+  private async browserAction(channel: DapChannel, action: string, input: Record<string, unknown>) {
+    const state = this.snapshot;
+    requireCode(state.runtime === 'browser');
+    let gesture: { command: 'click' | 'browserInput'; args: object } | undefined;
+    if (action !== 'capture') {
+      requireCode(state.state === 'running', 'Resume the page before interacting.', 409);
+      requireCode(!this.needsCapture, 'Refresh the browser view before sending more input.', 409);
+      if (action === 'click') {
+        gesture = { command: action, args: browserPoint(input, this.viewport) };
+      } else {
+        requireCode(state.browserInput, 'Update the Chromium guest to use browser input.', 422);
+        if (input.operation === 'resize') {
+          requireCode(this.resizable, 'Update the Chromium guest to resize the browser.', 422);
+        }
+        gesture = { command: 'browserInput', args: browserInput(input, this.viewport) };
+      }
+    }
+    try {
+      const frame = await readBrowserFrame(
+        channel,
+        () => !this.done && this.active === channel,
+        this.resizable,
+        gesture,
+      );
+      if (this.done || this.active !== channel) return;
+      if (frame.viewport) {
+        this.viewport = frame.viewport;
+        state.viewportWidth = this.viewport.width;
+        state.viewportHeight = this.viewport.height;
+      }
+      state.screenshot = frame.jpeg;
+      state.page = frame.page;
+      state.elements = frame.elements;
+      this.needsCapture = false;
+    } catch (error) {
+      // A reconciling shell read must never present the previous page as
+      // the current result, especially after a lost resize or submit.
+      this.needsCapture = true;
+      delete state.screenshot;
+      delete state.page;
+      delete state.elements;
+      throw error;
+    }
+  }
+
+  private async inspectAction(channel: DapChannel, action: string, input: Record<string, unknown>, epoch: number) {
+    const state = this.snapshot;
+    requireCode(state.state === 'paused' && this.thread !== undefined, 'Pause before inspecting', 409);
+    if (action === 'thread') {
+      const thread = state.threads.find((t) => t.id === input.threadId);
+      requireCode(thread);
+      await this.inspect(channel, thread.id, 'thread');
+    } else if (action === 'frame') {
+      const frame = state.frames.find((f) => f.id === input.frameId);
+      requireCode(frame);
+      await this.inspect(channel, this.thread, state.reason ?? 'frame', frame.id);
+    } else if (action === 'watch') {
+      const name = field(input.expression, 120);
+      requireCode(identifier.test(name));
+      if (!this.watchNames.delete(name)) {
+        requireCode(this.watchNames.size < 8);
+        this.watchNames.add(name);
+      }
+      await this.refreshWatches(channel, epoch);
+    } else {
+      const ref = input.reference;
+      requireCode(action === 'expand' && typeof ref === 'number' && this.variables.has(ref));
+      const children = await this.children(channel, ref, epoch);
+      if (epoch === this.epoch) state.expanded = children;
+    }
+  }
+
+  private async step(channel: DapChannel, action: string, epoch: number) {
+    const state = this.snapshot;
+    requireCode(
+      action === 'pause' ? state.state === 'running' : state.state === 'paused',
+      'Invalid debugger step',
+      409,
+    );
+    await channel.request(action, { threadId: this.thread });
+    if (action !== 'pause' && epoch === this.epoch) {
+      this.clear();
+      state.state = 'running';
     }
   }
 }

@@ -30,6 +30,19 @@ function pause(ms: number, signal: AbortSignal) {
   });
 }
 
+function retryDelay(error: unknown, signal: AbortSignal, retry: number, deadline: number) {
+  if (signal.aborted || !transient(error)) return undefined;
+  const delay = delays.at(retry);
+  if (delay === undefined || performance.now() + delay >= deadline) return undefined;
+  return delay;
+}
+
+function exchangeTimeout(deadline: number) {
+  const remaining = Math.ceil(deadline - performance.now());
+  if (remaining <= 0) throw new DOMException('Voice exchange timed out', 'TimeoutError');
+  return AbortSignal.timeout(Math.min(3500, remaining));
+}
+
 // Only exchange has a replayable acknowledgement. Never retry starting a
 // call, or advance the sequence or dequeue more audio until it succeeds.
 export async function exchangeFrame(
@@ -47,17 +60,14 @@ export async function exchangeFrame(
     // Never send stale microphone data after a mute or source replacement.
     if (retry && frame.pcm && currentInput && !currentInput())
       throw new DOMException('Microphone changed during recovery', 'AbortError');
-    const remaining = Math.ceil(deadline - performance.now());
-    if (remaining <= 0) throw new DOMException('Voice exchange timed out', 'TimeoutError');
-    const timeout = AbortSignal.timeout(Math.min(3500, remaining));
+    const timeout = exchangeTimeout(deadline);
     try {
       const result = await api.exchange(frame, AbortSignal.any([signal, timeout]));
       if (retry && !signal.aborted) recovering?.(false);
       return result;
     } catch (error) {
-      const delay = delays[retry];
-      if (signal.aborted || !transient(error) || delay === undefined || performance.now() + delay >= deadline)
-        throw error;
+      const delay = retryDelay(error, signal, retry, deadline);
+      if (delay === undefined) throw error;
       if (!retry) recovering?.(true);
       retry++;
       await pause(delay, signal);

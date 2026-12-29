@@ -12,10 +12,10 @@ type PopoverProps = {
 };
 
 // Native popovers escape the scrolling composer while staying inside a modal's focus scope.
-export function TurnPopover({ label, trigger, disabled, enabled, children, onOpenChange }: PopoverProps) {
+export function TurnPopover({ label, trigger, disabled, enabled, children, onOpenChange }: Readonly<PopoverProps>) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLFieldSetElement>(null);
   const [open, setOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -67,11 +67,10 @@ export function TurnPopover({ label, trigger, disabled, enabled, children, onOpe
       >
         {trigger}
       </button>
-      <div
+      <fieldset
         id={id}
         className="code-choice-panel"
         popover="auto"
-        role="group"
         aria-label={label}
         ref={panel}
         onToggle={(event) => {
@@ -81,7 +80,7 @@ export function TurnPopover({ label, trigger, disabled, enabled, children, onOpe
         }}
       >
         {children}
-      </div>
+      </fieldset>
     </>
   );
 }
@@ -99,8 +98,8 @@ function modelName(model: string) {
   return model.slice(model.indexOf('/') + 1);
 }
 
-export function ModelPicker({ models, model, reasoning, disabled, onModel, onEffortChange }: PickerProps) {
-  const [query, search] = useState('');
+export function ModelPicker({ models, model, reasoning, disabled, onModel, onEffortChange }: Readonly<PickerProps>) {
+  const [query, setQuery] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const terms = query.trim().toLowerCase().split(/\s+/);
   const matches = models.filter((id) => terms.every((term) => id.toLowerCase().includes(term)));
@@ -112,7 +111,7 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
     <TurnPopover
       label={'Model and reasoning · ' + model + (level ? ' · ' + level : '')}
       onOpenChange={(open) => {
-        if (!open) search('');
+        if (!open) setQuery('');
         else if (window.matchMedia?.('(pointer: fine)').matches)
           field.current?.focus({ preventScroll: true });
       }}
@@ -138,7 +137,7 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => search(event.target.value)}
+          onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
             event.preventDefault();
@@ -150,11 +149,11 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
           }}
         />
       )}
-      <div className="code-model-list" role="group" aria-label="GAIA model">
+      <fieldset className="code-model-list" aria-label="GAIA model">
         {!matches.length && (
-          <div role="status" className="code-choice-heading">
+          <output className="code-choice-heading">
             No matching models
-          </div>
+          </output>
         )}
         {matches.map((id) => (
           <button
@@ -163,7 +162,7 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
             aria-pressed={id === model}
             onClick={() => {
               if (id !== model) onModel(id);
-              search('');
+              setQuery('');
             }}
           >
             <span>{modelName(id)}</span>
@@ -171,12 +170,12 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
             <span aria-hidden="true">{model === id ? '✓' : ''}</span>
           </button>
         ))}
-      </div>
+      </fieldset>
       {level && matches.includes(model) && (
         <>
           <div className="code-choice-heading">Reasoning effort</div>
           <div className="code-effort-hint">Auto uses the model’s default.</div>
-          <div className="code-effort-list" role="group" aria-label="Reasoning effort">
+          <fieldset className="code-effort-list" aria-label="Reasoning effort">
             {['', ...reasoning.levels].map((value) => (
               <button
                 key={value}
@@ -192,7 +191,7 @@ export function ModelPicker({ models, model, reasoning, disabled, onModel, onEff
                 {reasoningLabel(value)}
               </button>
             ))}
-          </div>
+          </fieldset>
         </>
       )}
     </TurnPopover>

@@ -10,14 +10,7 @@ const name = 'org.gaiaframework.code.tab';
 const windows = process.platform === 'win32';
 const mac = process.platform === 'darwin';
 
-async function install() {
-  if (!windows && !mac) throw new Error('Use a Windows or macOS desktop.');
-  const [, , input, mode, ...extra] = process.argv;
-  if (!input || (mode !== undefined && mode !== '--check' && mode !== '--update') || extra.length) {
-    throw new Error('Specify a local bridge configuration file and optionally --check or --update.');
-  }
-  const file = resolve(input);
-  const configFile = await readBridge(file);
+async function validateBridge(configFile: Awaited<ReturnType<typeof readBridge>>) {
   const { keyFile, endpoint, host, origins } = configFile;
   const allowedOrigins = [...extensionAccess(configFile).keys()];
   const url = new URL(endpoint);
@@ -44,6 +37,32 @@ async function install() {
     throw new Error('Provide the absolute path to a private 32-byte key.');
   }
   await readBridgeKey(keyFile);
+  return allowedOrigins;
+}
+
+function checkRegistration(registry: string, location: string, manifest: string) {
+  let current;
+  try {
+    current = execFileSync(registry, ['query', location, '/ve'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch (error) {
+    if (!(error instanceof Error && 'status' in error && error.status === 1)) throw error;
+  }
+  if (current && !current.trimEnd().endsWith(manifest)) throw new Error('A different host is registered.');
+}
+
+async function install() {
+  if (!windows && !mac) throw new Error('Use a Windows or macOS desktop.');
+  const input = process.argv.at(2);
+  const mode = process.argv.at(3);
+  if (!input || (mode !== undefined && mode !== '--check' && mode !== '--update') || process.argv.length > 4) {
+    throw new Error('Specify a local bridge configuration file and optionally --check or --update.');
+  }
+  const file = resolve(input);
+  const configFile = await readBridge(file);
+  const allowedOrigins = await validateBridge(configFile);
   if (windows && (!process.env.LOCALAPPDATA || !process.env.SystemRoot)) {
     throw new Error('Windows application and system paths are unavailable.');
   }
@@ -67,18 +86,7 @@ async function install() {
   }
   const location = 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\' + name;
   const registry = windows ? join(process.env.SystemRoot!, 'System32', 'reg.exe') : '';
-  if (windows) {
-    let current;
-    try {
-      current = execFileSync(registry, ['query', location, '/ve'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-    } catch (error) {
-      if (!(error instanceof Error && 'status' in error && error.status === 1)) throw error;
-    }
-    if (current && !current.trimEnd().endsWith(manifest)) throw new Error('A different host is registered.');
-  }
+  if (windows) checkRegistration(registry, location, manifest);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   if (mode === '--update') {
     await updateRegistration(manifest, config, scripts);
@@ -92,7 +100,7 @@ async function install() {
   console.log('Registered the current user’s GAIA Code tab bridge.');
 }
 
-install().catch((error) => {
+await install().catch((error) => {
   console.error('Registration failed.', error.code || error.message);
   process.exitCode = 1;
 });

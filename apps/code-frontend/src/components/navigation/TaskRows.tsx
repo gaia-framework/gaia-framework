@@ -9,11 +9,11 @@ export function TaskRows({
   rows,
   entry,
   initiallyVisible = true,
-}: {
+}: Readonly<{
   rows: CodeSummary[];
   entry: (row: CodeSummary) => ReactNode;
   initiallyVisible?: boolean;
-}) {
+}>) {
   const [count, setCount] = useState(initiallyVisible ? batch : 0);
   const next = useRef<HTMLButtonElement>(null);
   const hasMore = count < rows.length;

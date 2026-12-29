@@ -88,13 +88,10 @@ export class SessionJournal {
 
   settle(row: Row, result: CodeReview | 'unknown' | 'stopped' | { approval: string }) {
     const waiting = typeof result === 'object' && 'approval' in result;
-    const state = waiting
-      ? 'approval'
-      : result === 'unknown'
-        ? 'blocked'
-        : result === 'stopped'
-          ? 'stopped'
-          : 'review';
+    let state = 'review';
+    if (waiting) state = 'approval';
+    else if (result === 'unknown') state = 'blocked';
+    else if (result === 'stopped') state = 'stopped';
     const updated = this.db
       .prepare(
         `UPDATE sessions SET version=version+1,state=?,evidence=?,pending=?

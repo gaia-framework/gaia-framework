@@ -1,8 +1,7 @@
 import type { PendingRunApproval } from '../../../core/domain/models/runs/RunApproval.js';
-import { requireCode, type CodeApproval } from '../../../modules/code/domain/Session.js';
+import { requireCode, type CodeApproval, type SessionPermissions } from '../../../modules/code/domain/Session.js';
 import { isDebugToolName } from '../workspace/DebugTools.js';
 import type { ToolApprovalPolicy } from '../../../core/domain/services/runs/RunApprovalService.js';
-import type { SessionPermissions } from '../../../modules/code/domain/Session.js';
 
 export function sessionTools(
   configured: string[] | undefined,

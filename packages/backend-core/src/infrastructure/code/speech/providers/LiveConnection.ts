@@ -80,15 +80,7 @@ export function liveConnection(
         segmentComplete = event.final && (model.provider === 'openai' || model.provider === 'azure');
         break;
       case 'ready':
-        started = Date.now();
-        if (!media) sink.ready();
-        else
-          void media.ready(event.providerSessionId).then(
-            () => {
-              if (!controller.signal.aborted) sink.ready();
-            },
-            () => sink.end(true),
-          );
+        return ready(event);
         break;
       case 'delegation':
         questionAudio?.reset();
@@ -99,19 +91,7 @@ export function liveConnection(
         }
         break;
       case 'audio': {
-        const pcm = Buffer.from(event.pcm);
-        // Google can deliver a long phrase of audio between two caption
-        // deltas. Extend the current clip only for audible output. Never
-        // postpone the caller's command or wait indefinitely for captions.
-        if (
-          model.provider === 'google' &&
-          text.assistant &&
-          Date.now() - lastCaption < 6000 &&
-          pcm.some((byte) => byte !== 0)
-        ) {
-          timers.assistant?.refresh();
-        }
-        sink.sound(pcm);
+        return acceptAudio(event);
         break;
       }
       case 'interrupted':
@@ -121,60 +101,100 @@ export function liveConnection(
         sink.interrupt();
         break;
       case 'transcript': {
-        questionAudio?.reset();
-        const { speaker } = event;
-        // Input captions may arrive after an answer. Use the first speech
-        // offset, never the time the safety pause for delegation elapsed.
-        if (speaker === 'user' && spokenAt === undefined && event.text.trim()) {
-          const now = Date.now();
-          spokenAt =
-            Number.isFinite(event.startMs) && event.startMs >= 0
-              ? Math.min(now, started + event.startMs)
-              : now;
-        }
-        // Some adapters close a sentence and emit the next one independently,
-        // without a leading space. Leave intra-word PCM captions intact.
-        const prior = text[speaker];
-        const boundary =
-          event.completeReply ||
-          (/[.!?]$/.test(prior) && /^[A-Z]/.test(event.text)) ||
-          (speaker === 'user' && answer.separate(prior, event.text));
-        text[speaker] += (boundary && prior ? ' ' : '') + event.text;
-        if (text[speaker].length > 64000) return sink.end(true);
-        if (speaker === 'user') answer.track(text.user);
-        if (speaker === 'assistant') lastCaption = Date.now();
-        if (event.completeReply && speaker === 'assistant') return flush(speaker);
-        clearTimeout(timers[speaker]);
-        // The Live input transcript can lag across sentence boundaries.
-        // Leave room for a trailing constraint before delegating the request.
-        const midPhrase = model.provider === 'google' && !/[.!?。？！]["'’”)]?$/u.test(text.assistant.trim());
-        const pause = speaker === 'user' ? answer.delay(text.user, 4200) : midPhrase ? 3600 : 1600;
-        timers[speaker] = setTimeout(() => flush(speaker), pause);
+        return acceptTranscript(event);
         break;
       }
       case 'closed':
       case 'error':
-        if (event.type === 'error' && !event.fatal) {
-          if (questionAudio && event.code === 'meta_live_transcription_failed') {
-            questionAudio.reset();
-            sink.missedSpeech?.();
-          }
-          return;
-        }
-        if (
-          (event.transportLost || (event.type === 'closed' && segmentComplete && Date.now() - started > 60_000)) &&
-          sink.transportLost && !text.user && !text.assistant && !request
-        ) {
-          sink.transportLost();
-          return;
-        }
-        retire();
-        if (event.type === 'error' && event.code === 'google_live_credits') sink.end(true, 'credits');
-        else sink.end(event.type === 'error' || !!event.transportLost);
-        return;
+        return endSegment(event);
       default:
         return;
     }
+  }
+
+  function acceptAudio(event: Extract<VoiceProviderEvent, { type: 'audio' }>) {
+    const pcm = Buffer.from(event.pcm);
+    // Google can deliver a long phrase of audio between two caption
+    // deltas. Extend the current clip only for audible output. Never
+    // postpone the caller's command or wait indefinitely for captions.
+    if (
+      model.provider === 'google' &&
+      text.assistant &&
+      Date.now() - lastCaption < 6000 &&
+      pcm.some((byte) => byte !== 0)
+    ) {
+      timers.assistant?.refresh();
+    }
+    sink.sound(pcm);
+  }
+
+  function recordSpeechStart(event: Extract<VoiceProviderEvent, { type: 'transcript' }>) {
+    const { speaker } = event;
+    // Input captions may arrive after an answer. Use the first speech
+    // offset, never the time the safety pause for delegation elapsed.
+    if (speaker === 'user' && spokenAt === undefined && event.text.trim()) {
+      const now = Date.now();
+      spokenAt =
+        Number.isFinite(event.startMs) && event.startMs >= 0
+          ? Math.min(now, started + event.startMs)
+          : now;
+    }
+  }
+  function acceptTranscript(event: Extract<VoiceProviderEvent, { type: 'transcript' }>) {
+    questionAudio?.reset();
+    const { speaker } = event;
+    recordSpeechStart(event);
+    // Some adapters close a sentence and emit the next one independently,
+    // without a leading space. Leave intra-word PCM captions intact.
+    const prior = text[speaker];
+    const boundary =
+      event.completeReply ||
+      (/[.!?]$/.test(prior) && /^[A-Z]/.test(event.text)) ||
+      (speaker === 'user' && answer.separate(prior, event.text));
+    text[speaker] += (boundary && prior ? ' ' : '') + event.text;
+    if (text[speaker].length > 64000) return sink.end(true);
+    if (speaker === 'user') answer.track(text.user);
+    if (speaker === 'assistant') lastCaption = Date.now();
+    if (event.completeReply && speaker === 'assistant') return flush(speaker);
+    clearTimeout(timers[speaker]);
+    // The Live input transcript can lag across sentence boundaries.
+    // Leave room for a trailing constraint before delegating the request.
+    const midPhrase = model.provider === 'google' && !/[.!?。？！]["'’”)]?$/u.test(text.assistant.trim());
+    const assistantPause = midPhrase ? 3600 : 1600;
+    const pause = speaker === 'user' ? answer.delay(text.user, 4200) : assistantPause;
+    timers[speaker] = setTimeout(() => flush(speaker), pause);
+  }
+
+  function endSegment(event: Extract<VoiceProviderEvent, { type: 'error' | 'closed' }>) {
+    if (event.type === 'error' && !event.fatal) {
+      if (questionAudio && event.code === 'meta_live_transcription_failed') {
+        questionAudio.reset();
+        sink.missedSpeech?.();
+      }
+      return;
+    }
+    if (
+      (event.transportLost || (event.type === 'closed' && segmentComplete && Date.now() - started > 60_000)) &&
+      sink.transportLost && !text.user && !text.assistant && !request
+    ) {
+      sink.transportLost();
+      return;
+    }
+    retire();
+    if (event.type === 'error' && event.code === 'google_live_credits') sink.end(true, 'credits');
+    else sink.end(event.type === 'error' || !!event.transportLost);
+  }
+
+  function ready(event: Extract<VoiceProviderEvent, { type: 'ready' }>) {
+    started = Date.now();
+    if (!media) sink.ready();
+    else
+      void media.ready(event.providerSessionId).then(
+        () => {
+          if (!controller.signal.aborted) sink.ready();
+        },
+        () => sink.end(true),
+      );
   }
 
   const connection = provider.connect(

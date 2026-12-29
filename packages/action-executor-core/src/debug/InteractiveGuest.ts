@@ -6,12 +6,12 @@ export const interactiveIdleSeconds = 30 * 60;
 
 // Keep the foreground container tied to the lease owner. EOF handles normal shutdown.
 // The guest also exits if the Docker client survives a backend crash or a broken pipe.
-const guard = `
+const guard = String.raw`
   const deadline = setTimeout(() => process.exit(0), 90_000);
   process.stdin.on('data', () => deadline.refresh());
   process.stdin.on('end', () => process.exit(0));
   process.stdin.on('error', () => process.exit(0));
-  process.stdout.write('ready\\n');
+  process.stdout.write('ready\n');
 `;
 
 export function startInteractiveGuest(

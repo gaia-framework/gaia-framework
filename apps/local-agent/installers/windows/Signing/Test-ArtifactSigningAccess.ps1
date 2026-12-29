@@ -37,7 +37,7 @@ function Get-ManagementResource([string] $Path, [string] $Version) {
         "?api-version=$Version"
     $result = az rest --method get --subscription $subscriptionId --url $url --only-show-errors --output json |
         ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or !$result) {
+    if ($LASTEXITCODE -ne 0 -or -not $result) {
         throw 'Cannot read Azure signing metadata. Check the resource names and management read permissions.'
     }
     return $result
@@ -45,7 +45,7 @@ function Get-ManagementResource([string] $Path, [string] $Version) {
 
 function Test-SignAction($Patterns) {
     foreach ($pattern in $Patterns) {
-        if (!$pattern) { continue }
+        if (-not $pattern) { continue }
         $regex = '^' + [regex]::Escape($pattern).Replace('\*', '.*') + '$'
         if ('Microsoft.CodeSigning/certificateProfiles/Sign/action' -match $regex) { return $true }
     }
@@ -57,7 +57,7 @@ $profilePath = "$accountPath/certificateProfiles/$Profile"
 # Profile-scoped signers cannot read the parent account. For automation, the
 # regional endpoint comes from protected release configuration checked at setup.
 $endpointMatches = $null
-if (!$automated) {
+if (-not $automated) {
     $service = (Get-ManagementResource $accountPath '2025-10-13').properties
     $endpointMatches = ([string]$service.accountUri).TrimEnd('/') -eq $Endpoint.TrimEnd('/')
 }
@@ -68,8 +68,8 @@ $permissions = Get-ManagementResource "$profilePath/providers/Microsoft.Authoriz
 # does not grant signing. Conditional or incomplete results need manual review.
 $access = 'Missing'
 foreach ($block in $permissions.value) {
-    if ((Test-SignAction $block.dataActions) -and !(Test-SignAction $block.notDataActions)) {
-        if (!$block.condition -and !$block.conditionVersion) {
+    if ((Test-SignAction $block.dataActions) -and -not (Test-SignAction $block.notDataActions)) {
+        if (-not $block.condition -and -not $block.conditionVersion) {
             $access = 'Granted'
             break
         }
@@ -91,6 +91,6 @@ $passed = ($automated -or $endpointMatches) -and $active -and $addressOmitted -a
     SigningPermission = $access
     PreflightPassed = $passed
 }
-if ($RequireReady -and !$passed) {
+if ($RequireReady -and -not $passed) {
     throw "Check the endpoint, active public profile, address exclusions and Certificate Profile Signer access ($access)."
 }

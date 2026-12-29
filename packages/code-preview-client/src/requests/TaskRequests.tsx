@@ -15,8 +15,8 @@ type Props = {
 
 // A clarification group and a separate permission request can coexist.
 // Keep both mounted so a permission request never discards an unsent reply.
-export function TaskRequests({ api, id, approval, question, refresh, icon, callMount }: Props) {
-  const [selected, select] = useState<{ approval: string; question: string }>();
+export function TaskRequests({ api, id, approval, question, refresh, icon, callMount }: Readonly<Props>) {
+  const [selected, setSelected] = useState<{ approval: string; question: string }>();
   const focusSwitch = useRef(false);
   const switchButton = useRef<HTMLButtonElement>(null);
   const showQuestion =
@@ -34,7 +34,7 @@ export function TaskRequests({ api, id, approval, question, refresh, icon, callM
       ref={switchButton}
       onClick={() => {
         focusSwitch.current = true;
-        select(showQuestion ? undefined : { approval: approval.id, question: question.id });
+        setSelected(showQuestion ? undefined : { approval: approval.id, question: question.id });
       }}
     >
       {showQuestion ? 'View approval' : 'View question'}

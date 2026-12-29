@@ -116,7 +116,8 @@ export class VoiceQuestions {
     if (!items) return 'The coding agent asks: ' + question.text + ' Say Code answer followed by your reply.';
     if (!item) return review(items);
     const choices = item.options.length ? ' Options: ' + item.options.join(', ') + '.' : '';
-    const saved = item.skipped ? ' Skipped.' : item.draft ? ' A draft is saved.' : '';
+    const draft = item.draft ? ' A draft is saved.' : '';
+    const saved = item.skipped ? ' Skipped.' : draft;
     const hint = this.hasOptions
       ? ' Say Code option and its number, Code answer and your reply, or Code skip question.'
       : ' Say Code answer followed by your reply, or Code skip question.';
@@ -158,35 +159,45 @@ export class VoiceQuestions {
           skipped ? { id, skip: true } : { id, answer: draft },
         ),
       });
-      this.observe(undefined);
+      this.observe();
       return 'Submitted all ' + items.length + ' responses to the coding agent.';
     }
     if (command.kind === 'answer' || command.kind === 'skip') {
-      const item = items[this.position];
-      if (!item) return review(items);
-      const updated = host.draftSpokenAnswer(
-        owner,
-        task,
-        question.id,
-        item.id,
-        command.kind === 'skip' ? null : command.value,
-      );
-      this.snapshot = JSON.stringify(updated);
-      this.generation++;
-      const drafts = updated.items!;
-      const remaining = drafts.findIndex((item, i) => i > this.position && !resolved(item));
-      const next = remaining < 0 ? drafts.findIndex((item) => !resolved(item)) : remaining;
-      this.position = next < 0 ? items.length : next;
-      const result = command.kind === 'skip' ? 'Skipped. ' : 'Draft saved. ';
-      // Repeating command examples after every answer can mask the caller
-      // saying the same words over playback. Keep help on open and repeat.
-      return result + this.current(updated, false);
+      return this.saveChoice(host, owner, task, question, { kind: command.kind, value: command.value });
     }
 
-    const target =
-      command.kind === 'go'
-        ? Number(command.value) - 1
-        : this.position + (command.kind === 'next' ? 1 : command.kind === 'previous' ? -1 : 0);
+    return this.navigate(question, command);
+  }
+
+  private saveChoice(host: CodeHost, owner: string, task: string, question: PendingQuestion, command: { kind: 'skip' | 'answer'; value: string }) {
+    const items = question.items!;
+    const item = items[this.position];
+    if (!item) return review(items);
+    const updated = host.draftSpokenAnswer(
+      owner,
+      task,
+      question.id,
+      item.id,
+      command.kind === 'skip' ? null : command.value,
+    );
+    this.snapshot = JSON.stringify(updated);
+    this.generation++;
+    const drafts = updated.items!;
+    const remaining = drafts.findIndex((item, i) => i > this.position && !resolved(item));
+    const next = remaining < 0 ? drafts.findIndex((item) => !resolved(item)) : remaining;
+    this.position = next < 0 ? items.length : next;
+    const result = command.kind === 'skip' ? 'Skipped. ' : 'Draft saved. ';
+    // Repeating command examples after every answer can mask the caller
+    // saying the same words over playback. Keep help on open and repeat.
+    return result + this.current(updated, false);
+  }
+
+  private navigate(question: PendingQuestion, command: QuestionCommand) {
+    const items = question.items!;
+    let target = this.position;
+    if (command.kind === 'go') target = Number(command.value) - 1;
+    else if (command.kind === 'next') target++;
+    else if (command.kind === 'previous') target--;
     if (target < 0 || target >= items.length) {
       if (command.kind === 'next') return review(items);
       return 'Choose a question from 1 to ' + items.length + '.';

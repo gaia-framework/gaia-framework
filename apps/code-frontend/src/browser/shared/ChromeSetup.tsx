@@ -6,7 +6,7 @@ import { chromeListing } from './chrome';
 const listing = chromeListing(import.meta.env.VITE_GAIA_CODE_CHROME_EXTENSION_ID);
 const extensions = 'chrome://extensions';
 
-export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?: BrowserTarget[] }) {
+export function ChromeSetup({ checked, desktops }: Readonly<{ checked: boolean; desktops?: BrowserTarget[] }>) {
   const [feedback, setFeedback] = useState('');
 
   async function copyAddress() {
@@ -17,6 +17,16 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
       setFeedback(listing ? 'Copy the Store link above.' : 'Select and copy the address above.');
     }
   }
+
+  const desktopStatus = () => {
+    if (!desktops?.length) {
+      return 'No shared Chrome tabs found. Check the desktop bridge and share a tab, then refresh.';
+    }
+    if (desktops.length === 1) {
+      return 'Chrome is ready. Choose ' + desktops[0].label + ' under Destination above.';
+    }
+    return 'Chrome is ready. Choose your desktop under Destination above.';
+  };
 
   return (
     <details className="chrome-setup">
@@ -49,7 +59,7 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
         <button type="button" onClick={copyAddress}>
           <FiCopy aria-hidden /> {listing ? 'Copy Chrome Web Store link' : 'Copy extensions address'}
         </button>
-        <span role="status">{feedback}</span>
+        <output>{feedback}</output>
         <p>Register the extension ID with your desktop bridge. Pair GAIA Code with your server.</p>
         <strong>Connect from chat</strong>
         <p>
@@ -67,13 +77,7 @@ export function ChromeSetup({ checked, desktops }: { checked: boolean; desktops?
           (⌘+Shift+Y on Mac). Use one site in one window. Refresh connections and choose your desktop.
         </p>
         {checked && (
-          <span role="status" className="chrome-availability">
-            {!desktops?.length
-              ? 'No shared Chrome tabs found. Check the desktop bridge and share a tab, then refresh.'
-              : desktops.length === 1
-                ? 'Chrome is ready. Choose ' + desktops[0].label + ' under Destination above.'
-                : 'Chrome is ready. Choose your desktop under Destination above.'}
-          </span>
+          <output className="chrome-availability">{desktopStatus()}</output>
         )}
       </div>
     </details>

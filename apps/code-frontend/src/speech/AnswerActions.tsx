@@ -26,20 +26,25 @@ type PlaybackAction = {
 
 type TurnActions = { text: string; insertTurn?: InsertTurn };
 
-export function PromptActions({ text, insertTurn }: TurnActions) {
+export function PromptActions({ text, insertTurn }: Readonly<TurnActions>) {
   return (
-    <div className="code-run answer-actions prompt-actions" role="group" aria-label="Your message">
+    <fieldset className="code-run answer-actions prompt-actions" aria-label="Your message">
       <MessageControls
         text={text}
         copyLabel="Copy prompt"
         draftLabel="Reuse prompt"
         addToDraft={insertTurn && ((message) => insertTurn('reuse', message))}
       />
-    </div>
+    </fieldset>
   );
 }
 
-export function AnswerActions({ id, turn, text, insertTurn }: TurnActions & { id: string; turn: number }) {
+export function AnswerActions({
+  id,
+  turn,
+  text,
+  insertTurn,
+}: Readonly<TurnActions & { id: string; turn: number }>) {
   const sound = useContext(SpeechContext);
   const choice = sound?.selected;
   const audio: PlaybackAction | undefined =
@@ -64,7 +69,7 @@ export function AnswerActions({ id, turn, text, insertTurn }: TurnActions & { id
   );
 }
 
-export function VoiceActions({ id, lineId, text }: { id: string; lineId?: string; text: string }) {
+export function VoiceActions({ id, lineId, text }: Readonly<{ id: string; lineId?: string; text: string }>) {
   const sound = useContext(SpeechContext);
   const audio: PlaybackAction | undefined =
     sound && id && lineId
@@ -78,14 +83,14 @@ export function VoiceActions({ id, lineId, text }: { id: string; lineId?: string
       : undefined;
 
   return (
-    <div className="code-run answer-actions" role="group" aria-label="Voice message">
+    <fieldset className="code-run answer-actions" aria-label="Voice message">
       <MessageControls
         text={text}
         audio={audio}
         copyLabel="Copy transcript"
         addToDraft={sound?.addTranscript}
       />
-    </div>
+    </fieldset>
   );
 }
 
@@ -95,13 +100,13 @@ function MessageControls({
   copyLabel,
   addToDraft,
   draftLabel = 'Add to draft',
-}: {
+}: Readonly<{
   text: string;
   audio?: PlaybackAction;
   copyLabel: string;
   addToDraft?: (text: string) => string;
   draftLabel?: 'Add to draft' | 'Quote reply' | 'Reuse prompt';
-}) {
+}>) {
   const [copied, setCopied] = useState('');
   const sound = useContext(SpeechContext);
   const playing = !!audio && audio.key === sound?.playing;
@@ -151,7 +156,7 @@ function MessageControls({
           {draftLabel === 'Quote reply' ? <LuQuote /> : <FiEdit2 />}
         </button>
       )}
-      <span role="status">{copied || failure}</span>
+      <output>{copied || failure}</output>
     </>
   );
 }

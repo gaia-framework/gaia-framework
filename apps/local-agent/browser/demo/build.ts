@@ -46,7 +46,7 @@ async function main() {
   console.log('Built the standalone reviewer demo. Open README.md in', root);
 }
 
-main().catch((error) => {
+await main().catch((error) => {
   console.error(error.code === 'EEXIST' ? 'Choose a new, empty output path.' : error.message);
   process.exitCode = 1;
 });

@@ -49,8 +49,7 @@ export function prepareTask(
   newId: () => string,
 ): TaskRequest {
   if (
-    previous &&
-    previous.id === input.id &&
+    previous?.id === input.id &&
     previous.target === input.target &&
     previous.prompt === input.prompt &&
     previous.delegation === input.delegation &&
@@ -67,11 +66,15 @@ export function prepareTask(
   return { ...input, requestId: newId() };
 }
 
-export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
-  const settings = {
+function requestSettings(task: TaskRequest) {
+  return {
     ...(task.reasoningEffort === undefined ? {} : { reasoningEffort: task.reasoningEffort }),
     ...(task.attachmentIds?.length ? { attachmentIds: task.attachmentIds } : {}),
   };
+}
+
+export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
+  const settings = requestSettings(task);
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
     return api.create({
@@ -111,7 +114,7 @@ interface WorkDraft {
   prompt: string;
   files: EditBuffer[];
   attachments?: DraftAttachment[];
-  delegation?: Submission['delegation'];
+  delegation?: NonNullable<Submission['delegation']>;
   agentEdits?: boolean;
   agentWorkspace?: 'shared' | 'isolated';
   taskRequest?: TaskRequest;

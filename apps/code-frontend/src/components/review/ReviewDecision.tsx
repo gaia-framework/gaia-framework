@@ -30,9 +30,9 @@ export function ReviewDecision({
   submit,
   draft,
   locationHint,
-}: Props) {
+}: Readonly<Props>) {
   const { review, id } = selected;
-  const [failure, warn] = useState('');
+  const [failure, setFailure] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (action && dialog.current && !dialog.current.open) dialog.current.showModal();
@@ -40,7 +40,7 @@ export function ReviewDecision({
 
   const [preview, setPreview] = useState<CodeEvidence>();
   useEffect(() => {
-    warn('');
+    setFailure('');
     setPreview(undefined);
     if (action !== 'restore' || !body) return;
     let current = true;
@@ -50,7 +50,7 @@ export function ReviewDecision({
         if (current) setPreview(r);
       })
       .catch(() => {
-        if (current) warn('Could not load the checkpoint comparison.');
+        if (current) setFailure('Could not load the checkpoint comparison.');
       });
     return () => {
       current = false;
@@ -63,6 +63,52 @@ export function ReviewDecision({
     (action === 'restore' &&
       (!preview || preview.truncated || preview.revision !== body || preview.base !== review?.revision)) ||
     (!['push', 'delete'].includes(action) && !body.trim());
+  const decisionDetails = () => {
+    if (action === 'delete') {
+      return (
+        <p>Remove {draft?.path} from this checkout? Review any unsaved edits first.</p>
+      );
+    }
+    if (action === 'restore') {
+      return (
+        <>
+          <p>Replace the working files with this checkpoint and invalidate current checks.</p>
+          <select aria-label="Checkpoint" value={body} onChange={(e) => note(e.target.value)}>
+            <option value="">Choose a checkpoint</option>
+            {selected.checkpoints
+              ?.filter((t) => t !== review?.revision)
+              .map((t) => (
+                <option key={t} value={t}>
+                  {t.slice(0, 12)}
+                </option>
+              ))}
+          </select>
+          {preview && (
+            <>
+              <strong>
+                {preview.files?.length} affected {preview.files?.length === 1 ? 'file' : 'files'}{' '}
+                {preview.truncated ? '· Incomplete preview' : ''}
+              </strong>
+              <section aria-label="Changes to restore">
+                <pre ref={scrollRegion} aria-label="Changes to restore">{preview.diff || 'No changes'}</pre>
+              </section>
+            </>
+          )}
+        </>
+      );
+    }
+    if (action === 'push') return null;
+    return (
+        <textarea
+          autoFocus
+          value={body}
+          onChange={(e) => note(e.target.value)}
+          placeholder={action === 'comment' ? 'Review comment' : 'Commit message'}
+          aria-label={action === 'comment' ? 'Review comment' : 'Commit message'}
+        />
+    );
+  };
+
   return (
     <dialog
       ref={dialog}
@@ -100,44 +146,7 @@ export function ReviewDecision({
             first.
           </small>
         )}
-        {action === 'delete' ? (
-          <p>Remove {draft?.path} from this checkout? Review any unsaved edits first.</p>
-        ) : action === 'restore' ? (
-          <>
-            <p>Replace the working files with this checkpoint and invalidate current checks.</p>
-            <select aria-label="Checkpoint" value={body} onChange={(e) => note(e.target.value)}>
-              <option value="">Choose a checkpoint</option>
-              {selected.checkpoints
-                ?.filter((t) => t !== review?.revision)
-                .map((t) => (
-                  <option key={t} value={t}>
-                    {t.slice(0, 12)}
-                  </option>
-                ))}
-            </select>
-            {preview && (
-              <>
-                <strong>
-                  {preview.files?.length} affected {preview.files?.length === 1 ? 'file' : 'files'}{' '}
-                  {preview.truncated ? '· Incomplete preview' : ''}
-                </strong>
-                <pre ref={scrollRegion} role="region" aria-label="Changes to restore">
-                  {preview.diff || 'No changes'}
-                </pre>
-              </>
-            )}
-          </>
-        ) : (
-          action !== 'push' && (
-            <textarea
-              autoFocus
-              value={body}
-              onChange={(e) => note(e.target.value)}
-              placeholder={action === 'comment' ? 'Review comment' : 'Commit message'}
-              aria-label={action === 'comment' ? 'Review comment' : 'Commit message'}
-            />
-          )
-        )}
+        {decisionDetails()}
         {(error || failure) && <p role="alert">{error || failure}</p>}
         <div className="ops">
           <button type="button" disabled={busy} onClick={() => close()}>

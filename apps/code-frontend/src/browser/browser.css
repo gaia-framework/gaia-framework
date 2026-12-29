@@ -27,7 +27,7 @@
 
 .live-browser small,
 .live-browser p,
-.live-browser [role='status'] {
+.live-browser output {
   color: var(--hint);
   font-size: 13px;
 }
@@ -75,7 +75,7 @@
   width: 100%;
 }
 
-.live-browser [role='status']:empty {
+.live-browser output:empty {
   display: none;
 }
 
@@ -91,6 +91,12 @@
   padding: 6px 10px;
   font-size: 13px;
   border-radius: 8px;
+}
+
+.browser-toolbar {
+  margin: 0;
+  border: none;
+  padding: 0;
 }
 
 .browser-picker > div,

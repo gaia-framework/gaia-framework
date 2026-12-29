@@ -3,8 +3,8 @@ import { FiCheck, FiCopy } from 'react-icons/fi';
 
 type Props = { label: string; text: string; detail?: string; showLabel?: boolean; path?: boolean };
 
-export function CopyText({ text, label, detail, showLabel, path }: Props) {
-  const [result, show] = useState('');
+export function CopyText({ text, label, detail, showLabel, path }: Readonly<Props>) {
+  const [result, setResult] = useState('');
   const generation = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   useEffect(
@@ -18,7 +18,7 @@ export function CopyText({ text, label, detail, showLabel, path }: Props) {
   async function copy() {
     const current = ++generation.current;
     window.clearTimeout(timer.current);
-    show('');
+    setResult('');
     let message: string;
     try {
       await navigator.clipboard.writeText(text);
@@ -27,11 +27,11 @@ export function CopyText({ text, label, detail, showLabel, path }: Props) {
       message = path ? 'Select the path to copy it manually.' : 'Copy unavailable. Select the text instead.';
     }
     if (generation.current !== current) return;
-    show(message);
+    setResult(message);
     if (path && message !== 'Copied') return;
     timer.current = window.setTimeout(
       () => {
-        if (generation.current === current) show('');
+        if (generation.current === current) setResult('');
       },
       message === 'Copied' ? 1500 : 3000,
     );
@@ -41,7 +41,7 @@ export function CopyText({ text, label, detail, showLabel, path }: Props) {
     <span
       className="copy-document"
       onBlur={(event) => {
-        if (path && !event.currentTarget.contains(event.relatedTarget)) show('');
+        if (path && !event.currentTarget.contains(event.relatedTarget)) setResult('');
       }}
     >
       <button
@@ -54,17 +54,17 @@ export function CopyText({ text, label, detail, showLabel, path }: Props) {
         {result === 'Copied' ? <FiCheck className="copy-check" /> : <FiCopy />}
         {showLabel && label}
       </button>
-      <span role="status" className={result && result !== 'Copied' ? 'copy-error' : 'copy-feedback'}>
+      <output className={result && result !== 'Copied' ? 'copy-error' : 'copy-feedback'}>
         {result}
         {path && result && result !== 'Copied' && (
           <input aria-label="File path" value={text} readOnly onFocus={(event) => event.target.select()} />
         )}
-      </span>
+      </output>
     </span>
   );
 }
 
-export function CopyPath({ path, inMenu = false }: { path: string; inMenu?: boolean }) {
+export function CopyPath({ path, inMenu = false }: Readonly<{ path: string; inMenu?: boolean }>) {
   return (
     <CopyText
       key={path}

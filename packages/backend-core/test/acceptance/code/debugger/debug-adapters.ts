@@ -41,7 +41,7 @@ function writeScript(path: string, script: string) {
 async function waitForState(state: Debugger['snapshot'], test: () => unknown) {
   for (let i = 0; i < 200; i++) {
     if (test()) return;
-    if (state.state === 'error') throw Error(state.reason);
+    if (state.state === 'error') throw new Error(state.reason);
     await delay(100);
   }
   assert.fail(JSON.stringify(state));

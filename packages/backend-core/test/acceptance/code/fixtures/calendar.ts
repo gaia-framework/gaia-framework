@@ -96,9 +96,9 @@ export function repair(source: string) {
   assert.equal(keys.size, 0);
   // Emit only the inspected tree. Discard comments, recovery text and trivia.
   const fixed = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed }).printFile(file);
-  return `set -e
+  return String.raw`set -e
 cd calendar
-printf '%s  calendar.js\\n' '${digest(broken)}' | sha256sum -c - >/dev/null
+printf '%s  calendar.js\n' '${digest(broken)}' | sha256sum -c - >/dev/null
 ${write(fixed, 'calendar.js')}
 ${verify}`;
 }

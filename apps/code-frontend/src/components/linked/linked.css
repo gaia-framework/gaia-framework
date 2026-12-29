@@ -86,7 +86,7 @@
   cursor: pointer;
   padding-block: 5px;
 }
-.linked [role='status'] {
+.linked output {
   color: var(--accent);
 }
 .linked [data-check='passed'] {

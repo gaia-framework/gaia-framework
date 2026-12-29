@@ -7,7 +7,7 @@ import { FileChanges, Stats } from '../components/review/Changes';
 
 type Props = { file: EditBuffer['file']; text: string; patch?: Patch; changed: boolean; truncated: boolean };
 
-export default function FileDiff({ file, text, patch, changed, truncated }: Props) {
+export default function FileDiff({ file, text, patch, changed, truncated }: Readonly<Props>) {
   const current = useMemo(() => {
     if (!changed) return patch;
     const diff = createTwoFilesPatch('before', 'after', file.content, text, undefined, undefined, {
@@ -23,21 +23,25 @@ export default function FileDiff({ file, text, patch, changed, truncated }: Prop
     })[0];
   }, [file, text, patch, changed]);
   return (
-    <div className="document-diff" role="region" aria-label="File changes" ref={scrollRegion}>
+    <section className="document-diff" aria-label="File changes" ref={scrollRegion}>
       <div className="file-heading">
         {changed ? 'Unsaved edits' : 'Saved branch changes'}
         {current && <Stats files={[current]} />}
       </div>
-      {!changed && truncated && <p role="status">Only part of this comparison is available.</p>}
+      {!changed && truncated && (
+        <p><output>Only part of this comparison is available.</output></p>
+      )}
       {current ? (
         <FileChanges file={current} />
       ) : (
-        <p role="status">
-          {changed
-            ? 'This comparison is too large. Open Source to review your edits.'
-            : 'No changes in this view.'}
+        <p>
+          <output>
+            {changed
+              ? 'This comparison is too large. Open Source to review your edits.'
+              : 'No changes in this view.'}
+          </output>
         </p>
       )}
-    </div>
+    </section>
   );
 }

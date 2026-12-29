@@ -27,7 +27,7 @@ async function probe({ width, height, device, path }: Viewport) {
   const { spawn } = await import('node:child_process');
   const { readdirSync } = await import('node:fs');
   const root = '/ms-playwright/';
-  const dir = readdirSync(root).find((name) => /^chromium-[0-9]+$/.test(name));
+  const dir = readdirSync(root).find((name) => /^chromium-\d+$/.test(name));
   const child = spawn(
     root + dir + '/chrome-linux64/chrome',
     [
@@ -49,7 +49,7 @@ async function probe({ width, height, device, path }: Viewport) {
 
   let seq = 0;
   let buffer = '';
-  const delimiter = String.fromCharCode(0);
+  const delimiter = String.fromCodePoint(0);
   const pending = new Map<number, (message: ResponseMessage) => void>();
 
   (child.stdio[4] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
@@ -66,7 +66,7 @@ async function probe({ width, height, device, path }: Viewport) {
   function send<M extends keyof ChromeReplies>(method: M, params?: object, sessionId?: string) {
     return new Promise<ChromeReplies[M]>((resolve, reject) => {
       const id = ++seq;
-      pending.set(id, (m) => (m.error ? reject(Error(m.error.message)) : resolve(m.result as ChromeReplies[M])));
+      pending.set(id, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result as ChromeReplies[M])));
       (child.stdio[3] as Writable).write(JSON.stringify({ id, sessionId, method, params }) + delimiter);
     });
   }
@@ -106,7 +106,7 @@ async function probe({ width, height, device, path }: Viewport) {
       returnByValue: true,
     });
     const page = result.value;
-    if (page.url !== url || page.ready !== 'complete') throw Error('Page unavailable');
+    if (page.url !== url || page.ready !== 'complete') throw new Error('Page unavailable');
 
     const shot = await run('Page.captureScreenshot', {
       format: 'jpeg',
@@ -137,12 +137,12 @@ export function browserCheck(targetId: string, image: string, path: string, devi
     path.split('/').some((s) => !s || s === '..') ||
     !Object.hasOwn(widths, device)
   )
-    throw Error('Expected target, pinned image, relative HTML file and viewport');
+    throw new Error('Expected target, pinned image, relative HTML file and viewport');
   const [width, height] = widths[device];
   const settings = JSON.stringify({ width, height, device, path });
   const script = `(${probe.toString().replace(/^ +/gm, '')})(${settings})`;
-  const command = "node -e '" + script.replaceAll("'", "'\\''") + "'";
-  if (command.length > 4000) throw Error('Probe exceeds command budget');
+  const command = "node -e '" + script.replaceAll("'", String.raw`'\''`) + "'";
+  if (command.length > 4000) throw new Error('Probe exceeds command budget');
   return {
     id: 'browser-' + targetId + '-' + device,
     targetId,
@@ -153,8 +153,7 @@ export function browserCheck(targetId: string, image: string, path: string, devi
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-{
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [target, image, file, device] = process.argv.slice(2);
   console.log(JSON.stringify(browserCheck(target, image, file, device), null, 2));
 }

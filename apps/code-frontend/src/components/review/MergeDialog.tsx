@@ -34,13 +34,13 @@ function firstConflict(value: string) {
   };
 }
 
-export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
+export function MergeDialog({ api, id, version, file, dismiss, saved }: Readonly<Props>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [snapshot] = useState(version);
-  const [preview, set] = useState<Preview>();
-  const [value, edit] = useState('');
-  const [error, warn] = useState('');
-  const [busy, working] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const attempt = useRef<{ value: string; requestId: string } | undefined>(undefined);
   const { path, revision } = file;
   useEffect(() => {
@@ -52,15 +52,15 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
       .then((result) => {
         if (abort.signal.aborted) return;
         if (result.revision !== revision) {
-          warn('The file changed. Reopen it before merging.');
+          setError('The file changed. Reopen it before merging.');
           return;
         }
-        set(result);
-        edit(result.merged);
+        setPreview(result);
+        setValue(result.merged);
       })
       .catch(() => {
         if (!abort.signal.aborted)
-          warn(
+          setError(
             'Unable to compare. Choose a text file that exists in the base, this task and the target branch.',
           );
       });
@@ -78,8 +78,8 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
   async function save() {
     if (!preview || busy || unresolved || version !== snapshot) return;
     if (attempt.current?.value !== value) attempt.current = { value, requestId: crypto.randomUUID() };
-    working(true);
-    warn('');
+    setBusy(true);
+    setError('');
     try {
       const result = await api.save(id, {
         path,
@@ -91,13 +91,20 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
       });
       saved(result, await api.file(id, path).catch(() => undefined));
     } catch {
-      warn(
+      setError(
         'Save could not be confirmed. Copy your resolution before reopening to compare the latest versions.',
       );
     } finally {
-      working(false);
+      setBusy(false);
     }
   }
+  const mergeHint = () => {
+    if (conflict) return 'Resolve the next conflict';
+    if (unresolved) return 'Remove remaining markers';
+    if (value === preview?.ours) return 'No change to your file';
+    return 'Ready for review';
+  };
+
   return (
     <dialog
       className="merge-view"
@@ -118,62 +125,56 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
       </div>
       <div className="merge-body">
         <strong>{path}</strong>
-        {!preview && !error && <p role="status">Comparing revisions…</p>}
+        {!preview && !error && <p><output>Comparing revisions…</output></p>}
         {preview && (
           <>
             <small>
               Target {preview.mergeRevision.slice(0, 10)} ·{' '}
-              {conflict
-                ? 'Resolve the next conflict'
-                : unresolved
-                  ? 'Remove remaining markers'
-                  : value === preview.ours
-                    ? 'No change to your file'
-                    : 'Ready for review'}
+              {mergeHint()}
             </small>
             <div className="merge-pair">
               <section>
                 <b>Current task</b>
-                <pre ref={scrollRegion} role="region" aria-label="Current task">
-                  {conflict ? conflict.current.join('\n') : preview.ours}
-                </pre>
+                <section aria-label="Current task">
+                  <pre ref={scrollRegion} aria-label="Current task">{conflict ? conflict.current.join('\n') : preview.ours}</pre>
+                </section>
               </section>
               <section>
                 <b>Incoming branch</b>
-                <pre ref={scrollRegion} role="region" aria-label="Incoming branch">
-                  {conflict ? conflict.incoming.join('\n') : preview.theirs}
-                </pre>
+                <section aria-label="Incoming branch">
+                  <pre ref={scrollRegion} aria-label="Incoming branch">{conflict ? conflict.incoming.join('\n') : preview.theirs}</pre>
+                </section>
               </section>
             </div>
             <details>
               <summary>Common base</summary>
-              <pre ref={scrollRegion} role="region" aria-label="Common base">
-                {conflict ? conflict.base.join('\n') : preview.base}
-              </pre>
+              <section aria-label="Common base">
+                <pre ref={scrollRegion} aria-label="Common base">{conflict ? conflict.base.join('\n') : preview.base}</pre>
+              </section>
             </details>
             {conflict && (
               <div className="merge-actions">
-                <button disabled={busy} onClick={() => edit(conflict.replace(conflict.current))}>
+                <button disabled={busy} onClick={() => setValue(conflict.replace(conflict.current))}>
                   Take current
                 </button>
-                <button disabled={busy} onClick={() => edit(conflict.replace(conflict.incoming))}>
+                <button disabled={busy} onClick={() => setValue(conflict.replace(conflict.incoming))}>
                   Take incoming
                 </button>
                 <button
                   disabled={busy}
-                  onClick={() => edit(conflict.replace([...conflict.current, ...conflict.incoming]))}
+                  onClick={() => setValue(conflict.replace([...conflict.current, ...conflict.incoming]))}
                 >
                   Keep both
                 </button>
               </div>
             )}
             <label>
-              Result
+              Result{' '}
               <textarea
                 aria-label="Merge result"
                 readOnly={busy}
                 value={value}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => setValue(e.target.value)}
                 spellCheck={false}
               />
             </label>
@@ -190,7 +191,7 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
       <div className="merge-actions">
         <button
           disabled={busy || !preview || value === preview.merged}
-          onClick={() => preview && edit(preview.merged)}
+          onClick={() => preview && setValue(preview.merged)}
         >
           Reset
         </button>

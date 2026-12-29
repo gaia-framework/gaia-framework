@@ -9,17 +9,17 @@ export function projectFile(entry: unknown) {
     entry.length > 511 ||
     !/\.(?:cs|csproj|dll)$/.test(entry) ||
     /[\\:]/.test(entry) ||
-    Array.from(entry).some((ch) => ch.charCodeAt(0) < 32) ||
+    Array.from(entry).some((ch) => ch.codePointAt(0)! < 32) ||
     entry.split('/').some((part) => !part || part === '.' || part === '..')
   ) {
-    throw Error('Expected a repository-relative .NET entry');
+    throw new Error('Expected a repository-relative .NET entry');
   }
   return path.posix.join('/work', entry);
 }
 
 export function sourceProject(file: string, test: boolean) {
   // A literal XML attribute must also be a single literal MSBuild item.
-  if (/[<>&"'$@%;*?]/.test(file)) throw Error('Unsupported source path');
+  if (/[<>&"'$@%;*?]/.test(file)) throw new Error('Unsupported source path');
   const item = '<Compile Include="' + file + '"/>';
   const disableDefaults = '<EnableDefaultCompileItems>false</EnableDefaultCompileItems>';
   if (test) {
@@ -43,14 +43,15 @@ export function selectAssembly(project: string, files: string[]) {
   const suffix = '.runtimeconfig.json';
   const runtime = files.filter((name) => name.endsWith(suffix));
   const name = path.basename(project, '.csproj') + suffix;
-  const selected = runtime.includes(name) ? name : runtime.length === 1 ? runtime[0] : undefined;
-  if (!selected || /[/\\\r\n]/.test(selected)) throw Error('Select an executable .NET project');
+  const onlyExecutable = runtime.length === 1 ? runtime[0] : undefined;
+  const selected = runtime.includes(name) ? name : onlyExecutable;
+  if (!selected || /[/\\\r\n]/.test(selected)) throw new Error('Select an executable .NET project');
   return selected.slice(0, -suffix.length) + '.dll';
 }
 
 export function compile(entry: string, configuration: string, mode: string) {
   const file = projectFile(entry);
-  if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) throw Error('Invalid .NET entry');
+  if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) throw new Error('Invalid .NET entry');
   // An existing assembly launches directly from the checkout.
   if (file.endsWith('.dll')) return;
 

@@ -32,16 +32,17 @@ fi
 mkdir -m 700 /tmp/state /tmp/work
 git init -q -b develop /tmp/repo
 git -C /tmp/repo -c user.name=QA -c user.email=qa@example.invalid commit -qm Initial --allow-empty
-install_agent(){
+install_agent() (
+  target_version=$1
   if command -v dpkg >/dev/null; then
-    dpkg -i ./gaia-local-agent_"$1"_*.deb
-    test "$(dpkg-query -W -f='${Version}' gaia-local-agent)" = "$1"
+    dpkg -i ./gaia-local-agent_"$target_version"_*.deb
+    test "$(dpkg-query -W -f='${Version}' gaia-local-agent)" = "$target_version"
   elif command -v rpm >/dev/null; then
-    rpm -U --oldpackage ./gaia-local-agent-"$1"-1.*.rpm
-    test "$(rpm -q --qf '%{VERSION}' gaia-local-agent)" = "$1"
+    rpm -U --oldpackage ./gaia-local-agent-"$target_version"-1.*.rpm
+    test "$(rpm -q --qf '%{VERSION}' gaia-local-agent)" = "$target_version"
   else
-    apk --no-network --allow-untrusted add ./gaia-local-agent-"$1"-r0.*.apk
-    apk list --installed gaia-local-agent | grep -Fq "gaia-local-agent-$1-r0 "
+    apk --no-network --allow-untrusted add ./gaia-local-agent-"$target_version"-r0.*.apk
+    apk list --installed gaia-local-agent | grep -Fq "gaia-local-agent-$target_version-r0 "
   fi
   if ! command -v apk >/dev/null; then
     unit=/usr/lib/systemd/user/gaia-code-agent.service
@@ -50,11 +51,11 @@ install_agent(){
       systemd-analyze --man=no verify "$unit"
     fi
   fi
-  echo "$(cat "$1.digest")  /usr/bin/gaia-local-agent" | sha256sum -c -
+  echo "$(cat "$target_version.digest")  /usr/bin/gaia-local-agent" | sha256sum -c -
   test "$(stat -c '%u:%g:%a' /usr/bin/gaia-local-agent)" = 0:0:755
   /usr/bin/gaia-local-agent --capabilities-json | node -e 'const c=JSON.parse(require("fs").readFileSync(0));if(!c.signedCodeWorkspace||!c.requireCodeOnly)process.exit(1)'
   if gaia-local-agent --require-code-only >/dev/null 2>&1; then exit 1;fi
-}
+)
 install_agent 0.1.0
 gaia-local-agent --code-config /tmp/state/code.json --code-grant demo --repository /tmp/repo --branch develop --worktrees /tmp/work
 test "$(stat -c %a state/code.json)" = 600

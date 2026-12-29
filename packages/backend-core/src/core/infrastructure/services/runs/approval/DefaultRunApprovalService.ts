@@ -338,6 +338,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     };
 
     const approvalCategories = this.getApprovalCategories(gatedToolCalls);
+    const categoryMetadata = approvalCategories.length > 0 ? { approvalCategories } : null;
     const approvalRequest: RunApprovalRequest = {
       id: approvalRequestId,
       runId: input.runId,
@@ -349,7 +350,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
       summary,
       metadata: hasMandatoryCall
         ? { approvalCategories, mandatoryConfirmation: true }
-        : approvalCategories.length > 0 ? { approvalCategories } : null,
+        : categoryMetadata,
       createdAt: now,
       decidedAt: null,
       decidedByUserId: null,

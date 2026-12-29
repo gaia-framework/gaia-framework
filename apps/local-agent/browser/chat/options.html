@@ -105,7 +105,7 @@
                   <ul id="origins"></ul>
                 </div>
               </fieldset>
-              <p id="status" role="status"></p>
+              <output id="status"></output>
             </section>
 
             <section class="panel" aria-labelledby="toolbar-title">
@@ -133,7 +133,7 @@
                 Click the extension on each tab, then connect in GAIA Code. You stay in control until
                 you choose <strong>Give control</strong>. Click again on a shared tab to stop.
               </p>
-              <p id="toolbar-status" role="status"></p>
+              <output id="toolbar-status"></output>
             </section>
           </div>
         </div>
@@ -142,13 +142,13 @@
           <section class="examples" aria-labelledby="examples">
             <h2 id="examples">Try in chat</h2>
             <p>Start your message with a request. <code>@chrome</code> is optional.</p>
-            <div class="format" role="group" aria-label="Example format">
+            <fieldset class="format" aria-label="Example format">
               <button type="button" aria-pressed="true" id="plain">Plain English</button>
               <button type="button" aria-pressed="false" id="shortcut">@chrome</button>
-            </div>
+            </fieldset>
             <ul id="prompts"></ul>
             <p id="example-note"></p>
-            <p id="example-status" role="status"></p>
+            <output id="example-status"></output>
           </section>
 
           <section class="bridge" aria-labelledby="bridge-title">
@@ -161,9 +161,9 @@
             <p>Register this extension ID with the GAIA Code bridge on the Mac or PC running Chrome.</p>
             <div class="row identity">
               <code id="extension-id"></code>
-              <button type="button" id="copy" aria-label="Copy extension ID">Copy ID</button>
+              <button type="button" id="copy" aria-label="Copy ID for the extension">Copy ID</button>
             </div>
-            <p id="copy-status" role="status"></p>
+            <output id="copy-status"></output>
           </section>
         </div>
       </div>

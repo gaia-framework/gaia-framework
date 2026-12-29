@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession, Patch } from '@gaia-framework/code-preview-client';
 import {
   FiBookOpen,
@@ -51,10 +51,25 @@ export function FileDocument({
   requestDelete,
   merge,
   debug,
-}: Props) {
-  const [menu, showMenu] = useState(false);
+}: Readonly<Props>) {
+  const [menu, setMenu] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { draft, text, changed, dirty, view, change } = model;
+  useEffect(() => {
+    if (!menu) return;
+    const actions = trigger.current?.closest('fieldset');
+    if (!actions) return;
+    // Handle Escape from any focused action, including the copy fallback input.
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setMenu(false);
+      trigger.current?.focus();
+    }
+    actions.addEventListener('keydown', dismiss);
+    return () => actions.removeEventListener('keydown', dismiss);
+  }, [menu, draft?.path]);
+
   if (!draft) return null;
   const path = draft.path;
   const kind = previewKind(path);
@@ -83,11 +98,11 @@ export function FileDocument({
             <bdi>{path}</bdi>
           </span>
         </button>
-        <div role="group" aria-label="File view" className="document-views">
+        <fieldset aria-label="File view" className="document-views">
           {kind && control('preview', 'Preview', kind === 'markdown' ? FiBookOpen : FiFileText)}
           {control('source', 'Source', FiCode)}
           {(canCompare || mode === 'changes') && control('changes', 'Changes', FiColumns)}
-        </div>
+        </fieldset>
         <CopyText text={text} label="Copy page" detail={kind === 'markdown' ? 'Markdown' : 'Source text'} />
         {(mode === 'source' || changed) && (
           <button
@@ -101,20 +116,12 @@ export function FileDocument({
             <span>Save</span>
           </button>
         )}
-        <div
+        <fieldset
           key={path}
           className="file-more"
-          role="group"
           aria-label="File actions"
           onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node)) showMenu(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && menu) {
-              e.stopPropagation();
-              showMenu(false);
-              trigger.current?.focus();
-            }
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setMenu(false);
           }}
         >
           <button
@@ -122,7 +129,7 @@ export function FileDocument({
             title="File actions"
             aria-label="File actions"
             aria-expanded={menu}
-            onClick={() => showMenu(!menu)}
+            onClick={() => setMenu(!menu)}
             ref={trigger}
           >
             <FiMoreHorizontal />
@@ -136,7 +143,7 @@ export function FileDocument({
                     <button
                       disabled={!ready || dirty}
                       onClick={() => {
-                        showMenu(false);
+                        setMenu(false);
                         merge();
                       }}
                     >
@@ -147,7 +154,7 @@ export function FileDocument({
                   <button
                     disabled={!ready || dirty}
                     onClick={() => {
-                      showMenu(false);
+                      setMenu(false);
                       requestDelete();
                     }}
                   >
@@ -159,9 +166,9 @@ export function FileDocument({
               )}
             </div>
           )}
-        </div>
+        </fieldset>
       </div>
-      <Suspense fallback={<small role="status">Opening file…</small>}>
+      <Suspense fallback={<small><output>Opening file…</output></small>}>
         {mode === 'source' && (
           <Editor
             key={path}

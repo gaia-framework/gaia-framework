@@ -57,12 +57,12 @@ export class Frames {
         this.headerBytes += chunk.copy(this.header, previous, offset);
         const end = this.header.subarray(0, this.headerBytes).indexOf('\r\n\r\n', Math.max(0, previous - 3));
         if (end < 0) {
-          if (this.headerBytes === this.header.length) throw Error('Invalid header');
+          if (this.headerBytes === this.header.length) throw new Error('Invalid header');
           return;
         }
         const header = this.header.toString('ascii', 0, end);
         const length = Number(/^Content-Length: *(\d+)$/im.exec(header)?.[1]);
-        if (!Number.isSafeInteger(length) || length < 2 || length > 2097152) throw Error('Invalid length');
+        if (!Number.isSafeInteger(length) || length < 2 || length > 2097152) throw new Error('Invalid length');
         offset += end + 4 - previous;
         this.headerBytes = 0;
         this.body = Buffer.allocUnsafe(length);
@@ -143,7 +143,7 @@ export class DapChannel {
   }
 
   async request(command: string, args: object = {}, timeoutMs = 15000) {
-    if (this.closed || this.waiting.size > 32) throw Error('Adapter unavailable');
+    if (this.closed || this.waiting.size > 32) throw new Error('Adapter unavailable');
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const seq = this.next;
       const timer = setTimeout(() => this.waiting.get(seq)?.finish(), timeoutMs);
@@ -153,7 +153,7 @@ export class DapChannel {
           clearTimeout(timer);
           if (packet?.success) resolve(packet.body ?? {});
           else if (packet?.success === false) reject(new AdapterDeclined('Adapter declined ' + command));
-          else reject(Error('Adapter did not answer ' + command));
+          else reject(new Error('Adapter did not answer ' + command));
         },
       });
       this.send({ type: 'request', command, arguments: args });

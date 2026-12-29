@@ -38,7 +38,7 @@ export async function debugLease(
     current = { key, session, id: randomUUID(), revision: source.revision, sequence: 0, timer };
     leases.set(task, current);
   }
-  guard(current && current.key === key && (input.op === 'open' || input.id === current.id));
+  guard(current?.key === key && (input.op === 'open' || input.id === current.id));
   const lease = current;
   const close = () => {
     if (leases.get(task) !== lease) return;

@@ -18,12 +18,12 @@ type Picker = {
   busy: boolean;
 };
 
-function Option({ active, label, hint, choose }: {
+function Option({ active, label, hint, choose }: Readonly<{
   active: boolean;
   label: string;
   hint?: string;
   choose: () => void;
-}) {
+}>) {
   return (
     <button type="button" aria-pressed={active} className="agent-option" onClick={choose}>
       <span>{label}</span>
@@ -35,10 +35,22 @@ function Option({ active, label, hint, choose }: {
 
 export function DelegationPicker({
   modes, value, change, busy, editable, shared, local, workspace, setWorkspace,
-}: Picker) {
+}: Readonly<Picker>) {
   if (!modes?.length) return null;
-  const label = value === 'team' ? 'Agent team' : value === 'standard' ? 'Subagents' : 'Off';
-  const scope = workspace === 'shared' ? 'Shared workspace' : workspace === 'isolated' ? 'Separate worktrees' : 'Advice only';
+  const teamLabel = () => {
+    if (value === 'team') return 'Agent team';
+    if (value === 'standard') return 'Subagents';
+    return 'Off';
+  };
+
+  const label = teamLabel();
+  const workspaceScope = () => {
+    if (workspace === 'shared') return 'Shared workspace';
+    if (workspace === 'isolated') return 'Separate worktrees';
+    return 'Advice only';
+  };
+
+  const scope = workspaceScope();
   return (
     <TurnPopover
       label={'Agent options · ' + label + (value ? ' · ' + scope : '')}
@@ -81,9 +93,15 @@ export function DelegationPicker({
   );
 }
 
-export function AgentGroup({ agents, open }: { agents?: AgentActivity[]; open?: () => void }) {
+export function AgentGroup({ agents, open }: Readonly<{ agents?: AgentActivity[]; open?: () => void }>) {
   if (!agents?.length) return null;
-  const title = agents[0].team ? 'Agent team' : agents.length === 1 ? 'Subagent' : 'Subagents';
+  const teamTitle = () => {
+    if (agents[0].team) return 'Agent team';
+    if (agents.length === 1) return 'Subagent';
+    return 'Subagents';
+  };
+
+  const title = teamTitle();
   return (
     <button type="button" className="agents-summary" onClick={open} title="View agent activity">
       <FiUsers aria-hidden /> <span>{title} · {agentCounts(agents)}</span> <FiChevronRight aria-hidden />
@@ -103,7 +121,7 @@ type PanelProps = {
   openFile?: (path: string) => void;
 };
 
-function AgentCard({ agent, open }: { agent: AgentActivity; open: () => void }) {
+function AgentCard({ agent, open }: Readonly<{ agent: AgentActivity; open: () => void }>) {
   const result = editOutcome(agent);
   const status = agent.status[0].toUpperCase() + agent.status.slice(1);
   const detail = result ? status + ' · ' + result : status;
@@ -131,10 +149,10 @@ function AgentCard({ agent, open }: { agent: AgentActivity; open: () => void }) 
 
 export function AgentPanel({
   agents = [], mode, editing, workspace, api, session, activity, visible, openFile,
-}: PanelProps) {
-  const [selected, select] = useState<string>();
+}: Readonly<PanelProps>) {
+  const [selected, setSelected] = useState<string>();
   const current = agents.find(agent => agent.id === selected);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
   const scroll = useRef(0);
 
   useLayoutEffect(() => {
@@ -151,7 +169,7 @@ export function AgentPanel({
         api={api}
         openFile={openFile}
         back={() => {
-          select(undefined);
+          setSelected(undefined);
           requestAnimationFrame(() => {
             if (!list.current) return;
             const cards = list.current.querySelectorAll<HTMLButtonElement>('[data-agent]');
@@ -168,36 +186,37 @@ export function AgentPanel({
     { title: 'Active', members: agents.filter(active) },
     { title: 'Finished', members: agents.filter(agent => !active(agent)) },
   ];
+  const workspaceHint = () => {
+    if (agents.length) {
+      if (workspace === 'shared') return 'Agents share this task’s files. Open an agent to see its work.';
+      if (editing) return 'Agents work in separate worktrees. The lead reviews their edits.';
+      return 'Open an agent to see its conversation and context.';
+    }
+    if (mode) return 'Agent updates will appear here when the lead delegates work.';
+    return 'Choose Subagents or Agent team when starting a new task.';
+  };
+
   return (
-    <div
+    <section
       ref={list}
       className="agent-panel"
-      role="region"
       aria-label="Agent activity"
       onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}
     >
       <h3>{mode === 'team' || agents[0]?.team ? 'Agent team' : 'Subagents'}</h3>
       <p>
-        {agents.length
-          ? workspace === 'shared'
-            ? 'Agents share this task’s files. Open an agent to see its work.'
-            : editing
-              ? 'Agents work in separate worktrees. The lead reviews their edits.'
-              : 'Open an agent to see its conversation and context.'
-          : mode
-            ? 'Agent updates will appear here when the lead delegates work.'
-            : 'Choose Subagents or Agent team when starting a new task.'}
+        {workspaceHint()}
       </p>
       {groups.map(({ title, members }) =>
         members.length ? (
           <section key={title}>
             <h4>{title} · {members.length}</h4>
             {members.map(agent => (
-              <AgentCard key={agent.id} agent={agent} open={() => select(agent.id)} />
+              <AgentCard key={agent.id} agent={agent} open={() => setSelected(agent.id)} />
             ))}
           </section>
         ) : null,
       )}
-    </div>
+    </section>
   );
 }

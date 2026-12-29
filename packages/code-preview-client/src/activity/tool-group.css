@@ -126,6 +126,7 @@
   padding-block: 4px;
 }
 .trace-line i {
+  flex-shrink: 0;
   min-width: 3ch;
   margin-inline-end: 1ch;
   text-align: right;
@@ -148,9 +149,6 @@
 .trace-line > span:first-of-type:not(:last-child) {
   width: 2ch;
   user-select: none;
-}
-.trace-line i {
-  flex-shrink: 0;
 }
 @media (max-width: 640px) {
   .code-run .trace-toggle {

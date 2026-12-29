@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   FiArrowLeft,
   FiArrowRight,
@@ -25,6 +25,11 @@ import './shared.css';
 
 type BrowserState = ReturnType<typeof useBrowser>;
 
+function launchAddress(target: BrowserTarget | undefined, draft: Record<string, string>) {
+  if (!target) return undefined;
+  return draft[target.id] ?? (target.kind === 'workspace' ? 'index.html' : target.origins?.[0]);
+}
+
 function Launch({
   targets,
   send,
@@ -32,18 +37,38 @@ function Launch({
   dirty,
   ready,
   error,
-}: BrowserState & { dirty: boolean; ready: boolean }) {
-  const [selected, select] = useState('');
-  const [draft, set] = useState<Record<string, string>>({});
-  const [checked, markChecked] = useState(false);
+}: Readonly<BrowserState & { dirty: boolean; ready: boolean }>) {
+  const [selected, setSelected] = useState('');
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [checked, setChecked] = useState(false);
   const target = selected ? targets?.find((item) => item.id === selected) : targets?.[0];
-  const address =
-    target && (draft[target.id] ?? (target.kind === 'workspace' ? 'index.html' : target.origins?.[0]));
+  const address = launchAddress(target, draft);
   const isProject = target?.kind === 'workspace';
   const isDesktop = target?.kind === 'computer';
   const DestinationIcon = isDesktop ? FiMonitor : FiGlobe;
   const openLabel = isDesktop ? 'Open desktop' : 'Open browser';
   const disabled = !!error || !!busy || !target || (isProject && (dirty || !ready));
+  const connectionHint = () => {
+    if (isProject && !ready) return 'The project preview will be ready when this turn finishes.';
+    if (isProject && dirty) return 'Save your changes before opening a workspace snapshot.';
+    return target?.hint;
+  };
+
+  const destinationStatus = () => {
+    if (busy) return 'Checking destinations…';
+    if (targets?.length) return 'The previous destination is no longer available.';
+    return 'No browsers available for this workspace.';
+  };
+
+  function launchButton() {
+    if (!target) return error ? null : <output>{destinationStatus()}</output>;
+    return (
+      <button type="submit" className="primary" disabled={disabled}>
+        {busy === 'open' ? 'Opening…' : openLabel} <FiChevronRight />
+      </button>
+    );
+  }
+
   return (
     <form
       className="browser-launcher"
@@ -68,8 +93,8 @@ function Launch({
       )}
       {!!targets?.length && (
         <label>
-          Destination
-          <select value={target?.id ?? ''} onChange={(e) => select(e.target.value)} disabled={!!busy}>
+          Destination{' '}
+          <select value={target?.id ?? ''} onChange={(e) => setSelected(e.target.value)} disabled={!!busy}>
             {!target && (
               <option value="" disabled>
                 Choose a destination
@@ -93,7 +118,7 @@ function Launch({
             autoComplete="off"
             disabled={!!busy}
             list={isProject ? undefined : 'approved-sites'}
-            onChange={(e) => set({ ...draft, [target.id]: e.target.value })}
+            onChange={(e) => setDraft({ ...draft, [target.id]: e.target.value })}
           />
           {!isProject && (
             <datalist id="approved-sites">
@@ -104,30 +129,8 @@ function Launch({
           )}
         </label>
       )}
-      {target && (
-        <small>
-          {isProject && !ready
-            ? 'The project preview will be ready when this turn finishes.'
-            : isProject && dirty
-              ? 'Save your changes before opening a workspace snapshot.'
-              : target.hint}
-        </small>
-      )}
-      {target ? (
-        <button type="submit" className="primary" disabled={disabled}>
-          {busy === 'open' ? 'Opening…' : openLabel} <FiChevronRight />
-        </button>
-      ) : (
-        !error && (
-          <p role="status">
-            {busy
-              ? 'Checking destinations…'
-              : targets?.length
-                ? 'The previous destination is no longer available.'
-                : 'No browsers available for this workspace.'}
-          </p>
-        )
-      )}
+      {target && <small>{connectionHint()}</small>}
+      {launchButton()}
       <ChromeSetup
         checked={checked && !error && !busy}
         desktops={targets?.filter((item) => item.kind === 'chrome')}
@@ -140,8 +143,8 @@ function Launch({
           onClick={() => {
             if (!send({ op: 'list' })) return;
             // A refresh can reorder the list. Keep the destination the user saw.
-            if (target) select(target.id);
-            markChecked(true);
+            if (target) setSelected(target.id);
+            setChecked(true);
           }}
         >
           <FiRefreshCw aria-hidden /> {busy === 'list' ? 'Refreshing…' : 'Refresh connections'}
@@ -151,10 +154,10 @@ function Launch({
   );
 }
 
-function Address({ session, send }: { session: SharedBrowserView; send: BrowserState['send'] }) {
-  const [input, set] = useState<string>();
+function Address({ session, send }: Readonly<{ session: SharedBrowserView; send: BrowserState['send'] }>) {
+  const [input, setInput] = useState<string>();
   const submit = (op: 'navigate' | 'newTab') => {
-    if (send({ op, address: input?.trim() || session.address })) set(undefined);
+    if (send({ op, address: input?.trim() || session.address })) setInput(undefined);
   };
   return (
     <form
@@ -171,9 +174,9 @@ function Address({ session, send }: { session: SharedBrowserView; send: BrowserS
         required
         autoComplete="off"
         value={input ?? session.address}
-        onChange={(e) => set(e.target.value)}
+        onChange={(e) => setInput(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') set(undefined);
+          if (e.key === 'Escape') setInput(undefined);
         }}
       />
       <button type="submit" title="Go" aria-label="Go">
@@ -198,15 +201,15 @@ function Viewer({
   targets,
   busy,
   scope,
-}: BrowserState & { session: SharedBrowserView; scope: ReturnType<typeof viewScope> }) {
-  const [handoffPage, ask] = useState<string>();
+}: Readonly<BrowserState & { session: SharedBrowserView; scope: ReturnType<typeof viewScope> }>) {
+  const [handoffPage, setHandoffPage] = useState<string>();
   const giveControl = useRef<HTMLButtonElement>(null);
   const cancelControl = useRef<HTMLButtonElement>(null);
   const consentText = useId();
-  const [zoom, enlarge] = useState(false);
-  const [viewport, resize] = useState<Viewport>();
+  const [zoom, setZoom] = useState(false);
+  const [viewport, setViewport] = useState<Viewport>();
   const measure = useCallback((next: Viewport) => {
-    resize((old) => (old?.width === next.width && old.height === next.height ? old : next));
+    setViewport((old) => (old?.width === next.width && old.height === next.height ? old : next));
   }, []);
   const mine = session.controller === 'human';
   const isDesktop = session.kind === 'computer';
@@ -216,17 +219,24 @@ function Viewer({
   const { activeTab, page } = scope;
   const confirm = handoffPage === page && supports('release') && session.agentAllowed;
   // Returning to an earlier tab group must not reopen its confirmation.
-  if (handoffPage !== undefined && !confirm) ask(undefined);
+  if (handoffPage !== undefined && !confirm) setHandoffPage(undefined);
   useLayoutEffect(() => {
     if (confirm) cancelControl.current?.focus();
   }, [confirm]);
 
   function cancelHandoff() {
-    ask(undefined);
+    setHandoffPage(undefined);
     giveControl.current?.focus();
   }
 
-  const tabStrip = useRef<HTMLDivElement>(null);
+  function dismissHandoff(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      cancelHandoff();
+    }
+  }
+
+  const tabStrip = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     // A remote tab switch can select a tab outside a compact pane. Reveal
     // it horizontally, without focusing it or scrolling the conversation.
@@ -273,7 +283,7 @@ function Viewer({
             ref={giveControl}
             aria-expanded={confirm}
             disabled={blocked}
-            onClick={() => ask(confirm ? undefined : page)}
+            onClick={() => setHandoffPage(confirm ? undefined : page)}
           >
             <FiMousePointer /> Give control
           </button>
@@ -290,17 +300,7 @@ function Viewer({
         </button>
       </div>
       {confirm && (
-        <div
-          className="shared-consent"
-          role="group"
-          aria-label="Give control to agent"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.stopPropagation();
-              cancelHandoff();
-            }
-          }}
-        >
+        <fieldset className="shared-consent" aria-label="Give control to agent">
           <strong>Share this browser with the agent?</strong>
           <p id={consentText}>
             The agent can interact with this page on your next turn. Page content and screenshots can be sent
@@ -317,27 +317,33 @@ function Viewer({
             </ul>
           )}
           <div>
-            <button type="button" ref={cancelControl} aria-describedby={consentText} onClick={cancelHandoff}>
+            <button
+              type="button"
+              ref={cancelControl}
+              aria-describedby={consentText}
+              onClick={cancelHandoff}
+              onKeyDown={dismissHandoff}
+            >
               Cancel
             </button>
             <button
               className="primary"
               disabled={blocked}
+              onKeyDown={dismissHandoff}
               onClick={() => {
-                ask(undefined);
+                setHandoffPage(undefined);
                 send({ op: 'release' });
               }}
             >
               <FiCheck aria-hidden /> Confirm handoff
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
       {session.tabs.length > 1 && (
-        <div
+        <fieldset
           ref={tabStrip}
           className="shared-tabs"
-          role="group"
           aria-label="Browser tabs"
           inert={!!error || confirm}
         >
@@ -363,7 +369,7 @@ function Viewer({
               )}
             </div>
           ))}
-        </div>
+        </fieldset>
       )}
       <div className="shared-nav" inert={blocked || confirm}>
         {supports('back') && (
@@ -386,15 +392,15 @@ function Viewer({
         ) : (
           <span title={session.address}>{session.address || target?.label}</span>
         )}
-        <button aria-label={zoom ? 'Fit page' : 'Actual size'} onClick={() => enlarge(!zoom)}>
+        <button aria-label={zoom ? 'Fit page' : 'Actual size'} onClick={() => setZoom(!zoom)}>
           {zoom ? <FiZoomOut /> : <FiZoomIn />}
         </button>
       </div>
-      <div role="status">
+      <output>
         {session.kind === 'chrome' &&
           (session.tabs.length > 1 ? session.tabs.length + ' shared tabs · ' : 'Shared tab · ')}
         {mine ? 'You have control' : 'Agent has control · Take over to interact'}
-      </div>
+      </output>
       <BrowserViewport
         key={page}
         paused={confirm || (!!busy && !['text', 'key', 'scroll'].includes(busy))}
@@ -438,7 +444,7 @@ interface Props {
   localPreview?: () => void;
 }
 
-export function SharedBrowser({ api, task, dirty, ready, refresh, localPreview }: Props) {
+export function SharedBrowser({ api, task, dirty, ready, refresh, localPreview }: Readonly<Props>) {
   const state = useBrowser(api, task);
   const scope = state.session && viewScope(state.session);
   const id = scope?.viewer;

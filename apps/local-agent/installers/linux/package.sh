@@ -4,8 +4,10 @@ set -eu
 umask 022
 test "$#" = 3 && test -x "$1" && test -d "$3" || exit 64
 version=$2
-printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || exit 64
-case "$version" in *[!0-9.]*) exit 64;; esac
+case "$version" in
+  *[!0-9.]*) exit 64 ;;
+  *) printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || exit 64 ;;
+esac
 name=gaia-local-agent
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

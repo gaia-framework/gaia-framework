@@ -96,14 +96,9 @@ export class AmazonTextToSpeechProvider implements TextToSpeechProvider {
 
       do {
         const page = await client.describeVoices(next ? { NextToken: next } : {});
-        for (const voice of page.Voices ?? []) {
-          if (!voice.Name) continue;
-          voices.push({
-            name: voice.Name,
-            language: voice.LanguageName ?? '',
-            gender: voice.Gender ?? '',
-          });
-        }
+        voices.push(...(page.Voices ?? []).flatMap((voice) =>
+          voice.Name ? [{ name: voice.Name, language: voice.LanguageName ?? '', gender: voice.Gender ?? '' }] : [],
+        ));
 
         next = page.NextToken;
         if (next && (seen.has(next) || seen.size >= 100)) {

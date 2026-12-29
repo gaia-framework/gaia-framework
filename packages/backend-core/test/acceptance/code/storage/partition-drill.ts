@@ -43,7 +43,7 @@ export function partitionDrill(expected: ExpectedState, control: PartitionContro
   const { primary, standby, system, epoch } = expected;
   for (const id of [primary, standby]) assert.match(id, /^[a-f0-9]{64}$/);
   assert.notEqual(primary, standby);
-  assert.match(system, /^[0-9]+$/);
+  assert.match(system, /^\d+$/);
   assert.match(epoch, /^[0-9a-f-]{36}$/);
   let attempted = false;
   return async function recover() {

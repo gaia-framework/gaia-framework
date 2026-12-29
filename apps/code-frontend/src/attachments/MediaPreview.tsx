@@ -9,7 +9,7 @@ type Props = {
   retry?: () => void;
 };
 
-export function MediaPreview({ file, url, close, retry }: Props) {
+export function MediaPreview({ file, url, close, retry }: Readonly<Props>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [unreadable, setUnreadable] = useState(false);
   const { name, mimeType } = file;
@@ -20,6 +20,25 @@ export function MediaPreview({ file, url, close, retry }: Props) {
 
   const media = { src: url, onError: () => setUnreadable(true) };
 
+  const previewContent = () => {
+    if (retry) {
+      return (
+        <p role="alert">
+          Attachment unavailable. <button type="button" onClick={retry}>Retry</button>
+        </p>
+      );
+    }
+    if (unreadable) {
+      return <p role="alert">This browser couldn’t preview the file. Check the file and its format.</p>;
+    }
+    if (!url) return <p><output>Loading attachment…</output></p>;
+    if (mimeType.startsWith('image/')) return <img alt={name} {...media} />;
+    if (mimeType.startsWith('video/')) {
+      return <video {...media} controls playsInline aria-label={name} />;
+    }
+    return <audio {...media} controls aria-label={name} />;
+  };
+
   return (
     <dialog ref={dialog} className="media-preview" aria-label={name} onClose={close}>
       <header>
@@ -28,21 +47,7 @@ export function MediaPreview({ file, url, close, retry }: Props) {
           <FiX />
         </button>
       </header>
-      {retry ? (
-        <p role="alert">
-          Attachment unavailable. <button type="button" onClick={retry}>Retry</button>
-        </p>
-      ) : unreadable ? (
-        <p role="alert">This browser couldn’t preview the file. Check the file and its format.</p>
-      ) : !url ? (
-        <p role="status">Loading attachment…</p>
-      ) : mimeType.startsWith('image/') ? (
-        <img alt={name} {...media} />
-      ) : mimeType.startsWith('video/') ? (
-        <video {...media} controls playsInline aria-label={name} />
-      ) : (
-        <audio {...media} controls aria-label={name} />
-      )}
+      {previewContent()}
     </dialog>
   );
 }

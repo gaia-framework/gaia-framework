@@ -40,7 +40,7 @@ export class VoiceCall implements AudioSink {
   private buffered = 0;
   private readonly recording = new ReplyAudio();
   private previous?: AcceptedFrame;
-  private commands: Array<{
+  private readonly commands: Array<{
     id: string;
     text: string;
     cursor: number;
@@ -112,28 +112,7 @@ export class VoiceCall implements AudioSink {
           continue;
         }
         if (!command) {
-          if (recheckChoice && (cursor !== bridge.questionCursor() || !this.canOfferDraft(text))) continue;
-          if (clippedSubmit(text)) {
-            this.announce(bridge.offerSubmission(cursor));
-          } else if (unclearConfirmation(text)) {
-            this.announce(bridge.confirmationHint(text) ?? 'No current instruction to confirm.');
-          } else if (unclearNavigation(text)) {
-            this.announce(
-              'Nothing changed. Start with Code, then say skip question, next question or previous question.',
-            );
-          } else if (this.canOfferDraft(text)) {
-            this.announce(bridge.offerDraft(text, cursor));
-          } else if (unclearDecision(text)) {
-            const hint = bridge.task
-              ? bridge.decisionRetry(read(bridge.task))
-              : 'No decision was made. Check the current request on screen.';
-            this.announce(hint);
-          } else {
-            this.announce(
-              bridge.missingReply(text, cursor) ??
-                'I could not confirm that instruction. Please repeat the whole request, starting with Code task, Code steer or Code answer.',
-            );
-          }
+          this.unrecognized(bridge, text, cursor, recheckChoice, read);
           continue;
         }
         const receipt = await bridge.handle(command, id, check, verify, cursor);
@@ -150,10 +129,35 @@ export class VoiceCall implements AudioSink {
     }
   }
 
+  private unrecognized(bridge: VoiceDelegation, text: string, cursor: number, recheckChoice: boolean, read: (id: string) => import('../../../modules/code/domain/Session.js').Task) {
+    if (recheckChoice && (cursor !== bridge.questionCursor() || !this.canOfferDraft(text))) return;
+    if (clippedSubmit(text)) {
+      this.announce(bridge.offerSubmission(cursor));
+    } else if (unclearConfirmation(text)) {
+      this.announce(bridge.confirmationHint(text) ?? 'No current instruction to confirm.');
+    } else if (unclearNavigation(text)) {
+      this.announce(
+        'Nothing changed. Start with Code, then say skip question, next question or previous question.',
+      );
+    } else if (this.canOfferDraft(text)) {
+      this.announce(bridge.offerDraft(text, cursor));
+    } else if (unclearDecision(text)) {
+      const hint = bridge.task
+        ? bridge.decisionRetry(read(bridge.task))
+        : 'No decision was made. Check the current request on screen.';
+      this.announce(hint);
+    } else {
+      this.announce(
+        bridge.missingReply(text, cursor) ??
+          'I could not confirm that instruction. Please repeat the whole request, starting with Code task, Code steer or Code answer.',
+      );
+    }
+  }
+
   private connected = false;
   private done = false;
   private readonly records: Recording[] = [];
-  private timer: ReturnType<typeof setTimeout>;
+  private readonly timer: ReturnType<typeof setTimeout>;
 
   get closed() {
     return this.done;
@@ -291,35 +295,14 @@ export class VoiceCall implements AudioSink {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify([pcm, text]))
       .digest('hex');
-    if (last && last.sequence === sequence) {
+    if (last?.sequence === sequence) {
       requireCode(last.fingerprint === fingerprint, 'Call frame changed.', 409);
       return last;
     }
     requireCode(sequence === (last ? last.sequence + 1 : 0), 'Call is out of sequence.', 409);
-    requireCode(!(pcm !== undefined && text !== undefined));
-    if (pcm !== undefined) requireCode(typeof pcm === 'string' && pcm.length > 0 && pcm.length <= 32000);
-    if (text !== undefined) requireCode(typeof text === 'string' && !!text.trim() && text.length <= 4000);
+    VoiceCall.validateFrame(pcm, text);
     if (!this.done && (text !== undefined || pcm !== undefined)) {
-      requireCode(this.connected && this.connection, 'Wait for the call to connect.', 409);
-      const connection = this.connection;
-      if (text) requireCode(connection.text, 'This model only supports microphone input.', 400);
-      const bytes = pcm ? Buffer.from(pcm, 'base64') : undefined;
-      if (bytes) {
-        requireCode(bytes.length % 2 === 0 && bytes.toString('base64') === pcm, 'Invalid microphone frame.');
-      }
-      try {
-        if (text) connection.text!(text);
-        if (bytes) {
-          for (let i = 0; i < bytes.length && !this.done; i += 4800) {
-            connection.write(bytes.subarray(i, i + 4800));
-          }
-        }
-      } catch {
-        // The provider socket may close between a heartbeat and this write.
-        // Deliver any final audio plus a terminal event in the same batch.
-        // Retrying a partially written microphone frame could repeat speech.
-        this.end(true);
-      }
+      this.sendFrame(pcm, text);
     }
     if (this.connected && !this.done) this.timer.refresh();
     const response = { ready: this.connected && !this.done, closed: this.done, events: this.pending };
@@ -328,6 +311,35 @@ export class VoiceCall implements AudioSink {
     // Keep only the last response to recover a lost HTTP acknowledgement.
     this.previous = { sequence, fingerprint, response };
     return this.previous;
+  }
+
+  private sendFrame(pcm?: string, text?: string) {
+    requireCode(this.connected && this.connection, 'Wait for the call to connect.', 409);
+    const connection = this.connection;
+    if (text) requireCode(connection.text, 'This model only supports microphone input.', 400);
+    const bytes = pcm ? Buffer.from(pcm, 'base64') : undefined;
+    if (bytes) {
+      requireCode(bytes.length % 2 === 0 && bytes.toString('base64') === pcm, 'Invalid microphone frame.');
+    }
+    try {
+      if (text) connection.text!(text);
+      if (bytes) {
+        for (let i = 0; i < bytes.length && !this.done; i += 4800) {
+          connection.write(bytes.subarray(i, i + 4800));
+        }
+      }
+    } catch {
+      // The provider socket may close between a heartbeat and this write.
+      // Deliver any final audio plus a terminal event in the same batch.
+      // Retrying a partially written microphone frame could repeat speech.
+      this.end(true);
+    }
+  }
+
+  private static validateFrame(pcm?: string, text?: string) {
+    requireCode(!(pcm !== undefined && text !== undefined));
+    if (pcm !== undefined) requireCode(typeof pcm === 'string' && pcm.length > 0 && pcm.length <= 32000);
+    if (text !== undefined) requireCode(typeof text === 'string' && !!text.trim() && text.length <= 4000);
   }
 
   dispose() {

@@ -26,7 +26,8 @@ export class Playback {
     try {
       await context.resume();
       let clip = await load(0, signal);
-      for (let i = 0; !signal.aborted; i++) {
+      let part = 0;
+      while (!signal.aborted) {
         const decoded = await context.decodeAudioData(bytes(clip.audio).buffer);
         if (signal.aborted) break;
         const source = context.createBufferSource();
@@ -42,7 +43,8 @@ export class Playback {
           source.onended = finish;
           source.start();
         });
-        const next = i + 1 < clip.parts ? load(i + 1, signal).catch(() => undefined) : undefined;
+        part++;
+        const next = part < clip.parts ? load(part, signal).catch(() => undefined) : undefined;
         await ended;
         if (signal.aborted || !next) break;
         const following = await next;

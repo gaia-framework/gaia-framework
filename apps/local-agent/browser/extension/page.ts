@@ -53,6 +53,9 @@ export function interact(input: Input, origin: string) {
     );
   }
 
+  const submitControls = 'button,input[type=submit],input[type=image]';
+  const inputActions = 'input[type=submit],input[type=button],input[type=image]';
+
   // Leave declared transfers and recognizable commitments to the person in
   // Chrome. Site-provided labels are an extra precaution, not a trust signal.
   function needsOwner(node: Element) {
@@ -61,7 +64,7 @@ export function interact(input: Input, origin: string) {
     const labels = [node.getAttribute('aria-label'), node.title, node.innerText];
     if (
       node instanceof HTMLInputElement &&
-      node.matches('input[type=submit],input[type=button],input[type=image]')
+      node.matches(inputActions)
     ) {
       labels.push(node.value, node.alt);
     }
@@ -82,7 +85,7 @@ export function interact(input: Input, origin: string) {
     return Array.from(form.elements).some(
       (field) =>
         field.matches('input[type=file]') ||
-        (field.matches('button,input[type=submit],input[type=image]') && needsOwner(field)),
+        (field.matches(submitControls) && needsOwner(field)),
     );
   }
 
@@ -107,7 +110,8 @@ export function interact(input: Input, origin: string) {
     if (!items.length) return false;
 
     const index = active instanceof HTMLElement ? items.indexOf(active) : -1;
-    const next = backwards ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length;
+    const previous = index <= 0 ? items.length - 1 : index - 1;
+    const next = backwards ? previous : (index + 1) % items.length;
     items[next].focus({ preventScroll: true });
     return document.activeElement === items[next];
   }
@@ -132,7 +136,7 @@ export function interact(input: Input, origin: string) {
   }
 
   function isField(node: Candidate): node is Field {
-    return node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+    return (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) && node.matches(editable);
   }
 
   function replace(field: Candidate, text: string, type: string, first?: number, last?: number) {
@@ -140,7 +144,7 @@ export function interact(input: Input, origin: string) {
     const start = first ?? field.selectionStart;
     const end = last ?? field.selectionEnd;
     if (start === null || end === null) return false;
-    if (!available(field) || field.readOnly || !field.matches(editable)) return false;
+    if (!available(field) || field.readOnly) return false;
     if (start === end && !text) return false;
     const value = field.value;
     const expected = value.slice(0, start) + text + value.slice(end);
@@ -162,16 +166,18 @@ export function interact(input: Input, origin: string) {
     return field.value === expected;
   }
 
+  function enter(field: Field) {
+    if (field instanceof HTMLTextAreaElement) return replace(field, '\n', 'insertLineBreak');
+    if (!field.form || field.form.matches(':invalid') || needsOwnerForSubmit(field.form)) return false;
+    field.form.requestSubmit();
+    return true;
+  }
+
   function editKey(field: Field, key: string) {
     const { selectionStart: start, selectionEnd: end, value } = field;
     if (start === null || end === null) return false;
     if (key === 'Space') return replace(field, ' ', 'insertText');
-    if (key === 'Enter') {
-      if (field instanceof HTMLTextAreaElement) return replace(field, '\n', 'insertLineBreak');
-      if (!field.form || field.form.matches(':invalid') || needsOwnerForSubmit(field.form)) return false;
-      field.form.requestSubmit();
-      return true;
-    }
+    if (key === 'Enter') return enter(field);
 
     // Use grapheme boundaries so a single Delete cannot leave half an emoji.
     const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value);
@@ -221,7 +227,7 @@ export function interact(input: Input, origin: string) {
       active.blur();
       return document.activeElement !== active;
     }
-    if (isField(active) && active.matches(editable)) return available(active) && editKey(active, key);
+    if (isField(active)) return available(active) && editKey(active, key);
     if (active instanceof HTMLSelectElement) return selectOption(active, key);
     if (key === 'Enter' && active?.matches('button, a[href], [role=button]')) return activate(active);
     if (

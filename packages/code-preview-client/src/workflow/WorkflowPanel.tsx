@@ -21,17 +21,28 @@ interface Props {
   sending: (value: boolean) => void;
 }
 
-export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) {
+function stepDescription(item: CodeRoutine) {
+  if (item.kind === 'checks') return 'Checks only';
+  const label = item.kind === 'maintenance' ? 'Can edit files' : 'Read-only review';
+  return label + ' · ' + item.model;
+}
+
+export function WorkflowPanel({ api, items, caps, open, busy, sending }: Readonly<Props>) {
   const [current, setCurrent] = useState<CodeWorkflow>();
   const [steps, setSteps] = useState<WorkflowStep[]>([]);
-  const [selected, select] = useState('');
+  const [selected, setSelected] = useState('');
   const [loading, setLoading] = useState(true);
-  const [notice, notify] = useState('');
-  const [generation, refresh] = useState(0);
-  const [confirming, confirm] = useState(false);
-  const [unknown, uncertain] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [generation, setGeneration] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const [unknown, setUnknown] = useState(false);
   const running = current?.state === 'running';
   const lookup = (id: string) => items.find((r) => r.id === id);
+  function setDependency(step: WorkflowStep, id: string, checked: boolean) {
+    const after = checked ? [...step.after, id] : step.after.filter((other) => other !== id);
+    setSteps(steps.map((s) => (s === step ? { ...step, after } : s)));
+  }
+
   const remaining = items.filter((item) => !steps.some((s) => s.id === item.id));
   const next = remaining.find((item) => item.id === selected) ?? remaining[0];
   const prerequisite = next?.requiresPassing;
@@ -43,13 +54,13 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
       api,
       (workflow) => {
         setCurrent(workflow);
-        uncertain(false);
+        setUnknown(false);
         setLoading(false);
-        notify((message) => (message === unavailable ? '' : message));
+        setNotice((message) => (message === unavailable ? '' : message));
       },
       () => {
-        notify(unavailable);
-        uncertain(true);
+        setNotice(unavailable);
+        setUnknown(true);
         setLoading(false);
       },
     );
@@ -60,7 +71,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
   ) {
     if (busy || loading) return;
     sending(true);
-    notify('');
+    setNotice('');
     try {
       if ('taskId' in input) {
         open(await api.get(input.taskId));
@@ -68,13 +79,13 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
       }
       const result = await api.workflow(input);
       setCurrent(result.workflow);
-      confirm(false);
+      setConfirming(false);
       setSteps([]);
-      select('');
+      setSelected('');
     } catch {
-      notify('Request unconfirmed. Review the latest workflow and tasks before retrying.');
-      uncertain(true);
-      confirm(false);
+      setNotice('Request unconfirmed. Review the latest workflow and tasks before retrying.');
+      setUnknown(true);
+      setConfirming(false);
     } finally {
       sending(false);
     }
@@ -83,7 +94,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
   return (
     <>
       <section className="gc-body gc-flow" aria-label="Workflow setup" ref={scrollRegion}>
-        {loading && <p role="status">Loading workflow…</p>}
+        {loading && <output>Loading workflow…</output>}
         {current && (
           <div className="gc-brief">
             <strong>
@@ -134,13 +145,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
                     <span>
                       {target?.name} / {target?.branch} · {target?.host}
                     </span>
-                    <span>
-                      {item.kind === 'checks'
-                        ? 'Checks only'
-                        : (item.kind === 'maintenance' ? 'Can edit files' : 'Read-only review') +
-                          ' · ' +
-                          item.model}
-                    </span>
+                    <span>{stepDescription(item)}</span>
                     <p>{item.prompt}</p>
                     {index > 0 && !confirming && (
                       <fieldset>
@@ -151,20 +156,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
                               type="checkbox"
                               checked={step.after.includes(prev.id)}
                               disabled={busy || item.requiresPassing === prev.id}
-                              onChange={(e) =>
-                                setSteps(
-                                  steps.map((s) =>
-                                    s !== step
-                                      ? s
-                                      : {
-                                          ...s,
-                                          after: e.target.checked
-                                            ? [...s.after, prev.id]
-                                            : s.after.filter((id) => id !== prev.id),
-                                        },
-                                  ),
-                                )
-                              }
+                              onChange={(e) => setDependency(step, prev.id, e.target.checked)}
                             />
                             {lookup(prev.id)?.name}
                             {item.requiresPassing === prev.id ? ' (required)' : ''}
@@ -187,8 +179,8 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
                   {next && steps.length < 8 && (
                     <>
                       <label>
-                        Next routine
-                        <select disabled={busy} value={next.id} onChange={(e) => select(e.target.value)}>
+                        Next routine{' '}
+                        <select disabled={busy} value={next.id} onChange={(e) => setSelected(e.target.value)}>
                           {remaining.map((option) => (
                             <option key={option.id} value={option.id}>
                               {option.name}
@@ -213,7 +205,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
                               after: prerequisite ? [prerequisite] : [],
                             },
                           ]);
-                          select('');
+                          setSelected('');
                         }}
                       >
                         Add routine
@@ -236,11 +228,11 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
             </>
           )
         )}
-        {notice && <p role="status">{notice}</p>}
+        {notice && <output>{notice}</output>}
       </section>
       <div className="gc-bar">
         {confirming ? (
-          <button type="button" disabled={busy} onClick={() => confirm(false)}>
+          <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
             Edit plan
           </button>
         ) : (
@@ -248,9 +240,9 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
             type="button"
             disabled={busy || loading}
             onClick={() => {
-              notify('');
+              setNotice('');
               setLoading(true);
-              refresh(generation + 1);
+              setGeneration(generation + 1);
             }}
           >
             Refresh
@@ -266,7 +258,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
             className="gc-primary"
             disabled={busy || loading || unknown || steps.length < 2}
             onClick={() =>
-              confirming ? void perform({ steps, requestId: crypto.randomUUID() }) : confirm(true)
+              confirming ? void perform({ steps, requestId: crypto.randomUUID() }) : setConfirming(true)
             }
           >
             {confirming ? 'Start workflow' : 'Review workflow'}

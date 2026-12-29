@@ -23,9 +23,9 @@ function safe(name: string) {
           p !== '..' &&
           p.length > 0 &&
           !/[\\:]/.test(p) &&
-          !Array.from(p).some((c) => c.charCodeAt(0) < 32) &&
+          !Array.from(p).some((c) => c.codePointAt(0)! < 32) &&
           !/[. ]$/.test(p) &&
-          !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(p),
+          !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p),
       ))
   );
 }
@@ -178,18 +178,10 @@ async function unpackBlocks(
       let pos = 0;
       while (pos < data.length) {
         if (!file) {
-          requireCode(pos + 10 <= data.length, invalid, 503);
-          const length = data.readUInt16BE(pos);
-          remaining = data.readDoubleBE(pos + 2);
-          pos += 10;
-          requireCode(
-            Number.isSafeInteger(remaining) && remaining >= 0 && pos + length <= data.length,
-            invalid,
-            503,
-          );
-          const name = data.toString('utf8', pos, pos + length);
-          pos += length;
-          requireCode(safe(name) && (!first || name === 'sessions.db'), invalid, 503);
+          const header = readBlockHeader(data, pos, first);
+          remaining = header.remaining;
+          pos = header.pos;
+          const name = header.name;
           first = false;
           const path = join(stage, name);
           await mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -211,6 +203,22 @@ async function unpackBlocks(
   } finally {
     await file?.close();
   }
+}
+
+function readBlockHeader(data: Buffer, pos: number, first: boolean) {
+  requireCode(pos + 10 <= data.length, invalid, 503);
+  const length = data.readUInt16BE(pos);
+  const remaining = data.readDoubleBE(pos + 2);
+  pos += 10;
+  requireCode(
+    Number.isSafeInteger(remaining) && remaining >= 0 && pos + length <= data.length,
+    invalid,
+    503,
+  );
+  const name = data.toString('utf8', pos, pos + length);
+  pos += length;
+  requireCode(safe(name) && (!first || name === 'sessions.db'), invalid, 503);
+  return { name, remaining, pos };
 }
 
 // Only the old single-blob format needs these historical expansion bounds.

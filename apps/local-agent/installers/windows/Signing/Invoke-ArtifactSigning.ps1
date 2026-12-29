@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'This tool requires Windows.' }
 $automated = $PSBoundParameters.ContainsKey('ReleaseClientId')
-if ($automated -and (!$ResourceGroup -or !$ExpectedSha256)) {
+if ($automated -and (-not $ResourceGroup -or -not $ExpectedSha256)) {
     throw 'Automated signing requires a resource group and the approved SHA-256.'
 }
 $artifact = Get-Item -LiteralPath $File
@@ -103,7 +103,7 @@ try {
     & "$PSScriptRoot/Test-PublisherSubject.ps1" -Subject $signature.SignerCertificate.SubjectName
     & $tool.FullName verify /pa /all $copy
     if ($LASTEXITCODE -ne 0) { throw 'WinTrust verification failed.' }
-    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+    if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
         $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $Publisher) {
         throw 'Unexpected publisher, missing timestamp or invalid signature.'
     }

@@ -99,7 +99,7 @@ async function start(volume: string) {
 }
 
 async function stop() {
-  if (child && child.exitCode === null && !child.killed) {
+  if (child?.exitCode === null && !child.killed) {
     const end = once(child, 'exit');
     child.kill();
     await end;
@@ -365,7 +365,7 @@ async function until(test: () => boolean | Promise<boolean>, title: string) {
     }
     await delay(400);
   }
-  throw Error(title);
+  throw new Error(title);
 }
 
 const address = (server: string) => {
@@ -514,7 +514,7 @@ try {
       if (large) checksum = populate(join(root, 'disk-a', 'large.git'));
       j.reserve('owner', 'draft', approval, 'session');
       const release = replica.retain();
-      await replica.write(async () => j.finish('owner', 'draft', { revision: uuid }));
+      await replica.write(() => j.finish('owner', 'draft', { revision: uuid }));
       assert.equal(sql(primary, 'select dirty from gaia_code_replicas'), 't');
       await release();
     });
@@ -636,12 +636,12 @@ try {
   await full.replica.attach(journal3.db);
   const transient = join(root, 'disk-b', 'incomplete.git');
   await assert.rejects(
-    full.replica.write(async () => writeFileSync(transient, 'invalid')),
+    full.replica.write(() => writeFileSync(transient, 'invalid')),
     /incomplete/,
   );
   rmSync(transient);
   await assert.rejects(
-    full.replica.write(async () => assert.fail('reopened failed checkpoint')),
+    full.replica.write(() => assert.fail('reopened failed checkpoint')),
     /Restart/,
   );
   journal3.close();

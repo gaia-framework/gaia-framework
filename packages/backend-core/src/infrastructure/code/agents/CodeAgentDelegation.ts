@@ -15,15 +15,17 @@ export function delegationInstructions(
 ) {
   if (!mode) return '';
 
+  const workspaceInstructions = workspace === 'shared'
+  ? 'Workers edit this same task workspace. Never write an applied file again. Gated writes return proposals. '
+  : 'Each worker drafts in a separate Git worktree. ';
+
   const assignment =
     ' When the user requests delegation or independent work benefits from it, use the available coordination tools. ' +
     (editing
       ? 'For independent edits, read each existing file with code_workspace before assigning it. Workers can read ' +
         'those files and use code_agent_draft. Assign distinct paths in parallel. ' +
         'For new files, assign workers directly without searching for files that do not exist yet. ' +
-        (workspace === 'shared'
-          ? 'Workers edit this same task workspace. Never write an applied file again. Gated writes return proposals. '
-          : 'Each worker drafts in a separate Git worktree. ') +
+        workspaceInstructions +
         'After waiting, ALWAYS call code_agent_changes for each editing worker. A worker cannot supply applyRevision. ' +
         'Never import applied files again. ' +
         'Review pending diffs. For each accepted pending file, ' +

@@ -301,7 +301,7 @@ export class Journal {
         if (record) {
           const organization: Organization = JSON.parse(String(record.data));
           const item = organization.items.find((entry) => entry.sessionId === task.id);
-          if (item && item.archivedVersion === task.version - 1) {
+          if (item?.archivedVersion === task.version - 1) {
             item.archivedVersion = task.version;
             organization.version++;
             this.db

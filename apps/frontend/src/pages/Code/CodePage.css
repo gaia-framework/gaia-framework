@@ -48,6 +48,11 @@
   color: var(--bs-body-color);
 }
 .code-grid {
+  --bs-body-bg: var(--shell-surface, Canvas);
+  --bs-body-color: var(--shell-text, CanvasText);
+  --bs-secondary-color: var(--shell-muted, GrayText);
+  --bs-secondary-bg: var(--shell-hover, ButtonFace);
+  --bs-border-color: var(--shell-border-strong, ButtonBorder);
   display: grid;
   grid-template-columns: minmax(13rem, 19rem) minmax(0, 1fr);
   gap: 1.25rem;
@@ -75,6 +80,9 @@
   color: inherit;
 }
 .code-row small {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   color: var(--bs-secondary-color);
 }
 .code-row:hover,
@@ -243,13 +251,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
     max-height: 35dvh;
   }
 }
-.code-grid {
-  --bs-body-bg: var(--shell-surface, Canvas);
-  --bs-body-color: var(--shell-text, CanvasText);
-  --bs-secondary-color: var(--shell-muted, GrayText);
-  --bs-secondary-bg: var(--shell-hover, ButtonFace);
-  --bs-border-color: var(--shell-border-strong, ButtonBorder);
-}
 .code-grid .btn-outline-secondary {
   --bs-btn-color: var(--shell-text, CanvasText);
   --bs-btn-border-color: var(--shell-border-strong, ButtonBorder);
@@ -266,11 +267,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   font-size: 0.875rem;
   padding-inline: 0.55rem;
   min-height: 2.25rem;
-}
-.code-row small {
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
 }
 .code-grid .code-details-heading h2 {
   flex: 1 1 18rem;
@@ -310,6 +306,7 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   border-block-end: 1px solid var(--gaia-dialog-divider);
 }
 .code-sheet .offcanvas-title {
+  margin-inline-end: auto;
   font-size: 1.125rem;
   font-weight: 650;
   line-height: 1.4;
@@ -319,6 +316,7 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   scrollbar-width: thin;
 }
 .code-sheet .offcanvas-header .btn-close {
+  margin-inline-start: 0.375rem;
   padding: 0.75rem;
   margin-inline-end: -0.5rem;
   opacity: 0.8;
@@ -365,6 +363,10 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--gaia-dialog-primary) 18%, transparent);
 }
 .code-sheet-resize {
+  margin: 0;
+  border: 0;
+  opacity: 1;
+  color: inherit;
   z-index: 1;
   position: absolute;
   inset-block: 0;
@@ -448,9 +450,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   align-items: center;
   gap: 0.65rem;
 }
-.code-sheet .offcanvas-title {
-  margin-inline-end: auto;
-}
 .code-sheet .offcanvas-title svg {
   color: var(--gaia-dialog-muted);
   flex: none;
@@ -480,9 +479,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
 }
 .code-settings-toggle:focus-visible {
   outline: 2px solid var(--gaia-dialog-primary);
-}
-.code-sheet .offcanvas-header .btn-close {
-  margin-inline-start: 0.375rem;
 }
 .code-suggestion-options {
   padding: 1rem;

@@ -3,7 +3,7 @@ import { config } from '../../config/config';
 import { latestCodeDraft } from './conversation/codeDraft';
 import { Sessions } from './navigation/Sessions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { test, expect, vi } from 'vitest';
+import { afterEach, beforeEach, test, expect, vi } from 'vitest';
 import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
 import {
   ApprovalCard,
@@ -16,6 +16,18 @@ import { SessionManager } from './CodePage';
 import { codeAccessMessage } from './access/codeAccessMessage';
 import { PairingDialog } from './access/PairingDialog';
 import { CodeHistory } from './conversation/CodeHistory';
+
+// jsdom has no ResizeObserver. The expansion test supplies its own callback.
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const caps: CodeCapabilities = {
   enabled: true,
@@ -326,7 +338,6 @@ test('offers the full question only when needed and retains the reply across exp
   } finally {
     if (previous) Object.defineProperty(prototype, 'showModal', previous);
     else Reflect.deleteProperty(prototype, 'showModal');
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   }
 });

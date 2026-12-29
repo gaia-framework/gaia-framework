@@ -40,25 +40,25 @@ async function keyFor(token: string, context: Context) {
 
 function grant(store: Storage) {
   const token = store.getItem('gaia-code');
-  if (!token) throw Error('Access ended');
+  if (!token) throw new Error('Access ended');
   return token;
 }
 
 function encode(bytes: Uint8Array) {
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCodePoint(...bytes.subarray(i, i + 8192));
   return btoa(binary);
 }
 
 export async function stashEdits(store: Storage, context: Context, files: EditBuffer[]) {
   const token = grant(store);
   const edits = files.filter(modified).map(({ file, value }) => ({ file, value }));
-  if (!edits.length) throw Error('No edits to keep');
+  if (!edits.length) throw new Error('No edits to keep');
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await keyFor(token, context);
   const payload = encoder.encode(JSON.stringify(edits));
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload);
-  if (grant(store) !== token) throw Error('Access ended');
+  if (grant(store) !== token) throw new Error('Access ended');
   store.setItem(slot(context.id), encode(iv) + '.' + encode(new Uint8Array(encrypted)));
 }
 
@@ -74,7 +74,7 @@ async function checkDraft(edit: EditBuffer, read: ReadFile, available: Available
     if (error?.status !== 404 && error?.status !== 422) throw error;
   });
   if (!current) return 'skipped';
-  if (current.path !== file.path) throw Error('Unexpected file');
+  if (current.path !== file.path) throw new Error('Unexpected file');
   if (current.content === edit.value) return 'saved';
   if (current.revision === file.revision && current.content === file.content) return edit;
   return { path: file.path, draft: edit.value, current: current.content };
@@ -88,8 +88,10 @@ export async function readEdits(
 ): Promise<Recovery> {
   const token = grant(store);
   const payload = store.getItem(slot(context.id));
-  if (!payload) throw Error('Missing draft');
-  const [iv, data] = payload.split('.').map((part) => Uint8Array.from(atob(part), (c) => c.charCodeAt(0)));
+  if (!payload) throw new Error('Missing draft');
+  const [iv, data] = payload
+    .split('.')
+    .map((part) => Uint8Array.from(atob(part), (c) => c.codePointAt(0)!));
   const key = await keyFor(token, context);
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
   const files: EditBuffer[] = JSON.parse(new TextDecoder().decode(bytes));
@@ -98,7 +100,7 @@ export async function readEdits(
   // independently so a save or concurrent edit cannot block unrelated drafts.
   const parallelReads = 4;
   for (let i = 0; i < files.length; i += parallelReads) {
-    if (grant(store) !== token) throw Error('Access ended');
+    if (grant(store) !== token) throw new Error('Access ended');
     const batch = files.slice(i, i + parallelReads);
     const checked = await Promise.all(batch.map((edit) => checkDraft(edit, read, available)));
     for (const item of checked) {
@@ -107,6 +109,6 @@ export async function readEdits(
       else result.edits.push(item);
     }
   }
-  if (grant(store) !== token || store.getItem(slot(context.id)) !== payload) throw Error('Draft changed');
+  if (grant(store) !== token || store.getItem(slot(context.id)) !== payload) throw new Error('Draft changed');
   return result;
 }

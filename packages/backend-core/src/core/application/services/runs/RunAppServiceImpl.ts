@@ -956,7 +956,7 @@ export class RunAppServiceImpl implements RunAppService {
 
   async getRunSteeringSequence(runId: string, userId: string, conversationId: string): Promise<number | null> {
     const run = await this.runRepository.getById(runId);
-    if (!run || run.id !== runId || run.userId !== userId || run.conversationId !== conversationId ||
+    if (run?.id !== runId || run.userId !== userId || run.conversationId !== conversationId ||
         run.status !== 'completed' || run.cancelRequestedAt) return null;
 
     // A prepared request alone does not confirm delivery on a failed or stopped

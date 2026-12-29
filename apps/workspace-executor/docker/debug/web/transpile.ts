@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { projectPath } from './paths.js';
 
 const entry = projectPath(process.argv[2]);
-if (!/\.(?:ts|tsx|mts|cts)$/.test(entry)) throw Error('Expected a TypeScript file');
+if (!/\.(?:ts|tsx|mts|cts)$/.test(entry)) throw new Error('Expected a TypeScript file');
 
 // One build per disposable guest. Never follow a pre-existing output directory.
 const target = path.join(tmpdir(), 'generated');
@@ -23,7 +23,7 @@ const program = ts.createProgram([entry], {
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
 });
-if (program.emit().emitSkipped) throw Error('TypeScript compilation failed');
+if (program.emit().emitSkipped) throw new Error('TypeScript compilation failed');
 const pkg = fs.existsSync('/work/package.json')
   ? JSON.parse(fs.readFileSync('/work/package.json', 'utf8'))
   : {};

@@ -63,44 +63,63 @@ async function promptForSessionId(): Promise<string> {
   });
 }
 
+function codeConfiguration() {
+  const codeConfig = readArg("--code-config");
+  if (hasArg("--require-code-only") && (!codeConfig || codeConfig.startsWith("--"))) {
+    throw new Error("Code-only mode requires a private Code configuration");
+  }
+  if (hasArg("--code-config") && !codeConfig) throw new Error("Missing Code configuration");
+  return codeConfig;
+}
+
+async function changeGrant(codeConfig: string | undefined) {
+  const handle = readArg("--code-grant") ?? readArg("--code-revoke");
+  if (!codeConfig || !handle || hasArg("--code-grant") === hasArg("--code-revoke"))
+    throw new Error("Specify a private configuration and one grant or revocation.");
+  const revision = await configureCode(
+    codeConfig,
+    handle,
+    hasArg("--code-revoke")
+      ? undefined
+      : {
+          repository: readArg("--repository") ?? "",
+          worktrees: readArg("--worktrees") ?? "",
+          branch: readArg("--branch") ?? "",
+          debug: hasArg("--allow-debug"),
+          check: readArg("--check"),
+          image: readArg("--image"),
+        },
+  );
+  console.log(revision ? "Grant revision " + revision : "Grant revoked");
+}
+
+function allowedPaths(rootDir: string) {
+  if (hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true") return ["*"];
+  const cliAllowedRoots = readRepeatedArg("--allow-root");
+  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS?.split(";")
+    .map((root) => root.trim())
+    .filter(Boolean);
+  return cliAllowedRoots.length > 0 ? cliAllowedRoots : (envAllowedRoots ?? [rootDir]);
+}
+
+function canReconnect(codeConfig: string | undefined) {
+  if (hasArg("--no-reconnect")) return false;
+  if (hasArg("--reconnect")) return true;
+  return process.env.LOCAL_AGENT_RECONNECT === undefined ? !!codeConfig : process.env.LOCAL_AGENT_RECONNECT === "true";
+}
+
 async function main() {
   if (hasArg("--capabilities-json")) {
     console.log(JSON.stringify({ version: 1, signedCodeWorkspace: true, requireCodeOnly: true }));
     return;
   }
-  const codeConfig = readArg("--code-config");
-  if (hasArg("--require-code-only") && (!codeConfig || codeConfig.startsWith("--"))) {
-    throw new Error("Code-only mode requires a private Code configuration");
-  }
-  if (hasArg("--code-config") && !codeConfig) throw Error("Missing Code configuration");
+  const codeConfig = codeConfiguration();
   if (hasArg("--code-grant") || hasArg("--code-revoke")) {
-    const handle = readArg("--code-grant") ?? readArg("--code-revoke");
-    if (!codeConfig || !handle || hasArg("--code-grant") === hasArg("--code-revoke"))
-      throw Error("Specify a private configuration and one grant or revocation.");
-    const revision = await configureCode(
-      codeConfig,
-      handle,
-      hasArg("--code-revoke")
-        ? undefined
-        : {
-            repository: readArg("--repository") ?? "",
-            worktrees: readArg("--worktrees") ?? "",
-            branch: readArg("--branch") ?? "",
-            debug: hasArg("--allow-debug"),
-            check: readArg("--check"),
-            image: readArg("--image"),
-          },
-    );
-    console.log(revision ? "Grant revision " + revision : "Grant revoked");
+    await changeGrant(codeConfig);
     return;
   }
   const autoSession = hasArg("--auto-session") || process.env.LOCAL_AGENT_AUTO_SESSION === "true";
-  const reconnectEnabled =
-    !hasArg("--no-reconnect") &&
-    (hasArg("--reconnect") ||
-      (process.env.LOCAL_AGENT_RECONNECT === undefined
-        ? !!codeConfig
-        : process.env.LOCAL_AGENT_RECONNECT === "true"));
+  const reconnectEnabled = canReconnect(codeConfig);
   const sessionId =
     readArg("--session-id") ??
     process.env.LOCAL_AGENT_SESSION_ID ??
@@ -109,16 +128,7 @@ async function main() {
     readArg("--backend-api-url") ?? process.env.BACKEND_API_URL ?? "http://localhost:3001/api/v1";
   const backendWsUrl = readArg("--backend-ws-url") ?? process.env.BACKEND_WS_URL;
   const rootDir = readArg("--root-dir") ?? process.env.LOCAL_AGENT_ROOT_DIR ?? process.cwd();
-  const cliAllowedRoots = readRepeatedArg("--allow-root");
-  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS?.split(";")
-    .map((root) => root.trim())
-    .filter(Boolean);
-  const allowedRoots =
-    hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true"
-      ? ["*"]
-      : cliAllowedRoots.length > 0
-        ? cliAllowedRoots
-        : (envAllowedRoots ?? [rootDir]);
+  const allowedRoots = allowedPaths(rootDir);
   const workingDirectory = readArg("--working-directory") ?? process.env.LOCAL_AGENT_WORKING_DIRECTORY;
   const apiAccessKey =
     readArg("--api-key") ?? process.env.LOCAL_AGENT_API_ACCESS_TOKEN ?? process.env.API_KEY;

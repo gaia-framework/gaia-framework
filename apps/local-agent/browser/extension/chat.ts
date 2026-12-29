@@ -48,32 +48,35 @@ export function allowedTab(tab: Tab, lookup: Policy): tab is Selected {
   );
 }
 
+async function listTabs(lookup: Lookup, prompt: ApprovalPrompt, port: chrome.runtime.Port) {
+  const { id } = lookup;
+  // Only a user-requested directory sends titles. Keep URL paths, query
+  // strings, Chrome identifiers and other private browser state on-device.
+  if (!lookup.allowSelectedHttps) return { id, failed: true };
+  const consent = await approve(prompt, lookup, undefined, port);
+  if (!consent) return { id, failed: true, denied: true };
+  if (port !== listener || !(await enabled())) return { id, failed: true };
+  const tabs = (await chrome.tabs.query({ windowType: 'normal' })).filter((tab) => allowedTab(tab, lookup));
+  // Each directory belongs to its requesting turn. A second task looking up
+  // titles must not invalidate the first task's pending choice.
+  const issued: string[] = [];
+  const items = [];
+  for (const tab of tabs) {
+    const token = crypto.randomUUID();
+    issued.push(token);
+    directory.set(token, { tab: tab.id, url: tab.url, until: Date.now() + 120000 });
+    items.push({ id: token, site: new URL(tab.url).origin, title: (tab.title || '').slice(0, 120) });
+  }
+  setTimeout(() => {
+    for (const token of issued) directory.delete(token);
+  }, 120000);
+  return { id, items };
+}
+
 async function handle(lookup: Lookup, connect: Connect, prompt: ApprovalPrompt, port: chrome.runtime.Port) {
   const { selector, id } = lookup;
   if (!(await enabled())) return { id, failed: true };
-  if (selector.list) {
-    // Only a user-requested directory sends titles. Keep URL paths, query
-    // strings, Chrome identifiers and other private browser state on-device.
-    if (!lookup.allowSelectedHttps) return { id, failed: true };
-    const consent = await approve(prompt, lookup, undefined, port);
-    if (!consent) return { id, failed: true, denied: true };
-    if (port !== listener || !(await enabled())) return { id, failed: true };
-    const tabs = (await chrome.tabs.query({ windowType: 'normal' })).filter((tab) => allowedTab(tab, lookup));
-    // Each directory belongs to its requesting turn. A second task looking up
-    // titles must not invalidate the first task's pending choice.
-    const issued: string[] = [];
-    const items = [];
-    for (const tab of tabs) {
-      const token = crypto.randomUUID();
-      issued.push(token);
-      directory.set(token, { tab: tab.id, url: tab.url, until: Date.now() + 120000 });
-      items.push({ id: token, site: new URL(tab.url).origin, title: (tab.title || '').slice(0, 120) });
-    }
-    setTimeout(() => {
-      for (const token of issued) directory.delete(token);
-    }, 120000);
-    return { id, items };
-  }
+  if (selector.list) return listTabs(lookup, prompt, port);
 
   let choices;
   if (selector.token) {
@@ -131,7 +134,7 @@ export function listenForChat(
       const port = chrome.runtime.connectNative(host);
       listener = port;
       port.onDisconnect.addListener(() => {
-        void chrome.runtime.lastError;
+        if (chrome.runtime.lastError) console.debug('Chat disconnected from the desktop.');
         if (listener !== port) return;
         listener = undefined;
         prompt.cancel();
@@ -203,7 +206,7 @@ export async function captureSelected(tabId: number, width: number, height: numb
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let text = '';
       for (let i = 0; i < bytes.length; i += 8192)
-        text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        text += String.fromCodePoint(...bytes.subarray(i, i + 8192));
       return btoa(text);
     }
     throw new Error('Frame too large');

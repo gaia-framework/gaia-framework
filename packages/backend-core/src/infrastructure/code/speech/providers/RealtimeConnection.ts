@@ -54,6 +54,41 @@ function googleProfile(model: VoiceModel) {
   return profiles.find((entry) => entry.id === model.providerModel);
 }
 
+function googleConfiguration(
+  config: ConfigService,
+  provider: 'google' | 'vertex',
+  providerModel: string,
+  model: VoiceModel,
+  voice: string,
+  instructions: string,
+  delegate: boolean,
+) {
+  const connection = googleSpeechConnection(config, provider, 'realtime');
+  const thinkingLevel = googleProfile(model)?.thinkingLevel;
+  return {
+    setup: {
+      model: googleLiveModel(providerModel, connection),
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+      },
+      realtimeInputConfig: {
+        automaticActivityDetection: {
+          // Let Vertex close each speech segment promptly. SpokenTurn
+          // holds an unfinished answer and requires read-back after a pause.
+          silenceDurationMs: delegate && provider === 'vertex' ? 1400 : 1100,
+          ...(delegate && { prefixPaddingMs: provider === 'vertex' ? 300 : 650 }),
+          ...(delegate && provider === 'vertex' && { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH' }),
+        },
+      },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      systemInstruction: { parts: [{ text: instructions }] },
+      contextWindowCompression: { slidingWindow: {} },
+    },
+  };
+}
 function configuration(
   config: ConfigService,
   model: VoiceModel,
@@ -63,31 +98,7 @@ function configuration(
 ) {
   const { provider, providerModel } = model;
   if (provider === 'google' || provider === 'vertex') {
-    const connection = googleSpeechConnection(config, provider, 'realtime');
-    const thinkingLevel = googleProfile(model)?.thinkingLevel;
-    return {
-      setup: {
-        model: googleLiveModel(providerModel, connection),
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-        },
-        realtimeInputConfig: {
-          automaticActivityDetection: {
-            // Let Vertex close each speech segment promptly. SpokenTurn
-            // holds an unfinished answer and requires read-back after a pause.
-            silenceDurationMs: delegate && provider === 'vertex' ? 1400 : 1100,
-            ...(delegate && { prefixPaddingMs: provider === 'vertex' ? 300 : 650 }),
-            ...(delegate && provider === 'vertex' && { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH' }),
-          },
-        },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: instructions }] },
-        contextWindowCompression: { slidingWindow: {} },
-      },
-    };
+    return googleConfiguration(config, provider, providerModel, model, voice, instructions, delegate);
   }
   if (provider === 'azure') {
     const update = azureSessionUpdate(true, voice, instructions, []);
@@ -213,6 +224,9 @@ export function realtimeConnection(
   );
   const choiceAudio =
     delegate && model.provider === 'vertex' ? new VertexQuestionAudio(endAudioStream) : undefined;
+  const googleEnd = delegate ? endAudioStream : undefined;
+  const detectCommand = delegate ? (text: string) => caller.awaitingAnswer || handledByCode(text) : undefined;
+  const endChoice = choiceAudio ? () => choiceAudio.finish() : googleEnd;
   const googleTurn = google
     ? new GoogleCallTurn(
         {
@@ -224,8 +238,8 @@ export function realtimeConnection(
           end: (failed) => sink.end(failed),
         },
         googleProfile(model)?.waitsForIdle,
-        delegate ? (text) => caller.awaitingAnswer || handledByCode(text) : undefined,
-        choiceAudio ? () => choiceAudio.finish() : delegate ? endAudioStream : undefined,
+        detectCommand,
+        endChoice,
       )
     : undefined;
   const captions = new RealtimeCaptions();
@@ -324,34 +338,58 @@ export function realtimeConnection(
       event.type === 'conversation.item.input_audio_transcription.failed' ||
       (finalized && !event.transcript?.trim())
     ) {
-      if (!captions.accept(event.item_id, true)) return;
-      const partial = caller.close();
-      if (partial) sink.transcript('user', partial, { at: Date.now(), archiveOnly: true });
-      reply.resolve(true);
-      sink.missedSpeech?.();
-      return;
+      return failTranscription(event);
     }
     if (event.error || event.type === 'error') return finish(true);
     if (model.provider === 'azure' && event.type === 'session.created') {
-      const served = event.session?.model;
-      const selected = model.providerModel;
-      if (
-        served !== selected &&
-        !(served?.startsWith(selected + '-') && /^\d{4}-\d{2}-\d{2}$/.test(served.slice(selected.length + 1)))
-      )
-        return finish(true);
-      send(settings);
-      return;
+      return checkDeployment(event);
     }
     if (event.type === 'session.updated' && xai?.updated()) {
-      if (!xai.busy) {
-        responding = false;
-        respond();
-        flushNotices();
-      }
+      if (!xai.busy) resumeResponse();
       return;
     }
     if (event.type === 'session.updated' || event.setupComplete) sink.ready();
+    if (!updateActivity(event)) return;
+    if (finalized && event.transcript && !acceptTranscript(event, event.transcript)) return;
+    acceptOutput(event);
+  }
+
+  function failTranscription(event: WireEvent) {
+    if (!captions.accept(event.item_id, true)) return;
+    const partial = caller.close();
+    if (partial) sink.transcript('user', partial, { at: Date.now(), archiveOnly: true });
+    reply.resolve(true);
+    sink.missedSpeech?.();
+  }
+
+  function acceptTranscript(event: WireEvent, transcript: string) {
+    // A provider may repeat a final caption after reconnecting its ASR.
+    // Never turn an already-seen item into a second coding request.
+    if (!captions.accept(event.item_id)) return false;
+    reply.resolve(caller.awaitingAnswer || handledByCode(transcript));
+    if (delegate) caller.caption(transcript);
+    else sink.transcript('user', transcript);
+    return true;
+  }
+
+  function resumeResponse() {
+    responding = false;
+    respond();
+    flushNotices();
+  }
+
+  function checkDeployment(event: WireEvent) {
+    const served = event.session?.model;
+    const selected = model.providerModel;
+    if (
+      served !== selected &&
+      !(served?.startsWith(selected + '-') && /^\d{4}-\d{2}-\d{2}$/.test(served.slice(selected.length + 1)))
+    )
+      return finish(true);
+    send(settings);
+  }
+
+  function updateActivity(event: WireEvent) {
     if (event.type === 'input_audio_buffer.speech_started') {
       captions.start(event.item_id);
       speaking = true;
@@ -367,19 +405,15 @@ export function realtimeConnection(
     if (event.type === 'response.created') responding = true;
     if (event.type === 'response.done') {
       xai?.done();
-      if (xai?.busy) return;
+      if (xai?.busy) return false;
       responding = false;
       respond();
       flushNotices();
     }
-    if (finalized && event.transcript) {
-      // A provider may repeat a final caption after reconnecting its ASR.
-      // Never turn an already-seen item into a second coding request.
-      if (!captions.accept(event.item_id)) return;
-      reply.resolve(caller.awaitingAnswer || handledByCode(event.transcript));
-      if (delegate) caller.caption(event.transcript);
-      else sink.transcript('user', event.transcript);
-    }
+    return true;
+  }
+
+  function acceptOutput(event: WireEvent) {
     if (
       (event.type === 'response.audio.delta' || event.type === 'response.output_audio.delta') &&
       event.delta

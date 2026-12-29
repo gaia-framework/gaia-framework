@@ -27,18 +27,21 @@ export function visibleAgentMessages(message: Message, fallback: Date): Item[] {
     } else if (part.type === 'tool_invocation' && message.role === 'assistant') {
       let name = part.functionName;
       if (name === 'code_agent_draft') {
-        name = 'Workspace';
-        const value = part.displayArguments?.value;
-        if (value && typeof value === 'object' && 'action' in value && 'path' in value &&
-          typeof value.path === 'string' && allowedPath(value.path)) {
-          if (value.action === 'read') name = 'Read ' + value.path;
-          if (value.action === 'write') name = 'Edit ' + value.path;
-        }
+        name = draftLabel(part.displayArguments?.value);
       }
       result.push({ id, at, role: 'tool', text: name + ' · ' + part.status });
     }
   }
   return result;
+}
+
+function draftLabel(value: unknown) {
+  if (value && typeof value === 'object' && 'action' in value && 'path' in value &&
+    typeof value.path === 'string' && allowedPath(value.path)) {
+    if (value.action === 'read') return 'Read ' + value.path;
+    if (value.action === 'write') return 'Edit ' + value.path;
+  }
+  return 'Workspace';
 }
 
 export async function agentThread(
@@ -54,7 +57,7 @@ export async function agentThread(
 
   const container = getActiveContainer();
   const worker = await container.get<SubagentRepository>(Types.SubagentRepository).get(task.actor, id);
-  requireCode(worker && worker.userId === task.actor && worker.id === id &&
+  requireCode(worker?.userId === task.actor && worker.id === id &&
     worker.parentConversationId === task.conversation, missing, 404);
 
   const page = await container.get<MessageRepository>(Types.MessageRepository)
@@ -73,19 +76,7 @@ export async function agentThread(
   }
 
   if (before === undefined && worker.currentRunId && agent.status === 'running') {
-    const projection = await container.get<RunRecoveryProjectionRepository>(Types.RunRecoveryProjectionRepository)
-      .getByRunId(worker.currentRunId);
-    if (projection?.conversationId === worker.conversationId && projection.partialContentItems?.length) {
-      const live = visibleAgentMessages({
-        id: 'live',
-        role: 'assistant',
-        content: projection.partialContentItems,
-        timestamp: projection.updatedAt,
-      }, worker.updatedAt);
-      for (const item of live) {
-        if (item.text !== messages.at(-1)?.text || item.role !== messages.at(-1)?.role) messages.push(item);
-      }
-    }
+    await appendLiveMessages(messages, worker.currentRunId, worker.conversationId, worker.updatedAt);
   }
 
   const cursor = selected[0]?.sequence;
@@ -93,4 +84,21 @@ export async function agentThread(
     messages,
     before: page.length > selected.length && cursor !== undefined ? String(cursor) : undefined,
   };
+}
+
+async function appendLiveMessages(messages: Item[], runId: string, conversation: string, updatedAt: Date) {
+  const container = getActiveContainer();
+  const projection = await container.get<RunRecoveryProjectionRepository>(Types.RunRecoveryProjectionRepository)
+    .getByRunId(runId);
+  if (projection?.conversationId === conversation && projection.partialContentItems?.length) {
+    const live = visibleAgentMessages({
+      id: 'live',
+      role: 'assistant',
+      content: projection.partialContentItems,
+      timestamp: projection.updatedAt,
+    }, updatedAt);
+    for (const item of live) {
+      if (item.text !== messages.at(-1)?.text || item.role !== messages.at(-1)?.role) messages.push(item);
+    }
+  }
 }

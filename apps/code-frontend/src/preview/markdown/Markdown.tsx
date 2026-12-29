@@ -11,7 +11,7 @@ import { usePreview } from '../usePreview';
 
 const worker = () => new Worker(new URL('./markdown.worker.ts', import.meta.url), { type: 'module' });
 
-function jump(container: HTMLDivElement, fragment: string) {
+function jump(container: HTMLElement, fragment: string) {
   const heading = CSS.escape(fragment.toLowerCase());
   const anchor = CSS.escape(fragment);
   const match = container.querySelector<HTMLElement>(`[data-heading="${heading}"], [id="${anchor}"]`);
@@ -22,21 +22,19 @@ function jump(container: HTMLDivElement, fragment: string) {
   return true;
 }
 
-function CodeBlock({ node, children }: { node?: Element; children?: ReactNode }) {
+function CodeBlock({ node, children }: Readonly<{ node?: Element; children?: ReactNode }>) {
   const code = node?.children[0];
   const content = code?.type === 'element' ? code.children[0] : undefined;
   const classes = code?.type === 'element' ? code.properties.className : undefined;
   const language = Array.isArray(classes) ? String(classes[0]).replace(/^language-/, '') : '';
   return (
-    <div className="markdown-code">
+    <section className="markdown-code" aria-label="Code example">
       <div className="code-caption">
         <span>{language || 'Code'}</span>
         {content?.type === 'text' && <CopyText label="Copy code" text={content.value} />}
       </div>
-      <pre role="group" ref={scrollRegion} aria-label="Code example">
-        {children}
-      </pre>
-    </div>
+      <pre ref={scrollRegion}>{children}</pre>
+    </section>
   );
 }
 
@@ -76,9 +74,9 @@ function elements(path: string, navigate: FileLink): Partial<Components> {
     },
     img: ({ alt }) => <span className="image-label">Image · {alt || 'Preview unavailable'}</span>,
     table: ({ children }) => (
-      <div className="markdown-table" role="group" ref={scrollRegion} aria-label="Markdown table">
+      <section className="markdown-table" ref={scrollRegion} aria-label="Markdown table">
         <table>{children}</table>
-      </div>
+      </section>
     ),
     pre: CodeBlock,
   };
@@ -86,7 +84,7 @@ function elements(path: string, navigate: FileLink): Partial<Components> {
 
 type BlockProps = { tree: Root; components: Partial<Components> };
 
-const Block = memo(function Block({ tree, components }: BlockProps) {
+const Block = memo(function Block({ tree, components }: Readonly<BlockProps>) {
   return toJsxRuntime(tree, { Fragment, jsx, jsxs, passNode: true, components });
 });
 
@@ -99,8 +97,8 @@ type Props = {
   position: { top: number };
 };
 
-export default function Markdown({ path, text, open, fragment, position, onNavigated }: Props) {
-  const root = useRef<HTMLDivElement>(null);
+export default function Markdown({ path, text, open, fragment, position, onNavigated }: Readonly<Props>) {
+  const root = useRef<HTMLElement>(null);
   const attachRoot = useScrollRegion(root);
   const positioned = useRef(false);
   const latest = useRef(open);
@@ -108,7 +106,7 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
     latest.current = open;
   }, [open]);
   const [target, setTarget] = useState(fragment);
-  const [missing, warn] = useState(false);
+  const [missing, setMissing] = useState(false);
   const navigate = useCallback<FileLink>(
     (file, section) => {
       if (file !== path) {
@@ -116,7 +114,7 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
         return;
       }
       if (!section) {
-        warn(false);
+        setMissing(false);
         root.current?.scrollTo(0, 0);
         return;
       }
@@ -130,26 +128,30 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
   // Keep the controls responsive while a long document mounts. Previously
   // displayed blocks stay mounted and do not reparse on workbench updates.
   const blocks = useMemo(() => {
-    const parts: Root[] = [];
+    const parts: { id: string; content: Root }[] = [];
     if (tree) {
       for (let i = 0; i < tree.children.length; i += 100) {
-        parts.push({ type: 'root', children: tree.children.slice(i, i + 100) });
+        // Allocate once per parsed block, before revealing it across animation frames.
+        parts.push({
+          id: crypto.randomUUID(),
+          content: { type: 'root', children: tree.children.slice(i, i + 100) },
+        });
       }
     }
     return parts;
   }, [tree]);
-  const [count, reveal] = useState(1);
+  const [count, setCount] = useState(1);
   const complete = count >= blocks.length;
   useLayoutEffect(() => {
     if (complete) return;
-    const frame = requestAnimationFrame(() => reveal((n) => n + 1));
+    const frame = requestAnimationFrame(() => setCount((n) => n + 1));
     return () => cancelAnimationFrame(frame);
   }, [count, complete]);
   useLayoutEffect(() => {
     const container = root.current;
     if (!container || !tree || !complete) return;
     if (target) {
-      warn(!jump(container, target));
+      setMissing(!jump(container, target));
       setTarget(undefined);
       if (fragment) onNavigated();
     } else if (!positioned.current) {
@@ -158,18 +160,19 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
     positioned.current = true;
   }, [tree, target, position, complete, fragment, onNavigated]);
 
-  if (tree === null) return <p role="status">Preview unavailable. Open Source to read this document.</p>;
+  if (tree === null) {
+    return <p><output>Preview unavailable. Open Source to read this document.</output></p>;
+  }
   return (
     <>
       {missing && (
-        <small className="section-notice" role="status">
-          Section unavailable in this preview.
+        <small className="section-notice">
+          <output>Section unavailable in this preview.</output>
         </small>
       )}
-      <div
+      <section
         ref={attachRoot}
         className="markdown-page"
-        role="region"
         aria-label={'Markdown preview · ' + path}
         aria-busy={!tree || !complete}
         onScroll={(event) => {
@@ -181,12 +184,12 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
             Static Markdown preview. Open Source to see the MDX components and expressions.
           </small>
         )}
-        {blocks.slice(0, count).map((part, i) => (
-          <Block key={i} tree={part} components={components} />
+        {blocks.slice(0, count).map((part) => (
+          <Block key={part.id} tree={part.content} components={components} />
         ))}
-        {(!tree || !complete) && <small role="status">Rendering Markdown…</small>}
+        {(!tree || !complete) && <small><output>Rendering Markdown…</output></small>}
         {tree && !tree.children.length && <p>The document is empty.</p>}
-      </div>
+      </section>
     </>
   );
 }

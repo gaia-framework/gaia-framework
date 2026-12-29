@@ -161,7 +161,7 @@ export async function runCheckBatch(api: Pick<CodeClient, 'action' | 'turn'>, op
     ops.some((op) => op.kind !== 'checks') ||
     new Set(ops.map((op) => op.id)).size !== ops.length
   )
-    throw Error('Choose up to eight different tasks for checks.');
+    throw new Error('Choose up to eight different tasks for checks.');
   const results: Result[] = [];
   for (let i = 0; i < ops.length; i += 2) {
     const pair = await runLinked(api, ops.slice(i, i + 2));

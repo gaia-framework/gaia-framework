@@ -49,10 +49,12 @@ function EntryPicker({
   session,
   path,
   select,
-}: Pick<Props, 'api' | 'session'> & {
-  path: string;
-  select: (path: string) => void;
-}) {
+}: Readonly<
+  Pick<Props, 'api' | 'session'> & {
+    path: string;
+    select: (path: string) => void;
+  }
+>) {
   const [manual, setManual] = useState(false);
   const page = useFilePage(
     api,
@@ -63,6 +65,12 @@ function EntryPicker({
   );
   const entries = page.files.filter((name) => name.endsWith(page.find) && scriptAllowed(extensions, name));
   const selected = path && !entries.includes(path) ? [path, ...entries] : entries;
+  const fileStatus = () => {
+    if (page.loading) return 'Finding files…';
+    if (entries.length) return 'Choose a file';
+    return 'No matching files';
+  };
+
   return (
     <div className="browser-picker">
       {manual ? (
@@ -98,7 +106,7 @@ function EntryPicker({
             onChange={(e) => select(e.target.value)}
           >
             <option value="" disabled>
-              {page.loading ? 'Finding files…' : entries.length ? 'Choose a file' : 'No matching files'}
+              {fileStatus()}
             </option>
             {selected.map((file) => (
               <option key={file} value={file}>
@@ -143,6 +151,38 @@ function EntryPicker({
   );
 }
 
+function browserControls(view: BrowserView, queued: boolean) {
+  const { shell, pending, error } = view;
+  const current = active(shell);
+  const app = current?.runtime === 'browser' ? current : undefined;
+  const paused = app?.state === 'paused';
+  const syncing = pending === 'sync';
+  const running = app?.state === 'running' && !!app.screenshot && pending !== 'stop' && !syncing && !error;
+  const launching = queued || pending === 'start';
+  const enhanced = launching || supportsInput(shell);
+  const canResize = resizable(shell);
+  return {
+    current,
+    app,
+    paused,
+    syncing,
+    running,
+    launching,
+    enhanced,
+    canResize,
+    responsive: launching || canResize,
+  };
+}
+
+function launchAvailability(view: BrowserView, revision: string | undefined, ready: boolean, dirty: boolean) {
+  const { shell, pending, error } = view;
+  const stale = shell && shell.revision !== revision;
+  const unavailable = shell && (!shell.dap || !shell.adapters?.some((a) => a.id === 'browser'));
+  const canStart =
+    ready && !dirty && !!revision && !pending && !active(shell) && !stale && !unavailable && !(error && shell);
+  return { stale, unavailable, canStart };
+}
+
 export function LiveBrowser({
   api,
   session,
@@ -152,13 +192,13 @@ export function LiveBrowser({
   ready,
   dirty,
   terminal,
-}: Props) {
-  const [path, select] = useState(launchPage ?? '');
+}: Readonly<Props>) {
+  const [path, setPath] = useState(launchPage ?? '');
   const [view, setView] = useState<BrowserView>({});
-  const [actualSize, zoom] = useState(false);
-  const [fixedDesktop, setDesktop] = useState(false);
+  const [actualSize, setActualSize] = useState(false);
+  const [fixedDesktop, setFixedDesktop] = useState(false);
   const [size, setSize] = useState<Viewport>();
-  const [queued, queueStart] = useState(false);
+  const [queued, setQueued] = useState(false);
   const [visible, setVisible] = useState(() => !document.hidden);
   const lastResize = useRef<Viewport | undefined>(undefined);
   const [automatic, setAutomatic] = useState(true);
@@ -166,23 +206,13 @@ export function LiveBrowser({
   const initial = useRef({ lease: initialLease, version: session.version });
   const { shell, pending, error } = view;
   const revision = session.review?.revision;
-  const current = active(shell);
-  const app = current?.runtime === 'browser' ? current : undefined;
-  const paused = app?.state === 'paused';
-  const syncing = pending === 'sync';
-  const running = app?.state === 'running' && !!app.screenshot && pending !== 'stop' && !syncing && !error;
-  const launching = queued || pending === 'start';
-  const enhanced = launching || supportsInput(shell);
-  const canResize = resizable(shell);
+  const { current, app, paused, syncing, running, launching, enhanced, canResize, responsive } =
+    browserControls(view, queued);
   const desired = fixedDesktop ? desktop : size;
   const viewport = viewportOf(app);
   const mismatch = !!desired && canResize && !dimensionsMatch(viewport, desired);
-  const responsive = launching || canResize;
-  const stale = shell && shell.revision !== revision;
-  const unavailable = shell && (!shell.dap || !shell.adapters?.some((a) => a.id === 'browser'));
+  const { stale, unavailable, canStart } = launchAvailability(view, revision, ready, dirty);
   const valid = scriptAllowed(extensions, path);
-  const canStart =
-    ready && !dirty && !!revision && !pending && !current && !stale && !unavailable && !(error && shell);
   const measure = useCallback((next: Viewport) => {
     setSize((old) => (dimensionsMatch(old, next) ? old : next));
   }, []);
@@ -242,7 +272,7 @@ export function LiveBrowser({
 
   useEffect(() => {
     if (!queued || !size) return;
-    queueStart(false);
+    setQueued(false);
     if (canStart && visible) {
       void controller.current?.connect(session.version, { revision, path, viewport: size });
     }
@@ -253,7 +283,13 @@ export function LiveBrowser({
     if (!app || pending || error || !visible) return;
     const resize = mismatch && !paused && !dimensionsMatch(desired, lastResize.current);
     const readOnly = paused || (!automatic && !!app.screenshot);
-    const wait = resize ? 180 : readOnly ? renewalDelay(shell?.idleTimeoutSeconds) : 1200;
+    const refreshDelay = () => {
+      if (resize) return 180;
+      if (readOnly) return renewalDelay(shell?.idleTimeoutSeconds);
+      return 1200;
+    };
+
+    const wait = refreshDelay();
     if (wait === undefined) return;
     const timer = window.setTimeout(() => {
       if (document.hidden) return;
@@ -265,70 +301,105 @@ export function LiveBrowser({
     return () => window.clearTimeout(timer);
   }, [app, automatic, paused, pending, error, visible, mismatch, desired, session.version, shell, interact]);
 
+  const inputStatus = () => {
+    if (syncing) return 'Checking the current session…';
+    if (paused || error) return undefined;
+    if (launching) return 'Preparing the snapshot and starting Chromium…';
+    return 'Opening the page…';
+  };
+
+  function launchForm() {
+    return (
+      <form
+        className="browser-launcher"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canStart && valid) {
+            setSize(undefined);
+            setActualSize(false);
+            setFixedDesktop(false);
+            setQueued(true);
+          }
+        }}
+      >
+        <h2>
+          <FiGlobe className="browser-symbol" /> Run a web app
+        </h2>
+        <p>
+          Run scripts in an isolated copy of your saved files. Only configured services are reachable.
+          Browser and Terminal share a temporary snapshot.
+        </p>
+        <fieldset disabled={!!pending || !!current || !!stale || !!unavailable}>
+          <legend>Entry file</legend>
+          {ready && <EntryPicker api={api} session={session} path={path} select={setPath} />}
+        </fieldset>
+        <output>{launchStatus()}</output>
+        {pending && <progress aria-label="Preparing browser session" />}
+        <div className="browser-actions">
+          <button className="primary" type="submit" disabled={!canStart || !valid}>
+            <FiPlay /> Run app
+          </button>
+          {error && shell && (
+            <button type="button" disabled={!!pending} onClick={refreshView}>
+              <FiRotateCw /> Check session
+            </button>
+          )}
+          {shell?.debugOnly && !current && (
+            <button
+              type="button"
+              disabled={!!pending}
+              onClick={() => void controller.current?.endPreview()}
+            >
+              <FiSquare /> End preview session
+            </button>
+          )}
+          {!shell && (
+            <button
+              type="button"
+              disabled={!!pending || !ready}
+              onClick={() => void controller.current?.connect(session.version)}
+            >
+              {pending === 'open' ? 'Opening…' : 'Open or resume snapshot'}
+            </button>
+          )}
+          <button type="button" disabled={!!pending} onClick={() => terminal(valid ? path : undefined)}>
+            <FiTerminal /> Terminal
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  function sizeControl() {
+    if (responsive) {
+      return (
+        <button
+          disabled={!running}
+          aria-pressed={fixedDesktop}
+          title={fixedDesktop ? 'Match the workspace pane' : 'Preview at 1280 × 720'}
+          onClick={() => setFixedDesktop(!fixedDesktop)}
+        >
+          {fixedDesktop ? 'Fit pane' : 'Desktop'}
+        </button>
+      );
+    }
+    return (
+      <button
+        aria-pressed={actualSize}
+        title="Show the page at full resolution"
+        onClick={() => setActualSize(!actualSize)}
+      >
+        {actualSize ? 'Fit page' : '100%'}
+      </button>
+    );
+  }
+
   return (
     <section className="live-browser" aria-label="Isolated browser">
       {error && !app && <p role="alert">{error}</p>}
-      {!app && !launching ? (
-        <form
-          className="browser-launcher"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canStart && valid) {
-              setSize(undefined);
-              zoom(false);
-              setDesktop(false);
-              queueStart(true);
-            }
-          }}
-        >
-          <h2>
-            <FiGlobe className="browser-symbol" /> Run a web app
-          </h2>
-          <p>
-            Run scripts in an isolated copy of your saved files. Only configured services are reachable.
-            Browser and Terminal share a temporary snapshot.
-          </p>
-          <fieldset disabled={!!pending || !!current || !!stale || !!unavailable}>
-            <legend>Entry file</legend>
-            {ready && <EntryPicker api={api} session={session} path={path} select={select} />}
-          </fieldset>
-          <div role="status">{launchStatus()}</div>
-          {pending && <progress aria-label="Preparing browser session" />}
-          <div className="browser-actions">
-            <button className="primary" type="submit" disabled={!canStart || !valid}>
-              <FiPlay /> Run app
-            </button>
-            {error && shell && (
-              <button type="button" disabled={!!pending} onClick={refreshView}>
-                <FiRotateCw /> Check session
-              </button>
-            )}
-            {shell?.debugOnly && !current && (
-              <button
-                type="button"
-                disabled={!!pending}
-                onClick={() => void controller.current?.endPreview()}
-              >
-                <FiSquare /> End preview session
-              </button>
-            )}
-            {!shell && (
-              <button
-                type="button"
-                disabled={!!pending || !ready}
-                onClick={() => void controller.current?.connect(session.version)}
-              >
-                {pending === 'open' ? 'Opening…' : 'Open or resume snapshot'}
-              </button>
-            )}
-            <button type="button" disabled={!!pending} onClick={() => terminal(valid ? path : undefined)}>
-              <FiTerminal /> Terminal
-            </button>
-          </div>
-        </form>
-      ) : (
+      {!app && !launching ? launchForm() : (
         <>
-          <div className="browser-toolbar" role="group" aria-label="Browser controls">
+          <fieldset className="browser-toolbar" aria-label="Browser controls">
             {enhanced && (
               <>
                 <button
@@ -372,13 +443,13 @@ export function LiveBrowser({
             >
               <FiSquare /> Stop app
             </button>
-          </div>
+          </fieldset>
           {launchPage && app && app.path !== launchPage && (
             <small>Stop the current app before running {launchPage}.</small>
           )}
           {stale && <small>This app is using an older snapshot.</small>}
           {paused && (
-            <p role="status">
+            <output>
               Paused in the debugger.{' '}
               <button
                 disabled={!!pending || !!error}
@@ -386,7 +457,7 @@ export function LiveBrowser({
               >
                 Continue
               </button>
-            </p>
+            </output>
           )}
           <BrowserViewport
             image={error || syncing ? undefined : app?.screenshot}
@@ -394,15 +465,7 @@ export function LiveBrowser({
             retry={refreshView}
             viewport={viewport}
             onSize={measure}
-            loading={
-              syncing
-                ? 'Checking the current session…'
-                : paused || error
-                  ? undefined
-                  : launching
-                    ? 'Preparing the snapshot and starting Chromium…'
-                    : 'Opening the page…'
-            }
+            loading={inputStatus()}
             actualSize={actualSize}
             running={running}
             enhanced={enhanced}
@@ -410,24 +473,7 @@ export function LiveBrowser({
             click={(x, y) => controller.current?.send({ action: 'click', x, y })}
           />
           <div className="browser-actions">
-            {responsive ? (
-              <button
-                disabled={!running}
-                aria-pressed={fixedDesktop}
-                title={fixedDesktop ? 'Match the workspace pane' : 'Preview at 1280 × 720'}
-                onClick={() => setDesktop(!fixedDesktop)}
-              >
-                {fixedDesktop ? 'Fit pane' : 'Desktop'}
-              </button>
-            ) : (
-              <button
-                aria-pressed={actualSize}
-                title="Show the page at full resolution"
-                onClick={() => zoom(!actualSize)}
-              >
-                {actualSize ? 'Fit page' : '100%'}
-              </button>
-            )}
+            {sizeControl()}
             {!error && (
               <button disabled={!app || !!pending} onClick={refreshView}>
                 <FiCamera /> Refresh view

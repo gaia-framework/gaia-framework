@@ -27,13 +27,15 @@ verify() {
     done
 }
 install_version() {
-    sudo -n /usr/sbin/installer -pkg "$work/$1.pkg" -target /
-    verify "$1"
-    echo "PASS installed app and receipt $1"
+    local version="$1"
+    sudo -n /usr/sbin/installer -pkg "$work/$version.pkg" -target /
+    verify "$version"
+    echo "PASS installed app and receipt $version"
 }
 remove_version() {
-    verify "$1"
-    sudo -n mv "$app" "$work/$2.app"
+    local version="$1" backup="$2"
+    verify "$version"
+    sudo -n mv "$app" "$work/$backup.app"
     sudo -n pkgutil --forget "$receipt"
     [[ ! -e "$app" && ! -L "$app" ]]
     if pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then exit 1; fi

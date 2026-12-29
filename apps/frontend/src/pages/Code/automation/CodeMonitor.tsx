@@ -6,7 +6,13 @@ import { monitorPlan, type MonitorSource } from './codeAutomation';
 
 type Action = 'watch' | 'draft';
 
-export function CodeMonitor({ source, caps }: { source: MonitorSource; caps: CodeCapabilities }) {
+function alertDescription(source: MonitorSource) {
+  return 'routineId' in source
+    ? 'Check the latest run of this routine version every 5 minutes. Alert once if it fails or is blocked.'
+    : 'Check this commit every 5 minutes. Alert once if CI fails.';
+}
+
+export function CodeMonitor({ source, caps }: Readonly<{ source: MonitorSource; caps: CodeCapabilities }>) {
   const { watchersService, workflowsService } = useServices();
   const [pending, setPending] = useState<Action>();
   const [watch, setWatch] = useState('');
@@ -24,7 +30,7 @@ export function CodeMonitor({ source, caps }: { source: MonitorSource; caps: Cod
       const key = (tickets.current[action] ??= crypto.randomUUID());
       const options = { headers: { 'Idempotency-Key': key } };
       if (action === 'watch') {
-        const existing = (await watchersService.list()).find(matches);
+        const existing = (await watchersService.list()).some(matches);
         if (!existing) await watchersService.create(watcher, options);
         setWatch(existing ? 'An alert is already active.' : 'Alert enabled.');
       } else {
@@ -44,17 +50,14 @@ export function CodeMonitor({ source, caps }: { source: MonitorSource; caps: Cod
   }
   const { statusAlerts: alerts, statusWorkflows: workflows } = caps;
   if (!caps.statusTools || (!alerts && !workflows)) return null;
+  const singleLabel = alerts ? 'Failure alert' : 'Workflow draft';
   return (
     <details className="gc-integrations">
-      <summary>
-        {alerts && workflows ? 'Alerts and workflows' : alerts ? 'Failure alert' : 'Workflow draft'}
-      </summary>
+      <summary>{alerts && workflows ? 'Alerts and workflows' : singleLabel}</summary>
       <p>
-        {!alerts
-          ? 'Save a read-only status check with a notification when attention is needed.'
-          : 'routineId' in source
-            ? 'Check the latest run of this routine version every 5 minutes. Alert once if it fails or is blocked.'
-            : 'Check this commit every 5 minutes. Alert once if CI fails.'}
+        {alerts
+          ? alertDescription(source)
+          : 'Save a read-only status check with a notification when attention is needed.'}
       </p>
       <div className="gc-bar justify-content-start gap-2">
         {alerts && !watch && (
@@ -68,19 +71,19 @@ export function CodeMonitor({ source, caps }: { source: MonitorSource; caps: Cod
           </button>
         )}
       </div>
-      <div role="status">
+      <output className="d-block">
         {watch && (
-          <div>
+          <span className="d-block">
             {watch} <Link to="/watchers">Manage alerts</Link>
-          </div>
+          </span>
         )}
         {draft && (
-          <div>
+          <span className="d-block">
             Draft saved. <Link to={'/workflows/' + encodeURIComponent(draft)}>Review workflow</Link>
-          </div>
+          </span>
         )}
         {error}
-      </div>
+      </output>
       {workflows && <small>Drafts stay inactive until you publish and run them.</small>}
     </details>
   );

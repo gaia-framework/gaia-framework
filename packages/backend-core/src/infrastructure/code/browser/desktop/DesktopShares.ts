@@ -140,25 +140,29 @@ export class DesktopShares {
   }
 
   async poll(input: unknown) {
-    const parsed = desktopBridgeRequest.safeParse(input);
-    requireCode(parsed.success, 'Invalid share.', 403);
-    const { host: name, body: payload, signature } = parsed.data;
-    const configured = this.grants().flatMap((g) =>
-      (g.browser?.chrome ?? []).filter(
-        (c) => g.interactive === true && c.id === name && g.users.includes(c.owner),
-      ),
-    );
-    requireCode(configured.length === 1, 'Unknown host.', 403);
-    const connection = configured[0];
-    const key = await readFile(connection.keyFile);
-    const mac = Buffer.from(signature, 'hex');
-    requireCode(
-      key.length === 32 &&
-        mac.length === 32 &&
-        timingSafeEqual(mac, authenticate(key, 'request/' + name + '/' + payload)),
-      'Untrusted host.',
-      403,
-    );
+    const authenticateHost = async () => {
+      const parsed = desktopBridgeRequest.safeParse(input);
+      requireCode(parsed.success, 'Invalid share.', 403);
+      const { host: name, body: payload, signature } = parsed.data;
+      const configured = this.grants().flatMap((g) =>
+        (g.browser?.chrome ?? []).filter(
+          (c) => g.interactive === true && c.id === name && g.users.includes(c.owner),
+        ),
+      );
+      requireCode(configured.length === 1, 'Unknown host.', 403);
+      const connection = configured[0];
+      const key = await readFile(connection.keyFile);
+      const mac = Buffer.from(signature, 'hex');
+      requireCode(
+        key.length === 32 &&
+          mac.length === 32 &&
+          timingSafeEqual(mac, authenticate(key, 'request/' + name + '/' + payload)),
+        'Untrusted host.',
+        403,
+      );
+      return { name, connection, key, payload };
+    };
+    const { name, connection, key, payload } = await authenticateHost();
 
     const {
       id,
@@ -186,90 +190,97 @@ export class DesktopShares {
       403,
     );
     if (listen === true) {
-      requireCode(
-        connection.allowTaskRequests === true && !origin && !reply && !end,
-        'Chat connection disabled.',
-        403,
-      );
-      if (result) {
+      const pollChat = () => {
         requireCode(
-          connection.allowSelectedHttps === true &&
-            Array.isArray(result.items) &&
-            result.items.every(
-              (item: TabInfo) =>
-                item &&
-                typeof item.id === 'string' &&
-                /^[a-f0-9-]{36}$/.test(item.id) &&
-                typeof item.site === 'string' &&
-                permits(connection, item.site) &&
-                typeof item.title === 'string' &&
-                item.title.length <= 120,
-            ),
-          'Invalid Chrome directory.',
+          connection.allowTaskRequests === true && !origin && !reply && !end,
+          'Chat connection disabled.',
           403,
         );
-        result.items = result.items.map(({ id, title, site }: TabInfo) => ({ id, title, site }));
-      }
-      requireCode(
-        pending === undefined || (typeof pending === 'string' && !result && !failed),
-        'Invalid Chrome approval.',
-        403,
-      );
-      const lookup =
-        pending === undefined
-          ? this.chat.check(name, { failed, ambiguous: ambiguous === true, denied: denied === true, result })
-          : undefined;
-      const body = JSON.stringify({
-        id,
-        sequence,
-        waiting: pending === undefined ? undefined : this.chat.waiting(name, pending, id, sequence),
-        lookup: lookup && {
-          ...lookup,
-          origins: connection.origins,
-          allowSelectedHttps: connection.allowSelectedHttps === true,
-        },
-      });
-      return { body, signature: authenticate(key, 'response/' + name + '/' + body).toString('hex') };
+        if (result) {
+          requireCode(
+            connection.allowSelectedHttps === true &&
+              Array.isArray(result.items) &&
+              result.items.every(
+                (item: TabInfo) =>
+                  item &&
+                  typeof item.id === 'string' &&
+                  /^[a-f0-9-]{36}$/.test(item.id) &&
+                  typeof item.site === 'string' &&
+                  permits(connection, item.site) &&
+                  typeof item.title === 'string' &&
+                  item.title.length <= 120,
+              ),
+            'Invalid Chrome directory.',
+            403,
+          );
+          result.items = result.items.map(({ id, title, site }: TabInfo) => ({ id, title, site }));
+        }
+        requireCode(
+          pending === undefined || (typeof pending === 'string' && !result && !failed),
+          'Invalid Chrome approval.',
+          403,
+        );
+        const lookup =
+          pending === undefined
+            ? this.chat.check(name, { failed, ambiguous: ambiguous === true, denied: denied === true, result })
+            : undefined;
+        const body = JSON.stringify({
+          id,
+          sequence,
+          waiting: pending === undefined ? undefined : this.chat.waiting(name, pending, id, sequence),
+          lookup: lookup && {
+            ...lookup,
+            origins: connection.origins,
+            allowSelectedHttps: connection.allowSelectedHttps === true,
+          },
+        });
+        return { body, signature: authenticate(key, 'response/' + name + '/' + body).toString('hex') };
+      };
+      return pollChat();
     }
     requireCode(typeof origin === 'string' && permits(connection, origin), 'Invalid share.', 403);
     for (const [id, expiry] of this.retired) {
       if (expiry < Date.now()) this.retired.delete(id);
     }
     requireCode(!this.retired.has(id), 'Closed desktop share.', 409);
-    let share = this.live.get(name);
-    // The signed first packet can replace a stale process after Chrome
-    // closes its native port without waiting for a final HTTP round trip.
-    if (
-      share &&
-      sequence === 1 &&
-      !end &&
-      id !== share.id &&
-      (share.ending || Date.now() - share.seen > 10_000)
-    ) {
-      this.remove(name);
-      share = undefined;
-    }
-    if (!share && sequence === 1 && !end) {
-      if (request !== undefined) {
-        requireCode(
-          connection.allowTaskRequests === true && typeof request === 'string',
-          'Not available.',
-          403,
-        );
-        this.chat.accept(name, request);
+    const activeShare = () => {
+      let share = this.live.get(name);
+      // The signed first packet can replace a stale process after Chrome
+      // closes its native port without waiting for a final HTTP round trip.
+      if (
+        share &&
+        sequence === 1 &&
+        !end &&
+        id !== share.id &&
+        (share.ending || Date.now() - share.seen > 10_000)
+      ) {
+        this.remove(name);
+        share = undefined;
       }
-      share = {
-        request,
-        id,
-        origin,
-        seen: Date.now(),
-        sequence: 0,
-        expires: setTimeout(() => this.remove(name), 65000).unref(),
-      };
-      this.live.set(name, share);
-    }
+      if (!share && sequence === 1 && !end) {
+        if (request !== undefined) {
+          requireCode(
+            connection.allowTaskRequests === true && typeof request === 'string',
+            'Not available.',
+            403,
+          );
+          this.chat.accept(name, request);
+        }
+        share = {
+          request,
+          id,
+          origin,
+          seen: Date.now(),
+          sequence: 0,
+          expires: setTimeout(() => this.remove(name), 65000).unref(),
+        };
+        this.live.set(name, share);
+      }
+      return share;
+    };
+    const share = activeShare();
     requireCode(
-      share && share.id === id && share.origin === origin && sequence > share.sequence,
+      share?.id === id && share.origin === origin && sequence > share.sequence,
       'Desktop sharing expired.',
       409,
     );
@@ -353,7 +364,7 @@ export class DesktopShares {
               '. Select each tab in Chrome before opening. Stop sharing in Chrome at any time.',
           },
           agent: grant.agentDebug === true,
-          open: async () => {
+          open: () => {
             requireCode(
               !share.task && this.live.get(connection.id) === share && !share.ending,
               'Tab unavailable.',
@@ -361,7 +372,7 @@ export class DesktopShares {
             );
             share.task = task.id;
             share.controller = 'human';
-            return this.driver(connection, share);
+            return Promise.resolve(this.driver(connection, share));
           },
         },
       ];

@@ -24,11 +24,11 @@ if (
   existsSync(output) ||
   !['phone', 'tablet'].includes(layout)
 )
-  throw Error('Usage: node capture.ts trusted.html new.png [phone|tablet]');
+  throw new Error('Usage: node capture.ts trusted.html new.png [phone|tablet]');
 const info = lstatSync(source);
-if (!info.isFile() || info.size > 256 * 1024) throw Error('Expected a static HTML file up to 256 KiB.');
+if (!info.isFile() || info.size > 256 * 1024) throw new Error('Expected a static HTML file up to 256 KiB.');
 const html = readFileSync(source);
-if (!process.env.ANDROID_HOME || !process.env.JAVA_HOME) throw Error('Set ANDROID_HOME and JAVA_HOME.');
+if (!process.env.ANDROID_HOME || !process.env.JAVA_HOME) throw new Error('Set ANDROID_HOME and JAVA_HOME.');
 const sdk = resolve(process.env.ANDROID_HOME),
   jdk = resolve(process.env.JAVA_HOME);
 const tmp = mkdtempSync(
@@ -55,7 +55,7 @@ let emulator;
 let shutdownPending = false;
 try {
   if (!existsSync(join(sdk, image, 'system.img')))
-    throw Error('Install the API 37.0 Google Play x86_64 image.');
+    throw new Error('Install the API 37.0 Google Play x86_64 image.');
   mkdirSync(join(tmp, 'assets'));
   writeFileSync(join(tmp, 'assets/preview.html'), html);
   run(bin('javac'), [
@@ -156,12 +156,12 @@ try {
       '',
     ].join('\n'),
   );
-  if (!existsSync(exe(join(sdk, 'emulator/emulator')))) throw Error('Install Android Emulator');
+  if (!existsSync(exe(join(sdk, 'emulator/emulator')))) throw new Error('Install Android Emulator');
   const devices = run(adb, ['devices']).toString();
   const port = Array.from({ length: 20 }, (_, i) => 5560 + i * 2).find(
     (p) => !devices.includes('emulator-' + p),
   );
-  if (!port) throw Error('No emulator port available');
+  if (!port) throw new Error('No emulator port available');
   const device = (...args: string[]) => run(adb, ['-s', 'emulator-' + port, ...args]);
   emulator = spawn(
     exe(join(sdk, 'emulator/emulator')),
@@ -207,7 +207,7 @@ try {
   try {
     let booted = false;
     for (let n = 0; n < 220; n++) {
-      if (emulator.exitCode !== null) throw Error('Temporary emulator exited');
+      if (emulator.exitCode !== null) throw new Error('Temporary emulator exited');
       try {
         if (device('shell', 'getprop', 'sys.boot_completed').toString().trim() === '1') {
           booted = true;
@@ -216,7 +216,7 @@ try {
       } catch {}
       await pause(1000);
     }
-    if (!booted || !isOurs()) throw Error('Temporary emulator unavailable');
+    if (!booted || !isOurs()) throw new Error('Temporary emulator unavailable');
     device('install', join(tmp, 'preview.apk'));
     device('shell', 'am', 'start', '-W', '-n', packageId + '/.Preview');
     for (let n = 0; n < 60; n++) {
@@ -241,7 +241,7 @@ try {
       );
       break;
     }
-    if (!existsSync(target)) throw Error('WebView did not produce a capture');
+    if (!existsSync(target)) throw new Error('WebView did not produce a capture');
   } finally {
     if (isOurs()) device('emu', 'kill');
     else if (emulator.exitCode === null) emulator.kill();

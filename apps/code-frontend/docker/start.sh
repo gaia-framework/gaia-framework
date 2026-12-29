@@ -5,7 +5,8 @@ umask 077
 # Parse only origins, never arbitrary upstream URLs. The result is inserted
 # into NGINX directives and, for the Assistant, a public JSON response.
 validated_origin() {
-  LC_ALL=C awk -v name="$1" '
+  setting=$1
+  LC_ALL=C awk -v name="$setting" '
     function valid_ipv6(address, groups, n, i, used) {
       if (address ~ /:::|::.*::|^:[^:]|[^:]:$/) return 0
       n = split(address, groups, ":")
@@ -50,7 +51,7 @@ validated_origin() {
       print value
     }
   ' || {
-    echo "Invalid $1. Supply an HTTP(S) origin without credentials, path or query. Assistant HTTP requires loopback." >&2
+    echo "Invalid $setting. Supply an HTTP(S) origin without credentials, path or query. Assistant HTTP requires loopback." >&2
     return 1
   }
 }

@@ -6,12 +6,12 @@ import {
   Checks,
   ContextMeter,
   TaskRequests,
+  occurrenceKeys,
   useCodeReasoning,
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './access/AuthorizeCode';
 import { Sessions } from './navigation/Sessions';
-import type { Organization } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
@@ -20,8 +20,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeCapabilities,
   CodeClient,
+  CodeRoutine,
   CodeSession,
   CodeSummary,
+  Organization,
 } from '@gaia-framework/code-preview-client';
 import { Button, Form, Alert } from 'react-bootstrap';
 import { FiArrowUp, FiCode, FiGitBranch, FiLock, FiPlay, FiSquare } from 'react-icons/fi';
@@ -37,6 +39,9 @@ export default function CodePage() {
   const { codeService } = useServices();
   const { theme } = useTheme();
   const { caps, loading, failed, message, retry } = useCodeAccess();
+  const unavailable = failed
+    ? 'Couldn’t reach GAIA Code. Retrying…'
+    : message ?? 'Code sessions are unavailable for this account.';
   return (
     <main className="workspace-page-scroll code-page" data-bs-theme={theme}>
       <div className="workspace-page-body">
@@ -56,24 +61,16 @@ export default function CodePage() {
             caps={caps}
           />
         ) : (
-          <div role="status">
-            {loading ? (
-              <p>Checking repository access…</p>
-            ) : (
-              <>
-                <p>
-                  {failed
-                    ? 'Couldn’t reach GAIA Code. Retrying…'
-                    : message ?? 'Code sessions are unavailable for this account.'}
-                </p>
-                {env.CODE_PREVIEW && (
-                  <Button variant="outline-secondary" onClick={retry}>
-                    Check again
-                  </Button>
-                )}
-              </>
+          <>
+            <p>
+              <output>{loading ? 'Checking repository access…' : unavailable}</output>
+            </p>
+            {!loading && env.CODE_PREVIEW && (
+              <Button variant="outline-secondary" onClick={retry}>
+                Check again
+              </Button>
             )}
-          </div>
+          </>
         )}
       </div>
     </main>
@@ -82,6 +79,264 @@ export default function CodePage() {
 
 function active(state: string) {
   return ['running', 'queued', 'stopping'].includes(state);
+}
+
+function compactionLabel(state: string) {
+  if (state === 'compacting') return 'Compacting context…';
+  return state === 'compacted' ? 'Context automatically compacted' : 'Context compaction was interrupted';
+}
+
+function SessionDetails({ selected, api, caps, origin, onUpdate }: Readonly<{
+  selected: CodeSession;
+  api: CodeClient;
+  caps: CodeCapabilities;
+  origin?: string;
+  onUpdate: (value?: CodeSession) => void;
+}>) {
+  const link = codeLink(env.CODE_ORIGIN, selected.id);
+  const commentKey = occurrenceKeys();
+  const checkKey = occurrenceKeys();
+  return (
+    <>
+      <div className="d-flex align-items-start flex-wrap gap-2 mb-2 code-details-heading">
+        <h2 className="h5 flex-grow-1 m-0">{selected.title}</h2>
+        {link && (
+          <a
+            className="btn btn-sm btn-outline-secondary"
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open in GAIA Code
+          </a>
+        )}
+      </div>
+      <p className="session-location">
+        {selected.repository} / {selected.branch} · {selected.host}
+      </p>
+      <output className="d-block mb-3">
+        {selected.state}{!selected.history?.length && ' · ' + selected.model}
+      </output>
+      {selected.compaction && !selected.history?.some((turn) =>
+        turn.activity?.entries.some((entry) => entry.kind === 'compaction' && entry.at === selected.compaction?.at)
+      ) && (
+        <output className="small text-body-secondary">
+          {compactionLabel(selected.compaction.state)}
+        </output>
+      )}
+      <TaskRequests
+        key={selected.id}
+        id={selected.id}
+        api={api}
+        approval={caps.toolApprovals ? selected.approval : undefined}
+        question={caps.questions ? selected.question : undefined}
+        refresh={() => onUpdate()}
+      />
+      {caps.ci && selected.github && selected.pushed && (
+        <Checks key={selected.id + selected.pushed} api={api} session={selected} />
+      )}
+      {!origin && caps.statusTools && caps.ci && selected.github && selected.pushed && (
+        <CodeMonitor
+          caps={caps}
+          key={selected.id + selected.pushed}
+          source={{ sessionId: selected.id, publishedSha: selected.pushed }}
+        />
+      )}
+      <CodeHistory key={selected.id} selected={selected} api={api} />
+      {selected.message && selected.message !== selected.history?.at(-1)?.summary &&
+        selected.history?.at(-1)?.activity?.status !== 'running' && <p>{selected.message}</p>}
+      {selected.queuedPrompt && (
+        <Alert variant="info">
+          Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
+        </Alert>
+      )}
+      {selected.review && (
+        <>
+          <ReviewDiff
+            key={selected.id + ':' + selected.version}
+            session={selected}
+            api={api}
+            enabled={caps.reviewScopes}
+          />
+          {selected.comments?.map((c) => (
+            <blockquote
+              key={commentKey([c.revision, c.path, c.line, c.body].join(':'))}
+              className="border-start ps-3"
+            >
+              <strong>
+                {c.path}
+                {c.line ? ' · Line ' + c.line : ''}
+              </strong>
+              <p>{c.body}</p>
+              <small>
+                {c.revision === selected.review?.revision ? 'Current revision' : 'Earlier revision'}
+              </small>
+            </blockquote>
+          ))}
+          {selected.review.checks.map((check) => (
+            <details key={checkKey(check.name)}>
+              <summary>
+                {check.name} · {check.status}
+              </summary>
+              <pre>{check.output}</pre>
+            </details>
+          ))}
+        </>
+      )}
+      <ReviewActions
+        key={selected.id}
+        api={api}
+        caps={caps}
+        session={selected}
+        onUpdate={onUpdate}
+      />
+    </>
+  );
+}
+
+function useTurnOptions(caps: CodeCapabilities, selected?: CodeSession, selection?: string, model?: string) {
+  const [choice, setChoice] = useState<{ id: string; model: string }>();
+  const override =
+    selected && caps.turnModels && choice?.id === selected.id && caps.models?.includes(choice.model)
+      ? choice.model
+      : undefined;
+  const turnModel = override ?? selected?.model ?? model ?? caps.models?.[0] ?? '';
+  const reasoning = useCodeReasoning(caps, turnModel, selected);
+  const settings = reasoning.requested === undefined ? {} : { reasoningEffort: reasoning.requested };
+  const lastTurn = selected?.history?.at(-1);
+  const usage = turnModel === (lastTurn?.model ?? selected?.model) ? lastTurn?.activity?.context : undefined;
+  const showModel = (!selection || (selected && caps.turnModels)) && (caps.models?.length ?? 0) > 1;
+  return { override, settings, usage, showModel, turnModel, reasoning, setChoice };
+}
+
+function TargetField({ caps, target, busy, setTarget }: Readonly<{
+  caps: CodeCapabilities;
+  target: string;
+  busy: boolean;
+  setTarget: (id: string) => void;
+}>) {
+  const destination = caps.targets.find((item) => item.id === target);
+  return (
+    <div className="code-target-field">
+      <Form.Label htmlFor="code-target" className="mb-0">
+        Repository and host
+      </Form.Label>
+      <Form.Select
+        id="code-target"
+        value={target}
+        onChange={(e) => setTarget(e.target.value)}
+        disabled={busy}
+        aria-label="Repository"
+        title={
+          destination
+            ? [destination.name, destination.host, destination.branch].join(' · ')
+            : undefined
+        }
+        aria-describedby={destination ? 'code-destination' : undefined}
+      >
+        {!target && (
+          <option value="" disabled>
+            Choose a repository and host
+          </option>
+        )}
+        {caps.targets.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name} · {item.host}
+            {caps.targets.some(
+              (other) =>
+                other.id !== item.id && other.host === item.host && other.name === item.name,
+            )
+              ? ' / ' + item.branch
+              : ''}
+          </option>
+        ))}
+      </Form.Select>
+      {destination && (
+        <output id="code-destination" className="code-destination">
+          <FiGitBranch aria-hidden="true" /> Base branch <strong>{destination.branch}</strong>
+        </output>
+      )}
+    </div>
+  );
+}
+
+function TaskInput({ draft, singleForm, selection, queueable, busy, prompt, setPrompt }: Readonly<{
+  draft: boolean;
+  singleForm: boolean;
+  selection?: string;
+  queueable: boolean;
+  busy: boolean;
+  prompt: string;
+  setPrompt: (text: string) => void;
+}>) {
+  const rows = singleForm ? 7 : 3;
+  const placeholder = selection
+    ? 'Ask for another change or a check…'
+    : 'Describe what you want to change, investigate or test…';
+  return (
+    <>
+      <Form.Label htmlFor="code-request" className="mt-2 mb-0">
+        {selection ? 'Follow-up' : 'Task'}
+      </Form.Label>
+      <Form.Control
+        as="textarea"
+        rows={draft ? 8 : rows}
+        placeholder={queueable ? 'Queue a follow-up…' : placeholder}
+        id="code-request"
+        value={prompt}
+        disabled={busy}
+        onChange={(e) => setPrompt(e.target.value)}
+        maxLength={4000}
+      />
+    </>
+  );
+}
+
+function SubmitTask({ selection, queueable, origin, disabled }: Readonly<{
+  selection?: string;
+  queueable: boolean;
+  origin?: string;
+  disabled: boolean;
+}>) {
+  const followUp = selection && !queueable;
+  return (
+    <Button
+      type="submit"
+      className={followUp ? 'code-round-action' : undefined}
+      title={followUp ? 'Send follow-up' : undefined}
+      disabled={disabled}
+    >
+      {origin && !selection && <FiPlay aria-hidden="true" />}
+      {queueable && 'Queue follow-up'}
+      {followUp && (
+        <>
+          <FiArrowUp aria-hidden="true" />
+          <span className="visually-hidden">Send follow-up</span>
+        </>
+      )}
+      {!selection && 'Start task'}
+    </Button>
+  );
+}
+
+function useTaskInputs(caps: CodeCapabilities, draft?: CodeDraft, initial?: string, manual?: CodeInput) {
+  const input = draft ?? (initial ? undefined : manual);
+  const [prompt, setPrompt] = useState(input?.task ?? '');
+  const [model, setModel] = useState(
+    input?.model && caps.models?.includes(input.model) ? input.model : caps.model,
+  );
+  const [target, setTarget] = useState(
+    input ? (caps.targets.find((item) => item.id === input.targetId)?.id ?? '') : (caps.targets[0]?.id ?? ''),
+  );
+  return { prompt, setPrompt, model, setModel, target, setTarget };
+}
+
+function taskAvailability(caps: CodeCapabilities, target: string, selection?: string, selected?: CodeSession) {
+  const queueable = selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
+  const canContinue = queueable || !!(selected && ['review', 'failed', 'stopped'].includes(selected.state));
+  const canSend = selection ? canContinue : caps.canCreate && !!target;
+  const canStop = !!selected && ['queued', 'running'].includes(selected.state);
+  return { queueable, canContinue, canSend, canStop };
 }
 
 export function SessionManager({
@@ -96,7 +351,7 @@ export function SessionManager({
   onManualChange,
   request,
   onSelection,
-}: {
+}: Readonly<{
   api: CodeClient;
   caps: CodeCapabilities;
   initial?: string;
@@ -108,21 +363,14 @@ export function SessionManager({
   onManualChange?: (value?: CodeInput) => void;
   request?: { current: CodeRequest | null };
   onSelection?: (id?: string) => void;
-}) {
-  const [routines, showRoutines] = useState(false);
+}>) {
+  const [routines, setRoutines] = useState(false);
   const [org, setOrg] = useState<Organization>();
   const [list, setList] = useState<CodeSummary[]>([]);
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
   const [pendingDraft, setPendingDraft] = useState(draft);
-  const input = draft ?? (initial ? undefined : manual);
-  const [prompt, setPrompt] = useState(input?.task ?? '');
-  const [model, setModel] = useState(
-    input?.model && caps.models?.includes(input.model) ? input.model : caps.model,
-  );
-  const [target, setTarget] = useState(
-    input ? (caps.targets.find((item) => item.id === input.targetId)?.id ?? '') : (caps.targets[0]?.id ?? ''),
-  );
+  const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(caps, draft, initial, manual);
   // Preserve edits while the sheet is closed without putting source text in browser storage.
   useEffect(() => {
     if (pendingDraft) onDraftChange?.({ id: pendingDraft.id, task: prompt, targetId: target, model });
@@ -208,7 +456,7 @@ export function SessionManager({
     if (id && id === selection) return;
     latest.current = undefined;
     setDetail(undefined);
-    choose(undefined);
+    setChoice(undefined);
     setSelection(id);
     onSelection?.(id);
     onManualChange?.();
@@ -218,7 +466,6 @@ export function SessionManager({
     operation.current = null;
   }
   const selected = !connection && selection && detail?.id === selection ? detail : undefined;
-  const link = selected && codeLink(env.CODE_ORIGIN, selected.id);
   const watching = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
   useEffect(() => {
     if (!watching) return;
@@ -235,57 +482,40 @@ export function SessionManager({
     else url.searchParams.delete('session');
     history.replaceState(history.state, '', url);
   }, [origin, selection]);
-  const [choice, choose] = useState<{ id: string; model: string }>();
-  const override =
-    selected && caps.turnModels && choice?.id === selected.id && caps.models?.includes(choice.model)
-      ? choice.model
-      : undefined;
-  const destination = !selection && caps.targets.find((item) => item.id === target);
-  const turnModel = override ?? selected?.model ?? model ?? caps.models?.[0] ?? '';
-  const reasoning = useCodeReasoning(caps, turnModel, selected);
-  const settings = reasoning.requested === undefined ? {} : { reasoningEffort: reasoning.requested };
-  const lastTurn = selected?.history?.at(-1);
-  const usage = turnModel === (lastTurn?.model ?? selected?.model) ? lastTurn?.activity?.context : undefined;
-  const showModel = (!selection || (selected && caps.turnModels)) && (caps.models?.length ?? 0) > 1;
-  const singleForm = pendingDraft || (origin && caps.canCreate && !list.length && !selection && !connection);
-  const queueable = selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
-  const canContinue = queueable || (selected && ['review', 'failed', 'stopped'].includes(selected.state));
-  async function submit(stop = false) {
-    if (sending.current || (selection && !selected)) return;
-    if (stop && (!selected || !['queued', 'running'].includes(selected.state))) return;
-    if (!stop && (!prompt.trim() || (selected ? !canContinue : !caps.canCreate || !target))) return;
+  const { override, settings, usage, showModel, turnModel, reasoning, setChoice } =
+    useTurnOptions(caps, selected, selection, model);
+  const singleForm = !!pendingDraft || !!(origin && caps.canCreate && !list.length && !selection && !connection);
+  const { queueable, canContinue, canSend, canStop } = taskAvailability(caps, target, selection, selected);
+
+  function dispatch(requestId: string, stop: boolean) {
+    const text = prompt.trim();
+    if (!selected)
+      return api.create({ requestId, targetId: target, model, ...settings, prompt: text, origin });
+    const { id, version, attempt } = selected;
+    if (stop) return api.stop(id, { requestId, version, attempt });
+    const turn = { requestId, version, model: override, ...settings, prompt: text };
+    if (queueable && attempt) return api.queue(id, { ...turn, attempt });
+    return api.turn(id, turn);
+  }
+
+  function requestFor(stop: boolean) {
     const key = JSON.stringify([selection, selected?.version, target, model, override, settings, prompt, stop]);
-    if (operation.current?.key !== key)
-      operation.current = {
-        key,
-        requestId: pendingDraft && !selection ? 'draft-' + pendingDraft.id : crypto.randomUUID(),
-      };
-    const { requestId } = operation.current;
+    if (operation.current?.key !== key) {
+      const requestId = pendingDraft && !selection ? 'draft-' + pendingDraft.id : crypto.randomUUID();
+      operation.current = { key, requestId };
+    }
+    return operation.current.requestId;
+  }
+
+  async function submit(stop = false) {
+    if (sending.current || (stop ? !canStop : !canSend || !prompt.trim())) return;
+    const requestId = requestFor(stop);
     sending.current = true;
     setBusy(true);
     setNotice('');
     try {
-      const value = selected
-        ? await (stop
-            ? api.stop(selected.id, { requestId, version: selected.version, attempt: selected.attempt })
-            : queueable
-              ? api.queue(selected.id, {
-                  requestId,
-                  version: selected.version,
-                  attempt: selected.attempt!,
-                  model: override,
-                  ...settings,
-                  prompt: prompt.trim(),
-                })
-              : api.turn(selected.id, {
-                  requestId,
-                  model: override,
-                  ...settings,
-                  version: selected.version,
-                  prompt: prompt.trim(),
-                }))
-        : await api.create({ requestId, targetId: target, model, ...settings, prompt: prompt.trim(), origin });
-      choose(undefined);
+      const value = await dispatch(requestId, stop);
+      setChoice(undefined);
       if (pendingDraft && !selected) {
         onSubmitted?.(pendingDraft.id);
         setPendingDraft(undefined);
@@ -308,6 +538,17 @@ export function SessionManager({
       setReload((n) => n + 1);
     }
   }
+  const renderMonitor = useCallback(
+    (routine: CodeRoutine) => (
+      <CodeMonitor
+        caps={caps}
+        key={routine.id + routine.revision}
+        source={{ routineId: routine.id, revision: routine.revision }}
+      />
+    ),
+    [caps],
+  );
+
   return (
     <>
       {connection && (
@@ -319,21 +560,11 @@ export function SessionManager({
       {caps.routines && routines && (
         <Routines
           api={api}
-          integrations={
-            origin
-              ? undefined
-              : (r) => (
-                  <CodeMonitor
-                    caps={caps}
-                    key={r.id + r.revision}
-                    source={{ routineId: r.id, revision: r.revision }}
-                  />
-                )
-          }
+          integrations={origin ? undefined : renderMonitor}
           capabilities={caps}
-          onClose={() => showRoutines(false)}
+          onClose={() => setRoutines(false)}
           onStarted={(row) => {
-            showRoutines(false);
+            setRoutines(false);
             select(row.id);
             receive(row);
             setReload((n) => n + 1);
@@ -349,7 +580,7 @@ export function SessionManager({
                 <Button
                   variant="outline-secondary"
                   disabled={busy || !!prompt.trim()}
-                  onClick={() => showRoutines(true)}
+                  onClick={() => setRoutines(true)}
                 >
                   Routines
                 </Button>
@@ -376,103 +607,17 @@ export function SessionManager({
         <section aria-label="Task details">
           {selected && (
             <>
-              <div className="d-flex align-items-start flex-wrap gap-2 mb-2 code-details-heading">
-                <h2 className="h5 flex-grow-1 m-0">{selected.title}</h2>
-                {link && (
-                  <a
-                    className="btn btn-sm btn-outline-secondary"
-                    href={link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open in GAIA Code
-                  </a>
-                )}
-              </div>
-              <p className="session-location">
-                {selected.repository} / {selected.branch} · {selected.host}
-              </p>
-              <p role="status">
-                {selected.state}{!selected.history?.length && ' · ' + selected.model}
-              </p>
-              {selected.compaction && !selected.history?.some((turn) =>
-                turn.activity?.entries.some((entry) => entry.kind === 'compaction' && entry.at === selected.compaction?.at)
-              ) && (
-                <p role="status" className="small text-body-secondary">
-                  {selected.compaction.state === 'compacting'
-                    ? 'Compacting context…'
-                    : selected.compaction.state === 'compacted'
-                      ? 'Context automatically compacted'
-                      : 'Context compaction was interrupted'}
-                </p>
-              )}
-              <TaskRequests
-                key={selected.id}
-                id={selected.id}
+              <SessionDetails
                 api={api}
-                approval={caps.toolApprovals ? selected.approval : undefined}
-                question={caps.questions ? selected.question : undefined}
-                refresh={() => setReload((n) => n + 1)}
-              />
-              {caps.ci && selected.github && selected.pushed && (
-                <Checks key={selected.id + selected.pushed} api={api} session={selected} />
-              )}
-              {!origin && caps.statusTools && caps.ci && selected.github && selected.pushed && (
-                <CodeMonitor
-                  caps={caps}
-                  key={selected.id + selected.pushed}
-                  source={{ sessionId: selected.id, publishedSha: selected.pushed }}
-                />
-              )}
-              <CodeHistory key={selected.id} selected={selected} api={api} />
-              {selected.message && selected.message !== selected.history?.at(-1)?.summary &&
-                selected.history?.at(-1)?.activity?.status !== 'running' && <p>{selected.message}</p>}
-              {selected.queuedPrompt && (
-                <Alert variant="info">
-                  Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
-                </Alert>
-              )}
-              {selected.review && (
-                <>
-                  <ReviewDiff
-                    key={selected.id + ':' + selected.version}
-                    session={selected}
-                    api={api}
-                    enabled={caps.reviewScopes}
-                  />
-                  {selected.comments?.map((c, i) => (
-                    <blockquote key={i} className="border-start ps-3">
-                      <strong>
-                        {c.path}
-                        {c.line ? ' · Line ' + c.line : ''}
-                      </strong>
-                      <p>{c.body}</p>
-                      <small>
-                        {c.revision === selected.review?.revision ? 'Current revision' : 'Earlier revision'}
-                      </small>
-                    </blockquote>
-                  ))}
-                  {selected.review.checks.map((check, i) => (
-                    <details key={i}>
-                      <summary>
-                        {check.name} · {check.status}
-                      </summary>
-                      <pre>{check.output}</pre>
-                    </details>
-                  ))}
-                </>
-              )}
-              <ReviewActions
-                key={selected.id}
-                api={api}
+                selected={selected}
                 caps={caps}
-                session={selected}
+                origin={origin}
                 onUpdate={(value) => {
                   if (value) receive(value);
                   setReload((n) => n + 1);
                 }}
               />
-              {['running', 'queued'].includes(selected.state) && (
+              {canStop && (
                 <Button
                   className="mt-3 code-round-action"
                   variant="danger"
@@ -487,7 +632,7 @@ export function SessionManager({
             </>
           )}
           {!selection && !caps.canCreate && <p>Choose a task to see its changes and checks.</p>}
-          {((!selection && caps.canCreate) || canContinue) && (
+          {(selection ? canContinue : caps.canCreate) && (
             <Form
               className="d-grid gap-2"
               onSubmit={(event) => {
@@ -503,46 +648,7 @@ export function SessionManager({
               )}
               <div className="code-target-fields">
                 {!selection && (
-                  <div className="code-target-field">
-                    <Form.Label htmlFor="code-target" className="mb-0">
-                      Repository and host
-                    </Form.Label>
-                    <Form.Select
-                      id="code-target"
-                      value={target}
-                      onChange={(e) => setTarget(e.target.value)}
-                      disabled={busy}
-                      aria-label="Repository"
-                      title={
-                        destination
-                          ? [destination.name, destination.host, destination.branch].join(' · ')
-                          : undefined
-                      }
-                      aria-describedby={destination ? 'code-destination' : undefined}
-                    >
-                      {!target && (
-                        <option value="" disabled>
-                          Choose a repository and host
-                        </option>
-                      )}
-                      {caps.targets.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} · {item.host}
-                          {caps.targets.some(
-                            (other) =>
-                              other.id !== item.id && other.host === item.host && other.name === item.name,
-                          )
-                            ? ' / ' + item.branch
-                            : ''}
-                        </option>
-                      ))}
-                    </Form.Select>
-                    {destination && (
-                      <small role="status" id="code-destination" className="code-destination">
-                        <FiGitBranch aria-hidden="true" /> Base branch <strong>{destination.branch}</strong>
-                      </small>
-                    )}
-                  </div>
+                  <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />
                 )}
                 {(showModel || reasoning.available) && (
                   <div className="code-turn-options">
@@ -552,30 +658,20 @@ export function SessionManager({
                       disabled={busy}
                       reasoning={reasoning}
                       onModel={(value) =>
-                        selected ? choose({ id: selected.id, model: value }) : setModel(value)
+                        selected ? setChoice({ id: selected.id, model: value }) : setModel(value)
                       }
                     />
                   </div>
                 )}
               </div>
-              <Form.Label htmlFor="code-request" className="mt-2 mb-0">
-                {selection ? 'Follow-up' : 'Task'}
-              </Form.Label>
-              <Form.Control
-                as="textarea"
-                rows={pendingDraft ? 8 : singleForm ? 7 : 3}
-                placeholder={
-                  queueable
-                    ? 'Queue a follow-up…'
-                    : selection
-                    ? 'Ask for another change or a check…'
-                    : 'Describe what you want to change, investigate or test…'
-                }
-                id="code-request"
-                value={prompt}
-                disabled={busy}
-                onChange={(e) => setPrompt(e.target.value)}
-                maxLength={4000}
+              <TaskInput
+                draft={!!pendingDraft}
+                singleForm={singleForm}
+                selection={selection}
+                queueable={queueable}
+                busy={busy}
+                prompt={prompt}
+                setPrompt={setPrompt}
               />
               <div className="code-submit">
                 <ContextMeter usage={usage} />
@@ -585,20 +681,12 @@ export function SessionManager({
                     Only task instructions are shared from this chat.
                   </span>
                 )}
-                <Button
-                  type="submit"
-                  className={selection && !queueable ? 'code-round-action' : undefined}
-                  title={selection && !queueable ? 'Send follow-up' : undefined}
-                  disabled={busy || !prompt.trim() || (!selection && !target)}
-                >
-                  {origin && !selection && <FiPlay aria-hidden="true" />}
-                  {queueable ? 'Queue follow-up' : selection ? (
-                    <>
-                      <FiArrowUp aria-hidden="true" />
-                      <span className="visually-hidden">Send follow-up</span>
-                    </>
-                  ) : 'Start task'}
-                </Button>
+                <SubmitTask
+                  selection={selection}
+                  queueable={queueable}
+                  origin={origin}
+                  disabled={busy || !prompt.trim() || !canSend}
+                />
               </div>
             </Form>
           )}

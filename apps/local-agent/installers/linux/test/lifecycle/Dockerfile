@@ -2,14 +2,15 @@ ARG GUEST_ARCH=amd64
 FROM --platform=linux/${GUEST_ARCH} debian:bookworm AS guest
 ARG GUEST_ARCH
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    systemd-sysv dbus-user-session linux-image-cloud-${GUEST_ARCH} initramfs-tools \
-    openssh-client git libpam-systemd libstdc++6 && apt-get clean
-RUN useradd -m -s /bin/bash --uid 1000 testuser
+    dbus-user-session git initramfs-tools libpam-systemd libstdc++6 \
+    "linux-image-cloud-${GUEST_ARCH}" openssh-client systemd-sysv \
+    && apt-get clean \
+    && useradd -m -s /bin/bash --uid 1000 testuser
 
 FROM debian:bookworm
 ARG GUEST_ARCH
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    qemu-system-x86 qemu-system-arm e2fsprogs && apt-get clean
+    e2fsprogs qemu-system-arm qemu-system-x86 && apt-get clean
 WORKDIR /work
 COPY prepare.sh boot.sh /usr/local/bin/
 RUN --mount=from=guest,target=/guest,rw \

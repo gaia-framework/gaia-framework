@@ -39,10 +39,11 @@ check_shadow_stack() {
 }
 
 matches_whpx_guest() {
+  local mode=$1
   [[ $(uname -m) == x86_64 ]] || return 1
 
   # An operator can confirm WHPX on the host if firmware overrides these identifiers.
-  [[ $1 == --confirmed-whpx ]] && return 0
+  [[ $mode == --confirmed-whpx ]] && return 0
   [[ $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) == QEMU &&
      $(systemd-detect-virt --vm) == microsoft ]]
 }

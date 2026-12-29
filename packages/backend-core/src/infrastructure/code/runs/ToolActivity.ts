@@ -11,15 +11,16 @@ import { allowedPath, type Check, type Task } from '../../../modules/code/domain
 import type { Journal } from '../../../modules/code/infrastructure/persistence/Journal.js';
 
 const detailLimit = 60000;
+const sensitiveField = /\b[\w-]{0,96}(?:token|secret|password|api[_-]?key|authorization)["']?/;
+const separator = String.raw`(?:[ \t]*[:=][ \t]*|[ \t]+)`;
+const sensitiveValue = /(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/;
+const secretAssignment = new RegExp('(' + sensitiveField.source + separator + ')' + sensitiveValue.source, 'gi');
 
 function visible(text: string) {
   return stripVTControlCharacters(text)
     .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [redacted]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[redacted]@')
-    .replace(
-      /(\b[\w-]{0,96}(?:token|secret|password|api[_-]?key|authorization)["']?(?:[ \t]*[:=][ \t]*|[ \t]+))(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
-      '$1[redacted]',
-    )
+    .replace(secretAssignment, '$1[redacted]')
     .replace(/\b(?:gc_|pair_|gh[pousr]_|github_pat_|sk-)[a-zA-Z0-9_-]{14,}/g, '[redacted]')
     .replace(
       /-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)/g,
@@ -64,7 +65,7 @@ export function editDetail(entry: ActivityEntry, before: string, after: string) 
 }
 
 export class ToolTrace {
-  private entry?: ActivityEntry;
+  private readonly entry?: ActivityEntry;
   private body?: ActivityDetail;
 
   constructor(
@@ -110,7 +111,10 @@ export class ToolTrace {
   finish(error: boolean, stopped: boolean) {
     const entry = this.entry;
     if (!entry?.id || !this.task.history.at(-1)?.activity?.entries.includes(entry)) return;
-    if (entry.state === 'running') entry.state = stopped ? 'stopped' : error ? 'failed' : 'completed';
+    if (entry.state === 'running') {
+      const result = error ? 'failed' : 'completed';
+      entry.state = stopped ? 'stopped' : result;
+    }
     entry.hasDetail = !!this.body;
     this.journal.save(this.task, [], false, this.body && { entry: entry.id, body: this.body });
   }

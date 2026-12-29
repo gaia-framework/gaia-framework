@@ -42,7 +42,6 @@ async function updateToolbar(enabled?: boolean) {
 toolbar.addEventListener('click', () => {
   void updateToolbar(!toolbarUncertain && toolbar.getAttribute('aria-checked') !== 'true');
 });
-void updateToolbar();
 
 function display(enabled: boolean, message = '', issue = false) {
   revocationPending = false;
@@ -215,7 +214,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 chrome.permissions.onRemoved.addListener(refresh);
 window.addEventListener('focus', refresh);
-void update(readSetting);
+document.addEventListener('DOMContentLoaded', () => {
+  void updateToolbar();
+  void update(readSetting);
+}, { once: true });
 
 copy.addEventListener('click', async () => {
   try {

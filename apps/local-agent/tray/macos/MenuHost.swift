@@ -47,7 +47,7 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    func applicationDidFinishLaunching(_: Notification) {
         guard geteuid() != 0, takeUserLock() else { NSApp.terminate(nil); return }
         if CommandLine.arguments.contains("--managed"), let team = AgentSigning.team() {
             let request: (@Sendable () -> Void)?
@@ -224,7 +224,9 @@ final class MenuHost: NSObject, NSApplicationDelegate {
                 staged = package
                 guard !quitting, process == nil, pendingRestart == nil, current.valid(at: Date()),
                       AgentSigning.trustedPackage(), installHold(current) == nil else { throw AgentUpdate.Issue.busy }
-                let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app")
+                // Never open a third-party application registered for packages.
+                let installer = URL(fileURLWithPath: NSOpenStepRootDirectory(), isDirectory: true)
+                    .appendingPathComponent("System/Library/CoreServices/Installer.app", isDirectory: true)
                 _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer, configuration: .init())
                 configuring = false
                 NSApp.terminate(nil)
@@ -412,7 +414,8 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         prompt.messageText = "Connect a registered device"
         prompt.informativeText = "Use the HTTPS server that issued the key. Saving a connection in Keychain lets this Mac reconnect when the menu opens."
         let server = NSTextField(string: "")
-        server.placeholderString = "https://gaia.example.com/api/v1"
+        let exampleHost = "gaia.example.com"
+        server.placeholderString = "https://\(exampleHost)\(DeviceConfiguration.apiPath)"
         let key = NSSecureTextField(string: "")
         key.placeholderString = "Device key"
         let remember = NSButton(checkboxWithTitle: "Save in Keychain and reconnect on open", target: nil, action: nil)
@@ -524,7 +527,8 @@ final class MenuHost: NSObject, NSApplicationDelegate {
                         : "Agent stopped. Check the connection before resuming."
                 }
                 if !quitting { reconnect?.pause() }
-                refresh(warning != nil ? "attention" : state == "disconnecting" ? "idle" : "stopped")
+                let finalState = state == "disconnecting" ? "idle" : "stopped"
+                refresh(warning != nil ? "attention" : finalState)
                 if quitting {
                     channel?.stop()
                     NSApp.reply(toApplicationShouldTerminate: true)
@@ -546,7 +550,7 @@ final class MenuHost: NSObject, NSApplicationDelegate {
 
     @objc private func quit() { NSApp.terminate(nil) }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         if configuring { return .terminateCancel }
         if pendingRestart != nil { cancelRestart() }
         if let process, process.isRunning {

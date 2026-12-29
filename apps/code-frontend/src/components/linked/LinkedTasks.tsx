@@ -1,4 +1,4 @@
-import { ModelPicker, useCodeReasoning, scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { occurrenceKeys, ModelPicker, useCodeReasoning, scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { CheckBatch } from '../review/CheckBatch';
 import { failuresFirst } from '../review/verification';
 import { useEffect, useRef, useState } from 'react';
@@ -32,25 +32,25 @@ const messages = {
   rejected: 'Request declined. Refresh to check the task.',
 };
 
-export default function LinkedTasks(props: Props) {
+export default function LinkedTasks(props: Readonly<Props>) {
   const { api, rows, current, close } = props;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [warning, warn] = useState('');
-  const [org, loaded] = useState<Organization | null>();
-  const [project, filter] = useState('');
-  const [ids, select] = useState([current, '']);
-  const [busy, busyState] = useState(false);
-  const [editing, edit] = useState(false);
+  const [warning, setWarning] = useState('');
+  const [org, setOrg] = useState<Organization | null>();
+  const [project, setProject] = useState('');
+  const [ids, setIds] = useState([current, '']);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
     let mounted = true;
     api.organization().then(
       (r) => {
-        if (mounted) loaded(r);
+        if (mounted) setOrg(r);
       },
       () => {
-        if (mounted) loaded(null);
+        if (mounted) setOrg(null);
       },
     );
     return () => {
@@ -83,9 +83,7 @@ export default function LinkedTasks(props: Props) {
         handoff instructions go to another task.
       </p>
       {!org ? (
-        <div role="status">
-          {org === null ? 'Projects unavailable. Reopen to retry.' : 'Loading projects…'}
-        </div>
+        <div><output>{org === null ? 'Projects unavailable. Reopen to retry.' : 'Loading projects…'}</output></div>
       ) : (
         <>
           {warning && <p role="alert">{warning}</p>}
@@ -94,8 +92,8 @@ export default function LinkedTasks(props: Props) {
               <button
                 disabled={busy || editing}
                 onClick={() => {
-                  filter('');
-                  select(org.linkedChecks!.map((item) => item.sessionId));
+                  setProject('');
+                  setIds(org.linkedChecks!.map((item) => item.sessionId));
                 }}
               >
                 Open last check pair
@@ -104,10 +102,10 @@ export default function LinkedTasks(props: Props) {
                 disabled={busy || editing}
                 onClick={async () => {
                   try {
-                    loaded(await api.organization({ action: 'unlinkChecks', version: org.version }));
-                    warn('');
+                    setOrg(await api.organization({ action: 'unlinkChecks', version: org.version }));
+                    setWarning('');
                   } catch {
-                    warn('Could not forget this pair. Reopen to refresh.');
+                    setWarning('Could not forget this pair. Reopen to refresh.');
                   }
                 }}
               >
@@ -116,13 +114,13 @@ export default function LinkedTasks(props: Props) {
             </div>
           )}
           <label>
-            Code project
+            Code project{' '}
             <select
               disabled={busy || editing}
               value={project}
               onChange={(e) => {
-                filter(e.target.value);
-                select(['', '']);
+                setProject(e.target.value);
+                setIds(['', '']);
               }}
             >
               <option value="">All active tasks</option>
@@ -142,46 +140,52 @@ export default function LinkedTasks(props: Props) {
               rows={choices}
               open={props.open}
               busy={busy || editing}
-              setBusy={busyState}
-              loaded={loaded}
+              setBusy={setBusy}
+              loaded={setOrg}
               refresh={props.refresh}
             />
           )}
           <div className="link-grid">
-            {ids.map((id, i) => (
-              <label key={i}>
-                Task {i + 1}
-                <select
-                  disabled={busy || editing}
-                  value={id}
-                  onChange={(e) => select(ids.map((v, n) => (n === i ? e.target.value : v)))}
-                >
-                  <option value="">Choose a task</option>
-                  {choices
-                    .filter((r) => r.id !== ids[1 - i])
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.repository} · {r.title} · {r.branch}
-                      </option>
-                    ))}
-                  {id && !choices.some((r) => r.id === id) && <option value={id}>Current task</option>}
-                </select>
-              </label>
-            ))}
+            {['first', 'second'].map((slot, i) => {
+              const id = ids[i];
+              return (
+                <label key={slot}>
+                  Task {i + 1}
+                  <select
+                    disabled={busy || editing}
+                    value={id}
+                    onChange={(e) => setIds(ids.map((v, n) => (n === i ? e.target.value : v)))}
+                  >
+                    <option value="">Choose a task</option>
+                    {choices
+                      .filter((r) => r.id !== ids[1 - i])
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.repository} · {r.title} · {r.branch}
+                        </option>
+                      ))}
+                    {id && !choices.some((r) => r.id === id) && <option value={id}>Current task</option>}
+                  </select>
+                </label>
+              );
+            })}
           </div>
           {choices.length < 2 && <p>Choose a project with two tasks or use all active tasks.</p>}
           {ids.every(Boolean) && (
             <Pair
-              {...props}
+              api={api}
+              caps={props.caps}
+              open={props.open}
+              refresh={props.refresh}
               key={ids.join(':')}
               ids={ids}
               org={org}
-              loaded={loaded}
-              warn={warn}
+              loaded={setOrg}
+              warn={setWarning}
               busy={busy}
-              setBusy={busyState}
+              setBusy={setBusy}
               editing={editing}
-              edit={edit}
+              edit={setEditing}
             />
           )}
         </>
@@ -190,7 +194,7 @@ export default function LinkedTasks(props: Props) {
   );
 }
 
-type PairProps = Props & {
+type PairProps = Pick<Props, 'api' | 'caps' | 'open' | 'refresh'> & {
   ids: string[];
   org: Organization;
   loaded: (org: Organization) => void;
@@ -201,11 +205,11 @@ type PairProps = Props & {
   edit: (v: boolean) => void;
 };
 
-function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org, loaded, warn }: PairProps) {
+function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org, loaded, warn }: Readonly<PairProps>) {
   const [data, setData] = useState<Record<string, CodeSession>>({});
   const [results, setResults] = useState<Record<string, Result>>({});
   const [loading, setLoading] = useState(true);
-  const [generation, reload] = useState(0);
+  const [generation, setGeneration] = useState(0);
   const [draft, setDraft] = useState<{ id: string; prompt: string; model: string }>();
   // Selection is immutable for this mounted pair. Capture the two IDs as primitives
   // so a background sidebar refresh cannot overwrite a newer response.
@@ -241,8 +245,7 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
         loaded(current);
         const saved = current.linkedChecks;
         if (
-          !saved ||
-          saved.length !== 2 ||
+          saved?.length !== 2 ||
           !ops.every(
             (op, i) =>
               op.kind === 'checks' &&
@@ -300,7 +303,7 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
           : [];
       })
     : [];
-  if (loading) return <p role="status">Loading reviews…</p>;
+  if (loading) return <p><output>Loading reviews…</output></p>;
   return (
     <>
       <div className="link-actions">
@@ -309,7 +312,7 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
           onClick={() => {
             setLoading(true);
             setResults({});
-            reload(generation + 1);
+            setGeneration(generation + 1);
           }}
         >
           <FiRefreshCw /> Refresh
@@ -339,7 +342,7 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
           const retry = result?.state === 'uncertain' ? result.retry : undefined;
           return (
             <article key={id} aria-label={'Review ' + (index + 1)}>
-              {result && <div role="status">{messages[result.state]}</div>}
+              {result && <div><output>{messages[result.state]}</output></div>}
               {!session ? (
                 !result && <p role="alert">Couldn’t load this task. Refresh or check access.</p>
               ) : (
@@ -407,7 +410,8 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
   );
 }
 
-function Evidence({ session }: { session: CodeSession }) {
+function Evidence({ session }: Readonly<{ session: CodeSession }>) {
+  const checkKey = occurrenceKeys();
   const review = session.review!;
   return (
     <div className="link-evidence">
@@ -426,16 +430,18 @@ function Evidence({ session }: { session: CodeSession }) {
         </details>
       ) : null}
       {review.checks.length === 0 && <small>No check results for this revision</small>}
-      {failuresFirst(review.checks).map((check, i) => (
-        <details key={i}>
+      {failuresFirst(review.checks).map((check) => (
+        <details key={checkKey(check.name)}>
           <summary>
             <b data-check={check.status}>{check.status}</b> · {check.name}
           </summary>
-          <pre ref={scrollRegion} role="region" aria-label={'Check output for ' + check.name}>
-            {check.output.length > 8000
-              ? '…' + check.output.slice(-8000)
-              : check.output || 'No output recorded.'}
-          </pre>
+          <section aria-label={'Check output for ' + check.name}>
+            <pre ref={scrollRegion}>
+              {check.output.length > 8000
+                ? '…' + check.output.slice(-8000)
+                : check.output || 'No output recorded.'}
+            </pre>
+          </section>
         </details>
       ))}
     </div>
@@ -491,7 +497,7 @@ function Handoff({
         Send to {session.repository} · {session.branch}
       </strong>
       <label>
-        Instructions
+        Instructions{' '}
         <textarea
           rows={5}
           required
@@ -521,7 +527,7 @@ function Handoff({
         Review for private details. This starts a new turn that can edit the destination worktree and run
         checks.
       </p>
-      {state !== 'current' && <p role="status">{worktreeIssue(state)?.[1] ?? 'Checking worktree…'}</p>}
+      {state !== 'current' && <p><output>{worktreeIssue(state)?.[1] ?? 'Checking worktree…'}</output></p>}
       <div className="link-actions">
         <button type="button" disabled={busy} onClick={() => change()}>
           Cancel

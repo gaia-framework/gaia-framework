@@ -151,7 +151,7 @@ export async function configureCode(
         !within(repository, path),
     );
     await verify(repository);
-    guard(/^[\w][\w./-]*$/.test(input.branch));
+    guard(/^\w[\w./-]*$/.test(input.branch));
     await git(repository, ['check-ref-format', '--branch', input.branch]);
     await git(repository, ['rev-parse', '--verify', 'refs/heads/' + input.branch + '^{commit}']);
     if (input.check)

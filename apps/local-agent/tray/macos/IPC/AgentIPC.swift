@@ -71,7 +71,7 @@ final class AgentIPC: NSObject, NSXPCListenerDelegate, AgentStatus {
     func stop() { listener.invalidate() }
     func update(_ value: String) { lock.withLock { current = value } }
 
-    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection client: NSXPCConnection) -> Bool {
+    func listener(_: NSXPCListener, shouldAcceptNewConnection client: NSXPCConnection) -> Bool {
         guard client.effectiveUserIdentifier == currentUser else { return false }
         client.exportedInterface = NSXPCInterface(with: AgentStatus.self)
         client.exportedObject = self
@@ -92,13 +92,16 @@ final class AgentIPC: NSObject, NSXPCListenerDelegate, AgentStatus {
 }
 
 struct DeviceConfiguration {
+    private static let apiVersion = "v1"
+    static let apiPath = "/api/\(apiVersion)"
+
     let endpoint: URL
     let root: URL
     let key: String
 
     init?(server: String, folder: URL, deviceKey: String) {
         guard let endpoint = URL(string: server), endpoint.scheme == "https",
-              let host = endpoint.host, !host.isEmpty, endpoint.path == "/api/v1",
+              let host = endpoint.host, !host.isEmpty, endpoint.path == Self.apiPath,
               endpoint.user == nil, endpoint.password == nil, endpoint.query == nil,
               endpoint.fragment == nil, deviceKey.hasPrefix("gdk_"), deviceKey.count > 16,
               deviceKey.count <= 512, deviceKey.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }),
@@ -119,7 +122,7 @@ struct DeviceConfiguration {
         process.executableURL = executable
         process.currentDirectoryURL = root
         process.environment = [
-            "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin",
+            "HOME": NSHomeDirectory(), "PATH": _PATH_DEFPATH,
             "BACKEND_API_URL": endpoint.absoluteString,
             "LOCAL_AGENT_DEVICE_KEY": key,
             "LOCAL_AGENT_ROOT_DIR": root.path,
@@ -131,8 +134,14 @@ struct DeviceConfiguration {
             var args = ["--auto-session", "--reconnect", "--lifecycle-events", "--deny-gui",
                         "--code-config", grant.config.path, "--allow-root", root.path,
                         "--allow-root", grant.details.worktrees]
-            if grant.details.check == nil { args.append("--deny-shell") }
-            else { process.environment?["PATH"] = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" }
+            if grant.details.check == nil {
+                args.append("--deny-shell")
+            } else {
+                // Only an approved check may use tools outside Darwin's default search path.
+                let system = URL(fileURLWithPath: NSOpenStepRootDirectory(), isDirectory: true)
+                let tools = ["usr/local/bin", "opt/homebrew/bin"].map { system.appendingPathComponent($0).path }
+                process.environment?["PATH"] = ([_PATH_DEFPATH] + tools).joined(separator: ":")
+            }
             process.arguments = args
         }
         process.standardInput = FileHandle.nullDevice

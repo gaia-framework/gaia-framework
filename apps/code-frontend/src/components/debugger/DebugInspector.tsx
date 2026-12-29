@@ -1,3 +1,4 @@
+import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
 import { useState } from 'react';
 import type { DebugState, DebugVariable } from '@gaia-framework/code-preview-client';
 import type { DebugRequest } from './DebugControls';
@@ -15,11 +16,12 @@ export function DebugInspector({
   send,
   feature,
   openSource,
-}: DebugActions & { openSource: (path: string) => Promise<void> }) {
+}: Readonly<DebugActions & { openSource: (path: string) => Promise<void> }>) {
   const [watch, setWatch] = useState('');
   function variables(values: DebugVariable[]) {
-    return values.map((v, i) => (
-      <div key={i}>
+    const variableKey = occurrenceKeys();
+    return values.map((v) => (
+      <div key={variableKey(v.name)}>
         {v.reference ? (
           <button
             type="button"
@@ -37,6 +39,7 @@ export function DebugInspector({
     ));
   }
 
+  const frameKey = occurrenceKeys();
   return (
     <div className="debug-data">
       <details open>
@@ -59,8 +62,8 @@ export function DebugInspector({
       </details>
       <details>
         <summary>Stack ({debug.frames.length})</summary>
-        {debug.frames.map((f, i) => (
-          <div key={i}>
+        {debug.frames.map((f) => (
+          <div key={f.id ?? frameKey([f.path, f.line, f.name].join(':'))}>
             <button
               type="button"
               disabled={busy || f.id === undefined}

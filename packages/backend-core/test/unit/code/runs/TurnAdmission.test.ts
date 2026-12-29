@@ -148,7 +148,7 @@ describe('Code turn admission', () => {
     const { id, body } = await request('turns');
     const data = { ...body, permissions: { autoApprove: true, debug: false } };
     host.sessionTools = () => ['code_workspace'];
-    const submit = () => host.mutate(owner, id, 'turns', data, true, undefined, undefined, async () => {});
+    const submit = () => host.mutate(owner, id, 'turns', data, true, undefined, { verifySession: async () => {} });
     const [first, second] = await Promise.all([submit(), submit()]);
     assert.equal(first.attempt, second.attempt);
     assert.equal(launches, 2);
@@ -162,7 +162,7 @@ describe('Code turn admission', () => {
     };
 
     await assert.rejects(
-      host.mutate(owner, id, 'queue', body, true, undefined, revalidate),
+      host.mutate(owner, id, 'queue', body, true, undefined, { revalidate }),
       /Authorization changed/,
     );
     assert.equal(host.journal.prior(owner, body.requestId, ''), undefined);

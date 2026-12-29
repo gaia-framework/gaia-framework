@@ -25,11 +25,15 @@ struct AgentTests {
         try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: repo) }
         let key = "gdk_test_disposable_credential"
-        let invalid = ["http://server/api/v1", "https://a:b@server/api/v1", "https://server/api/v1?x=y", "https://server/"]
+        let host = "server"
+        let invalid = ["http://\(host)/api/v1", "https://a:b@\(host)/api/v1", "https://\(host)/api/v1?x=y",
+                       "https://\(host)/", "https://\(host)/api/v2", "https://\(host)/api//v1"]
         for url in invalid { precondition(DeviceConfiguration(server: url, folder: repo, deviceKey: key) == nil) }
-        let config = DeviceConfiguration(server: "https://example.invalid/api/v1", folder: repo, deviceKey: key)!
+        let fixtureHost = "example.invalid"
+        let config = DeviceConfiguration(server: "https://\(fixtureHost)/api/v1", folder: repo, deviceKey: key)!
         let task = Process()
-        config.configure(task, executable: URL(fileURLWithPath: "/unused"))
+        config.configure(task, executable: repo.appendingPathComponent("unused"))
+        precondition(task.environment?["PATH"] == _PATH_DEFPATH)
         precondition(task.environment?["LOCAL_AGENT_DEVICE_KEY"] == key && task.environment?["API_KEY"] == nil)
         precondition(task.arguments!.allSatisfy { !$0.contains(key) })
         precondition(["--deny-shell","--deny-write","--deny-gui"].allSatisfy { task.arguments!.contains($0) })
@@ -54,7 +58,8 @@ struct AgentTests {
     static func verifyRestarts() throws {
         // Exercise a real signal on an isolated test child, never the installed agent.
         let child = Process()
-        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.executableURL = URL(fileURLWithPath: NSOpenStepRootDirectory(), isDirectory: true)
+            .appendingPathComponent("bin/sleep")
         child.arguments = ["5"]
         try child.run()
         guard child.isRunning, kill(child.processIdentifier, SIGKILL) == 0 else { throw CodeGrant.Problem.failed }
@@ -129,7 +134,9 @@ struct AgentTests {
         precondition((try? grant("repo", "main", nil, "node --test", "node:latest")) == nil)
         let allowed = try grant()
         let configured = Process()
-        readOnly.configure(configured, executable: URL(fileURLWithPath: "/unused"), grant: allowed)
+        let executable = repo.appendingPathComponent("unused")
+        readOnly.configure(configured, executable: executable, grant: allowed)
+        precondition(configured.environment?["PATH"] == _PATH_DEFPATH)
         let arguments = configured.arguments ?? []
         precondition(arguments.contains("--code-config") && arguments.contains("--deny-shell") &&
                      arguments.contains("--deny-gui") && !arguments.contains("--deny-write") &&
@@ -137,6 +144,9 @@ struct AgentTests {
                      !arguments.contains(readOnly.key))
         let fixed = try grant("repo", "main", nil, "node --test", "node@sha256:" + String(repeating:"a",count:64))
         precondition(fixed.grantArguments.contains("node --test"))
+        let approvedCheck = Process()
+        readOnly.configure(approvedCheck, executable: executable, grant: fixed)
+        precondition(approvedCheck.environment?["PATH"] == "\(_PATH_DEFPATH):/usr/local/bin:/opt/homebrew/bin")
         print("PASS Code grant separation, permissions, handles, approved checks and pinned images")
         if CommandLine.arguments.count == 3 {
             let cli = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -164,8 +174,10 @@ struct AgentTests {
             let remembered = try ReconnectProfile(device, grant: fixture, deviceID: "registered-test")
             precondition((try? remembered.validated(store: store)) != nil)
             let temporary = TemporaryVault()
-            let retries = ReconnectPolicy(vault: temporary, state: .off) { _ in }
+            var state: ReconnectPolicy.State = .off
+            let retries = ReconnectPolicy(vault: temporary, state: state) { state = $0 }
             try retries.remember(remembered)
+            precondition(state == .enabled)
             precondition((try? retries.restart(expected: remembered, trustedPackage: false, store: store)) == nil)
             let different = try ReconnectProfile(device, grant: fixture, deviceID: "other")
             precondition((try? retries.restart(expected: different, trustedPackage: true, store: store)) == nil)
@@ -176,8 +188,11 @@ struct AgentTests {
             precondition((try? retries.restart(expected: remembered, trustedPackage: true, store: store)) == nil)
             temporary.locked = false
             retries.pause()
+            precondition(state == .paused)
             precondition((try? retries.restart(expected: remembered, trustedPackage: true, store: store)) == nil)
-            let enabled = ReconnectPolicy(vault: temporary, state: .enabled) { _ in }
+            let enabled = ReconnectPolicy(vault: temporary, state: .enabled) { value in
+                preconditionFailure("Restart validation unexpectedly persisted \(value)")
+            }
             print("PASS signature, device, Keychain, manual pause and exact grant restart checks")
             precondition((try? fixture.apply(revoke: false, executable: cli)) == nil)
             try fixture.apply(revoke: true, executable: cli)

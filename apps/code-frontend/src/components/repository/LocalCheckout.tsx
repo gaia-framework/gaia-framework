@@ -1,24 +1,24 @@
-import { useState, useEffect } from 'react';
+import { type ReactNode, useState, useEffect } from 'react';
 import { watchLocalReview, type CodeClient } from '@gaia-framework/code-preview-client';
 import { FiCopy, FiFolder, FiRefreshCw } from 'react-icons/fi';
 
 export function useInspection(api: CodeClient, target?: string) {
-  const [status, set] = useState<{
+  const [status, setStatus] = useState<{
     target: string;
     data?: Awaited<ReturnType<CodeClient['inspectLocal']>>;
     failed?: boolean;
   }>();
-  const [attempt, change] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     if (target)
       api
         .inspectLocal(target)
         .then((data) => {
-          if (active) set({ target, data });
+          if (active) setStatus({ target, data });
         })
         .catch(() => {
-          if (active) set({ target, failed: true });
+          if (active) setStatus({ target, failed: true });
         });
     return () => {
       active = false;
@@ -28,62 +28,72 @@ export function useInspection(api: CodeClient, target?: string) {
   return {
     ...result,
     refresh: () => {
-      change((v) => v + 1);
+      setAttempt((v) => v + 1);
     },
   };
 }
 
-export function LocalStatus({ status }: { status: ReturnType<typeof useInspection> }) {
+export function LocalStatus({ status }: Readonly<{ status: ReturnType<typeof useInspection> }>) {
   const { failed, data, refresh } = status;
+  const checkoutHint = (): ReactNode => {
+    if (failed) {
+      return (
+        'Reconnect the Local Agent and refresh to start.'
+      );
+    }
+    if (!data) {
+      return (
+        'Checking local repository…'
+      );
+    }
+    return (
+      <>
+        <strong>New worktree · {data.base.slice(0, 8)}</strong>
+        {!data.check && <p>No automated checks are enabled on this PC.</p>}
+        {data.changed > 0 ? (
+          <details>
+            <summary>
+              {data.changed} local {data.changed === 1 ? 'change stays' : 'changes stay'} in the original
+              folder
+            </summary>
+            {data.paths.map((p) => (
+              <code key={p}>{p}</code>
+            ))}
+            {data.changed > data.paths.length && <small>Some paths omitted</small>}
+          </details>
+        ) : (
+          <small>Working tree clean</small>
+        )}
+      </>
+    );
+  };
+
   return (
     <section className="local-status" aria-live="polite">
       <button type="button" title="Refresh checkout status" onClick={refresh}>
         <FiRefreshCw />
       </button>
-      {failed ? (
-        'Reconnect the Local Agent and refresh to start.'
-      ) : !data ? (
-        'Checking local repository…'
-      ) : (
-        <>
-          <strong>New worktree · {data.base.slice(0, 8)}</strong>
-          {!data.check && <p>No automated checks are enabled on this PC.</p>}
-          {data.changed > 0 ? (
-            <details>
-              <summary>
-                {data.changed} local {data.changed === 1 ? 'change stays' : 'changes stay'} in the original
-                folder
-              </summary>
-              {data.paths.map((p) => (
-                <code key={p}>{p}</code>
-              ))}
-              {data.changed > data.paths.length && <small>Some paths omitted</small>}
-            </details>
-          ) : (
-            <small>Working tree clean</small>
-          )}
-        </>
-      )}
+      {checkoutHint()}
     </section>
   );
 }
 
-export function WorkingFolder({ id, api, host }: { id: string; api: CodeClient; host: string }) {
-  const [path, set] = useState(''),
-    [hint, show] = useState('');
+export function WorkingFolder({ id, api, host }: Readonly<{ id: string; api: CodeClient; host: string }>) {
+  const [path, setPath] = useState(''),
+    [hint, setHint] = useState('');
   return (
     <details
       className="local-status"
       onToggle={(e) => {
         if (!e.currentTarget.open || path) return;
-        show('Locating worktree…');
+        setHint('Locating worktree…');
         api
           .location(id)
           .then((r) => {
-            set(r.directory);
-            show('');
+            setPath(r.directory);
+            setHint('');
           })
-          .catch(() => show('Reconnect the Local Agent and try again.'));
+          .catch(() => setHint('Reconnect the Local Agent and try again.'));
       }}
     >
       <summary>
@@ -98,9 +108,9 @@ export function WorkingFolder({ id, api, host }: { id: string; api: CodeClient; 
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(path);
-                  show('Copied');
+                  setHint('Copied');
                 } catch {
-                  show('Select the path to copy it manually.');
+                  setHint('Select the path to copy it manually.');
                 }
               }}
             >
@@ -109,7 +119,7 @@ export function WorkingFolder({ id, api, host }: { id: string; api: CodeClient; 
             <code>{path}</code>
           </>
         )}
-        <small role="status">{hint}</small>
+        <small><output>{hint}</output></small>
       </div>
     </details>
   );
@@ -138,10 +148,12 @@ export function useWorktreeState(
   lightweight?: boolean,
 ) {
   const key = [id, revision].join(':');
-  const [state, update] = useState<{ key: string; value: 'current' | keyof typeof issues }>();
+  const [state, setState] = useState<{ key: string; value: 'current' | keyof typeof issues }>();
   useEffect(() => {
     if (!revision) return;
-    return watchLocalReview(api, id, revision, version, lightweight, (value) => update({ key, value }));
+    return watchLocalReview(api, id, revision, version, lightweight, (value) => setState({ key, value }));
   }, [api, id, key, revision, reload, version, lightweight]);
-  return !revision ? 'current' : state?.key === key ? state.value : 'checking';
+  if (!revision) return 'current';
+  if (state?.key === key) return state.value;
+  return 'checking';
 }

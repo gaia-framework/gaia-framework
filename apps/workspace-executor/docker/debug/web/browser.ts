@@ -33,17 +33,17 @@ function send(message: object) {
 const servicesInFlight = new Map<number, (reply: ServiceReply) => void>();
 
 function readService(route: string): Promise<string> {
-  if (servicesInFlight.size >= 4) return Promise.reject(Error('Too many active requests'));
+  if (servicesInFlight.size >= 4) return Promise.reject(new Error('Too many active requests'));
   return new Promise((resolve, reject) => {
     const id = seq + 1;
     const timer = setTimeout(() => {
       servicesInFlight.delete(id);
-      reject(Error('Service timed out'));
+      reject(new Error('Service timed out'));
     }, 5000);
     servicesInFlight.set(id, (reply) => {
       clearTimeout(timer);
       if (reply.success) resolve(reply.body.json);
-      else reject(Error('Service unavailable'));
+      else reject(new Error('Service unavailable'));
     });
     send({ type: 'request', command: 'readService', arguments: { route } });
   });
@@ -93,7 +93,7 @@ async function devServer(path: string) {
   const css = result.outputFiles.find((f) => f.path.endsWith('.css'))?.contents;
   const js = result.outputFiles.find((f) => f.path.endsWith('.js'))?.contents;
   const sourceMap = result.outputFiles.find((f) => f.path.endsWith('.js.map'));
-  if (!js || !sourceMap) throw Error('Missing application output');
+  if (!js || !sourceMap) throw new Error('Missing application output');
   map = new SourceMapConsumer(JSON.parse(sourceMap.text));
   const http = createServer(async (req, res) => {
     try {
@@ -113,7 +113,7 @@ async function devServer(path: string) {
         return res.end(js);
       }
       const file = resolve('/work', '.' + decodeURIComponent(url.pathname));
-      if (!file.startsWith('/work/')) throw Error();
+      if (!file.startsWith('/work/')) throw new Error('Expected a workspace file');
       if (file.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
       if (file.endsWith('.css')) res.setHeader('Content-Type', 'text/css');
       res.end(await readFile(file));
@@ -128,14 +128,14 @@ async function devServer(path: string) {
     http.listen(0, '127.0.0.1', ok);
   });
   const address = http.address();
-  if (!address || typeof address === 'string') throw Error('Missing application address');
+  if (!address || typeof address === 'string') throw new Error('Missing application address');
   origin = 'http://127.0.0.1:' + address.port;
 }
 
 async function resize({ width = 1280, height = 720 }) {
   if (viewport?.width === width && viewport?.height === height) return;
   if (![width, height].every((n) => Number.isInteger(n) && n >= 160 && n <= 4096) || width * height > 8388608)
-    throw Error('Invalid viewport');
+    throw new Error('Invalid viewport');
   await remote('Emulation.setDeviceMetricsOverride', {
     width,
     height,
@@ -143,6 +143,67 @@ async function resize({ width = 1280, height = 720 }) {
     mobile: false,
   });
   viewport = { width, height };
+}
+
+function receive(message: BrowserEvent) {
+  const { method, params } = message;
+  if (method === 'Debugger.scriptParsed' || method === 'Runtime.executionContextDestroyed') {
+    scripts.receive(method, params);
+  } else if (method === 'Runtime.executionContextsCleared') {
+    scripts.receive(method, {});
+  }
+  if (
+    (method === 'Page.frameStartedLoading' || method === 'Page.frameStoppedLoading') &&
+    params.frameId === mainFrame
+  ) {
+    if (method === 'Page.frameStartedLoading') navigating = true;
+    if (method === 'Page.frameStoppedLoading') navigating = false;
+  }
+  if (method === 'Fetch.requestPaused') {
+    const local = URL.canParse(params.request.url) && new URL(params.request.url).origin === origin;
+    const requestId = params.requestId;
+    const decision = local
+      ? remote('Fetch.continueRequest', { requestId })
+      : remote('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
+    void decision.catch(() => {});
+    return;
+  }
+  if (method === 'Page.javascriptDialogOpening') {
+    void remote('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+    event('output', { category: 'console', output: 'Browser dialog dismissed in the isolated preview.\n' });
+    return;
+  }
+  receiveDebugEvent(message);
+}
+
+function receiveDebugEvent({ method, params }: BrowserEvent) {
+  if (method === 'Debugger.breakpointResolved') {
+    const breakpoint = byId.get(params.breakpointId);
+    if (breakpoint && !breakpoint.verified) {
+      breakpoint.verified = true;
+      event('breakpoint', { reason: 'changed', breakpoint });
+    }
+  } else if (method === 'Debugger.paused') {
+    frames = params.callFrames.slice(0, 32);
+    references = new PauseReferences();
+    exception = params.data?.description ?? '';
+    const reason = params.hitBreakpoints?.length ? 'breakpoint' : 'step';
+    event('stopped', { reason: params.reason === 'exception' ? 'exception' : reason, threadId: 1 });
+  } else if (method === 'Debugger.resumed') {
+    frames = [];
+    references = new PauseReferences();
+    exception = '';
+    event('continued', { threadId: 1 });
+  } else if (method === 'Runtime.exceptionThrown')
+    event('output', {
+      category: 'stderr',
+      output: params.exceptionDetails.exception?.description || params.exceptionDetails.text,
+    });
+  else if (method === 'Runtime.consoleAPICalled')
+    event('output', {
+      category: 'stdout',
+      output: params.args.map((v) => v.value ?? v.description).join(' ') + '\n',
+    });
 }
 
 async function launch({ path, services, width, height }: Launch) {
@@ -156,68 +217,10 @@ async function launch({ path, services, width, height }: Launch) {
   }));
   event('output', { category: 'console', output: 'Chromium sandbox verified (PID, network, seccomp).\n' });
   if (path.endsWith('.html')) {
-    project = await start(path, services, readService);
+    project = await start(path, readService, services);
     origin = project.origin;
     server = project.server;
   } else await devServer(path);
-  function receive({ method, params }: BrowserEvent) {
-    if (method === 'Debugger.scriptParsed' || method === 'Runtime.executionContextDestroyed') {
-      scripts.receive(method, params);
-    } else if (method === 'Runtime.executionContextsCleared') {
-      scripts.receive(method, {});
-    }
-    if (
-      (method === 'Page.frameStartedLoading' || method === 'Page.frameStoppedLoading') &&
-      params.frameId === mainFrame
-    ) {
-      if (method === 'Page.frameStartedLoading') navigating = true;
-      if (method === 'Page.frameStoppedLoading') navigating = false;
-    }
-    if (method === 'Fetch.requestPaused') {
-      const local = URL.canParse(params.request.url) && new URL(params.request.url).origin === origin;
-      const requestId = params.requestId;
-      const decision = local
-        ? remote('Fetch.continueRequest', { requestId })
-        : remote('Fetch.failRequest', { requestId, errorReason: 'Aborted' });
-      void decision.catch(() => {});
-      return;
-    }
-    if (method === 'Page.javascriptDialogOpening') {
-      void remote('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
-      event('output', { category: 'console', output: 'Browser dialog dismissed in the isolated preview.\n' });
-      return;
-    }
-    if (method === 'Debugger.breakpointResolved') {
-      const breakpoint = byId.get(params.breakpointId);
-      if (breakpoint && !breakpoint.verified) {
-        breakpoint.verified = true;
-        event('breakpoint', { reason: 'changed', breakpoint });
-      }
-    } else if (method === 'Debugger.paused') {
-      frames = params.callFrames.slice(0, 32);
-      references = new PauseReferences();
-      exception = params.data?.description ?? '';
-      event('stopped', {
-        reason:
-          params.reason === 'exception' ? 'exception' : params.hitBreakpoints?.length ? 'breakpoint' : 'step',
-        threadId: 1,
-      });
-    } else if (method === 'Debugger.resumed') {
-      frames = [];
-      references = new PauseReferences();
-      exception = '';
-      event('continued', { threadId: 1 });
-    } else if (method === 'Runtime.exceptionThrown')
-      event('output', {
-        category: 'stderr',
-        output: params.exceptionDetails.exception?.description || params.exceptionDetails.text,
-      });
-    else if (method === 'Runtime.consoleAPICalled')
-      event('output', {
-        category: 'stdout',
-        output: params.args.map((v) => v.value ?? v.description).join(' ') + '\n',
-      });
-  }
   await remote('Runtime.enable');
   await remote('Page.enable');
   mainFrame = (await remote('Page.getFrameTree')).frameTree.frame.id;
@@ -228,7 +231,7 @@ async function launch({ path, services, width, height }: Launch) {
   event('initialized');
 }
 
-function frameInfo(frame: Protocol.Debugger.CallFrame, id: number) {
+async function frameInfo(frame: Protocol.Debugger.CallFrame, id: number) {
   const { lineNumber, columnNumber = 0, scriptId } = frame.location;
   const url = scripts.get(scriptId);
   if (project) return project.frame(frame, id, url);
@@ -246,6 +249,16 @@ function frameInfo(frame: Protocol.Debugger.CallFrame, id: number) {
   };
 }
 
+function generatedPoint(file: string, line: number) {
+  if (!map) return { line, column: 0 };
+  return map.generatedPositionFor({
+    source: file,
+    line,
+    column: 0,
+    bias: SourceMapConsumer.LEAST_UPPER_BOUND,
+  });
+}
+
 async function setPoints(args: SetPoints) {
   const file = relative('/work', args.source.path);
   for (const breakpointId of breaks.get(file) ?? []) {
@@ -257,21 +270,15 @@ async function setPoints(args: SetPoints) {
   else breaks.delete(file);
   const breakpoints = [];
   for (const { line, condition } of args.breakpoints) {
-    const pos = project
-      ? await project.point(file, line)
-      : map
-        ? map.generatedPositionFor({
-            source: file,
-            line,
-            column: 0,
-            bias: SourceMapConsumer.LEAST_UPPER_BOUND,
-          })
-        : { line, column: 0 };
+    const pos = project ? await project.point(file, line) : generatedPoint(file, line);
     if (!pos?.line || (map && map.originalPositionFor(pos).line !== line)) {
       breakpoints.push({ verified: false, line });
       continue;
     }
-    const target = 'urlRegex' in pos ? { urlRegex: pos.urlRegex } : { url: origin + '/app.js' };
+    const target =
+      'urlRegex' in pos && typeof pos.urlRegex === 'string'
+        ? { urlRegex: pos.urlRegex }
+        : { url: origin + '/app.js' };
     const { breakpointId, locations } = await remote('Debugger.setBreakpointByUrl', {
       ...target,
       lineNumber: pos.line - 1,
@@ -395,7 +402,7 @@ async function handle(request: AdapterRequest) {
       setTimeout(shutdown, 100);
       break;
     default:
-      throw Error('Unsupported request');
+      throw new Error('Unsupported request');
   }
   return {};
 }

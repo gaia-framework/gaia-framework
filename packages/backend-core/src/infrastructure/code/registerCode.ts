@@ -157,6 +157,23 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     );
   const terminals = new Terminals(host.lifetimeSignal);
   const speech = new CodeSpeech(host);
+  const needsRecentLogin = (path: string, body: Record<string, unknown>) =>
+    ((typeof body.prompt === 'string' && isChromeRequest(body.prompt.trim())) ||
+      body.allowDebug === true ||
+      (path.endsWith('/browser') && (body.op === 'open' || body.op === 'release')) ||
+      (path.endsWith('/approval') && body.decision === 'approve') ||
+      (path.endsWith('/shell') && body.op === 'debug' && (body.action === 'start' || body.action === 'restart')) ||
+      path === '/pairings' ||
+      (path === '/workflow' && !body.cancel) ||
+      (path === '/schedules' && !body.cancel) ||
+      (path.endsWith('/actions') &&
+        typeof body.action === 'string' &&
+        ['commit', 'push', 'draft', 'restore'].includes(body.action)));
+  const sessionResources = new Set([
+    'turns', 'actions', 'stop', 'queue', 'steer', 'answer', 'approval', 'permissions', 'rename',
+    'side', 'diff', 'stream', 'restore-preview', 'tree', 'location', 'freshness', 'ci', 'file',
+    'terminal', 'shell', 'browser', 'rebase', 'events',
+  ]);
   const router = express.Router();
   router.use(express.json({ limit: '512kb' }));
   const computers = new Computers(host.lifetimeSignal);
@@ -226,51 +243,327 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         if (post) reply = value;
         else res.json(value);
       };
-      const dispatch = async () => {
-        const sensitive =
-          post &&
-          ((typeof body.prompt === 'string' && isChromeRequest(body.prompt.trim())) ||
-            body.allowDebug === true ||
-            (path.endsWith('/browser') && ['open', 'release'].includes(body.op)) ||
-            (path.endsWith('/approval') && body.decision === 'approve') ||
-            (path.endsWith('/shell') && body.op === 'debug' && ['start', 'restart'].includes(body.action)) ||
-            path === '/pairings' ||
-            (path === '/workflow' && !body.cancel) ||
-            (path === '/schedules' && !body.cancel) ||
-            (path.endsWith('/actions') && ['commit', 'push', 'draft', 'restore'].includes(body.action)));
-        const recheck = async () => {
-          const binding = token ? await authorize(token, 'access') : undefined;
-          if (!token) {
-            requireCode(res.locals.codeSession, 'Sign in again', 401);
-            checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
-            await authority(owner, res.locals.codeSession);
-          }
-          if (sensitive)
-            checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
+      const sensitive = post && needsRecentLogin(path, body);
+      const recheck = async () => {
+        const binding = token ? await authorize(token, 'access') : undefined;
+        if (!token) {
+          requireCode(res.locals.codeSession, 'Sign in again', 401);
+          checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
+          await authority(owner, res.locals.codeSession);
+        }
+        if (sensitive)
+          checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
+      };
+      const verifySession = token ? sessionVerifier(token, owner) : undefined;
+
+      const browserRequest = async (id: string) => {
+        requireCode(post && token && verifySession, 'Pair a Code client first.', 403);
+        res.setHeader('Cache-Control', 'no-store');
+        const task = host.read(owner, id);
+        const grant = host.authorize(task);
+        requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
+        const key = digest(token);
+        try {
+          send(await host.browsers.request({
+            key, grant, task, desktop, computers, repository: host.repository(task),
+            verify: async () => {
+              await verifySession();
+              host.read(owner, id);
+            },
+          }, body));
+        } catch (error) {
+          browserError(error);
+        }
+      };
+
+      const submitMutation = async (id: string, kind: string) => {
+        requireCode(['turns', 'actions', 'stop', 'queue', 'steer', 'file', 'terminal', 'rebase'].includes(kind));
+        const bound = token ? undefined : await authority(owner, res.locals.codeSession);
+        const revalidate = async () => {
+          await recheck();
+          if (!token)
+            requireCode(
+              bound === (await authority(owner, res.locals.codeSession)),
+              'Account permissions changed',
+              403,
+            );
         };
-        if (isSpeechRoute(path)) {
-          requireCode(token, 'Pair a Code client to use speech.', 403);
-          if (path === '/voice/start') await recheck();
-          send(
-            await speech.handle({
-              owner,
-              device: digest(token),
-              path,
-              req,
-              res,
-              recheck,
-              verify: sessionVerifier(token, owner),
-            }),
+        send(
+          await host.mutate(owner, id, kind, body, !!token, undefined, {
+            revalidate,
+            verifySession,
+            deviceKey: token ? digest(token) : undefined,
+            desktop,
+          }),
+        );
+      };
+
+      const streamSession = async (id: string, row: ReturnType<CodeHost['read']>) => {
+        // Bounded, resumable change notifications. Fetch the authorized snapshot after each change.
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders();
+        let sent = -1;
+        const update = async (version: number) => {
+          try {
+            if (token) await authorize(token, 'access');
+            else await authority(owner, res.locals.codeSession);
+            if (res.writableEnded || version <= sent) return;
+            sent = version;
+            host.authorize(row);
+            res.write('data: ' + version + '\n\n');
+          } catch {
+            res.end();
+          }
+        };
+        const timer = setTimeout(() => res.end(), 30000);
+        const off = () => {
+          clearTimeout(timer);
+          host.journal.changes.off(id, update);
+        };
+        res.once('close', off);
+        host.journal.changes.on(id, update);
+        await update(row.version);
+      };
+
+      const readSession = async (id: string, kind: string) => {
+        const row = host.read(owner, id);
+        if (!kind) {
+          const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
+          send({ ...project(row, true), browserActivity });
+          return;
+        }
+        if (kind === 'stream') return streamSession(id, row);
+        if (kind === 'events') {
+          const after = Number(req.query.after ?? 0);
+          requireCode(Number.isSafeInteger(after) && after >= 0);
+          const events = host.journal.events(id, after);
+          send({ events, cursor: events.at(-1)?.seq ?? after });
+          return;
+        }
+        requireCode(token && host.authorize(row).interactive, 'Paired access required', 403);
+        requireCode(row.state === 'review', 'Checkout busy', 409);
+        const repo = host.repository(row);
+        if (kind === 'location') {
+          requireCode(!(repo instanceof Repository), 'Local target required', 403);
+          send(await repo.location());
+          return;
+        }
+        if (kind === 'restore-preview') {
+          send(await repo.previewRestore(field(req.query.checkpoint, 64)));
+          return;
+        }
+
+        const readTree = async () => {
+          const { q = '', limit = '250', cursor } = req.query;
+          if (req.query.limit === undefined && req.query.q === undefined && cursor === undefined) {
+            send({ files: (await repo.entries()).map((e) => e.path) });
+            return;
+          }
+          requireCode(
+            typeof limit === 'string' &&
+              /^[1-9]\d{0,2}$/.test(limit) &&
+              Number(limit) <= 500 &&
+              typeof q === 'string' &&
+              q.length <= 512 &&
+              (cursor === undefined ||
+                (typeof cursor === 'string' && cursor.length <= 128 && cursor.length > 0)),
+            'Invalid file page',
           );
-          // Only a frame accepted by the paired device's active, rate-limited
-          // call earns credit. Typed commands still count against the API limit.
-          if (path === '/voice/exchange' && body.text === undefined) {
-            res.locals.acceptedCodeAudioFrame = true;
+          const page = await repo.page({ session: id, limit: Number(limit), q, cursor });
+          requireCode(!page.stale, 'Files changed. Start again from the first page.', 409);
+          send(page);
+        };
+        const readFile = async () => {
+          const filePath = field(req.query.path, 512);
+          if (req.query.merge !== undefined) {
+            requireCode(
+              req.query.merge === 'target' && repo instanceof Repository,
+              'Managed branch comparison required',
+              403,
+            );
+            const preview = await repo.mergePreview(filePath);
+            await recheck();
+            requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
+            send(preview);
+          } else {
+            const read = new AbortController();
+            const cancel = () => read.abort();
+            res.once('close', cancel);
+            try {
+              const file = await repo.file(filePath, read.signal);
+              // A remote read may outlive the device pairing or the reviewed checkout.
+              if (read.signal.aborted) return;
+              await recheck();
+              requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
+              send(file);
+            } finally {
+              res.off('close', cancel);
+            }
+          }
+        };
+        if (kind === 'tree') return readTree();
+        if (kind === 'file') return readFile();
+        next();
+      };
+
+      const sessionRequest = async () => {
+        const match = /^\/sessions\/([\w-]+)(?:\/([\w-]+))?$/.exec(path);
+        requireCode(match && (!match[2] || sessionResources.has(match[2])), 'Missing route', 404);
+        const [, id, kind] = match;
+        const conversationRequest = async () => {
+          if (post && kind === 'permissions') {
+            requireCode(token, 'Paired access required', 403);
+            send(host.revokePermissions(owner, id, body));
+            return;
+          }
+          if (post && kind === 'approval') {
+            send(await host.decideApproval(owner, id, body, recheck));
+            return;
+          }
+          if (post && (kind === 'rename' || kind === 'answer')) {
+            await recheck();
+            send(host.updateConversation(owner, id, kind, body));
+            return;
+          }
+          if (!post && kind === 'ci') {
+            send(await hostedChecks(owner, id));
+            return;
+          }
+          if (kind === 'side') {
+            host.read(owner, id);
+            send(post ? await host.discuss(owner, id, body) : host.journal.discussion(id));
+            return;
+          }
+          if (!post && kind === 'freshness') {
+            send(await host.freshness(owner, id));
+          }
+        };
+        const reviewRequest = async () => {
+          if (!post && kind === 'diff') {
+            const task = host.read(owner, id);
+            requireCode(task.state === 'review', 'Checkout unavailable', 409);
+            const repo = host.repository(task);
+            if (req.query.scope === 'range') {
+              requireCode(
+                token && repo instanceof Repository && host.authorize(task).interactive,
+                'Managed access required',
+                403,
+              );
+              send(await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
+            } else send(await repo.scoped(field(req.query.scope, 30)));
+            return;
+          }
+          if (kind === 'rebase' && (!post || body.apply !== true)) {
+            const task = host.read(owner, id);
+            const repo = host.repository(task);
+            requireCode(
+              token && host.authorize(task).interactive && repo instanceof Repository,
+              'Paired managed checkout required',
+              403,
+            );
+            const preview = await repo.rebase(post ? body : undefined);
+            await recheck();
+            requireCode(host.read(owner, id).version === task.version, 'Session changed', 409);
+            send(preview);
+          }
+        };
+        const shellRequest = async () => {
+          const task = host.read(owner, id);
+          const grant = host.authorize(task);
+          requireCode(token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
+          const repo = host.repository(task);
+          if (!(repo instanceof Repository)) {
+            requireCode(
+              task.state === 'review' &&
+                task.review &&
+                (body.op !== 'open' || body.version === task.version) &&
+                ['open', 'debug', 'read', 'close'].includes(field(body.op)),
+              'Only isolated debugging is supported',
+              403,
+            );
+            send(await repo.debug(digest(token), body));
+            return;
+          }
+          send(await terminals.request(task, digest(token), repo, host.config().image, body));
+        };
+
+        if (kind === 'browser') return browserRequest(id);
+        if (
+          (post && ['permissions', 'approval', 'rename', 'answer'].includes(kind)) ||
+          (!post && ['ci', 'freshness'].includes(kind)) ||
+          kind === 'side'
+        ) return conversationRequest();
+        if ((!post && kind === 'diff') || (kind === 'rebase' && (!post || body.apply !== true))) return reviewRequest();
+        if (post && kind === 'shell') return shellRequest();
+        if (post) return submitMutation(id, kind);
+        return readSession(id, kind);
+      };
+
+      const readSessionResource = async () => {
+        const attachment = /^\/sessions\/([a-zA-Z0-9_-]+)\/attachments\/([a-f0-9-]{36})$/.exec(path);
+        if (attachment) {
+          const task = host.read(owner, attachment[1]);
+          const read = new AbortController();
+          const cancel = () => read.abort();
+          res.once('close', cancel);
+          try {
+            const chunk = await host.media.read(task, attachment[2], req.query.offset ?? '0', read.signal);
+            await recheck();
+            host.read(owner, task.id);
+            if (!read.signal.aborted) send(chunk);
+          } finally {
+            res.off('close', cancel);
           }
           return;
         }
+        const agent = /^\/sessions\/([a-zA-Z0-9_-]+)\/agents\/([a-f0-9-]{36})$/.exec(path);
+        if (agent) {
+          const task = host.read(owner, agent[1]);
+          const result = await agentThread(host.journal, task, req.query.activity, agent[2], req.query.before);
+          await recheck();
+          host.read(owner, task.id);
+          send(result);
+          return;
+        }
+        const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
+        if (history) {
+          const task = host.read(owner, history[1]);
+          send(host.journal.turns.page(task, req.query));
+          return;
+        }
+        const detail = /^\/sessions\/([a-zA-Z0-9_-]+)\/activity\/([a-f0-9-]{36})$/.exec(path);
+        if (detail) {
+          send(host.journal.activityDetail(host.read(owner, detail[1]), detail[2]));
+          return;
+        }
+        return sessionRequest();
+      };
+
+      const speechRequest = async () => {
+        requireCode(token, 'Pair a Code client to use speech.', 403);
+        if (path === '/voice/start') await recheck();
+        send(
+          await speech.handle({
+            owner,
+            device: digest(token),
+            path,
+            req,
+            res,
+            recheck,
+            verify: sessionVerifier(token, owner),
+          }),
+        );
+        // Only a frame accepted by the paired device's active, rate-limited
+        // call earns credit. Typed commands still count against the API limit.
+        if (path === '/voice/exchange' && body.text === undefined) {
+          res.locals.acceptedCodeAudioFrame = true;
+        }
+      };
+
+      const dispatch = async () => {
+        if (isSpeechRoute(path)) return speechRequest();
         if (post) await recheck();
-        const verifySession = token ? sessionVerifier(token, owner) : undefined;
         const targets = grants.map((grant) => {
           const { id, name, branch, interactive, shell, local, agentDebug } = grant;
           return {
@@ -292,64 +585,17 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             interactive: !!interactive,
           };
         });
-        if (post && path === '/renew' && token) {
-          send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
-          return;
-        }
-        if (post && path === '/logout' && token) {
-          host.journal.revoke(token);
-          computers.revoke(digest(token));
-          speech.disconnect(digest(token));
-          await host.browsers.disconnect(digest(token));
-          await terminals.disconnect(digest(token));
-          send({});
-          return;
-        }
-        if (path === '/devices') {
-          requireCode(!token, 'Manage paired sessions in Assistant', 403);
-          if (post) {
-            const device = host.journal.disconnect(owner, field(body.id, 64));
-            computers.revoke(device);
-            await host.browsers.disconnect(device);
-            speech.disconnect(device);
-            await terminals.disconnect(device);
-          }
-          send({ devices: host.journal.devices(owner) });
-          return;
-        }
-        if (post && path === '/pairings') {
-          requireCode(!token, 'Create pairings in Assistant', 403);
-          const computer = body.computerId ? computers.authorize(
-            principal, field(body.computerId, 128), allowedComputers(),
-          ) : undefined;
-          const { token: code, expiresAt } = host.journal.issue(
-            owner,
-            'pair',
-            await authority(owner, res.locals.codeSession),
-            res.locals.codeSession,
-            policy().pairingSeconds,
-            principal.authenticatedAt,
-          );
-          if (computer) computers.offer(code, computer, expiresAt);
-          send({ code, expiresAt });
-          return;
-        }
-        if (path === '/workflow') {
-          requireCode(token, 'Pair first', 403);
-          send(workflows.request(owner, digest(token), post ? body : undefined));
-          return;
-        }
-        if (path === '/routines') {
-          res.status(post ? 202 : 200);
-          send(post ? await automation.run(owner, body, !!token) : automation.list(owner));
-          return;
-        }
-        if (post && path === '/schedules') {
-          requireCode(!token, 'Manage schedules from Assistant', 403);
-          send(await automation.schedule(owner, body));
-          return;
-        }
-        if (!post && path === '/capabilities') {
+        const availableActions = () => [
+          'comment',
+          'rerun',
+          'commit',
+          ...(token && targets.some((t) => t.interactive)
+            ? ['stage', 'unstage', 'stageHunk', 'unstageHunk', 'restore', 'recover', 'snapshot']
+            : []),
+          ...(grants.some((g) => g.publish || (!token && g.github)) ? ['push'] : []),
+          ...(!token && grants.some((g) => g.github) ? ['draft'] : []),
+        ];
+        const sendCapabilities = async () => {
           const models = host.models();
           const statusTools = !token && registeredStatusTools && host.config().statusTools === true;
           const config = statusTools
@@ -393,16 +639,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             worktreeStatus: true,
             sideChat: true,
             interactive: !!token && targets.some((t) => t.interactive),
-            actions: [
-              'comment',
-              'rerun',
-              'commit',
-              ...(token && targets.some((t) => t.interactive)
-                ? ['stage', 'unstage', 'stageHunk', 'unstageHunk', 'restore', 'recover', 'snapshot']
-                : []),
-              ...(grants.some((g) => g.publish || (!token && g.github)) ? ['push'] : []),
-              ...(!token && grants.some((g) => g.github) ? ['draft'] : []),
-            ],
+            actions: availableActions(),
             targets,
             model: host.config().model,
             models,
@@ -413,18 +650,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             sharedAgentEdits: host.supportsAgentEdits(),
             localAgentEdits: host.supportsAgentEdits(),
           });
-          return;
-        }
-        if (!post && ['/locations', '/repositories'].includes(path)) {
-          send({ targets });
-          return;
-        }
-        if (!post && path === '/repositories/status') {
-          requireCode(token, 'Pairing required', 403);
-          send(await host.inspectLocal(owner, field(req.query.target, 80)));
-          return;
-        }
-        if (path === '/projects') {
+        };
+        const projects = () => {
           if (
             post &&
             ['linkChecks', 'unlinkChecks', 'saveCheckBatch', 'forgetCheckBatch'].includes(body.action)
@@ -443,9 +670,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               ? host.journal.organization(owner, (id) => host.read(owner, id), body)
               : host.listProjects(owner),
           );
-          return;
-        }
-        if (path === '/sessions') {
+        };
+        const sessions = async () => {
           if (post) {
             res.status(202);
             send(
@@ -456,10 +682,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 body,
                 !!token,
                 undefined,
-                undefined,
-                verifySession,
-                token ? digest(token) : undefined,
-                desktop,
+                { verifySession, deviceKey: token ? digest(token) : undefined, desktop },
               ),
             );
             return;
@@ -469,268 +692,97 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           const origin = req.query.origin === undefined ? undefined : field(req.query.origin, 100);
           const page = host.listSessions(owner, req.query.cursor, origin);
           send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
-          return;
-        }
-        if (post && path === '/attachments') {
-          send(await host.upload(owner, body));
-          return;
-        }
-        const attachment = /^\/sessions\/([a-zA-Z0-9_-]+)\/attachments\/([a-f0-9-]{36})$/.exec(path);
-        if (!post && attachment) {
-          const task = host.read(owner, attachment[1]);
-          const read = new AbortController();
-          const cancel = () => read.abort();
-          res.once('close', cancel);
-          try {
-            const chunk = await host.media.read(task, attachment[2], req.query.offset ?? '0', read.signal);
-            await recheck();
-            host.read(owner, task.id);
-            if (!read.signal.aborted) send(chunk);
-          } finally {
-            res.off('close', cancel);
-          }
-          return;
-        }
-        const agent = /^\/sessions\/([a-zA-Z0-9_-]+)\/agents\/([a-f0-9-]{36})$/.exec(path);
-        if (!post && agent) {
-          const task = host.read(owner, agent[1]);
-          const result = await agentThread(host.journal, task, req.query.activity, agent[2], req.query.before);
-          await recheck();
-          host.read(owner, task.id);
-          send(result);
-          return;
-        }
-        const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
-        if (!post && history) {
-          const task = host.read(owner, history[1]);
-          send(host.journal.turns.page(task, req.query));
-          return;
-        }
-        const detail = /^\/sessions\/([a-zA-Z0-9_-]+)\/activity\/([a-f0-9-]{36})$/.exec(path);
-        if (!post && detail) {
-          send(host.journal.activityDetail(host.read(owner, detail[1]), detail[2]));
-          return;
-        }
-        const match =
-          /^\/sessions\/([a-zA-Z0-9_-]+)(?:\/(turns|actions|stop|queue|steer|answer|approval|permissions|rename|side|diff|stream|restore-preview|tree|location|freshness|ci|file|terminal|shell|browser|rebase|events))?$/.exec(
-            path,
-          );
-        requireCode(match, 'Missing route', 404);
-        const [, id, kind] = match;
-        if (kind === 'browser') {
-          requireCode(post && token && verifySession, 'Pair a Code client first.', 403);
-          res.setHeader('Cache-Control', 'no-store');
-          const task = host.read(owner, id);
-          const grant = host.authorize(task);
-          requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
-          const key = digest(token);
-          try {
-            send(await host.browsers.request({
-              key, grant, task, desktop, computers, repository: host.repository(task),
-              verify: async () => {
-                await verifySession();
-                host.read(owner, id);
-              },
-            }, body));
-          } catch (error) {
-            browserError(error);
-          }
-          return;
-        }
-        if (post && kind === 'permissions') {
-          requireCode(token, 'Paired access required', 403);
-          send(host.revokePermissions(owner, id, body));
-          return;
-        }
-        if (post && kind === 'approval') {
-          send(await host.decideApproval(owner, id, body, recheck));
-          return;
-        }
-        if (post && (kind === 'rename' || kind === 'answer')) {
-          await recheck();
-          send(host.updateConversation(owner, id, kind, body));
-          return;
-        }
-        if (!post && kind === 'ci') {
-          send(await hostedChecks(owner, id));
-          return;
-        }
-        if (kind === 'side') {
-          host.read(owner, id);
-          send(post ? await host.discuss(owner, id, body) : host.journal.discussion(id));
-          return;
-        }
-        if (!post && kind === 'freshness') {
-          send(await host.freshness(owner, id));
-          return;
-        }
-        if (!post && kind === 'diff') {
-          const task = host.read(owner, id);
-          requireCode(task.state === 'review', 'Checkout unavailable', 409);
-          const repo = host.repository(task);
-          if (req.query.scope === 'range') {
-            requireCode(
-              token && repo instanceof Repository && host.authorize(task).interactive,
-              'Managed access required',
-              403,
-            );
-            send(await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
-          } else send(await repo.scoped(field(req.query.scope, 30)));
-          return;
-        }
-        if (kind === 'rebase' && (!post || body.apply !== true)) {
-          const task = host.read(owner, id);
-          const repo = host.repository(task);
-          requireCode(
-            token && host.authorize(task).interactive && repo instanceof Repository,
-            'Paired managed checkout required',
-            403,
-          );
-          const preview = await repo.rebase(post ? body : undefined);
-          await recheck();
-          requireCode(host.read(owner, id).version === task.version, 'Session changed', 409);
-          send(preview);
-          return;
-        }
-        if (post && kind === 'shell') {
-          const task = host.read(owner, id);
-          const grant = host.authorize(task);
-          requireCode(token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
-          const repo = host.repository(task);
-          if (!(repo instanceof Repository)) {
-            requireCode(
-              task.state === 'review' &&
-                task.review &&
-                (body.op !== 'open' || body.version === task.version) &&
-                ['open', 'debug', 'read', 'close'].includes(field(body.op)),
-              'Only isolated debugging is supported',
-              403,
-            );
-            send(await repo.debug(digest(token), body));
+        };
+        const deviceRoutes = async () => {
+          if (post && path === '/renew' && token) {
+            send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
             return;
           }
-          send(await terminals.request(task, digest(token), repo, host.config().image, body));
-          return;
-        }
-        if (post) {
-          requireCode(['turns', 'actions', 'stop', 'queue', 'steer', 'file', 'terminal', 'rebase'].includes(kind));
-          const bound = token ? undefined : await authority(owner, res.locals.codeSession);
-          const revalidate = async () => {
-            await recheck();
-            if (!token)
-              requireCode(
-                bound === (await authority(owner, res.locals.codeSession)),
-                'Account permissions changed',
-                403,
-              );
-          };
-          send(await host.mutate(owner, id, kind, body, !!token, undefined, revalidate, verifySession, token ? digest(token) : undefined, desktop));
-          return;
-        }
-        const row = host.read(owner, id);
-        if (!kind) {
-          const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
-          send({ ...project(row, true), browserActivity });
-          return;
-        }
-        if (kind === 'stream') {
-          // Bounded, resumable change notifications. Fetch the authorized snapshot after each change.
-          res.setHeader('Content-Type', 'text/event-stream');
-          res.setHeader('X-Accel-Buffering', 'no');
-          res.flushHeaders();
-          let sent = -1;
-          const update = async (version: number) => {
-            try {
-              if (token) await authorize(token, 'access');
-              else await authority(owner, res.locals.codeSession);
-              if (res.writableEnded || version <= sent) return;
-              sent = version;
-              host.authorize(row);
-              res.write('data: ' + version + '\n\n');
-            } catch {
-              res.end();
-            }
-          };
-          const timer = setTimeout(() => res.end(), 30000);
-          const off = () => {
-            clearTimeout(timer);
-            host.journal.changes.off(id, update);
-          };
-          res.once('close', off);
-          host.journal.changes.on(id, update);
-          await update(row.version);
-          return;
-        }
-        if (kind === 'events') {
-          const after = Number(req.query.after ?? 0);
-          requireCode(Number.isSafeInteger(after) && after >= 0);
-          const events = host.journal.events(id, after);
-          send({ events, cursor: events.at(-1)?.seq ?? after });
-          return;
-        }
-        requireCode(token && host.authorize(row).interactive, 'Paired access required', 403);
-        requireCode(row.state === 'review', 'Checkout busy', 409);
-        const repo = host.repository(row);
-        if (kind === 'location') {
-          requireCode(!(repo instanceof Repository), 'Local target required', 403);
-          send(await repo.location());
-          return;
-        }
-        if (kind === 'restore-preview') {
-          send(await repo.previewRestore(field(req.query.checkpoint, 64)));
-          return;
-        }
-        if (kind === 'tree') {
-          const { q = '', limit = '250', cursor } = req.query;
-          if (req.query.limit === undefined && req.query.q === undefined && cursor === undefined) {
-            send({ files: (await repo.entries()).map((e) => e.path) });
+          if (post && path === '/logout' && token) {
+            host.journal.revoke(token);
+            computers.revoke(digest(token));
+            speech.disconnect(digest(token));
+            await host.browsers.disconnect(digest(token));
+            await terminals.disconnect(digest(token));
+            send({});
             return;
           }
-          requireCode(
-            typeof limit === 'string' &&
-              /^[1-9][0-9]{0,2}$/.test(limit) &&
-              Number(limit) <= 500 &&
-              typeof q === 'string' &&
-              q.length <= 512 &&
-              (cursor === undefined ||
-                (typeof cursor === 'string' && cursor.length <= 128 && cursor.length > 0)),
-            'Invalid file page',
-          );
-          const page = await repo.page({ session: id, limit: Number(limit), q, cursor });
-          requireCode(!page.stale, 'Files changed. Start again from the first page.', 409);
-          send(page);
-          return;
-        }
-        if (kind === 'file') {
-          const filePath = field(req.query.path, 512);
-          if (req.query.merge !== undefined) {
-            requireCode(
-              req.query.merge === 'target' && repo instanceof Repository,
-              'Managed branch comparison required',
-              403,
-            );
-            const preview = await repo.mergePreview(filePath);
-            await recheck();
-            requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
-            send(preview);
-          } else {
-            const read = new AbortController();
-            const cancel = () => read.abort();
-            res.once('close', cancel);
-            try {
-              const file = await repo.file(filePath, read.signal);
-              // A remote read may outlive the device pairing or the reviewed checkout.
-              if (read.signal.aborted) return;
-              await recheck();
-              requireCode(host.read(owner, id).version === row.version, 'Task changed', 409);
-              send(file);
-            } finally {
-              res.off('close', cancel);
+          if (path === '/devices') {
+            requireCode(!token, 'Manage paired sessions in Assistant', 403);
+            if (post) {
+              const device = host.journal.disconnect(owner, field(body.id, 64));
+              computers.revoke(device);
+              await host.browsers.disconnect(device);
+              speech.disconnect(device);
+              await terminals.disconnect(device);
             }
+            send({ devices: host.journal.devices(owner) });
+            return;
           }
-          return;
-        }
-        next();
+          if (post && path === '/pairings') {
+            requireCode(!token, 'Create pairings in Assistant', 403);
+            const computer = body.computerId ? computers.authorize(
+              principal, field(body.computerId, 128), allowedComputers(),
+            ) : undefined;
+            const { token: code, expiresAt } = host.journal.issue(
+              owner,
+              'pair',
+              await authority(owner, res.locals.codeSession),
+              res.locals.codeSession,
+              policy().pairingSeconds,
+              principal.authenticatedAt,
+            );
+            if (computer) computers.offer(code, computer, expiresAt);
+            send({ code, expiresAt });
+          }
+        };
+        const automationRoutes = async () => {
+          if (path === '/workflow') {
+            requireCode(token, 'Pair first', 403);
+            send(workflows.request(owner, digest(token), post ? body : undefined));
+            return;
+          }
+          if (path === '/routines') {
+            res.status(post ? 202 : 200);
+            send(post ? await automation.run(owner, body, !!token) : automation.list(owner));
+            return;
+          }
+          if (post && path === '/schedules') {
+            requireCode(!token, 'Manage schedules from Assistant', 403);
+            send(await automation.schedule(owner, body));
+          }
+        };
+        const workspaceRoutes = async () => {
+          if (!post && path === '/capabilities') {
+            return sendCapabilities();
+          }
+          if (!post && ['/locations', '/repositories'].includes(path)) {
+            send({ targets });
+            return;
+          }
+          if (!post && path === '/repositories/status') {
+            requireCode(token, 'Pairing required', 403);
+            send(await host.inspectLocal(owner, field(req.query.target, 80)));
+            return;
+          }
+          if (path === '/projects') {
+            return projects();
+          }
+          if (path === '/sessions') {
+            return sessions();
+          }
+          if (post && path === '/attachments') {
+            send(await host.upload(owner, body));
+            return;
+          }
+          requireCode(false, 'Missing route', 404);
+        };
+
+        if (path === '/devices' || (post && path === '/pairings') ||
+          (post && token && (path === '/renew' || path === '/logout'))) return deviceRoutes();
+        if (path === '/workflow' || path === '/routines' || (post && path === '/schedules')) return automationRoutes();
+        if (!path.startsWith('/sessions/')) return workspaceRoutes();
+        return post ? sessionRequest() : readSessionResource();
       };
       if (post && path !== '/attachments' && !path.endsWith('/shell') && !path.endsWith('/browser') && !isSpeechRoute(path))
         await host.write(dispatch);

@@ -14,18 +14,18 @@ export function Shell({
   local,
   launchPage,
   browse,
-}: {
+}: Readonly<{
   launchPage?: string;
   browse?: (lease: ShellOutput) => void;
   local?: boolean;
   api: CodeClient;
   session: CodeSession;
   vt?: boolean;
-}) {
-  const [interactive, connect] = useState(false);
-  const [terminal, update] = useState<ShellOutput>(),
-    [line, type] = useState(''),
-    [problem, warn] = useState('');
+}>) {
+  const [interactive, setInteractive] = useState(false);
+  const [terminal, setTerminal] = useState<ShellOutput>(),
+    [line, setLine] = useState(''),
+    [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const sending = useRef(false);
@@ -38,8 +38,8 @@ export function Shell({
   const sessionId = session.id;
   useEffect(() => () => recovery.current?.abort(), [sessionId]);
   const interrupted = useCallback(() => {
-    connect(false);
-    update((current) => current && withoutFrame(current));
+    setInteractive(false);
+    setTerminal((current) => current && withoutFrame(current));
     setActionError(
       'Terminal connection interrupted. Input may have reached the shell. Check its status before continuing.',
     );
@@ -69,17 +69,17 @@ export function Shell({
         try {
           const result = await api.shell(sessionId, { op: 'read', id }, signal);
           if (!signal.aborted) {
-            update(result);
-            warn('');
+            setTerminal(result);
+            setProblem('');
           }
         } catch (e) {
           if (!signal.aborted) {
             if (expired(e)) {
-              update(undefined);
-              warn('Shell ended. Open a new session to continue.');
+              setTerminal(undefined);
+              setProblem('Shell ended. Open a new session to continue.');
               return;
             }
-            warn('Connection interrupted. Retrying without sending commands.');
+            setProblem('Connection interrupted. Retrying without sending commands.');
           }
         } finally {
           reading = false;
@@ -116,12 +116,12 @@ export function Shell({
         ? await api.shell(sessionId, { op: 'debug', id, sequence: state.sequence, action: 'capture' }, signal)
         : state;
       if (signal.aborted) return;
-      update(current);
+      setTerminal(current);
       setActionError('');
     } catch (error) {
       if (signal.aborted) return;
       if (!capturing && expired(error)) {
-        update(undefined);
+        setTerminal(undefined);
         setActionError('This session ended. Open a new one to continue.');
       } else setActionError('Could not confirm the latest status. No command was repeated.');
     } finally {
@@ -135,7 +135,7 @@ export function Shell({
     sending.current = true;
     setBusy(true);
     setActionError('');
-    warn('');
+    setProblem('');
     try {
       const response = await api.shell(sessionId, {
         ...command,
@@ -145,11 +145,11 @@ export function Shell({
         line: op === 'line' ? line : undefined,
         version: session.version,
       });
-      update(op === 'close' ? undefined : response);
-      if (!command) type('');
+      setTerminal(op === 'close' ? undefined : response);
+      if (!command) setLine('');
     } catch {
-      if (op === 'line') type('');
-      update((current) => current && withoutFrame(current));
+      if (op === 'line') setLine('');
+      setTerminal((current) => current && withoutFrame(current));
       setActionError(
         op === 'open'
           ? 'Could not confirm the connection. Open or resume to check this session.'
@@ -161,6 +161,30 @@ export function Shell({
     }
   }
 
+  const shellTitle = () => {
+    if (local) return 'Local Agent debugger';
+    if (terminal?.debugOnly) return 'Preview session';
+    return 'Interactive shell';
+  };
+
+  const shellHint = () => {
+    if (local) return 'This grant allows debugging only. No network access.';
+    if (terminal?.debugOnly) return 'Only configured services are reachable. End this preview to open a shell.';
+    return 'Shell edits disappear when it closes. No shell network access.';
+  };
+
+  const closeTitle = () => {
+    if (local) return 'Close debugger';
+    if (terminal?.debugOnly) return 'End preview session';
+    return 'End shell';
+  };
+
+  const connectTitle = () => {
+    if (busy) return 'Connecting…';
+    if (local) return 'Open or resume debugger';
+    return 'Open or resume shell';
+  };
+
   return (
     <form
       className="terminal"
@@ -171,15 +195,11 @@ export function Shell({
     >
       <strong>
         <FiTerminal />{' '}
-        {local ? 'Local Agent debugger' : terminal?.debugOnly ? 'Preview session' : 'Interactive shell'}
+        {shellTitle()}
       </strong>
       <small>
         Isolated copy. {terminal && idleHint(terminal.idleTimeoutSeconds)}{' '}
-        {local
-          ? 'This grant allows debugging only. No network access.'
-          : terminal?.debugOnly
-            ? 'Only configured services are reachable. End this preview to open a shell.'
-            : 'Shell edits disappear when it closes. No shell network access.'}
+        {shellHint()}
       </small>
       {(problem || actionError) && (
         <div className="terminal-recovery">
@@ -195,7 +215,7 @@ export function Shell({
         <small>Browser debugger · {launchPage}. Open the shell to review the launch settings.</small>
       )}
       {launchPage && terminal && !terminal.adapters?.some((a) => a.id === 'browser') && (
-        <small role="status">This host does not offer the Chromium debugger.</small>
+        <small><output>This host does not offer the Chromium debugger.</output></small>
       )}
       {terminal ? (
         <>
@@ -211,7 +231,7 @@ export function Shell({
               </button>
             )}
           {vt && !terminal.debugOnly && (
-            <button type="button" disabled={blocked} onClick={() => connect(!interactive)}>
+            <button type="button" disabled={blocked} onClick={() => setInteractive(!interactive)}>
               {interactive ? 'Return to line mode' : 'Interactive terminal'}
             </button>
           )}
@@ -221,7 +241,7 @@ export function Shell({
                 api={api}
                 id={session.id}
                 initial={terminal}
-                report={update}
+                report={setTerminal}
                 interrupted={interrupted}
               />
             </Suspense>
@@ -245,9 +265,9 @@ export function Shell({
                   send={(value) => void send('debug', value)}
                 />
               )}
-              <pre ref={attachOutput} role="region" aria-label="Terminal output">
-                {terminal.output}
-              </pre>
+              <section className="terminal-output" aria-label="Terminal output">
+                <pre ref={attachOutput} aria-label="Terminal output">{terminal.output}</pre>
+              </section>
               {!terminal.debugOnly && (
                 <input
                   aria-label="Shell input"
@@ -257,7 +277,7 @@ export function Shell({
                   spellCheck={false}
                   maxLength={2048}
                   value={line}
-                  onChange={(e) => type(e.target.value)}
+                  onChange={(e) => setLine(e.target.value)}
                   onKeyDown={(e) => {
                     if (
                       e.ctrlKey &&
@@ -282,7 +302,7 @@ export function Shell({
                   </>
                 )}
                 <button type="button" disabled={blocked} onClick={() => send('close')}>
-                  {local ? 'Close debugger' : terminal.debugOnly ? 'End preview session' : 'End shell'}
+                  {closeTitle()}
                 </button>
               </div>
             </>
@@ -290,7 +310,7 @@ export function Shell({
         </>
       ) : (
         <button type="button" onClick={() => send('open')} disabled={busy || session.state !== 'review'}>
-          {busy ? 'Connecting…' : local ? 'Open or resume debugger' : 'Open or resume shell'}
+          {connectTitle()}
         </button>
       )}
     </form>

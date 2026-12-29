@@ -5,7 +5,7 @@ import type { InsertTurn } from './turnDraft';
 import { CopyText } from '../../preview/CopyText';
 import { SavedFiles } from '../../attachments/Attachments';
 import { AgentGroup } from '../../agents/Agents';
-import { TurnActivity, TurnText, RunInspector, scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { occurrenceKeys, TurnActivity, TurnText, RunInspector, scrollRegion } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   api: CodeClient;
@@ -31,7 +31,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   insertTurn,
   inspectAgents,
   openFile,
-}: Props) {
+}: Readonly<Props>) {
   return (
     <>
       {history.map((turn, i) => (
@@ -71,7 +71,8 @@ const TurnRow = memo(function TurnRow({
   insertTurn,
   inspectAgents,
   openFile,
-}: RowProps) {
+}: Readonly<RowProps>) {
+  const clarificationKey = occurrenceKeys();
   return (
     <div className="conversation-turn" data-turn={index} ref={newestTurn}>
       <SavedFiles api={api} session={id} files={turn.attachments} />
@@ -89,31 +90,33 @@ const TurnRow = memo(function TurnRow({
         summary={turn.summary}
         message={message}
       />
-      {turn.steering?.map((note) => (
-        <div key={note.id} className="steering-update">
-          <div className="ask">{note.prompt}</div>
-          <small role="status">
-            {note.status === 'applied'
-              ? 'Guidance delivered'
-              : note.status === 'pending'
-                ? 'Waiting for the next step…'
-                : 'Not delivered · The turn ended before the next step'}
-          </small>
-          <PromptActions text={note.prompt} insertTurn={insertTurn} />
-        </div>
-      ))}
-      {turn.clarifications?.map((item, index) => (
-        <blockquote className="clarification" key={index}>
+      {turn.steering?.map((note) => {
+        const guidanceStatus = () => {
+          if (note.status === 'applied') return 'Guidance delivered';
+          if (note.status === 'pending') return 'Waiting for the next step…';
+          return 'Not delivered · The turn ended before the next step';
+        };
+
+        return (
+          <div key={note.id} className="steering-update">
+            <div className="ask">{note.prompt}</div>
+            <small><output>{guidanceStatus()}</output></small>
+            <PromptActions text={note.prompt} insertTurn={insertTurn} />
+          </div>
+        );
+      })}
+      {turn.clarifications?.map((item) => (
+        <blockquote className="clarification" key={clarificationKey(item.question)}>
           <div>{item.question}</div>
           <strong>{item.answer ?? 'Skipped'}</strong>
         </blockquote>
       ))}
       {turn.summary && (
         <>
-          <p className="agent-answer">
+          <div className="agent-answer">
             <TurnText text={turn.summary} renderCode={snippet} />
-          </p>
-          <div className="code-run answer-actions" role="group" aria-label="Assistant response">
+          </div>
+          <fieldset className="code-run answer-actions" aria-label="Assistant response">
             <AnswerActions id={id} turn={index} text={turn.summary} insertTurn={insertTurn} />
             <RunInspector
               sessionId={id}
@@ -122,7 +125,7 @@ const TurnRow = memo(function TurnRow({
               model={turn.model ?? model}
               reasoningEffort={turn.reasoningEffort}
             />
-          </div>
+          </fieldset>
         </>
       )}
     </div>
@@ -131,14 +134,12 @@ const TurnRow = memo(function TurnRow({
 
 function snippet(text: string, language: string) {
   return (
-    <span className="answer-snippet markdown-code">
+    <section className="answer-snippet markdown-code" aria-label={language ? language + ' code' : 'Code'}>
       <span className="code-caption">
         <span>{language || 'Code'}</span>
         {text && <CopyText text={text} label="Copy code" detail={language} />}
       </span>
-      <code ref={scrollRegion} role="group" aria-label={language ? language + ' code' : 'Code'}>
-        {text}
-      </code>
-    </span>
+      <code ref={scrollRegion}>{text}</code>
+    </section>
   );
 }

@@ -1,3 +1,4 @@
+import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   parseDiff,
@@ -12,31 +13,33 @@ export function ReviewDiff({
   api,
   session,
   enabled,
-}: {
+}: Readonly<{
   api: CodeClient;
   session: CodeSession;
   enabled?: boolean;
-}) {
-  const [scope, choose] = useState<Scope>('branch');
+}>) {
+  const [scope, setScope] = useState<Scope>('branch');
   const key = [session.id, session.version, scope].join(':');
-  const [result, set] = useState<{ key: string; data: CodeEvidence | null }>();
+  const [result, setResult] = useState<{ key: string; data: CodeEvidence | null }>();
   useEffect(() => {
     if (scope === 'branch') return;
     const c = new AbortController();
     api
       .compare(session.id, scope, c.signal)
       .then((d) => {
-        if (!c.signal.aborted) set({ key, data: d });
+        if (!c.signal.aborted) setResult({ key, data: d });
       })
       .catch(() => {
-        if (!c.signal.aborted) set({ key, data: null });
+        if (!c.signal.aborted) setResult({ key, data: null });
       });
     return () => c.abort();
   }, [key, api, session.id, scope]);
-  const data = scope === 'branch' ? session.review : result?.key === key ? result.data : undefined;
+  const comparison = result?.key === key ? result.data : undefined;
+  const data = scope === 'branch' ? session.review : comparison;
+  const lineKey = occurrenceKeys();
   const download = useMemo(() => patchDownload(data, scope), [data, scope]);
   const files = useMemo(() => parseDiff(data ?? undefined), [data]);
-  const [expanded, expand] = useState<boolean>();
+  const [expanded, setExpanded] = useState<boolean>();
   return (
     <div className="code-changes mb-3">
       <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -47,8 +50,8 @@ export function ReviewDiff({
             className="form-select form-select-sm w-auto"
             value={scope}
             onChange={(e) => {
-              set(undefined);
-              choose(e.target.value as Scope);
+              setResult(undefined);
+              setScope(e.target.value as Scope);
             }}
           >
             <option value="branch">Branch</option>
@@ -65,13 +68,13 @@ export function ReviewDiff({
           </a>
         )}
         {files.length > 1 && (
-          <button className="btn btn-sm btn-link" onClick={() => expand(!(expanded ?? files.length <= 3))}>
+          <button className="btn btn-sm btn-link" onClick={() => setExpanded(!(expanded ?? files.length <= 3))}>
             {(expanded ?? files.length <= 3) ? 'Collapse all' : 'Expand all'}
           </button>
         )}
       </div>
       {!data ? (
-        <p role="status">{data === null ? 'Comparison unavailable for this review.' : 'Comparing…'}</p>
+        <output className="d-block mb-3">{data === null ? 'Comparison unavailable for this review.' : 'Comparing…'}</output>
       ) : (
         <>
           {data.truncated && <p>Partial diff. Some changes are omitted.</p>}
@@ -90,11 +93,11 @@ export function ReviewDiff({
                   <small className="text-danger">−{f.removed}</small>
                 </summary>
                 {!f.lines.length && <p>Text preview unavailable.</p>}
-                {f.lines.map((l, i) => (
-                  <div key={i} className={'code-diff-line ' + l.kind}>
+                {f.lines.map((l) => (
+                  <div key={lineKey([f.path, l.kind, l.old, l.next].join(':'))} className={'code-diff-line ' + l.kind}>
                     {f.status !== 'A' && <span>{l.old}</span>}
                     {f.status !== 'D' && <span>{l.next}</span>}
-                    <span>{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''}</span>
+                    <span>{l.kind === 'add' && '+'}{l.kind === 'del' && '−'}</span>
                     <span>{l.text}</span>
                   </div>
                 ))}

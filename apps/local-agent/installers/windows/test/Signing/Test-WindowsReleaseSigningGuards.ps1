@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 # Negative cases only. No Azure CLI, signing tools or network required.
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows) { throw 'Use PowerShell on Windows.' }
+if (-not $IsWindows) { throw 'Use PowerShell on Windows.' }
 $folder = [IO.Directory]::CreateTempSubdirectory('gaia-release-test-').FullName
 $manifest = Join-Path $folder 'approved.json'
 $entry = Join-Path $PSScriptRoot '../../Signing/Invoke-WindowsReleaseSigning.ps1'

@@ -4,47 +4,43 @@ import { FiCopy, FiX } from 'react-icons/fi';
 import type { DraftConflict } from '../../state/tabDraft';
 import '../review/merge.css';
 
-function CompareDraft({ file }: { file: DraftConflict }) {
-  const [feedback, notify] = useState('');
+function CompareDraft({ file }: Readonly<{ file: DraftConflict }>) {
+  const [feedback, setFeedback] = useState('');
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(file.draft);
-      notify('Draft copied.');
+      setFeedback('Draft copied.');
     } catch {
-      notify('Select and copy the text under Tab draft.');
+      setFeedback('Select and copy the text under Tab draft.');
     }
   }
 
   return (
     <>
       <div className="merge-pair draft-pair">
-        <section>
+        <section aria-label="Tab draft">
           <b>Tab draft</b>
-          <pre ref={scrollRegion} role="region" aria-label="Tab draft">
-            {file.draft}
-          </pre>
+          <pre ref={scrollRegion}>{file.draft}</pre>
         </section>
-        <section>
+        <section aria-label="Checkout at recovery">
           <b>Checkout at recovery</b>
-          <pre ref={scrollRegion} role="region" aria-label="Checkout at recovery">
-            {file.current}
-          </pre>
+          <pre ref={scrollRegion}>{file.current}</pre>
         </section>
       </div>
       <div className="merge-actions">
         <button className="primary" onClick={copy}>
           <FiCopy /> Copy draft
         </button>
-        {feedback && <small role="status">{feedback}</small>}
+        {feedback && <small><output>{feedback}</output></small>}
       </div>
     </>
   );
 }
 
-export function DraftConflicts({ files }: { files: DraftConflict[] }) {
+export function DraftConflicts({ files }: Readonly<{ files: DraftConflict[] }>) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [path, select] = useState(files[0].path);
+  const [path, setPath] = useState(files[0].path);
   const file = files.find((item) => item.path === path) ?? files[0];
 
   return (
@@ -62,7 +58,7 @@ export function DraftConflicts({ files }: { files: DraftConflict[] }) {
             These files changed since you kept the draft. Copy any edits you need before replacing or
             discarding the tab copy. Both versions are read-only here.
           </small>
-          <select aria-label="Conflicting file" value={file.path} onChange={(e) => select(e.target.value)}>
+          <select aria-label="Conflicting file" value={file.path} onChange={(e) => setPath(e.target.value)}>
             {files.map(({ path }) => (
               <option key={path} value={path}>
                 {path}

@@ -2,7 +2,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { panelSelection } from '../navigation/panelSelection';
 import { CodePanelResize, useCodePanelSize } from '../navigation/CodePanelSize';
 import { useTheme } from '../../../hooks/useTheme';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Form, Offcanvas } from 'react-bootstrap';
 import { FiCode, FiGitBranch, FiSliders } from 'react-icons/fi';
 import type { CodeSummary } from '@gaia-framework/code-preview-client';
@@ -17,10 +17,20 @@ const SessionManager = lazy(async () => ({ default: (await import('../CodePage')
 
 type Props = { origin: string; messages: ChatMessage[] };
 
-export default function ChatCode(props: Props) {
+export default function ChatCode(props: Readonly<Props>) {
   const { currentUser } = useAuth();
   if (!currentUser) return null;
   return <ChatPanel key={JSON.stringify([currentUser.id, props.origin])} {...props} user={currentUser.id} />;
+}
+
+function shortcutLabel(draft?: CodeDraft, row?: CodeSummary): ReactNode {
+  if (draft) return <>Review coding task <span>{draft.task}</span></>;
+  if (!row) return 'Delegate a coding task';
+  return (
+    <>
+      <span>{row.title}</span> <FiGitBranch /> {row.repository} · {row.state}
+    </>
+  );
 }
 
 function ChatPanel({ origin, messages, user }: Props & { user: string }) {
@@ -72,6 +82,7 @@ function ChatPanel({ origin, messages, user }: Props & { user: string }) {
     };
   }, [codeService, origin, caps, open, suggestionId, preference]);
   if (!caps || !codeService) return null;
+  const panelTitle = (row && !manual) || submitted ? 'Coding tasks' : 'New coding task';
   return (
     <div className="code-shortcut">
       <button
@@ -84,17 +95,7 @@ function ChatPanel({ origin, messages, user }: Props & { user: string }) {
         aria-expanded={open}
       >
         <FiCode />{' '}
-        {draft ? (
-          <>
-            Review coding task <span>{draft.task}</span>
-          </>
-        ) : row ? (
-          <>
-            <span>{row.title}</span> <FiGitBranch /> {row.repository} · {row.state}
-          </>
-        ) : (
-          'Delegate a coding task'
-        )}
+        {shortcutLabel(draft, row)}
       </button>
       <Offcanvas
         data-bs-theme={theme}
@@ -108,11 +109,7 @@ function ChatPanel({ origin, messages, user }: Props & { user: string }) {
         <Offcanvas.Header closeButton>
           <Offcanvas.Title id="chat-code-title">
             <FiCode aria-hidden="true" />
-            {review && submitted !== review.id
-              ? 'Review coding task'
-              : (row && !manual) || submitted
-                ? 'Coding tasks'
-                : 'New coding task'}
+            {review && submitted !== review.id ? 'Review coding task' : panelTitle}
           </Offcanvas.Title>
           {caps.chatDelegation && (
             <button
@@ -149,7 +146,7 @@ function ChatPanel({ origin, messages, user }: Props & { user: string }) {
               </small>
             </div>
           )}
-          <Suspense fallback={<div role="status">Loading Code…</div>}>
+          <Suspense fallback={<output className="d-block">Loading Code…</output>}>
             <SessionManager
               api={codeService}
               caps={caps}

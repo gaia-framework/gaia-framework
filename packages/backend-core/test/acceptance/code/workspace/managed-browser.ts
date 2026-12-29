@@ -83,35 +83,42 @@ try {
   page.on('request', (req) => {
     if (req.resourceType() === 'image' && req.url().startsWith('data:image/')) return void req.continue();
     const { origin: target, pathname } = new URL(req.url());
-    if (
-      target !== origin.origin ||
-      (!['GET', 'HEAD'].includes(req.method()) &&
-        !['/api/v1/code/exchange', '/api/v1/code/logout'].includes(pathname))
-    ) {
-      errors.push(
-        'Unexpected ' + req.method() + ' ' + req.resourceType() + ' over ' + new URL(req.url()).protocol,
+    const unexpected = () => {
+      return (
+        target !== origin.origin ||
+        (!['GET', 'HEAD'].includes(req.method()) &&
+          !['/api/v1/code/exchange', '/api/v1/code/logout'].includes(pathname))
       );
-      void req.abort();
-    } else if (simulatePages && pathname.endsWith('/tree') && !new URL(req.url()).searchParams.get('q')) {
+    };
+    const respondWithPage = () => {
       const cursor = new URL(req.url()).searchParams.get('cursor');
       if (cursor && !stale) {
         stale = true;
         void req.respond({ status: 409, contentType: 'application/json', body: '{}' });
         return;
       }
-      const label = cursor ? 'second' : stale ? 'fresh' : 'old';
+      const first = stale ? 'fresh' : 'old';
+      const label = cursor ? 'second' : first;
       const files = Array.from({ length: 250 }, (_, i) => label + i + '.ts');
       void req.respond({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ files, next: cursor ? undefined : 'next.' + label }),
       });
+    };
+    if (unexpected()) {
+      errors.push(
+        'Unexpected ' + req.method() + ' ' + req.resourceType() + ' over ' + new URL(req.url()).protocol,
+      );
+      void req.abort();
+    } else if (simulatePages && pathname.endsWith('/tree') && !new URL(req.url()).searchParams.get('q')) {
+      respondWithPage();
     } else if (simulateAgentOutage && pathname.endsWith('/freshness')) {
       simulateAgentOutage = false;
       void req.respond({ status: 503, contentType: 'application/json', body: '{}' });
     } else void req.continue();
   });
-  const show = async (selector: string) => page.waitForSelector(selector, { visible: true, timeout: 20000 });
+  const show = (selector: string) => page.waitForSelector(selector, { visible: true, timeout: 20000 });
   const click = async (selector: string) => {
     await show(selector);
     await page.click(selector);
@@ -144,7 +151,7 @@ try {
       );
       await page.evaluate(() => {
         const status = document.querySelector('.check-state');
-        if (!status) throw Error('Missing check state');
+        if (!status) throw new Error('Missing check state');
         window.observedStates = [];
         window.statusObserver = new MutationObserver(() => window.observedStates.push(status.textContent));
         window.statusObserver.observe(status, { childList: true, subtree: true, characterData: true });
@@ -245,7 +252,7 @@ try {
         if (!line) return null;
         const gutter = line.firstElementChild;
         const code = line.querySelector('code');
-        if (!gutter || !code) throw Error('Missing source gutter or code');
+        if (!gutter || !code) throw new Error('Missing source gutter or code');
         return {
           single: section.classList.contains('single-gutter'),
           columns: line.children.length,

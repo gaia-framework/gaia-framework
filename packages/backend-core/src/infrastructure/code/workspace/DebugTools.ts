@@ -89,9 +89,9 @@ export class AgentDebugger {
   private readonly session = new DebugSession();
   private revision = '';
   constructor(
-    private repo: Repository,
-    private signal: AbortSignal,
-    private record: (label: string, jpeg: string, revision: string) => void,
+    private readonly repo: Repository,
+    private readonly signal: AbortSignal,
+    private readonly record: (label: string, jpeg: string, revision: string) => void,
   ) {
     signal.addEventListener('abort', () => this.close(), { once: true });
   }
@@ -103,35 +103,34 @@ export class AgentDebugger {
     this.signal.throwIfAborted();
     requireCode(Object.hasOwn(controls, name));
     const input = JSON.parse(field(body, 8192));
-    const action =
-      name === 'step'
-        ? input.action
-        : name === 'set_breakpoints'
-          ? 'breakpoints'
-          : name === 'variables'
-            ? 'expand'
-            : name;
+    let action = name;
+    if (name === 'step') action = input.action;
+    else if (name === 'set_breakpoints') action = 'breakpoints';
+    else if (name === 'variables') action = 'expand';
     if (name === 'step') requireCode(['stepIn', 'stepOut', 'next', 'pause'].includes(action));
     if (name === 'start') {
       requireCode(adapters().length, 'No configured debugger', 403);
       this.revision = await this.repo.tree();
     }
-    const repo = this.repo;
-    if (name !== 'stack' && !(name === 'variables' && input.reference === 0)) {
-      await this.session.request(
-        {
-          root: repo.root,
-          revision: this.revision,
-          files: () => repo.entries(),
-          tree: () => repo.tree(),
-          gitEnv: runtimeEnv('git'),
-          dockerEnv: runtimeEnv('docker'),
-        },
-        name === 'resize'
-          ? { action: 'browserInput', operation: 'resize', width: input.width, height: input.height }
-          : { ...input, action },
-      );
-    }
+    const dispatch = async () => {
+      const repo = this.repo;
+      if (name !== 'stack' && !(name === 'variables' && input.reference === 0)) {
+        await this.session.request(
+          {
+            root: repo.root,
+            revision: this.revision,
+            files: () => repo.entries(),
+            tree: () => repo.tree(),
+            gitEnv: runtimeEnv('git'),
+            dockerEnv: runtimeEnv('docker'),
+          },
+          name === 'resize'
+            ? { action: 'browserInput', operation: 'resize', width: input.width, height: input.height }
+            : { ...input, action },
+        );
+      }
+    };
+    await dispatch();
     const state = this.session.snapshot;
     requireCode(state, 'Start the debugger first', 409);
     for (let n = 0; n < 70 && ['starting', 'running'].includes(state.state); n++) {

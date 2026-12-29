@@ -141,13 +141,13 @@ try {
     serviceScope,
     root,
     revision,
-    tree: async () => git('write-tree'),
-    files: async () =>
+    tree: () => Promise.resolve( git('write-tree')),
+    files: () => Promise.resolve(
       Object.keys(files).map((path) => ({
         path,
         mode: '100644',
         hash: git('rev-parse', ':' + path),
-      })),
+      }))),
     gitEnv: process.env,
     dockerEnv: process.env,
   };

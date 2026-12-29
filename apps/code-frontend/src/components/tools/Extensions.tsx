@@ -2,7 +2,7 @@ import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useState } from 'react';
 import type { CodeClient, CodeExtension, CodeSession } from '@gaia-framework/code-preview-client';
 
-function Report({ output }: { output: string }) {
+function Report({ output }: Readonly<{ output: string }>) {
   try {
     const r = JSON.parse(output);
     if (
@@ -47,22 +47,22 @@ export function Extensions({
   session,
   options,
   ready,
-}: {
+}: Readonly<{
   api: CodeClient;
   session: CodeSession;
   options: CodeExtension[];
   ready: boolean;
-}) {
-  const [id, select] = useState('');
-  const [busy, running] = useState(false),
-    [error, warn] = useState('');
-  const [result, show] = useState<{ exitCode: number; output: string; name: string; revision: string }>();
+}>) {
+  const [id, setId] = useState('');
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const [result, setResult] = useState<{ exitCode: number; output: string; name: string; revision: string }>();
   const selected = options.find((o) => o.revision === id);
   async function run(extension: CodeExtension) {
     if (!ready || busy || !session.review) return;
-    running(true);
-    show(undefined);
-    warn('');
+    setBusy(true);
+    setResult(undefined);
+    setError('');
     try {
       const response = await api.command(session.id, {
         version: session.version,
@@ -71,16 +71,16 @@ export function Extensions({
         extensionRevision: extension.revision,
         command: extension.command,
       });
-      show({
+      setResult({
         name: extension.name,
         revision: session.review.revision,
         output: response.output,
         exitCode: response.exitCode,
       });
     } catch {
-      warn('The extension changed, stopped or could not be confirmed. Refresh before running again.');
+      setError('The extension changed, stopped or could not be confirmed. Refresh before running again.');
     } finally {
-      running(false);
+      setBusy(false);
     }
   }
   if (!options.length && !result && !error) return null;
@@ -93,9 +93,9 @@ export function Extensions({
         disabled={busy}
         value={id}
         onChange={(e) => {
-          select(e.target.value);
-          show(undefined);
-          warn('');
+          setId(e.target.value);
+          setResult(undefined);
+          setError('');
         }}
       >
         <option value="">Choose an extension</option>

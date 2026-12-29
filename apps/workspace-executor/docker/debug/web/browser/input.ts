@@ -18,17 +18,19 @@ const keyCodes = new Map([
   ['Space', 32],
 ]);
 
+const keyText = new Map([['Enter', '\r'], ['Space', ' ']]);
+
 async function press(remote: Remote, key: string) {
   const shift = key === 'Shift+Tab';
   const code = shift ? 'Tab' : key;
-  if (!keyCodes.has(code)) throw Error('Unsupported key');
+  if (!keyCodes.has(code)) throw new Error('Unsupported key');
   const event = {
     code,
     key: code === 'Space' ? ' ' : code,
     windowsVirtualKeyCode: keyCodes.get(code),
     modifiers: shift ? 8 : 0,
   };
-  const text = code === 'Enter' ? '\r' : code === 'Space' ? ' ' : undefined;
+  const text = keyText.get(code);
   await remote('Input.dispatchKeyEvent', { ...event, type: text ? 'keyDown' : 'rawKeyDown', text });
   await remote('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
 }
@@ -56,7 +58,7 @@ export async function interact(remote: Remote, origin: string, input: Gesture) {
       return;
     }
     default:
-      throw Error('Unsupported browser operation');
+      throw new Error('Unsupported browser operation');
   }
 }
 
@@ -80,5 +82,5 @@ export async function capture(remote: Remote, viewport?: Viewport) {
       if (data.length < 500000) return data;
     }
   }
-  throw Error('The page is too detailed to capture');
+  throw new Error('The page is too detailed to capture');
 }

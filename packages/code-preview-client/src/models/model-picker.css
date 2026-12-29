@@ -47,6 +47,7 @@ button.code-choice[data-enabled='true'],
 }
 
 .code-choice-panel {
+  min-width: 0;
   position: fixed;
   inset: auto;
   margin: 0;
@@ -64,6 +65,7 @@ button.code-choice[data-enabled='true'],
 }
 
 .code-choice-heading {
+  display: block;
   color: var(--choice-hint);
   padding: 5px 9px;
   font-size: 12px;
@@ -97,6 +99,14 @@ button.code-choice[data-enabled='true'],
   border: 1px solid var(--choice-border);
   color: inherit;
   font: inherit;
+}
+
+.code-model-list,
+.code-effort-list {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
 }
 
 .code-model-list {

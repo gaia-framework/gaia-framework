@@ -93,7 +93,10 @@ struct AgentUpdate: Decodable, Sendable {
         try validate(package)
         let tool = Process()
         let pipe = Pipe()
-        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/pkgutil")
+        // Use only the operating system's administrative tools, never the inherited PATH.
+        let tools = URL(fileURLWithPath: NSOpenStepRootDirectory(), isDirectory: true)
+            .appendingPathComponent("usr/sbin", isDirectory: true)
+        tool.executableURL = tools.appendingPathComponent("pkgutil")
         tool.arguments = ["--check-signature", package.path]
         tool.environment = ["LC_ALL":"C", "LANG":"C"]
         tool.standardOutput = pipe
@@ -107,7 +110,7 @@ struct AgentUpdate: Decodable, Sendable {
                   return line.hasPrefix("1. Developer ID Installer: ") && line.hasSuffix("(\(team))")
               }) else { throw Issue.untrusted }
         let gatekeeper = Process()
-        gatekeeper.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
+        gatekeeper.executableURL = tools.appendingPathComponent("spctl")
         gatekeeper.arguments = ["--assess", "--type", "install", package.path]
         gatekeeper.standardOutput = FileHandle.nullDevice
         gatekeeper.standardError = FileHandle.nullDevice
@@ -199,13 +202,15 @@ struct UpdateFeed: Sendable {
 private final class BoundedDownload: NSObject, URLSessionDownloadDelegate {
     let limit: Int64
     init(limit: Int64) { self.limit = limit }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
+                    newRequest _: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
     }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+    func urlSession(_: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         if totalBytesWritten > limit || totalBytesExpectedToWrite > limit { downloadTask.cancel() }
     }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    func urlSession(_: URLSession, downloadTask _: URLSessionDownloadTask, didFinishDownloadingTo _: URL) {
+        // The async download caller owns the temporary file and validates the response before use.
+    }
 }

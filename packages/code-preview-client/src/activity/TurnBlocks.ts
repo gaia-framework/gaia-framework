@@ -10,10 +10,10 @@ export function turnBlocks(source: string): TurnBlock[] {
   // Match the line first so a long fence cannot backtrack into the info string.
   for (const match of source.matchAll(/^(?:\x60{3}|~{3})[^\r\n]*(?:\r?\n|$)/gm)) {
     const [line] = match;
-    const marker = line.match(/^(?:\x60+|~+)/)![0];
+    const marker = /^(?:\x60+|~+)/.exec(line)![0];
     const info = line.slice(marker.length);
     if (!opening) {
-      if (marker[0] === '\x60' && info.includes('\x60')) continue;
+      if (marker.startsWith('\x60') && info.includes('\x60')) continue;
       const language = info.trim().split(/\s+/, 1)[0];
       opening = { marker, language, start: match.index, body: match.index + line.length };
       continue;

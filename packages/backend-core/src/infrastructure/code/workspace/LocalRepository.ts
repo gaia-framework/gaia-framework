@@ -20,9 +20,9 @@ type Binding = Pick<
 export class LocalChannel<T extends Binding = Binding> {
   constructor(
     protected task: T,
-    private local: NonNullable<Grant['local']>,
-    private service: LocalAgentToolService,
-    private authorize: () => void,
+    private readonly local: NonNullable<Grant['local']>,
+    private readonly service: LocalAgentToolService,
+    private readonly authorize: () => void,
   ) {}
 
   protected async send<T>(
@@ -59,25 +59,18 @@ export class LocalChannel<T extends Binding = Binding> {
       const key = await readFile(keyFile);
       requireCode(key.length === 32);
       const mac = createHmac('sha256', key).update(body).digest('hex');
+      const edit = ['clone', 'edit', 'commit', 'stage', 'stageHunk'].includes(op) ? 'write' : 'read';
+      const timeout = ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
       const response = await this.service.invoke<{ accepted: boolean; result: T; browserFailure?: unknown }>(
         t.owner,
         {
           action: 'local_agent_code_workspace',
           payload: { body, mac },
-          requiredPermission:
-            op === 'check' || op === 'debug'
-              ? 'shell'
-              : ['clone', 'edit', 'commit', 'stage', 'stageHunk'].includes(op)
-                ? 'write'
-                : 'read',
+          requiredPermission: op === 'check' || op === 'debug' ? 'shell' : edit,
           deviceId,
           // Signed requests must still be accepted within one minute. Materializing
           // and checking a large worktree can take longer after admission.
-          timeoutMs: ['check', 'commit'].includes(op)
-            ? 420000
-            : ['location', 'edit', 'file'].includes(op)
-              ? 60000
-              : 180000,
+          timeoutMs: ['check', 'commit'].includes(op) ? 420000 : timeout,
           signal,
           idempotencyKey: nonce,
         },
@@ -140,7 +133,8 @@ export class LocalRepository extends LocalChannel<Task> {
   }
 
   async tree() {
-    return (this.observed = await this.send<string>('tree'));
+    this.observed = await this.send<string>('tree');
+    return this.observed;
   }
 
   async check(signal: AbortSignal) {
@@ -185,15 +179,15 @@ export class LocalRepository extends LocalChannel<Task> {
     this.task.staged = undefined;
   }
 
-  async execute(): Promise<never> {
-    throw new CodeError(403, 'Use the approved local check.');
+  execute(): Promise<never> {
+    return Promise.reject(new CodeError(403, 'Use the approved local check.'));
   }
 
-  async push(): Promise<never> {
-    throw new CodeError(403, 'Local publication is disabled.');
+  push(): Promise<never> {
+    return Promise.reject(new CodeError(403, 'Local publication is disabled.'));
   }
 
-  async restore(): Promise<never> {
-    throw new CodeError(403, 'Restore is unavailable on local worktrees.');
+  restore(): Promise<never> {
+    return Promise.reject(new CodeError(403, 'Restore is unavailable on local worktrees.'));
   }
 }

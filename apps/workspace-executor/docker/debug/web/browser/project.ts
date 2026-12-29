@@ -20,13 +20,13 @@ function location(root: string, file: string) {
 }
 
 function escaped(value: string) {
-  return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+  return value.replace(/[.*+?^$()|[\]\\]/g, String.raw`\$&`);
 }
 
 export async function start(
   entry: string,
-  routes: string[] = [],
   readService: (route: string) => Promise<string>,
+  routes: string[] = [],
 ) {
   const { createServer } = await import('vite');
   const root = dirname(projectPath(entry));
@@ -101,10 +101,10 @@ export async function start(
   });
   await server.listen();
   const address = server.httpServer?.address();
-  if (!address || typeof address === 'string') throw Error('Missing application address');
+  if (!address || typeof address === 'string') throw new Error('Missing application address');
   const origin = 'http://127.0.0.1:' + address.port;
   const url = new URL(config.route ?? '/' + basename(entry), origin);
-  if (url.origin !== origin) throw Error('Expected a local application route');
+  if (url.origin !== origin) throw new Error('Expected a local application route');
   const maps = new Map<string, SourceMapConsumer | null>();
 
   async function load(file: string) {
@@ -129,7 +129,7 @@ export async function start(
 
   async function point(file: string, line: number) {
     const target = location(root, file);
-    const urlRegex = '^' + escaped(new URL(target, origin).href) + '(?:\\?.*)?$';
+    const urlRegex = '^' + escaped(new URL(target, origin).href) + String.raw`(?:\?.*)?$`;
     if (file === entry) return { line, column: 0, urlRegex: '^' + escaped(url.href) + '$' };
     const map = await load(file);
     if (!map) return { line, column: 0, urlRegex };
@@ -143,6 +143,11 @@ export async function start(
     return { ...pos, urlRegex };
   }
 
+  function sourcePath(script: URL, absolute: string) {
+    if (absolute.startsWith('/work/') && script.origin === origin) return relative('/work', absolute);
+    return '(dependency)';
+  }
+
   async function frame(frame: Protocol.Debugger.CallFrame, id: number, href?: string) {
     const { lineNumber, columnNumber = 0 } = frame.location;
     const script = new URL(href || url.href, origin);
@@ -150,12 +155,7 @@ export async function start(
     const absolute = pathname.startsWith('/@fs/')
       ? resolve(pathname.slice(5))
       : resolve(root, '.' + pathname);
-    const path =
-      script.href === url.href
-        ? entry
-        : absolute.startsWith('/work/') && script.origin === origin
-          ? relative('/work', absolute)
-          : '(dependency)';
+    const path = script.href === url.href ? entry : sourcePath(script, absolute);
     const pos =
       /\.[cm]?[jt]sx?$/.test(path) && !path.includes('node_modules/')
         ? (await load(path).catch(() => null))?.originalPositionFor({

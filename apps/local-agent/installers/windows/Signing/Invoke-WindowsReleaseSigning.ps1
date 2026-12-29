@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows) { throw 'This tool requires Windows.' }
+if (-not $IsWindows) { throw 'This tool requires Windows.' }
 if ($Manual -and ($env:CI -or $env:GITHUB_ACTIONS -or $env:TF_BUILD)) {
     throw 'Manual signing is for an interactive release operator only.'
 }
@@ -61,7 +61,7 @@ $options = @{
     SignTool = $env:SIGNTOOL_PATH
     Dlib = $env:AZURE_SIGNING_DLIB
 }
-if (!$Manual) { $options.ReleaseClientId = $env:AZURE_CLIENT_ID }
+if (-not $Manual) { $options.ReleaseClientId = $env:AZURE_CLIENT_ID }
 foreach ($key in $options.Keys) {
     if ([string]::IsNullOrWhiteSpace($options[$key])) { throw "Missing release configuration for $key." }
 }

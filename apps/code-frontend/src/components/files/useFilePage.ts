@@ -22,7 +22,7 @@ export function useFilePage(
   const [nav, setNav] = useState<Navigation>({ id, revision, query: initialQuery, previous: [], offset: 0 });
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState('');
-  const [retry, refresh] = useState(0);
+  const [retry, setRetry] = useState(0);
   const { query, cursor, offset } = nav;
   const key = JSON.stringify([id, revision, query, cursor, retry]);
   const current = nav.id === id && nav.revision === revision;
@@ -55,7 +55,7 @@ export function useFilePage(
             if (abort.signal.aborted) return;
             if (err?.status === 409 && cursor) {
               // The first page may already be cached from before the edit.
-              refresh((n) => n + 1);
+              setRetry((n) => n + 1);
               setNav({ id, revision, query, previous: [], offset: 0 });
               return;
             }
@@ -78,7 +78,7 @@ export function useFilePage(
     error,
     retry: () => {
       setError('');
-      refresh((n) => n + 1);
+      setRetry((n) => n + 1);
     },
     query: (value: string) => {
       setError('');

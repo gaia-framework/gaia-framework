@@ -28,7 +28,7 @@
   height: 48px;
 }
 .studio h1 {
-  margin: 0;
+  margin: 16px 0 8px;
   font-weight: 550;
   letter-spacing: -0.8px;
   font-size: 26px;
@@ -89,6 +89,7 @@
   width: 100%;
   white-space: nowrap;
   overflow: hidden;
+  font-size: 12px;
 }
 .studio .task i {
   width: 7px;
@@ -109,9 +110,6 @@
   text-align: center;
   margin: 15vh auto 0;
   max-width: 390px;
-}
-.studio h1 {
-  margin: 16px 0 8px;
 }
 .studio .agent-question {
   display: grid;
@@ -259,7 +257,7 @@
 .studio .files > button {
   border: none;
   white-space: normal;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   text-align: left;
   font:
     13px/1.35 Consolas,
@@ -292,10 +290,10 @@
 }
 .studio .decision {
   background: var(--side);
-  padding: 24px;
+  padding: 18px;
   border-radius: 14px;
   overflow: auto;
-  max-height: 90vh;
+  max-height: 90dvh;
 }
 .studio .decision > * {
   min-width: 0;
@@ -307,6 +305,7 @@
 }
 .studio .decision p {
   font-family: monospace;
+  overflow-wrap: anywhere;
 }
 .studio .decision .ops {
   justify-content: flex-end;
@@ -390,13 +389,10 @@
   margin-left: 0;
 }
 .studio .task span {
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .studio .scroll {
   overscroll-behavior: contain;
-}
-.studio .task small {
-  font-size: 12px;
 }
 .studio main .ask {
   max-width: 92%;
@@ -404,14 +400,6 @@
 .studio article > div > p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.studio .decision {
-  max-height: 90dvh;
-  overflow: auto;
-  padding: 18px;
-}
-.studio .decision > * {
-  min-width: 0;
 }
 .studio .decision pre {
   overflow: auto;
@@ -432,9 +420,6 @@
   .studio .files .ops {
     gap: 4px;
   }
-}
-.studio .decision p {
-  overflow-wrap: anywhere;
 }
 .studio .local-status {
   margin: 8px 0;

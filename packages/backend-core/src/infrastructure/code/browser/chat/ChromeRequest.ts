@@ -43,7 +43,9 @@ export function naturalChromeRequest(prompt: string) {
   const active = /^(?:active|current) (?:chrome tab|tab in chrome)\b/i.exec(target);
   if (active && end.test(target.slice(active[0].length))) return { site: 'active' };
 
-  const match = /^(?:(?:currently )?open(?:ed)? )?(?:"([^"\r\n]{1,120})"|“([^”\r\n]{1,120})”|([a-z0-9.-]{1,120}|google (?:ai studio|docs|drive|calendar))) (?:chrome )?tab\b/i.exec(target);
+  const opening = /^(?:(?:currently )?open(?:ed)? )?/;
+  const selector = /(?:"([^"\r\n]{1,120})"|“([^”\r\n]{1,120})”|([a-z0-9.-]{1,120}|google (?:ai studio|docs|drive|calendar)))/;
+  const match = new RegExp(opening.source + selector.source + / (?:chrome )?tab\b/.source, 'i').exec(target);
   if (!match || !end.test(target.slice(match[0].length))) return;
   const title = (match[1] ?? match[2])?.trim();
   if (title) return { title };

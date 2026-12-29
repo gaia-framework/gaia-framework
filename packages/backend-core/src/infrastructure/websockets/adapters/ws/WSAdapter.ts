@@ -981,11 +981,14 @@ export class WSAdapter implements WebSocketAdapter {
           try {
             // Connection credentials are consumed here, never routed to tools or message listeners.
             if (type === 'local_agent_auth_renew') {
-              if (!renewLocalAgent || isBinary || bytes > 8192 || !normalized || typeof normalized !== 'object'
-                || !('token' in normalized) || typeof normalized.token !== 'string' || !normalized.token)
-                throw new Error('Invalid renewal');
-              await renewLocalAgent(normalized.token);
-              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'local_agent_auth_renewed' }));
+              const renewCredentials = async () => {
+                if (!renewLocalAgent || isBinary || bytes > 8192 || !normalized || typeof normalized !== 'object'
+                  || !('token' in normalized) || typeof normalized.token !== 'string' || !normalized.token)
+                  throw new Error('Invalid renewal');
+                await renewLocalAgent(normalized.token);
+                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'local_agent_auth_renewed' }));
+              };
+              await renewCredentials();
               return;
             }
             if (renewal && authorization) {

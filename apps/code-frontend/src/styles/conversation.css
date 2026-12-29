@@ -25,17 +25,17 @@
   margin: 0 0 8px;
 }
 
-.studio .conversation-turn .prompt-actions [role='status'] {
+.studio .conversation-turn .prompt-actions :is([role='status'], output) {
   order: -1;
   text-align: end;
 }
 
-.studio .conversation-turn .answer-actions [role='status'] {
+.studio .conversation-turn .answer-actions :is([role='status'], output) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.studio .conversation-turn .answer-actions:not(.prompt-actions) [role='status'] {
+.studio .conversation-turn .answer-actions:not(.prompt-actions) :is([role='status'], output) {
   order: 1;
   margin-inline-start: 6px;
 }
@@ -400,7 +400,8 @@
   overflow-wrap: anywhere;
 }
 
-.studio .composer .queued-followup p {
+.studio .composer .queued-text {
+  display: block;
   white-space: pre-wrap;
   max-height: 14dvh;
   overflow: auto;

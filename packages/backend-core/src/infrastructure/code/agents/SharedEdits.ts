@@ -87,13 +87,7 @@ export class SharedEdits {
       const patch = structuredPatch(create ? '/dev/null' : 'a/' + path, 'b/' + path,
         before, content, '', '', { context: 3, timeout: 100, maxEditLength: 4000 });
       requireCode(patch, 'Split large changes into smaller edits.', 422);
-      const change: Change = { path, additions: 0, deletions: 0, state: 'pending' };
-      for (const hunk of patch.hunks) {
-        for (const line of hunk.lines) {
-          if (line.startsWith('+')) change.additions++;
-          if (line.startsWith('-')) change.deletions++;
-        }
-      }
+      const change = this.summarize(path, patch.hunks);
 
       const direct = await this.direct();
       const diff = direct ? '' : formatPatch(patch);
@@ -113,6 +107,17 @@ export class SharedEdits {
       return { saved: true, scope: 'proposal', revision: change.pending.revision,
         next: 'Report the path only. The lead must call code_agent_changes before requesting approval.' };
     });
+  }
+
+  private summarize(path: string, hunks: { lines: string[] }[]): Change {
+    const change: Change = { path, additions: 0, deletions: 0, state: 'pending' };
+    for (const hunk of hunks) {
+      for (const line of hunk.lines) {
+        if (line.startsWith('+')) change.additions++;
+        if (line.startsWith('-')) change.deletions++;
+      }
+    }
+    return change;
   }
 
   private conflict(change: Change) {
@@ -156,9 +161,9 @@ export class SharedEdits {
       .filter(({ item }) => !!item);
   }
 
-  async review(id: string) {
+  review(id: string) {
     const files = this.workers.get(id);
-    if (!files) return { changes: [] };
+    if (!files) return Promise.resolve({ changes: [] });
     const changes = [];
     let remaining = 48_000;
     for (const { path, additions, deletions, state, pending } of files.values()) {
@@ -169,7 +174,7 @@ export class SharedEdits {
         truncated, applyRevision: truncated ? undefined : pending?.receipt });
       remaining = Math.max(0, remaining - diff.length);
     }
-    return { changes };
+    return Promise.resolve({ changes });
   }
 
   // Called from a lead code_workspace write, already on the job queue.
@@ -177,7 +182,7 @@ export class SharedEdits {
     for (const files of this.workers.values()) {
       const change = files.get(path);
       const pending = change?.pending;
-      if (!change || !pending || !pending.receipt || pending.receipt !== receipt) continue;
+      if (!change || !pending?.receipt || pending.receipt !== receipt) continue;
       const current = pending.base === 'new' ? undefined : await this.repository.file(path);
       if (current && current.revision !== pending.base) return this.conflict(change);
       await validate();

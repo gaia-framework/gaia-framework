@@ -7,6 +7,12 @@ function retryable(error: unknown) {
   return !status || status === 408 || status >= 500;
 }
 
+function canRepeatStop(error: unknown) {
+  if (retryable(error)) return true;
+  if ((error as { status?: number }).status === 409) return false;
+  throw error;
+}
+
 /** Reconcile an ambiguous receipt against the same turn before repeating anything. */
 export async function stopCodeAttempt(
   id: string,
@@ -40,10 +46,7 @@ export async function stopCodeAttempt(
       if (settled(receipt)) return receipt;
     } catch (error) {
       signal?.throwIfAborted();
-      if (!retryable(error)) {
-        if ((error as { status?: number }).status !== 409) throw error;
-        retry = false;
-      }
+      if (!canRepeatStop(error)) retry = false;
     }
 
     const current = await request(refresh);

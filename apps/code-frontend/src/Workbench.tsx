@@ -27,6 +27,7 @@ import {
   ModelPicker,
   ContextMeter,
   useCodeReasoning,
+  occurrenceKeys,
   useTurnPages,
   reasoningLabel,
   scrollRegion,
@@ -53,8 +54,18 @@ import { createRoot } from 'react-dom/client';
 import { DraftFiles, FilePicker } from './attachments/Attachments';
 import { useAttachments } from './attachments/useAttachments';
 import { AgentPanel, DelegationPicker } from './agents/Agents';
-import type { CodeActivity, DelegationMode } from '@gaia-framework/code-preview-client';
 import {
+  findAgentTurn,
+  latestActivity,
+  runningId,
+  selectTurnModel,
+  sessionPermissions,
+  taskState,
+  workspaceChoice,
+} from './state/workbenchChoices';
+import {
+  type CodeActivity,
+  type DelegationMode,
   parseDiff,
   CodeClient,
   type CodeCapabilities,
@@ -109,7 +120,7 @@ function Studio({
   logout,
   light,
   toggle,
-}: {
+}: Readonly<{
   expiryWarning?: number;
   running: (value: boolean) => void;
   drafts: InterruptedDraft;
@@ -117,26 +128,26 @@ function Studio({
   logout: () => void;
   light: boolean;
   toggle: () => void;
-}) {
-  const [merging, merge] = useState(false);
-  const [linked, showLinked] = useState(false);
-  const [routines, showRoutines] = useState(false);
+}>) {
+  const [merging, setMerging] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [routines, setRoutines] = useState(false);
   const [caps, setCaps] = useState<CodeCapabilities | null>();
-  const [id, select] = useState(initialSelection);
-  const [model, selectModel] = useState('');
-  const [target = '', choose] = useState<string>(),
+  const [id, setId] = useState(initialSelection);
+  const [model, setModel] = useState('');
+  const [target = '', setTarget] = useState<string>(),
     [session, setSession] = useState<CodeSession>(),
-    [search, filter] = useState('');
-  const [side, nav] = useState(innerWidth >= 1150),
+    [search, setSearch] = useState('');
+  const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
-    [pane, show] = useState<Pane | undefined>(innerWidth >= 1000 ? 'Changes' : undefined);
+    [pane, setPane] = useState<Pane | undefined>(innerWidth >= 1000 ? 'Changes' : undefined);
   const [openTools, setOpenTools] = useState<Pane[]>(['Changes']);
   const [inspected, setInspected] = useState<{ id: string; activity: CodeActivity }>();
   const inspectAgents = useCallback((activity: CodeActivity) => {
     setInspected({ id, activity });
-    show('Agents');
-    if (innerWidth < 1150) nav(false);
+    setPane('Agents');
+    if (innerWidth < 1150) setSide(false);
   }, [id]);
   const lastPane = useRef<Pane>('Changes');
   const tabSession = useRef(id);
@@ -159,7 +170,7 @@ function Studio({
     const split = matchMedia('(min-width:880px)');
     function adjustNavigation() {
       setOverlay(!desktop.matches);
-      nav(desktop.matches);
+      setSide(desktop.matches);
     }
     const adjustWorkspace = () => setStacked(!split.matches);
     desktop.addEventListener('change', adjustNavigation);
@@ -172,17 +183,27 @@ function Studio({
   useEffect(() => {
     if (!drawerOpen) return;
     const trigger = navButton.current;
+    const drawer = hideButton.current?.closest('aside');
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      event.stopPropagation();
+      setSide(false);
+    };
     hideButton.current?.focus();
-    return () => trigger?.focus();
+    drawer?.addEventListener('keydown', dismiss);
+    return () => {
+      drawer?.removeEventListener('keydown', dismiss);
+      trigger?.focus();
+    };
   }, [drawerOpen]);
-  const [actionBusy, working] = useState(false),
-    [error, warn] = useState(''),
-    [reload, refresh] = useState(0);
+  const [actionBusy, setActionBusy] = useState(false),
+    [error, setError] = useState(''),
+    [reload, setReload] = useState(0);
   const [sendingGuidance, setSendingGuidance] = useState(false);
   const busy = actionBusy || sendingGuidance;
-  const [prompt, type] = useState(''),
-    [command, cmd] = useState(''),
-    [output, result] = useState('');
+  const [prompt, setPrompt] = useState(''),
+    [command, setCommand] = useState(''),
+    [output, setOutput] = useState('');
   const [recoveryNotice, setRecoveryNotice] = useState('');
   const taskRequest = useRef<TaskRequest | undefined>(undefined);
   const modelFiles = useBuffers();
@@ -192,14 +213,14 @@ function Studio({
   const [fragment, setFragment] = useState<{ path: string; value?: string }>();
   const { draft, edit, text, dirty, restore, buffers } = modelFiles;
 
-  const [action, confirm] = useState(''),
-    [body, note] = useState('');
-  const [full, focus] = useState(false);
+  const [action, setAction] = useState(''),
+    [body, setBody] = useState('');
+  const [full, setFull] = useState(false);
   useEffect(() => {
     const w = Number(localStorage.getItem('code-width'));
     if (w >= 32 && w <= 68) document.documentElement.style.setProperty('--code-width', w + 'vw');
   }, []);
-  const [locationHint, anchor] = useState<{ path: string; line?: number }>();
+  const [locationHint, setLocationHint] = useState<{ path: string; line?: number }>();
   const decision = useRef<number | undefined>(undefined);
 
   const selected = session?.id === id ? session : undefined;
@@ -223,14 +244,10 @@ function Studio({
     });
   }, [conversationCovered]);
 
-  const [choice, chooseTurn] = useState<{ id: string; model: string }>();
-  const override =
-    selected && caps?.turnModels && choice?.id === id && caps.models?.includes(choice.model)
-      ? choice.model
-      : undefined;
-  const currentModel = selected ? (override ?? selected.model) : model;
+  const [choice, setChoice] = useState<{ id: string; model: string }>();
+  const { currentModel, override } = selectTurnModel(id, selected, caps, choice, model);
   const media = useAttachments(api, caps, currentModel);
-  const [delegation, delegate] = useState<DelegationMode>();
+  const [delegation, setDelegation] = useState<DelegationMode>();
   const [workspace, setWorkspace] = useState<'shared' | 'isolated' | 'advice'>();
   const resetMedia = media.reset;
   const restoreAttachments = media.restore;
@@ -253,33 +270,19 @@ function Studio({
       onEffortChange={resetSingleTurn}
       onModel={(value) => {
         resetSingleTurn();
-        if (id) chooseTurn({ id, model: value });
-        else selectModel(value);
+        if (id) setChoice({ id, model: value });
+        else setModel(value);
       }}
     />
   );
   const review = selected?.review;
-  const transcript = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLElement>(null);
   const attachTranscript = useScrollRegion(transcript);
   const newestTurn = useRef<HTMLDivElement>(null);
   const pages = useTurnPages(api, selected, transcript);
-  const chosen = inspected?.id === id ? inspected.activity : undefined;
-  const agentTurn = chosen
-    ? selected?.history?.find(t => t.activity?.id === chosen.id)?.activity ?? chosen
-    : selected?.history?.reduceRight<CodeActivity | undefined>(
-        (found, turn) => found ?? (turn.activity?.agents?.length ? turn.activity : undefined),
-        undefined,
-      );
+  const agentTurn = findAgentTurn(id, inspected, selected);
   const turnCount = pages.total;
-  const currentActivity = selected?.history?.at(-1)?.activity;
-  const context =
-    currentModel === (selected?.history?.at(-1)?.model ?? selected?.model)
-      ? currentActivity?.context
-      : undefined;
-  const reportedStop =
-    selected?.state === 'stopped' &&
-    currentActivity?.status === 'stopped' &&
-    selected.history?.at(-1)?.summary === selected.message;
+  const { currentActivity, context, reportedStop } = latestActivity(selected, currentModel);
   const hasCompaction = useMemo(
     () =>
       selected?.compaction &&
@@ -313,37 +316,13 @@ function Studio({
         : 0;
   }, [selected?.id, turnCount]);
   const patches = useMemo(() => parseDiff(review), [review]);
-  const ready = selected?.state === 'review' && !busy;
-  const active = waiting(selected);
-  const canSteer = !!(
-    !media.files.length &&
-    caps?.steering &&
-    selected?.steerable &&
-    selected.attempt &&
-    selected.state === 'running' &&
-    !selected.approval &&
-    !selected.routine
-  );
+  const { active, ready, canSteer } = taskState(selected, caps, busy, media.files.length);
   const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
-  const canEdit = !!(!id && caps?.agentEdits && destination && (!destination.local || caps.localAgentEdits));
-  const shared = canEdit && !!caps?.sharedAgentEdits;
-  const scopeChoice = workspace ?? (shared ? 'shared' : 'advice');
-  const agentWorkspace = delegation && canEdit && (scopeChoice === 'isolated' || (scopeChoice === 'shared' && shared))
-    ? scopeChoice : undefined;
-  const agentEdits = agentWorkspace ? true : undefined;
-  const canConfigure = !selected?.routine && (!id || !!selected);
-  const canDebug = !!(canConfigure && destination?.agentDebug);
-  const sessionAccess = !!(caps?.sessionPermissions && canConfigure);
-  const tools = sessionAccess ? (destination?.autoApproveTools ?? []) : [];
-  const saved = sessionAccess ? selected?.permissions : undefined;
-  const permissions: AccessChoice =
-    !active && access?.scope === scope
-      ? access.value
-      : {
-          debugging: saved?.debug && canDebug ? 'session' : 'off',
-          autoApprove: !!saved?.autoApprove && tools.length > 0,
-        };
+  const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
+  const { canDebug, sessionAccess, tools, permissions, saved } = sessionPermissions(
+    id, caps, selected, destination, !active && access?.scope === scope ? access.value : undefined,
+  );
   const targetGrant = caps?.targets.find((t) => t.id === selected?.targetId);
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
@@ -379,7 +358,7 @@ function Studio({
     window.addEventListener('code-access-ended', saveDraft);
     return () => window.removeEventListener('code-access-ended', saveDraft);
   }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation, agentEdits, agentWorkspace]);
-  const watch = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
+  const watch = runningId(selected);
   useEffect(() => {
     if (!watch) return;
     let controller: AbortController | undefined;
@@ -432,22 +411,22 @@ function Studio({
     if (!sent || !selected || !hasSteeringReceipt(selected, sent)) return;
     guidance.current = undefined;
     steeringPost.current?.abort();
-    type((draft) => (draft === sent.prompt ? '' : draft));
-    warn((old) => (old === guidanceWarning ? '' : old));
+    setPrompt((draft) => (draft === sent.prompt ? '' : draft));
+    setError((old) => (old === guidanceWarning ? '' : old));
   }, [selected]);
-  const refreshNow = useCallback(() => refresh((n) => n + 1), []);
+  const refreshNow = useCallback(() => setReload((n) => n + 1), []);
   const hasDraft = !!(dirty || prompt || media.files.length);
   const openTask = useCallback(
     (next: string, followVoice = false) => {
       if (!followVoice) resetMedia();
-      delegate(undefined);
+      setDelegation(undefined);
       setWorkspace(undefined);
       setAccess(undefined);
       taskRequest.current = undefined;
       setRecoveryNotice('');
       rememberSelection(next);
       history.replaceState(null, '', next ? '?session=' + encodeURIComponent(next) : location.pathname);
-      focus(false);
+      setFull(false);
       setFragment(undefined);
       setLaunchPage(undefined);
       setStandalone(false);
@@ -455,23 +434,23 @@ function Studio({
       pending.current = undefined;
       steeringPost.current?.abort();
       guidance.current = undefined;
-      anchor(undefined);
-      chooseTurn(undefined);
-      select(next);
+      setLocationHint(undefined);
+      setChoice(undefined);
+      setId(next);
       setSession(undefined);
-      if (!followVoice) type('');
-      edit(undefined);
-      confirm('');
-      note('');
+      if (!followVoice) setPrompt('');
+      edit();
+      setAction('');
+      setBody('');
       decision.current = undefined;
-      merge(false);
+      setMerging(false);
       setInspected(undefined);
-      cmd('');
-      result('');
-      warn('');
+      setCommand('');
+      setOutput('');
+      setError('');
 
-      if (innerWidth < 1150) nav(false);
-      show(innerWidth >= 1000 && next ? 'Changes' : undefined);
+      if (innerWidth < 1150) setSide(false);
+      setPane(innerWidth >= 1000 && next ? 'Changes' : undefined);
     },
     [edit, resetMedia],
   );
@@ -480,7 +459,7 @@ function Studio({
     (next: string, followVoice = false) => {
       if ((busy && !followVoice) || next !== selectionId(next)) return;
       if (next === id && next) {
-        if (innerWidth < 1150) nav(false);
+        if (innerWidth < 1150) setSide(false);
         return;
       }
       if (!followVoice && hasDraft && !window.confirm('Discard the unsaved draft?')) return;
@@ -503,6 +482,84 @@ function Studio({
     const abort = new AbortController(),
       options = { signal: abort.signal };
     let timer: number;
+
+    async function recoverDraft(c: CodeCapabilities) {
+      let recovered: CodeSession | undefined;
+      const saved = await drafts.recover(
+        c.draftScope,
+        c.targets.map((t) => t.id),
+        async (sid) => {
+          try {
+            recovered = await api.get(sid, options);
+            return recovered;
+          } catch (error) {
+            if ([403, 404].includes((error as { status: number }).status)) return;
+            throw error;
+          }
+        },
+        abort.signal,
+      );
+      if (abort.signal.aborted) return;
+      if (!saved) return false;
+
+      taskRequest.current = saved.taskRequest;
+      restoreAttachments(saved.attachments ?? []);
+      if (!saved.sessionId && saved.delegation && c.delegationModes?.includes(saved.delegation))
+        setDelegation(saved.delegation);
+      if (!saved.sessionId && saved.delegation) {
+        setWorkspace(saved.agentEdits ? (saved.agentWorkspace ?? 'isolated') : 'advice');
+      }
+      setTarget(saved.target);
+      if (c.models?.includes(saved.model)) {
+        setModel(saved.model);
+        restoreEffort(saved.model, saved.reasoningEffort);
+        if (saved.sessionId) setChoice({ id: saved.sessionId, model: saved.model });
+      }
+      setPrompt(saved.prompt);
+      if (!recovered) {
+        setRecoveryNotice('Draft recovered. Review before sending.');
+        return false;
+      }
+
+      accept(recovered);
+      setId(recovered.id);
+      rememberSelection(recovered.id);
+      if (saved.files.length) {
+        restore(saved.files);
+        setPane('Files');
+      }
+      if (saved.prompt || saved.files.length || saved.attachments?.length) {
+        setRecoveryNotice('Draft recovered. Review any changes before saving.');
+      }
+      return true;
+    }
+
+    async function refreshTask(c: CodeCapabilities) {
+      const preferred = defaultModel(c.draftScope);
+      setModel((old) =>
+        {
+          if (c.models?.includes(old)) return old;
+          if (preferred && c.models?.includes(preferred)) return preferred;
+          return (c.model ?? '');
+        },
+      );
+      setTarget((old) => repositorySelection(old, c.targets));
+      const item = id
+        ? await api.get(id, options).catch((e) => {
+            if (e.status === 404 || e.status === 403) return undefined;
+            throw e;
+          })
+        : undefined;
+      if (abort.signal.aborted) return;
+      setError((old) => (old.includes('offline') ? '' : old));
+      if (item) accept(item);
+      else if (id) {
+        openTask('');
+        setError('This task is no longer available.');
+      }
+      timer = window.setTimeout(poll, waiting(item) ? 1500 : 8000);
+    }
+
     async function poll() {
       if (document.hidden || abort.signal.aborted) return;
       try {
@@ -511,91 +568,22 @@ function Studio({
         setCaps(c);
         if (!c) {
           setSession(undefined);
-          edit(undefined);
-          result('');
+          edit();
+          setOutput('');
           return;
         }
-        if (drafts.pending) {
-          let recovered: CodeSession | undefined;
-          const saved = await drafts.recover(
-            c.draftScope,
-            c.targets.map((t) => t.id),
-            async (sid) => {
-              try {
-                recovered = await api.get(sid, options);
-                return recovered;
-              } catch (error) {
-                if ([403, 404].includes((error as { status: number }).status)) return;
-                throw error;
-              }
-            },
-            abort.signal,
-          );
-          if (abort.signal.aborted) return;
-          if (saved) {
-            taskRequest.current = saved.taskRequest;
-            restoreAttachments(saved.attachments ?? []);
-            if (!saved.sessionId && saved.delegation && c.delegationModes?.includes(saved.delegation))
-              delegate(saved.delegation);
-            if (!saved.sessionId && saved.delegation) {
-              setWorkspace(saved.agentEdits ? (saved.agentWorkspace ?? 'isolated') : 'advice');
-            }
-            choose(saved.target);
-            if (c.models?.includes(saved.model)) {
-              selectModel(saved.model);
-              restoreEffort(saved.model, saved.reasoningEffort);
-              if (saved.sessionId) chooseTurn({ id: saved.sessionId, model: saved.model });
-            }
-            type(saved.prompt);
-            if (recovered) {
-              accept(recovered);
-              select(recovered.id);
-              rememberSelection(recovered.id);
-              if (saved.files.length) {
-                restore(saved.files);
-                show('Files');
-              }
-              if (saved.prompt || saved.files.length || saved.attachments?.length) {
-                setRecoveryNotice('Draft recovered. Review any changes before saving.');
-              }
-              return;
-            }
-            setRecoveryNotice('Draft recovered. Review before sending.');
-          }
-        }
-        const preferred = defaultModel(c.draftScope);
-        selectModel((old) =>
-          c.models?.includes(old)
-            ? old
-            : preferred && c.models?.includes(preferred)
-              ? preferred
-              : (c.model ?? ''),
-        );
-        choose((old) => repositorySelection(old, c.targets));
-        const item = id
-          ? await api.get(id, options).catch((e) => {
-              if (e.status === 404 || e.status === 403) return undefined;
-              throw e;
-            })
-          : undefined;
-        if (abort.signal.aborted) return;
-        warn((old) => (old.includes('offline') ? '' : old));
-        if (item) accept(item);
-        else if (id) {
-          openTask('');
-          warn('This task is no longer available.');
-        }
-        timer = window.setTimeout(poll, waiting(item) ? 1500 : 8000);
+        if (drafts.pending && await recoverDraft(c)) return;
+        if (!abort.signal.aborted) await refreshTask(c);
       } catch {
         if (!abort.signal.aborted) {
-          warn('Workspace offline. Retrying…');
+          setError('Workspace offline. Retrying…');
           timer = window.setTimeout(poll, 5000);
         }
       }
     }
     const reconnect = () => {
       if (!document.hidden) {
-        warn('');
+        setError('');
         refreshNow();
       }
     };
@@ -609,7 +597,11 @@ function Studio({
       document.removeEventListener('visibilitychange', reconnect);
     };
   }, [api, id, reload, edit, openTask, drafts, restore, restoreAttachments, restoreEffort, refreshNow]);
-  const filePage = useFilePage(api, id, review?.revision, pane === 'Files' && !draft && ready);
+  const filePage = useFilePage(api, id, review?.revision, canBrowseFiles());
+
+  function canBrowseFiles() {
+    return pane === 'Files' && !draft && ready;
+  }
   const openingFile = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => openingFile.current?.abort(), [id]);
   useEffect(() => {
@@ -619,235 +611,275 @@ function Studio({
     if (!hasDraft) return;
     const protect = (e: BeforeUnloadEvent) => {
       e.preventDefault();
-      e.returnValue = true;
     };
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
   }, [hasDraft]);
   function inspect(name?: Pane) {
     setLaunchPage(undefined);
-    if (!name) focus(false);
-    show(name);
-    if (innerWidth < 1150) nav(false);
+    if (!name) setFull(false);
+    setPane(name);
+    if (innerWidth < 1150) setSide(false);
   }
-  async function perform(kind: string, path?: string, hunk?: string) {
-    if (actionBusy || (sendingGuidance && kind !== 'stop')) return;
+  function canPerform(kind: string) {
+    if (actionBusy || (sendingGuidance && kind !== 'stop')) return false;
     if (
       worktree !== 'current' &&
       ['commit', 'save', 'delete', 'stage', 'unstage', 'stageHunk', 'unstageHunk'].includes(kind)
     ) {
-      warn(issue?.[1] ?? 'Verifying the worktree. Please try again.');
-      return;
+      setError(issue?.[1] ?? 'Verifying the worktree. Please try again.');
+      return false;
     }
     if (action && decision.current !== selected?.version) {
-      warn('This session changed. Review the latest version first.');
-      return;
+      setError('This session changed. Review the latest version first.');
+      return false;
     }
     if (dirty && !['save', 'open', 'stop', 'comment'].includes(kind)) {
-      warn('Save or discard your file edit first.');
+      setError('Save or discard your file edit first.');
+      return false;
+    }
+    return true;
+  }
+
+  async function openFile(path: string) {
+    setError('');
+    if (buffers.some((b) => b.file.path === path)) {
+      modelFiles.select(path);
       return;
     }
-    if (kind === 'open' && path) {
-      warn('');
-      if (buffers.some((b) => b.file.path === path)) {
-        modelFiles.select(path);
-        return;
+    // Opening a file is a read. Avoid copying the previous editor's contents
+    // into a write retry key or invalidating the entire task list.
+    const request = new AbortController();
+    openingFile.current = request;
+    setActionBusy(true);
+    try {
+      const value = await api.file(id, path, request.signal);
+      if (!request.signal.aborted) edit(value);
+    } catch {
+      if (!request.signal.aborted) setError('Could not open the file. Refresh the task and try again.');
+    } finally {
+      if (request === openingFile.current) {
+        openingFile.current = undefined;
+        setActionBusy(false);
       }
-      // Opening a file is a read. Avoid copying the previous editor's contents
-      // into a write retry key or invalidating the entire task list.
-      const request = new AbortController();
-      openingFile.current = request;
-      working(true);
-      try {
-        const value = await api.file(id, path, request.signal);
-        if (!request.signal.aborted) edit(value);
-      } catch {
-        if (!request.signal.aborted) warn('Could not open the file. Refresh the task and try again.');
-      } finally {
-        if (request === openingFile.current) {
-          openingFile.current = undefined;
-          working(false);
-        }
-      }
-      return;
     }
-    const version = selected?.version ?? 0;
-    if (kind === 'steer') {
-      if (!canSteer || !selected?.attempt || !prompt.trim() || steeringPost.current) return;
-      const attempt = selected.attempt;
-      const sent = prepareSteering(guidance.current, { id, attempt, prompt }, requestId);
-      const post = new AbortController();
-      guidance.current = sent;
-      steeringPost.current = post;
-      setRecoveryNotice('');
-      setSendingGuidance(true);
-      warn('');
-      pages.follow();
-      try {
-        const value = await api.steer(id, { requestId: sent.requestId, attempt, prompt }, post.signal);
-        if (!post.signal.aborted) {
-          accept(value);
-          if (!hasSteeringReceipt(value, sent)) warn(guidanceWarning);
-        }
-      } catch (error) {
-        if (!post.signal.aborted) {
-          const changed = (error as { status?: number })?.status === 409;
-          warn(changed ? 'The turn changed. Review your draft before sending again.' : guidanceWarning);
-        }
-      } finally {
-        steeringPost.current = undefined;
-        setSendingGuidance(false);
-        if (!post.signal.aborted) refreshNow();
+  }
+
+  async function steerTask() {
+    if (!canSteer || !selected?.attempt || !prompt.trim() || steeringPost.current) return;
+    const attempt = selected.attempt;
+    const sent = prepareSteering(guidance.current, { id, attempt, prompt }, requestId);
+    const post = new AbortController();
+    guidance.current = sent;
+    steeringPost.current = post;
+    setRecoveryNotice('');
+    setSendingGuidance(true);
+    setError('');
+    pages.follow();
+    try {
+      const value = await api.steer(id, { requestId: sent.requestId, attempt, prompt }, post.signal);
+      if (!post.signal.aborted) {
+        accept(value);
+        if (!hasSteeringReceipt(value, sent)) setError(guidanceWarning);
       }
-      return;
+    } catch (error) {
+      if (!post.signal.aborted) {
+        const changed = (error as { status?: number })?.status === 409;
+        setError(changed ? 'The turn changed. Review your draft before sending again.' : guidanceWarning);
+      }
+    } finally {
+      steeringPost.current = undefined;
+      setSendingGuidance(false);
+      if (!post.signal.aborted) refreshNow();
     }
-    if (kind === 'task') {
-      if (media.unsupported) return;
-      if (
-        !prompt.trim() ||
-        (id ? !selected || selected.state === 'blocked' : !target || (inspecting && !inspection.data))
-      )
-        return;
-      taskRequest.current = prepareTask(
-        taskRequest.current,
-        {
-          id,
-          version,
-          prompt,
-          allowDebug: canDebug && !active && permissions.debugging === 'turn',
-          delegation: id ? undefined : delegation,
-          agentEdits,
-          agentWorkspace,
-          attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
-          permissions:
-            sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
-              ? {
-                  debug: canDebug && permissions.debugging === 'session',
-                  autoApprove: permissions.autoApprove && tools.length > 0,
-                }
-              : undefined,
-          model: currentModel,
-          reasoningEffort: reasoning.requested,
-          target: selected?.targetId ?? target,
-          override,
-          attempt: selected?.state === 'running' ? selected.attempt : undefined,
-          expectedBase: inspecting ? inspection.data?.base : undefined,
-        },
-        requestId,
-      );
-    } else {
-      const key = JSON.stringify([
+  }
+
+  function stageTask(version: number) {
+    if (media.unsupported || !prompt.trim()) return false;
+    if (id && (!selected || selected.state === 'blocked')) return false;
+    if (!id && (!target || (inspecting && !inspection.data))) return false;
+
+    taskRequest.current = prepareTask(
+      taskRequest.current,
+      {
         id,
         version,
-        kind,
-        hunk,
-        target,
-        currentModel,
-        path,
-        locationHint,
         prompt,
-        body,
-        kind === 'save' ? text : undefined,
-        command,
-      ]);
-      if (pending.current?.key !== key) pending.current = { key, requestId: requestId() };
+        allowDebug: canDebug && !active && permissions.debugging === 'turn',
+        delegation: id ? undefined : delegation,
+        agentEdits,
+        agentWorkspace,
+        attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
+        permissions:
+          sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
+            ? {
+                debug: canDebug && permissions.debugging === 'session',
+                autoApprove: permissions.autoApprove && tools.length > 0,
+              }
+            : undefined,
+        model: currentModel,
+        reasoningEffort: reasoning.requested,
+        target: selected?.targetId ?? target,
+        override,
+        attempt: selected?.state === 'running' ? selected.attempt : undefined,
+        expectedBase: inspecting ? inspection.data?.base : undefined,
+      },
+      requestId,
+    );
+    return true;
+  }
+
+  function stageAction(kind: string, version: number, path?: string, hunk?: string) {
+    const key = JSON.stringify([
+      id,
+      version,
+      kind,
+      hunk,
+      target,
+      currentModel,
+      path,
+      locationHint,
+      prompt,
+      body,
+      kind === 'save' ? text : undefined,
+      command,
+    ]);
+    if (pending.current?.key !== key) pending.current = { key, requestId: requestId() };
+  }
+
+  async function sendTask() {
+    const request = taskRequest.current!;
+    await media.send();
+    const value = await submitTask(api, request);
+    resetMedia();
+    setDelegation(undefined);
+    setWorkspace(undefined);
+    pages.follow();
+    setAccess(undefined);
+    setPrompt('');
+    edit();
+    setChoice(undefined);
+    setId(value.id);
+    rememberSelection(value.id);
+    history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
+    accept(value);
+  }
+
+  async function applyAction(
+    kind: string,
+    base: { version: number; requestId: string },
+    path?: string,
+    hunk?: string,
+  ) {
+    if (kind === 'delete' && draft) {
+      const saved = await api.save(id, { ...base, ...draft, content: '', remove: true });
+      accept(saved);
+      if (modelFiles.current) modelFiles.close(modelFiles.current, true);
+      setAction('');
+    } else if (kind === 'save' && draft) {
+      const value = await api.save(id, { ...base, ...draft, content: text });
+      accept(value);
+      const updated = await api.file(id, draft.path);
+      edit(updated);
+    } else if (kind === 'terminal') {
+      const r = await api.command(id, { ...base, command });
+      setOutput('$ ' + command + '\n' + r.output + '\nExit ' + r.exitCode);
+      setCommand('');
+      accept(r.session);
+    } else if (kind === 'stop') {
+      accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
+    } else if (kind === 'task') {
+      await sendTask();
+    } else if (kind === 'snapshot' && selected?.interruptedBase) {
+      const r = await api.action(id, { ...base, action: 'snapshot', revision: selected.interruptedBase });
+      accept(r);
+      inspect('Changes');
+} else if (review) {
+      await applyReviewAction(kind, base, review.revision, path, hunk);
+    }
+  }
+
+  async function applyReviewAction(
+    kind: string,
+    base: { version: number; requestId: string },
+    revision: string,
+    path?: string,
+    hunk?: string,
+  ) {
+    const r = await api.action(id, {
+      ...base,
+      action: kind,
+      hunk,
+      path: kind === 'comment' ? locationHint?.path : path,
+      line: kind === 'comment' ? locationHint?.line : undefined,
+      revision,
+      body,
+      checkpoint: kind === 'restore' ? body : undefined,
+    });
+    accept(r);
+    setBody('');
+    setAction('');
+    if (kind === 'restore') edit();
+  }
+
+  async function perform(kind: string, path?: string, hunk?: string) {
+    if (!canPerform(kind)) return;
+    if (kind === 'open' && path) return openFile(path);
+    if (kind === 'steer') return steerTask();
+
+    const version = selected?.version ?? 0;
+    if (kind === 'task') {
+      if (!stageTask(version)) return;
+    } else {
+      stageAction(kind, version, path, hunk);
     }
     const operation = kind === 'task' ? taskRequest : pending;
     const base = { version, requestId: operation.current!.requestId };
     setRecoveryNotice('');
-    working(true);
-    warn('');
+    setActionBusy(true);
+    setError('');
     try {
-      if (kind === 'delete' && draft) {
-        const saved = await api.save(id, { ...base, ...draft, content: '', remove: true });
-        accept(saved);
-        if (modelFiles.current) modelFiles.close(modelFiles.current, true);
-        confirm('');
-      } else if (kind === 'save' && draft) {
-        const value = await api.save(id, { ...base, ...draft, content: text });
-        accept(value);
-        const updated = await api.file(id, draft.path);
-        edit(updated);
-      } else if (kind === 'terminal') {
-        const r = await api.command(id, { ...base, command });
-        result('$ ' + command + '\n' + r.output + '\nExit ' + r.exitCode);
-        cmd('');
-        accept(r.session);
-      } else if (kind === 'stop') {
-        accept(await api.stop(id, { ...base, attempt: selected?.attempt }));
-      } else if (kind === 'task') {
-        const request = taskRequest.current!;
-        await media.send();
-        const value = await submitTask(api, request);
-        resetMedia();
-        delegate(undefined);
-        setWorkspace(undefined);
-        pages.follow();
-        setAccess(undefined);
-        type('');
-        edit(undefined);
-        chooseTurn(undefined);
-        select(value.id);
-        rememberSelection(value.id);
-        history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
-        accept(value);
-      } else if (kind === 'snapshot' && selected?.interruptedBase) {
-        const r = await api.action(id, { ...base, action: 'snapshot', revision: selected.interruptedBase });
-        accept(r);
-        inspect('Changes');
-      } else if (review) {
-        const r = await api.action(id, {
-          ...base,
-          action: kind,
-          hunk,
-          path: kind === 'comment' ? locationHint?.path : path,
-          line: kind === 'comment' ? locationHint?.line : undefined,
-          revision: review.revision,
-          body,
-          checkpoint: kind === 'restore' ? body : undefined,
-        });
-        accept(r);
-        note('');
-        confirm('');
-        if (kind === 'restore') edit(undefined);
-      }
+      await applyAction(kind, base, path, hunk);
       operation.current = undefined;
       refreshNow();
     } catch (e) {
       if (kind === 'task' && (e as { status?: number })?.status === 409) taskRequest.current = undefined;
-      warn(e instanceof Error ? e.message : 'Request failed. Check status before retrying.');
+      setError(e instanceof Error ? e.message : 'Request failed. Check status before retrying.');
       refreshNow();
     } finally {
-      working(false);
+      setActionBusy(false);
     }
   }
+
   const checkResult = verification(review?.checks ?? []);
   const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
   const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
+  const reviewStatus = () => {
+    if (selected?.state !== 'review') return selected?.state;
+    if (worktree === 'checking') return 'Verifying worktree…';
+    if (issue) return issue[0];
+    if (review?.truncated) return 'Review incomplete';
+    return checkResult.label;
+  };
+
   const status =
-    selected?.state !== 'review'
-      ? selected?.state
-      : worktree === 'checking'
-        ? 'Verifying worktree…'
-        : issue
-          ? issue[0]
-          : review?.truncated
-            ? 'Review incomplete'
-            : checkResult.label;
-  const CheckIcon = active
-    ? FiRefreshCw
-    : verified
-      ? FiCheckCircle
-      : currentChecks && checkResult.kind === 'failed'
-        ? FiXCircle
-        : currentChecks && checkResult.kind === 'missing'
-          ? FiClock
-          : FiAlertCircle;
-  const tone = verified
-    ? 'positive'
-    : currentChecks && checkResult.kind === 'failed'
-      ? 'check-failed'
-      : 'muted';
+    reviewStatus();
+  const resolveCheckIcon = () => {
+    if (active) return FiRefreshCw;
+    if (verified) return FiCheckCircle;
+    if (currentChecks && checkResult.kind === 'failed') return FiXCircle;
+    if (currentChecks && checkResult.kind === 'missing') return FiClock;
+    return FiAlertCircle;
+  };
+
+  const CheckIcon = resolveCheckIcon();
+  const reviewTone = () => {
+    if (verified) return 'positive';
+    if (currentChecks && checkResult.kind === 'failed') return 'check-failed';
+    return 'muted';
+  };
+
+  const tone = reviewTone();
   const disconnect = () => {
     if (!hasDraft || window.confirm('Discard the unsaved draft and disconnect?')) logout();
   };
@@ -859,7 +891,7 @@ function Studio({
     const merged = appendTurn(field.value, mode, text);
     if (merged === undefined) return 'Too long for this draft. Copy a shorter excerpt instead.';
 
-    type(merged);
+    setPrompt(merged);
     field.focus({ preventScroll: true });
     requestAnimationFrame(() => {
       if (composer.current !== field || field.value !== merged || document.activeElement !== field) return;
@@ -876,10 +908,33 @@ function Studio({
     const next = field.value ? field.value + '\n' + message : message;
     if (next.length > field.maxLength) return 'Too long for this draft. Copy the transcript instead.';
 
-    type(next);
+    setPrompt(next);
     field.focus();
     return 'Added to draft';
   }, []);
+
+  function newVoiceTask() {
+    if (id || !target) return;
+    return {
+      targetId: target,
+      delegation,
+      agentEdits,
+      agentWorkspace,
+      model: currentModel,
+      reasoningEffort: reasoning.requested,
+      expectedBase: inspecting ? inspection.data?.base : undefined,
+      permissions: sessionAccess
+        ? {
+            autoApprove: permissions.autoApprove && tools.length > 0,
+            debug: canDebug && permissions.debugging === 'session',
+          }
+        : undefined,
+    };
+  }
+
+  function voiceUnavailable() {
+    return busy || !!(id && !selected) || !destination || !!(inspecting && !inspection.data);
+  }
 
   const speech = useSpeech({
     showLatest: pages.follow,
@@ -890,29 +945,12 @@ function Studio({
     title: selected?.repository ?? destination?.name ?? 'New task',
     models: caps?.models ?? [],
     model,
-    selectModel,
+    selectModel: setModel,
     light,
     toggle,
     logout: disconnect,
-    disabled: busy || !!(id && !selected) || !destination || !!(inspecting && !inspection.data),
-    newTask:
-      !id && target
-        ? {
-            targetId: target,
-            delegation,
-            agentEdits,
-            agentWorkspace,
-            model: currentModel,
-            reasoningEffort: reasoning.requested,
-            expectedBase: inspecting ? inspection.data?.base : undefined,
-            permissions: sessionAccess
-              ? {
-                  autoApprove: permissions.autoApprove && tools.length > 0,
-                  debug: canDebug && permissions.debugging === 'session',
-                }
-              : undefined,
-          }
-        : undefined,
+    disabled: voiceUnavailable(),
+    newTask: newVoiceTask(),
     follow: (task) => {
       if (!id && !dirty) pick(task, true);
       refreshNow();
@@ -936,19 +974,954 @@ function Studio({
     running(!!active || speech.inCall);
     return () => running(false);
   }, [active, running, speech.inCall]);
+  const compactionStatus = () => {
+    if (!selected?.compaction) return null;
+    if (selected.compaction.state === 'compacting') return 'Compacting context…';
+    if (selected.compaction.state === 'compacted') return 'Context automatically compacted';
+    return 'Context compaction was interrupted';
+  };
+
+  const publishActions = () => {
+    if (!selected) return null;
+    if (selected.pullRequest) {
+      return (
+        <a href={selected.pullRequest} rel="noreferrer" target="_blank">
+          View draft PR
+        </a>
+      );
+    }
+    if (selected.github && selected.commitSha) {
+      return (
+        <small>Confirm GitHub publication in GAIA Assistant.</small>
+      );
+    }
+    return null;
+  };
+
+  const followUpHint = () => {
+    if (canSteer) {
+      if (selected?.queuedPrompt) return 'Guide the current task…';
+      return 'Steer this task or queue a follow-up…';
+    }
+    return 'Queue a follow-up…';
+  };
+
+  const stopLabel = () => {
+    if (selected?.state === 'stopping') {
+      return (
+        <small>Stopping…</small>
+      );
+    }
+    if (selected?.queuedPrompt) {
+      return (
+        <small>{canSteer ? 'Current task' : 'Queued'}</small>
+      );
+    }
+    return (
+      modelPicker()
+    );
+  };
+
+  const browserContent = () => {
+    if (!selected) return null;
+    if (interactive && caps?.browserSessions && !standalone) {
+      return (
+        <SharedBrowser key={'shared-' + id} api={api} task={id} dirty={!!dirty}
+          ready={selected?.state === 'review' && !!selected.review} refresh={refreshNow}
+          localPreview={!local && targetGrant?.shell ? () => setStandalone(true) : undefined} />
+      );
+    }
+    if (interactive && !local && targetGrant?.shell) {
+      return (
+        <>
+        {caps?.browserSessions && !browserLease && <button className="shared-local"
+          onClick={() => setStandalone(false)}>Back to shared browser</button>}
+        <LiveBrowser
+          key={'browser-' + id}
+          api={api}
+          session={selected}
+          launchPage={launchPage}
+          initialLease={browserLease}
+          remember={setBrowserLease}
+          ready={ready && worktree === 'current'}
+          dirty={!!dirty}
+          terminal={(path) => {
+            inspect('Terminal');
+            setLaunchPage(path);
+          }}
+        />
+        </>
+      );
+    }
+    return (
+      <p><output>This workspace does not offer an isolated browser.</output></p>
+    );
+  };
+
+  const navigationPanel = () => {
+    if (!side) return null;
+    return (
+      <>
+        <button className="veil" aria-label="Dismiss navigation" tabIndex={-1} onClick={() => setSide(false)} />
+        <aside aria-label="Task navigation">
+          <header>
+            <img src={mark} alt="" />
+            GAIA Code
+            <button ref={hideButton} title="Hide sidebar" className="icon" onClick={() => setSide(false)}>
+              <FiSidebar />
+            </button>
+          </header>
+          <button className="project" disabled={busy} onClick={() => pick('')}>
+            <FiPlus /> New task
+          </button>
+          {caps?.projects && rows.length > 1 && (
+            <button
+              className="project"
+              style={{ marginTop: 0 }}
+              title={hasDraft ? 'Save or discard the draft first' : undefined}
+              disabled={busy || hasDraft}
+              onClick={() => setLinked(true)}
+            >
+              <FiGitMerge /> Linked tasks
+            </button>
+          )}
+          {caps?.routines && (
+            <button
+              className="project"
+              style={{ marginTop: 0 }}
+              disabled={busy}
+              onClick={() => setRoutines(true)}
+            >
+              <FiClock /> Routines
+            </button>
+          )}
+          <label className="search">
+            <FiSearch />
+            <input
+              aria-label="Search tasks"
+              value={search}
+              placeholder="Search tasks"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <Navigation
+            api={api}
+            enabled={!!caps?.projects}
+            archive={caps?.archive}
+            canRename={caps?.renameSessions}
+            refresh={refreshNow}
+            rows={navigation}
+            stale={stale}
+            search={search}
+            id={id}
+            busy={busy}
+            pick={pick}
+          />
+
+          <footer className="code-device">
+            <button className="icon" onClick={toggle} title="Switch theme">
+              {light ? <FiMoon /> : <FiSun />}
+            </button>
+            {speech.settings}
+            <button className="icon" title="Disconnect" onClick={disconnect}>
+              <FiLogOut /> Disconnect
+            </button>
+          </footer>
+        </aside>
+      </>
+    );
+  };
+
+  const reviewActions = () => {
+    if (!review || !selected) return null;
+    const commentKey = occurrenceKeys();
+    return (
+      <>
+        <div className="summary">
+          <button onClick={() => inspect('Changes')}>
+            <FiFileText />
+            {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
+            {!!patches.length && !review.truncated && <Stats files={patches} />}
+            <span>View diff</span>
+          </button>
+          <button onClick={() => inspect('Checks')}>
+            <CheckIcon className={tone} />
+            Verification <span className={tone}>{status}</span>
+          </button>
+        </div>
+        {selected.comments?.map((c) => (
+          <blockquote key={commentKey(JSON.stringify([c.revision, c.path, c.line, c.body]))}>
+            {c.path && (
+              <small>
+                {c.path}
+                {c.line ? ' · Line ' + c.line : ''}
+              </small>
+            )}
+            {c.body}
+            <small>
+              {c.revision === review.revision ? 'This revision' : 'Earlier revision'}
+            </small>
+          </blockquote>
+        ))}
+        {ready && (
+          <div className="ops">
+            <button disabled={!!dirty} onClick={() => perform('rerun')}>
+              <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
+            </button>
+            {caps?.rebase &&
+              interactive &&
+              !local &&
+              !dirty &&
+              selected.commitSha &&
+              !selected.pushed &&
+              selected.commitRevision === review.revision && (
+                <RebaseDialog
+                  api={api}
+                  session={selected}
+                  key={selected.id}
+                  saved={(updated) => {
+                    accept(updated);
+                    edit();
+                  }}
+                />
+              )}
+            {[
+              'comment',
+              ...(verified &&
+              review.files?.length &&
+              selected.commitRevision !== review.revision
+                ? ['commit']
+                : []),
+              ...(!selected.github &&
+              selected.destination &&
+              selected.commitSha &&
+              selected.pushed !== selected.commitSha &&
+              selected.commitRevision === review.revision &&
+              verified
+                ? ['push']
+                : []),
+              ...(interactive &&
+              !local &&
+              selected.checkpoints?.some((c) => c !== review.revision)
+                ? ['restore']
+                : []),
+            ].map((k) => (
+              <button
+                key={k}
+                onClick={() => {
+                  decision.current = selected.version;
+                  setBody('');
+                  setLocationHint(undefined);
+                  setAction(k);
+                }}
+              >
+                {k[0].toUpperCase() + k.slice(1)}
+              </button>
+            ))}
+          </div>
+        )}
+        {!!caps?.ci && selected.github && selected.pushed && (
+          <Checks key={selected.id + selected.pushed} api={api} session={selected} />
+        )}
+        {publishActions()}
+        {selected.commitSha && (
+          <p className="muted">
+            {selected.pushed === selected.commitSha ? 'Pushed' : 'Committed'} ·{' '}
+            {selected.commitSha.slice(0, 12)}
+          </p>
+        )}
+      </>
+    );
+  };
+
+  const currentTask = () => {
+    if (!selected) return null;
+    return (
+      <>
+        {!reportedStop &&
+          (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
+            <output className={'check-state ' + tone}>
+              <CheckIcon /> {status} {active && ' · ' + selected.message}
+            </output>
+          )}
+        {selected.routine?.kind === 'checks' &&
+          !selected.history?.length &&
+          !active &&
+          selected.state !== 'blocked' &&
+          selected.message &&
+          selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
+        {currentChecks && (
+          <small className="check-hint">
+            Revision {review.revision.slice(0, 9)} ·{' '}
+            {review.truncated
+              ? 'Review all changes before publishing.'
+              : checkResult.hint || review.checks.length + ' passed'}
+          </small>
+        )}
+        {issue && <p><output>{issue[1]}</output></p>}
+        {local && selected.state === 'review' && interactive && (
+          <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
+        )}
+        {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
+        {selected.state === 'blocked' &&
+          !review &&
+          interactive &&
+          selected.interruptedBase &&
+          caps?.actions?.includes('snapshot') && (
+            <button disabled={busy} onClick={() => perform('snapshot')}>
+              Inspect retained changes
+            </button>
+          )}
+        {selected.state === 'blocked' &&
+          review &&
+          interactive &&
+          caps?.actions?.includes('recover') && (
+            <button disabled={busy} onClick={() => perform('recover')}>
+              Verify retained checkout
+            </button>
+          )}
+        {reviewActions()}
+      </>
+    );
+  };
+
+  const activeComposer = () => {
+    if (!active) return null;
+    return (
+      <>
+        {selected?.queuedPrompt && (
+          <output className="queued-followup">
+            <small>
+              <FiClock /> Up next · {selected.queuedModel ?? selected.model}
+              {selected.queuedReasoningEffort && ' · ' + reasoningLabel(selected.queuedReasoningEffort)}
+            </small>
+            <span className="queued-text">{selected.queuedPrompt}</span>
+            {selected.queuedAttachments?.map(item => <small key={item.id}>{item.name}</small>)}
+          </output>
+        )}
+        <DraftFiles draft={media} busy={busy} />
+        {(!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
+          <textarea
+            ref={composer}
+            aria-label="Follow-up"
+            rows={1}
+            placeholder={
+              followUpHint()
+            }
+            maxLength={promptLimit}
+            disabled={busy}
+            value={prompt}
+            onPaste={media.paste}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (e.shiftKey) {
+                  if (canSteer) void perform('steer');
+                } else e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+        )}
+        <div className="composer-actions">
+          <span className="composer-tools">
+            {selected?.state === 'running' && !selected.queuedPrompt &&
+              <FilePicker draft={media} busy={busy} />}
+            {stopLabel()}
+            <ContextMeter usage={context} />
+            {speech.button}
+          </span>
+          <span className="composer-buttons">
+            {canSteer && prompt.trim() && (
+              <button
+                type="button"
+                className="steer-action"
+                aria-label="Steer current task"
+                aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
+                title="Guide this run at the next model step (Ctrl + Shift + Enter)"
+                disabled={busy || !!dirty}
+                onClick={() => perform('steer')}
+              >
+                {sendingGuidance ? 'Sending…' : 'Steer'}
+              </button>
+            )}
+            {selected?.state === 'running' &&
+              selected.attempt &&
+              !selected.queuedPrompt &&
+              prompt.trim() && (
+                <button
+                  type="submit"
+                  className="queue-action"
+                  aria-label="Queue follow-up"
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                  title="Run a separate follow-up after this task (Ctrl + Enter)"
+                  disabled={busy || !!dirty || media.unsupported}
+                >
+                  <FiCornerDownLeft aria-hidden="true" />
+                  <span>Queue</span>
+                </button>
+              )}
+            <button
+              type="button"
+              className="stop-action"
+              title="Stop task"
+              aria-label="Stop task"
+              disabled={actionBusy || selected?.state === 'stopping'}
+              onClick={() => perform('stop')}
+            >
+              <FiSquare fill="currentColor" />
+            </button>
+          </span>
+        </div>
+      </>
+    );
+  };
+
+  const idleComposer = () => {
+    return (
+      <>
+        <DraftFiles draft={media} busy={busy} />
+        <textarea
+          ref={composer}
+          onPaste={media.paste}
+          className={id && prompt.includes('\n') ? 'multiline' : undefined}
+          value={prompt}
+          disabled={busy}
+          rows={3}
+          maxLength={promptLimit}
+          placeholder={id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
+          aria-label="Task description"
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <div className="composer-actions">
+          <span className="turn-settings">
+            <FilePicker draft={media} busy={busy} />
+            {!id && (
+              <DelegationPicker
+                modes={caps?.delegationModes}
+                editable={canEdit}
+                shared={shared}
+                workspace={agentWorkspace}
+                local={!!destination?.local}
+                setWorkspace={setWorkspace}
+                value={delegation}
+                change={value => {
+                  setDelegation(value);
+                  if (!value) setWorkspace(undefined);
+                }}
+                busy={busy || speech.inCall}
+              />
+            )}
+            {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
+              <SessionAccess
+                busy={busy || (speech.inCall && !id)}
+                debug={canDebug}
+                tools={tools}
+                supportsSessions={sessionAccess}
+                active={!!active}
+                value={permissions}
+                onChange={(value) => setAccess({ scope, value })}
+                revoke={
+                  saved && selected
+                    ? async () => {
+                        try {
+                          await api.revokePermissions(selected.id, selected.version);
+                          setAccess(undefined);
+                        } catch {
+                          setError('Unable to revoke permissions. Refresh and try again.');
+                        } finally {
+                          refreshNow();
+                        }
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {modelPicker(speech.inCall && !id)}
+          </span>
+          <span className="composer-buttons">
+            <ContextMeter usage={context} />
+            {speech.button}
+            <button type="submit"
+              className="primary"
+              title="Send task"
+              aria-label="Send task"
+              disabled={
+                media.unsupported ||
+                busy ||
+                !!dirty ||
+                !prompt.trim() ||
+                (!id && (!target || speech.inCall)) ||
+                (inspecting && !inspection.data) ||
+                !!(id && !selected) ||
+                selected?.state === 'blocked'
+              }
+            >
+              <FiArrowUp />
+            </button>
+          </span>
+        </div>
+      </>
+    );
+  };
+
+  const editorPanel = () => {
+    if (!(interactive && pane === 'Files' && selected)) return null;
+    return (
+      <div className="files">
+        {draft ? (
+          <>
+            <FileDocument
+              key={draft.path}
+              api={api}
+              session={selected}
+              model={modelFiles}
+              patch={patches.find((patch) => patch.path === draft.path)}
+              ready={ready && worktree === 'current'}
+              fragment={fragment?.path === draft.path ? fragment.value : undefined}
+              onNavigated={() => setFragment((current) => (current === fragment ? undefined : current))}
+              open={(path, value) => {
+                setFragment({ path, value });
+                modelFiles.view('preview', path);
+                void perform('open', path);
+              }}
+              save={() => void perform('save')}
+              requestDelete={() => {
+                decision.current = selected.version;
+                setAction('delete');
+              }}
+              merge={caps?.mergePreview && !local ? () => setMerging(true) : undefined}
+              debug={
+                targetGrant?.shell && !local
+                  ? () => {
+                      setStandalone(true);
+                      inspect('Browser');
+                      setLaunchPage(draft.path);
+                    }
+                  : undefined
+              }
+            />
+            {merging && (
+              <MergeDialog
+                key={id}
+                api={api}
+                id={id}
+                version={selected.version}
+                file={draft}
+                dismiss={() => setMerging(false)}
+                saved={(session, updated) => {
+                  accept(session);
+                  setMerging(false);
+                  refreshNow();
+                  if (updated) edit(updated);
+                  else {
+                    if (modelFiles.current) modelFiles.close(modelFiles.current, true);
+                    setError('Saved. Reopen the file to reload its contents.');
+                  }
+                }}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <NewFile
+              key={id}
+              ready={ready && worktree === 'current' && !filePage.loading && !filePage.error}
+              exists={(path) =>
+                filePage.files.includes(path) || modelFiles.buffers.some((b) => b.file.path === path)
+              }
+              create={(path) => {
+                setError('');
+                edit({ path, revision: 'new', content: '' });
+              }}
+            />
+            <FileBrowser {...filePage} ready={ready} open={(p) => perform('open', p)} />
+          </>
+        )}
+        {caps?.draftScope && selected.targetId && (
+          <TabDraft
+            key={id}
+            api={api}
+            scope={caps.draftScope}
+            target={selected.targetId}
+            id={id}
+            ready={ready && worktree === 'current'}
+            buffers={buffers}
+            restore={restore}
+            working={setActionBusy}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const workspacePanel = () => {
+    if (!(pane && selected)) return null;
+    return (
+      <section className={'right' + (full ? ' focused' : '')} aria-label="Workspace" inert={drawerOpen}>
+        <Tabs
+          key={id}
+          pane={pane}
+          open={openTools}
+          update={setOpenTools}
+          inspect={inspect}
+          files={modelFiles}
+          busy={busy}
+          interactive={!!interactive}
+          terminal={!local || !!targetGrant?.shell}
+          browser={!!caps?.browserSessions || (!!targetGrant?.shell && !local)}
+          chat={!!caps?.sideChat}
+          agents={!!(selected.delegation || agentTurn || caps?.delegationModes?.length)}
+          focus={full}
+          expand={setFull}
+        />
+        {speech.inCall && (stacked || full) && <div ref={speech.mount} className="call-slot" />}
+        {error && <p role="alert">{error}</p>}
+        <div hidden={pane !== 'Changes'} className="change-page">
+          <Changes
+            key={'changes-' + id}
+            visible={pane === 'Changes'}
+            branch={patches}
+            api={api}
+            session={selected}
+            edit={!!interactive}
+            ready={ready && !dirty && worktree === 'current'}
+            scoped={!!caps?.reviewScopes}
+            ranges={!!(caps?.ranges && interactive && !local)}
+            refresh={refreshNow}
+            open={(path) => {
+              inspect('Files');
+              void perform('open', path);
+            }}
+            hunks={!!caps?.actions?.includes('stageHunk') && caps.actions.includes('unstageHunk')}
+            stage={(action, path, range) => perform(action, path, range)}
+            comment={(path, line) => {
+              setLocationHint({ path, line });
+              decision.current = selected.version;
+              setBody('');
+              setAction('comment');
+            }}
+          />
+        </div>
+        {caps?.sideChat && (
+          <div className="side-chat" key={'discussion-' + id} hidden={pane !== 'Side chat'}>
+            <SideChat api={api} id={id} visible={pane === 'Side chat'} />
+          </div>
+        )}
+
+        {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
+        {(pane === 'Agents' || openTools.includes('Agents')) && (
+          <AgentPanel
+            key={id + ':' + agentTurn?.id}
+            visible={pane === 'Agents'}
+            openFile={ready && interactive && worktree === 'current' ? openTurnFile : undefined}
+            mode={selected.delegation}
+            agents={agentTurn?.agents}
+            editing={selected.agentEdits}
+            workspace={selected.agentWorkspace}
+            session={id}
+            activity={agentTurn?.id}
+            api={api}
+          />
+        )}
+        {editorPanel()}
+        {pane === 'Browser' &&
+          browserContent()}
+        {interactive && !local && pane === 'Terminal' && (
+          <Extensions
+            key={id + ':extensions'}
+            api={api}
+            session={selected}
+            ready={ready && !dirty}
+            options={caps?.extensions?.filter((e) => e.targetId === selected.targetId) ?? []}
+          />
+        )}
+        {interactive && pane === 'Terminal' && targetGrant?.shell && (
+          <Shell
+            local={local}
+            vt={caps?.vt}
+            key={'shell-' + id}
+            session={selected}
+            api={api}
+            launchPage={launchPage}
+            browse={
+              local
+                ? undefined
+                : (lease) => {
+                    setStandalone(true);
+                    setBrowserLease(lease.id);
+                    inspect('Browser');
+                  }
+            }
+          />
+        )}
+        {interactive && !local && pane === 'Terminal' && !targetGrant?.shell && (
+          <form
+            className="terminal"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void perform('terminal');
+            }}
+          >
+            <p>
+              <FiTerminal /> Isolated command
+            </p>
+            <small>
+              Each command runs in a fresh copy for up to 30 seconds. No network. File changes here are
+              discarded.
+            </small>
+            <section className="terminal-output" aria-label="Command output">
+              <pre ref={scrollRegion} aria-label="Command output">{output}</pre>
+            </section>
+            <input
+              aria-label="Command"
+              placeholder="Enter a command"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+            />
+            <button type="submit" disabled={!ready || !command.trim()}>Run command</button>
+          </form>
+        )}
+      </section>
+    );
+  };
+
+  const reviewDialog = () => {
+    if (!action || !selected) return null;
+    return (
+      <ReviewDecision
+        api={api}
+        selected={selected}
+        version={decision.current}
+        action={action}
+        busy={busy}
+        error={issue && ['commit', 'delete'].includes(action) ? issue[1] : error}
+        body={body}
+        note={setBody}
+        close={() => setAction('')}
+        submit={() => void perform(action)}
+        draft={draft}
+        locationHint={locationHint}
+      />
+    );
+  };
+
+  const conversationHistory = () => {
+    return (
+      <section
+        className="scroll"
+        ref={attachTranscript}
+        aria-busy={pages.loading}
+        aria-label={id ? 'Task conversation' : 'New task instructions'}
+      >
+        <article>
+          {recoveryNotice && <p><output>{recoveryNotice}</output></p>}
+          {error && <p role="alert">{error}</p>}
+          {!id && !speech.inCall && (
+            <div className="intro">
+              <img src={mark} alt="" />
+              <h1>What are we building?</h1>
+              <p>Choose an approved repository. Changes stay on a separate branch until you review them.</p>
+            </div>
+          )}
+          {caps === null && <p>Code access is unavailable.</p>}
+          {selected?.routine?.kind === 'checks' && !selected.history?.length && (
+            <h2 className="routine-title">{selected.title}</h2>
+          )}
+          {pages.failed === 'earlier' && (
+            <button className="history-retry" onClick={pages.retry}>
+              Couldn’t load earlier messages · Retry
+            </button>
+          )}
+          {selected?.history && (
+            <ConversationTurns
+              key={selected.id}
+              id={selected.id}
+              model={selected.model}
+              message={selected.message}
+              history={pages.page.history}
+              inspectAgents={inspectAgents}
+              start={pages.page.historyStart}
+              latest={pages.latest}
+              api={api}
+              newestTurn={newestTurn}
+              insertTurn={
+                !busy &&
+                (!active ||
+                  canSteer ||
+                  (selected.state === 'running' && selected.attempt && !selected.queuedPrompt))
+                  ? insertTurn
+                  : undefined
+              }
+              openFile={ready ? openTurnFile : undefined}
+            />
+          )}
+          {pages.failed === 'later' && (
+            <button className="history-retry" onClick={pages.retry}>
+              Couldn’t load newer messages · Retry
+            </button>
+          )}
+          <div className="current-work" hidden={!pages.latest}>
+            {speech.transcript}
+            {selected?.compaction && !hasCompaction && (
+              <small
+                className="context-progress"
+                title={new Date(selected.compaction.at).toLocaleString()}><output>
+                <FiRefreshCw aria-hidden="true" />
+                {compactionStatus()}
+              </output></small>
+            )}
+            {selected?.browserActivity && caps?.browserSessions && (
+              <button className="browser-activity-card" onClick={() => {setStandalone(false); inspect('Browser');}}>
+                <FiGlobe aria-hidden />
+                <span><strong>{selected.browserActivity.target}</strong>
+                <small>{selected.browserActivity.controller === 'agent' ? 'Agent has control' : 'You have control'} · View activity</small></span>
+                <FiChevronRight aria-hidden />
+              </button>
+            )}
+            {!!selected?.debugEvidence?.length && (
+              <details
+                className="debug-evidence"
+                onToggle={(event) => {
+                  if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
+                }}
+              >
+                <summary>
+                  Browser evidence · {selected.debugEvidence.length}{' '}
+                  {selected.debugEvidence.length === 1 ? 'capture' : 'captures'}
+                </summary>
+                {selected.debugEvidence.map((item) => (
+                  <figure key={item.label}>
+                    <figcaption>
+                      {item.label} · {item.revision.slice(0, 10)}
+                    </figcaption>
+                    <img
+                      alt={item.label + ' browser snapshot'}
+                      src={'data:image/jpeg;base64,' + item.jpeg}
+                    />
+                  </figure>
+                ))}
+              </details>
+            )}
+            {currentTask()}
+          </div>
+        </article>
+      </section>
+    );
+  };
+
+  const requests = () => {
+    if (!selected) return null;
+    return (
+      <TaskRequests
+        key={selected.id}
+        callMount={speech.inCall ? speech.mountReader : undefined}
+        api={api}
+        id={selected.id}
+        icon={<FiHelpCircle />}
+        approval={caps?.toolApprovals ? selected.approval : undefined}
+        question={caps?.questions ? selected.question : undefined}
+        refresh={refreshNow}
+      />
+    );
+  };
+
+  const composerForm = () => {
+    return (
+      <form
+        className={active ? 'composer active-composer' : 'composer'}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (speech.inCall && !id) return;
+          if (active && (!selected?.attempt || selected.queuedPrompt || selected.state !== 'running'))
+            return;
+          if (!inspecting || inspection.data) void perform('task');
+        }}
+      >
+        {expiryWarning && (
+          <small className="pairing-notice"><output>
+            Pair again after{' '}
+            {new Date(expiryWarning).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to
+            continue here. Tasks keep running.
+          </output></small>
+        )}
+        {!id && (
+          <div className="code-destination">
+            <label>
+              Repository{' '}
+              <select
+                aria-label="Repository"
+                value={target}
+                disabled={busy || speech.inCall}
+                onChange={(e) => {
+                  setAccess(undefined);
+                  setTarget(e.target.value);
+                  setWorkspace(undefined);
+                  setDelegation(undefined);
+                }}
+              >
+                {!target && (
+                  <option value="" disabled>
+                    {caps?.targets.length ? 'Choose a repository' : 'No repositories available'}
+                  </option>
+                )}
+                {caps?.targets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {caps.targets.some((other) => other.id !== t.id && other.name === t.name)
+                      ? ' · ' + t.branch + ' · ' + t.host
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {destination && (
+              <output className="code-host">
+                <FiGitBranch aria-hidden="true" />
+                <span>
+                  Base <b>{destination.branch}</b>
+                </span>
+                <span>
+                  Runs on{' '}
+                  <b
+                    title={
+                      destination.local
+                        ? 'The approved computer hosts this checkout'
+                        : 'GAIA manages an isolated checkout in Docker'
+                    }
+                  >
+                    {destination.host}
+                  </b>
+                </span>
+              </output>
+            )}
+          </div>
+        )}
+        {inspecting && <LocalStatus status={inspection} />}
+        {active ? activeComposer() : idleComposer()}
+      </form>
+    );
+  };
+
   return (
     <SpeechContext.Provider value={speech.sound}>
       {speech.modal}
       {caps?.projects && linked && (
-        <Suspense fallback={<span role="status">Opening linked tasks…</span>}>
+        <Suspense fallback={<output>Opening linked tasks…</output>}>
           <LinkedTasks
             api={api}
             caps={caps}
             rows={rows}
             current={id}
-            close={() => showLinked(false)}
+            close={() => setLinked(false)}
             open={(next) => {
-              showLinked(false);
+              setLinked(false);
               pick(next);
               refreshNow();
             }}
@@ -960,92 +1933,15 @@ function Studio({
         <Routines
           api={api}
           capabilities={caps}
-          onClose={() => showRoutines(false)}
+          onClose={() => setRoutines(false)}
           onStarted={(row) => {
-            showRoutines(false);
+            setRoutines(false);
             pick(row.id);
             refreshNow();
           }}
         />
       )}
-      {side && (
-        <>
-          <button className="veil" aria-label="Dismiss navigation" tabIndex={-1} onClick={() => nav(false)} />
-          <aside
-            aria-label="Task navigation"
-            onKeyDown={(event) => {
-              if (drawerOpen && event.key === 'Escape' && !document.querySelector('dialog[open]')) {
-                event.stopPropagation();
-                nav(false);
-              }
-            }}
-          >
-            <header>
-              <img src={mark} alt="" />
-              GAIA Code
-              <button ref={hideButton} title="Hide sidebar" className="icon" onClick={() => nav(false)}>
-                <FiSidebar />
-              </button>
-            </header>
-            <button className="project" disabled={busy} onClick={() => pick('')}>
-              <FiPlus /> New task
-            </button>
-            {caps?.projects && rows.length > 1 && (
-              <button
-                className="project"
-                style={{ marginTop: 0 }}
-                title={hasDraft ? 'Save or discard the draft first' : undefined}
-                disabled={busy || hasDraft}
-                onClick={() => showLinked(true)}
-              >
-                <FiGitMerge /> Linked tasks
-              </button>
-            )}
-            {caps?.routines && (
-              <button
-                className="project"
-                style={{ marginTop: 0 }}
-                disabled={busy}
-                onClick={() => showRoutines(true)}
-              >
-                <FiClock /> Routines
-              </button>
-            )}
-            <label className="search">
-              <FiSearch />
-              <input
-                aria-label="Search tasks"
-                value={search}
-                placeholder="Search tasks"
-                onChange={(e) => filter(e.target.value)}
-              />
-            </label>
-            <Navigation
-              api={api}
-              enabled={!!caps?.projects}
-              archive={caps?.archive}
-              canRename={caps?.renameSessions}
-              refresh={refreshNow}
-              rows={navigation}
-              stale={stale}
-              search={search}
-              id={id}
-              busy={busy}
-              pick={pick}
-            />
-
-            <footer className="code-device">
-              <button className="icon" onClick={toggle} title="Switch theme">
-                {light ? <FiMoon /> : <FiSun />}
-              </button>
-              {speech.settings}
-              <button className="icon" title="Disconnect" onClick={disconnect}>
-                <FiLogOut /> Disconnect
-              </button>
-            </footer>
-          </aside>
-        </>
-      )}
+      {navigationPanel()}
       <main ref={conversation} inert={conversationCovered} hidden={workspaceOnly && full}>
         <header>
           <button
@@ -1053,7 +1949,7 @@ function Studio({
             hidden={side}
             className="icon"
             title="Show sidebar"
-            onClick={() => nav(true)}
+            onClick={() => setSide(true)}
           >
             <FiSidebar />
           </button>
@@ -1070,7 +1966,7 @@ function Studio({
             className="icon"
             title="Refresh"
             onClick={() => {
-              warn('');
+              setError('');
               refreshNow();
             }}
           >
@@ -1081,9 +1977,17 @@ function Studio({
               className="icon"
               title="Toggle review"
               onClick={() =>
-                inspect(
-                  pane ? undefined : openTools.includes(lastPane.current) ? lastPane.current : 'Changes',
-                )
+                {
+                  const nextPane = () => {
+                    if (pane) return undefined;
+                    if (openTools.includes(lastPane.current)) return lastPane.current;
+                    return 'Changes';
+                  };
+
+                  return inspect(
+                  nextPane(),
+                );
+                }
               }
             >
               <FiColumns />
@@ -1091,786 +1995,13 @@ function Studio({
           )}
         </header>
         {speech.inline}
-        <div
-          className="scroll"
-          ref={attachTranscript}
-          aria-busy={pages.loading}
-          role="region"
-          aria-label={id ? 'Task conversation' : 'New task instructions'}
-        >
-          <article>
-            {recoveryNotice && <p role="status">{recoveryNotice}</p>}
-            {error && <p role="alert">{error}</p>}
-            {!id && !speech.inCall && (
-              <div className="intro">
-                <img src={mark} alt="" />
-                <h1>What are we building?</h1>
-                <p>Choose an approved repository. Changes stay on a separate branch until you review them.</p>
-              </div>
-            )}
-            {caps === null && <p>Code access is unavailable.</p>}
-            {selected?.routine?.kind === 'checks' && !selected.history?.length && (
-              <h2 className="routine-title">{selected.title}</h2>
-            )}
-            {pages.failed === 'earlier' && (
-              <button className="history-retry" onClick={pages.retry}>
-                Couldn’t load earlier messages · Retry
-              </button>
-            )}
-            {selected?.history && (
-              <ConversationTurns
-                key={selected.id}
-                id={selected.id}
-                model={selected.model}
-                message={selected.message}
-                history={pages.page.history}
-                inspectAgents={inspectAgents}
-                start={pages.page.historyStart}
-                latest={pages.latest}
-                api={api}
-                newestTurn={newestTurn}
-                insertTurn={
-                  !busy &&
-                  (!active ||
-                    canSteer ||
-                    (selected.state === 'running' && selected.attempt && !selected.queuedPrompt))
-                    ? insertTurn
-                    : undefined
-                }
-                openFile={ready ? openTurnFile : undefined}
-              />
-            )}
-            {pages.failed === 'later' && (
-              <button className="history-retry" onClick={pages.retry}>
-                Couldn’t load newer messages · Retry
-              </button>
-            )}
-            <div className="current-work" hidden={!pages.latest}>
-              {speech.transcript}
-              {selected?.compaction && !hasCompaction && (
-                <small
-                  className="context-progress"
-                  role="status"
-                  title={new Date(selected.compaction.at).toLocaleString()}
-                >
-                  <FiRefreshCw aria-hidden="true" />
-                  {selected.compaction.state === 'compacting'
-                    ? 'Compacting context…'
-                    : selected.compaction.state === 'compacted'
-                      ? 'Context automatically compacted'
-                      : 'Context compaction was interrupted'}
-                </small>
-              )}
-              {selected?.browserActivity && caps?.browserSessions && (
-                <button className="browser-activity-card" onClick={() => {setStandalone(false); inspect('Browser');}}>
-                  <FiGlobe aria-hidden />
-                  <span><strong>{selected.browserActivity.target}</strong>
-                  <small>{selected.browserActivity.controller === 'agent' ? 'Agent has control' : 'You have control'} · View activity</small></span>
-                  <FiChevronRight aria-hidden />
-                </button>
-              )}
-              {!!selected?.debugEvidence?.length && (
-                <details
-                  className="debug-evidence"
-                  onToggle={(event) => {
-                    if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
-                  }}
-                >
-                  <summary>
-                    Browser evidence · {selected.debugEvidence.length}{' '}
-                    {selected.debugEvidence.length === 1 ? 'capture' : 'captures'}
-                  </summary>
-                  {selected.debugEvidence.map((item) => (
-                    <figure key={item.label}>
-                      <figcaption>
-                        {item.label} · {item.revision.slice(0, 10)}
-                      </figcaption>
-                      <img
-                        alt={item.label + ' browser snapshot'}
-                        src={'data:image/jpeg;base64,' + item.jpeg}
-                      />
-                    </figure>
-                  ))}
-                </details>
-              )}
-              {selected && (
-                <>
-                  {!reportedStop &&
-                    (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
-                      <div role="status" className={'check-state ' + tone}>
-                        <CheckIcon /> {status} {active && ' · ' + selected.message}
-                      </div>
-                    )}
-                  {selected.routine?.kind === 'checks' &&
-                    !selected.history?.length &&
-                    !active &&
-                    selected.state !== 'blocked' &&
-                    selected.message &&
-                    selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
-                  {currentChecks && (
-                    <small className="check-hint">
-                      Revision {review.revision.slice(0, 9)} ·{' '}
-                      {review.truncated
-                        ? 'Review all changes before publishing.'
-                        : checkResult.hint || review.checks.length + ' passed'}
-                    </small>
-                  )}
-                  {issue && <p role="status">{issue[1]}</p>}
-                  {local && selected.state === 'review' && interactive && (
-                    <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
-                  )}
-                  {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
-                  {selected.state === 'blocked' &&
-                    !review &&
-                    interactive &&
-                    selected.interruptedBase &&
-                    caps?.actions?.includes('snapshot') && (
-                      <button disabled={busy} onClick={() => perform('snapshot')}>
-                        Inspect retained changes
-                      </button>
-                    )}
-                  {selected.state === 'blocked' &&
-                    review &&
-                    interactive &&
-                    caps?.actions?.includes('recover') && (
-                      <button disabled={busy} onClick={() => perform('recover')}>
-                        Verify retained checkout
-                      </button>
-                    )}
-                  {review && (
-                    <>
-                      <div className="summary">
-                        <button onClick={() => inspect('Changes')}>
-                          <FiFileText />
-                          {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
-                          {!!patches.length && !review.truncated && <Stats files={patches} />}
-                          <span>View diff</span>
-                        </button>
-                        <button onClick={() => inspect('Checks')}>
-                          <CheckIcon className={tone} />
-                          Verification <span className={tone}>{status}</span>
-                        </button>
-                      </div>
-                      {selected.comments?.map((c, i) => (
-                        <blockquote key={i}>
-                          {c.path && (
-                            <small>
-                              {c.path}
-                              {c.line ? ' · Line ' + c.line : ''}
-                            </small>
-                          )}
-                          {c.body}
-                          <small>
-                            {c.revision === review.revision ? 'This revision' : 'Earlier revision'}
-                          </small>
-                        </blockquote>
-                      ))}
-                      {ready && (
-                        <div className="ops">
-                          <button disabled={!!dirty} onClick={() => perform('rerun')}>
-                            <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
-                          </button>
-                          {caps?.rebase &&
-                            interactive &&
-                            !local &&
-                            !dirty &&
-                            selected.commitSha &&
-                            !selected.pushed &&
-                            selected.commitRevision === review.revision && (
-                              <RebaseDialog
-                                api={api}
-                                session={selected}
-                                key={selected.id}
-                                saved={(updated) => {
-                                  accept(updated);
-                                  edit(undefined);
-                                }}
-                              />
-                            )}
-                          {[
-                            'comment',
-                            ...(verified &&
-                            review.files?.length &&
-                            selected.commitRevision !== review.revision
-                              ? ['commit']
-                              : []),
-                            ...(!selected.github &&
-                            selected.destination &&
-                            selected.commitSha &&
-                            selected.pushed !== selected.commitSha &&
-                            selected.commitRevision === review.revision &&
-                            verified
-                              ? ['push']
-                              : []),
-                            ...(interactive &&
-                            !local &&
-                            selected.checkpoints?.some((c) => c !== review.revision)
-                              ? ['restore']
-                              : []),
-                          ].map((k) => (
-                            <button
-                              key={k}
-                              onClick={() => {
-                                decision.current = selected.version;
-                                note('');
-                                anchor(undefined);
-                                confirm(k);
-                              }}
-                            >
-                              {k[0].toUpperCase() + k.slice(1)}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {!!caps?.ci && selected.github && selected.pushed && (
-                        <Checks key={selected.id + selected.pushed} api={api} session={selected} />
-                      )}
-                      {selected.pullRequest ? (
-                        <a href={selected.pullRequest} rel="noreferrer" target="_blank">
-                          View draft PR
-                        </a>
-                      ) : selected.github && selected.commitSha ? (
-                        <small>Confirm GitHub publication in GAIA Assistant.</small>
-                      ) : null}
-                      {selected.commitSha && (
-                        <p className="muted">
-                          {selected.pushed === selected.commitSha ? 'Pushed' : 'Committed'} ·{' '}
-                          {selected.commitSha.slice(0, 12)}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          </article>
-        </div>
-        {selected && (
-          <TaskRequests
-            key={selected.id}
-            callMount={speech.inCall ? speech.mountReader : undefined}
-            api={api}
-            id={selected.id}
-            icon={<FiHelpCircle />}
-            approval={caps?.toolApprovals ? selected.approval : undefined}
-            question={caps?.questions ? selected.question : undefined}
-            refresh={refreshNow}
-          />
-        )}
-        <form
-          className={active ? 'composer active-composer' : 'composer'}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (speech.inCall && !id) return;
-            if (active && (!selected?.attempt || selected.queuedPrompt || selected.state !== 'running'))
-              return;
-            if (!inspecting || inspection.data) void perform('task');
-          }}
-        >
-          {expiryWarning && (
-            <small className="pairing-notice" role="status">
-              Pair again after{' '}
-              {new Date(expiryWarning).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to
-              continue here. Tasks keep running.
-            </small>
-          )}
-          {!id && (
-            <div className="code-destination">
-              <label>
-                Repository
-                <select
-                  aria-label="Repository"
-                  value={target}
-                  disabled={busy || speech.inCall}
-                  onChange={(e) => {
-                    setAccess(undefined);
-                    choose(e.target.value);
-                    setWorkspace(undefined);
-                    delegate(undefined);
-                  }}
-                >
-                  {!target && (
-                    <option value="" disabled>
-                      {caps?.targets.length ? 'Choose a repository' : 'No repositories available'}
-                    </option>
-                  )}
-                  {caps?.targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                      {caps.targets.some((other) => other.id !== t.id && other.name === t.name)
-                        ? ' · ' + t.branch + ' · ' + t.host
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {destination && (
-                <span className="code-host" role="status">
-                  <FiGitBranch aria-hidden="true" />
-                  <span>
-                    Base <b>{destination.branch}</b>
-                  </span>
-                  <span>
-                    Runs on{' '}
-                    <b
-                      title={
-                        destination.local
-                          ? 'The approved computer hosts this checkout'
-                          : 'GAIA manages an isolated checkout in Docker'
-                      }
-                    >
-                      {destination.host}
-                    </b>
-                  </span>
-                </span>
-              )}
-            </div>
-          )}
-          {inspecting && <LocalStatus status={inspection} />}
-          {active ? (
-            <>
-              {selected?.queuedPrompt && (
-                <div className="queued-followup" role="status">
-                  <small>
-                    <FiClock /> Up next · {selected.queuedModel ?? selected.model}
-                    {selected.queuedReasoningEffort && ' · ' + reasoningLabel(selected.queuedReasoningEffort)}
-                  </small>
-                  <p>{selected.queuedPrompt}</p>
-                  {selected.queuedAttachments?.map(item => <small key={item.id}>{item.name}</small>)}
-                </div>
-              )}
-              <DraftFiles draft={media} busy={busy} />
-              {(!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
-                <textarea
-                  ref={composer}
-                  aria-label="Follow-up"
-                  rows={1}
-                  placeholder={
-                    canSteer
-                      ? selected.queuedPrompt
-                        ? 'Guide the current task…'
-                        : 'Steer this task or queue a follow-up…'
-                      : 'Queue a follow-up…'
-                  }
-                  maxLength={promptLimit}
-                  disabled={busy}
-                  value={prompt}
-                  onPaste={media.paste}
-                  onChange={(e) => type(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                      e.preventDefault();
-                      if (e.shiftKey) {
-                        if (canSteer) void perform('steer');
-                      } else e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-              )}
-              <div className="composer-actions">
-                <span className="composer-tools">
-                  {selected?.state === 'running' && !selected.queuedPrompt &&
-                    <FilePicker draft={media} busy={busy} />}
-                  {selected?.state === 'stopping' ? (
-                    <small>Stopping…</small>
-                  ) : selected?.queuedPrompt ? (
-                    <small>{canSteer ? 'Current task' : 'Queued'}</small>
-                  ) : (
-                    modelPicker()
-                  )}
-                  <ContextMeter usage={context} />
-                  {speech.button}
-                </span>
-                <span className="composer-buttons">
-                  {canSteer && prompt.trim() && (
-                    <button
-                      type="button"
-                      className="steer-action"
-                      aria-label="Steer current task"
-                      aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
-                      title="Guide this run at the next model step (Ctrl + Shift + Enter)"
-                      disabled={busy || !!dirty}
-                      onClick={() => perform('steer')}
-                    >
-                      {sendingGuidance ? 'Sending…' : 'Steer'}
-                    </button>
-                  )}
-                  {selected?.state === 'running' &&
-                    selected.attempt &&
-                    !selected.queuedPrompt &&
-                    prompt.trim() && (
-                      <button
-                        type="submit"
-                        className="queue-action"
-                        aria-label="Queue follow-up"
-                        aria-keyshortcuts="Control+Enter Meta+Enter"
-                        title="Run a separate follow-up after this task (Ctrl + Enter)"
-                        disabled={busy || !!dirty || media.unsupported}
-                      >
-                        <FiCornerDownLeft aria-hidden="true" />
-                        <span>Queue</span>
-                      </button>
-                    )}
-                  <button
-                    type="button"
-                    className="stop-action"
-                    title="Stop task"
-                    aria-label="Stop task"
-                    disabled={actionBusy || selected?.state === 'stopping'}
-                    onClick={() => perform('stop')}
-                  >
-                    <FiSquare fill="currentColor" />
-                  </button>
-                </span>
-              </div>
-            </>
-          ) : (
-            <>
-              <DraftFiles draft={media} busy={busy} />
-              <textarea
-                ref={composer}
-                onPaste={media.paste}
-                className={id && prompt.includes('\n') ? 'multiline' : undefined}
-                value={prompt}
-                disabled={busy}
-                rows={3}
-                maxLength={promptLimit}
-                placeholder={id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
-                aria-label="Task description"
-                onChange={(e) => type(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-              />
-              <div className="composer-actions">
-                <span className="turn-settings">
-                  <FilePicker draft={media} busy={busy} />
-                  {!id && (
-                    <DelegationPicker
-                      modes={caps?.delegationModes}
-                      editable={canEdit}
-                      shared={shared}
-                      workspace={agentWorkspace}
-                      local={!!destination?.local}
-                      setWorkspace={setWorkspace}
-                      value={delegation}
-                      change={value => {
-                        delegate(value);
-                        if (!value) setWorkspace(undefined);
-                      }}
-                      busy={busy || speech.inCall}
-                    />
-                  )}
-                  {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
-                    <SessionAccess
-                      busy={busy || (speech.inCall && !id)}
-                      debug={canDebug}
-                      tools={tools}
-                      supportsSessions={sessionAccess}
-                      active={!!active}
-                      value={permissions}
-                      onChange={(value) => setAccess({ scope, value })}
-                      revoke={
-                        saved && selected
-                          ? async () => {
-                              try {
-                                await api.revokePermissions(selected.id, selected.version);
-                                setAccess(undefined);
-                              } catch {
-                                warn('Unable to revoke permissions. Refresh and try again.');
-                              } finally {
-                                refreshNow();
-                              }
-                            }
-                          : undefined
-                      }
-                    />
-                  )}
-                  {modelPicker(speech.inCall && !id)}
-                </span>
-                <span className="composer-buttons">
-                  <ContextMeter usage={context} />
-                  {speech.button}
-                  <button type="submit"
-                    className="primary"
-                    title="Send task"
-                    aria-label="Send task"
-                    disabled={
-                      media.unsupported ||
-                      busy ||
-                      !!dirty ||
-                      !prompt.trim() ||
-                      (!id && (!target || speech.inCall)) ||
-                      (inspecting && !inspection.data) ||
-                      !!(id && !selected) ||
-                      selected?.state === 'blocked'
-                    }
-                  >
-                    <FiArrowUp />
-                  </button>
-                </span>
-              </div>
-            </>
-          )}
-        </form>
+        {conversationHistory()}
+        {requests()}
+        {composerForm()}
       </main>
       {pane && selected && !full && <Divider inert={drawerOpen} />}
-      {pane && selected && (
-        <section className={'right' + (full ? ' focused' : '')} aria-label="Workspace" inert={drawerOpen}>
-          <Tabs
-            key={id}
-            pane={pane}
-            open={openTools}
-            update={setOpenTools}
-            inspect={inspect}
-            files={modelFiles}
-            busy={busy}
-            interactive={!!interactive}
-            terminal={!local || !!targetGrant?.shell}
-            browser={!!caps?.browserSessions || (!!targetGrant?.shell && !local)}
-            chat={!!caps?.sideChat}
-            agents={!!(selected.delegation || agentTurn || caps?.delegationModes?.length)}
-            focus={full}
-            expand={focus}
-          />
-          {speech.inCall && (stacked || full) && <div ref={speech.mount} className="call-slot" />}
-          {error && <p role="alert">{error}</p>}
-          <div hidden={pane !== 'Changes'} className="change-page">
-            <Changes
-              key={'changes-' + id}
-              visible={pane === 'Changes'}
-              branch={patches}
-              api={api}
-              session={selected}
-              edit={!!interactive}
-              ready={ready && !dirty && worktree === 'current'}
-              scoped={!!caps?.reviewScopes}
-              ranges={!!(caps?.ranges && interactive && !local)}
-              refresh={refreshNow}
-              open={(path) => {
-                inspect('Files');
-                void perform('open', path);
-              }}
-              hunks={!!caps?.actions?.includes('stageHunk') && caps.actions.includes('unstageHunk')}
-              stage={(action, path, range) => perform(action, path, range)}
-              comment={(path, line) => {
-                anchor({ path, line });
-                decision.current = selected.version;
-                note('');
-                confirm('comment');
-              }}
-            />
-          </div>
-          {caps?.sideChat && (
-            <div className="side-chat" key={'discussion-' + id} hidden={pane !== 'Side chat'}>
-              <SideChat api={api} id={id} visible={pane === 'Side chat'} />
-            </div>
-          )}
-
-          {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
-          {(pane === 'Agents' || openTools.includes('Agents')) && (
-            <AgentPanel
-              key={id + ':' + agentTurn?.id}
-              visible={pane === 'Agents'}
-              openFile={ready && interactive && worktree === 'current' ? openTurnFile : undefined}
-              mode={selected.delegation}
-              agents={agentTurn?.agents}
-              editing={selected.agentEdits}
-              workspace={selected.agentWorkspace}
-              session={id}
-              activity={agentTurn?.id}
-              api={api}
-            />
-          )}
-          {interactive && pane === 'Files' && (
-            <div className="files">
-              {draft ? (
-                <>
-                  <FileDocument
-                    key={draft.path}
-                    api={api}
-                    session={selected}
-                    model={modelFiles}
-                    patch={patches.find((patch) => patch.path === draft.path)}
-                    ready={ready && worktree === 'current'}
-                    fragment={fragment?.path === draft.path ? fragment.value : undefined}
-                    onNavigated={() => setFragment((current) => (current === fragment ? undefined : current))}
-                    open={(path, value) => {
-                      setFragment({ path, value });
-                      modelFiles.view('preview', path);
-                      void perform('open', path);
-                    }}
-                    save={() => void perform('save')}
-                    requestDelete={() => {
-                      decision.current = selected.version;
-                      confirm('delete');
-                    }}
-                    merge={caps?.mergePreview && !local ? () => merge(true) : undefined}
-                    debug={
-                      targetGrant?.shell && !local
-                        ? () => {
-                            setStandalone(true);
-                            inspect('Browser');
-                            setLaunchPage(draft.path);
-                          }
-                        : undefined
-                    }
-                  />
-                  {merging && (
-                    <MergeDialog
-                      key={id}
-                      api={api}
-                      id={id}
-                      version={selected.version}
-                      file={draft}
-                      dismiss={() => merge(false)}
-                      saved={(session, updated) => {
-                        accept(session);
-                        merge(false);
-                        refreshNow();
-                        if (updated) edit(updated);
-                        else {
-                          if (modelFiles.current) modelFiles.close(modelFiles.current, true);
-                          warn('Saved. Reopen the file to reload its contents.');
-                        }
-                      }}
-                    />
-                  )}
-                </>
-              ) : (
-                <>
-                  <NewFile
-                    key={id}
-                    ready={ready && worktree === 'current' && !filePage.loading && !filePage.error}
-                    exists={(path) =>
-                      filePage.files.includes(path) || modelFiles.buffers.some((b) => b.file.path === path)
-                    }
-                    create={(path) => {
-                      warn('');
-                      edit({ path, revision: 'new', content: '' });
-                    }}
-                  />
-                  <FileBrowser {...filePage} ready={ready} open={(p) => perform('open', p)} />
-                </>
-              )}
-              {caps?.draftScope && selected.targetId && (
-                <TabDraft
-                  key={id}
-                  api={api}
-                  scope={caps.draftScope}
-                  target={selected.targetId}
-                  id={id}
-                  ready={ready && worktree === 'current'}
-                  buffers={buffers}
-                  restore={restore}
-                  working={working}
-                />
-              )}
-            </div>
-          )}
-          {pane === 'Browser' &&
-            (interactive && caps?.browserSessions && !standalone ? (
-              <SharedBrowser key={'shared-' + id} api={api} task={id} dirty={!!dirty}
-                ready={selected?.state === 'review' && !!selected.review} refresh={refreshNow}
-                localPreview={!local && targetGrant?.shell ? () => setStandalone(true) : undefined} />
-            ) : interactive && !local && targetGrant?.shell ? (
-              <>
-              {caps?.browserSessions && !browserLease && <button className="shared-local"
-                onClick={() => setStandalone(false)}>Back to shared browser</button>}
-              <LiveBrowser
-                key={'browser-' + id}
-                api={api}
-                session={selected}
-                launchPage={launchPage}
-                initialLease={browserLease}
-                remember={setBrowserLease}
-                ready={ready && worktree === 'current'}
-                dirty={!!dirty}
-                terminal={(path) => {
-                  inspect('Terminal');
-                  setLaunchPage(path);
-                }}
-              />
-              </>
-            ) : (
-              <p role="status">This workspace does not offer an isolated browser.</p>
-            ))}
-          {interactive && !local && pane === 'Terminal' && (
-            <Extensions
-              key={id + ':extensions'}
-              api={api}
-              session={selected}
-              ready={ready && !dirty}
-              options={caps?.extensions?.filter((e) => e.targetId === selected.targetId) ?? []}
-            />
-          )}
-          {interactive && pane === 'Terminal' && targetGrant?.shell && (
-            <Shell
-              local={local}
-              vt={caps?.vt}
-              key={'shell-' + id}
-              session={selected}
-              api={api}
-              launchPage={launchPage}
-              browse={
-                local
-                  ? undefined
-                  : (lease) => {
-                      setStandalone(true);
-                      setBrowserLease(lease.id);
-                      inspect('Browser');
-                    }
-              }
-            />
-          )}
-          {interactive && !local && pane === 'Terminal' && !targetGrant?.shell && (
-            <form
-              className="terminal"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void perform('terminal');
-              }}
-            >
-              <p>
-                <FiTerminal /> Isolated command
-              </p>
-              <small>
-                Each command runs in a fresh copy for up to 30 seconds. No network. File changes here are
-                discarded.
-              </small>
-              <pre ref={scrollRegion} role="region" aria-label="Command output">
-                {output}
-              </pre>
-              <input
-                aria-label="Command"
-                placeholder="Enter a command"
-                value={command}
-                onChange={(e) => cmd(e.target.value)}
-              />
-              <button type="submit" disabled={!ready || !command.trim()}>Run command</button>
-            </form>
-          )}
-        </section>
-      )}
-      {action && selected && (
-        <ReviewDecision
-          api={api}
-          selected={selected}
-          version={decision.current}
-          action={action}
-          busy={busy}
-          error={issue && ['commit', 'delete'].includes(action) ? issue[1] : error}
-          body={body}
-          note={note}
-          close={() => confirm('')}
-          submit={() => void perform(action)}
-          draft={draft}
-          locationHint={locationHint}
-        />
-      )}
+      {workspacePanel()}
+      {reviewDialog()}
     </SpeechContext.Provider>
   );
 }

@@ -18,7 +18,7 @@ export function checkTimeoutMs(
 ) {
   const maximum = host === 'local' ? 180 : 86_400;
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > maximum) {
-    throw Error(`GAIA_CODE_CHECK_TIMEOUT_SECONDS must be between 1 and ${maximum} on this host`);
+    throw new Error(`GAIA_CODE_CHECK_TIMEOUT_SECONDS must be between 1 and ${maximum} on this host`);
   }
   return seconds * 1000;
 }
@@ -26,7 +26,7 @@ export function checkTimeoutMs(
 export function checkoutCapacity() {
   const size = Number(process.env.GAIA_CODE_CHECKOUT_MIB ?? 1024);
   if (!Number.isSafeInteger(size) || size < 16 || size > 1048576)
-    throw Error('Invalid GAIA_CODE_CHECKOUT_MIB');
+    throw new Error('Invalid GAIA_CODE_CHECKOUT_MIB');
   return size;
 }
 
@@ -114,7 +114,7 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
   signal?.throwIfAborted();
   for (const entry of entries) {
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(entry.hash) || !/^100(?:644|755)$/.test(entry.mode))
-      throw Error('Invalid checkout entry');
+      throw new Error('Invalid checkout entry');
   }
   const timeout = options.checkHost ? checkTimeoutMs(options.checkHost) : 30_000;
   const manifest = Buffer.from(JSON.stringify({ entries, command, timeout }));
@@ -132,7 +132,7 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   const gitDone = once(read, 'close').then(([code]) => {
-    if (code !== 0) throw Error('Unable to read checkout');
+    if (code !== 0) throw new Error('Unable to read checkout');
   });
   const dest = execFile(docker, [...options.docker, '-e', receiver], {
     ...common,
@@ -151,11 +151,11 @@ export async function transferCheckout(options: Transfer): Promise<Buffer> {
     dest.once('error', reject);
     dest.once('close', (code) => {
       if (code !== 0 || total > 512 * 1024)
-        reject(Error('Checkout transfer failed. Check Docker resources and GAIA_CODE_CHECKOUT_MIB.'));
+        reject(new Error('Checkout transfer failed. Check Docker resources and GAIA_CODE_CHECKOUT_MIB.'));
       else resolve(Buffer.concat(result));
     });
   });
-  async function* requests() {
+  function* requests() {
     for (let i = 0; i < entries.length; i += 1024)
       yield entries
         .slice(i, i + 1024)
@@ -189,7 +189,7 @@ export type FilePage = { files: string[]; next?: string; stale?: boolean };
 export function fileWindow(entries: Pick<CheckoutEntry, 'path' | 'hash'>[], page: FileWindow): FilePage {
   const { limit, q, cursor, session } = page;
   if (!Number.isInteger(limit) || limit < 1 || limit > 500 || typeof q !== 'string' || q.length > 512)
-    throw Error('Invalid file page');
+    throw new Error('Invalid file page');
   const digest = createHash('sha256').update(JSON.stringify([session, q, limit]));
   const search = q.toLowerCase();
   const start = cursor ? Number(cursor.split('.')[0]) : 0;
@@ -226,12 +226,12 @@ export function stagePatch(
   path: string,
   selection: string,
 ) {
-  if (!review.base || review.truncated) throw Error('Complete comparison required');
+  if (!review.base || review.truncated) throw new Error('Complete comparison required');
   const file = review.files.findIndex((f) => f.path === path && f.status === 'M');
   // Git separates records with LF. JS multiline anchors also match CR and
   // Unicode separators that can legitimately occur inside a changed line.
   const chunks = review.diff.split(/(?<=\n)(?=diff --git )/);
-  if (file < 0 || chunks.length !== review.files.length) throw Error('File comparison changed');
+  if (file < 0 || chunks.length !== review.files.length) throw new Error('File comparison changed');
   const patch = chunks[file];
   const [metadata, ...hunks] = patch.split(/(?<=\n)(?=@@ -)/);
   if (
@@ -241,11 +241,11 @@ export function stagePatch(
     !metadata.includes('\n+++ ') ||
     !metadata.includes('\n--- ')
   )
-    throw Error('Use file staging for this change');
+    throw new Error('Use file staging for this change');
   const selected = hunks.find((h) => {
     const range = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(h)?.[0];
     return range && selection === review.base + ':' + review.revision + ':' + range;
   });
-  if (!selected) throw Error('Change is no longer in this comparison');
+  if (!selected) throw new Error('Change is no longer in this comparison');
   return metadata + selected;
 }

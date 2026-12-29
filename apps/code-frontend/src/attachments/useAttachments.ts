@@ -41,7 +41,7 @@ export function useAttachments(api: CodeClient, caps: CodeCapabilities | null | 
 
   async function send() {
     if (!files.length) return;
-    if (unsupported) throw Error('Select a compatible model or remove the attachments.');
+    if (unsupported) throw new Error('Select a compatible model or remove the attachments.');
     const controller = new AbortController();
     request.current = controller;
     setPercent(0);
@@ -49,7 +49,7 @@ export function useAttachments(api: CodeClient, caps: CodeCapabilities | null | 
       await upload(api, files, controller.signal, setPercent);
     } catch (error) {
       if (controller.signal.aborted)
-        throw Error('Upload canceled. Your attachments are still in the draft.', { cause: error });
+        throw new Error('Upload canceled. Your attachments are still in the draft.', { cause: error });
       throw error;
     } finally {
       if (request.current === controller) {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { readNote, reviewNoteLimit, validReviewNote, writeNote } from '../../state/reviewNote';
 
-export function RevisionNotes({ id, revision }: { id: string; revision: string }) {
+export function RevisionNotes({ id, revision }: Readonly<{ id: string; revision: string }>) {
   const [saved, setSaved] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -63,7 +63,7 @@ export function RevisionNotes({ id, revision }: { id: string; revision: string }
       <button type="button" onClick={save} disabled={saving || draft === undefined || draft === saved}>
         {saving ? 'Saving…' : 'Save locally'}
       </button>{' '}
-      <small role="status">{notice}</small>
+      <small><output>{notice}</output></small>
     </section>
   );
 }

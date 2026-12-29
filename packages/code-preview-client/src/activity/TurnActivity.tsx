@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { occurrenceKeys } from '../occurrenceKeys';
 import { turnBlocks } from './TurnBlocks';
 import type { CodeActivity } from '../CodeClient';
 import { reasoningLabel } from '../models/Reasoning';
@@ -21,16 +22,18 @@ type TextProps = {
 };
 
 // Keep inline text inert. Only a completed snippet can offer a copy action.
-export function TurnText({ text, renderCode }: TextProps) {
+export function TurnText({ text, renderCode }: Readonly<TextProps>) {
   if (!text.includes('```') && !text.includes('~~~')) return <InlineText text={text} />;
 
+  const blockKey = occurrenceKeys();
   return (
     <>
-      {turnBlocks(text).map((block, index) => {
-        if (block.kind === 'text') return <InlineText key={index} text={block.text} />;
-        if (renderCode) return <Fragment key={index}>{renderCode(block.text, block.language)}</Fragment>;
+      {turnBlocks(text).map((block) => {
+        const key = blockKey(block.kind + ':' + block.text);
+        if (block.kind === 'text') return <InlineText key={key} text={block.text} />;
+        if (renderCode) return <Fragment key={key}>{renderCode(block.text, block.language)}</Fragment>;
         return (
-          <code className="turn-code-block" key={index}>
+          <code className="turn-code-block" key={key}>
             {block.text}
           </code>
         );
@@ -39,15 +42,16 @@ export function TurnText({ text, renderCode }: TextProps) {
   );
 }
 
-function InlineText({ text }: { text: string }) {
+function InlineText({ text }: Readonly<{ text: string }>) {
+  const spanKey = occurrenceKeys();
   const spans = text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g);
   return (
     <>
-      {spans.map((span, i) => {
+      {spans.map((span, i): ReactNode => {
         if (i % 2 === 0) return span;
-        if (span.startsWith('**')) return <strong key={i}>{span.slice(2, -2)}</strong>;
+        if (span.startsWith('**')) return <strong key={spanKey(span)}>{span.slice(2, -2)}</strong>;
         return (
-          <code className="turn-inline-code" key={i}>
+          <code className="turn-inline-code" key={spanKey(span)}>
             {span.slice(1, -1)}
           </code>
         );
@@ -67,7 +71,7 @@ function timestamp(at: string) {
   return Number.isFinite(value) ? clock.format(value) : '';
 }
 
-function DisclosureChevron({ open }: { open: boolean }) {
+function DisclosureChevron({ open }: Readonly<{ open: boolean }>) {
   return (
     <svg
       className="run-chevron"
@@ -105,7 +109,7 @@ function ReasoningIcon() {
   );
 }
 
-function ReasoningButton({ count, open, toggle }: { count: number; open: boolean; toggle: () => void }) {
+function ReasoningButton({ count, open, toggle }: Readonly<{ count: number; open: boolean; toggle: () => void }>) {
   const total = count > 1 ? ' (' + count + ')' : '';
   return (
     <button
@@ -136,7 +140,7 @@ function duration(activity: CodeActivity, now: number) {
 }
 
 // Keep the ticking clock independent of the transcript and expanded tool output.
-function RunDuration({ activity }: { activity: CodeActivity }) {
+function RunDuration({ activity }: Readonly<{ activity: CodeActivity }>) {
   const live = activity.status === 'running';
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -163,12 +167,12 @@ function RunDuration({ activity }: { activity: CodeActivity }) {
   );
 }
 
-export function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Props) {
+export function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Readonly<Omit<Props, 'message' | 'actionsBelow' | 'openFile'>>) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLFieldSetElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const [open, toggle] = useState(false);
-  const [inspecting, inspect] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const [feedback, setFeedback] = useState('');
   const heading = useId();
   const context = inspecting ? contextLabel(activity?.context) : undefined;
@@ -185,14 +189,25 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) toggle(false);
+      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const tools = menu.current;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeMenu();
+      }
     };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    tools?.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      tools?.removeEventListener('keydown', escape);
+    };
   }, [open]);
 
   function closeMenu() {
-    toggle(false);
+    setOpen(false);
     opener.current?.focus({ preventScroll: true });
   }
 
@@ -207,22 +222,15 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
   }
 
   return (
-    <div
+    <fieldset
       className="code-message-actions"
-      role="group"
       aria-label="Message tools"
       ref={menu}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) toggle(false);
-      }}
-      onKeyDown={(event) => {
-        if (open && event.key === 'Escape') {
-          event.stopPropagation();
-          closeMenu();
-        }
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      <span role="status">{feedback}</span>
+      <output>{feedback}</output>
       <button
         type="button"
         ref={opener}
@@ -231,7 +239,7 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
         aria-expanded={open}
         onClick={() => {
           setFeedback('');
-          toggle(!open);
+          setOpen(!open);
         }}
       >
         <svg width="18" height="18" aria-hidden="true" viewBox="0 0 18 18" fill="currentColor">
@@ -246,7 +254,7 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
             type="button"
             onClick={() => {
               closeMenu();
-              inspect(true);
+              setInspecting(true);
             }}
           >
             Inspect run
@@ -263,7 +271,7 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
           ref={dialog}
           aria-labelledby={heading}
           className="code-inspection"
-          onClose={() => inspect(false)}
+          onClose={() => setInspecting(false)}
         >
           <div className="code-inspection-title">
             <h2 id={heading}>Run details</h2>
@@ -328,7 +336,7 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
           )}
         </dialog>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -338,13 +346,13 @@ function SummaryRow({
   count,
   collapsed,
   toggle,
-}: {
+}: Readonly<{
   entry: CodeActivity['entries'][number];
   number: number;
   count: number;
   collapsed: boolean;
   toggle: () => void;
-}) {
+}>) {
   const label = 'Reasoning summary' + (count > 1 ? ' ' + number + ' of ' + count : '');
   const heading = (
     <>
@@ -356,7 +364,7 @@ function SummaryRow({
     </>
   );
   return (
-    <div className="run-reasoning" role="group" aria-label={label}>
+    <fieldset className="run-reasoning" aria-label={label}>
       {count > 1 ? (
         <button
           type="button"
@@ -376,7 +384,7 @@ function SummaryRow({
           <TurnText text={entry.text} />
         </span>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -385,7 +393,7 @@ function Timeline({
   compact,
   ...source
 }: ActivitySource & { activity: CodeActivity; compact?: boolean }) {
-  const [visible, show] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const summaries = activity.entries.filter((entry) => entry.kind === 'reasoning' && entry.text.trim());
   const count = summaries.length;
@@ -430,7 +438,7 @@ function Timeline({
     if (!count) return null;
     return (
       <div className="reasoning-notes">
-        <ReasoningButton count={count} open={visible} toggle={() => show(!visible)} />
+        <ReasoningButton count={count} open={visible} toggle={() => setVisible(!visible)} />
         {visible && <div className="code-run-timeline">{summaries.map((entry, index) => summaryRow(entry, index))}</div>}
       </div>
     );
@@ -439,9 +447,9 @@ function Timeline({
   let ordinal = 0;
   return (
     <div className="code-run-timeline">
-      {count > 0 && <ReasoningButton count={count} open={visible} toggle={() => show(!visible)} />}
+      {count > 0 && <ReasoningButton count={count} open={visible} toggle={() => setVisible(!visible)} />}
       {!!activity.omitted && <small>{activity.omitted} earlier updates omitted</small>}
-      {notes.map((items, i) => {
+      {notes.map((items, i): ReactNode => {
         const item = items[0];
         if (item.kind === 'reasoning') {
           if (!visible) return null;
@@ -469,7 +477,7 @@ export function TurnActivity(props: Props) {
 
 function RunActivity({ activity, message, summary, model, actionsBelow, ...source }: Props) {
   const live = activity?.status === 'running';
-  const [expanded, expand] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const entries = activity?.entries ?? [];
   let latest: CodeActivity['entries'][number] | undefined;
   let compacted: CodeActivity['entries'][number] | undefined;
@@ -490,7 +498,7 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
             type="button"
             className={'code-run-duration' + (live ? ' live' : '')}
             aria-expanded={expanded}
-            onClick={() => expand(!expanded)}
+            onClick={() => setExpanded(!expanded)}
           >
             {live && <span className="code-run-dot" />}
             <RunDuration activity={activity} />
@@ -500,9 +508,9 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
         {!actionsBelow && <Inspector activity={activity} model={model} summary={summary} {...source} />}
       </div>
       {live && !expanded && !latest?.operation && (
-        <div role="status" className="code-live-text">
+        <output className="code-live-text">
           <TurnText text={latest?.text || message || ''} />
-        </div>
+        </output>
       )}
       {!expanded && lastGroup[0] && <ToolGroup key={lastGroup[0].id} items={lastGroup} {...source} />}
       {activity && activity.entries.length > 0 && (

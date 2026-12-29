@@ -31,7 +31,7 @@ export function githubRepository(grant: Grant) {
     403,
   );
   requireCode(
-    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(config.repository) &&
+    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/\w[A-Za-z0-9_.-]{0,99}$/.test(config.repository) &&
       !config.repository.endsWith('.git'),
     'Invalid destination',
     403,
@@ -39,13 +39,28 @@ export function githubRepository(grant: Grant) {
   return config.repository;
 }
 
+function checkStatus(status: string, conclusion: string) {
+  if (status !== 'completed')
+    return ['queued', 'in_progress', 'pending', 'requested', 'waiting'].includes(status) ? 'pending' : 'unknown';
+  if (conclusion === 'success') return 'passed';
+  if (['skipped', 'neutral'].includes(conclusion)) return 'skipped';
+  const failed = ['failure', 'timed_out', 'action_required', 'cancelled', 'startup_failure', 'stale'];
+  return failed.includes(conclusion) ? 'failed' : 'unknown';
+}
+
+function commitStatus(state: string) {
+  if (state === 'success') return 'passed';
+  if (state === 'pending') return 'pending';
+  return ['error', 'failure'].includes(state) ? 'failed' : 'unknown';
+}
+
 export class GithubPublication {
   private readonly repository: string;
 
   constructor(
-    private grant: Grant,
-    private task: Task,
-    private request: typeof fetch = fetch,
+    private readonly grant: Grant,
+    private readonly task: Task,
+    private readonly request: typeof fetch = fetch,
     private readonly tokens?: GitHubInstallationTokenProvider,
   ) {
     this.repository = githubRepository(grant);
@@ -112,7 +127,7 @@ export class GithubPublication {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
-      if (body) throw Error('Confirm draft status with GitHub before continuing');
+      if (body) throw new Error('Confirm draft status with GitHub before continuing');
       requireCode(false, 'GitHub verification failed', 409);
     }
     return response.json() as Promise<Record<string, unknown>>;
@@ -141,51 +156,23 @@ export class GithubPublication {
     const checks = [
       ...runs.check_runs.map((r) => {
         requireCode(r.head_sha === sha && typeof r.name === 'string', 'Unexpected check revision', 502);
-        const status =
-          r.status !== 'completed'
-            ? ['queued', 'in_progress', 'pending', 'requested', 'waiting'].includes(r.status)
-              ? 'pending'
-              : 'unknown'
-            : r.conclusion === 'success'
-              ? 'passed'
-              : ['skipped', 'neutral'].includes(r.conclusion)
-                ? 'skipped'
-                : [
-                      'failure',
-                      'timed_out',
-                      'action_required',
-                      'cancelled',
-                      'startup_failure',
-                      'stale',
-                    ].includes(r.conclusion)
-                  ? 'failed'
-                  : 'unknown';
+        const status = checkStatus(r.status, r.conclusion);
         return { name: r.name.slice(0, 160), status };
       }),
       ...statuses.statuses.map((s) => {
         requireCode(typeof s.context === 'string', 'Unexpected commit status', 502);
         return {
           name: s.context.slice(0, 160),
-          status:
-            s.state === 'success'
-              ? 'passed'
-              : s.state === 'pending'
-                ? 'pending'
-                : ['error', 'failure'].includes(s.state)
-                  ? 'failed'
-                  : 'unknown',
+          status: commitStatus(s.state),
         };
       }),
     ];
     await this.check(api, this.task.branch, sha);
     const includes = (state: string) => checks.some((c) => c.status === state);
-    const state = includes('failed')
-      ? 'failed'
-      : includes('pending')
-        ? 'pending'
-        : truncated || includes('unknown') || !includes('passed')
-          ? 'unknown'
-          : 'passed';
+    let state = 'passed';
+    if (includes('failed')) state = 'failed';
+    else if (includes('pending')) state = 'pending';
+    else if (truncated || includes('unknown') || !includes('passed')) state = 'unknown';
     return { sha, checks, state, truncated };
   }
 
@@ -207,7 +194,7 @@ export class GithubPublication {
     try {
       await this.check(api, this.task.branch, this.task.commitSha);
     } catch {
-      throw Error('Push needs manual confirmation');
+      throw new Error('Push needs manual confirmation');
     }
   }
 
@@ -231,7 +218,7 @@ export class GithubPublication {
       !matches(pr.head, this.task.branch, this.task.commitSha) ||
       !matches(pr.base, this.grant.branch, this.task.base)
     )
-      throw Error('Unconfirmed draft response');
+      throw new Error('Unconfirmed draft response');
     return 'https://github.com/' + this.repository + '/pull/' + pr.number;
   }
 
@@ -243,7 +230,7 @@ export class GithubPublication {
       per_page: '2',
     });
     const list = await api('/pulls?' + query);
-    if (!Array.isArray(list) || list.length > 1) throw Error('Ambiguous draft response');
+    if (!Array.isArray(list) || list.length > 1) throw new Error('Ambiguous draft response');
     return list.length ? this.confirmedDraft(list[0], title) : undefined;
   }
 
@@ -289,7 +276,7 @@ export class GithubPublication {
       } catch {
         /* Leave the operation blocked for manual reconciliation. */
       }
-      throw Error('Check GitHub for a draft before continuing');
+      throw new Error('Check GitHub for a draft before continuing');
     }
     return this.confirmedDraft(response, title);
   }

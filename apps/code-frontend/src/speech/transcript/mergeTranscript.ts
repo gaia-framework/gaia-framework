@@ -25,9 +25,30 @@ function callGroups(lines: CallLine[]) {
   // A Live provider can finish transcribing the caller after the reply.
   // The server supplies normalized ISO timestamps. Preserve ties and old archives.
   for (const [callId, group] of groups) {
-    if (callId) group.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    if (!callId) continue;
+    group.sort((a, b) => {
+      if (a.at < b.at) return -1;
+      if (a.at > b.at) return 1;
+      return 0;
+    });
   }
   return Array.from(groups.values());
+}
+
+function attachClip(line: CallLine, key: string, receipts: Map<string, number>, rows: CallLine[]) {
+  // Some providers quote the complete status when reading it back.
+  // Prefer an exact match and preserve any quotes within the message.
+  const quoted =
+    (key.startsWith('"') && key.endsWith('"')) || (key.startsWith('“') && key.endsWith('”'));
+  const match = quoted && !receipts.has(key) ? key.slice(1, -1).trim() : key;
+  const index = receipts.get(match);
+  if (index === undefined) return false;
+  const original = rows[index];
+  const delay = Date.parse(line.at) - Date.parse(original.at);
+  if (!Number.isFinite(delay) || delay < 0 || delay > 60000) return false;
+  rows[index] = { ...original, id: line.id, clip: true };
+  receipts.delete(match);
+  return true;
 }
 
 // Keep server receipts visible immediately, then attach the original audio
@@ -52,23 +73,8 @@ export function transcriptGroups(saved: CallLine[], incoming: CallLine[]) {
         receipts.clear();
       } else if (!line.clip && isTaskStatus(line)) {
         receipts.set(key, rows.length);
-      } else if (line.clip) {
-        // Some providers quote the complete status when reading it back.
-        // Prefer an exact match and preserve any quotes within the message.
-        const quoted =
-          (key.startsWith('"') && key.endsWith('"')) || (key.startsWith('“') && key.endsWith('”'));
-        const match = quoted && !receipts.has(key) ? key.slice(1, -1).trim() : key;
-        const index = receipts.get(match);
-        if (index !== undefined) {
-          const original = rows[index];
-          const delay = Date.parse(line.at) - Date.parse(original.at);
-          if (delay >= 0 && delay <= 60000) {
-            rows[index] = { ...original, id: line.id, clip: true };
-            receipts.delete(match);
-            continue;
-          }
-        }
-        receipts.clear();
+      } else if (line.clip && attachClip(line, key, receipts, rows)) {
+        continue;
       } else {
         receipts.clear();
       }

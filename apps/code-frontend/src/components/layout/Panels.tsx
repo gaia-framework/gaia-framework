@@ -1,5 +1,5 @@
-import { scrollRegion } from '@gaia-framework/code-preview-client/react';
-import { useEffect, useRef, useState } from 'react';
+import { occurrenceKeys, scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { type ReactNode, useEffect, useId, useRef, useState, type KeyboardEvent as ButtonKeyEvent } from 'react';
 import {
   FiPlus,
   FiX,
@@ -99,7 +99,7 @@ function OpenFiles({ current, buffers, busy, select }: OpenFilesProps) {
           />
         )}
       </div>
-      {!matches.length && <small role="status">No matching files</small>}
+      {!matches.length && <small><output>No matching files</output></small>}
       {matches.map((item) => {
         const path = item.file.path;
         return (
@@ -108,13 +108,14 @@ function OpenFiles({ current, buffers, busy, select }: OpenFilesProps) {
             disabled={busy}
             aria-pressed={current === path}
             title={path}
+            aria-label={path + (modified(item) ? ' · Unsaved' : '')}
             onClick={() => select(path)}
           >
             <FiFileText />
             <span dir="rtl">
               <bdi>{path}</bdi>
             </span>
-            {modified(item) && <i aria-label="Unsaved" role="img" className="unsaved" />}
+            {modified(item) && <i aria-hidden="true" className="unsaved" />}
           </button>
         );
       })}
@@ -136,8 +137,8 @@ export function Tabs({
   expand,
   files,
   busy,
-}: TabsProps) {
-  const [menu, show] = useState(false);
+}: Readonly<TabsProps>) {
+  const [menu, setMenu] = useState(false);
   const allowed = (Object.keys(icons) as Pane[]).filter((p) => {
     if (p === 'Browser') return interactive && browser;
     if (p === 'Agents') return !!agents;
@@ -153,11 +154,12 @@ export function Tabs({
     inspect(value);
   };
   const current = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
+  const menuDescription = useId();
+  const strip = useRef<HTMLFieldSetElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    show(false);
+    setMenu(false);
   }, [pane]);
   useEffect(() => {
     const bar = strip.current;
@@ -183,7 +185,7 @@ export function Tabs({
         !popup.current?.contains(event.target) &&
         !menuButton.current?.contains(event.target)
       ) {
-        show(false);
+        setMenu(false);
       }
     };
     document.addEventListener('pointerdown', dismiss);
@@ -198,7 +200,7 @@ export function Tabs({
     const esc = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         if (menu) {
-          show(false);
+          setMenu(false);
           menuButton.current?.focus();
         } else expand(false);
       }
@@ -206,38 +208,41 @@ export function Tabs({
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [menu, expand]);
+  function navigateTabs(event: ButtonKeyEvent<HTMLButtonElement>) {
+    const bar = strip.current;
+    if (!bar) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const buttons = Array.from(
+      bar.querySelectorAll<HTMLButtonElement>('button[aria-pressed]:enabled'),
+    );
+    const index = buttons.indexOf(event.currentTarget);
+    if (index < 0) return;
+    event.preventDefault();
+    const distance = event.key === 'ArrowRight' ? 1 : -1;
+    const nextTabIndex = () => {
+      if (event.key === 'Home') return 0;
+      if (event.key === 'End') return buttons.length - 1;
+      return (index + distance + buttons.length) % buttons.length;
+    };
+
+    const next = nextTabIndex();
+    buttons[next].focus();
+    buttons[next].click();
+  }
+
   return (
     <header className="tabs">
-      <div
+      <fieldset
         className="tab-strip"
         ref={strip}
-        role="group"
         aria-label="Open workspace tabs"
-        onKeyDown={(event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          const buttons = Array.from(
-            event.currentTarget.querySelectorAll<HTMLButtonElement>('button[aria-pressed]:enabled'),
-          );
-          const index = buttons.indexOf(event.target as HTMLButtonElement);
-          if (index < 0) return;
-          event.preventDefault();
-          const distance = event.key === 'ArrowRight' ? 1 : -1;
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? buttons.length - 1
-                : (index + distance + buttons.length) % buttons.length;
-          buttons[next].focus();
-          buttons[next].click();
-        }}
       >
         {active.map((p) => {
           const Icon = icons[p];
           const selected = p === pane && !file;
           return (
             <div key={p} ref={selected ? current : undefined} className={selected ? 'current' : ''}>
-              <button aria-pressed={selected} onClick={() => showPane(p)}>
+              <button aria-pressed={selected} onKeyDown={navigateTabs} onClick={() => showPane(p)}>
                 <Icon />
                 <span>{p}</span>
               </button>
@@ -261,7 +266,13 @@ export function Tabs({
             const path = item.file.path;
             const activeFile = path === file;
             const kind = previewKind(path);
-            const Icon = kind === 'markdown' ? FiBookOpen : kind === 'html' ? FiCode : FiFileText;
+            const documentIcon = () => {
+              if (kind === 'markdown') return FiBookOpen;
+              if (kind === 'html') return FiCode;
+              return FiFileText;
+            };
+
+            const Icon = documentIcon();
             return (
               <div
                 key={'file:' + path}
@@ -273,6 +284,7 @@ export function Tabs({
                   title={path}
                   aria-label={path + (modified(item) ? ' · Unsaved' : '')}
                   aria-pressed={activeFile}
+                  onKeyDown={navigateTabs}
                   onClick={() => {
                     files.select(path);
                     inspect('Files');
@@ -288,13 +300,14 @@ export function Tabs({
               </div>
             );
           })}
-      </div>
+      </fieldset>
+      <span id={menuDescription} hidden>Open a tool or switch files</span>
       <button
         ref={menuButton}
         title="New tab"
-        aria-description="Open a tool or switch files"
+        aria-describedby={menuDescription}
         aria-expanded={menu}
-        onClick={() => show(!menu)}
+        onClick={() => setMenu(!menu)}
       >
         <FiPlus />
       </button>
@@ -310,7 +323,7 @@ export function Tabs({
         <FiX />
       </button>
       {menu && (
-        <div className="new-tab" ref={popup} role="group" aria-label="Open tab">
+        <fieldset className="new-tab" ref={popup} aria-label="Open tab">
           {allowed.map((p) => {
             const Icon = icons[p];
             return (
@@ -318,7 +331,7 @@ export function Tabs({
                 key={p}
                 aria-pressed={p === pane && !file}
                 onClick={() => {
-                  show(false);
+                  setMenu(false);
                   menuButton.current?.focus();
                   showPane(p);
                 }}
@@ -334,14 +347,14 @@ export function Tabs({
               buffers={files.buffers}
               busy={busy}
               select={(path) => {
-                show(false);
+                setMenu(false);
                 menuButton.current?.focus();
                 files.select(path);
                 inspect('Files');
               }}
             />
           )}
-        </div>
+        </fieldset>
       )}
     </header>
   );
@@ -349,7 +362,7 @@ export function Tabs({
 
 const reportIcons = { passed: FiCheckCircle, failed: FiXCircle, unknown: FiAlertCircle };
 
-export function CheckReports({ review, dismiss }: { review: CodeSession['review']; dismiss: () => void }) {
+export function CheckReports({ review, dismiss }: Readonly<{ review: CodeSession['review']; dismiss: () => void }>): ReactNode {
   if (!review?.checks.length) {
     return (
       <div className="report">
@@ -359,10 +372,11 @@ export function CheckReports({ review, dismiss }: { review: CodeSession['review'
       </div>
     );
   }
-  return failuresFirst(review.checks).map((check, index) => {
+  const checkKey = occurrenceKeys();
+  return failuresFirst(review.checks).map((check) => {
     const Icon = reportIcons[check.status];
     return (
-      <section className="report" key={index}>
+      <section className="report" key={checkKey(check.name)}>
         <div className="report-heading">
           <strong data-result={check.status}>
             <Icon /> {check.status}
@@ -370,19 +384,21 @@ export function CheckReports({ review, dismiss }: { review: CodeSession['review'
           <small>Revision {review.revision.slice(0, 9)}</small>
         </div>
         <code>{check.name}</code>
-        <pre ref={scrollRegion} role="region" aria-label={'Check output for ' + check.name}>
-          {check.output || 'No output recorded.'}
-        </pre>
+        <section aria-label={'Check output for ' + check.name}>
+          <pre ref={scrollRegion}>
+            {check.output || 'No output recorded.'}
+          </pre>
+        </section>
       </section>
     );
   });
 }
 
-export function SideChat({ api, id, visible }: { api: CodeClient; id: string; visible: boolean }) {
-  const [data, read] = useState<Discussion>(),
-    [error, warn] = useState(''),
-    [text, type] = useState(''),
-    [pending, set] = useState('');
+export function SideChat({ api, id, visible }: Readonly<{ api: CodeClient; id: string; visible: boolean }>) {
+  const [data, setData] = useState<Discussion>(),
+    [error, setError] = useState(''),
+    [text, setText] = useState(''),
+    [pending, setPending] = useState('');
   const last = useRef<{ question: string; requestId: string }>(undefined),
     bottom = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -391,10 +407,10 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
     api
       .discussion(id)
       .then((d) => {
-        if (alive) read(d);
+        if (alive) setData(d);
       })
       .catch(() => {
-        if (alive) warn('Could not load side chat.');
+        if (alive) setError('Could not load side chat.');
       });
     return () => {
       alive = false;
@@ -407,24 +423,25 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
     const question = text.trim();
     if (pending || !question) return;
     if (last.current?.question !== question) last.current = { question, requestId: crypto.randomUUID() };
-    warn('');
-    set(question);
-    type('');
+    setError('');
+    setPending(question);
+    setText('');
     try {
-      read(await api.discussion(id, last.current));
+      setData(await api.discussion(id, last.current));
       last.current = undefined;
     } catch (error) {
-      type(question);
-      warn(
+      setText(question);
+      setError(
         (error as { status?: number }).status === 422
           ? 'This tool needs approval. Ask in the main task to review the request.'
           : 'No answer received. Check this discussion before asking again.',
       );
     } finally {
-      set('');
+      setPending('');
     }
   }
   if (!visible) return null;
+  const messageKey = occurrenceKeys();
   return (
     <div className="side-chat">
       <div className="replies">
@@ -432,8 +449,8 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
           <FiMessageCircle /> Side chat
         </h3>
         <small>Ask about this checkout. Side chat can read files but cannot edit them or run commands.</small>
-        {data?.messages.map((m, i) => (
-          <div key={i}>
+        {data?.messages.map((m) => (
+          <div key={messageKey(m.question)}>
             <div className="ask">{m.question}</div>
             <div className="reply">{m.answer}</div>
           </div>
@@ -441,7 +458,7 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
         {pending && (
           <>
             <div className="ask">{pending}</div>
-            <small role="status">Inspecting the checkout…</small>
+            <small><output>Inspecting the checkout…</output></small>
           </>
         )}
         {error && <p role="alert">{error}</p>}
@@ -460,7 +477,7 @@ export function SideChat({ api, id, visible }: { api: CodeClient; id: string; vi
           rows={2}
           disabled={!!pending}
           value={text}
-          onChange={(e) => type(e.target.value)}
+          onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

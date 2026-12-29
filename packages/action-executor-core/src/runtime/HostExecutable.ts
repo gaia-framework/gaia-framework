@@ -6,8 +6,8 @@ type HostTool = (typeof hostTools)[number];
 
 function defaultDirectories(tool: HostTool) {
   if (process.platform === 'win32') {
-    const base = process.env.ProgramFiles || 'C:\\Program Files';
-    const system = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+    const base = process.env.ProgramFiles || String.raw`C:\Program Files`;
+    const system = join(process.env.SystemRoot || String.raw`C:\Windows`, 'System32');
     if (tool === 'ssh') return [join(system, 'OpenSSH')];
     if (tool === 'tar') return [system];
     if (tool === 'openssl') return [join(base, 'OpenSSL-Win64', 'bin'), join(base, 'Git', 'usr', 'bin')];

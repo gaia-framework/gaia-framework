@@ -32,8 +32,8 @@ assert.ok(line, 'Update this test if the Access component has moved');
 const source = {
   root: process.cwd(),
   revision,
-  files: async () => files,
-  tree: async () => git('rev-parse', 'HEAD^{tree}'),
+  files: () => Promise.resolve( files),
+  tree: () => Promise.resolve( git('rev-parse', 'HEAD^{tree}')),
   gitEnv: process.env,
   dockerEnv: process.env,
 };

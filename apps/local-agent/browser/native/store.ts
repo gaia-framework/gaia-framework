@@ -22,7 +22,7 @@ async function build() {
   console.log('SHA-256', createHash('sha256').update(zip).digest('hex'));
 }
 
-build().catch((error) => {
+await build().catch((error) => {
   if (error.code === 'EEXIST') console.error('Choose a new ZIP name. The existing path was left untouched.');
   else console.error('Could not build the store package.', error.message);
   process.exitCode = 1;

@@ -11,19 +11,19 @@ export function DebugFilePicker({
   extensions,
   choose,
   disabled,
-}: {
+}: Readonly<{
   label: string;
   find: FindFiles;
   extensions: readonly string[];
   choose: (path: string) => void;
   disabled: boolean;
-}) {
+}>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
-  const [query, search] = useState<string>();
+  const [query, setQuery] = useState<string>();
   const [cursor, setCursor] = useState<string>();
-  const [result, show] = useState<Page>();
-  const [failed, fail] = useState(false);
+  const [result, setResult] = useState<Page>();
+  const [failed, setFailed] = useState(false);
 
   // A terminal poll can re-render the parent. Only a search change should
   // cancel the outstanding request and clear the list.
@@ -34,9 +34,9 @@ export function DebugFilePicker({
       async () => {
         try {
           const page = await find(query.trim(), cursor, controller.signal);
-          if (!controller.signal.aborted) show(page);
+          if (!controller.signal.aborted) setResult(page);
         } catch {
-          if (!controller.signal.aborted) fail(true);
+          if (!controller.signal.aborted) setFailed(true);
         }
       },
       query && !cursor ? 180 : 0,
@@ -48,13 +48,62 @@ export function DebugFilePicker({
   }, [query, cursor, find, disabled]);
 
   function load(value?: string, next?: string) {
-    search(value);
+    setQuery(value);
     setCursor(next);
-    show(undefined);
-    fail(false);
+    setResult(undefined);
+    setFailed(false);
   }
 
   const files = result?.files.filter((file) => scriptAllowed(extensions, file));
+  const fileList = () => {
+    if (disabled) {
+      return (
+        <p role="alert">The snapshot is unavailable. Reopen the shell.</p>
+      );
+    }
+    if (failed) {
+      return (
+        <p role="alert">Could not load files. Try a different search or refresh the shell.</p>
+      );
+    }
+    if (!files) {
+      return (
+        <p><output>Searching…</output></p>
+      );
+    }
+    return (
+      <>
+        <div className="debug-matches" key={cursor ?? ''}>
+          {!files.length && <p><output>No matching files on this page.</output></p>}
+          {files.map((file) => (
+            <button
+              type="button"
+              key={file}
+              onClick={() => {
+                choose(file);
+                dialog.current?.close();
+              }}
+            >
+              {file}
+            </button>
+          ))}
+        </div>
+        <div className="ops">
+          {cursor && (
+            <button type="button" onClick={() => load(query)}>
+              First page
+            </button>
+          )}
+          {result?.next && (
+            <button type="button" onClick={() => load(query, result.next)}>
+              Next page
+            </button>
+          )}
+        </div>
+      </>
+    );
+  };
+
   return (
     <>
       <button
@@ -85,43 +134,7 @@ export function DebugFilePicker({
           value={query ?? ''}
           onChange={(e) => load(e.target.value)}
         />
-        {disabled ? (
-          <p role="alert">The snapshot is unavailable. Reopen the shell.</p>
-        ) : failed ? (
-          <p role="alert">Could not load files. Try a different search or refresh the shell.</p>
-        ) : !files ? (
-          <p role="status">Searching…</p>
-        ) : (
-          <>
-            <div className="debug-matches" key={cursor ?? ''}>
-              {!files.length && <p role="status">No matching files on this page.</p>}
-              {files.map((file) => (
-                <button
-                  type="button"
-                  key={file}
-                  onClick={() => {
-                    choose(file);
-                    dialog.current?.close();
-                  }}
-                >
-                  {file}
-                </button>
-              ))}
-            </div>
-            <div className="ops">
-              {cursor && (
-                <button type="button" onClick={() => load(query)}>
-                  First page
-                </button>
-              )}
-              {result?.next && (
-                <button type="button" onClick={() => load(query, result.next)}>
-                  Next page
-                </button>
-              )}
-            </div>
-          </>
-        )}
+        {fileList()}
       </dialog>
     </>
   );

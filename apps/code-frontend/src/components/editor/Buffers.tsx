@@ -16,39 +16,39 @@ function defaultMode(file: Document): FileMode {
 
 // Only user-approved recovery data leaves memory. View choices are local to this task.
 export function useBuffers() {
-  const [buffers, update] = useState<Buffer[]>([]);
-  const [path, select] = useState<string>();
+  const [buffers, setBuffers] = useState<Buffer[]>([]);
+  const [path, setPath] = useState<string>();
   const current = buffers.find((b) => b.file.path === path);
   const edit = useCallback((file?: Document) => {
     if (!file) {
-      update([]);
-      select(undefined);
+      setBuffers([]);
+      setPath(undefined);
       return;
     }
-    update((all) => {
+    setBuffers((all) => {
       const existing = all.find((b) => b.file.path === file.path);
       if (!existing)
         return [...all, { file, value: file.content, mode: defaultMode(file), position: { top: 0 } }];
       return all.map((b) => (b === existing ? { ...b, file, value: file.content } : b));
     });
-    select(file.path);
+    setPath(file.path);
   }, []);
   const restore = useCallback((files: EditBuffer[]) => {
-    update(files.map((item) => ({ ...item, mode: 'source', position: { top: 0 } })));
-    select(files[0]?.file.path);
+    setBuffers(files.map((item) => ({ ...item, mode: 'source', position: { top: 0 } })));
+    setPath(files[0]?.file.path);
   }, []);
   function close(b: Buffer, force = false) {
     if (!force && modified(b) && !window.confirm('Discard unsaved changes to ' + b.file.path + '?')) return;
     const index = buffers.indexOf(b);
     const rest = buffers.filter((other) => other !== b);
-    update(rest);
-    if (path === b.file.path) select((rest[index] ?? rest.at(-1))?.file.path);
+    setBuffers(rest);
+    if (path === b.file.path) setPath((rest[index] ?? rest.at(-1))?.file.path);
   }
   function change(value: string) {
-    update((all) => all.map((b) => (b.file.path === path ? { ...b, value } : b)));
+    setBuffers((all) => all.map((b) => (b.file.path === path ? { ...b, value } : b)));
   }
   function view(mode: FileMode, file = path) {
-    update((all) => all.map((b) => (b.file.path === file ? { ...b, mode } : b)));
+    setBuffers((all) => all.map((b) => (b.file.path === file ? { ...b, mode } : b)));
   }
   return {
     draft: current?.file,
@@ -57,7 +57,7 @@ export function useBuffers() {
     restore,
     change,
     buffers,
-    select,
+    select: setPath,
     close,
     current,
     dirty: buffers.some(modified),

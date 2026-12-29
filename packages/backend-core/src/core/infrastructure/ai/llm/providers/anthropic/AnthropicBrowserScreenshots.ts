@@ -17,7 +17,8 @@ export function withBrowserScreenshots(messages: readonly Message[]): readonly M
     let calls: Set<string> | undefined;
     for (const call of previous.content) {
       if (call.type === 'tool_use' && call.name === 'code_browser') {
-        (calls ??= new Set()).add(call.id);
+        calls ??= new Set();
+        calls.add(call.id);
       }
     }
     if (!calls) return;

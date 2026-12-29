@@ -297,6 +297,7 @@ details[open] > summary svg.disclosure {
   font-weight: 500;
 }
 .result {
+  display: block;
   font-size: 14px;
   font-weight: 500;
 }

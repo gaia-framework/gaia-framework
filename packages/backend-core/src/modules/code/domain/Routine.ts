@@ -27,7 +27,7 @@ export function approvedRoutines(
     if (requiresPassing !== undefined) {
       const upstream = items.find((r) => r.id === requiresPassing);
       requireCode(
-        upstream && upstream.kind === 'checks' && !upstream.requiresPassing && item.id !== upstream.id,
+        upstream?.kind === 'checks' && !upstream.requiresPassing && item.id !== upstream.id,
         'Invalid check prerequisite',
         503,
       );

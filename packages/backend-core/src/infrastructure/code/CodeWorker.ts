@@ -69,7 +69,7 @@ function channel(role: 'owner' | 'worker') {
   const dir = process.env.GAIA_CODE_WORKER_TLS_DIR;
   const port = Number(process.env.GAIA_CODE_WORKER_PORT);
   if (!dir || !isAbsolute(dir) || !Number.isInteger(port) || port < 1024 || port > 65535)
-    throw Error('Configure the private Code worker port and TLS directory');
+    throw new Error('Configure the private Code worker port and TLS directory');
   return {
     port,
     host: '127.0.0.1',
@@ -86,7 +86,7 @@ async function decode(stream: AsyncIterable<Buffer>, max: number) {
   let total = 0;
   for await (const chunk of stream) {
     total += chunk.length;
-    if (total > max) throw Error('Code message too large');
+    if (total > max) throw new Error('Code message too large');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -144,13 +144,13 @@ function transport(path: WorkerPath) {
         (response) => {
           if (response.statusCode !== 200) {
             response.resume();
-            reject(Error('Code owner declined the call. Check task state before retrying.'));
+            reject(new Error('Code owner declined the call. Check task state before retrying.'));
             return;
           }
           void decode(response, 4 * 1024 * 1024).then(resolve, reject);
         },
       );
-      req.on('error', () => reject(Error('Code owner unavailable. Check the task before retrying.')));
+      req.on('error', () => reject(new Error('Code owner unavailable. Check the task before retrying.')));
       req.end(JSON.stringify(call));
     });
 }

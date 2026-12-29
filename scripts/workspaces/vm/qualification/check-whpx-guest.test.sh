@@ -56,7 +56,7 @@ expect_guest_status() {
   shift 3
   check_whpx_guest "$@" >/dev/null 2>&1 || actual=$?
   if [[ $actual != "$want" ]]; then
-    printf 'Guest check for %s: expected %s, got %s\n' "$vendor" "$want" "$actual" >&2
+    printf 'Guest check for %s: expected %s, got %s with kernel journal %q\n' "$vendor" "$want" "$actual" "$journal" >&2
     exit 1
   fi
   printf 'PASS guest check for %s (%s, exit %s)\n' "$vendor" "${*:-explicit}" "$actual"

@@ -3,7 +3,7 @@ import { requireCode } from '../../domain/Session.js';
 import type { Schedule } from '../../domain/Routine.js';
 
 export class RoutineStore {
-  constructor(private db: DatabaseSync) {
+  constructor(private readonly db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS code_schedules(owner TEXT, routine TEXT, due INTEGER, data TEXT NOT NULL, PRIMARY KEY(owner,routine));
    CREATE INDEX IF NOT EXISTS code_routine_history ON jobs(owner,json_extract(data,'$.routine.id'),json_extract(data,'$.routine.revision')) WHERE json_extract(data,'$.routine.id') IS NOT NULL;
    CREATE INDEX IF NOT EXISTS code_schedules_due ON code_schedules(due);

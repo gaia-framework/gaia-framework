@@ -7,10 +7,10 @@ export function projectPath(file: unknown) {
     typeof file !== 'string' ||
     file.length > 511 ||
     /[\\:]/.test(file) ||
-    Array.from(file).some((ch) => ch.charCodeAt(0) < 32) ||
+    Array.from(file).some((ch) => ch.codePointAt(0)! < 32) ||
     file.split('/').some((part) => !part || part === '.' || part === '..')
   ) {
-    throw Error('Invalid project file');
+    throw new Error('Invalid project file');
   }
   return posix.join('/work', file);
 }

@@ -57,9 +57,9 @@ async function newOutput(requested: string) {
     // Canonicalize the existing parent (including macOS /tmp) only after
     // rejecting traversal, special devices, streams and UNC paths.
     const name = path.basename(requested);
-    const parts = requested.split(process.platform === "win32" ? /[\\/]/ : "/");
-    const traversal = parts.includes(".") || parts.includes("..");
-    const invalid = Array.from(requested).some(character => character.charCodeAt(0) < 32);
+    const parts = new Set(requested.split(process.platform === "win32" ? /[\\/]/ : "/"));
+    const traversal = parts.has(".") || parts.has("..");
+    const invalid = Array.from(requested).some(character => character.codePointAt(0)! < 32);
     if (!path.isAbsolute(requested) || !name || traversal || invalid || !isLocalPath(requested)) {
         throw new Error("--output-dir must name a fresh, absolute local directory without traversal.");
     }

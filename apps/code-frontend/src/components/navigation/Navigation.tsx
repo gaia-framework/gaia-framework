@@ -36,15 +36,15 @@ export const Navigation = memo(function Navigation({
   id,
   pick,
 }: Props) {
-  const [data, set] = useState<Organization>(),
-    [error, warn] = useState(''),
-    [saving, lock] = useState(false);
-  const [task, organize] = useState<CodeSummary>(),
-    [folder, manage] = useState<Project>(),
-    [name, rename] = useState('');
+  const [data, setData] = useState<Organization>(),
+    [error, setError] = useState(''),
+    [saving, setSaving] = useState(false);
+  const [task, setTask] = useState<CodeSummary>(),
+    [folder, setFolder] = useState<Project>(),
+    [name, setName] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   function accept(value: Organization) {
-    set((prev) => (prev && prev.version > value.version ? prev : value));
+    setData((prev) => (prev && prev.version > value.version ? prev : value));
   }
   useEffect(() => {
     if (!enabled) return;
@@ -56,7 +56,7 @@ export const Navigation = memo(function Navigation({
           if (active) accept(d);
         })
         .catch(() => {
-          if (active) warn('Could not refresh projects.');
+          if (active) setError('Could not refresh projects.');
         });
     void read();
     const timer = setInterval(() => {
@@ -69,19 +69,19 @@ export const Navigation = memo(function Navigation({
   }, [api, enabled]);
   async function change(input: Change) {
     if (!data || saving) return;
-    lock(true);
+    setSaving(true);
     try {
       accept(await api.organization({ ...input, version: data.version }));
-      warn('');
+      setError('');
       dialog.current?.close();
     } catch {
-      warn('Check the project name or refresh your changes and try again.');
+      setError('Check the project name or refresh your changes and try again.');
       await api
         .organization()
         .then(accept)
         .catch(() => {});
     } finally {
-      lock(false);
+      setSaving(false);
     }
   }
   const q = search.trim().toLowerCase();
@@ -91,16 +91,16 @@ export const Navigation = memo(function Navigation({
   );
 
   function show(t?: CodeSummary, p?: Project) {
-    warn('');
-    organize(t);
-    manage(p);
-    rename(t?.title.replace(/\s+/g, ' ') ?? p?.name ?? '');
+    setError('');
+    setTask(t);
+    setFolder(p);
+    setName(t?.title.replace(/\s+/g, ' ') ?? p?.name ?? '');
     dialog.current?.showModal();
   }
 
   async function renameTask(row: CodeSummary) {
     if (saving || !name.trim()) return;
-    lock(true);
+    setSaving(true);
     try {
       await api.renameSession(row.id, row.title, name.trim());
       dialog.current?.close();
@@ -110,14 +110,20 @@ export const Navigation = memo(function Navigation({
           .then(accept)
           .catch(() => {});
     } catch {
-      warn('Could not confirm the rename. Refresh the task before trying again.');
+      setError('Could not confirm the rename. Refresh the task before trying again.');
     } finally {
       refresh();
-      lock(false);
+      setSaving(false);
     }
   }
   function entry(s: CodeSummary) {
     const branch = s.branch.replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
+    const taskStatus = () => {
+      if (s.approval) return 'Approval';
+      if (s.question) return 'Question';
+      return s.state;
+    };
+
     return (
       <div
         key={s.id}
@@ -142,7 +148,7 @@ export const Navigation = memo(function Navigation({
               {s.repository}
               {repeated(s) && ' · ' + branch}
             </span>
-            <span>{s.approval ? 'Approval' : s.question ? 'Question' : s.state}</span>
+            <span>{taskStatus()}</span>
           </small>
         </button>
         {data && (
@@ -181,9 +187,15 @@ export const Navigation = memo(function Navigation({
     );
   }
   const item = task && meta.get(task.id);
+  const organizerHeading = () => {
+    if (task) return 'Organize task';
+    if (folder) return 'Manage Code project';
+    return 'New Code project';
+  };
+
   return (
     <div className="sessions">
-      {stale && <small role="status">Couldn’t refresh the task list. Retrying…</small>}
+      {stale && <small><output>Couldn’t refresh the task list. Retrying…</output></small>}
       {data && (
         <>
           <details open>
@@ -224,7 +236,7 @@ export const Navigation = memo(function Navigation({
         <div className="decision">
           <div className="ops">
             <strong id="organize-heading">
-              {task ? 'Organize task' : folder ? 'Manage Code project' : 'New Code project'}
+              {organizerHeading()}
             </strong>
             <button className="icon" title="Close" onClick={() => dialog.current?.close()}>
               <FiX />
@@ -244,7 +256,7 @@ export const Navigation = memo(function Navigation({
                     value={name}
                     required
                     maxLength={120}
-                    onChange={(event) => rename(event.target.value)}
+                    onChange={(event) => setName(event.target.value)}
                   />
                   <button type="submit" className="primary" disabled={saving || !name.trim() || name.trim() === task.title}>
                     Rename
@@ -282,7 +294,7 @@ export const Navigation = memo(function Navigation({
                 {item?.pinned ? 'Unpin task' : 'Pin task'}
               </button>
               <label>
-                Move to project
+                Move to project{' '}
                 <select
                   disabled={saving}
                   value={item?.projectId || ''}
@@ -320,7 +332,7 @@ export const Navigation = memo(function Navigation({
                   placeholder="Project name"
                   aria-label="Project name"
                   value={name}
-                  onChange={(e) => rename(e.target.value)}
+                  onChange={(e) => setName(e.target.value)}
                 />
                 <button type="submit" className="primary" disabled={saving || !name.trim()}>
                   {folder ? 'Rename' : 'Create project'}

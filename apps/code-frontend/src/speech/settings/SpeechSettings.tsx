@@ -8,12 +8,12 @@ function VoiceFields({
   current,
   change,
   section,
-}: {
+}: Readonly<{
   options: VoiceOption[];
   current?: VoiceChoice;
   change: (value?: VoiceChoice) => void;
   section: string;
-}) {
+}>) {
   if (!options.length) return <p>No voices are available on this server.</p>;
   const providers = Array.from(new Set(options.map((model) => model.provider)));
   if (!current)
@@ -21,7 +21,7 @@ function VoiceFields({
       <div>
         <p role="alert">Your saved provider is unavailable. Choose a replacement to continue.</p>
         <label>
-          Provider
+          Provider{' '}
           <select
             aria-label={section + ' provider'}
             value=""
@@ -44,7 +44,7 @@ function VoiceFields({
   return (
     <div className="speech-fields">
       <label>
-        Provider
+        Provider{' '}
         <select
           aria-label={section + ' provider'}
           value={current.provider}
@@ -58,7 +58,7 @@ function VoiceFields({
         </select>
       </label>
       <label>
-        Model
+        Model{' '}
         <select
           aria-label={section + ' model'}
           value={current.model}
@@ -72,7 +72,7 @@ function VoiceFields({
         </select>
       </label>
       <label>
-        Voice
+        Voice{' '}
         <select
           aria-label={section + ' voice'}
           value={current.voice}
@@ -114,7 +114,7 @@ export function SpeechSettings({
   models,
   codingModel,
   selectModel,
-}: Props) {
+}: Readonly<Props>) {
   return (
     <div className="settings-body">
       <div className="device-row">

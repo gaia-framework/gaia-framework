@@ -68,4 +68,6 @@ window.addEventListener('keydown', (event) => {
   else void decide('deny');
 });
 
-void show().catch(expired);
+document.addEventListener('DOMContentLoaded', () => {
+  void show().catch(expired);
+}, { once: true });

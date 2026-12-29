@@ -15,33 +15,38 @@ export function latestCodeDraft(
     const message = messages[index];
     if (message.role === 'user') return;
     if (message.role !== 'assistant') continue;
-    for (let n = message.content.length - 1; n >= 0; n--) {
-      const item = message.content[n];
-      if (
-        item.type !== 'tool_invocation' ||
-        item.functionName !== 'prepare_code_task' ||
-        item.status !== 'completed' ||
-        item.toolId !== 'gaiaCodeDelegation'
-      )
-        continue;
-      const display = item.displayResult;
-      if (!display || typeof display !== 'object' || !('value' in display)) continue;
-      const value = display.value;
-      if (
-        !value ||
-        typeof value !== 'object' ||
-        !('status' in value) ||
-        value.status !== 'draft' ||
-        !('id' in value) ||
-        typeof value.id !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(value.id) ||
-        !('task' in value) ||
-        typeof value.task !== 'string' ||
-        !value.task.trim() ||
-        value.task.length > 1500
-      )
-        continue;
-      return { id: value.id, task: value.task };
-    }
+    const draft = readDraft(message.content);
+    if (draft) return draft;
+  }
+}
+
+function readDraft(content: ChatMessage['content']): CodeDraft | undefined {
+  for (let n = content.length - 1; n >= 0; n--) {
+    const item = content[n];
+    if (
+      item.type !== 'tool_invocation' ||
+      item.functionName !== 'prepare_code_task' ||
+      item.status !== 'completed' ||
+      item.toolId !== 'gaiaCodeDelegation'
+    )
+      continue;
+    const display = item.displayResult;
+    if (!display || typeof display !== 'object' || !('value' in display)) continue;
+    const value = display.value;
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('status' in value) ||
+      value.status !== 'draft' ||
+      !('id' in value) ||
+      typeof value.id !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(value.id) ||
+      !('task' in value) ||
+      typeof value.task !== 'string' ||
+      !value.task.trim() ||
+      value.task.length > 1500
+    )
+      continue;
+    return { id: value.id, task: value.task };
   }
 }

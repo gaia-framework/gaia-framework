@@ -101,12 +101,12 @@ async function exercise(runtime: string, test = false, entry?: Entry) {
     git('config', 'core.autocrlf', 'false');
     git('add', '--', path);
     const revision = git('write-tree');
-    const files = async () => [{ path, mode: '100644', hash: git('rev-parse', ':' + path) }];
+    const files = () => Promise.resolve( [{ path, mode: '100644', hash: git('rev-parse', ':' + path) }]);
     const source = {
       root,
       files,
       revision,
-      tree: async () => git('write-tree'),
+      tree: () => Promise.resolve( git('write-tree')),
       gitEnv: process.env,
       dockerEnv: process.env,
     };
@@ -129,7 +129,7 @@ async function exercise(runtime: string, test = false, entry?: Entry) {
         }
         await wait(120);
       }
-      throw Error('Missing breakpoint for ' + runtime);
+      throw new Error('Missing breakpoint for ' + runtime);
     }
     const state = await pause();
     assert.equal(state.frames[0].path, path);

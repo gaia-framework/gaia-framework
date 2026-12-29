@@ -48,7 +48,7 @@ export async function entraFixture() {
     email: string,
     transport: SessionTransport = fetchSession,
   ) {
-    async function credential(tid = tenant, scp = 'api.access') {
+    function credential(tid = tenant, scp = 'api.access') {
       return new SignJWT({ tid, oid, sub: oid, preferred_username: email, name: 'QA', scp })
         .setProtectedHeader({ alg: 'RS256', kid: 'lab', typ: 'JWT' })
         .setAudience(audience)

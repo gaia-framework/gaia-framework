@@ -54,7 +54,7 @@ export class AgentWorktree {
     const raw = await this.git(['ls-files', '-s', '-z', '--', path]);
     if (!raw) return { mode: '100644', hash: 'new' };
     const match = /^(100644|100755) ([a-f0-9]+) 0\t([^\0]+)\0$/.exec(raw);
-    requireCode(match && match[3] === path, 'Choose an ordinary text file', 422);
+    requireCode(match?.[3] === path, 'Choose an ordinary text file', 422);
     return { mode: match[1], hash: match[2] };
   }
 

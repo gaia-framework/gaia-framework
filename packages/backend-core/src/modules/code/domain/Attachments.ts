@@ -73,12 +73,8 @@ export function checkAttachments(files: CodeAttachment[], info?: LLMInfo) {
     count[kind]++;
     total += file.size;
 
-    const maximum =
-      kind === 'video'
-        ? limits?.maxVideoUploadBytes
-        : kind === 'audio'
-          ? limits?.maxAudioUploadBytes
-          : undefined;
+    const audioLimit = kind === 'audio' ? limits?.maxAudioUploadBytes : undefined;
+    const maximum = kind === 'video' ? limits?.maxVideoUploadBytes : audioLimit;
     requireCode(
       maximum === undefined || file.size <= maximum,
       'File exceeds the selected model’s limit.',

@@ -33,6 +33,50 @@ type Props = {
   line: (message: CallLine) => void;
 };
 
+function CallGuide({
+  choice,
+  modelName,
+  voiceName,
+  title,
+  settings,
+  finish,
+}: Readonly<Pick<Props, 'choice' | 'modelName' | 'voiceName' | 'title' | 'settings' | 'finish'>>) {
+  const provider = choice && providerLabel(choice.provider);
+  const model = choice && (modelName || choice.model);
+  const modelLabel =
+    model && provider && !model.toLowerCase().startsWith(provider.toLowerCase())
+      ? provider + ' · ' + model
+      : model;
+  return (
+    <div className="call-guide">
+      <div className="call-target">
+        <FiHeadphones aria-hidden="true" />
+        <div>
+          <b>{title}</b>
+          <span>
+            {choice
+              ? modelLabel + ' · ' + (voiceName || choice.voice)
+              : 'Choose a calling model in Settings'}
+          </span>
+        </div>
+        <button type="button" className="icon" onClick={settings} aria-label="Voice settings">
+          <FiSettings />
+        </button>
+        <button type="button" className="icon" onClick={() => finish()} aria-label="Close voice setup">
+          <FiX />
+        </button>
+      </div>
+      <div>
+        Say <b>“Code task”</b> to give instructions or <b>“Code status”</b> for updates.
+      </div>
+      <p>
+        {provider || 'Your voice provider'} receives audio and recent task context. The task saves
+        transcripts and voice replies. Accepted work continues after you hang up with session permissions.
+      </p>
+    </div>
+  );
+}
+
 export function VoicePanel({
   workspace,
   reader,
@@ -48,19 +92,19 @@ export function VoicePanel({
   created,
   line,
   allowText,
-}: Props) {
+}: Readonly<Props>) {
   const sound = useContext(SpeechContext)!;
   const guideId = useId();
   const [input, setInput] = useState('');
-  const [typing, type] = useState(false);
-  const [state, status] = useState<'idle' | 'connecting' | 'live' | 'finishing'>('idle');
-  const [muted, mute] = useState(false);
-  const [paused, pause] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [state, setState] = useState<'idle' | 'connecting' | 'live' | 'finishing'>('idle');
+  const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const meter = useRef<HTMLSpanElement>(null);
   const [openingMic, setOpeningMic] = useState(false);
   const textInput = useRef<HTMLInputElement>(null);
-  const [warning, warn] = useState('');
+  const [warning, setWarning] = useState('');
   const [prompt, setPrompt] = useState<CallLine>();
   const task = useRef(sessionId);
   const active = useRef<VoiceSession | undefined>(undefined);
@@ -68,15 +112,7 @@ export function VoicePanel({
   latest.current = finish;
   const live = state === 'live';
   const listening = live && !muted && !paused && !recovering;
-  const inputStatus = muted ? 'Muted' : paused ? 'Mic paused' : 'Listening';
-  const reconnectStatus = muted ? 'Reconnecting (muted)' : 'Reconnecting…';
   const idle = state === 'idle';
-  const provider = choice && providerLabel(choice.provider);
-  const model = choice && (modelName || choice.model);
-  const modelLabel =
-    model && provider && !model.toLowerCase().startsWith(provider.toLowerCase())
-      ? provider + ' · ' + model
-      : model;
   const onCreate = useRef(created);
   onCreate.current = created;
 
@@ -112,12 +148,12 @@ export function VoicePanel({
 
   async function connect() {
     if (!choice || active.current || (!task.current && !newTask)) return;
-    warn('');
+    setWarning('');
     setPrompt(undefined);
-    mute(false);
-    pause(false);
+    setMuted(false);
+    setPaused(false);
     setRecovering(false);
-    status('connecting');
+    setState('connecting');
     let session: VoiceSession | undefined;
     try {
       session = new VoiceSession(sound.api, {
@@ -131,18 +167,18 @@ export function VoicePanel({
             setPrompt(readback.test(message.text) ? message : undefined);
           }
         },
-        connected: () => status('live'),
-        microphonePaused: pause,
+        connected: () => setState('live'),
+        microphonePaused: setPaused,
         recovering: setRecovering,
         inputLevel: (value) => {
           // Keep 10 Hz visual feedback out of the conversation render loop.
           meter.current?.style.setProperty('--level', value.toFixed(2));
         },
         microphoneLost: () => {
-          mute(true);
-          warn('Microphone disconnected. Unmute to use your current microphone or keep typing.');
+          setMuted(true);
+          setWarning('Microphone disconnected. Unmute to use your current microphone or keep typing.');
         },
-        finishing: () => status('finishing'),
+        finishing: () => setState('finishing'),
         task: (id) => {
           if (task.current !== id) {
             task.current = id;
@@ -150,8 +186,8 @@ export function VoicePanel({
           }
         },
         failed: (message) => {
-          status('idle');
-          warn(message);
+          setState('idle');
+          setWarning(message);
           active.current = undefined;
         },
       });
@@ -161,8 +197,8 @@ export function VoicePanel({
       if (active.current !== session) return;
       active.current?.close();
       active.current = undefined;
-      status('idle');
-      warn(
+      setState('idle');
+      setWarning(
         error instanceof DOMException
           ? 'Microphone unavailable. Check your browser permission and audio input.'
           : 'Unable to start a call. Check the repository and voice settings.',
@@ -173,63 +209,63 @@ export function VoicePanel({
   async function toggleMicrophone() {
     const session = active.current;
     if (!session || openingMic) return;
-    warn('');
+    setWarning('');
     if (!muted) {
       session.mute();
-      mute(true);
+      setMuted(true);
       return;
     }
 
     setOpeningMic(true);
     try {
       await session.unmute();
-      if (active.current === session) mute(false);
+      if (active.current === session) setMuted(false);
     } catch {
       session.mute();
-      if (active.current === session) warn('Could not reopen your microphone. Check browser permissions.');
+      if (active.current === session) setWarning('Could not reopen your microphone. Check browser permissions.');
     } finally {
       setOpeningMic(false);
     }
   }
 
+  function microphoneStatus() {
+    if (recovering) return muted ? 'Reconnecting (muted)' : 'Reconnecting…';
+    if (muted) return 'Muted';
+    return paused ? 'Mic paused' : 'Listening';
+  }
+
+  function connectionStatus() {
+    if (live) return microphoneStatus();
+    if (idle) {
+      if (pending) return 'Loading voices…';
+      if (warning) return 'Call unavailable';
+      if (choice) return 'Ready when you are';
+      return 'Setup needed';
+    }
+    if (state === 'finishing') return 'Finishing playback…';
+    return 'Connecting…';
+  }
+
   const controls = (
     <section className="call-panel" aria-label="Voice call">
       {idle && (
-        <div className="call-guide">
-          <div className="call-target">
-            <FiHeadphones aria-hidden="true" />
-            <div>
-              <b>{title}</b>
-              <span>
-                {choice
-                  ? modelLabel + ' · ' + (voiceName || choice.voice)
-                  : 'Choose a calling model in Settings'}
-              </span>
-            </div>
-            <button type="button" className="icon" onClick={settings} aria-label="Voice settings">
-              <FiSettings />
-            </button>
-            <button type="button" className="icon" onClick={() => finish()} aria-label="Close voice setup">
-              <FiX />
-            </button>
-          </div>
-          <div>
-            Say <b>“Code task”</b> to give instructions or <b>“Code status”</b> for updates.
-          </div>
-          <p>
-            {provider || 'Your voice provider'} receives audio and recent task context. The task saves
-            transcripts and voice replies. Accepted work continues after you hang up with session permissions.
-          </p>
-        </div>
+        <CallGuide
+          choice={choice}
+          modelName={modelName}
+          voiceName={voiceName}
+          title={title}
+          settings={settings}
+          finish={finish}
+        />
       )}
       {warning && <p role="alert">{warning}</p>}
       {live && !muted && paused && (
-        <p role="status">Your microphone is temporarily unavailable. Audio will resume when it returns.</p>
+        <output>Your microphone is temporarily unavailable. Audio will resume when it returns.</output>
       )}
       {live && reader && prompt && (
-        <div key={prompt.id} role="status" className="call-readback" ref={scrollRegion}>
+        <output key={prompt.id} className="call-readback" ref={scrollRegion}>
           {prompt.text.replace(/^Code · /, '')}
-        </div>
+        </output>
       )}
       {live && allowText && typing && (
         <form
@@ -253,28 +289,14 @@ export function VoicePanel({
         </form>
       )}
       <div className="call-bar">
-        <span role="status" className={listening ? 'connected' : ''}>
+        <output className={listening ? 'connected' : ''}>
           {listening && (
             <span className="call-level" aria-hidden="true" ref={meter} title="Microphone input">
               <span />
             </span>
           )}
-          {live
-            ? recovering
-              ? reconnectStatus
-              : inputStatus
-            : idle
-              ? pending
-                ? 'Loading voices…'
-                : warning
-                  ? 'Call unavailable'
-                  : choice
-                    ? 'Ready when you are'
-                    : 'Setup needed'
-              : state === 'finishing'
-                ? 'Finishing playback…'
-                : 'Connecting…'}
-        </span>
+          {connectionStatus()}
+        </output>
         {(live || idle) && (
           <>
             <button
@@ -286,13 +308,7 @@ export function VoicePanel({
             >
               <FiHelpCircle />
             </button>
-            <div
-              id={guideId}
-              popover="auto"
-              className="voice-commands"
-              role="region"
-              aria-label="Voice commands"
-            >
+            <section id={guideId} popover="auto" className="voice-commands" aria-label="Voice commands">
               <div>
                 <strong>Voice commands</strong>
                 <button
@@ -328,7 +344,7 @@ export function VoicePanel({
                 <dd>Send all spoken drafts and skips together.</dd>
               </dl>
               <p>Made edits on screen? Use Submit all there to include them. Approvals are separate.</p>
-            </div>
+            </section>
           </>
         )}
         {idle ? (
@@ -349,7 +365,7 @@ export function VoicePanel({
                 className="call-icon"
                 title="Type in call"
                 aria-expanded={typing}
-                onClick={() => type(!typing)}
+                onClick={() => setTyping(!typing)}
               >
                 <FiMessageSquare />
               </button>

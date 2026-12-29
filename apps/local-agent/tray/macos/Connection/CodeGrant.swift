@@ -51,7 +51,8 @@ struct CodeGrant: Sendable, Equatable {
     }
 
     private static func overlaps(_ a: URL, _ b: URL) -> Bool {
-        let x = a.path.lowercased(), y = b.path.lowercased()
+        let x = a.path.lowercased()
+        let y = b.path.lowercased()
         return x == y || x.hasPrefix(y + "/") || y.hasPrefix(x + "/")
     }
 
@@ -112,7 +113,8 @@ struct CodeGrant: Sendable, Equatable {
 
     // Count delimiters after JSON validation, ignoring escaped quotes.
     private static func quoteCount(_ data: Data) -> Int {
-        var quotes = 0, escaped = false
+        var quotes = 0
+        var escaped = false
         for byte in data {
             if escaped { escaped = false }
             else if byte == 92 { escaped = true }
@@ -228,7 +230,7 @@ struct CodeGrant: Sendable, Equatable {
         if FileManager.default.fileExists(atPath: config.path) { try Self.requirePrivate(config, file: true) }
         let task = Process()
         task.executableURL = executable
-        task.environment = ["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin"]
+        task.environment = ["HOME": NSHomeDirectory(), "PATH": _PATH_DEFPATH]
         task.currentDirectoryURL = folder
         task.arguments = revoke ? ["--code-config",config.path,"--code-revoke",handle] : grantArguments
         task.standardInput = FileHandle.nullDevice

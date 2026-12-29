@@ -20,7 +20,7 @@ export async function loginOwner(root: string, port: number) {
     }),
   });
   console.log('Login', login.status);
-  if (!login.ok) throw Error('login failed');
+  if (!login.ok) throw new Error('login failed');
   return browserSession(sessionReply(login), endpoint, web);
 }
 
@@ -73,7 +73,7 @@ export async function browserSession(login: SessionReply, endpoint: string, web:
       if (!['running', 'stopping'].includes(t.state)) return t;
       await delay(1500);
     }
-    throw Error('timeout');
+    throw new Error('timeout');
   }
 
   return { call, paired, wait, endpoint, web };

@@ -2,8 +2,8 @@
 export function subagentPreview(text: string) {
   if (text.length <= 240) return text;
 
-  const lastUnit = text.charCodeAt(236);
-  const end = lastUnit >= 0xd800 && lastUnit <= 0xdbff ? 236 : 237;
+  const lastPoint = text.codePointAt(236)!;
+  const end = lastPoint > 0xffff || (lastPoint >= 0xd800 && lastPoint <= 0xdbff) ? 236 : 237;
   return text.slice(0, end) + '...';
 }
 

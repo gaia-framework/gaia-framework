@@ -69,7 +69,7 @@ export class WorkflowRunner {
       }
     }
     if (input.cancel !== undefined) {
-      requireCode(current && input.cancel === current.id, 'Refresh the current workflow', 409);
+      requireCode(input.cancel === current?.id, 'Refresh the current workflow', 409);
       if (current.state === 'running') {
         stopWorkflow(current, 'cancelled');
         this.store.save(current);
@@ -127,17 +127,7 @@ export class WorkflowRunner {
 
   private advance(plan: Workflow) {
     const catalog = this.services.catalog(plan.owner);
-    let running = 0;
-    for (const step of plan.steps) {
-      requireCode(
-        catalog.some((r) => r.id === step.id && r.revision === step.revision),
-        'Routine changed',
-        409,
-      );
-      if (step.state !== 'running' && step.state !== 'passed') continue;
-      this.reconcile(plan.owner, step, true);
-      if (step.state === 'running') running++;
-    }
+    let running = this.countRunning(plan, catalog);
     const launches: Promise<unknown>[] = [];
     // Steps are topologically ordered. Keep accepted tasks' actual results,
     // but never let them release more work through a stale prerequisite.
@@ -165,6 +155,21 @@ export class WorkflowRunner {
     return launches;
   }
 
+  private countRunning(plan: Workflow, catalog: ApprovedRoutine[]) {
+    let running = 0;
+    for (const step of plan.steps) {
+      requireCode(
+        catalog.some((r) => r.id === step.id && r.revision === step.revision),
+        'Routine changed',
+        409,
+      );
+      if (step.state !== 'running' && step.state !== 'passed') continue;
+      this.reconcile(plan.owner, step, true);
+      if (step.state === 'running') running++;
+    }
+    return running;
+  }
+
   private async scan(snapshot: Workflow) {
     const { owner, id } = snapshot;
     try {
@@ -177,14 +182,14 @@ export class WorkflowRunner {
         401,
       );
       const plan = this.store.read(owner);
-      if (!plan || plan.id !== id || plan.state !== 'running') return;
+      if (plan?.id !== id || plan.state !== 'running') return;
       const before = JSON.stringify(snapshot);
       const launches = this.advance(plan);
       if (JSON.stringify(plan) !== before) this.store.save(plan);
       await Promise.allSettled(launches);
     } catch (error) {
       const current = this.store.read(owner);
-      if (current && current.id === id && current.state === 'running') {
+      if (current?.id === id && current.state === 'running') {
         stopWorkflow(current, 'blocked');
         this.store.save(current);
       }

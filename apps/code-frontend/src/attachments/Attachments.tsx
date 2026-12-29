@@ -23,7 +23,7 @@ function useUrl(blob?: Blob) {
   return url;
 }
 
-export function FilePicker({ draft, busy }: { draft: Draft; busy: boolean }) {
+export function FilePicker({ draft, busy }: Readonly<{ draft: Draft; busy: boolean }>) {
   const input = useRef<HTMLInputElement>(null);
   if (!draft.available) return null;
   return (
@@ -59,8 +59,8 @@ function FileIcon({ file, url }: { file: CodeAttachment; url?: string }) {
   return file.mimeType.startsWith('video/') ? <FiFilm /> : <FiMusic />;
 }
 
-function DraftItem({ item, draft, busy }: { item: Draft['files'][number]; draft: Draft; busy: boolean }) {
-  const [open, show] = useState(false);
+function DraftItem({ item, draft, busy }: Readonly<{ item: Draft['files'][number]; draft: Draft; busy: boolean }>) {
+  const [open, setOpen] = useState(false);
   const url = useUrl(item.kind === 'image' || open ? item.file : undefined);
 
   return (
@@ -70,7 +70,7 @@ function DraftItem({ item, draft, busy }: { item: Draft['files'][number]; draft:
         className="preview-draft"
         aria-label={'Preview ' + item.info.name}
         title={item.info.name}
-        onClick={() => show(true)}
+        onClick={() => setOpen(true)}
       >
         <FileIcon file={item.info} url={url} />
         <span>{item.info.name}</span>
@@ -83,12 +83,12 @@ function DraftItem({ item, draft, busy }: { item: Draft['files'][number]; draft:
       >
         <FiX />
       </button>
-      {open && <MediaPreview file={item.info} url={url} close={() => show(false)} />}
+      {open && <MediaPreview file={item.info} url={url} close={() => setOpen(false)} />}
     </div>
   );
 }
 
-export function DraftFiles({ draft, busy }: { draft: Draft; busy: boolean }) {
+export function DraftFiles({ draft, busy }: Readonly<{ draft: Draft; busy: boolean }>) {
   return (
     <>
       {!!draft.files.length && (
@@ -136,9 +136,9 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
   const button = useRef<HTMLButtonElement>(null);
   const [blob, setBlob] = useState<Blob>();
   const [visible, setVisible] = useState(false);
-  const [open, show] = useState(false);
-  const [failed, fail] = useState(false);
-  const [attempt, retry] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const url = useUrl(blob);
   const { id, name, mimeType, size } = file;
   const smallImage = mimeType.startsWith('image/') && size <= 4 * 1024 * 1024;
@@ -167,10 +167,10 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
           if (controller.signal.aborted) return;
           if (error?.status === 409 && count < 5)
             timer = setTimeout(() => read(count + 1), 600 * (count + 1));
-          else fail(true);
+          else setFailed(true);
         });
     }
-    fail(false);
+    setFailed(false);
     read(0);
     return () => {
       clearTimeout(timer);
@@ -186,7 +186,7 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
         ref={button}
         aria-label={'Open ' + name}
         title={name}
-        onClick={() => show(true)}
+        onClick={() => setOpen(true)}
       >
         <FileIcon file={file} url={url} />
         <span>{name}</span>
@@ -195,8 +195,8 @@ function SavedItem({ api, session, file }: Source & { file: CodeAttachment }) {
         <MediaPreview
           file={file}
           url={url}
-          close={() => show(false)}
-          retry={failed ? () => retry(n => n + 1) : undefined}
+          close={() => setOpen(false)}
+          retry={failed ? () => setAttempt(n => n + 1) : undefined}
         />
       )}
     </>

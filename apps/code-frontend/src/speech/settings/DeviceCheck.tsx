@@ -7,7 +7,7 @@ type Check = 'microphone' | 'speaker';
 // No speech client or call credentials. Only a local meter consumes mic frames.
 export function DeviceCheck() {
   const [checking, setChecking] = useState<Check>();
-  const [message, show] = useState('');
+  const [message, setMessage] = useState('');
   const active = useRef<AbortController | undefined>(undefined);
   const meter = useRef<HTMLMeterElement>(null);
 
@@ -15,7 +15,7 @@ export function DeviceCheck() {
     active.current?.abort();
     active.current = undefined;
     setChecking(undefined);
-    show('');
+    setMessage('');
   }
 
   useEffect(() => {
@@ -37,12 +37,12 @@ export function DeviceCheck() {
     const { signal } = controller;
     active.current = controller;
     setChecking(kind);
-    show(kind === 'microphone' ? 'Waiting for microphone access…' : 'Playing a quiet test tone…');
+    setMessage(kind === 'microphone' ? 'Waiting for microphone access…' : 'Playing a quiet test tone…');
 
     function finish(result: string) {
       if (signal.aborted) return;
       stop();
-      show(result);
+      setMessage(result);
     }
 
     try {
@@ -79,7 +79,7 @@ export function DeviceCheck() {
       const source = context.createMediaStreamSource(stream);
       const capture = new AudioWorkletNode(context, 'code-microphone', { numberOfOutputs: 0 });
       let peak = 0;
-      show('Speak for a few seconds and watch the input level.');
+      setMessage('Speak for a few seconds and watch the input level.');
       const complete = window.setTimeout(
         () =>
           finish(peak > 0 ? 'Input detected.' : 'No signal detected. Check your microphone and mute switch.'),
@@ -134,7 +134,7 @@ export function DeviceCheck() {
         </button>
       </div>
       {checking === 'microphone' && <meter ref={meter} aria-label="Microphone input" min={0} max={1} />}
-      <p role="status">{message || 'Audio checks run on this device. No recording is saved or sent.'}</p>
+      <output>{message || 'Audio checks run on this device. No recording is saved or sent.'}</output>
     </div>
   );
 }

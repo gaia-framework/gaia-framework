@@ -509,7 +509,7 @@ function collectBuilderMount(
   const [first, second] = node.arguments;
   const base = first && resolve(first);
   const child = base ?? (second && resolve(second));
-  if (!child || child.kind !== 'router' || child.unsupported)
+  if (child?.kind !== 'router' || child.unsupported)
     throw new Error(`Cannot resolve builder router in ${source.fileName}: ${node.getText(source)}`);
 
   const path = base ? '' : literalPath(first, source);

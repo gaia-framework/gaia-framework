@@ -393,14 +393,18 @@ export class CodeClient {
       : null;
   }
 
+  private static sessionListPath(origin?: string, cursor?: string) {
+    const query = new URLSearchParams();
+    if (origin !== undefined) query.set('origin', origin);
+    if (cursor) query.set('cursor', cursor);
+    return '/code/sessions' + (query.size ? '?' + query.toString() : '');
+  }
+
   async list(options?: RequestOptions, origin?: string): Promise<CodeSummary[]> {
     const rows = new Map<string, CodeSummary>();
     let cursor: string | undefined;
     do {
-      const query = new URLSearchParams();
-      if (origin !== undefined) query.set('origin', origin);
-      if (cursor) query.set('cursor', cursor);
-      const path = '/code/sessions' + (query.size ? '?' + query.toString() : '');
+      const path = CodeClient.sessionListPath(origin, cursor);
       const page: { sessions: CodeSummary[]; next?: string } = await this.read(path, undefined, options);
       for (const row of page.sessions)
         if ((rows.get(row.id)?.version ?? -1) < row.version) rows.set(row.id, row);
@@ -641,7 +645,7 @@ export class CodeClient {
 
   async hostedChecks(id: string, sha: string) {
     const report = await this.read<HostedChecks>(sessionPath(id) + '/ci');
-    if (report.sha !== sha) throw Error('Publication changed');
+    if (report.sha !== sha) throw new Error('Publication changed');
     return report;
   }
 
@@ -721,7 +725,7 @@ export class CodeClient {
       !Array.isArray(page.files) ||
       (page.next && (typeof page.next !== 'string' || page.next === cursor || !page.files.length))
     )
-      throw Error('Invalid file page');
+      throw new Error('Invalid file page');
     return page;
   }
 

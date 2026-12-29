@@ -27,7 +27,7 @@ const host = process.env.GAIA_TEST_CODE_SSH_TARGET;
 const node = process.env.GAIA_TEST_CODE_REMOTE_NODE ?? 'node';
 assert.equal(process.env.GAIA_TEST_CODE_PARTITION, 'two-disposable-hosts');
 assert.ok(host, 'Provide the SSH target for the disposable host.');
-assert.match(host, /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
+assert.match(host, /^(?:\w[a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
 assert.match(node, /^(?:node|\/[\w./-]+\/node)$/);
 const args = [
   '-oBatchMode=yes',
@@ -95,7 +95,7 @@ const run = (bin: string, a: string[], input?: string | Buffer) =>
 const ssh = hostExecutable('ssh', cwd);
 const remote = (s: string, input?: string | Buffer) =>
   run(ssh, [...args, host, 'export PATH=/usr/local/bin:$PATH; ' + s], input);
-const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+const quote = (s: string) => "'" + s.replaceAll("'", String.raw`'\''`) + "'";
 const docker: Docker = (...a) => run(hostExecutable('docker', cwd), a),
   rd: Docker = (...a) => remote('docker ' + a.map(quote).join(' '));
 const sql = (d: Docker, q: string) =>
@@ -110,7 +110,7 @@ const ready = async (f: () => boolean) => {
     }
     await delay(500);
   }
-  throw err || Error('timeout');
+  throw err || new Error('timeout');
 };
 const port = (d: Docker) => {
   const value = Number(d('port', name, '5432/tcp').split(':').at(-1));
@@ -204,12 +204,14 @@ try {
   const reverse = tunnel('-R', rp, w);
   await delay(1200);
   assert.equal(reverse.exitCode, null);
-  console.log((stage = 'Seeding independent Mac replica'));
+  stage = 'Seeding independent Mac replica';
+  console.log(stage);
   remote('read -r PGPASSWORD; export PGPASSWORD; docker ' + backup(rp).map(quote).join(' '), pw + '\n');
   await ready(() => sql(rd, 'SELECT pg_is_in_recovery()') === 't');
   await sync(docker);
   const m = port(rd);
-  console.log((stage = 'synchronous primary on Windows, Mac standby'));
+  stage = 'synchronous primary on Windows, Mac standby';
+  console.log(stage);
   holder = spawn(process.execPath, [entry, 'seed'], opt);
   const closed = once(holder, 'close');
   holder.stderr.on('data', (b) =>
@@ -225,7 +227,8 @@ try {
   console.log(mac('blocked', rp));
   holder.stdin.write('primary-loss\n');
   await line('ARMED');
-  console.log((stage = 'Partition the dedicated replication channel only'));
+  stage = 'Partition the dedicated replication channel only';
+  console.log(stage);
   const id = (d: Docker) => d('inspect', '--format', '{{.Id}}', name);
   const system = (d: Docker) => sql(d, 'select system_identifier from pg_control_system()');
   const epoch = (d: Docker) =>
@@ -267,7 +270,8 @@ try {
     primaryAbsent: (target) => docker('ps', '-aq', '--no-trunc', '--filter', 'id=' + target) === '',
     promote: (target) => {
       assert.equal(target, id(rd));
-      console.log((stage = 'Old primary removed and confirmed absent, promoting verified Mac standby'));
+      stage = 'Old primary removed and confirmed absent, promoting verified Mac standby';
+      console.log(stage);
       rd('exec', '--user', 'postgres', target, 'sh', '-c', 'pg_ctl -D "$PGDATA" promote -w -t 30');
     },
   };
@@ -276,7 +280,8 @@ try {
   const recovering = recover();
   reverse.kill();
   await recovering;
-  console.log((stage = 'Seeding replacement Windows standby'));
+  stage = 'Seeding replacement Windows standby';
+  console.log(stage);
   console.log(mac('degraded', m));
   const forward = tunnel('-L', fp, m);
   await delay(1200);
@@ -284,13 +289,15 @@ try {
   docker(...backup(fp).map((a) => (a === image ? 'postgres:17-alpine' : a)));
   await ready(() => sql(docker, 'SELECT pg_is_in_recovery()') === 't');
   await sync(rd);
-  console.log((stage = 'Resuming on Mac'));
+  stage = 'Resuming on Mac';
+  console.log(stage);
   console.log(mac('resume', m));
   holder.stdin.end('release\n');
   assert.equal((await closed)[0], 0);
   console.log(win('stale', fp));
   console.log(win('verify', fp));
-  console.log((stage = 'Removing Mac primary and recovering on clean Windows volume'));
+  stage = 'Removing Mac primary and recovering on clean Windows volume';
+  console.log(stage);
   rd('rm', '-f', '-v', name);
   forward.kill();
   promote(docker);
@@ -300,12 +307,14 @@ try {
   console.log('PASS partition plus cross-machine DB failover');
 } catch (error) {
   const e = error instanceof Error ? error : new Error(String(error));
+  const stderr = 'stderr' in e && (typeof e.stderr === 'string' || Buffer.isBuffer(e.stderr))
+    ? e.stderr.toString() : undefined;
   console.log(
     'FAILED',
     stage,
     'code' in e ? e.code : undefined,
     'status' in e ? e.status : undefined,
-    String('stderr' in e && e.stderr ? e.stderr : e.message)
+    (stderr || e.message)
       .replaceAll(pw, '...')
       .replaceAll(key, '...')
       .slice(-360),

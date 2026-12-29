@@ -27,9 +27,9 @@ export class CodeAutomation {
   private stopped = false;
 
   constructor(
-    private store: Store,
-    private services: Services,
-    private now: () => number = Date.now,
+    private readonly store: Store,
+    private readonly services: Services,
+    private readonly now: () => number = Date.now,
   ) {}
 
   private history(owner: string, routine: ApprovedRoutine) {
@@ -137,31 +137,34 @@ export class CodeAutomation {
     try {
       const due = this.store.due(this.now());
       if (!due.length) return;
+      const runEntry = async (entry: (typeof due)[number]) => {
+        try {
+          const authority = await this.services.authority(entry.owner);
+          if (this.stopped) return;
+          if (authority !== entry.authority) {
+            this.store.remove(entry);
+            return;
+          }
+          const routine = this.select(entry.owner, entry.routineId, entry.revision);
+          // Claim before dispatch. Never replay an uncertain command or catch up a backlog.
+          if (!this.store.advance(entry, this.now()) || this.store.busy(entry.owner, routine.id)) return;
+          if (!this.ready(entry.owner, routine)) return;
+          await this.services.launch(
+            entry.owner,
+            routine,
+            'scheduled-' + entry.id + '-' + entry.remaining,
+            false,
+          );
+        } catch (error) {
+          if (error instanceof CodeError && [401, 403, 404, 409].includes(error.status))
+            this.store.remove(entry);
+          else console.warn('Code automation could not confirm a scheduled run');
+        }
+      };
       const dispatch = async () => {
         for (const entry of due) {
           if (this.stopped) return;
-          try {
-            const authority = await this.services.authority(entry.owner);
-            if (this.stopped) return;
-            if (authority !== entry.authority) {
-              this.store.remove(entry);
-              continue;
-            }
-            const routine = this.select(entry.owner, entry.routineId, entry.revision);
-            // Claim before dispatch. Never replay an uncertain command or catch up a backlog.
-            if (!this.store.advance(entry, this.now()) || this.store.busy(entry.owner, routine.id)) continue;
-            if (!this.ready(entry.owner, routine)) continue;
-            await this.services.launch(
-              entry.owner,
-              routine,
-              'scheduled-' + entry.id + '-' + entry.remaining,
-              false,
-            );
-          } catch (error) {
-            if (error instanceof CodeError && [401, 403, 404, 409].includes(error.status))
-              this.store.remove(entry);
-            else console.warn('Code automation could not confirm a scheduled run');
-          }
+          await runEntry(entry);
         }
       };
       if (this.services.write) await this.services.write(dispatch);

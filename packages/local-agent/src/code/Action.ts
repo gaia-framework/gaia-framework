@@ -65,6 +65,19 @@ const readOnly = new Set([
 
 export function codeActions(path: string, permissions: ActionPermissions) {
   const used = new Map<string, number>();
+  function acceptNonce(nonce: string, expires: number) {
+    const now = Date.now();
+    for (const [id, end] of used) if (end < now) used.delete(id);
+    guard(
+      Number.isSafeInteger(expires) &&
+        expires >= now &&
+        expires <= now + 90000 &&
+        typeof nonce === 'string' &&
+        /^[a-f0-9-]{36}$/.test(nonce) &&
+        !used.has(nonce),
+    );
+    used.set(nonce, expires);
+  }
   const core = new ActionExecutorCore();
   core.registerCapability({
     capability: 'code',
@@ -94,17 +107,7 @@ export function codeActions(path: string, permissions: ActionPermissions) {
               key.length === 32 &&
                 timingSafeEqual(createHmac('sha256', key).update(body).digest(), Buffer.from(mac, 'hex')),
             );
-            const now = Date.now();
-            for (const [id, end] of used) if (end < now) used.delete(id);
-            guard(
-              Number.isSafeInteger(expires) &&
-                expires >= now &&
-                expires <= now + 90000 &&
-                typeof nonce === 'string' &&
-                /^[a-f0-9-]{36}$/.test(nonce) &&
-                !used.has(nonce),
-            );
-            used.set(nonce, expires);
+            acceptNonce(nonce, expires);
             guard(
               typeof op === 'string' &&
                 Array.isArray(args) &&

@@ -15,7 +15,7 @@ function Test-InstallerFile([string] $Path, [string] $Name) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
     $leaf = $signature.SignerCertificate
     if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
-        !$signature.TimeStamperCertificate -or !$leaf -or
+        -not $signature.TimeStamperCertificate -or -not $leaf -or
         $leaf.GetNameInfo('SimpleName', $false) -cne $Publisher) {
         throw "Invalid signature, timestamp or publisher for $Name."
     }

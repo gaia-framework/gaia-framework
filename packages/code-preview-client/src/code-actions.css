@@ -168,7 +168,7 @@ dialog.gc-routines {
   .gc-integrations :is(summary, button) {
     min-height: 44px;
   }
-  .gc-integrations [role='status'] a {
+  .gc-integrations output a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -224,7 +224,7 @@ dialog.gc-routines {
   min-width: 0;
   max-width: 100%;
 }
-.gc-ci [role='status']:not(:empty) {
+.gc-ci output:not(:empty) {
   margin: 8px 0;
 }
 .gc-history summary,
@@ -262,6 +262,6 @@ dialog.gc-routines {
   color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));
   margin-top: 8px;
 }
-.gc-integrations [role='status']:not(:empty) {
+.gc-integrations output:not(:empty) {
   margin-top: 8px;
 }

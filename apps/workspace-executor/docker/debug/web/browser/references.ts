@@ -15,8 +15,8 @@ interface Variable {
 }
 
 export class ScriptRegistry {
-  #urls = new Map<string, string>();
-  #contexts = new Map<number, Set<string>>();
+  readonly #urls = new Map<string, string>();
+  readonly #contexts = new Map<number, Set<string>>();
 
   receive(method: string, params: ScriptEvent) {
     if (
@@ -52,9 +52,9 @@ export class ScriptRegistry {
 // DAP references are valid for one pause. Reopening the same scope must
 // not create a new set of Chromium object handles for every expansion.
 export class PauseReferences {
-  #objects: string[] = [];
-  #references = new Map<string, number>();
-  #children = new Map<number, Variable[]>();
+  readonly #objects: string[] = [];
+  readonly #references = new Map<string, number>();
+  readonly #children = new Map<number, Variable[]>();
 
   reference(objectId?: string) {
     if (!objectId) return 0;
@@ -67,7 +67,7 @@ export class PauseReferences {
 
   async variables(reference: number, remote: Remote) {
     const objectId = this.#objects[reference - 1];
-    if (!objectId) throw Error('Unknown variable reference');
+    if (!objectId) throw new Error('Unknown variable reference');
     const cached = this.#children.get(reference);
     if (cached) return cached;
     const { result } = await remote('Runtime.getProperties', {

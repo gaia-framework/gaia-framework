@@ -22,14 +22,14 @@ export function QuestionCard(props: Props) {
   );
 }
 
-function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, callMount }: Props) {
-  const [value, edit] = useState('');
-  const [pending, lock] = useState(false);
-  const [problem, warn] = useState('');
+function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, callMount }: Readonly<Props>) {
+  const [value, setValue] = useState('');
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState('');
   const [overflow, setOverflow] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const promptId = useId();
-  const content = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const restoreFocus = useRef(false);
@@ -61,13 +61,13 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
 
   async function respond(answer: string | null) {
     if (hidden || pending || answer === '') return;
-    lock(true);
-    warn('');
+    setPending(true);
+    setProblem('');
     try {
       await api.answer(id, question.id, answer);
     } catch {
-      warn('Could not confirm the reply. Check whether the question is still open.');
-      lock(false);
+      setProblem('Could not confirm the reply. Check whether the question is still open.');
+      setPending(false);
     } finally {
       refresh();
     }
@@ -103,11 +103,10 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
           </button>
         )}
       </div>
-      <div
+      <section
         className="question-content"
         ref={content}
         tabIndex={expanded || overflow ? 0 : undefined}
-        role={expanded || overflow ? 'region' : undefined}
         aria-label={expanded || overflow ? 'Question and suggested answers' : undefined}
       >
         <div className="question-text" aria-live="polite" id={promptId}>
@@ -121,14 +120,14 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
                 type="button"
                 aria-pressed={value === label}
                 disabled={pending}
-                onClick={() => edit(label)}
+                onClick={() => setValue(label)}
               >
                 {label}
               </button>
             ))}
           </div>
         )}
-      </div>
+      </section>
       <div className="ops question-reply">
         <input
           aria-label="Reply to GAIA"
@@ -137,7 +136,7 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
           maxLength={4000}
           disabled={pending}
           value={value}
-          onChange={(event) => edit(event.target.value)}
+          onChange={(event) => setValue(event.target.value)}
         />
         <button type="button" disabled={pending} onClick={() => void respond(null)}>
           Skip

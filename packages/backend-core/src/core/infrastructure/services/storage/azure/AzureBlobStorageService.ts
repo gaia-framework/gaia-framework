@@ -103,8 +103,9 @@ export class AzureBlobStorageService implements BlobStorageService, ObjectStorag
   async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; offset?: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     const containerClient = this.getContainerClient(bucketName);
     const blobClient = containerClient.getBlobClient(blobName);
+    const count = options?.offset === undefined ? undefined : options.maxBytes;
     const downloadResponse = options
-      ? await blobClient.download(options.offset ?? 0, options.offset === undefined ? undefined : options.maxBytes, {
+      ? await blobClient.download(options.offset ?? 0, count, {
           abortSignal: options.abortSignal,
         })
       : await blobClient.download();

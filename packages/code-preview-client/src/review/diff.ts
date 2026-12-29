@@ -27,6 +27,19 @@ function parseLines(raw: string) {
     added = 0,
     deleted: DiffLine[] = [],
     paired = 0;
+  function appendDeletion(text: string) {
+    if (paired) resetPairs();
+    const line: DiffLine = { kind: 'del', text, old: old++ };
+    lines.push(line);
+    deleted.push(line);
+    removed++;
+  }
+
+  function resetPairs() {
+    deleted = [];
+    paired = 0;
+  }
+
   for (const line of raw.split('\n')) {
     const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/.exec(line);
     if (header) {
@@ -35,14 +48,7 @@ function parseLines(raw: string) {
       inHunk = true;
       lines.push({ kind: 'hunk', text: line });
     } else if (inHunk && line.startsWith('-')) {
-      if (paired) {
-        deleted = [];
-        paired = 0;
-      }
-      const d: DiffLine = { kind: 'del', text: line.slice(1), old: old++ };
-      lines.push(d);
-      deleted.push(d);
-      removed++;
+      appendDeletion(line.slice(1));
       continue;
     } else if (inHunk && line.startsWith('+')) {
       const d = deleted[paired++];
@@ -57,8 +63,7 @@ function parseLines(raw: string) {
       continue;
     } else if (/^(Binary files|old mode |new mode |similarity index )/.test(line))
       lines.push({ kind: 'note', text: line });
-    deleted = [];
-    paired = 0;
+    resetPairs();
   }
   return { added, removed, lines };
 }

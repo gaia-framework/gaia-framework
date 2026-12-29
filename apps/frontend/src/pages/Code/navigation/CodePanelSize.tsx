@@ -31,7 +31,7 @@ export function useCodePanelSize() {
   return { width, setWidth };
 }
 
-export function CodePanelResize({ width, setWidth }: ReturnType<typeof useCodePanelSize>) {
+export function CodePanelResize({ width, setWidth }: Readonly<ReturnType<typeof useCodePanelSize>>) {
   const [viewport, setViewport] = useState(window.innerWidth);
   useEffect(() => {
     const update = () => setViewport(window.innerWidth);
@@ -41,8 +41,7 @@ export function CodePanelResize({ width, setWidth }: ReturnType<typeof useCodePa
   const limit = Math.max(minimum, Math.min(maximum, viewport));
   const current = Math.min(width, limit);
   return (
-    <div
-      role="separator"
+    <hr
       aria-label="Panel width"
       aria-orientation="vertical"
       aria-valuemin={minimum}

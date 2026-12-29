@@ -100,7 +100,9 @@ export function createPilot(owned: Set<string>, container: () => Container) {
           const active = await services.inspectOwnedRun!(workspace, owner);
           assert(active.runnerId && active.parentRunId === context.runId);
           runners.add(active.runnerId);
-          const command = action === 'reproduce' ? reproduce : action === 'repair' ? repair(source) : rerun;
+          let command = rerun;
+          if (action === 'reproduce') command = reproduce;
+          if (action === 'repair') command = repair(source);
           const result = (await tools.exec(workspace, command, owner, context)) as {
             stdout: string;
             stderr?: string;

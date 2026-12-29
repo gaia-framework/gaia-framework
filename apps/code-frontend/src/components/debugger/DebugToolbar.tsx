@@ -14,18 +14,26 @@ export function DebugToolbar({ debug, busy, send, feature, advanced }: DebugActi
           stepOut: 'Step out',
           pause: 'Pause',
           stop: 'Stop',
-        }).map(([action, label]) => (
+        }).map(([action, label]) => {
+          const availableAction = () => {
+            if (action === 'pause') return debug.state !== 'running';
+            if (action === 'stop') return false;
+            return !paused;
+          };
+
+          return (
           <button
             type="button"
             key={action}
             disabled={
-              busy || (action === 'pause' ? debug.state !== 'running' : action === 'stop' ? false : !paused)
+              busy || availableAction()
             }
             onClick={() => send({ action })}
           >
             {label}
           </button>
-        ))}
+        );
+        })}
       </div>
       {advanced && (
         <div className="ops">

@@ -49,7 +49,7 @@ export interface BrowserDriver {
 export const pageActions = ['click', 'scroll', 'key', 'text', 'back', 'forward', 'reload', 'resize'];
 export const tabActions = ['navigate', 'newTab', 'closeTab', 'selectTab'];
 
-const keys = [
+const keys = new Set([
   'Enter',
   'Tab',
   'Shift+Tab',
@@ -65,7 +65,7 @@ const keys = [
   'PageUp',
   'PageDown',
   'Space',
-];
+]);
 
 export function integer(value: unknown, min: number, max: number) {
   requireCode(
@@ -121,7 +121,7 @@ export function command(input: Command, frame: Size, target: Target): Command {
       );
       return { op, text: input.text };
     case 'key':
-      requireCode(input.key && keys.includes(input.key), 'Unsupported key.');
+      requireCode(input.key && keys.has(input.key), 'Unsupported key.');
       return { op, key: input.key };
     case 'resize':
       return { op, ...size(input) };

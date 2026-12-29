@@ -84,13 +84,14 @@ try {
   const args = { action: 'read', path: 'example', content: '', revision: '' };
   const messages: WorkspaceCall[] = [];
   server = await serveCodeWorker(
-    async (call) => {
-      if (call.runId !== 'test') throw Error('Unbound run');
+    (call) => {
+      if (call.runId !== 'test') throw new Error('Unbound run');
       messages.push(call);
-      return { content: 'test' };
+      return Promise.resolve({ content: 'test' });
     },
-    async (actor) => {
-      if (actor !== 'actor') throw Error('Access revoked');
+    (actor) => {
+      if (actor !== 'actor') throw new Error('Access revoked');
+    return Promise.resolve();
     },
   );
 

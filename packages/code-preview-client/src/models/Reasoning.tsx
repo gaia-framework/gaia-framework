@@ -19,7 +19,7 @@ export function useCodeReasoning(
   model: string | undefined,
   session?: CodeSession,
 ) {
-  const [choices, update] = useState<Map<string, string>>(() => new Map());
+  const [choices, setChoices] = useState<Map<string, string>>(() => new Map());
   const supported = model ? caps?.reasoningEfforts?.[model] : undefined;
   const levels = Array.isArray(supported) ? supported.filter((v) => typeof v === 'string' && v) : [];
   const key = 'gaia.code.reasoning:' + model;
@@ -37,7 +37,7 @@ export function useCodeReasoning(
   // tab has since changed the model preference, without overwriting that preference.
   const restoreEffort = useCallback((id: string, value: string | null | undefined) => {
     if (value !== undefined) {
-      update((current) => new Map(current).set('gaia.code.reasoning:' + id, value ?? ''));
+      setChoices((current) => new Map(current).set('gaia.code.reasoning:' + id, value ?? ''));
     }
   }, []);
   const set = (value: string) => {

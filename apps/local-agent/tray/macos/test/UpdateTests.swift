@@ -52,7 +52,9 @@ struct UpdateTests {
             do {
                 _ = try signed(text)
                 preconditionFailure("Accepted invalid signed data")
-            } catch {}
+            } catch AgentUpdate.Issue.invalid, AgentUpdate.Issue.incompatible {
+                continue
+            }
         }
         let changed = try signed(manifest.replacingOccurrences(of: digest, with: String(repeating:"0", count:64)))!
         precondition((try? changed.validate(package)) == nil)
@@ -75,8 +77,9 @@ struct UpdateTests {
             do {
                 _ = try await feed.stage(release)
                 preconditionFailure("Unsigned test installer must be rejected")
-            } catch AgentUpdate.Issue.untrusted {}
-            print("PASS loopback signed check, download, rejection before handoff")
+            } catch AgentUpdate.Issue.untrusted {
+                print("PASS loopback signed check, download, rejection before handoff")
+            }
         }
     }
 

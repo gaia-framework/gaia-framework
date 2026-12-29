@@ -1,7 +1,7 @@
 import { useScrollRegion } from '../accessibility/scrollRegion';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CodeClient, QuestionItem } from '../CodeClient';
-import { answersFor, differsFromVoice, readDrafts, saveDrafts, spoken, type Draft } from './answers';
+import type { CodeClient, GroupAnswer, QuestionItem } from '../CodeClient';
+import { answersFor, differsFromVoice, readDrafts, saveDrafts, spoken, type Draft, type Drafts } from './answers';
 import './questions.css';
 
 type Props = {
@@ -15,18 +15,168 @@ type Props = {
   refresh: () => void;
 };
 
-export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refresh, callMount }: Props) {
+function submitHint(voiceEnabled: boolean, drafts: Drafts, alternate: ReactNode) {
+  if (voiceEnabled && Object.keys(drafts).length)
+    return 'Use Submit all to include your typed edits. Voice sends only spoken answers.';
+  return alternate
+    ? 'Submit all sends your answers. The approval stays separate.'
+    : 'Submit all sends these responses together.';
+}
+
+function replyLabel(reply?: GroupAnswer) {
+  if (!reply) return 'Needs an answer';
+  return 'skip' in reply ? 'Skipped' : reply.answer;
+}
+
+type AnswerProps = {
+  promptId: string;
+  pending: boolean;
+  drafts: Drafts;
+};
+
+function AnswerReview({
+  items, answers, drafts, promptId, remaining, pending, voiceEnabled, alternate, navigate,
+}: Readonly<AnswerProps & {
+  items: QuestionItem[];
+  answers: (GroupAnswer | undefined)[];
+  remaining: number;
+  voiceEnabled: boolean;
+  alternate: ReactNode;
+  navigate: (to: number, fromReview: boolean) => void;
+}>) {
+  const firstMissing = answers.indexOf(undefined);
+  return (
+    <>
+      {firstMissing >= 0 ? (
+        <button
+          type="button"
+          className="group-missing"
+          disabled={pending}
+          onClick={() => navigate(firstMissing, true)}
+        >
+          <span>{remaining === 1 ? '1 question left' : `${remaining} questions left`}</span>
+          <span>Go to question {firstMissing + 1} →</span>
+        </button>
+      ) : (
+        <small>
+          {submitHint(voiceEnabled, drafts, alternate)}
+        </small>
+      )}
+      {items.map((question, i) => {
+        const { id, text } = question;
+        const reply = answers[i];
+        const description = `${promptId}-answer-${i}`;
+        return (
+          <button
+            type="button"
+            key={id}
+            disabled={pending}
+            className="group-review"
+            aria-label={`Edit question ${i + 1}: ${text}`}
+            aria-describedby={description}
+            onClick={() => navigate(i, true)}
+          >
+            <span>
+              {i + 1}. {text}
+            </span>
+            <span aria-hidden="true">Edit</span>
+            <span
+              id={description}
+              className={!reply || 'skip' in reply ? 'group-placeholder' : undefined}
+            >
+              {replyLabel(reply)}
+              {differsFromVoice(question, drafts) && (
+                <small className="group-voice-hint">Voice draft differs. Edit to compare.</small>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+function ReplyEditor({
+  item, index, current, drafts, promptId, pending, advance, change,
+}: Readonly<AnswerProps & {
+  item: QuestionItem;
+  index: number;
+  current: Draft;
+  advance: () => void;
+  change: (value?: Draft) => void;
+}>) {
+  const voice = item.draft || item.skipped;
+  const conflict = differsFromVoice(item, drafts);
+  return (
+    <>
+      <div className="question-text" id={promptId}>
+        {item.text}
+      </div>
+      {item.options.length > 0 && (
+        <div className="ops question-options">
+          {item.options.map((label) => (
+            <button
+              type="button"
+              key={label}
+              disabled={pending}
+              aria-pressed={!current.skip && current.value === label}
+              onClick={() => change({ value: label, skip: false })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {current.skip ? (
+        <div className="group-skip">
+          Skipped{' '}
+          <button type="button" onClick={() => change({ ...current, skip: false })}>
+            Undo skip
+          </button>
+        </div>
+      ) : (
+        <textarea
+          key={item.id}
+          rows={1}
+          aria-describedby={promptId}
+          aria-label={`Reply to question ${index + 1}`}
+          placeholder="Write your answer…"
+          maxLength={4000}
+          value={current.value}
+          onChange={(event) => change({ value: event.target.value, skip: false })}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat) return;
+            if (!event.ctrlKey && !event.metaKey) return;
+            event.preventDefault();
+            advance();
+          }}
+        />
+      )}
+      {voice && !drafts[item.id] && <small>Saved by voice · You can edit before sending.</small>}
+      {conflict && (
+        <div className="group-conflict">
+          Voice draft · {item.skipped ? 'Skipped' : item.draft}
+          <button type="button" onClick={() => change()}>
+            Use voice draft
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refresh, callMount }: Readonly<Props>) {
   const key = id + ':' + groupId;
-  const [drafts, edit] = useState(() => readDrafts(key, items));
-  const [index, select] = useState(() => {
+  const [drafts, setDrafts] = useState(() => readDrafts(key, items));
+  const [index, setIndex] = useState(() => {
     const open = answersFor(items, drafts).indexOf(undefined);
     return open < 0 ? items.length : open;
   });
-  const [expanded, expand] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [editingReview, setEditingReview] = useState(false);
-  const [pending, lock] = useState(false);
-  const [error, warn] = useState('');
-  const content = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const content = useRef<HTMLElement>(null);
   const attachContent = useScrollRegion(content);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -36,10 +186,8 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
   const total = items.length;
   const answers = useMemo(() => answersFor(items, drafts), [items, drafts]);
   const remaining = answers.filter((answer) => !answer).length;
-  const firstMissing = answers.indexOf(undefined);
   const current = item && (drafts[item.id] ?? spoken(item));
   const voice = item && (item.draft || item.skipped);
-  const conflict = item && differsFromVoice(item, drafts);
   const toReview = editingReview || index === total - 1;
   const previous = useRef(items);
 
@@ -62,12 +210,12 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
       return;
     const next = answers.findIndex((answer, i) => !answer && i > index);
     const open = next < 0 ? answers.indexOf(undefined) : next;
-    select(open < 0 ? total : open);
+    setIndex(open < 0 ? total : open);
   }, [items, callMount, hidden, voice, index, item, drafts, answers, total]);
 
   useLayoutEffect(() => {
     if (hidden) {
-      expand(false);
+      setExpanded(false);
       return;
     }
     if (expanded && !dialog.current?.open) dialog.current?.showModal();
@@ -81,8 +229,8 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
   function navigate(to: number, fromReview = false) {
     focus.current = to !== index;
     setEditingReview(fromReview);
-    select(to);
-    warn('');
+    setIndex(to);
+    setError('');
   }
 
   function advance() {
@@ -93,15 +241,15 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
     const next = { ...drafts };
     if (value) next[item.id] = value;
     else delete next[item.id];
-    edit(next);
+    setDrafts(next);
     saveDrafts(key, next);
-    warn('');
+    setError('');
   }
 
   async function send() {
     if (item || hidden || pending || answers.some((answer) => !answer)) return;
-    lock(true);
-    warn('');
+    setPending(true);
+    setError('');
     try {
       await api.answerGroup(
         id,
@@ -110,8 +258,8 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
       );
       saveDrafts(key);
     } catch {
-      warn('Could not confirm submission. Your drafts are saved. Check the task before retrying.');
-      lock(false);
+      setError('Could not confirm submission. Your drafts are saved. Check the task before retrying.');
+      setPending(false);
     } finally {
       refresh();
     }
@@ -142,7 +290,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
             if (expanded) dialog.current?.close();
             else {
               focus.current = true;
-              expand(true);
+              setExpanded(true);
             }
           }}
         >
@@ -161,123 +309,38 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
           </svg>
         </button>
       </div>
-      <div
+      <section
         className="group-body"
         ref={attachContent}
-        role="region"
         aria-label={item ? `Question ${index + 1} of ${total}` : 'Review all answers'}
         aria-describedby={item ? promptId : undefined}
       >
         {error && <div role="alert">{error}</div>}
         {item ? (
-          <>
-            <div className="question-text" id={promptId}>
-              {item.text}
-            </div>
-            {item.options.length > 0 && (
-              <div className="ops question-options">
-                {item.options.map((label) => (
-                  <button
-                    type="button"
-                    key={label}
-                    disabled={pending}
-                    aria-pressed={!current.skip && current.value === label}
-                    onClick={() => change({ value: label, skip: false })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {current.skip ? (
-              <div className="group-skip">
-                Skipped{' '}
-                <button type="button" onClick={() => change({ ...current, skip: false })}>
-                  Undo skip
-                </button>
-              </div>
-            ) : (
-              <textarea
-                key={item.id}
-                rows={1}
-                aria-describedby={promptId}
-                aria-label={`Reply to question ${index + 1}`}
-                placeholder="Write your answer…"
-                maxLength={4000}
-                value={current.value}
-                onChange={(event) => change({ value: event.target.value, skip: false })}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat) return;
-                  if (!event.ctrlKey && !event.metaKey) return;
-                  event.preventDefault();
-                  advance();
-                }}
-              />
-            )}
-            {voice && !drafts[item.id] && <small>Saved by voice · You can edit before sending.</small>}
-            {conflict && (
-              <div className="group-conflict">
-                Voice draft · {item.skipped ? 'Skipped' : item.draft}
-                <button type="button" onClick={() => change()}>
-                  Use voice draft
-                </button>
-              </div>
-            )}
-          </>
+          <ReplyEditor
+            item={item}
+            index={index}
+            current={current}
+            drafts={drafts}
+            promptId={promptId}
+            pending={pending}
+            advance={advance}
+            change={change}
+          />
         ) : (
-          <>
-            {firstMissing >= 0 ? (
-              <button
-                type="button"
-                className="group-missing"
-                disabled={pending}
-                onClick={() => navigate(firstMissing, true)}
-              >
-                <span>{remaining === 1 ? '1 question left' : `${remaining} questions left`}</span>
-                <span>Go to question {firstMissing + 1} →</span>
-              </button>
-            ) : (
-              <small>
-                {callMount && Object.keys(drafts).length
-                  ? 'Use Submit all to include your typed edits. Voice sends only spoken answers.'
-                  : alternate
-                    ? 'Submit all sends your answers. The approval stays separate.'
-                    : 'Submit all sends these responses together.'}
-              </small>
-            )}
-            {items.map((question, i) => {
-              const { id, text } = question;
-              const reply = answers[i];
-              const description = `${promptId}-answer-${i}`;
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  disabled={pending}
-                  className="group-review"
-                  aria-label={`Edit question ${i + 1}: ${text}`}
-                  aria-describedby={description}
-                  onClick={() => navigate(i, true)}
-                >
-                  <span>
-                    {i + 1}. {text}
-                  </span>
-                  <span aria-hidden="true">Edit</span>
-                  <span
-                    id={description}
-                    className={!reply || 'skip' in reply ? 'group-placeholder' : undefined}
-                  >
-                    {!reply ? 'Needs an answer' : 'skip' in reply ? 'Skipped' : reply.answer}
-                    {differsFromVoice(question, drafts) && (
-                      <small className="group-voice-hint">Voice draft differs. Edit to compare.</small>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </>
+          <AnswerReview
+            items={items}
+            answers={answers}
+            drafts={drafts}
+            promptId={promptId}
+            remaining={remaining}
+            pending={pending}
+            voiceEnabled={!!callMount}
+            alternate={alternate}
+            navigate={navigate}
+          />
         )}
-      </div>
+      </section>
       <div className="group-footer">
         <button type="button" disabled={pending || !index} onClick={() => navigate(index - 1)}>
           Back
@@ -324,7 +387,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
       aria-label="Full questions"
       ref={dialog}
       onClose={() => {
-        expand(false);
+        setExpanded(false);
         requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
       }}
     >

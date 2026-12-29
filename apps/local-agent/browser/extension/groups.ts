@@ -36,10 +36,8 @@ export class TabGroup {
       .then(async () => {
         if (this.id === undefined || !(await this.owned())) return;
         const current = await chrome.tabs.get(selected);
-        const title =
-          agent && current.groupId === this.id
-            ? '↖ GAIA · Agent' + (count > 1 ? ' ' + position + '/' + count : '')
-            : label;
+        const suffix = count > 1 ? ' ' + position + '/' + count : '';
+        const title = agent && current.groupId === this.id ? '↖ GAIA · Agent' + suffix : label;
         if (title === this.title) return;
         await chrome.tabGroups.update(this.id, { title });
         this.title = title;

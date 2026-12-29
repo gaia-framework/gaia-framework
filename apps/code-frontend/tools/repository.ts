@@ -10,6 +10,31 @@ function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
 
+function sensitivePath(path: string) {
+  const parts = path.toLowerCase().split('/');
+  return parts.some((part, index) => {
+    if (['.env', '.netrc', '.npmrc', '.ssh', 'id_rsa'].includes(part)) return true;
+    if (/^.+\.(key|pem|pfx|p12)$/.test(part)) return true;
+    if (!part.startsWith('.env.')) return false;
+    return index !== parts.length - 1 || !/^\.env\.(?:.+\.)?(example|sample)$/.test(part);
+  });
+}
+
+function checkEntries(entries: string[]) {
+  let size = 0;
+  for (const entry of entries) {
+    const tab = entry.indexOf('\t');
+    const [mode, , , bytes] = entry.slice(0, tab).trim().split(/\s+/);
+    check(['100644', '100755'].includes(mode), 'Use a repository without links or submodules.');
+    check(!sensitivePath(entry.slice(tab + 1)), 'A tracked path may contain credentials. Review it before granting access.');
+    size += Number(bytes) + 100;
+  }
+  check(
+    entries.length && entries.length <= 5000 && size < 24 * 1024 * 1024,
+    'Choose a smaller, non-empty repository.',
+  );
+}
+
 function main() {
   check(
     config && id && ['grant', 'link', 'revoke', 'list'].includes(action),
@@ -81,23 +106,7 @@ function main() {
     const ref = 'refs/heads/' + branch;
     const head = git('rev-parse', '--verify', ref + '^{commit}').trim();
     const entries = git('ls-tree', '-r', '--long', '-z', head).split('\0').filter(Boolean);
-    let size = 0;
-    for (const entry of entries) {
-      const tab = entry.indexOf('\t');
-      const [mode, , , bytes] = entry.slice(0, tab).trim().split(/\s+/);
-      check(['100644', '100755'].includes(mode), 'Use a repository without links or submodules.');
-      check(
-        !/(^|\/)(\.env(?:\.(?!(?:[^/]+\.)?(?:example|sample)$).*)?|\.netrc|\.npmrc|\.ssh|id_rsa|[^/]+\.(key|pem|pfx|p12))(\/|$)/i.test(
-          entry.slice(tab + 1),
-        ),
-        'A tracked path may contain credentials. Review it before granting access.',
-      );
-      size += Number(bytes) + 100;
-    }
-    check(
-      entries.length && entries.length <= 5000 && size < 24 * 1024 * 1024,
-      'Choose a smaller, non-empty repository.',
-    );
+    checkEntries(entries);
     policy.targets.push({
       id,
       name: basename(repo),
@@ -119,13 +128,13 @@ function main() {
     unlinkSync(tmp);
     throw e;
   }
-  console.log(
-    action === 'link'
-      ? 'Linked a host-approved Local Agent worktree.'
-      : action === 'grant'
-        ? 'Granted a local checkout without a push destination.'
-        : 'Revoked the grant. Retained session data was not deleted.',
-  );
+  const resultLabel = () => {
+    if (action === 'link') return 'Linked a host-approved Local Agent worktree.';
+    if (action === 'grant') return 'Granted a local checkout without a push destination.';
+    return 'Revoked the grant. Retained session data was not deleted.';
+  };
+
+  console.log(resultLabel());
 }
 
 try {

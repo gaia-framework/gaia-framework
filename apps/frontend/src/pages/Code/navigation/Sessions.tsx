@@ -11,8 +11,20 @@ type Props = {
   select: (id: string) => void;
 };
 
-export function Sessions({ list, org, selection, busy, select }: Props) {
-  const [query, type] = useState('');
+function sessionGroup(row: CodeSummary, item?: Organization['items'][number]) {
+  if (item?.archivedVersion === row.version) return 'Archived';
+  if (row.approval || row.question || ['failed', 'blocked'].includes(row.state)) return 'Needs attention';
+  if (['running', 'stopping', 'queued'].includes(row.state)) return 'Running';
+  return item?.pinned ? 'Pinned' : 'Recent';
+}
+
+function sessionLabel(row: CodeSummary) {
+  if (row.approval) return 'Approval';
+  return row.question ? 'Question' : row.state;
+}
+
+export function Sessions({ list, org, selection, busy, select }: Readonly<Props>) {
+  const [query, setQuery] = useState('');
   const q = query.toLowerCase().trim();
   const meta = new Map(org?.items.map((i) => [i.sessionId, i]));
   const projects = new Map(org?.projects.map((p) => [p.id, p.name]));
@@ -32,18 +44,7 @@ export function Sessions({ list, org, selection, busy, select }: Props) {
       ![row.title, row.repository, row.host, row.branch, project(row.id)].join(' ').toLowerCase().includes(q)
     )
       continue;
-    const item = meta.get(row.id);
-    const key =
-      item?.archivedVersion === row.version
-        ? 'Archived'
-        : row.approval || row.question || ['failed', 'blocked'].includes(row.state)
-          ? 'Needs attention'
-          : ['running', 'stopping', 'queued'].includes(row.state)
-            ? 'Running'
-            : item?.pinned
-              ? 'Pinned'
-              : 'Recent';
-    groups[key].push(row);
+    groups[sessionGroup(row, meta.get(row.id))].push(row);
   }
   return (
     <>
@@ -52,7 +53,7 @@ export function Sessions({ list, org, selection, busy, select }: Props) {
         aria-label="Search Code tasks"
         placeholder="Search tasks, projects or hosts"
         value={query}
-        onChange={(e) => type(e.target.value)}
+        onChange={(e) => setQuery(e.target.value)}
       />
       {Object.entries(groups).map(
         ([name, rows]) =>
@@ -82,7 +83,7 @@ export function Sessions({ list, org, selection, busy, select }: Props) {
                         ? project(row.id)
                         : undefined,
                       row.repository,
-                      row.approval ? 'Approval' : row.question ? 'Question' : row.state,
+                      sessionLabel(row),
                     ]
                       .filter(Boolean)
                       .join(' · ')}

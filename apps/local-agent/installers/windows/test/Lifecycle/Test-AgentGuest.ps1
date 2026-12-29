@@ -14,6 +14,14 @@ if (-not $VerifyInputsOnly) {
     }
 }
 
+function Assert-RollbackFiles($Packages) {
+    foreach ($file in 'gaia-local-agent.exe','Gaia.Agent.Tray.exe') {
+        if ($Packages.failure.Files.$file -ne $Packages.baseline.Files.$file) {
+            throw 'The rollback fixture must contain the baseline payload.'
+        }
+    }
+}
+
 function Read-AgentInputs {
     $packages = Get-Content -LiteralPath "$PSScriptRoot\packages.json" -Raw | ConvertFrom-Json
     $names = @('baseline','candidate','failure')
@@ -40,11 +48,7 @@ function Read-AgentInputs {
         }
         $previous = [version]$item.ProductVersion
     }
-    foreach ($file in 'gaia-local-agent.exe','Gaia.Agent.Tray.exe') {
-        if ($packages.failure.Files.$file -ne $packages.baseline.Files.$file) {
-            throw 'The rollback fixture must contain the baseline payload.'
-        }
-    }
+    Assert-RollbackFiles $packages
     return $packages
 }
 

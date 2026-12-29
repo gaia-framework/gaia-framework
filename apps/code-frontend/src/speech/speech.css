@@ -14,6 +14,9 @@
   min-width: 34px;
 }
 .studio .answer-actions {
+  min-width: 0;
+  padding: 0;
+  border: none;
   display: flex;
   align-items: center;
   gap: 1px;
@@ -36,6 +39,7 @@
 .studio .answer-actions button svg {
   font-size: 16px;
 }
+.studio .answer-actions output:empty,
 .studio .answer-actions span:empty {
   display: none;
 }
@@ -45,9 +49,6 @@
 .studio .agent-answer .turn-code-block,
 .studio .call-content .turn-code-block {
   margin: 10px 0;
-}
-.studio .call-content {
-  white-space: pre-wrap;
 }
 .studio .call-content .turn-code-block {
   display: block;
@@ -77,7 +78,9 @@
 .speech-modal::backdrop {
   background: #0007;
 }
-.studio .speech-modal p {
+.studio .speech-modal p,
+.studio .speech-modal output {
+  display: block;
   margin: 5px 0 0;
   color: var(--hint);
   font-size: 13px;
@@ -392,7 +395,7 @@
   margin-block: 2px 0;
   min-height: 0;
 }
-.studio .call-line .answer-actions [role='status'] {
+.studio .call-line .answer-actions output {
   font-size: 12px;
   margin-inline-start: 5px;
 }
@@ -407,7 +410,11 @@
   background: color-mix(in srgb, var(--box) 55%, var(--bg));
   flex-wrap: wrap;
 }
-.studio .call-bar > span {
+.studio .call-panel > output,
+.studio .speech-warning {
+  display: block;
+}
+.studio .call-bar > output {
   /* Wrap the status before moving a single call control onto another row. */
   flex: 1 1 5rem;
   min-width: 0;

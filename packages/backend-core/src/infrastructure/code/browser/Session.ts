@@ -32,7 +32,7 @@ export class BrowserSession {
   readonly id = randomUUID();
   private controller: Actor = 'human';
   private version = 1;
-  private events: Event[] = [];
+  private readonly events: Event[] = [];
   private count = 0;
   private frame?: Frame;
   private lastRead = 0;
@@ -126,6 +126,26 @@ export class BrowserSession {
     requireCode(!this.closed, 'Browser session ended.', 410);
   }
 
+
+  private async checkRelease(actor: Actor) {
+    requireCode(
+      actor === 'human' && this.controller === 'human' && this.agentAllowed,
+      'Agent control unavailable.',
+      403,
+    );
+    // A background navigation must invalidate an outstanding confirmation.
+    if (this.frame && this.target.kind === 'private') {
+      const current = await this.driver.perform({ op: 'read' });
+      await this.authorize();
+      const changed = changedPage(this.frame, current);
+      this.frame = current;
+      this.lastRead = Date.now();
+      if (changed) {
+        this.version++;
+        throw new CodeError(409, 'The page changed. Review it before sharing.');
+      }
+    }
+  }
   private async act(input: Command, actor: Actor, version: number) {
     await this.authorize();
     const { op } = input;
@@ -136,23 +156,7 @@ export class BrowserSession {
       409,
     );
     if (op === 'release') {
-      requireCode(
-        actor === 'human' && this.controller === 'human' && this.agentAllowed,
-        'Agent control unavailable.',
-        403,
-      );
-      // A background navigation must invalidate an outstanding confirmation.
-      if (this.frame && this.target.kind === 'private') {
-        const current = await this.driver.perform({ op: 'read' });
-        await this.authorize();
-        const changed = changedPage(this.frame, current);
-        this.frame = current;
-        this.lastRead = Date.now();
-        if (changed) {
-          this.version++;
-          throw new CodeError(409, 'The page changed. Review it before sharing.');
-        }
-      }
+      await this.checkRelease(actor);
     } else if (op === 'takeover') {
       requireCode(actor === 'human', 'Manual takeover only.', 403);
       this.reclaim();
@@ -178,22 +182,28 @@ export class BrowserSession {
       this.frame = frame;
       this.lastRead = Date.now();
     }
-    if (op === 'release') {
-      requireCode(version === this.version, 'Review the new page before sharing.', 409);
-      this.version++;
-      this.controller = 'agent';
-      this.driver.control?.('agent');
-      // Handoff can synchronously trigger cancellation and release the frame.
-      requireCode(!this.closed, 'Browser session ended.', 410);
-      this.record('Shared with the coding agent', 'human');
-    }
+    if (op === 'release') this.releaseToAgent(version);
+    this.recordAction(op, actor, readOnly);
+    this.idle.refresh();
+    return this.frame;
+  }
+
+  private releaseToAgent(version: number) {
+    requireCode(version === this.version, 'Review the new page before sharing.', 409);
+    this.version++;
+    this.controller = 'agent';
+    this.driver.control?.('agent');
+    // Handoff can synchronously trigger cancellation and release the frame.
+    requireCode(!this.closed, 'Browser session ended.', 410);
+    this.record('Shared with the coding agent', 'human');
+  }
+
+  private recordAction(op: Command['op'], actor: Actor, readOnly: boolean) {
     if (!readOnly) {
       const desktopClick = this.target.kind === 'computer' && op === 'click';
       this.record(desktopClick ? 'Clicked the desktop' : labels[op] ?? 'Used browser');
     }
     if (actor === 'agent' && op === 'read') this.record('Inspected the page');
-    this.idle.refresh();
-    return this.frame;
   }
 
   // One physical action at a time. A lost response must never replay a click.

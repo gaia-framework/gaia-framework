@@ -52,7 +52,7 @@ type AccessProps = {
   }>;
 };
 
-export function Access(props: AccessProps) {
+export function Access(props: Readonly<AccessProps>) {
   try {
     window.sessionStorage.getItem('gaia-code');
     window.localStorage.getItem('code-theme');
@@ -73,20 +73,20 @@ export function Access(props: AccessProps) {
   return <Pairing {...props} />;
 }
 
-function Pairing({ Studio }: AccessProps) {
+function Pairing({ Studio }: Readonly<AccessProps>) {
   const [drafts] = useState(() => new InterruptedDraft());
-  const [token, set] = useState(() => sessionStorage.getItem('gaia-code') || '');
-  const [discarded, discard] = useState(false);
-  const [expired, ended] = useState(false);
-  const [expiryWarning, alertSoon] = useState<number>();
+  const [token, setToken] = useState(() => sessionStorage.getItem('gaia-code') || '');
+  const [discarded, setDiscarded] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [expiryWarning, setExpiryWarning] = useState<number>();
   const taskActive = useRef(false);
   const running = useCallback((value: boolean) => {
     taskActive.current = value;
   }, []);
-  const [code, input] = useState(''),
-    [error, warn] = useState(false),
+  const [code, setCode] = useState(''),
+    [error, setError] = useState(false),
     [busy, setBusy] = useState(false);
-  const [light, theme] = useState(() => localStorage.getItem('code-theme') === 'light');
+  const [light, setLight] = useState(() => localStorage.getItem('code-theme') === 'light');
   const api = useMemo(() => makeClient(token), [token]);
   useEffect(() => {
     if (!token) return;
@@ -115,7 +115,7 @@ function Pairing({ Studio }: AccessProps) {
           const result = await api.renew(AbortSignal.any([request.signal, AbortSignal.timeout(10000)]));
           if (!valid()) return;
           storeExpiry(result);
-          alertSoon(undefined);
+          setExpiryWarning(undefined);
         } catch {
           // A connection failure is not a sign-out. Retry only the idempotent extension.
         } finally {
@@ -124,7 +124,7 @@ function Pairing({ Studio }: AccessProps) {
         if (valid()) timer = window.setTimeout(check, 1000);
         return;
       }
-      alertSoon(expires - now <= 120000 && (!renewAt || nextAttempt > now) ? expires : undefined);
+      setExpiryWarning(expires - now <= 120000 && (!renewAt || nextAttempt > now) ? expires : undefined);
       timer = window.setTimeout(check, Math.min(10000, expires - now));
     }
     function interact() {
@@ -162,7 +162,7 @@ function Pairing({ Studio }: AccessProps) {
   function startSignIn() {
     if (!origin || busy || popup) return;
     setPopupError(false);
-    warn(false);
+    setError(false);
     const destination = buildOrigin && origin === buildOrigin ? buildOrigin + '/code?pair=window' : '/pair-assistant';
     const peer = window.open(destination, '_blank', 'popup,width=680,height=760');
     if (!peer) {
@@ -180,14 +180,14 @@ function Pairing({ Studio }: AccessProps) {
     }
     if (t) sessionStorage.setItem('gaia-code', t);
     else sessionStorage.removeItem('gaia-code');
-    alertSoon(undefined);
+    setExpiryWarning(undefined);
     if (!t) {
       sessionStorage.removeItem('code-expiry');
       sessionStorage.removeItem('code-renew-at');
     }
-    set(t);
-    input('');
-    warn(false);
+    setToken(t);
+    setCode('');
+    setError(false);
   }, []);
   const exchange = useCallback(
     async (value: string) => {
@@ -197,7 +197,7 @@ function Pairing({ Studio }: AccessProps) {
         storeExpiry(result);
         login(result.token);
       } catch {
-        warn(true);
+        setError(true);
       } finally {
         setBusy(false);
       }
@@ -236,8 +236,8 @@ function Pairing({ Studio }: AccessProps) {
   }, [origin, popup, token, exchange]);
   useEffect(() => {
     const expire = () => {
-      discard(false);
-      ended(true);
+      setDiscarded(false);
+      setExpired(true);
       login('');
     };
     window.addEventListener('code-access-ended', expire);
@@ -246,25 +246,23 @@ function Pairing({ Studio }: AccessProps) {
   return (
     <div className={'app studio ' + (light ? 'light' : '')}>
       {token ? (
-        <>
-          <Studio
-            expiryWarning={expiryWarning}
-            running={running}
-            drafts={drafts}
-            api={api}
-            logout={() => {
-              drafts.clear();
-              ended(false);
-              void api.logout().catch(() => {});
-              login('');
-            }}
-            toggle={() => {
-              theme(!light);
-              localStorage.setItem('code-theme', light ? 'dark' : 'light');
-            }}
-            light={light}
-          />
-        </>
+        <Studio
+          expiryWarning={expiryWarning}
+          running={running}
+          drafts={drafts}
+          api={api}
+          logout={() => {
+            drafts.clear();
+            setExpired(false);
+            void api.logout().catch(() => {});
+            login('');
+          }}
+          toggle={() => {
+            setLight(!light);
+            localStorage.setItem('code-theme', light ? 'dark' : 'light');
+          }}
+          light={light}
+        />
       ) : (
         <form
           className="pair"
@@ -275,7 +273,7 @@ function Pairing({ Studio }: AccessProps) {
         >
           <img src={mark} alt="" />
           <h1>{expired ? 'Reconnect GAIA Code' : 'Connect GAIA Code'}</h1>
-          {expired && <p role="status">Pair again to return to your workspace. Your tasks are saved.</p>}
+          {expired && <p><output>Pair again to return to your workspace. Your tasks are saved.</output></p>}
           {expired && drafts.hasEdits && !discarded && (
             <>
               <p>
@@ -287,7 +285,7 @@ function Pairing({ Studio }: AccessProps) {
                 onClick={() => {
                   if (window.confirm('Discard unsaved edits in this tab?')) {
                     drafts.clear();
-                    discard(true);
+                    setDiscarded(true);
                   }
                 }}
               >
@@ -326,7 +324,7 @@ function Pairing({ Studio }: AccessProps) {
             type="password"
             autoComplete="off"
             value={code}
-            onChange={(e) => input(e.target.value)}
+            onChange={(e) => setCode(e.target.value)}
           />
           {error && <p role="alert">Pairing failed. Check the server and request a fresh code.</p>}
           <button type="submit" disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>

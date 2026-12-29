@@ -102,11 +102,11 @@ try {
     await request(firstRead);
     assert.equal(refresh.mock.callCount(), initial + 1);
     await assert.rejects(terminals.request(row, 'other', repo, image, firstRead), { status: 409 });
-    await assert.rejects(request({ ...firstRead, id: randomUUID() }), { status: 409 });
+    await assert.rejects(() => request({ ...firstRead, id: randomUUID() }), { status: 409 });
     assert.equal(refresh.mock.callCount(), initial + 1);
     refresh.mock.restore();
     expire();
-    await assert.rejects(request(firstRead), { status: 409 });
+    await assert.rejects(() => request(firstRead), { status: 409 });
     const preview = await request({ op: 'open', version: 1, debugOnly: true });
     assert.notEqual(preview.id, first.id);
     expire();
@@ -120,12 +120,12 @@ try {
     const read = { op: 'read', id: preview.id };
     await assert.rejects(terminals.request(row, 'other', repo, image, read), { status: 409 });
     for (const op of ['keys', 'resize', 'interrupt', 'line']) {
-      await assert.rejects(request({ op, id: preview.id, sequence: 0 }), { status: 409 });
+      await assert.rejects(() => request({ op, id: preview.id, sequence: 0 }), { status: 409 });
     }
     assert.equal((await request(read)).sequence, 0);
     await terminals.disconnect('qa');
-    await assert.rejects(request(read), { status: 409 });
-    await assert.rejects(request({ op: 'open', version: 0, debugOnly: true }), { status: 409 });
+    await assert.rejects(() => request(read), { status: 409 });
+    await assert.rejects(() => request({ op: 'open', version: 0, debugOnly: true }), { status: 409 });
   } finally {
     if (previousImage === undefined) delete process.env.GAIA_CODE_DEBUG_WEB_IMAGE;
     else process.env.GAIA_CODE_DEBUG_WEB_IMAGE = previousImage;
@@ -145,8 +145,8 @@ try {
     run('docker', 'ps', '-a', '--filter', 'name=^/' + name + '$', '--format', '{{.Names}}') === name;
   assert.ok(present());
   lifetime.abort();
-  await assert.rejects(request({ op: 'open', version: 1 }), { name: 'AbortError' });
-  await assert.rejects(request({ op: 'line', id, sequence: 1, line: 'pwd' }), { name: 'AbortError' });
+  await assert.rejects(() => request({ op: 'open', version: 1 }), { name: 'AbortError' });
+  await assert.rejects(() => request({ op: 'line', id, sequence: 1, line: 'pwd' }), { name: 'AbortError' });
   for (let n = 0; n < 40 && present(); n++) await delay(150);
   assert.equal(present(), false);
   console.log(

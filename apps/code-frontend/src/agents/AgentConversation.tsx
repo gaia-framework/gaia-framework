@@ -17,7 +17,7 @@ type Props = {
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function WorkerChanges({ agent, openFile }: Pick<Props, 'agent' | 'openFile'>) {
+function WorkerChanges({ agent, openFile }: Readonly<Pick<Props, 'agent' | 'openFile'>>) {
   if (!agent.changes?.length) return null;
   const title = agent.workspace === 'shared' ? 'Shared workspace' : 'Separate worktree';
   return (
@@ -56,13 +56,13 @@ function WorkerChanges({ agent, openFile }: Pick<Props, 'agent' | 'openFile'>) {
   );
 }
 
-export function AgentConversation({ api, session, activity, agent, visible, back, openFile }: Props) {
+export function AgentConversation({ api, session, activity, agent, visible, back, openFile }: Readonly<Props>) {
   const [cursors, setCursors] = useState<string[]>([]);
   const [page, setPage] = useState<AgentMessages>();
   const [error, setError] = useState(false);
-  const [attempt, retry] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const previous = useRef<HTMLButtonElement>(null);
-  const feed = useRef<HTMLDivElement>(null);
+  const feed = useRef<HTMLElement>(null);
   const attachFeed = useScrollRegion(feed);
   const scroll = useRef(0);
   const before = cursors.at(-1);
@@ -127,10 +127,9 @@ export function AgentConversation({ api, session, activity, agent, visible, back
         <h3 title={agent.name}>{agent.name}</h3>
         <ContextMeter usage={agent.context} agentName={agent.name} />
       </div>
-      <div
+      <section
         className="agent-feed"
         ref={attachFeed}
-        role="region"
         aria-label="Agent messages"
         onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}
       >
@@ -145,14 +144,14 @@ export function AgentConversation({ api, session, activity, agent, visible, back
           </button>
         )}
         {error && (
-          <div role="status">
-            Couldn’t load the conversation.
-            <button type="button" className="agent-page" onClick={() => retry(n => n + 1)}>
+          <div>
+            <output>Couldn’t load the conversation.</output>{' '}
+            <button type="button" className="agent-page" onClick={() => setAttempt(n => n + 1)}>
               <FiRefreshCw /> Retry
             </button>
           </div>
         )}
-        {!error && !page && <p role="status">Loading messages…</p>}
+        {!error && !page && <p><output>Loading messages…</output></p>}
         {!page?.messages.length && (page || error) && (
           <>
             <h4>Assignment</h4>
@@ -187,7 +186,7 @@ export function AgentConversation({ api, session, activity, agent, visible, back
             Newer messages
           </button>
         )}
-      </div>
+      </section>
     </section>
   );
 }

@@ -70,106 +70,7 @@ export class DebugSession {
     this.pending = true;
     try {
       if (input.action === 'start' || input.action === 'restart') {
-        const restart = input.action === 'restart';
-        requireCode(
-          restart ? this.options : !this.current || this.current.done,
-          'Check current debugger state',
-          409,
-        );
-        const options = restart ? this.options! : input;
-        const { runtime } = launchSettings(options);
-        if (runtime === 'browser' && (options.width !== undefined || options.height !== undefined)) {
-          browserViewport(options);
-        }
-        const adapter = catalog().find((a) => a.descriptor.id === runtime);
-        requireCode(adapter, 'Debugger unavailable', 403);
-        const generation = this.generation;
-        requireCode((await source.tree()) === source.revision, 'Checkout changed. Reopen the shell.', 409);
-        requireCode(this.generation === generation, 'Debugger lease closed', 409);
-        this.close();
-        requireCode(active.size < 4, 'All debugger slots are occupied', 429);
-        const name = 'gaia-debug-' + randomUUID();
-        active.add(name);
-        const abort = new AbortController();
-        this.abort = abort;
-        const signal = abort.signal;
-        let stopGuest: (() => void) | undefined;
-        const cleanup = async () => {
-          stopGuest?.();
-          active.delete(name);
-          await docker(['rm', '-f', name]).catch(() => undefined);
-        };
-        try {
-          const entries = await source.files();
-          requireCode(
-            entries.some((entry) => entry.path === options.path) && (await source.tree()) === source.revision,
-            'Missing script or stale revision',
-            409,
-          );
-          const capacity = checkoutCapacity();
-          const sandbox = [
-            '--name',
-            name,
-            '--pull=never',
-            '--user',
-            '1000:1000',
-            '--network',
-            'none',
-            '--read-only',
-            '--cap-drop=ALL',
-            '--security-opt=no-new-privileges',
-            ...(runtime === 'browser' ? await browserPolicy() : []),
-            '--memory=' + (capacity + 1024) + 'm',
-            '--cpus=2',
-            ...(runtime === 'browser' ? browserResources : ['--pids-limit=256']),
-            ...guestMounts(capacity, ['go', 'rust', 'cpp'].includes(runtime)),
-            '-w',
-            '/work',
-          ];
-          try {
-            if (this.policy.interactive) {
-              stopGuest = await startInteractiveGuest(sandbox, adapter.image, signal, () => {
-                if (this.abort === abort) this.close();
-              });
-            } else {
-              await docker(
-                ['run', '--init', '-d', '--rm', ...sandbox, '--entrypoint', 'sleep', adapter.image, '300'],
-                signal,
-              );
-            }
-          } catch {
-            signal.throwIfAborted();
-            throw new CodeError(
-              503,
-              'The isolated debugger could not start. Verify Docker and the configured image digest on this host.',
-            );
-          }
-          await transferCheckout({
-            entries,
-            root: source.root,
-            gitEnv: source.gitEnv,
-            dockerEnv: source.dockerEnv,
-            signal,
-            docker: ['exec', '-i', name, 'node'],
-          });
-          signal.throwIfAborted();
-          let timer: NodeJS.Timeout | undefined;
-          this.current = Debugger.start(name, options, {
-            previous: restart ? this.current : undefined,
-            revision: source.revision,
-            scope: source.serviceScope,
-            ended: () => {
-              clearTimeout(timer);
-              void cleanup();
-            },
-          });
-          this.options = options;
-          // Arm the budget only after a valid launch. A rejected launch must not close a later session.
-          if (!this.policy.interactive) timer = setTimeout(() => this.close(), 295000).unref();
-        } catch (error) {
-          await cleanup();
-          throw error;
-        }
+        await this.launch(source, input);
       } else {
         requireCode(this.current, 'Start the debugger first', 409);
         await this.current.act(input);
@@ -177,6 +78,109 @@ export class DebugSession {
       return this.snapshot;
     } finally {
       this.pending = false;
+    }
+  }
+
+  private async launch(source: DebugSource, input: Record<string, unknown>) {
+    const restart = input.action === 'restart';
+    requireCode(
+      restart ? this.options : !this.current || this.current.done,
+      'Check current debugger state',
+      409,
+    );
+    const options = restart ? this.options! : input;
+    const { runtime } = launchSettings(options);
+    if (runtime === 'browser' && (options.width !== undefined || options.height !== undefined)) {
+      browserViewport(options);
+    }
+    const adapter = catalog().find((a) => a.descriptor.id === runtime);
+    requireCode(adapter, 'Debugger unavailable', 403);
+    const generation = this.generation;
+    requireCode((await source.tree()) === source.revision, 'Checkout changed. Reopen the shell.', 409);
+    requireCode(this.generation === generation, 'Debugger lease closed', 409);
+    this.close();
+    requireCode(active.size < 4, 'All debugger slots are occupied', 429);
+    const name = 'gaia-debug-' + randomUUID();
+    active.add(name);
+    const abort = new AbortController();
+    this.abort = abort;
+    const signal = abort.signal;
+    let stopGuest: (() => void) | undefined;
+    const cleanup = async () => {
+      stopGuest?.();
+      active.delete(name);
+      await docker(['rm', '-f', name]).catch(() => undefined);
+    };
+    try {
+      const entries = await source.files();
+      requireCode(
+        entries.some((entry) => entry.path === options.path) && (await source.tree()) === source.revision,
+        'Missing script or stale revision',
+        409,
+      );
+      const capacity = checkoutCapacity();
+      const sandbox = [
+        '--name',
+        name,
+        '--pull=never',
+        '--user',
+        '1000:1000',
+        '--network',
+        'none',
+        '--read-only',
+        '--cap-drop=ALL',
+        '--security-opt=no-new-privileges',
+        ...(runtime === 'browser' ? await browserPolicy() : []),
+        '--memory=' + (capacity + 1024) + 'm',
+        '--cpus=2',
+        ...(runtime === 'browser' ? browserResources : ['--pids-limit=256']),
+        ...guestMounts(capacity, ['go', 'rust', 'cpp'].includes(runtime)),
+        '-w',
+        '/work',
+      ];
+      try {
+        if (this.policy.interactive) {
+          stopGuest = await startInteractiveGuest(sandbox, adapter.image, signal, () => {
+            if (this.abort === abort) this.close();
+          });
+        } else {
+          await docker(
+            ['run', '--init', '-d', '--rm', ...sandbox, '--entrypoint', 'sleep', adapter.image, '300'],
+            signal,
+          );
+        }
+      } catch {
+        signal.throwIfAborted();
+        throw new CodeError(
+          503,
+          'The isolated debugger could not start. Verify Docker and the configured image digest on this host.',
+        );
+      }
+      await transferCheckout({
+        entries,
+        root: source.root,
+        gitEnv: source.gitEnv,
+        dockerEnv: source.dockerEnv,
+        signal,
+        docker: ['exec', '-i', name, 'node'],
+      });
+      signal.throwIfAborted();
+      let timer: NodeJS.Timeout | undefined;
+      this.current = Debugger.start(name, options, {
+        previous: restart ? this.current : undefined,
+        revision: source.revision,
+        scope: source.serviceScope,
+        ended: () => {
+          clearTimeout(timer);
+          void cleanup();
+        },
+      });
+      this.options = options;
+      // Arm the budget only after a valid launch. A rejected launch must not close a later session.
+      if (!this.policy.interactive) timer = setTimeout(() => this.close(), 295000).unref();
+    } catch (error) {
+      await cleanup();
+      throw error;
     }
   }
 }

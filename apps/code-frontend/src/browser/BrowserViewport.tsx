@@ -55,13 +55,13 @@ export function BrowserViewport({
   enhanced,
   interact,
   click,
-}: ViewportProps) {
+}: Readonly<ViewportProps>) {
   const frame = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  const [text, type] = useState('');
-  const [key, choose] = useState<(typeof keys)[number]>('Tab');
+  const [text, setText] = useState('');
+  const [key, setKey] = useState<(typeof keys)[number]>('Tab');
   const help = useId();
   // A pending click temporarily pauses input. Keep focus until the next frame
   // so the user can type without clicking the remote field a second time.
@@ -92,7 +92,13 @@ export function BrowserViewport({
       if (!node || node !== document.activeElement || e.ctrlKey || e.metaKey) return;
       const location = point(node.getBoundingClientRect(), e.clientX, e.clientY, viewport);
       if (!location) return;
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewport.height : 1;
+      const wheelUnit = () => {
+        if (e.deltaMode === 1) return 16;
+        if (e.deltaMode === 2) return viewport.height;
+        return 1;
+      };
+
+      const unit = wheelUnit();
       const deltaX = delta(e.deltaX * unit);
       const deltaY = delta(e.deltaY * unit);
       if ((deltaX || deltaY) && interact({ operation: 'scroll', ...location, deltaX, deltaY })) {
@@ -103,94 +109,103 @@ export function BrowserViewport({
     return () => node.removeEventListener('wheel', wheel);
   }, [canType, hasImage, interact, viewport]);
 
+  const viewportContent = () => {
+    if (error) {
+      return (
+        <div className="guest-loading">
+          <p role="alert">{error}</p>
+          <button type="button" onClick={retry} className="primary">
+            <FiRefreshCw /> Refresh view
+          </button>
+        </div>
+      );
+    }
+    if (image) {
+      return (
+        <input
+          type="image"
+          disabled={!running}
+          aria-disabled={paused || !running}
+          tabIndex={canType ? 0 : -1}
+          ref={target}
+          alt={shared ? sharedLabel : 'Running app in isolated Chromium'}
+          aria-describedby={help}
+          draggable={false}
+          src={'data:image/jpeg;base64,' + image}
+          style={{
+            touchAction: canType && !actualSize ? 'pinch-zoom' : 'auto',
+            width: actualSize
+              ? viewport.width
+              : 'min(100%, ' + (100 * viewport.width) / viewport.height + 'cqh)',
+            aspectRatio: viewport.width + ' / ' + viewport.height,
+          }}
+          onPointerDown={(event) => {
+            swiped.current = false;
+            touch.current =
+              canType && !actualSize && event.pointerType === 'touch' && event.isPrimary
+                ? { x: event.clientX, y: event.clientY }
+                : null;
+          }}
+          onPointerCancel={() => {
+            touch.current = null;
+          }}
+          onPointerUp={(event) => {
+            const start = touch.current;
+            touch.current = null;
+            if (!start || !canType || actualSize) return;
+            const dx = start.x - event.clientX;
+            const dy = start.y - event.clientY;
+            if (Math.hypot(dx, dy) < 10) return;
+            swiped.current = true;
+            const rect = event.currentTarget.getBoundingClientRect();
+            const location = point(rect, start.x, start.y, viewport);
+            if (!location) return;
+            interact({
+              operation: 'scroll',
+              ...location,
+              deltaX: delta((dx * viewport.width) / rect.width),
+              deltaY: delta((dy * viewport.height) / rect.height),
+            });
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            if (!running || paused || !event.detail || swiped.current) return;
+            const node = event.currentTarget;
+            const location = point(node.getBoundingClientRect(), event.clientX, event.clientY, viewport);
+            if (!location) return;
+            if (canType) node.focus({ preventScroll: true });
+            click(location.x, location.y);
+          }}
+          onKeyDown={(event) => {
+            if (!canType || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing)
+              return;
+            // Preserve keyboard navigation out of the image. The guest's Tab
+            // and Shift+Tab are available explicitly in the key picker.
+            if (event.key === 'Tab') return;
+            const key = keys.find((k) => k === (event.key === ' ' ? 'Space' : event.key));
+            if (key) interact({ operation: 'key', key });
+            else if ([...event.key].length === 1 && printable(event.key)) {
+              interact({ operation: 'text', text: event.key });
+            } else return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        />
+      );
+    }
+    if (!loading) return null;
+    return (
+      <output className="guest-loading">
+        <span>{loading}</span>
+        <progress aria-label="Preparing browser session" />
+      </output>
+    );
+  };
+
   return (
     <>
       <div className="guest-frame" ref={frame} data-actual={actualSize}>
-        {error ? (
-          <div className="guest-loading">
-            <p role="alert">{error}</p>
-            <button type="button" onClick={retry} className="primary">
-              <FiRefreshCw /> Refresh view
-            </button>
-          </div>
-        ) : image ? (
-          <input
-            type="image"
-            disabled={!running}
-            aria-disabled={paused || !running}
-            tabIndex={canType ? 0 : -1}
-            ref={target}
-            alt={shared ? sharedLabel : 'Running app in isolated Chromium'}
-            aria-describedby={help}
-            draggable={false}
-            src={'data:image/jpeg;base64,' + image}
-            style={{
-              touchAction: canType && !actualSize ? 'pinch-zoom' : 'auto',
-              width: actualSize
-                ? viewport.width
-                : 'min(100%, ' + (100 * viewport.width) / viewport.height + 'cqh)',
-              aspectRatio: viewport.width + ' / ' + viewport.height,
-            }}
-            onPointerDown={(event) => {
-              swiped.current = false;
-              touch.current =
-                canType && !actualSize && event.pointerType === 'touch' && event.isPrimary
-                  ? { x: event.clientX, y: event.clientY }
-                  : null;
-            }}
-            onPointerCancel={() => {
-              touch.current = null;
-            }}
-            onPointerUp={(event) => {
-              const start = touch.current;
-              touch.current = null;
-              if (!start || !canType || actualSize) return;
-              const dx = start.x - event.clientX;
-              const dy = start.y - event.clientY;
-              if (Math.hypot(dx, dy) < 10) return;
-              swiped.current = true;
-              const rect = event.currentTarget.getBoundingClientRect();
-              const location = point(rect, start.x, start.y, viewport);
-              if (!location) return;
-              interact({
-                operation: 'scroll',
-                ...location,
-                deltaX: delta((dx * viewport.width) / rect.width),
-                deltaY: delta((dy * viewport.height) / rect.height),
-              });
-            }}
-            onClick={(event) => {
-              event.preventDefault();
-              if (!running || paused || !event.detail || swiped.current) return;
-              const node = event.currentTarget;
-              const location = point(node.getBoundingClientRect(), event.clientX, event.clientY, viewport);
-              if (!location) return;
-              if (canType) node.focus({ preventScroll: true });
-              click(location.x, location.y);
-            }}
-            onKeyDown={(event) => {
-              if (!canType || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing)
-                return;
-              // Preserve keyboard navigation out of the image. The guest's Tab
-              // and Shift+Tab are available explicitly in the key picker.
-              if (event.key === 'Tab') return;
-              const key = keys.find((k) => k === (event.key === ' ' ? 'Space' : event.key));
-              if (key) interact({ operation: 'key', key });
-              else if ([...event.key].length === 1 && printable(event.key)) {
-                interact({ operation: 'text', text: event.key });
-              } else return;
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-          />
-        ) : (
-          loading && (
-            <div className="guest-loading" role="status">
-              <span>{loading}</span>
-              <progress aria-label="Preparing browser session" />
-            </div>
-          )
-        )}
+        {viewportContent()}
       </div>
       {/* Reserve the exact hint height before measuring the first frame. */}
       <small id={help} style={{ visibility: !running && loading ? 'hidden' : 'visible' }}>
@@ -202,7 +217,7 @@ export function BrowserViewport({
           autoComplete="off"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canType && printable(text) && interact({ operation: 'text', text })) type('');
+            if (canType && printable(text) && interact({ operation: 'text', text })) setText('');
           }}
         >
           <div>
@@ -210,7 +225,7 @@ export function BrowserViewport({
               aria-label="Text for the focused app field"
               placeholder="Type into the selected field"
               value={text}
-              onChange={(e) => type(e.target.value)}
+              onChange={(e) => setText(e.target.value)}
               disabled={!canType}
               autoCapitalize="off"
               spellCheck={false}
@@ -237,7 +252,7 @@ export function BrowserViewport({
               aria-label="Key to send"
               disabled={!canType}
               value={key}
-              onChange={(e) => choose(keys.find((k) => k === e.target.value) ?? 'Tab')}
+              onChange={(e) => setKey(keys.find((k) => k === e.target.value) ?? 'Tab')}
             >
               {keys.map((k) => (
                 <option value={k} key={k}>

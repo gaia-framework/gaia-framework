@@ -143,7 +143,7 @@ export function configuration(runtime: string, path: string, test: boolean, asse
         ...(test ? { runtimeArgs: ['--test', '--test-isolation=none'] } : {}),
         ...(runtime === 'typescript'
           ? {
-              program: guestStorage.typescript + '/' + path.replace(/\.(m|c)?tsx?$/, '.$1js'),
+              program: guestStorage.typescript + '/' + path.replace(/\.([mc])?tsx?$/, '.$1js'),
               outFiles: ['js', 'mjs', 'cjs'].map((ext) => guestStorage.typescript + '/**/*.' + ext),
               resolveSourceMapLocations: [guestStorage.typescript + '/**'],
             }

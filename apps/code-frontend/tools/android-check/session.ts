@@ -23,7 +23,7 @@ export function endpoint(value: string) {
     url.hash ||
     !/^\/api\/v1\/?$/.test(url.pathname)
   )
-    throw Error('Expected a trusted HTTPS API base ending in /api/v1');
+    throw new Error('Expected a trusted HTTPS API base ending in /api/v1');
   return url.origin + '/api/v1';
 }
 
@@ -63,10 +63,10 @@ export async function verify(
   if (
     !/^[a-zA-Z0-9_-]{1,80}$/.test(id) ||
     !['phone', 'tablet'].includes(layout) ||
-    !/^[\w .\/-]+\.html?$/i.test(path) ||
+    !/^[\w ./-]+\.html?$/i.test(path) ||
     path.split('/').some((p) => !p || p === '.' || p === '..')
   )
-    throw Error('Choose a session, a repository-relative HTML document and a phone or tablet.');
+    throw new Error('Choose a session, a repository-relative HTML document and a phone or tablet.');
   const session = '/code/sessions/' + id;
   async function snapshot() {
     const row = await get(session);
@@ -78,7 +78,7 @@ export async function verify(
       !row.review?.revision ||
       !Number.isSafeInteger(row.version)
     )
-      throw Error('Refresh the session and wait for a review.');
+      throw new Error('Refresh the session and wait for a review.');
     const file = await get(session + '/file?path=' + encodeURIComponent(path));
     if (
       !file || !('path' in file) ||
@@ -87,7 +87,7 @@ export async function verify(
       typeof file.content !== 'string' ||
       Buffer.byteLength(file.content) > 256 * 1024
     )
-      throw Error('Expected an authorized HTML file up to 256 KiB.');
+      throw new Error('Expected an authorized HTML file up to 256 KiB.');
     return {
       target: row.targetId,
       version: row.version,
@@ -107,9 +107,9 @@ export async function verify(
     info.width !== png.readUInt32BE(16) ||
     info.height !== png.readUInt32BE(20)
   )
-    throw Error('Capture failed integrity checks.');
+    throw new Error('Capture failed integrity checks.');
   const after = await snapshot();
-  if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Review or file changed during capture.');
+  if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('Review or file changed during capture.');
   return {
     png,
     receipt: {
@@ -165,14 +165,14 @@ async function render(content: string, layout: string): Promise<Capture> {
 async function main() {
   const [base, id, path, layout, output] = process.argv.slice(2);
   if (!output?.endsWith('.png') || process.stdin.isTTY)
-    throw Error(
+    throw new Error(
       'Provide API, task, path, layout, new .png destination and a one-time pairing code via redirected input.',
     );
   const api = endpoint(base);
   let code = '';
   for await (const chunk of process.stdin) {
     code += chunk;
-    if (code.length > 128) throw Error('Invalid pairing code.');
+    if (code.length > 128) throw new Error('Invalid pairing code.');
   }
   let token: string | undefined;
   async function request(route: string, body?: Record<string, string>) {
@@ -184,7 +184,7 @@ async function main() {
       headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!response.ok) throw Error('Code API returned HTTP ' + response.status);
+    if (!response.ok) throw new Error('Code API returned HTTP ' + response.status);
     return response.status === 204 ? null : response.json();
   }
   token = (await request('/code/exchange', { code: code.trim() })).token;
@@ -203,8 +203,11 @@ async function main() {
     await request('/code/logout', {});
   }
 }
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  main().catch((error) => {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
     console.error(error instanceof Error ? error.message.split('\n')[0] : 'Device preview failed.');
     process.exitCode = 1;
-  });
+  }
+}

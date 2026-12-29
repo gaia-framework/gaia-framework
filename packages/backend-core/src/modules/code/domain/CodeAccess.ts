@@ -13,14 +13,16 @@ export type AccessPolicy = {
 };
 
 function seconds(value: number | undefined, fallback: number, min: number, max: number) {
-  const n = value === undefined ? fallback : value;
+  requireCode(value !== null, 'Invalid Code access policy', 503);
+  const n = value ?? fallback;
   requireCode(Number.isSafeInteger(n) && n >= min && n <= max, 'Invalid Code access policy', 503);
   return n;
 }
 
 export function accessPolicy(input: AccessPolicy | undefined, production: boolean) {
   requireCode(input !== undefined || !production, 'Production Code requires an explicit access policy', 503);
-  const p = input === undefined ? { deploymentId: 'local-preview', roles: [] } : input;
+  requireCode(input !== null, 'Invalid Code access policy', 503);
+  const p = input ?? { deploymentId: 'local-preview', roles: [] };
   requireCode(
     p &&
       typeof p.deploymentId === 'string' &&
@@ -79,7 +81,8 @@ export function checkPrincipal(
     'Sign-in client cannot access Code',
     403,
   );
-  const level = levels.findIndex((x) => x === (assurance ?? 'baseline'));
+  const ordered: readonly string[] = levels;
+  const level = ordered.indexOf(assurance ?? 'baseline');
   if (level < levels.indexOf(policy.minimumAssurance)) {
     throw new CodeAuthenticationRequired(
       policy.minimumAssurance === 'phishing_resistant' ? 'phishing_resistant' : 'stronger_authentication',

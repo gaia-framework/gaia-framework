@@ -10,7 +10,7 @@ export const safeStyle = (css: string, media?: string) =>
   '<style' +
   (media ? ' media="' + escape(media) + '"' : '') +
   '>' +
-  css.replace(/<(?=\/style|!--)/gi, '\\3C ') +
+  css.replace(/<(?=\/style|!--)/gi, String.raw`\3C `) +
   '</style>';
 
 export function sectionUrl(fragment: string) {

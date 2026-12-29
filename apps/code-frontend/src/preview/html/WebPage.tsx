@@ -36,7 +36,7 @@ export default function WebPage({
   revision,
   ready,
   debug,
-}: Props) {
+}: Readonly<Props>) {
   const input = useMemo(() => ({ path, text }), [path, text]);
   const page = usePreview<ReturnType<typeof staticPage>>(worker, input);
   const [showStatic, setShowStatic] = useState(false);
@@ -66,19 +66,31 @@ export default function WebPage({
       });
     return () => cancel.abort();
   }, [api, session, revision, page, buffers]);
-  if (page === undefined) return <small role="status">Rendering HTML…</small>;
-  if (!page) return <p role="status">This document could not be rendered. Open Source to read it.</p>;
-  const display = !page.sheets.length
-    ? page
-    : result?.page === page && result.revision === revision
-      ? result
-      : undefined;
+  if (page === undefined) return <small><output>Rendering HTML…</output></small>;
+  if (!page) {
+    return <p><output>This document could not be rendered. Open Source to read it.</output></p>;
+  }
+  const previewPage = () => {
+    if (!page.sheets.length) return page;
+    if (result?.page === page && result.revision === revision) return result;
+    return undefined;
+  };
+
+  const display = previewPage();
   const section = fragment && page.anchors.includes(fragment) ? fragment : undefined;
   function follow(key: string) {
     const href = page?.links.find(([file]) => file === key)?.[1];
     const target = destination(path, href);
     if (target?.kind === 'workspace') open(target.path, target.fragment);
   }
+  const launchText = () => {
+    if (debug && path.endsWith('.html')) {
+      if (ready) return 'Choose Run app to open it in isolated Chromium.';
+      return 'Save edits before using Run app.';
+    }
+    return 'Open Source to inspect the page.';
+  };
+
   return (
     <>
       <div className="webpage-tools">
@@ -119,11 +131,7 @@ export default function WebPage({
           <strong>No static content</strong>
           <span>
             This page may need JavaScript to display content.{' '}
-            {debug && path.endsWith('.html')
-              ? ready
-                ? 'Choose Run app to open it in isolated Chromium.'
-                : 'Save edits before using Run app.'
-              : 'Open Source to inspect the page.'}
+            {launchText()}
           </span>
           <button type="button" onClick={() => setShowStatic(true)}>
             Show static layout
@@ -131,8 +139,8 @@ export default function WebPage({
         </div>
       )}
       {fragment && !section && (
-        <small className="section-notice" role="status">
-          Section unavailable in this preview.
+        <small className="section-notice">
+          <output>Section unavailable in this preview.</output>
         </small>
       )}
       {display ? (
@@ -150,7 +158,7 @@ export default function WebPage({
           }}
         />
       ) : (
-        <small role="status">Opening local stylesheets…</small>
+        <small><output>Opening local stylesheets…</output></small>
       )}
     </>
   );

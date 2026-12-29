@@ -64,8 +64,7 @@ export function command(
   input: string | Buffer = '',
   signal?: AbortSignal,
   indexFile?: string,
-  githubAuth?: string,
-  allowConflict = false,
+  { githubAuth, allowConflict = false }: { githubAuth?: string; allowConflict?: boolean } = {},
 ) {
   const env = runtimeEnv(program);
   if (indexFile) env.GIT_INDEX_FILE = indexFile;
@@ -75,6 +74,7 @@ export function command(
     env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraHeader';
     env.GIT_CONFIG_VALUE_0 = 'Authorization: ' + githubAuth;
   }
+  const gitTimeout = args.includes('clone') ? 180000 : 30000;
   return new Promise<Buffer>((resolve, reject) => {
     const child = execFile(
       hostExecutable(program, cwd),
@@ -84,7 +84,7 @@ export function command(
         env,
         signal,
         windowsHide: true,
-        timeout: program === 'git' ? (args.includes('clone') ? 180000 : 30000) : 42000,
+        timeout: program === 'git' ? gitTimeout : 42000,
         maxBuffer: 24 * 1024 * 1024,
         encoding: 'buffer',
       },
@@ -102,9 +102,9 @@ export class Repository {
   readonly root: string;
 
   constructor(
-    private config: Config,
-    private grant: Grant,
-    private task: Task,
+    private readonly config: Config,
+    private readonly grant: Grant,
+    private readonly task: Task,
     private readonly tokens?: GitHubInstallationTokenProvider,
   ) {
     this.root = join(config.directory, task.id + '.git');
@@ -265,9 +265,9 @@ export class Repository {
 
   async range(from: string, to: string) {
     const t = this.task;
-    const choices = [t.base, t.commitSha, t.staged, t.review?.revision, ...t.checkpoints];
+    const choices = new Set([t.base, t.commitSha, t.staged, t.review?.revision, ...t.checkpoints]);
     requireCode(
-      from !== to && choices.includes(from) && choices.includes(to),
+      from !== to && choices.has(from) && choices.has(to),
       'Choose two saved revisions',
       409,
     );
@@ -308,28 +308,31 @@ export class Repository {
     const index = join(this.root, randomUUID() + '.index');
     const git = async (args: string[], input = '') =>
       (await command('git', args, this.root, input, undefined, index)).toString();
+    const stageFile = async (revision: string, hashLength: number) => {
+      const previous = 'previous' in change ? change.previous : undefined;
+      const paths = typeof previous === 'string' ? [previous, path] : [path];
+      for (const name of paths) {
+        const entry = await git([
+          'ls-tree',
+          '-z',
+          remove ? head : revision,
+          '--',
+          ':(literal)' + name,
+        ]);
+        const line = entry
+          ? entry.replace(' blob ', ' ')
+          : '0 ' + '0'.repeat(hashLength) + '\t' + name + '\0';
+        requireCode(!entry || /^100(644|755) blob /.test(entry));
+        await git(['update-index', '-z', '--index-info'], line);
+      }
+    };
     try {
       await git(['read-tree', t.staged ?? head]);
       if (selection !== undefined) {
         const patch = stagePatch(comparison, path, selection);
         await git(['apply', '--cached', '--whitespace=nowarn', ...(remove ? ['--reverse'] : []), '-'], patch);
       } else {
-        const previous = 'previous' in change ? change.previous : undefined;
-        const paths = typeof previous === 'string' ? [previous, path] : [path];
-        for (const name of paths) {
-          const entry = await git([
-            'ls-tree',
-            '-z',
-            remove ? head : t.review.revision,
-            '--',
-            ':(literal)' + name,
-          ]);
-          const line = entry
-            ? entry.replace(' blob ', ' ')
-            : '0 ' + '0'.repeat(t.base.length) + '\t' + name + '\0';
-          requireCode(!entry || /^100(644|755) blob /.test(entry));
-          await git(['update-index', '-z', '--index-info'], line);
-        }
+        await stageFile(t.review.revision, t.base.length);
       }
       const tree = (await git(['write-tree'])).trim();
       await this.git(['update-ref', 'refs/gaia/stage', tree]);
@@ -492,7 +495,7 @@ export class Repository {
             '',
             undefined,
             undefined,
-            auth,
+            { githubAuth: auth },
           ),
         confirm,
       );
@@ -507,11 +510,11 @@ export class Repository {
     await confirm?.();
     await this.git(['push', '--porcelain', lease, '--', remote, t.commitSha + ':' + ref]);
     const published = await command('git', ['rev-parse', '--verify', ref], remote);
-    if (published.toString().trim() !== t.commitSha) throw Error('Unconfirmed branch update');
+    if (published.toString().trim() !== t.commitSha) throw new Error('Unconfirmed branch update');
     t.pushed = t.commitSha;
   }
 
-  async transfer(
+  transfer(
     entries: Awaited<ReturnType<Repository['entries']>>,
     docker: string[],
     command?: string,

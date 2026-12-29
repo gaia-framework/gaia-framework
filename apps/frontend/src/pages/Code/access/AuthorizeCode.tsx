@@ -5,7 +5,7 @@ import { env } from '../../../config/env';
 import { actionHint } from './codeAccessMessage';
 
 /** Approval is always explicit, even if the opener already knows the configured origin. */
-export function AuthorizeCode({ api }: { api: CodeClient }) {
+export function AuthorizeCode({ api }: Readonly<{ api: CodeClient }>) {
   const origin = trustedCodeOrigin(env.CODE_ORIGIN);
   const [request, setRequest] = useState<{ state: string; source: Window }>();
   const [status, setStatus] = useState<'idle' | 'sending' | 'error' | 'done'>('idle');

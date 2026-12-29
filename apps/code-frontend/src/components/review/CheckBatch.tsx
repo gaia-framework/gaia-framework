@@ -28,10 +28,10 @@ const labels = {
   rejected: 'Request declined',
 };
 
-export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refresh, open }: Props) {
-  const [ids, select] = useState<string[]>([]);
-  const [message, notify] = useState('');
-  const [states, update] = useState<Record<string, string>>({});
+export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refresh, open }: Readonly<Props>) {
+  const [ids, setIds] = useState<string[]>([]);
+  const [message, setMessage] = useState('');
+  const [states, setStates] = useState<Record<string, string>>({});
   const saved = org.checkBatch ?? [];
   const shown = saved.length ? saved.map((item) => item.sessionId) : ids;
   const choices = saved.length
@@ -40,25 +40,27 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
   const filtered = choices.some((row) => !row);
   async function results() {
     setBusy(true);
-    notify('Reading the latest reviews…');
-    update({});
+    setMessage('Reading the latest reviews…');
+    setStates({});
     try {
       const status: Record<string, string> = {};
       for (const entry of saved) {
         const row = await api.get(entry.sessionId);
         const review = row.review;
-        if (row.id !== entry.sessionId) throw Error('Task changed');
+        if (row.id !== entry.sessionId) throw new Error('Task changed');
+        const checkStatus = () => {
+          if (row.state !== 'review' || !review) return row.state;
+          if (review.revision !== entry.revision) return 'Revision changed · open task';
+          return verification(review.checks).label + ' · ' + review.revision.slice(0, 9);
+        };
+
         status[row.id] =
-          row.state !== 'review' || !review
-            ? row.state
-            : review.revision !== entry.revision
-              ? 'Revision changed · open task'
-              : verification(review.checks).label + ' · ' + review.revision.slice(0, 9);
+          checkStatus();
       }
-      update(status);
-      notify('Latest saved results for these revisions. Refresh again if a task is running.');
+      setStates(status);
+      setMessage('Latest saved results for these revisions. Refresh again if a task is running.');
     } catch {
-      notify('Results unavailable. Reopen Linked tasks to refresh your access.');
+      setMessage('Results unavailable. Reopen Linked tasks to refresh your access.');
     } finally {
       setBusy(false);
     }
@@ -66,8 +68,8 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
 
   async function run() {
     setBusy(true);
-    update({});
-    notify('Confirming current reviews…');
+    setStates({});
+    setMessage('Confirming current reviews…');
     try {
       const sessions = await Promise.all(shown.map((id) => api.get(id)));
       if (
@@ -79,7 +81,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
             !available(row, caps).checks,
         )
       ) {
-        notify('A task changed or cannot run checks. Refresh and review your selection.');
+        setMessage('A task changed or cannot run checks. Refresh and review your selection.');
         refresh();
         return;
       }
@@ -104,30 +106,30 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
             entry.sessionId !== shown[index] || (saved.length && entry.requestId !== saved[index].requestId),
         )
       ) {
-        notify('The saved group changed. Review it before continuing.');
+        setMessage('The saved group changed. Review it before continuing.');
         return;
       }
       const pending = pendingChecks(batch, sessions, caps);
-      if (!saved.length && pending.length !== sessions.length) throw Error('Review mismatch');
+      if (!saved.length && pending.length !== sessions.length) throw new Error('Review mismatch');
       const status: Record<string, string> = {};
       for (const row of sessions) status[row.id] = 'Skipped · review changed or unavailable';
       for (const op of pending) status[op.id] = 'Waiting';
-      update({ ...status });
-      notify('Sending checks in pairs…');
+      setStates({ ...status });
+      setMessage('Sending checks in pairs…');
       const results = await runCheckBatch(api, pending);
       pending.forEach((op, i) => {
         status[op.id] = results[i] ? labels[results[i].state] : 'Not sent';
       });
-      update({ ...status });
+      setStates({ ...status });
       const accepted = results.filter((result) => result.state === 'accepted').length;
-      notify(
+      setMessage(
         pending.length
           ? accepted + ' of ' + pending.length + ' requests accepted. Open each task for test results.'
           : 'No unchanged tasks remain to run. Open each task for test results.',
       );
       refresh();
     } catch {
-      notify('Could not confirm the group. Reopen Linked tasks to check the saved requests.');
+      setMessage('Could not confirm the group. Reopen Linked tasks to check the saved requests.');
     } finally {
       setBusy(false);
     }
@@ -136,11 +138,11 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
     setBusy(true);
     try {
       loaded(await api.organization({ version: org.version, action: 'forgetCheckBatch' }));
-      select([]);
-      update({});
-      notify('Group cleared. Running tasks continue.');
+      setIds([]);
+      setStates({});
+      setMessage('Group cleared. Running tasks continue.');
     } catch {
-      notify('Could not clear the group. Reopen Linked tasks to refresh.');
+      setMessage('Could not clear the group. Reopen Linked tasks to refresh.');
     } finally {
       setBusy(false);
     }
@@ -164,7 +166,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
                     checked={ids.includes(row.id)}
                     disabled={busy || (ids.length >= 8 && !ids.includes(row.id))}
                     onChange={(e) =>
-                      select(e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))
+                      setIds(e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))
                     }
                   />
                 )}
@@ -190,7 +192,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
               )}
             </div>
           ) : (
-            <p key={index}>Task outside this filter</p>
+            <p key={shown[index]}>Task outside this filter</p>
           ),
         )}
       </div>
@@ -209,7 +211,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
           </>
         )}
       </div>
-      {message && <p role="status">{message}</p>}
+      {message && <p><output>{message}</output></p>}
     </details>
   );
 }

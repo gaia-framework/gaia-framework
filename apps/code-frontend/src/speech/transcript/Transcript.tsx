@@ -28,23 +28,23 @@ function timestamp(at: string, showDate = false) {
 
 export const Transcript = memo(function Transcript({ id, active, incoming }: Props) {
   const sound = useContext(SpeechContext)!;
-  const [source, update] = useState<TranscriptPage>({ messages: [] });
+  const [source, setSource] = useState<TranscriptPage>({ messages: [] });
   const [refreshed, setRefreshed] = useState(false);
   const [pagesBack, setPagesBack] = useState(0);
   const saved = useMemo(() => transcriptPage(source, pagesBack), [source, pagesBack]);
-  const [cursor, go] = useState<{ before: string } | { after: string }>();
+  const [cursor, setCursor] = useState<{ before: string } | { after: string }>();
   const [loading, setLoading] = useState(false);
-  const [error, warn] = useState(false);
-  const [attempt, retry] = useState(0);
-  const [browsing, browse] = useState(false);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [browsing, setBrowsing] = useState(false);
   const archive = useRef<HTMLDivElement>(null);
   const loaded = useRef<'before' | 'after' | undefined>(undefined);
 
   useEffect(() => {
     if (active) {
       setRefreshed(false);
-      go(undefined);
-      browse(false);
+      setCursor(undefined);
+      setBrowsing(false);
       setPagesBack(0);
     }
   }, [active]);
@@ -61,13 +61,13 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
         if (!controller.signal.aborted) {
           if (cursor) loaded.current = 'before' in cursor ? 'before' : 'after';
           setPagesBack(0);
-          update(page);
+          setSource(page);
           setRefreshed(true);
-          warn(false);
+          setError(false);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) warn(true);
+        if (!controller.signal.aborted) setError(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -124,19 +124,20 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
     if (needsLocalPaging(source)) {
       const edge = next && ('before' in next ? 'before' : 'after');
       loaded.current = edge;
-      setPagesBack((page) => (edge ? page + (edge === 'before' ? 1 : -1) : 0));
+      const step = edge === 'before' ? 1 : -1;
+      setPagesBack((page) => (edge ? page + step : 0));
       return;
     }
-    go(next);
+    setCursor(next);
   }
 
   const warning = error && !active && (
-    <div role="status" className="speech-warning">
+    <output className="speech-warning">
       Couldn’t refresh call history.{' '}
-      <button type="button" disabled={loading} onClick={() => retry((n) => n + 1)}>
+      <button type="button" disabled={loading} onClick={() => setAttempt((n) => n + 1)}>
         Retry
       </button>
-    </div>
+    </output>
   );
   const retryEarlier = browsing && cursor && 'before' in cursor;
 
@@ -151,7 +152,7 @@ export const Transcript = memo(function Transcript({ id, active, incoming }: Pro
           open={browsing}
           onToggle={(event) => {
             const open = event.currentTarget.open;
-            browse(open);
+            setBrowsing(open);
             if (!open) navigate();
           }}
         >
@@ -199,16 +200,16 @@ function CallTranscript({
   lines,
   label,
   preview,
-}: {
+}: Readonly<{
   id: string;
   active?: boolean;
   lines: CallLine[];
   label: string;
   preview?: string;
-}) {
+}>) {
   const sound = useContext(SpeechContext)!;
   const first = lines[0];
-  const [expanded, expand] = useState(active);
+  const [expanded, setExpanded] = useState(active);
   const newest = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
 
@@ -240,7 +241,7 @@ function CallTranscript({
       open={expanded}
       onToggle={(event) => {
         const open = event.currentTarget.open;
-        expand(open);
+        setExpanded(open);
         if (!open && sound.playing && lines.some((line) => line.id === sound.playing)) {
           sound.stop();
         }
@@ -266,6 +267,12 @@ function CallTranscript({
             const content = transcriptText(line);
             const newDay =
               index > 0 && new Date(line.at).toDateString() !== new Date(lines[index - 1].at).toDateString();
+            const speakerLabel = () => {
+              if (line.speaker === 'user') return 'You';
+              if (status) return 'Task status';
+              return 'Voice assistant';
+            };
+
             return (
               <div
                 key={line.id}
@@ -274,7 +281,7 @@ function CallTranscript({
                 data-speaker={status ? 'status' : line.speaker}
               >
                 <span>
-                  {line.speaker === 'user' ? 'You' : status ? 'Task status' : 'Voice assistant'}
+                  {speakerLabel()}
                   {' · '}
                   <time dateTime={line.at}>{timestamp(line.at, !first.callId || newDay)}</time>
                 </span>

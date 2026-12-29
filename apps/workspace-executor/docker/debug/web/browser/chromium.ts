@@ -30,7 +30,7 @@ export async function chromium(receive: (packet: BrowserEvent) => void, closed: 
   const output = child.stdio[4];
   if (!(input instanceof Writable) || !(output instanceof Readable)) {
     child.kill();
-    throw Error('Chromium pipe unavailable');
+    throw new Error('Chromium pipe unavailable');
   }
   const send = input.write.bind(input);
   let next = 0;
@@ -43,11 +43,11 @@ export async function chromium(receive: (packet: BrowserEvent) => void, closed: 
       const id = ++next;
       const timeout = setTimeout(() => {
         pending.delete(id);
-        reject(Error('Browser command timed out'));
+        reject(new Error('Browser command timed out'));
       }, timeoutMs);
       pending.set(id, (message) => {
         clearTimeout(timeout);
-        if (message.error) reject(Error(message.error.message));
+        if (message.error) reject(new Error(message.error.message));
         else resolve(message.result as Result<M>);
       });
       send(JSON.stringify({ id, method, params: params ?? {}, sessionId }) + '\0');
@@ -104,5 +104,5 @@ export async function chromium(receive: (packet: BrowserEvent) => void, closed: 
     }
     await wait(50);
   }
-  throw Error('Chromium sandbox unavailable');
+  throw new Error('Chromium sandbox unavailable');
 }

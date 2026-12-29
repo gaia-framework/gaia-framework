@@ -99,13 +99,10 @@ export class Workspace implements BrowserDriver {
   }
 
   async perform({ op, ...params }: Command) {
-    const frame = await this.send(
-      op === 'read'
-        ? { action: 'capture' }
-        : op === 'click'
-          ? { action: 'click', ...params }
-          : { action: 'browserInput', operation: op, ...params },
-    );
+    const operation = op === 'click'
+      ? { action: 'click', ...params }
+      : { action: 'browserInput', operation: op, ...params };
+    const frame = await this.send(op === 'read' ? { action: 'capture' } : operation);
     requireCode(frame?.screenshot && frame.state === 'running', 'Preview ended. Reopen the saved app.', 410);
     return {
       address: this.entry,

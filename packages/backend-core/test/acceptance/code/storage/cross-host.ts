@@ -113,7 +113,7 @@ if (step === 'degraded') {
       await replica.attach(journal.db);
       if (step === 'seed') {
         assert.ok(link);
-        await replica.write(async () => {
+        await replica.write(() => {
           git(['init', '--quiet', '--bare']);
           const oid = git(['hash-object', '-w', '--stdin'], 'retained edit\n');
           git(['update-ref', 'refs/qa/review', oid]);
@@ -151,7 +151,7 @@ if (step === 'degraded') {
           assert.throws(() => lease.assertActive(), /coordinator unavailable/i);
           let wrote = false;
           await assert.rejects(
-            replica.write(async () => {
+            replica.write(() => {
               wrote = true;
             }),
             /coordinator unavailable/i,
@@ -176,7 +176,7 @@ if (step === 'degraded') {
         assert.equal(plan.id, cluster);
         assert.equal(workflows.receipt('owner', plan.steps[0].operation), 'session');
         if (step === 'resume')
-          await replica.write(async () => {
+          await replica.write(() => {
             assert.equal(plan.steps[1].state, 'waiting');
             plan.steps[0].state = 'passed';
             plan.steps[1].state = 'running';

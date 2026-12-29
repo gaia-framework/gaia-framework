@@ -26,8 +26,8 @@ async function available(api: CodeClient, id: string, path: string) {
   return true;
 }
 
-export function TabDraft({ api, scope, target, id, ready, buffers, restore, working }: Props) {
-  const [message, notify] = useState('');
+export function TabDraft({ api, scope, target, id, ready, buffers, restore, working }: Readonly<Props>) {
+  const [message, setMessage] = useState('');
   const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
   const [held, setHeld] = useState(() => hasTabEdit(sessionStorage, id));
   const changed = buffers.some(modified);
@@ -41,9 +41,9 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
       await stashEdits(sessionStorage, context, buffers);
       setConflicts([]);
       setHeld(true);
-      notify('Copy kept for reloads in this tab until you disconnect.');
+      setMessage('Copy kept for reloads in this tab until you disconnect.');
     } catch {
-      notify('Could not keep this draft in the tab. Copy your changes before reloading.');
+      setMessage('Could not keep this draft in the tab. Copy your changes before reloading.');
     } finally {
       working(false);
     }
@@ -68,9 +68,9 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
       if (saved) summary.push(`${saved} already saved.`);
       if (conflicts.length) summary.push(`${conflicts.length} changed elsewhere.`);
       if (skipped) summary.push(`${skipped} unavailable. The tab copy is intact.`);
-      notify(summary.join(' '));
+      setMessage(summary.join(' '));
     } catch {
-      notify('Could not verify the original files. Your tab draft is still here.');
+      setMessage('Could not verify the original files. Your tab draft is still here.');
     } finally {
       working(false);
     }
@@ -102,13 +102,13 @@ export function TabDraft({ api, scope, target, id, ready, buffers, restore, work
             discardTabEdit(sessionStorage, id);
             setConflicts([]);
             setHeld(false);
-            notify('Tab draft removed.');
+            setMessage('Tab draft removed.');
           }}
         >
           Discard tab draft
         </button>
       )}
-      {message && <small role="status">{message}</small>}
+      {message && <small><output>{message}</output></small>}
     </div>
   );
 }

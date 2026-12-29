@@ -171,17 +171,35 @@ async function listen() {
   }
 }
 
+function allowedOrigin(origin: string) {
+  const site = new URL(origin);
+  if (site.origin !== origin) return false;
+  const https = site.protocol === 'https:';
+  if (!https && !(site.protocol === 'http:' && site.hostname === '127.0.0.1')) return false;
+  if (!(https && config.allowSelectedHttps === true) && !config.origins.includes(origin)) return false;
+  return true;
+}
+
 async function share() {
   const first = await input.next();
   if (first.done) return;
   const { origin, listen: listening, request } = first.value;
   if (listening) return chatClient ? listen() : undefined;
   if (!origin || (request && !chatClient)) return;
-  const site = new URL(origin);
-  if (site.origin !== origin) return;
-  const https = site.protocol === 'https:';
-  if (!https && !(site.protocol === 'http:' && site.hostname === '127.0.0.1')) return;
-  if (!(https && config.allowSelectedHttps === true) && !config.origins.includes(origin)) return;
+  if (!allowedOrigin(origin)) return;
+  return exchange(origin, request);
+}
+
+async function commandReply(command: NonNullable<PollResult['command']>) {
+  send(command);
+  const next = await input.next();
+  if (next.done || next.value.id !== command.id) return;
+  const { frame, rejected } = next.value;
+  if (!frame && rejected !== true) return;
+  return { id: command.id, frame, rejected: rejected === true };
+}
+
+async function exchange(origin: string, request: ClientMessage['request']) {
   let reply;
   let previous;
   let needsEnd = false;
@@ -204,18 +222,15 @@ async function share() {
         send({ controller });
         previous = controller;
       }
-      reply = undefined;
-      if (command) {
-        send(command);
-        const next = await input.next();
-        if (next.done || next.value.id !== command.id) break;
-        reply = { id: command.id, frame: next.value.frame, rejected: next.value.rejected === true };
-        if (!reply.frame && !reply.rejected) break;
-      } else {
+      if (!command) {
         // Keep the stream flowing so closing Chrome ends an idle bridge too.
+        reply = undefined;
         process.stdin.read(0);
         await pause(350);
+        continue;
       }
+      reply = await commandReply(command);
+      if (!reply) break;
     }
   } finally {
     if (needsEnd) {

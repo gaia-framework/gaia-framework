@@ -28,7 +28,7 @@ if (process.argv[2] && process.send) {
   process.exit(3);
 }
 
-if (process.argv.length > 2) throw Error('Run the disposable standalone proof without arguments');
+if (process.argv.length > 2) throw new Error('Run the disposable standalone proof without arguments');
 const dir = mkdtempSync(join(tmpdir(), 'gaia-recovery-'));
 const pw = randomUUID();
 const docker = (...args: string[]) =>
@@ -66,7 +66,7 @@ try {
   await Promise.race([
     once(child, 'message'),
     once(child, 'exit').then(() => {
-      throw Error('primary failed');
+      throw new Error('primary failed');
     }),
   ]);
   await assert.rejects(acquire(dir), /Another Code coordinator/);

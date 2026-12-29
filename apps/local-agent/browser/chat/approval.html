@@ -31,13 +31,13 @@
         <bdi id="origin" dir="ltr"></bdi>
         <bdi id="title" dir="auto"></bdi>
       </div>
-      <p id="explanation" role="status"></p>
-      <div id="choices" aria-labelledby="heading" role="group" hidden>
+      <output id="explanation"></output>
+      <fieldset id="choices" aria-labelledby="heading" hidden>
         <button type="button" data-decision="once">Allow once</button>
         <button type="button" data-decision="site">Allow for this site</button>
         <button type="button" data-decision="all" aria-describedby="scope-note">Allow for all sites</button>
         <button type="button" data-decision="deny">Decline</button>
-      </div>
+      </fieldset>
       <p id="scope-note" hidden>
         Allowing all sites includes future tab lists. Manage saved permissions in extension options.
       </p>

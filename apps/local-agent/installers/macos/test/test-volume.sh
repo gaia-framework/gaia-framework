@@ -15,19 +15,23 @@ mount() {
         absent) return 0 ;;
         delayed) if (( waits >= 2 )); then return 0; fi ;;
         transient) if (( attempts >= 2 )); then return 0; fi ;;
+        stale|busy) : ;;
+        *) echo "Unexpected test scenario: $scenario" >&2; exit 1 ;;
     esac
     echo "/dev/fixture on $point (apfs, local)"
 }
 
 diskutil() {
-    [[ "$1" == eject && "$2" == "$point" && $# == 2 ]] || exit 1
+    local action="$1" volume="$2"
+    [[ "$action" == eject && "$volume" == "$point" && $# == 2 ]] || exit 1
     attempts=$((attempts + 1))
     [[ "$scenario" == delayed || "$scenario" == stale ]] || [[ "$scenario" == transient && $attempts == 2 ]]
 }
 
 sleep() {
+    local delay="$1"
     waits=$((waits + 1))
-    [[ "$1" == "$waits" ]]
+    [[ "$delay" == "$waits" ]]
 }
 
 detach_test_volume "$point"

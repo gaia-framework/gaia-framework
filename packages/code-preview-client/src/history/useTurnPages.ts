@@ -23,7 +23,7 @@ function anchorAt(view: HTMLElement): Anchor | undefined {
 export function useTurnPages(
   api: CodeClient,
   session: CodeSession | undefined,
-  viewport: RefObject<HTMLDivElement | null>,
+  viewport: RefObject<HTMLElement | null>,
 ) {
   const id = session?.id;
   const history = session?.history;
@@ -77,10 +77,11 @@ export function useTurnPages(
     try {
       const from = where === 'earlier' ? Math.max(0, page.historyStart - pageSize) : endOf(page);
       const to = where === 'earlier' ? page.historyStart : Math.min(total, from + pageSize);
+      const position = where === 'earlier' ? { before: to } : { start: from };
       const incoming =
         from >= start
           ? { historyStart: from, history: history.slice(from - start, to - start) }
-          : await api.history(id, where === 'earlier' ? { before: to } : { start: from }, { signal });
+          : await api.history(id, position, { signal });
       if (signal.aborted) return;
       const next = extendWindow(page, incoming, where);
       const view = viewport.current;

@@ -71,27 +71,7 @@ export class GoogleCallTurn {
   receive(content: LiveServerContent) {
     const completed = isGoogleTurnComplete(content, this.waitsForIdle);
     if (content.interrupted) {
-      // The output in this packet belongs to the old reply. Its input can
-      // already be part of the user's next request.
-      this.sink.interrupt();
-      this.interrupted = true;
-      this.waitForReceipt = false;
-      // Gemini can mark the start of a second sentence as an interruption
-      // of its reply. Retain committed task text for the caller's next
-      // caption only. Never keep a decision or an interim hypothesis here.
-      if (
-        !this.awaitingFinal &&
-        !this.interim &&
-        /^(?:gaia[\s,]+)?code(?:[\s,:-]+(?:task|steer|answer)|[.?]\s+answer)\b/i.test(this.input.trim())
-      ) {
-        this.continuation = { expires: Date.now() + 4200, text: this.input.trim() };
-      } else {
-        this.continuation = undefined;
-      }
-      this.clearInput();
-      this.output = '';
-      this.readback = undefined;
-      this.audio = false;
+      this.interruptReply();
     } else {
       this.appendOutput(content.outputTranscription?.text ?? '');
       if (content.modelTurn || content.outputTranscription || content.interactionStatus === 'IN_PROGRESS')
@@ -121,24 +101,52 @@ export class GoogleCallTurn {
     return { responding: this.responding, completed };
   }
 
+  private interruptReply() {
+    // The output in this packet belongs to the old reply. Its input can
+    // already be part of the user's next request.
+    this.sink.interrupt();
+    this.interrupted = true;
+    this.waitForReceipt = false;
+    // Gemini can mark the start of a second sentence as an interruption
+    // of its reply. Retain committed task text for the caller's next
+    // caption only. Never keep a decision or an interim hypothesis here.
+    if (
+      !this.awaitingFinal &&
+      !this.interim &&
+      /^(?:gaia[\s,]+)?code(?:[\s,:-]+(?:task|steer|answer)|[.?]\s+answer)\b/i.test(this.input.trim())
+    ) {
+      this.continuation = { expires: Date.now() + 4200, text: this.input.trim() };
+    } else {
+      this.continuation = undefined;
+    }
+    this.clearInput();
+    this.output = '';
+    this.readback = undefined;
+    this.audio = false;
+  }
+
+  private appendInput(text: string) {
+    if (this.continuation) {
+      if (
+        Date.now() <= this.continuation.expires &&
+        !/^(?:(?:gaia[\s,]+)?code|(?:I\s+)?(?:approve|reject))\b/i.test(text.trim())
+      ) {
+        this.input = this.continuation.text + ' ';
+      }
+      this.continuation = undefined;
+    }
+    this.input += text;
+    if (!this.waitForReceipt && this.isCommand?.(this.input)) {
+      this.waitForReceipt = true;
+      if (this.audio) this.sink.interrupt();
+    }
+    this.interim = false;
+  }
+
   private acceptInput(content: LiveServerContent, boundary: boolean) {
     const caption = content.inputTranscription;
     if (caption?.text) {
-      if (this.continuation) {
-        if (
-          Date.now() <= this.continuation.expires &&
-          !/^(?:(?:gaia[\s,]+)?code|(?:I\s+)?(?:approve|reject))\b/i.test(caption.text.trim())
-        ) {
-          this.input = this.continuation.text + ' ';
-        }
-        this.continuation = undefined;
-      }
-      this.input += caption.text;
-      if (!this.waitForReceipt && this.isCommand?.(this.input)) {
-        this.waitForReceipt = true;
-        if (this.audio) this.sink.interrupt();
-      }
-      this.interim = false;
+      this.appendInput(caption.text);
     }
     if (this.input.length + this.output.length > 64000) throw new Error('Voice transcript too long');
     // Interim text is a replaceable hypothesis. Never pass it to the command gate.

@@ -40,9 +40,9 @@ try {
   const source = {
     root,
     revision: git('write-tree'),
-    files: async () =>
-      Object.keys(files).map((path) => ({ path, mode: '100644', hash: git('rev-parse', ':' + path) })),
-    tree: async () => git('write-tree'),
+    files: () => Promise.resolve(
+      Object.keys(files).map((path) => ({ path, mode: '100644', hash: git('rev-parse', ':' + path) }))),
+    tree: () => Promise.resolve( git('write-tree')),
     gitEnv: process.env,
     dockerEnv: process.env,
   };
@@ -50,10 +50,10 @@ try {
   const pause = async () => {
     for (let i = 0; i < 600; i++) {
       if (snapshot(debug).state === 'paused') return;
-      if (snapshot(debug).state === 'error') throw Error(snapshot(debug).reason);
+      if (snapshot(debug).state === 'error') throw new Error(snapshot(debug).reason);
       await wait(100);
     }
-    throw Error('pause timeout in ' + snapshot(debug).state);
+    throw new Error('pause timeout in ' + snapshot(debug).state);
   };
   await send('start', {
     runtime: release ? 'dotnet-release' : 'dotnet',

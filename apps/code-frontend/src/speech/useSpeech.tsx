@@ -32,19 +32,19 @@ type Options = {
 export function useSpeech(options: Options) {
   const { id, scope, light, api, toggle, logout, selectModel } = options;
   const key = 'code.speech.v1.' + scope;
-  const [panel, show] = useState<'settings' | 'call' | 'call-settings'>();
-  const [workspace, mount] = useState<HTMLDivElement | null>(null);
-  const [reader, mountReader] = useState<HTMLDivElement | null>(null);
-  const [catalog, update] = useState<SpeechOptions>();
-  const [pending, loading] = useState(false);
-  const [saved, edit] = useState<Preferences>({});
-  const [error, warn] = useState('');
-  const [playing, play] = useState<string>();
-  const [failed, fail] = useState<string>();
+  const [panel, setPanel] = useState<'settings' | 'call' | 'call-settings'>();
+  const [workspace, setWorkspace] = useState<HTMLDivElement | null>(null);
+  const [reader, setReader] = useState<HTMLDivElement | null>(null);
+  const [catalog, setCatalog] = useState<SpeechOptions>();
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState<Preferences>({});
+  const [error, setError] = useState('');
+  const [playing, setPlaying] = useState<string>();
+  const [failed, setFailed] = useState<string>();
   const modal = useRef<HTMLDialogElement>(null);
   const [player] = useState(() => new Playback());
   const generation = useRef(0);
-  const [incoming, receive] = useState<CallLine[]>([]);
+  const [incoming, setIncoming] = useState<CallLine[]>([]);
   const target = useRef(id);
   const opened = panel === 'call' || panel === 'call-settings';
   const settingsVisible = panel === 'settings' || panel === 'call-settings';
@@ -55,35 +55,35 @@ export function useSpeech(options: Options) {
   useEffect(() => {
     if (target.current !== id) {
       target.current = id;
-      receive([]);
-      if (opened) show(undefined);
+      setIncoming([]);
+      if (opened) setPanel(undefined);
     }
   }, [id, opened]);
 
   const stop = useCallback(() => {
     generation.current++;
     player.stop();
-    play(undefined);
-    fail(undefined);
+    setPlaying(undefined);
+    setFailed(undefined);
   }, [player]);
 
   useEffect(() => {
     if (!scope) return;
     const abort = new AbortController();
-    loading(true);
+    setPending(true);
     void api.speech
       .options(abort.signal)
       .then((data) => {
         if (abort.signal.aborted) return;
-        update(data);
-        edit(preferences(key, data));
-        warn('');
+        setCatalog(data);
+        setSaved(preferences(key, data));
+        setError('');
       })
       .catch(() => {
-        if (!abort.signal.aborted) warn('Speech is unavailable on this server.');
+        if (!abort.signal.aborted) setError('Speech is unavailable on this server.');
       })
       .finally(() => {
-        if (!abort.signal.aborted) loading(false);
+        if (!abort.signal.aborted) setPending(false);
       });
     return () => abort.abort();
   }, [api, key, scope]);
@@ -101,12 +101,12 @@ export function useSpeech(options: Options) {
   }, [id, stop]);
 
   function save(next: Preferences) {
-    edit(next);
+    setSaved(next);
     try {
       savePreferences(key, next);
-      warn('');
+      setError('');
     } catch {
-      warn('These preferences will last until the page closes.');
+      setError('These preferences will last until the page closes.');
     }
   }
 
@@ -122,14 +122,14 @@ export function useSpeech(options: Options) {
         stop();
         if (item === playing) return;
         const version = generation.current;
-        play(item);
+        setPlaying(item);
         void player
           .play((part, signal) => load(signal, part))
           .catch(() => {
-            if (generation.current === version) fail(item);
+            if (generation.current === version) setFailed(item);
           })
           .finally(() => {
-            if (generation.current === version) play(undefined);
+            if (generation.current === version) setPlaying(undefined);
           });
       },
     }),
@@ -138,19 +138,19 @@ export function useSpeech(options: Options) {
 
   function finish() {
     stop();
-    show(undefined);
+    setPanel(undefined);
     if (opened) options.refreshTask();
   }
 
   function closeSettings() {
-    show(panel === 'call-settings' ? 'call' : undefined);
+    setPanel(panel === 'call-settings' ? 'call' : undefined);
   }
 
   return {
     sound,
     inCall: opened,
-    mount,
-    mountReader,
+    mount: setWorkspace,
+    mountReader: setReader,
     transcript:
       opened || (id && canLoadCallHistory(catalog)) ? (
         <Transcript
@@ -177,14 +177,14 @@ export function useSpeech(options: Options) {
           options.follow(task);
         }}
         line={(line) => {
-          receive((previous) => [...previous.slice(-79), line]);
+          setIncoming((previous) => [...previous.slice(-79), line]);
           // Task receipts include saved replies and skips, even after the run has finished.
           if (line.kind === 'status') options.refreshTask();
         }}
         finish={finish}
         settings={() => {
           stop();
-          show('call-settings');
+          setPanel('call-settings');
         }}
       />
     ),
@@ -197,7 +197,7 @@ export function useSpeech(options: Options) {
         disabled={opened}
         onClick={() => {
           stop();
-          show('settings');
+          setPanel('settings');
         }}
       >
         <FiSettings />
@@ -213,9 +213,9 @@ export function useSpeech(options: Options) {
           disabled={options.disabled}
           onClick={() => {
             stop();
-            receive([]);
+            setIncoming([]);
             options.showLatest();
-            show('call');
+            setPanel('call');
           }}
         >
           <FiHeadphones />
@@ -237,11 +237,7 @@ export function useSpeech(options: Options) {
             <FiX />
           </button>
         </div>
-        {error && (
-          <p role="status" className="speech-warning">
-            {error}
-          </p>
-        )}
+        {error && <output className="speech-warning">{error}</output>}
         <SpeechSettings
           catalog={catalog}
           preferences={saved}

@@ -80,16 +80,9 @@ async function captureFrame(channel: Channel, active: () => boolean, resizable: 
     try {
       const frame = await channel.request('capture');
       if (!active()) throw browserFailure('browser_disconnected');
-      const { jpeg, page } = frame;
-      if (typeof jpeg !== 'string' || !jpeg || jpeg.length >= 500000 || !/^[a-zA-Z0-9+/=]+$/.test(jpeg)) {
-        break;
-      }
-      return {
-        jpeg,
-        ...(Array.isArray(frame.elements) ? { elements: elements(frame.elements) } : {}),
-        page: typeof page === 'string' ? page.slice(0, 512) : '',
-        viewport: resizable ? browserViewport(frame) : undefined,
-      };
+      const capture = parseCapture(frame, resizable);
+      if (!capture) break;
+      return capture;
     } catch (error) {
       if (!active()) throw browserFailure('browser_disconnected');
       if (attempt || !(error instanceof AdapterDeclined)) break;
@@ -98,4 +91,17 @@ async function captureFrame(channel: Channel, active: () => boolean, resizable: 
   }
 
   throw browserFailure('browser_capture_unavailable');
+}
+
+function parseCapture(frame: Record<string, unknown>, resizable: boolean) {
+  const { jpeg, page } = frame;
+  if (typeof jpeg !== 'string' || !jpeg || jpeg.length >= 500000 || !/^[a-zA-Z0-9+/=]+$/.test(jpeg)) {
+    return undefined;
+  }
+  return {
+    jpeg,
+    ...(Array.isArray(frame.elements) ? { elements: elements(frame.elements) } : {}),
+    page: typeof page === 'string' ? page.slice(0, 512) : '',
+    viewport: resizable ? browserViewport(frame) : undefined,
+  };
 }

@@ -86,7 +86,8 @@ h2 {
   letter-spacing: -0.016em;
 }
 
-p {
+p,
+output {
   color: var(--muted);
 }
 
@@ -172,13 +173,13 @@ p {
 .notice,
 .caption,
 .guide p,
-[role='status'] {
+output {
   font-size: 0.875rem;
 }
 
 .caption,
 .identity,
-[role='status']:not(:empty) {
+output:not(:empty) {
   margin-top: 10px;
 }
 
@@ -198,6 +199,17 @@ code {
 .identity code {
   font-size: 0.8125rem;
   margin-block: 10px;
+}
+
+output {
+  display: block;
+}
+
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
 }
 
 .format {

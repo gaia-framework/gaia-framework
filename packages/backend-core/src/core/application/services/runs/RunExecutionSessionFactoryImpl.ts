@@ -156,13 +156,15 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         assertMatchingBinding(state?.externalProviderBinding, binding);
         externalProviderBinding = binding;
 
-        if (resuming) {
-          if (checkpoint?.durableExecution && !state?.binding) throw new RunRecoveryRequiredError();
-          return messages;
-        }
-
-        // Native adapters restore their own encrypted input at the model boundary.
-        if (state?.workingContext && !state.canonicalProviderInput) return messages;
+        const reuseMessages = () => {
+          if (resuming) {
+            if (checkpoint?.durableExecution && !state?.binding) throw new RunRecoveryRequiredError();
+            return true;
+          }
+          // Native adapters restore their own encrypted input at the model boundary.
+          return state?.workingContext && !state.canonicalProviderInput;
+        };
+        if (reuseMessages()) return messages;
         const sameBoundary = state?.checkpointId === checkpoint?.id
           && state?.inputBoundary?.checkpointId === inputBoundary?.checkpointId
           && state?.inputBoundary?.fingerprint === inputBoundary?.fingerprint;
@@ -236,24 +238,29 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         if (!state.canonicalProviderInput) assertMatchingBinding(state.binding, binding);
 
         let candidate = input;
+        const shouldRestore = () => {
+          const sameBoundary = canonicalBoundary
+            ? state.inputBoundary?.checkpointId === canonicalBoundary.checkpointId
+            && state.inputBoundary.fingerprint === canonicalBoundary.fingerprint
+            : !state.inputBoundary && state.checkpointId === active?.id;
+
+          if (firstRequest && state.inputBoundary && !canonicalBoundary && !active) throw new RunRecoveryRequiredError();
+          return firstRequest && !state.canonicalProviderInput && sameBoundary;
+        };
         const canonicalBoundary = firstRequest ? inputBoundary : undefined;
-        const sameBoundary = canonicalBoundary
-          ? state.inputBoundary?.checkpointId === canonicalBoundary.checkpointId
-          && state.inputBoundary.fingerprint === canonicalBoundary.fingerprint
-          : !state.inputBoundary && state.checkpointId === active?.id;
-
-        if (firstRequest && state.inputBoundary && !canonicalBoundary && !active) throw new RunRecoveryRequiredError();
-
-        if (firstRequest && state.workingContext && !state.canonicalProviderInput && sameBoundary) {
+        if (shouldRestore() && state.workingContext) {
           candidate = await this.restoreContext<T>(state.workingContext, authority.runId, userId, binding);
         }
 
         // Built-ins have a known wire format. External adapters must encode opaque
         // native inputs themselves after their canonical prepareExternalTurn.
-        const steer = steering && (!binding.provider.startsWith('external:') || adapter?.steeringUserMessage)
-          ? await steering.read<T>(binding.provider, state.steeringSequence ?? 0, active,
-            adapter?.steeringUserMessage?.bind(adapter))
-          : undefined;
+        const readSteering = async () => {
+          return steering && (!binding.provider.startsWith('external:') || adapter?.steeringUserMessage)
+            ? await steering.read<T>(binding.provider, state.steeringSequence ?? 0, active,
+              adapter?.steeringUserMessage?.bind(adapter))
+            : undefined;
+        };
+        const steer = await readSteering();
         // Never commit a new delivery cursor in the pre-compaction recovery
         // snapshot. A retry must read the same batch if preparation fails.
         const needsInitial = (!state.workingContext && !state.binding) || state.canonicalProviderInput;
@@ -264,7 +271,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         candidate = projected.items;
 
         let initialItems: RunApprovalJsonValue[] | undefined;
-        if (needsInitial) {
+        const persistInitial = async () => {
           // Even the first compaction can fail transiently. Preserve its exact input
           // before contacting the provider so an authorized resume has a checkpoint.
           const initial = await this.protectContext(candidate, authority.runId, userId, binding, signal);
@@ -283,7 +290,8 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           }, authority, initial.stored));
           if (this.repository.confirmUnchanged) initialItems = structuredClone(initial.stored);
           if (steer) candidate = [...candidate, steer.message];
-        }
+        };
+        if (needsInitial) await persistInitial();
 
         const mediaPrepared = mediaContext && adapter ? await mediaContext.prepare(candidate, adapter, {
           protect: template => this.protector.protect({
@@ -321,18 +329,21 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           contextCountingSkips: (state.contextCountingSkips ?? 0) + Number(prepared.countingSkipped !== undefined),
           appliedMediaReads: mediaPrepared?.appliedReads ?? state.appliedMediaReads,
         };
-        if (initialItems && this.repository.confirmUnchanged && isDeepStrictEqual(next, state)
-          && isDeepStrictEqual(prepared.items, initialItems)) {
-          await time('confirmUnchanged', () => this.repository.confirmUnchanged!(authority, state.revision));
-        } else {
-          await time('savePrepared', async () => {
-            const { stored, protectedInput } = await this.protectContext(prepared.items, authority.runId, userId, binding, signal);
-            if (steer) signal.throwIfAborted();
-            return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
-          });
-        }
-        if (steer) await steer.acknowledge();
-        if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
+        const persistPrepared = async () => {
+          if (initialItems && this.repository.confirmUnchanged && isDeepStrictEqual(next, state)
+            && isDeepStrictEqual(prepared.items, initialItems)) {
+            await time('confirmUnchanged', () => this.repository.confirmUnchanged!(authority, state.revision));
+          } else {
+            await time('savePrepared', async () => {
+              const { stored, protectedInput } = await this.protectContext(prepared.items, authority.runId, userId, binding, signal);
+              if (steer) signal.throwIfAborted();
+              return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
+            });
+          }
+          if (steer) await steer.acknowledge();
+          if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
+        };
+        await persistPrepared();
         await reportBudget(prepared, adapter);
         recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));
 

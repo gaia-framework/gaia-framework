@@ -498,11 +498,8 @@ export class GoogleLiveConnection implements VoiceProviderConnection {
   private fail(reason: string, recoverable = false, transportLost = false): void {
     if (this.finished) return;
     if (!this.closing) {
-      const stage = this.connected
-        ? 'interaction_stream'
-        : this.id
-          ? 'interaction_resume'
-          : 'interaction_create';
+      const initialStage = this.id ? 'interaction_resume' : 'interaction_create';
+      const stage = this.connected ? 'interaction_stream' : initialStage;
       this.receive({
         diagnostic: { stage },
         type: 'error',

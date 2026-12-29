@@ -18,8 +18,8 @@ const pem = process.env.LAB_GOOGLE_PEM;
 const expected = process.env.LAB_SHA;
 const directory = process.env.LAB_ROOT;
 if (!process.send || !directory || !disk || !['disk-a', 'disk-b'].includes(disk))
-  throw Error('Use replicated-storage.ts --with-api');
-if (!tls && (!pg || !secret)) throw Error('Missing lab coordinator or replica key.');
+  throw new Error('Use replicated-storage.ts --with-api');
+if (!tls && (!pg || !secret)) throw new Error('Missing lab coordinator or replica key.');
 const identity = process.env.LAB_IDENTITY === 'replicated' && pg ? new URL(pg) : undefined;
 await mkdir(directory, { recursive: true });
 const base = (tls ? 'https://api.gaia.test:' : 'http://127.0.0.1:') + process.env.LAB_PORT;
@@ -132,7 +132,7 @@ if (pem) {
   const { CertificateFormat } = await import('google-auth-library/build/src/auth/oauth2client.js');
   const { OAuth2Client } = await import('google-auth-library');
   const { audience } = await import('../identity/federated-session.ts');
-  OAuth2Client.prototype.getFederatedSignonCertsAsync = async () => ({
+  OAuth2Client.prototype.getFederatedSignonCertsAsync = () => Promise.resolve({
     certs: { qa: pem },
     format: CertificateFormat.PEM,
   });
@@ -191,7 +191,7 @@ else {
   await writeFile(filename, JSON.stringify(current));
 }
 if (process.env.NODE_ENV !== 'production' || process.env.GAIA_ENV !== 'production')
-  throw Error('production mode required');
+  throw new Error('production mode required');
 console.log('Loading');
 const { createGaiaBackend } = await import('../../../../build/src/index.js');
 const { registerCode } = await import('../../../../build/src/infrastructure/code/registerCode.js');
@@ -201,7 +201,7 @@ const code = process.argv.includes('--without-code') ? undefined : await registe
 const server = await backend.start();
 const users = getActiveContainer().get<UserAppService>(Symbol.for('UserAppService'));
 const owner = (await users.findByRole('owner'))?.[0];
-if (!owner) throw Error('Lab owner was not created.');
+if (!owner) throw new Error('Lab owner was not created.');
 target.users = [owner.id];
 routines.push({ id: 'verify-docs', targetId: 'example', kind: 'checks', name: 'Verify repository' });
 if (monitor) {

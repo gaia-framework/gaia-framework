@@ -119,25 +119,20 @@ export class CodeSpeech {
     if (!id) return;
     const records = call.takeRecordings();
     if (!records.length) return;
-    await this.host.write(async () => {
+    await this.host.write(() => {
       this.host.read(call.owner, id);
       this.archive.save(call.owner, id, records);
     });
   }
 
-  async handle({ owner, device, path, req, res, recheck, verify }: RequestContext) {
+  async handle(context: RequestContext) {
+    const { owner, path, req, recheck } = context;
     const body = req.body ?? {};
     const get = path === '/speech' || path === '/voice/history';
     requireCode(req.method === (get ? 'GET' : 'POST'), 'Unsupported method', 405);
     const config = this.host.config();
     if (config.speech !== true) {
-      this.disconnect(device);
-      if (path === '/speech') {
-        const account = await speechServices().users.findByUserId(owner);
-        await recheck();
-        return { account: account?.name?.trim() || account?.email, historyEnabled: false, calls: [], tts: [] };
-      }
-      throw new CodeError(404, 'Code speech is disabled on this server.');
+      return this.speechDisabled(context);
     }
     if (path === '/speech') {
       const result = await this.options(owner);
@@ -146,51 +141,9 @@ export class CodeSpeech {
         permittedProvider(config.speechProviders, entry.provider);
       return { ...result, historyEnabled: true, tts: result.tts.filter(allowed), calls: result.calls.filter(allowed) };
     }
-    if (path === '/voice/exchange' || path === '/voice/stop') {
-      const call = this.calls.get(device);
-      requireCode(
-        call && call.id === body.id && call.owner === owner,
-        'Call ended. Start another call.',
-        410,
-      );
-      if (call.provider && !permittedProvider(config.speechProviders, call.provider)) {
-        this.disconnect(device);
-        throw new CodeError(403, 'Voice provider disabled.');
-      }
-      if (call.task) this.host.read(owner, call.task);
-      if (path === '/voice/stop') {
-        this.disconnect(device);
-        await this.save(call);
-        return { closed: true };
-      }
-      try {
-        const active = async () => {
-          await recheck();
-          requireCode(this.calls.get(device) === call && !call.closed, 'Call ended.', 410);
-        };
-        return await call.exchangeOnce(body, async () => {
-          await call.update(
-            active,
-            // A queued turn keeps the paired device verifier. Capturing active()
-            // here would revoke the job and retain call audio after hang-up.
-            verify,
-            (id) => this.host.read(owner, id),
-          );
-          await this.save(call);
-        });
-      } catch (error) {
-        if (!(error instanceof CodeError) && this.calls.get(device) === call) this.disconnect(device);
-        throw error;
-      }
-    }
+    if (path === '/voice/exchange' || path === '/voice/stop') return this.exchange(context, config);
 
-    const newTask =
-      path === '/voice/start' && body.delegate === true && body.newTask && typeof body.newTask === 'object'
-        ? voiceTarget(this.host, owner, body.newTask)
-        : undefined;
-    requireCode(!newTask || body.sessionId == null);
-    const id = newTask ? undefined : field(get ? req.query.sessionId : body.sessionId, 128);
-    const task = id ? this.host.read(owner, id) : undefined;
+    const { id, task, newTask } = this.speechTarget(context);
     if (path !== '/voice/start') {
       requireCode(task && id);
       if (path === '/voice/history') return this.archive.history(owner, id, req.query);
@@ -210,38 +163,113 @@ export class CodeSpeech {
 
     if (path === '/speech/read') {
       requireCode(task && id);
-      requireCode(Number.isSafeInteger(body.turn) && body.turn >= 0);
-      const answer = this.host.journal.turns.at(task, body.turn)?.summary;
-      requireCode(answer, 'This reply is not available.', 404);
-      const parts = speechParts(answer);
-      const part = body.part ?? 0;
-      requireCode(
-        Number.isSafeInteger(part) && part >= 0 && part < parts.length,
-        'Speech segment unavailable.',
-      );
-      requireCode(!this.activeReads.has(device), 'Wait for the current speech request to finish.', 429);
-      this.activeReads.add(device);
-      const controller = new AbortController();
-      const cancel = () => controller.abort();
-      res.once('close', cancel);
-      try {
-        validateChoice((await this.options(owner)).tts, selection);
-        await recheck();
-        const result = await synthesize(owner, parts[part], selection, controller.signal);
-        await recheck();
-        requireCode(
-          this.host.journal.turns.at(this.host.read(owner, id), body.turn)?.summary === answer,
-          'This answer changed.',
-          409,
-        );
-        return { ...result, parts: parts.length };
-      } finally {
-        res.off('close', cancel);
-        this.activeReads.delete(device);
-      }
+      return this.readTurn(context, task, id, selection);
     }
 
     requireCode(path === '/voice/start');
+    return this.startCall(context, selection, id, task, newTask);
+  }
+
+  private speechTarget({ path, owner, req }: RequestContext) {
+    const body = req.body ?? {};
+    const newTask =
+      path === '/voice/start' && body.delegate === true && body.newTask && typeof body.newTask === 'object'
+        ? voiceTarget(this.host, owner, body.newTask)
+        : undefined;
+    requireCode(!newTask || body.sessionId == null);
+    const requestedId = path === '/voice/history' ? req.query.sessionId : body.sessionId;
+    const id = newTask ? undefined : field(requestedId, 128);
+    const task = id ? this.host.read(owner, id) : undefined;
+    return { id, task, newTask };
+  }
+
+  private async speechDisabled({ device, path, owner, recheck }: RequestContext) {
+    this.disconnect(device);
+    if (path === '/speech') {
+      const account = await speechServices().users.findByUserId(owner);
+      await recheck();
+      return { account: account?.name?.trim() || account?.email, historyEnabled: false, calls: [], tts: [] };
+    }
+    throw new CodeError(404, 'Code speech is disabled on this server.');
+  }
+
+  private async exchange(context: RequestContext, config: ReturnType<CodeHost['config']>) {
+    const { owner, device, path, req, recheck, verify } = context;
+    const body = req.body ?? {};
+    const call = this.calls.get(device);
+    requireCode(
+      call && call.id === body.id && call.owner === owner,
+      'Call ended. Start another call.',
+      410,
+    );
+    if (call.provider && !permittedProvider(config.speechProviders, call.provider)) {
+      this.disconnect(device);
+      throw new CodeError(403, 'Voice provider disabled.');
+    }
+    if (call.task) this.host.read(owner, call.task);
+    if (path === '/voice/stop') {
+      this.disconnect(device);
+      await this.save(call);
+      return { closed: true };
+    }
+    try {
+      const active = async () => {
+        await recheck();
+        requireCode(this.calls.get(device) === call && !call.closed, 'Call ended.', 410);
+      };
+      return await call.exchangeOnce(body, async () => {
+        await call.update(
+          active,
+          // A queued turn keeps the paired device verifier. Capturing active()
+          // here would revoke the job and retain call audio after hang-up.
+          verify,
+          (id) => this.host.read(owner, id),
+        );
+        await this.save(call);
+      });
+    } catch (error) {
+      if (!(error instanceof CodeError) && this.calls.get(device) === call) this.disconnect(device);
+      throw error;
+    }
+  }
+
+  private async readTurn(context: RequestContext, task: Task, id: string, selection: { provider: string; model: string; voice: string }) {
+    const { owner, device, req, res, recheck } = context;
+    const body = req.body ?? {};
+    requireCode(Number.isSafeInteger(body.turn) && body.turn >= 0);
+    const answer = this.host.journal.turns.at(task, body.turn)?.summary;
+    requireCode(answer, 'This reply is not available.', 404);
+    const parts = speechParts(answer);
+    const part = body.part ?? 0;
+    requireCode(
+      Number.isSafeInteger(part) && part >= 0 && part < parts.length,
+      'Speech segment unavailable.',
+    );
+    requireCode(!this.activeReads.has(device), 'Wait for the current speech request to finish.', 429);
+    this.activeReads.add(device);
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+    try {
+      validateChoice((await this.options(owner)).tts, selection);
+      await recheck();
+      const result = await synthesize(owner, parts[part], selection, controller.signal);
+      await recheck();
+      requireCode(
+        this.host.journal.turns.at(this.host.read(owner, id), body.turn)?.summary === answer,
+        'This answer changed.',
+        409,
+      );
+      return { ...result, parts: parts.length };
+    } finally {
+      res.off('close', cancel);
+      this.activeReads.delete(device);
+    }
+  }
+
+  private async startCall(context: RequestContext, selection: { provider: string; model: string; voice: string }, id?: string, task?: Task, newTask?: ReturnType<typeof voiceTarget>) {
+    const { owner, device, req, verify, recheck } = context;
+    const body = req.body ?? {};
     const services = speechServices();
     const models = services.catalog.list();
     validateChoice(callOptions(models), selection);

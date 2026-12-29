@@ -84,17 +84,7 @@ export async function waitForCodeRun(
       signal.throwIfAborted();
       failures = 0;
       if (run?.status === 'completed') return;
-      if (run?.status === 'failed' && run.errorCode === 'team_decision_required') {
-        throw new RunPausedError(
-          'The lead did not finish reviewing the team’s work. Check agent activity and any changes before retrying.',
-        );
-      }
-      if (run?.statusDetail === 'waiting_for_recovery' || run?.statusDetail === 'waiting_for_budget') {
-        throw new RunPausedError();
-      }
-      if (!run || ['failed', 'timeout', 'interrupted', 'cancelled'].includes(run.status)) {
-        throw new Error('Model run failed');
-      }
+      checkRunState(run);
     } catch (error) {
       if (!transient(error)) throw error;
       wait = Math.min(15000, 500 * 2 ** Math.min(5, ++failures));
@@ -104,5 +94,19 @@ export async function waitForCodeRun(
       throw new RunPausedError('The run reached its configured time limit. Review the task before retrying.');
     }
     await delay(Math.min(wait, left), undefined, { signal });
+  }
+}
+
+function checkRunState(run: Pick<Run, 'status' | 'statusDetail' | 'errorCode'> | null) {
+  if (run?.status === 'failed' && run.errorCode === 'team_decision_required') {
+    throw new RunPausedError(
+      'The lead did not finish reviewing the team’s work. Check agent activity and any changes before retrying.',
+    );
+  }
+  if (run?.statusDetail === 'waiting_for_recovery' || run?.statusDetail === 'waiting_for_budget') {
+    throw new RunPausedError();
+  }
+  if (!run || ['failed', 'timeout', 'interrupted', 'cancelled'].includes(run.status)) {
+    throw new Error('Model run failed');
   }
 }

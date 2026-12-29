@@ -83,28 +83,38 @@ export class RunActivity {
     this.received.add(event.sequence);
     const at = new Date(event.createdAt).toISOString();
     if (context) {
-      // A newer start or skip can arrive live before replay supplies the preceding
-      // success. Keep that success on the timeline without hiding an active attempt.
-      if (event.type === 'run.context.compacted') {
-        // Never retain a pre-compaction percentage while awaiting a new count.
-        if (event.sequence > this.lastUsage && this.activity) {
-          this.lastUsage = event.sequence;
-          this.activity.context = undefined;
-        }
-        if (event.sequence > this.latestSuccess) {
-          this.latestSuccess = event.sequence;
-          this.previous = { state: 'compacted', at };
-          if (this.contextSkipped) task.compaction = this.previous;
-        }
-        addActivity(this.activity, 'compaction', 'Context automatically compacted', at, event.sequence);
-        if (event.sequence < this.lastContext) return true;
-      }
-      if (event.sequence <= this.lastContext) return false;
-      this.lastContext = event.sequence;
-      this.contextSkipped = event.type === 'run.context.skipped';
-      task.compaction = event.type === 'run.context.compacting' ? { state: 'compacting', at } : this.previous;
-      return true;
+      return this.receiveContext(event, at);
     }
+    return this.receiveMessage(event, at);
+  }
+
+  private receiveContext(event: RunEvent, at: string) {
+    const task = this.task;
+    // A newer start or skip can arrive live before replay supplies the preceding
+    // success. Keep that success on the timeline without hiding an active attempt.
+    if (event.type === 'run.context.compacted') {
+      // Never retain a pre-compaction percentage while awaiting a new count.
+      if (event.sequence > this.lastUsage && this.activity) {
+        this.lastUsage = event.sequence;
+        this.activity.context = undefined;
+      }
+      if (event.sequence > this.latestSuccess) {
+        this.latestSuccess = event.sequence;
+        this.previous = { state: 'compacted', at };
+        if (this.contextSkipped) task.compaction = this.previous;
+      }
+      addActivity(this.activity, 'compaction', 'Context automatically compacted', at, event.sequence);
+      if (event.sequence < this.lastContext) return true;
+    }
+    if (event.sequence <= this.lastContext) return false;
+    this.lastContext = event.sequence;
+    this.contextSkipped = event.type === 'run.context.skipped';
+    task.compaction = event.type === 'run.context.compacting' ? { state: 'compacting', at } : this.previous;
+    return true;
+  }
+
+  private receiveMessage(event: RunEvent, at: string) {
+    const task = this.task;
     const payload = fields(event.payload);
     if (event.type === 'message.reasoning_text.done') {
       // The Responses adapter emits completed user-facing summaries. Other adapters may

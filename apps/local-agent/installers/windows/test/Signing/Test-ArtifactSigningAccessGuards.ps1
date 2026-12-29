@@ -103,7 +103,7 @@ $fixtureUser = @{ type = 'servicePrincipal'; name = [guid]::NewGuid().ToString()
 Assert-RejectedIdentity
 $fixtureUser.name = $options.ReleaseClientId.ToString()
 $result = & $probe @options -RequireReady
-if (!$result.ReleaseIdentityVerified -or $null -ne $result.EndpointMatches) {
+if (-not $result.ReleaseIdentityVerified -or $null -ne $result.EndpointMatches) {
     throw 'Release profile checks must distinguish the configured endpoint from Azure account discovery.'
 }
 $certificate.includePostalCode = $true

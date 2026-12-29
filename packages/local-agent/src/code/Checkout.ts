@@ -306,17 +306,7 @@ export class Checkout {
       }
       files.push({ status, path, previous });
       if (diff.length < 60000) {
-        const paths = previous ? [previous, path] : [path];
-        const patch = await this.git([
-          'diff',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--find-renames',
-          base,
-          revision,
-          '--',
-          ...paths,
-        ]);
+        const patch = await this.filePatch(base, revision, path, previous);
         if (!patch || patch.includes('Binary files ')) truncated = true;
         diff += patch;
       } else truncated = true;
@@ -331,39 +321,24 @@ export class Checkout {
     };
   }
 
+  private filePatch(base: string, revision: string, path: string, previous?: string) {
+    const paths = previous ? [previous, path] : [path];
+    return this.git([
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--find-renames',
+      base,
+      revision,
+      '--',
+      ...paths,
+    ]);
+  }
+
   async dispatch(op: string, args: any[], signal?: AbortSignal) {
     const t = this.task;
     try {
-      if (op === 'inspect') {
-        guard(t.branch === this.grant.branch);
-        const source = this.grant.repository;
-        await verify(source);
-        const base = (
-          await git(source, ['rev-parse', '--verify', 'refs/heads/' + this.grant.branch + '^{commit}'])
-        ).trim();
-        const changes = (
-          await git(source, [
-            '--no-optional-locks',
-            'status',
-            '--porcelain=v1',
-            '--no-renames',
-            '-z',
-            '--untracked-files=normal',
-          ])
-        )
-          .split('\0')
-          .filter(Boolean);
-        guard(valid(base));
-        return {
-          base,
-          changed: changes.length,
-          paths: changes
-            .map((line) => line.slice(3))
-            .filter(allowedPath)
-            .slice(0, 12),
-          check: !!this.grant.check,
-        };
-      }
+      if (op === 'inspect') return await this.inspectRepository();
       const bound = await this.attach(op === 'clone');
       if (op === 'clone') return bound;
       if (op === 'location') return { directory: this.root };
@@ -406,70 +381,113 @@ export class Checkout {
           this.ensure,
         );
       }
-      const staged = (await this.git(['write-tree'])).trim();
-      switch (op) {
-        case 'verify':
-          return true;
-        case 'committed':
-          return await this.compare(t.base!, head, []);
-        case 'uncommitted':
-          return await this.compare(head, revision, []);
-        case 'unstaged':
-          return await this.compare(staged, revision, []);
-        case 'staged':
-          return await this.compare(head, staged, []);
-        case 'stageHunk': {
-          const [name, undo, selection] = args;
-          guard(allowedPath(name) && typeof undo === 'boolean' && typeof selection === 'string');
-          const changes = await this.compare(undo ? head : staged, undo ? staged : revision, []);
-          const patch = stagePatch(changes, name, selection);
-          await this.ensure();
-          guard((await this.git(['write-tree'])).trim() === staged);
-          await git(
-            this.root,
-            ['apply', '--cached', '--whitespace=nowarn', ...(undo ? ['--reverse'] : []), '-'],
-            undefined,
-            patch,
-          );
-          return (await this.git(['write-tree'])).trim();
-        }
-        case 'stage': {
-          const [name, undo] = args;
-          guard(allowedPath(name));
-          const change = (await this.compare(undo ? head : staged, undo ? staged : revision, [])).files.find(
-            (e) => e.path === name,
-          );
-          guard(change);
-          await this.ensure();
-          await this.git([
-            'restore',
-            '--staged',
-            '--source=' + (undo ? head : revision),
-            '--',
-            ...(change.previous ? [change.previous] : []),
-            name,
-          ]);
-          return (await this.git(['write-tree'])).trim();
-        }
-        case 'preview':
-          return await this.compare(revision, t.checkpoint!, []);
-        case 'commit': {
-          const message = args[0];
-          guard(typeof message === 'string' && message.length <= 500);
-          const old = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
-          guard(old !== revision && (old === staged || staged === revision));
-          const sha = (await this.git(['commit-tree', revision, '-p', head, '-m', message])).trim();
-          await this.ensure();
-          guard(valid(sha) && revision === (await this.tree()));
-          await this.git(['update-ref', 'refs/heads/' + this.branch, sha, head]);
-          if (staged !== revision) await this.git(['read-tree', revision]);
-          return sha;
-        }
-        default:
-          guard(false);
-      }
+      return await this.dispatchReview(op, args, head, revision);
     } finally {
       await rm(this.index, { force: true });
     }
+  }
+
+  private async inspectRepository() {
+    const t = this.task;
+    guard(t.branch === this.grant.branch);
+    const source = this.grant.repository;
+    await verify(source);
+    const base = (
+      await git(source, ['rev-parse', '--verify', 'refs/heads/' + this.grant.branch + '^{commit}'])
+    ).trim();
+    const changes = (
+      await git(source, [
+        '--no-optional-locks',
+        'status',
+        '--porcelain=v1',
+        '--no-renames',
+        '-z',
+        '--untracked-files=normal',
+      ])
+    )
+      .split('\0')
+      .filter(Boolean);
+    guard(valid(base));
+    return {
+      base,
+      changed: changes.length,
+      paths: changes
+        .map((line) => line.slice(3))
+        .filter(allowedPath)
+        .slice(0, 12),
+      check: !!this.grant.check,
+    };
+  }
+
+  private async dispatchReview(op: string, args: unknown[], head: string, revision: string) {
+    const t = this.task;
+    const staged = (await this.git(['write-tree'])).trim();
+    switch (op) {
+      case 'verify':
+        return true;
+      case 'committed':
+        return await this.compare(t.base!, head, []);
+      case 'uncommitted':
+        return await this.compare(head, revision, []);
+      case 'unstaged':
+        return await this.compare(staged, revision, []);
+      case 'staged':
+        return await this.compare(head, staged, []);
+      case 'stageHunk':
+        return this.stageHunk(args, head, revision, staged);
+      case 'stage':
+        return this.stageFile(args, head, revision);
+      case 'preview':
+        return await this.compare(revision, t.checkpoint!, []);
+      case 'commit': {
+        const message = args[0];
+        guard(typeof message === 'string' && message.length <= 500);
+        const old = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
+        guard(old !== revision && (old === staged || staged === revision));
+        const sha = (await this.git(['commit-tree', revision, '-p', head, '-m', message])).trim();
+        await this.ensure();
+        guard(valid(sha) && revision === (await this.tree()));
+        await this.git(['update-ref', 'refs/heads/' + this.branch, sha, head]);
+        if (staged !== revision) await this.git(['read-tree', revision]);
+        return sha;
+      }
+      default:
+        guard(false);
+    }
+  }
+
+  private async stageHunk(args: unknown[], head: string, revision: string, staged: string) {
+    const [name, undo, selection] = args;
+    guard(typeof name === 'string' && allowedPath(name) && typeof undo === 'boolean' && typeof selection === 'string');
+    const changes = await this.compare(undo ? head : staged, undo ? staged : revision, []);
+    const patch = stagePatch(changes, name, selection);
+    await this.ensure();
+    guard((await this.git(['write-tree'])).trim() === staged);
+    await git(
+      this.root,
+      ['apply', '--cached', '--whitespace=nowarn', ...(undo ? ['--reverse'] : []), '-'],
+      undefined,
+      patch,
+    );
+    return (await this.git(['write-tree'])).trim();
+  }
+
+  private async stageFile(args: unknown[], head: string, revision: string) {
+    const [name, undo] = args;
+    guard(typeof name === 'string' && allowedPath(name));
+    const change = (await this.compare(undo ? head : staged, undo ? staged : revision, [])).files.find(
+      (e) => e.path === name,
+    );
+    guard(change);
+    await this.ensure();
+    await this.git([
+      'restore',
+      '--staged',
+      '--source=' + (undo ? head : revision),
+      '--',
+      ...(change.previous ? [change.previous] : []),
+      name,
+    ]);
+    return (await this.git(['write-tree'])).trim();
   }
 }

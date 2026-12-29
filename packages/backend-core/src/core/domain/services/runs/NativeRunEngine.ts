@@ -475,9 +475,12 @@ export class NativeRunEngine implements RunEngine {
         refreshed = await restoreMemoryRange(this.memory,input.memoryContextRange,refreshed,input.userId,input.contextScope,
           !!executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation);
       }
-      const instructions = executionRequest.teamDecision
-        ? [refreshed, joinObservation, teamDecisionNotice].filter(Boolean).join('\n\n')
-        : joinObservation ? `${refreshed}\n\n${joinObservation}` : refreshed;
+      let instructions = refreshed;
+      if (executionRequest.teamDecision) {
+        instructions = [refreshed, joinObservation, teamDecisionNotice].filter(Boolean).join('\n\n');
+      } else if (joinObservation) {
+        instructions += '\n\n' + joinObservation;
+      }
 
       if (recoveringVoiceRun)
         await this.assertVoiceRunCanRestart(input, !!executionRequest.approvalResumeCheckpoint);

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FiChevronsDown,
   FiChevronsUp,
@@ -46,7 +47,7 @@ const labels = {
 
 type Options = typeof defaults;
 
-function Text({ line, words }: { line: DiffLine; words: boolean }) {
+function Text({ line, words }: Readonly<{ line: DiffLine; words: boolean }>) {
   if (!words || !line.partner || line.text.length > 4096 || line.partner.length > 4096)
     return <>{line.text}</>;
   const [before, change, after] = changedWords(line.text, line.partner);
@@ -64,13 +65,13 @@ export function Lines({
   options,
   comment,
   region,
-}: {
+}: Readonly<{
   file: Patch;
   options: Options;
   comment?: (n: number) => void;
   region?: { label: string; select: (header: string) => void };
-}) {
-  function heading(text: string) {
+}>) {
+  function heading(text: string): ReactNode {
     const range = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(text)?.[0];
     if (!region || !range) return text;
     return (
@@ -114,36 +115,35 @@ export function Lines({
       </div>
     );
   }
+  const lineKey = occurrenceKeys();
   const single = file.status === 'A' || file.status === 'D';
   if (!single && options.split && file.lines.length)
     return (
-      <div
+      <section
         className={'source-lines split' + (wrap ? ' wrap' : '')}
         tabIndex={wrap ? undefined : 0}
-        role="group"
         aria-label={'Side by side changes in ' + file.path}
       >
         <div className="split-grid">
-          {alignLines(file.lines).map(({ before, after, header }, index) =>
+          {alignLines(file.lines).map(({ before, after, header }) =>
             header !== undefined ? (
-              <div key={index} className="hunk">
+              <div key={lineKey(header)} className="hunk">
                 {heading(header)}
               </div>
             ) : (
-              <div className="pair-lines" key={index}>
+              <div className="pair-lines" key={lineKey([before?.old, after?.next].join(':'))}>
                 {cell(before, true)}
                 {cell(after)}
               </div>
             ),
           )}
         </div>
-      </div>
+      </section>
     );
   return (
-    <div
+    <section
       className={'source-lines' + (single ? ' single-gutter' : '') + (wrap ? ' wrap' : '')}
       tabIndex={wrap ? undefined : 0}
-      role="group"
       aria-label={'Changes in ' + file.path}
     >
       {!file.lines.length && (
@@ -153,41 +153,55 @@ export function Lines({
             : 'Preview omitted. Review the complete file before committing.'}
         </p>
       )}
-      {file.lines.map((line, i) => {
+      {file.lines.map((line) => {
         if (line.kind === 'hunk' || line.kind === 'note')
           return (
-            <div key={i} className="hunk">
+            <div key={lineKey(line.text)} className="hunk">
               {heading(line.text)}
             </div>
           );
         if (hidden(line)) return null;
-        return (
-          <div key={i} className={'line ' + line.kind}>
-            {file.status !== 'A' && <span>{line.old}</span>}
-            {file.status === 'D' ? null : comment && line.next ? (
+        const lineControl = () => {
+          if (file.status === 'D') return null;
+          if (comment && line.next) {
+            return (
               <button title={'Comment on line ' + line.next} onClick={() => comment(line.next!)}>
                 {line.next}
                 <FiMessageSquare />
               </button>
-            ) : (
-              <span>{line.next}</span>
-            )}
-            <span className="marker">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}</span>
+            );
+          }
+          return (
+            <span>{line.next}</span>
+          );
+        };
+
+        const linePrefix = () => {
+          if (line.kind === 'add') return '+';
+          if (line.kind === 'del') return '−';
+          return '';
+        };
+
+        return (
+          <div key={lineKey([line.kind, line.old, line.next].join(':'))} className={'line ' + line.kind}>
+            {file.status !== 'A' && <span>{line.old}</span>}
+            {lineControl()}
+            <span className="marker">{linePrefix()}</span>
             <code>
               <Text line={line} words={words} />
             </code>
           </div>
         );
       })}
-    </div>
+    </section>
   );
 }
 
-export function FileChanges({ file }: { file: Patch }) {
+export function FileChanges({ file }: Readonly<{ file: Patch }>) {
   return <Lines file={file} options={defaults} />;
 }
 
-export function Stats({ files }: { files: Patch[] }) {
+export function Stats({ files }: Readonly<{ files: Patch[] }>) {
   return (
     <span className="counts">
       <b>+{files.reduce((n, f) => n + f.added, 0)}</b> <b>−{files.reduce((n, f) => n + f.removed, 0)}</b>
@@ -195,8 +209,8 @@ export function Stats({ files }: { files: Patch[] }) {
   );
 }
 
-function FileTree({ files, jump }: { files: Patch[]; jump: (file: Patch) => void }) {
-  const [search, filter] = useState('');
+function FileTree({ files, jump }: Readonly<{ files: Patch[]; jump: (file: Patch) => void }>) {
+  const [search, setSearch] = useState('');
   const groups = new Map<string, Patch[]>();
   for (const f of files.filter((f) => f.path.toLowerCase().includes(search.toLowerCase()))) {
     const group = f.path.substring(0, f.path.lastIndexOf('/')) || 'Repository';
@@ -211,7 +225,7 @@ function FileTree({ files, jump }: { files: Patch[]; jump: (file: Patch) => void
         aria-label="Filter changed files"
         placeholder="Filter files"
         value={search}
-        onChange={(e) => filter(e.target.value)}
+        onChange={(e) => setSearch(e.target.value)}
       />
       {Array.from(groups, ([name, items]) => (
         <details key={name} open>
@@ -259,14 +273,14 @@ export function Changes({
   stage,
   comment,
   hunks,
-}: Props) {
-  const [selection, choose] = useState<Scope | 'range'>('branch'),
-    [tree, toggle] = useState(false),
-    [settings, setOptions] = useState<Options>(defaults),
-    [menu, show] = useState(false);
-  const [expanded, expand] = useState<Set<string>>(),
-    [revision, reload] = useState(0);
-  const review = useRef<HTMLDivElement>(null);
+}: Readonly<Props>) {
+  const [selection, setSelection] = useState<Scope | 'range'>('branch'),
+    [tree, setTree] = useState(false),
+    [settings, setSettings] = useState<Options>(defaults),
+    [menu, setMenu] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(),
+    [revision, setRevision] = useState(0);
+  const review = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const position = useRef({ top: 0, left: 0 });
   useLayoutEffect(() => {
@@ -279,7 +293,7 @@ export function Changes({
   useEffect(() => {
     if (tree) review.current?.querySelector<HTMLInputElement>('.changed-tree input')?.focus();
   }, [tree]);
-  const [result, set] = useState<{ key: string; data?: CodeEvidence; error?: string }>();
+  const [result, setResult] = useState<{ key: string; data?: CodeEvidence; error?: string }>();
   const revisions = [
     ...new Set(
       [
@@ -309,11 +323,11 @@ export function Changes({
       : api.compare(session.id, scope, c.signal)
     )
       .then((data) => {
-        if (!c.signal.aborted) set({ key, data });
+        if (!c.signal.aborted) setResult({ key, data });
       })
       .catch((error) => {
         if (!c.signal.aborted)
-          set({
+          setResult({
             key,
             error:
               error.status === 404
@@ -335,40 +349,52 @@ export function Changes({
     const next = new Set(files.filter(isOpen).map((x) => x.path));
     if (value) next.add(f.path);
     else next.delete(f.path);
-    expand(next);
+    setExpanded(next);
   }
   function jump(f: Patch) {
     change(f, true);
     const sidebar = review.current?.querySelector('.changed-tree');
-    if (sidebar && getComputedStyle(sidebar).position === 'absolute') toggle(false);
+    if (sidebar && getComputedStyle(sidebar).position === 'absolute') setTree(false);
     requestAnimationFrame(() => {
       const patch = document.getElementById('patch-' + files.indexOf(f));
       patch?.scrollIntoView({ block: 'start' });
       patch?.querySelector<HTMLButtonElement>('.file-toggle')?.focus({ preventScroll: true });
     });
   }
+  useEffect(() => {
+    const root = review.current;
+    if (!root || (!menu && !tree)) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      const inTree = tree && (
+        event.target === treeButton.current ||
+        (event.target instanceof Element && event.target.closest('.changed-tree'))
+      );
+      if (menu && !inTree) {
+        event.stopPropagation();
+        setMenu(false);
+        settingsButton.current?.focus();
+      } else if (tree) {
+        event.stopPropagation();
+        setTree(false);
+        treeButton.current?.focus();
+      }
+    }
+    root.addEventListener('keydown', dismiss);
+    return () => root.removeEventListener('keydown', dismiss);
+  }, [menu, tree]);
+
+  const checkHint = () => {
+    if (session.state !== 'review') return 'Waiting for a review snapshot…';
+    if (compare && !evidence) return current?.error || 'Comparing…';
+    return 'No changes in this view.';
+  };
+
   return (
-    <div
+    <section
       className="review"
-      role="group"
       aria-label="Review changes"
       ref={review}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        const inTree = tree && (
-          event.target === treeButton.current ||
-          (event.target instanceof Element && event.target.closest('.changed-tree'))
-        );
-        if (menu && !inTree) {
-          event.stopPropagation();
-          show(false);
-          settingsButton.current?.focus();
-        } else if (tree) {
-          event.stopPropagation();
-          toggle(false);
-          treeButton.current?.focus();
-        }
-      }}
     >
       {scope === 'range' && (
         <div className="diff-tools">
@@ -412,8 +438,8 @@ export function Changes({
             aria-label="Compare changes"
             value={scope}
             onChange={(e) => {
-              choose(e.target.value as Scope | 'range');
-              expand(undefined);
+              setSelection(e.target.value as Scope | 'range');
+              setExpanded(undefined);
             }}
           >
             {ranges && revisions.length >= 2 && <option value="range">Revision range</option>}
@@ -431,7 +457,7 @@ export function Changes({
         <button
           title="Refresh changes"
           onClick={() => {
-            reload((n) => n + 1);
+            setRevision((n) => n + 1);
             refresh();
           }}
         >
@@ -440,18 +466,18 @@ export function Changes({
         <button
           disabled={!files.length}
           title={all ? 'Collapse all diffs' : 'Expand all diffs'}
-          onClick={() => expand(new Set(all ? [] : files.map((f) => f.path)))}
+          onClick={() => setExpanded(new Set(all ? [] : files.map((f) => f.path)))}
         >
           {all ? <FiChevronsUp /> : <FiChevronsDown />}
         </button>
-        <button ref={settingsButton} title="Diff settings" aria-expanded={menu} onClick={() => show(!menu)}>
+        <button ref={settingsButton} title="Diff settings" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <FiMoreHorizontal />
         </button>
         <button
           ref={treeButton}
           title={tree ? 'Hide files' : 'Show files'}
           aria-expanded={tree}
-          onClick={() => toggle(!tree)}
+          onClick={() => setTree(!tree)}
         >
           <FiSidebar />
         </button>
@@ -468,7 +494,7 @@ export function Changes({
               <input
                 type="checkbox"
                 checked={settings[k]}
-                onChange={() => setOptions({ ...settings, [k]: !settings[k] })}
+                onChange={() => setSettings({ ...settings, [k]: !settings[k] })}
               />
               {labels[k]}
             </label>
@@ -476,12 +502,12 @@ export function Changes({
         </div>
       )}
       {evidence?.truncated && (
-        <p role="status">Partial preview · Totals only include displayed patch data.</p>
+        <p><output>Partial preview · Totals only include displayed patch data.</output></p>
       )}
       {(settings.imports || settings.whitespace) && (
         <button
           className="reset-filter"
-          onClick={() => setOptions({ ...settings, imports: false, whitespace: false })}
+          onClick={() => setSettings({ ...settings, imports: false, whitespace: false })}
         >
           Lines filtered · Show all
         </button>
@@ -497,13 +523,7 @@ export function Changes({
           }}
         >
           {!files.length && (
-            <p role="status">
-              {session.state !== 'review'
-                ? 'Waiting for a review snapshot…'
-                : compare && !evidence
-                  ? current?.error || 'Comparing…'
-                  : 'No changes in this view.'}
-            </p>
+            <p><output>{checkHint()}</output></p>
           )}
           {visible &&
             files.map((file, i) => {
@@ -590,6 +610,6 @@ export function Changes({
         </div>
         {tree && <FileTree files={files} jump={jump} />}
       </div>
-    </div>
+    </section>
   );
 }

@@ -10,15 +10,15 @@ export default function Console({
   initial,
   report,
   interrupted,
-}: {
+}: Readonly<{
   api: CodeClient;
   id: string;
   initial: ShellOutput;
   report: (t: ShellOutput) => void;
   interrupted: () => void;
-}) {
+}>) {
   const node = useRef<HTMLDivElement>(null);
-  const [error, warn] = useState('');
+  const [error, setError] = useState('');
   // A resumed shell can include a large debugger capture and scrollback.
   // The terminal only needs the lease identity and the first sequence.
   const start = useRef({ id: initial.id, sequence: initial.sequence });
@@ -52,7 +52,13 @@ export default function Console({
     async function sync() {
       if (!active || reading || document.hidden) return;
       reading = true;
-      const op = keys ? 'keys' : resize ? 'resize' : 'read';
+      const inputOperation = () => {
+        if (keys) return 'keys';
+        if (resize) return 'resize';
+        return 'read';
+      };
+
+      const op = inputOperation();
       const chunk = keys.slice(0, 2048);
       keys = keys.slice(chunk.length);
       if (op === 'resize') resize = false;
@@ -72,7 +78,7 @@ export default function Console({
           op === 'read' ? controller.signal : undefined,
         );
         if (!active) return;
-        if (t.offset === undefined || t.data === undefined) throw Error('No terminal stream');
+        if (t.offset === undefined || t.data === undefined) throw new Error('No terminal stream');
         if (offset && t.offset - offset !== t.data.length) terminal.reset();
         if (t.data) terminal.write(t.data);
         offset = t.offset;
@@ -96,7 +102,7 @@ export default function Console({
     terminal.onData((data) => {
       if (!active) return;
       if (keys.length + data.length > 8192) {
-        warn('Input too long. Paste smaller sections.');
+        setError('Input too long. Paste smaller sections.');
         return;
       }
       keys += data;

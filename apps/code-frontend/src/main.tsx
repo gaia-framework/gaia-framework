@@ -1,4 +1,4 @@
-import { scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { occurrenceKeys, scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RevisionNotes } from './components/review/RevisionNotes';
@@ -44,10 +44,11 @@ function CheckOutput({ evidence }: { evidence: CodeEvidence }) {
   ));
 }
 
-function Changes({ review }: { review: CodeEvidence }) {
+function Changes({ review }: Readonly<{ review: CodeEvidence }>) {
   const [copy, setCopy] = useState('');
   const lines = review.diff.split('\n');
   const first = lines.findIndex((line) => line.startsWith('@@'));
+  const lineKey = occurrenceKeys();
   let oldLine = 0,
     newLine = 0;
   async function copyPatch() {
@@ -68,17 +69,24 @@ function Changes({ review }: { review: CodeEvidence }) {
         <button className="icon" title="Copy patch" aria-label="Copy patch" onClick={copyPatch}>
           {copy === 'Copied' ? <FiCheck /> : <FiCopy />}
         </button>
-        <span role="status">{copy}</span>
+        <output>{copy}</output>
       </div>
       {review.truncated && <p>Partial diff</p>}
       <div className="diff" ref={scrollRegion} aria-label="Changes to calendar.js">
-        {lines.slice(Math.max(0, first)).map((line, i) => {
+        {lines.slice(Math.max(0, first)).map((line) => {
           const header = line.startsWith('@@');
           const plus = line.startsWith('+'),
             minus = line.startsWith('-');
-          const row = header ? 'hunk' : plus ? 'add' : minus ? 'remove' : '';
+          const rowClass = () => {
+            if (header) return 'hunk';
+            if (plus) return 'add';
+            if (minus) return 'remove';
+            return '';
+          };
+
+          const row = rowClass();
           return (
-            <div className={row} key={i}>
+            <div className={row} key={lineKey([row, oldLine, newLine, line].join(':'))}>
               <span>{header || plus ? '' : ++oldLine}</span>
               <span>{header || minus ? '' : ++newLine}</span>
               <code>{line}</code>
@@ -93,7 +101,7 @@ function Changes({ review }: { review: CodeEvidence }) {
   );
 }
 
-function Counts({ review }: { review: CodeEvidence }) {
+function Counts({ review }: Readonly<{ review: CodeEvidence }>) {
   const lines = review.diff.split('\n');
   return (
     <span className="counts">
@@ -105,7 +113,11 @@ function Counts({ review }: { review: CodeEvidence }) {
 
 type Pane = 'Changes' | 'Checks' | 'Notes';
 
-const panes: Pane[] = ['Changes', 'Checks', 'Notes'];
+const panes = [
+  { name: 'Changes', Icon: FiFileText },
+  { name: 'Checks', Icon: FiTerminal },
+  { name: 'Notes', Icon: FiMessageSquare },
+] as const;
 
 function exportReview(session: CodeSession) {
   if (session.state !== 'review' || !session.review) return;
@@ -207,13 +219,14 @@ function Workbench() {
     !review.truncated &&
     review.checks.length > 0 &&
     review.checks.every((check) => check.status === 'passed');
-  const phase = busy
-    ? 'Running checks'
-    : session?.state === 'blocked'
-      ? 'The run outcome is unknown. Further changes are paused.'
-      : review
-        ? 'Review the check output'
-        : 'Checking status';
+  const taskPhase = () => {
+    if (busy) return 'Running checks';
+    if (session?.state === 'blocked') return 'The run outcome is unknown. Further changes are paused.';
+    if (review) return 'Review the check output';
+    return 'Checking status';
+  };
+
+  const phase = taskPhase();
   const status = (
     <span className={busy ? 'spin' : 'muted'}>
       {busy ? <FiRefreshCw /> : session && <FiXCircle />}
@@ -347,9 +360,9 @@ function Workbench() {
                   </div>
                 )}
                 {!passed && (
-                  <div className="result" role="status">
+                  <output className="result">
                     {status}
-                  </div>
+                  </output>
                 )}
                 {passed && (
                   <p className="muted">
@@ -378,9 +391,9 @@ function Workbench() {
       {panel && (
         <section className="right" aria-label="Review">
           <header>
-            {panes.map((name, i) => (
+            {panes.map(({ name, Icon }) => (
               <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
-                {[<FiFileText />, <FiTerminal />, <FiMessageSquare />][i]}
+                <Icon />
                 {name}
               </button>
             ))}
@@ -397,7 +410,7 @@ function Workbench() {
               )}
             </>
           ) : (
-            <p role="status">{phase}</p>
+            <p><output>{phase}</output></p>
           )}
         </section>
       )}

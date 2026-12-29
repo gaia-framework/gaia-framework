@@ -2,6 +2,12 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ContextUsage } from '../CodeClient';
 import './context-meter.css';
 
+function percentLabel(inputTokens: number, usableTokens: number) {
+  const percent = Math.round((100 * inputTokens) / usableTokens);
+  if (inputTokens > 0 && percent === 0) return '<1';
+  return percent === 100 && inputTokens < usableTokens ? '>99' : String(percent);
+}
+
 export function contextLabel(usage?: ContextUsage) {
   if (!usage) return;
   const { inputTokens, windowTokens, reservedOutputTokens, usableTokens, accuracy } = usage;
@@ -16,9 +22,7 @@ export function contextLabel(usage?: ContextUsage) {
     !Number.isFinite(Date.parse(usage.at))
   )
     return;
-  const percent = Math.round((100 * inputTokens) / usableTokens);
-  const shown =
-    inputTokens > 0 && percent === 0 ? '<1' : percent === 100 && inputTokens < usableTokens ? '>99' : percent;
+  const shown = percentLabel(inputTokens, usableTokens);
   return {
     text: (accuracy === 'estimated' ? 'About ' : '') + shown + '% used',
     tokens: inputTokens.toLocaleString() + ' / ' + usableTokens.toLocaleString() + ' input tokens',
@@ -35,12 +39,12 @@ function ContextDetails({
   usage,
   label,
   heading,
-}: {
+}: Readonly<{
   usage: ContextUsage;
   heading: string;
   label: NonNullable<ReturnType<typeof contextLabel>>;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
+}>) {
+  const panel = useRef<HTMLDialogElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const title = useId();
   const panelId = useId();
@@ -103,10 +107,9 @@ function ContextDetails({
           />
         </svg>
       </button>
-      <div
+      <dialog
         id={panelId}
         popover="auto"
-        role="dialog"
         ref={panel}
         aria-labelledby={title}
         onToggle={(event) => setOpen(event.newState === 'open')}
@@ -136,7 +139,7 @@ function ContextDetails({
           {new Date(usage.at).toLocaleTimeString()}. Includes instructions, tools and any compaction
           allowance. Excludes unsent edits.
         </small>
-      </div>
+      </dialog>
     </span>
   );
 }

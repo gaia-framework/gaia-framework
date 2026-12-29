@@ -186,7 +186,7 @@ export class VoiceSession {
     this.outgoing = undefined;
     const frames = text ? [] : this.frames.splice(0, 5);
     const pcm = frames.length
-      ? btoa(frames.map((frame) => String.fromCharCode(...new Uint8Array(frame.buffer))).join(''))
+      ? btoa(frames.map((frame) => String.fromCodePoint(...new Uint8Array(frame.buffer))).join(''))
       : undefined;
     const frame = { id, sequence: this.sequence, pcm, text };
     const input = this.generation;
@@ -199,20 +199,7 @@ export class VoiceSession {
         () => this.generation === input,
       );
       if (this.closed) return;
-      this.sequence++;
-      if (result.sessionId) this.observer.task(result.sessionId);
-      for (const event of result.events) {
-        if (event.type === 'audio') this.play(event.pcm);
-        else if (event.type === 'interrupted') this.interrupt();
-        else if (event.type === 'transcript') this.observer.line(event);
-        else if (event.type === 'error') return this.finishPlayback(event.message);
-      }
-      if (result.closed) return this.finishPlayback('The voice connection ended. Reconnect to continue.');
-      if (result.ready && !this.ready) {
-        this.ready = true;
-        this.observer.connected();
-      }
-      this.clock = window.setTimeout(() => void this.exchange(id), this.frames.length ? 0 : frameTime);
+      this.acceptFrame(id, result);
     } catch {
       if (this.closed) return;
       this.finishPlayback(
@@ -221,6 +208,23 @@ export class VoiceSession {
           : 'Voice connection lost. Check the task before repeating a command.',
       );
     }
+  }
+
+  private acceptFrame(id: string, result: Awaited<ReturnType<CodeSpeechClient['exchange']>>) {
+    this.sequence++;
+    if (result.sessionId) this.observer.task(result.sessionId);
+    for (const event of result.events) {
+      if (event.type === 'audio') this.play(event.pcm);
+      else if (event.type === 'interrupted') this.interrupt();
+      else if (event.type === 'transcript') this.observer.line(event);
+      else if (event.type === 'error') return this.finishPlayback(event.message);
+    }
+    if (result.closed) return this.finishPlayback('The voice connection ended. Reconnect to continue.');
+    if (result.ready && !this.ready) {
+      this.ready = true;
+      this.observer.connected();
+    }
+    this.clock = window.setTimeout(() => void this.exchange(id), this.frames.length ? 0 : frameTime);
   }
 
   // A server close can share a batch with the last words. Release capture

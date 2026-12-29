@@ -42,7 +42,7 @@ export function SessionAccess({
   busy,
   active,
   revoke,
-}: Props) {
+}: Readonly<Props>) {
   const [saving, setSaving] = useState(false);
   const enabled = value.autoApprove || value.debugging !== 'off';
   const label = [value.autoApprove && 'Auto', value.debugging !== 'off' && 'Debug']
@@ -63,7 +63,7 @@ export function SessionAccess({
       {tools.length > 0 && (
         <>
           <div className="code-choice-heading">Tool approvals</div>
-          <div className="code-effort-list session-options" role="group" aria-label="Tool approvals">
+          <fieldset className="code-effort-list session-options" aria-label="Tool approvals">
             {[false, true].map((autoApprove) => (
               <button
                 type="button"
@@ -75,7 +75,7 @@ export function SessionAccess({
                 {autoApprove ? 'Auto for session' : 'Ask when required'}
               </button>
             ))}
-          </div>
+          </fieldset>
           <div className="code-effort-hint">
             Auto covers these server-approved actions for this session and its queue.
             <ul className="session-tool-list">
@@ -92,7 +92,7 @@ export function SessionAccess({
       {debug && (
         <>
           <div className="code-choice-heading">Isolated debugger</div>
-          <div className="code-effort-list" role="group" aria-label="Isolated debugger">
+          <fieldset className="code-effort-list" aria-label="Isolated debugger">
             {(['off', 'turn', 'session'] as const).map(
               (debugging) =>
                 (debugging !== 'session' || supportsSessions) && (
@@ -107,7 +107,7 @@ export function SessionAccess({
                   </button>
                 ),
             )}
-          </div>
+          </fieldset>
           <div className="code-effort-hint">
             Allows the model to see variables, output and page text. Captures stay in this review.
           </div>

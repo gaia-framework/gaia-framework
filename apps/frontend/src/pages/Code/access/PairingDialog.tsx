@@ -5,7 +5,7 @@ import { config } from '../../../config/config';
 
 type Pairing = { code: string; expiresAt: string };
 
-function CopyButton({ label, value }: { label: string; value: string }) {
+function CopyButton({ label, value }: Readonly<{ label: string; value: string }>) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
   useEffect(() => {
     if (status === 'idle') return;
@@ -28,15 +28,15 @@ function CopyButton({ label, value }: { label: string; value: string }) {
         {status === 'copied' ? <FiCheck /> : <FiCopy />}
         {status === 'copied' ? 'Copied' : 'Copy'}
       </Button>
-      <span role="status" className={status === 'manual' ? 'small w-100' : 'visually-hidden'}>
+      <output className={status === 'manual' ? 'small w-100' : 'visually-hidden'}>
         {status === 'copied' && `Copied ${label}.`}
         {status === 'manual' && 'Select the field and copy manually.'}
-      </span>
+      </output>
     </>
   );
 }
 
-export function PairingDialog({ pair, close }: { pair: Pairing; close: () => void }) {
+export function PairingDialog({ pair, close }: Readonly<{ pair: Pairing; close: () => void }>) {
   const endpoint = new URL(config.apiBaseUrl + config.apiBasePath, window.location.origin).href;
   const [visible, setVisible] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -69,9 +69,9 @@ export function PairingDialog({ pair, close }: { pair: Pairing; close: () => voi
       </Modal.Header>
       <Modal.Body>
         {expired ? (
-          <p role="status">
+          <output className="d-block mb-3">
             This code has expired. Close this window and select Pair GAIA Code to get a new one.
-          </p>
+          </output>
         ) : (
           <>
             <p>Open GAIA Code on your device and enter the server address and pairing code.</p>

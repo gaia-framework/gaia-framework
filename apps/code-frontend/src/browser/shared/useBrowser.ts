@@ -34,10 +34,10 @@ const fault = (status?: number) => {
 };
 
 export function useBrowser(api: CodeClient, task: string) {
-  const [targets, available] = useState<BrowserTarget[]>();
-  const [session, show] = useState<SharedBrowserView>();
-  const [error, report] = useState('');
-  const [busy, mark] = useState('');
+  const [targets, setTargets] = useState<BrowserTarget[]>();
+  const [session, setSession] = useState<SharedBrowserView>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
   const enqueue = useRef<(cmd: BrowserPacket) => boolean>(() => false);
 
   useEffect(() => {
@@ -47,14 +47,32 @@ export function useBrowser(api: CodeClient, task: string) {
     let halted = false;
     let timer: ReturnType<typeof setTimeout>;
     const queue: BrowserPacket[] = [];
-    available(undefined);
-    show(undefined);
-    report('');
+    setTargets(undefined);
+    setSession(undefined);
+    setError('');
 
     function schedule() {
       clearTimeout(timer);
       if (abort.signal.aborted || pending || halted || !frame || document.hidden) return;
       timer = setTimeout(() => enqueue.current({ op: 'read' }), 1400);
+    }
+
+    function handleFailure(cmd: BrowserPacket, status?: number) {
+      const stop = queue.find((item) => item.op === 'close');
+      queue.length = 0;
+      if (stop) queue.push(stop);
+      halted = true;
+      setError(fault(status));
+      if (status === 401 || status === 403) {
+        setTargets(undefined);
+      } else if (status === 404 || status === 410 || (status === 409 && cmd.op === 'open')) {
+        const stale = frame?.targetId ?? cmd.targetId;
+        setTargets((items) => forgetShare(items, stale));
+      }
+      if ([401, 403, 404, 410].includes(status ?? 0)) {
+        frame = undefined;
+        setSession(undefined);
+      }
     }
 
     async function drain() {
@@ -63,74 +81,59 @@ export function useBrowser(api: CodeClient, task: string) {
       if (!cmd) return schedule();
       if (cmd.id && cmd.op !== 'close' && (cmd.id !== frame?.id || cmd.version !== frame.version)) {
         queue.length = 0;
-        mark('');
-        report(fault(409));
+        setBusy('');
+        setError(fault(409));
         halted = true;
         return;
       }
       pending = cmd.op;
-      if (cmd.op !== 'read') mark(cmd.op);
+      if (cmd.op !== 'read') setBusy(cmd.op);
       try {
         const result = await api.browser(task, cmd, abort.signal);
         if (abort.signal.aborted) return;
         if ('targets' in result) {
-          available(result.targets);
+          setTargets(result.targets);
           frame = result.session;
         } else if ('closed' in result) {
           const used = frame?.targetId;
-          available((items) => forgetShare(items, used));
+          setTargets((items) => forgetShare(items, used));
           frame = undefined;
           queue.length = 0;
         } else {
           frame = result;
         }
         halted = false;
-        report('');
-        show(frame);
+        setError('');
+        setSession(frame);
       } catch (err) {
         if (abort.signal.aborted) return;
-        const stop = queue.find((item) => item.op === 'close');
-        queue.length = 0;
-        if (stop) queue.push(stop);
-        halted = true;
-        const status = (err as { status?: number }).status;
-        report(fault(status));
-        if (status === 401 || status === 403) {
-          available(undefined);
-        } else if (status === 404 || status === 410 || (status === 409 && cmd.op === 'open')) {
-          const stale = frame?.targetId ?? cmd.targetId;
-          available((items) => forgetShare(items, stale));
-        }
-        if ([401, 403, 404, 410].includes(status ?? 0)) {
-          frame = undefined;
-          show(undefined);
-        }
+        handleFailure(cmd, (err as { status?: number }).status);
       } finally {
         pending = '';
         if (!abort.signal.aborted) {
-          if (!queue.length) mark('');
+          if (!queue.length) setBusy('');
           void drain();
         }
       }
+    }
+
+    function canBuffer(cmd: BrowserPacket) {
+      const last = queue.at(-1)?.op ?? pending;
+      return queue.length < 12 && (!last || last === 'read' || (buffered.has(last) && buffered.has(cmd.op)));
     }
 
     enqueue.current = (cmd) => {
       if (abort.signal.aborted || pending === 'close' || queue[0]?.op === 'close') return false;
       if (cmd.op === 'list') halted = false;
       else if (halted && cmd.op !== 'close') return false;
-      if (priority.has(cmd.op)) {
-        queue.length = 0;
-      } else {
-        const last = queue.at(-1)?.op ?? pending;
-        if (last && last !== 'read' && !(buffered.has(last) && buffered.has(cmd.op))) return false;
-        if (queue.length >= 12) return false;
-      }
+      if (priority.has(cmd.op)) queue.length = 0;
+      else if (!canBuffer(cmd)) return false;
       if (!['list', 'open'].includes(cmd.op)) {
         if (!frame || (cmd.op !== 'read' && !frame.actions.includes(cmd.op))) return false;
         cmd = { ...cmd, id: frame.id, version: frame.version };
       }
       clearTimeout(timer);
-      if (cmd.op !== 'read') mark(cmd.op);
+      if (cmd.op !== 'read') setBusy(cmd.op);
       queue.push(cmd);
       void drain();
       return true;

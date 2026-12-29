@@ -40,8 +40,9 @@ export async function discover(
     ],
     deviceName: 'Disposable Calendar',
     deviceKind: 'acceptance',
-    onDeviceRegistered: async (id) => {
+    onDeviceRegistered: (id) => {
       registered = id;
+      return Promise.resolve();
     },
   });
   try {

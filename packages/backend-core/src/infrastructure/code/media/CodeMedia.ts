@@ -68,7 +68,7 @@ export class CodeMedia {
 
     const { offset, bytes, attachment } = uploadPart(body);
     if (offset + bytes.length < attachment.size) return replica.stagePartialUpload(append);
-    return replica.write(async () => append());
+    return replica.write(append);
   }
 
   async prepare(owner: string, ids: unknown, model: string) {
@@ -79,6 +79,22 @@ export class CodeMedia {
     return files;
   }
 
+
+  private async mediaItem(task: Task, actor: string, file: CodeAttachment, signal: AbortSignal): Promise<MediaContentItem> {
+    signal.throwIfAborted();
+    const item = this.store.find(task.owner, task.id, file.id);
+    const type = kindOf(item.mimeType);
+    let mediaId = item.media;
+    if (!mediaId) {
+      const saved = await this.persist(task.owner, actor, file, signal);
+      requireCode(
+        saved.type === type && saved.mimeType === item.mimeType && saved.fileSize === item.size,
+      );
+      mediaId = saved.id;
+      this.store.complete(task.owner, task.id, file.id, mediaId);
+    }
+    return { type, mediaId };
+  }
   async content(task: Task, files: CodeAttachment[], signal: AbortSignal) {
     const result: MediaContentItem[] = [];
     try {
@@ -86,19 +102,7 @@ export class CodeMedia {
       requireCode(actor && this.enabled());
       checkAttachments(files, await this.catalog.modelInfo(task.model));
       for (const file of files) {
-        signal.throwIfAborted();
-        const item = this.store.find(task.owner, task.id, file.id);
-        const type = kindOf(item.mimeType);
-        let mediaId = item.media;
-        if (!mediaId) {
-          const saved = await this.persist(task.owner, actor, file, signal);
-          requireCode(
-            saved.type === type && saved.mimeType === item.mimeType && saved.fileSize === item.size,
-          );
-          mediaId = saved.id;
-          this.store.complete(task.owner, task.id, file.id, mediaId);
-        }
-        result.push({ type, mediaId });
+        result.push(await this.mediaItem(task, actor, file, signal));
       }
       return result;
     } catch (error) {
@@ -168,7 +172,7 @@ export class CodeMedia {
   async read(task: Task, id: string, position: unknown, signal?: AbortSignal) {
     const { actor, owner } = task;
     const item = this.store.find(owner, task.id, id);
-    requireCode(typeof position === 'string' && /^(0|[1-9][0-9]*)$/.test(position));
+    requireCode(typeof position === 'string' && /^(0|[1-9]\d*)$/.test(position));
     const start = Number(position);
     requireCode(Number.isSafeInteger(start) && start < item.size, 'Invalid file position.', 416);
     requireCode(this.enabled(), 'Media storage is disabled on this server.', 503);
@@ -176,8 +180,7 @@ export class CodeMedia {
     const { media, storage } = this.resolve();
     const stored = await media.findByIdForUser(item.media, actor);
     requireCode(
-      stored &&
-        stored.status === 'ready' &&
+        stored?.status === 'ready' &&
         stored.userId === actor &&
         stored.fileSize === item.size &&
         stored.mimeType === item.mimeType,

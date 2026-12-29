@@ -10,7 +10,7 @@ type NewFileProps = {
   create: (path: string) => void;
 };
 
-export function NewFile({ ready, exists, create }: NewFileProps) {
+export function NewFile({ ready, exists, create }: Readonly<NewFileProps>) {
   const [name, setName] = useState<string>();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -19,9 +19,17 @@ export function NewFile({ ready, exists, create }: NewFileProps) {
 
   // Follow the user's explicit open and cancel actions, never the initial file browser render.
   useLayoutEffect(() => {
+    const form = input.current?.form;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.stopPropagation();
+      setName(undefined);
+    };
     if (editing) input.current?.focus();
     else if (wasEditing.current) trigger.current?.focus();
     wasEditing.current = editing;
+    form?.addEventListener('keydown', cancel);
+    return () => form?.removeEventListener('keydown', cancel);
   }, [editing]);
 
   if (name === undefined) {
@@ -33,22 +41,17 @@ export function NewFile({ ready, exists, create }: NewFileProps) {
   }
   const path = name.trim();
   const invalid = path.split('/').some((part) => ['.', '..', ''].includes(part)) || /[\\:]/.test(path);
-  const issue = !path
-    ? ''
-    : invalid
-      ? 'Use a relative path such as docs/notes.md.'
-      : exists(path)
-        ? 'This file already exists. Choose a different path.'
-        : '';
+  const validationIssue = () => {
+    if (!path) return '';
+    if (invalid) return 'Use a relative path such as docs/notes.md.';
+    if (exists(path)) return 'This file already exists. Choose a different path.';
+    return '';
+  };
+
+  const issue = validationIssue();
   return (
     <form
       className="ops new-file"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          setName(undefined);
-        }
-      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (ready && path && !issue) create(path);
@@ -112,7 +115,7 @@ export function FileBrowser({
   error,
   retry,
 }: Props) {
-  const [tree, toggle] = useState(true);
+  const [tree, setTree] = useState(true);
   const result = useMemo(
     () => files.filter((p) => p.toLowerCase().includes(find.toLowerCase())),
     [files, find],
@@ -154,7 +157,7 @@ export function FileBrowser({
           value={find}
           onChange={(e) => query(e.target.value)}
         />
-        <button disabled={!!find} title={tree ? 'List files' : 'Show folders'} onClick={() => toggle(!tree)}>
+        <button disabled={!!find} title={tree ? 'List files' : 'Show folders'} onClick={() => setTree(!tree)}>
           {tree ? <FiList /> : <FiFolder />}
         </button>
       </div>
@@ -165,10 +168,10 @@ export function FileBrowser({
         )}
       </nav>
       {(error || loading || back || next) && (
-        <div className="ops file-pager" role="status">
+        <div className="ops file-pager">
           {error ? (
             <>
-              <small>{error}</small>
+              <small><output>{error}</output></small>
               <button onClick={retry}>Retry</button>
             </>
           ) : (
@@ -176,11 +179,11 @@ export function FileBrowser({
               <button aria-label="Previous files" disabled={!back || loading} onClick={back}>
                 <FiChevronLeft />
               </button>
-              <small>
+              <small><output>
                 {loading
                   ? 'Loading files…'
                   : (offset + 1).toLocaleString() + '–' + (offset + files.length).toLocaleString() + ' files'}
-              </small>
+              </output></small>
               <button aria-label="Next files" disabled={!next || loading} onClick={next}>
                 <FiChevronRight />
               </button>

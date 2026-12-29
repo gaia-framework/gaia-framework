@@ -34,7 +34,7 @@ async function eventually<T>(read: () => Promise<T | undefined | null>): Promise
     if (value) return value;
     await pause(1000);
   }
-  throw Error('Automation did not settle');
+  throw new Error('Automation did not settle');
 }
 
 export async function verifyFailure(call: MonitorCall, wait: (id: string) => Promise<Task>) {

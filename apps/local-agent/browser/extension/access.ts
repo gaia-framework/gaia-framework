@@ -87,7 +87,7 @@ export class ApprovalPrompt {
 
   waiting(id: string) {
     const prompt = this.pending;
-    if (prompt && prompt.id === id && prompt.decision) this.finish(prompt, prompt.decision);
+    if (prompt?.id === id && prompt.decision) this.finish(prompt, prompt.decision);
   }
 
   async ask(id: string, info: PromptInfo, port: Port): Promise<Decision> {
@@ -103,7 +103,7 @@ export class ApprovalPrompt {
     try {
       port.postMessage({ id, pending: true });
       const created = await chrome.windows.create({ type: 'popup', url, width: 470, height: 540 });
-      if (!created || created.id === undefined || !Number.isInteger(created.id)) this.cancel(id);
+      if (created?.id === undefined || !Number.isInteger(created.id)) this.cancel(id);
       else if (this.pending !== prompt) await chrome.windows.remove(created.id).catch(() => {});
       else prompt.windowId = created.id;
     } catch {

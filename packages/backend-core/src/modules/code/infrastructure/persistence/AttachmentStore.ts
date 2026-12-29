@@ -228,7 +228,7 @@ export class AttachmentStore {
 
   find(owner: string, task: string, id: string) {
     const row = this.lookup(owner, attachmentId(id));
-    requireCode(row && row.task === task && row.size === row.received, 'Attachment unavailable.', 404);
+    requireCode(row?.task === task && row.size === row.received, 'Attachment unavailable.', 404);
     return row;
   }
 

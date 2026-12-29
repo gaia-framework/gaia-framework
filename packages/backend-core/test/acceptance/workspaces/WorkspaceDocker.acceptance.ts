@@ -58,10 +58,7 @@ async function finishOwnedWorkspaces(): Promise<void> {
   assert(finished.every(item => item.status === 'fulfilled'), 'Failed to finish a task-owned workspace');
 }
 
-async function runAcceptance(image: string) {
-  artifactStorage = createWorkspaceArtifactStorage(directory, nonce);
-  const template = await readFile(join(root, 'apps/backend/config.yaml'), 'utf8');
-
+function clearFixtureEnvironment(template: string) {
   // This standalone check owns its environment, database, auth keys and blob store.
   clearDockerAcceptanceEnvironment(process.env);
   for (const match of template.matchAll(/\$\{([A-Z0-9_]+)(?::-.*?)?\}/g)) {
@@ -70,6 +67,13 @@ async function runAcceptance(image: string) {
       process.env[match[1]] = 'fixture-unused';
     }
   }
+}
+
+async function runAcceptance(image: string) {
+  artifactStorage = createWorkspaceArtifactStorage(directory, nonce);
+  const template = await readFile(join(root, 'apps/backend/config.yaml'), 'utf8');
+
+  clearFixtureEnvironment(template);
 
   const env: Record<string, string> = {
     HOST: '0.0.0.0', PORT: '0', USE_HTTPS: 'false',
@@ -215,10 +219,13 @@ async function runAcceptance(image: string) {
         assert(options.runId && options.toolExecutionContext);
         const text = options.messages.at(-1)?.content.find(item => item.type === 'text');
         assert(text?.type === 'text');
-        if (codeMode && text.text === 'fixture:provider-offline') {
-          throw new Error('Fixture provider unavailable');
-        }
-        const steps = JSON.parse(text.text) as WorkspaceStep[];
+        const readSteps = (input: string): WorkspaceStep[] => {
+          if (codeMode && input === 'fixture:provider-offline') {
+            throw new Error('Fixture provider unavailable');
+          }
+          return JSON.parse(input) as WorkspaceStep[];
+        };
+        const steps = readSteps(text.text);
         const content: MessageContentInput[] = [];
         let state: WorkspaceContinuation = { steps, index: 0, activeWorkspace: null };
         const session = options.toolExecutionContext.executionSession;

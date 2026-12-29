@@ -34,7 +34,6 @@ function language(path: string) {
   if (ext === 'css') return css();
   if (ext === 'html') return html();
   if (['yml', 'yaml'].includes(ext)) return yaml();
-  return [];
 }
 
 type Props = {
@@ -46,10 +45,10 @@ type Props = {
   save: () => void;
 };
 
-export default function Editor(props: Props) {
-  const root = useRef<HTMLDivElement>(null),
-    view = useRef<EditorView>(undefined),
-    latest = useRef(props);
+export default function Editor(props: Readonly<Props>) {
+  const root = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView>(undefined);
+  const latest = useRef(props);
   const mode = useRef(new Compartment());
   const currentText = useRef(props.text);
   latest.current = props;
@@ -70,7 +69,7 @@ export default function Editor(props: Props) {
         drawSelection(),
         bracketMatching(),
         history(),
-        language(path),
+        language(path) ?? [],
         syntaxHighlighting(highlight),
         EditorView.contentAttributes.of({ 'aria-label': 'File content', spellcheck: 'false' }),
         keymap.of([
@@ -124,7 +123,7 @@ export default function Editor(props: Props) {
   }, [path, position]);
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.readOnly === editable)
+    if (editor?.state.readOnly === editable)
       editor.dispatch({ effects: mode.current.reconfigure(EditorState.readOnly.of(!editable)) });
   }, [editable]);
   useEffect(() => {

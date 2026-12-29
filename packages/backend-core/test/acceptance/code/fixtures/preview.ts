@@ -66,23 +66,17 @@ export async function preview(input: Preview) {
     try {
       if (req.headers.host !== host || !path || (req.headers.origin && req.headers.origin !== origin))
         return send(403);
-      if (req.method === 'GET' && (path === '/' || /^\/assets\/[\w-]+\.(css|js)$/.test(path))) {
+      const serveAsset = async () => {
         const file = path === '/' ? 'index.html' : path.slice(1);
         const data = await readFile(join(assets, file));
-        res.writeHead(200, {
-          'Content-Type':
-            path === '/'
-              ? 'text/html; charset=utf-8'
-              : path.endsWith('.css')
-                ? 'text/css'
-                : 'text/javascript',
-        });
+        const assetType = path.endsWith('.css') ? 'text/css' : 'text/javascript';
+        res.writeHead(200, { 'Content-Type': path === '/' ? 'text/html; charset=utf-8' : assetType });
         res.end(data);
-        return;
-      }
+      };
+      if (req.method === 'GET' && (path === '/' || /^\/assets\/[\w-]+\.(css|js)$/.test(path))) return await serveAsset();
       if (req.headers['x-code-preview'] !== '1' || req.headers['sec-fetch-site'] === 'cross-site')
         return send(403);
-      if (req.method === 'GET') {
+      const serveTask = () => {
         if (path === root + '/capabilities')
           return send(200, {
             enabled: true,
@@ -93,50 +87,55 @@ export async function preview(input: Preview) {
           });
         if (path === root + '/sessions') return send(200, { sessions: [snapshot()] });
         if (path === route) return send(200, snapshot());
-      }
+        return send(404);
+      };
+      if (req.method === 'GET') return serveTask();
       if (req.method !== 'POST' || path !== route + '/turns') return send(404);
-      if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
-        return send(403);
-      const { requestId, version, prompt } = await readBody(req);
-      if (
-        prompt !== 'Rerun checks' ||
-        typeof requestId !== 'string' ||
-        !/^[a-f0-9-]{36}$/.test(requestId) ||
-        !Number.isSafeInteger(version)
-      )
-        return send(400);
-      const row = journal.read(owner, id);
-      if (
-        !seen.has(requestId) &&
-        (work || seen.size >= 20 || row.version !== version || row.state !== 'review')
-      )
-        return send(409);
-      const admitted = journal.admit({
-        owner,
-        chat: row.chat,
-        target: row.target,
-        requestId,
-        prompt,
-        followUp: { id, version },
-      });
-      if (admitted.start) {
-        seen.add(requestId);
-        work = input
-          .rerun()
-          .then(
-            (review) => {
-              journal.settle(admitted.session, review);
-            },
-            () => {
-              journal.settle(admitted.session, 'unknown');
-            },
-          )
-          .finally(() => {
-            updatedAt = new Date().toISOString();
-            work = undefined;
-          });
-      }
-      send(202, snapshot());
+      const runChecks = async () => {
+        if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
+          return send(403);
+        const { requestId, version, prompt } = await readBody(req);
+        if (
+          prompt !== 'Rerun checks' ||
+          typeof requestId !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(requestId) ||
+          !Number.isSafeInteger(version)
+        )
+          return send(400);
+        const row = journal.read(owner, id);
+        if (
+          !seen.has(requestId) &&
+          (work || seen.size >= 20 || row.version !== version || row.state !== 'review')
+        )
+          return send(409);
+        const admitted = journal.admit({
+          owner,
+          chat: row.chat,
+          target: row.target,
+          requestId,
+          prompt,
+          followUp: { id, version },
+        });
+        if (admitted.start) {
+          seen.add(requestId);
+          work = input
+            .rerun()
+            .then(
+              (review) => {
+                journal.settle(admitted.session, review);
+              },
+              () => {
+                journal.settle(admitted.session, 'unknown');
+              },
+            )
+            .finally(() => {
+              updatedAt = new Date().toISOString();
+              work = undefined;
+            });
+        }
+        send(202, snapshot());
+      };
+      return await runChecks();
     } catch {
       send(400);
     }

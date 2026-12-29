@@ -34,43 +34,51 @@ export class BrowserServices {
     if (!config) return;
     try {
       const rules = JSON.parse(config);
-      if (!Array.isArray(rules) || rules.length > 64) throw Error();
+      if (!Array.isArray(rules) || rules.length > 64) throw new Error('Expected at most 64 browser routes');
       for (const rule of rules) {
         if (rule.revision !== revision || rule.entry !== entry) continue;
         let grant: Route['grant'];
         if (rule.bearer !== undefined) {
-          const { sessionId, owner, name, expiresAt } = rule.bearer;
-          if (!scope || scope.sessionId !== sessionId || scope.owner !== owner) continue;
-          if (
-            !sessionId ||
-            !owner ||
-            typeof name !== 'string' ||
-            !/^[A-Z][A-Z0-9_]{0,47}$/.test(name) ||
-            typeof expiresAt !== 'string' ||
-            !Number.isFinite(Date.parse(expiresAt))
-          )
-            throw Error();
-          const expires = Date.parse(expiresAt);
-          if (expires <= Date.now()) continue;
-          grant = { variable: 'GAIA_CODE_BROWSER_TOKEN_' + name, expires };
+          grant = BrowserServices.resolveBearer(rule.bearer, scope);
+          if (!grant) continue;
         }
-        const endpoint = new URL(rule.url);
-        const local = endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(endpoint.hostname);
-        if (
-          (!local && endpoint.protocol !== 'https:') ||
-          endpoint.username ||
-          endpoint.password ||
-          endpoint.search ||
-          endpoint.hash ||
-          !validRoute(rule.route) ||
-          this.endpoints.has(rule.route)
-        )
-          throw Error();
-        this.endpoints.set(rule.route, { endpoint, grant });
+        this.addRoute(rule.url, rule.route, grant);
       }
     } catch {
-      throw Error('Invalid browser service policy');
+      throw new Error('Invalid browser service policy');
     }
+  }
+
+  private addRoute(url: string, route: unknown, grant: Route['grant']) {
+    const endpoint = new URL(url);
+    const local = endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(endpoint.hostname);
+    if (
+      (!local && endpoint.protocol !== 'https:') ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      !validRoute(route) ||
+      this.endpoints.has(route)
+    )
+      throw new Error('Invalid or duplicate browser route');
+    this.endpoints.set(route, { endpoint, grant });
+  }
+
+  private static resolveBearer(bearer: { sessionId: string; owner: string; name: string; expiresAt: string }, scope?: ServiceScope) {
+    const { sessionId, owner, name, expiresAt } = bearer;
+    if (!scope || scope.sessionId !== sessionId || scope.owner !== owner) return;
+    if (
+      !sessionId ||
+      !owner ||
+      typeof name !== 'string' ||
+      !/^[A-Z][A-Z0-9_]{0,47}$/.test(name) ||
+      typeof expiresAt !== 'string' ||
+      !Number.isFinite(Date.parse(expiresAt))
+    )
+      throw new Error('Invalid bearer grant');
+    const expires = Date.parse(expiresAt);
+    if (expires > Date.now()) return { variable: 'GAIA_CODE_BROWSER_TOKEN_' + name, expires };
   }
 
   get routes() {
@@ -130,7 +138,7 @@ export class BrowserServices {
         parsed = JSON.parse(json);
       } catch {
         // Never let a parser diagnostic include part of an upstream response.
-        throw Error('Invalid browser service response');
+        throw new Error('Invalid browser service response');
       }
       // An authenticated route must return only data safe for the guest.
       if (grant) {

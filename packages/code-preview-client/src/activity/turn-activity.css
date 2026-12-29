@@ -108,6 +108,9 @@
 }
 
 .code-message-actions {
+  padding: 0;
+  border: 0;
+  margin: 0;
   position: relative;
   margin-inline-start: auto;
   min-width: 0;
@@ -253,6 +256,8 @@
 }
 
 .code-run .run-reasoning {
+  border: 0;
+  margin-inline: 0;
   min-width: 0;
   margin-block: 3px;
   padding: 10px 12px;

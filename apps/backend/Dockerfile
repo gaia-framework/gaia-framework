@@ -45,7 +45,10 @@ COPY apps/backend apps/backend
 # Validate the assembled production images below instead of replaying that suite
 # against the builder's development dependencies.
 RUN node .yarn/releases/yarn-4.12.0.cjs workspace @gaia-framework/backend build \
-    && find packages/action-executor-core/dist packages/connected-device-protocol/dist packages/workspace-machine-protocol/dist -type f -name '*.test.*' -delete
+    && find packages/action-executor-core/dist \
+            packages/connected-device-protocol/dist \
+            packages/workspace-machine-protocol/dist \
+            -type f -name '*.test.*' -delete
 
 # CI can provide this layout as a named context from the tested Linux build.
 FROM scratch AS backend-build-output

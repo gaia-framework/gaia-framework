@@ -19,11 +19,11 @@ export class StorageReplica {
   private db?: DatabaseSync;
 
   private constructor(
-    private client: Client,
-    private cluster: string,
-    private dir: string,
-    private volume: string,
-    private active: () => void,
+    private readonly client: Client,
+    private readonly cluster: string,
+    private readonly dir: string,
+    private readonly volume: string,
+    private readonly active: () => void,
   ) {
     this.path = join(dir, 'replica.epoch');
   }
@@ -121,7 +121,7 @@ export class StorageReplica {
     return replica;
   }
 
-  private async exclusive<T>(work: () => Promise<T>) {
+  private async exclusive<T>(work: () => T | Promise<T>) {
     const step = this.queue.then(work);
     this.queue = step.then(
       () => {},
@@ -240,14 +240,14 @@ export class StorageReplica {
   // Serialize staging with checkpoints. A new host may ask the client to
   // resend from zero. Only the final part returns a durable file receipt.
   async stagePartialUpload<T>(append: () => T) {
-    return this.exclusive(async () => {
+    return this.exclusive(() => {
       this.active();
       requireCode(!this.uncertain, 'Restart the Code coordinator to confirm the volume generation', 503);
       return append();
     });
   }
 
-  async write<T>(work: () => Promise<T>) {
+  async write<T>(work: () => T | Promise<T>) {
     await this.exclusive(async () => {
       await this.mark();
       this.writers++;

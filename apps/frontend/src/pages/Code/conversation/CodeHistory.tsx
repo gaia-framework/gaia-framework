@@ -1,10 +1,10 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { Button } from 'react-bootstrap';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
-import { TurnActivity, TurnText, useTurnPages, useScrollRegion } from '@gaia-framework/code-preview-client/react';
+import { occurrenceKeys, TurnActivity, TurnText, useTurnPages, useScrollRegion } from '@gaia-framework/code-preview-client/react';
 
-export function CodeHistory({ api, selected }: { api: CodeClient; selected: CodeSession }) {
-  const viewport = useRef<HTMLDivElement>(null);
+export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selected: CodeSession }>) {
+  const viewport = useRef<HTMLElement>(null);
   const attachViewport = useScrollRegion(viewport);
   const pages = useTurnPages(api, selected, viewport);
   const { historyStart: start, history: turns } = pages.page;
@@ -22,10 +22,10 @@ export function CodeHistory({ api, selected }: { api: CodeClient; selected: Code
   }, [selected.id, total]);
 
   if (!turns.length) return null;
+  const clarificationKey = occurrenceKeys();
 
   return (
-    <div
-      role="region"
+    <section
       aria-label="Task conversation"
       aria-busy={pages.loading}
       ref={attachViewport}
@@ -58,8 +58,8 @@ export function CodeHistory({ api, selected }: { api: CodeClient; selected: Code
               <TurnText text={turn.summary} />
             </p>
           )}
-          {turn.clarifications?.map((item, index) => (
-            <blockquote key={index} className="border-start ps-3">
+          {turn.clarifications?.map((item) => (
+            <blockquote key={clarificationKey(item.question)} className="border-start ps-3">
               {item.question}
               <div>{item.answer ?? 'Skipped'}</div>
             </blockquote>
@@ -71,6 +71,6 @@ export function CodeHistory({ api, selected }: { api: CodeClient; selected: Code
           Couldn’t load newer messages · Retry
         </Button>
       )}
-    </div>
+    </section>
   );
 }

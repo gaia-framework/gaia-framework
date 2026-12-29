@@ -5,8 +5,8 @@ export type RouteTransport = Pick<RequestOptions, 'ca' | 'lookup'>;
 
 function parseEndpoint(value: string) {
   const url = URL.parse(value);
-  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw Error('Use HTTPS URLs without credentials, queries or fragments.');
+  if (url?.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use HTTPS URLs without credentials, queries or fragments.');
   }
   return url;
 }
@@ -42,7 +42,7 @@ function probe(url: URL, origin: string, { ca, lookup }: RouteTransport) {
 export async function checkRoutes(api: string, frontend: string, transport: RouteTransport = {}) {
   const base = parseEndpoint(api);
   const web = parseEndpoint(frontend);
-  if (web.pathname !== '/') throw Error('Provide just the frontend origin.');
+  if (web.pathname !== '/') throw new Error('Provide just the frontend origin.');
   const path = base.pathname;
   let end = path.length;
   while (end > 0 && path[end - 1] === '/') end--;
@@ -56,13 +56,13 @@ export async function checkRoutes(api: string, frontend: string, transport: Rout
     if (statusCode !== 401) failures.push(route + ' expected HTTP 401, received ' + statusCode);
     if (!cors) failures.push(route + ' needs credentialed CORS for the specified origin');
   }
-  if (failures.length) throw Error(failures.join('\n'));
+  if (failures.length) throw new Error(failures.join('\n'));
 }
 
 if (import.meta.main) {
   try {
     const [api, frontend] = process.argv.slice(2);
-    if (!api || !frontend) throw Error('Provide the API URL and frontend origin.');
+    if (!api || !frontend) throw new Error('Provide the API URL and frontend origin.');
     await checkRoutes(api, frontend);
     console.log('PASS anonymous route checks. Authenticated MFA and pairing still need testing.');
   } catch (error) {

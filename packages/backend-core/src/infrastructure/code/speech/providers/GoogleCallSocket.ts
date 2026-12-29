@@ -127,16 +127,7 @@ export class GoogleCallSocket {
 
   send(event: object) {
     if (this.ended) throw new Error('Call disconnected');
-    const input = 'realtimeInput' in event && event.realtimeInput;
-    if (input && typeof input === 'object') {
-      if ('text' in input && input.text) this.awaitingTextReply = true;
-      // A late mic-idle timer belongs to the retired stream. Never wake a
-      // fresh socket just to close audio that it has not received.
-      if ('audioStreamEnd' in input && input.audioStreamEnd) {
-        if (!this.hasAudio) return;
-        this.hasAudio = false;
-      } else if ('audio' in input) this.hasAudio = true;
-    }
+    if (!this.acceptInput(event)) return;
 
     const frame = JSON.stringify(event);
     const size = Buffer.byteLength(frame);
@@ -147,6 +138,20 @@ export class GoogleCallSocket {
     this.queue.push(frame);
     this.queuedBytes += size;
     if (!this.socket) this.start();
+  }
+
+  private acceptInput(event: object) {
+    const input = 'realtimeInput' in event && event.realtimeInput;
+    if (input && typeof input === 'object') {
+      if ('text' in input && input.text) this.awaitingTextReply = true;
+      // A late mic-idle timer belongs to the retired stream. Never wake a
+      // fresh socket just to close audio that it has not received.
+      if ('audioStreamEnd' in input && input.audioStreamEnd) {
+        if (!this.hasAudio) return false;
+        this.hasAudio = false;
+      } else if ('audio' in input) this.hasAudio = true;
+    }
+    return true;
   }
 
   private write(frame: string, size: number) {

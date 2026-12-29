@@ -2,6 +2,12 @@ import type { CodeClient } from '../CodeClient';
 
 export type LocalReviewState = 'current' | 'offline' | 'changed' | 'denied' | 'retry';
 
+function failureState(error: unknown): LocalReviewState {
+  const status = (error as { status?: number })?.status;
+  if (status === 503) return 'offline';
+  return status === 403 ? 'denied' : 'retry';
+}
+
 /** Subscribe only while a local review is visible. Refreshes are read-only, with no implicit reruns. */
 export function watchLocalReview(
   api: CodeClient,
@@ -28,13 +34,13 @@ export function watchLocalReview(
         ? await api.freshness(id, signal)
         : { version, current: (await api.compare(id, 'uncommitted', signal)).revision === revision };
       if (signal.aborted) return;
-      update(data.version !== version ? 'retry' : data.current ? 'current' : 'changed');
+      const freshness = data.current ? 'current' : 'changed';
+      update(data.version === version ? freshness : 'retry');
       delay = 2000;
       schedule(data.version === version ? 30000 : 5000);
     } catch (error) {
       if (signal.aborted) return;
-      const status = (error as { status?: number })?.status;
-      const value = status === 503 ? 'offline' : status === 403 ? 'denied' : 'retry';
+      const value = failureState(error);
       update(value);
       schedule(value === 'denied' ? 30000 : delay);
       delay = Math.min(delay * 2, 30000);

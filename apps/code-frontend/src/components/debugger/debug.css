@@ -54,6 +54,9 @@
 }
 .studio .debug-controls .ops {
   padding: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
 }
 .studio .debug-controls input[aria-label='Script path'] {
   flex: 1 1 130px;
@@ -110,7 +113,14 @@
 .studio .terminal-recovery button {
   margin-top: 10px;
 }
-.studio .terminal > :not(pre) {
+.studio .terminal-output {
+  flex: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  min-width: 0;
+}
+.studio .terminal > :not(.terminal-output) {
   flex-shrink: 0;
 }
 .studio .terminal > .debug-controls[open] {
@@ -142,6 +152,8 @@
 }
 .studio .debug-controls :is(input, select) {
   padding-block: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .studio .debug-controls .debug-data {
@@ -176,19 +188,10 @@
   overflow: auto;
 }
 
-.studio .terminal:has(.debug-controls[open]) > pre {
+.studio .terminal:has(.debug-controls[open]) :is(.terminal-output, .terminal-output > pre) {
   min-height: 60px;
 }
 
-.studio .debug-controls .ops {
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-block: 6px;
-}
-.studio .debug-controls :is(select, input) {
-  min-width: 0;
-  max-width: 100%;
-}
 .studio .debug-controls .ops input {
   flex: 1 1 130px;
 }

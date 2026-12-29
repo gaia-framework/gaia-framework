@@ -32,7 +32,7 @@ interface Command {
   id: string;
   stopped?: boolean;
   connected?: boolean;
-  controller?: Share['controller'];
+  controller?: NonNullable<Share['controller']>;
   input: Input | { op: 'selectTab'; tabId: string };
 }
 
@@ -104,7 +104,7 @@ function stop(problem = false) {
 }
 
 function active(entry: Entry) {
-  return share && share.tabs.get(entry.tabId) === entry;
+  return share?.tabs.get(entry.tabId) === entry;
 }
 
 async function check(entry: Entry) {
@@ -266,7 +266,7 @@ async function begin(session: Share, entry: Entry, first: boolean) {
   const port = chrome.runtime.connectNative('org.gaiaframework.code.tab');
   session.port = port;
   port.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
+    if (chrome.runtime.lastError) console.debug('Tab sharing disconnected from the desktop.');
     if (share === session) stop(true);
   });
   port.onMessage.addListener((command) => {
@@ -361,7 +361,8 @@ function startToolbarShare(tab: chrome.tabs.Tab) {
     (share.bound || share.origin !== origin || share.windowId !== tab.windowId || share.tabs.size >= 8)
   ) {
     // A per-tab action overrides the default badge even after the share ends.
-    (share.blockedTabs ??= new Set()).add(tab.id);
+    share.blockedTabs ??= new Set();
+    share.blockedTabs.add(tab.id);
     return badge('!', 'Stop the current share before sharing this tab', tab.id);
   }
   const entry = {

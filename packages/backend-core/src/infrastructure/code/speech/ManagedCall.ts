@@ -90,8 +90,7 @@ function recoveryLedger(
 
       const actor = await users.findByUserId(id.userId);
       if (
-        !actor ||
-        actor.id !== id.userId ||
+        actor?.id !== id.userId ||
         actor.id === owner ||
         actor.type !== 'service' ||
         actor.role !== 'user' ||

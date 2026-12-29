@@ -212,7 +212,7 @@ export function allowedPath(path: string) {
     path.length > 0 &&
     path.length < 512 &&
     !/[\\:]/.test(path) &&
-    !Array.from(path).some((c) => c.charCodeAt(0) < 32) &&
+    !Array.from(path).some((c) => c.codePointAt(0)! < 32) &&
     path
       .split('/')
       .every(

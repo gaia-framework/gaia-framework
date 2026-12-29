@@ -86,6 +86,6 @@ export function savePreferences(key: string, next: Preferences) {
 export function bytes(value: string) {
   const text = atob(value);
   const result = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) result[i] = text.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) result[i] = text.codePointAt(i)!;
   return result;
 }

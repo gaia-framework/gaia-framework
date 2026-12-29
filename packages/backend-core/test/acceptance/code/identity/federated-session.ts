@@ -12,7 +12,7 @@ export async function fixture() {
   const subject = randomUUID();
   const pem = await exportSPKI(pair.publicKey);
 
-  async function sign(payload: { email: string; nonce: string }, overrides: { nonce?: string } = {}) {
+  function sign(payload: { email: string; nonce: string }, overrides: { nonce?: string } = {}) {
     return new SignJWT({
       sub: subject,
       email: payload.email,
