@@ -85,8 +85,8 @@ export class MessagesClient {
       searchParams.set('includeIntermediate', 'true');
     }
 
-    const query = searchParams.toString();
-    const response = await this.transport.request(`/conversations/${conversationId}/messages${querySuffix(query)}`, {
+    const suffix = querySuffix(searchParams.toString());
+    const response = await this.transport.request(`/conversations/${conversationId}/messages${suffix}`, {
       method: 'GET' 
     }, options?.token);
 

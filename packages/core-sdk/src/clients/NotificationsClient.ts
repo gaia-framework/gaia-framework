@@ -140,8 +140,8 @@ export class NotificationsClient {
       params.set('limit', String(request.limit));
     }
 
-    const query = params.toString();
-    const response = await this.transport.request(`/notifications${querySuffix(query)}`, {
+    const suffix = querySuffix(params.toString());
+    const response = await this.transport.request(`/notifications${suffix}`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
