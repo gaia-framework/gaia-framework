@@ -12,6 +12,7 @@
   border-radius: 16px;
   border: 1px solid transparent;
   box-sizing: border-box;
+  scrollbar-color: color-mix(in srgb, currentColor 42%, transparent) transparent;
 }
 
 .App.light .voice-call-inline-panel {
@@ -234,10 +235,6 @@
 .voice-call-settings.dark .form-select,
 .voice-call-modal.dark .form-select {
   --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c4c9d0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m3 6 5 5 5-5'/%3e%3c/svg%3e");
-}
-
-.voice-call-inline-panel {
-  scrollbar-color: color-mix(in srgb, currentColor 42%, transparent) transparent;
 }
 .voice-call-inline-controls .btn {
   min-height: 2.375rem;

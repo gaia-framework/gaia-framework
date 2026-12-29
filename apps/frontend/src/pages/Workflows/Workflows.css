@@ -291,6 +291,7 @@
 .wf-board {
   min-width: 0;
   overflow: hidden;
+  isolation: isolate;
 }
 .wf-board-toolbar {
   padding: 0.65rem;
@@ -327,6 +328,7 @@
   position: relative;
   min-height: 100%;
   min-width: 100%;
+  transform-origin: top left;
 }
 .wf-wires {
   position: absolute;
@@ -659,15 +661,13 @@
   margin: 0.6rem 0;
   color: var(--wf-positive);
 }
-.wf-run-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.9rem;
-}
 .wf-run-columns > .wf-panel {
   margin: 0;
 }
 .wf-run-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
   margin-block: .85rem;
 }
 .wf-panel > :last-child {
@@ -763,9 +763,6 @@
   color: var(--task-muted, var(--gaia-dialog-muted));
   opacity: 0.85;
 }
-.wf-board {
-  isolation: isolate;
-}
 .wf-board-toolbar,
 .wf-connect {
   padding: 0.65rem 0.9rem;
@@ -811,9 +808,6 @@
 .wf-scale-area {
   position: relative;
   overflow: clip;
-}
-.wf-plane {
-  transform-origin: top left;
 }
 .wf-zoom {
   position: absolute;

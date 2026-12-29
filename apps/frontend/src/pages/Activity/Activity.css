@@ -186,10 +186,6 @@
 .activity-detail summary {
   cursor: pointer;
 }
-.activity-detail code {
-  white-space: pre-wrap;
-  color: inherit;
-}
 .activity-confirm p {
   width: 100%;
 }

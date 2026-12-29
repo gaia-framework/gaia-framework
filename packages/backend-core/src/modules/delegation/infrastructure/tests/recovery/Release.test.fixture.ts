@@ -327,7 +327,7 @@ export async function releaseFixture() {
   const { owner, db, close } = await fixture();
   const state = new ReleaseProvider();
   const insights = {
-    validScope: async (id: string) => id === owner,
+    validScope: (id: string) => Promise.resolve(id === owner),
     delegationRepositories: async () => (state.revoked ? [] : [grant]),
   } as unknown as InsightService;
   const store = new KnexStore(db);
