@@ -5,6 +5,7 @@ This repository is the GAIA Framework monorepo. Agents working here must preserv
 ## Source of Truth
 
 - Follow the backend architecture in `docs/docs/architecture/backend-architecture.md` whenever touching backend or shared framework code.
+- For GAIA Code installation, pairing or repository access problems, use the [setup-gaia-code skill](.agents/skills/setup-gaia-code/SKILL.md).
 - Prefer existing local patterns over new styles. Search nearby files before adding a new abstraction, dependency, folder, or naming convention.
 - Keep changes focused. Do not refactor unrelated areas, move ownership boundaries, or alter public APIs unless the task requires it.
 - Treat generated/build output (`build/`, `dist/`, coverage, logs, local data) as derived unless the task explicitly targets it.

@@ -85,8 +85,25 @@ async function signIn(page: Page, web: string, password: Credentials, otp: TOTP)
   await page.waitForSelector('#login-totp-code', { hidden: true });
 }
 
+async function signOut(page: Page, api: string) {
+  const loggedOut = await page.evaluate(async (origin) => {
+    const headers = { 'x-gaia-client': 'gaia-web' };
+    const session = await fetch(origin + '/api/v1/auth/session', { credentials: 'include', headers });
+    if (!session.ok) return false;
+    const { csrfToken } = await session.json();
+    const response = await fetch(origin + '/api/v1/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { ...headers, 'x-gaia-csrf': csrfToken },
+    });
+    return response.ok;
+  }, api);
+  assert.ok(loggedOut, 'Expected the temporary browser session to sign out');
+}
+
 async function pairAndDisconnect(page: Page, web: string, api: string, call: TlsCall) {
   await page.goto(web + '/code', { waitUntil: 'domcontentloaded' });
+  await clickButton(page, 'Devices');
   await clickButton(page, 'Pair GAIA Code');
   await page.waitForSelector('#code-pair-secret', { visible: true });
   assert.equal(
@@ -103,7 +120,7 @@ async function pairAndDisconnect(page: Page, web: string, api: string, call: Tls
   const device = { authorization: 'Bearer ' + token };
   assert.equal((await call('/code/capabilities', undefined, device)).status, 200);
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.modal', { hidden: true });
+  await page.waitForSelector('.code-pairing', { hidden: true });
   await clickButton(page, 'Paired sessions');
   await clickButton(page, 'Disconnect');
   await clickButton(page, 'Confirm disconnect');
@@ -141,8 +158,12 @@ export async function verifyBrowserMfa({ api, web, cert, key, password, otp, cal
       else void req.abort();
     });
     await signIn(page, web, password, otp);
-    await pairAndDisconnect(page, web, api, call);
-    console.log('PASS browser email sign-in, TOTP, pairing, device access and disconnect');
+    const errors: unknown[] = [];
+    await pairAndDisconnect(page, web, api, call).catch((error) => errors.push(error));
+    await signOut(page, api).catch((error) => errors.push(error));
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, 'Browser pairing and logout failed');
+    console.log('PASS browser email sign-in, TOTP, pairing, device access, disconnect and sign-out');
   } finally {
     await browser?.close();
     server.closeAllConnections();
