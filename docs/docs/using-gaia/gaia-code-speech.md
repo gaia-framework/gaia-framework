@@ -1,3 +1,7 @@
+---
+title: Voice calls and speech
+---
+
 # GAIA Code speech and voice delegation
 
 ## Operator setup
@@ -76,9 +80,3 @@ Auto applies only to permitted tools. Mandatory or conditional mandatory rules, 
 - Conversation receipts carry the exact decision or action from the server. Model speech can paraphrase. Check the saved task for the authoritative outcome. An interrupted or oversize reply can have a transcript without a replay clip.
 - Managed calls have an isolated, temporary worker identity. Its recording policy disables the separate Assistant archive. On normal exit, GAIA closes the lease and removes the temporary identity. A later managed call can retire a bounded batch of expired registrations for the same owner. No recovery operation identifies a temporary account by its name. An abrupt process failure before registration can leave an empty service account for administrator review.
 - The backend serves each call on its checkout owner. Preserve owner affinity through any proxy. Account and repository authorization are rechecked for call, history and playback requests. Treat the task database as sensitive.
-
-## Qualification
-
-Use the provider list on the paired client as a deployment filter. For each model, test that a real microphone stream reaches the provider, the saved prompt includes constraints spoken in a second sentence, and the spoken update matches the server receipt. Verify the recorded reply against the actual PCM from the call. A successful WebSocket handshake alone is insufficient. Repeat on a normal Assistant call and check the two archives independently.
-
-Use a disposable checkout with a known base revision. Run the same task in Ask and Auto modes and verify the resulting audit events. Try an outdated decision, a changed question, a revoked grant and a disallowed operation. Start a second turn while one runs, hang up, and confirm the queued task completes exactly once. Compare replay bytes with captured assistant PCM. Verify theme and voice selection after reconnecting, then repeat mute, interruption and end-call cycles and check that capture and playback are released.

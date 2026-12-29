@@ -1,8 +1,10 @@
-# GAIA Code local preview
+---
+title: Server configuration
+---
 
-This local development preview supports a combined host or distributed processes with one Code owner. Keep it off public endpoints. The Calendar acceptance host is a separate test harness.
+# Configure a GAIA Code server
 
-For paired clients, see [speech settings, voice commands and task approvals](gaia-code-speech.md).
+Follow [the first task walkthrough](./gaia-code.md) for client installation. This reference covers repository grants, access, execution and recovery. Use a combined host or distribute processes with one active Code owner. Keep the service private. For paired clients, see [speech and voice](./gaia-code-speech.md) and [Chrome access](./gaia-code-chrome.md).
 
 ## Enable a managed checkout
 
@@ -63,7 +65,7 @@ docker build -f apps/code-frontend/Dockerfile -t gaia-code-web:local .
 docker run --rm -p 127.0.0.1:24566:8080 -e CODE_API_ORIGIN=http://host.docker.internal:3001 gaia-code-web:local
 ```
 
-Use a backend address reachable from the container. The web proxy exposes only the Code API and strips cookies. In Assistant choose **Pair GAIA Code**, enter the one-time code in the separate app within two minutes and select the task. A new code replaces the previous unused one. The one-hour access token uses session storage in the web app. Disconnect revokes the credential. A paired client can access all Code sessions within its user's repository grants. It cannot pair other devices or read ordinary Assistant chat history with that token. Treat pairing codes as secrets.
+Use a backend address reachable from the container. The web proxy exposes only the Code API and strips cookies. In Assistant web choose **Code → Devices → Pair GAIA Code**, enter the one-time code in the separate app within two minutes and select the task. A new code replaces the previous unused one. The one-hour access token uses session storage in the web app. Disconnect revokes the credential. A paired client can access all Code sessions within its user's repository grants. It cannot pair other devices or read ordinary Assistant chat history with that token. Treat pairing codes as secrets.
 
 An optional `VITE_GAIA_CODE_ORIGIN` on Assistant web enables **Open in GAIA Code**. Use the HTTPS origin of the separate app or an HTTP loopback origin during development. Only the task ID travels in the link. A new tab may require pairing. No task is created by following a link.
 
@@ -156,7 +158,7 @@ For a separately managed token, use this alternative.
 
 Set the named environment variable on the backend with an expiring repository-scoped token authorized for contents and pull requests. Keep tokens out of the JSON, checkout and client. Check the destination and repository visibility independently. Only an authenticated human in Assistant can approve a GitHub push and then separately open a draft. The paired client and agent cannot approve these actions. The adapter checks the expected base and head against GitHub. If an operation has an uncertain outcome, inspect the remote before doing anything else. There is no automatic retry, CI approval or merge.
 
-## API and verification
+## Task API and progress
 
 ### Run details and progress
 
@@ -169,7 +171,7 @@ Open **Worked for** for the ordered timeline or choose **Inspect run** from
 the message menu. The timeline records public milestones, general tool
 descriptions and completed context compactions. The main agent may send a
 brief update via `code_workspace` with `action: "progress"` and `content`.
-This does not pause the task. **Show reasoning** is available for completed
+This does not pause the task. **Reasoning summary** is available for completed
 provider summaries marked by the Responses adapter for OpenAI and Azure.
 Expand an activity group to see the operations the workspace tool actually ran.
 Each successful edit can include a unified patch against the immediately preceding
@@ -198,13 +200,21 @@ per-run billing totals remain separate from this snapshot.
 
 ### Questions and task organization
 
-When `questions` is enabled, interactive coding runs may call `code_workspace` with
-`ask` and continue independent work. Only the main run may ask. Use `pollAnswer`
-to consume a reply once. The server accepts one pending question at a time per task.
-The client sends the question ID with an answer or skip to `POST /sessions/{id}/answer`.
-A late answer starts a follow-up with the session's normal permissions. A skipped
-question never starts a new run. When a response is lost, read the session again
-before acting. Do not automatically resubmit an answer.
+The main coding run can use `code_workspace` to ask one question with `ask` or group two to five independent questions with `askGroup`. A task can have one pending request, which can contain several questions. A separate task has its own request. Ask dependent questions after the prerequisite answer arrives. Continue independent work and use `pollAnswer` to consume a reply once.
+
+On clients with grouped questions, keep an answer or skip decision for each item when navigating between questions. Submit the whole group together to `POST /api/v1/code/sessions/{id}/answer`. Use the request and item IDs from the latest session snapshot.
+
+```json
+{
+  "questionId": "group-id",
+  "answers": [
+    { "id": "region-id", "answer": "East" },
+    { "id": "format-id", "skip": true }
+  ]
+}
+```
+
+For a single question, send `questionId` and either `answer` or `skip: true` at the top level. A late answer can start a follow-up with the session's permissions. Skipping every item never starts a run. After a lost response, refresh the session before acting. Do not automatically resend the answer.
 
 Clients can watch the existing version stream and refresh the session snapshot.
 `compaction.state` describes the latest context operation. Success follows the
@@ -216,17 +226,7 @@ When `renameSessions` is enabled, send the exact previous title and a new single
 title to `POST /sessions/{id}/rename`. A conflicting rename returns 409. Project rename
 and assignment use the existing versioned organization API.
 
-The [preview OpenAPI description](gaia-code-v1.openapi.yaml) documents the optional router. Keep this API private until it has been qualified alongside the stable SDK. Check capabilities and the specific repository grant before rendering a control. List responses cover at most 100 authorized tasks. The Assistant chat panel supplies the same `origin` conversation ID on every page to avoid scanning unrelated tasks. The server applies ownership and repository authorization on every page and rejects this filter for paired Code credentials. Follow `next` as the URL-encoded `cursor` and keep the newest version of each ID. A version stream is a short-lived notification channel. Read the authorized snapshot to recover after disconnecting. Do not retry uncertain commands with a new request ID.
-
-For the paired worktree browser check set `GAIA_CODE_QA_LOCAL=true` and provide a passing review with an added file and an edited file. It checks the host path control, permissions, patch download and line-number columns. The check does not alter the repository.
-
-For a browser regression check, create a disposable reviewed task with several uncommitted text changes and a last-turn snapshot. Use a loopback preview. Supply `GAIA_CODE_QA_URL` (origin), `GAIA_CODE_QA_SESSION` (task ID) and `GAIA_CODE_QA_PAIR` (a fresh single-use pairing code) privately to the test process. Optionally set `PUPPETEER_EXECUTABLE_PATH` for an existing Chrome installation. From the Framework root, run the following.
-
-```sh
-node packages/backend-core/test/acceptance/code/workspace/managed-browser.ts
-```
-
-The test validates JSON response shapes against the preview contract. It checks all six comparisons, file navigation, split view, comment cancellation, phone and tablet widths, and sign-out. It rejects network writes except exchange and logout. It never sends a follow-up prompt or approves a repository change.
+The [generated GAIA Code tasks reference](pathname:///api-reference/) documents the optional router. Keep this API private until it has been qualified alongside the stable SDK. Check capabilities and the specific repository grant before rendering a control. List responses cover at most 100 authorized tasks. The Assistant chat panel supplies the same `origin` conversation ID on every page to avoid scanning unrelated tasks. The server applies ownership and repository authorization on every page and rejects this filter for paired Code credentials. Follow `next` as the URL-encoded `cursor` and keep the newest version of each ID. A version stream is a short-lived notification channel. Read the authorized snapshot to recover after disconnecting. Do not retry uncertain commands with a new request ID.
 
 ## Boundaries
 
@@ -275,7 +275,7 @@ The file browser requests 250 paths at a time. GET `/code/sessions/{id}/tree` su
 
 **Sign in with GAIA** is available on the web when both deployments trust each other. Build the workbench with `VITE_GAIA_ASSISTANT_ORIGIN` set to the exact Assistant origin and configure Assistant with `VITE_GAIA_CODE_ORIGIN` set to the exact workbench origin. Use separate trusted HTTPS origins without paths, credentials or query parameters. Loopback HTTP is for development. The GAIA window authenticates the user, then requests explicit approval. Both sides check the origin, peer window and sign-in request. The workbench receives only a one-time Code grant. Keep the manual path available for browsers that block pop-ups or isolate windows.
 
-**Manual pairing.** Use a human GAIA session and open **Code → Pair GAIA Code**. Exchange the code before the displayed deadline (two minutes by default). Generating a new code replaces the unused one. Exchange is atomic. Each paired credential is scoped to Code and lasts at most an hour. Keep it out of URLs and logs. In Assistant, **Paired sessions** shows expiration times and lets the owner disconnect one client. That blocks further requests. Stop running work separately.
+**Manual pairing.** Use a human GAIA session and open **Code → Devices → Pair GAIA Code**. Exchange the code before the displayed deadline (two minutes by default). Generating a new code replaces the unused one. Exchange is atomic. Each paired credential is scoped to Code and lasts at most an hour. Keep it out of URLs and logs. In Assistant web, **Devices → Paired sessions** shows expiration times and lets the owner disconnect one client. That blocks further requests. Stop running work separately.
 
 The API checks the current account status, human identity, role, authentication session version, allowed models and repository grants. Pair again after an authority change or the first upgrade from an unbound credential. A paired Code client cannot issue new pairings, disconnect other clients or approve hosted GitHub publication. Use TLS and a private journal directory. Avoid request-body logging for exchange and socket authentication.
 
@@ -287,7 +287,7 @@ The snapshot is encrypted with a key derived from this pairing and task context.
 
 If the connection fails after sending a task, check the session before retrying. In the same tab an unchanged retry retains the request ID and original submission, including the reviewed base or queued attempt. Editing the request or selecting another model creates a new submission. A conflict requires reviewing current state first.
 
-For Google sign-in, register the Assistant origin that renders the sign-in button in the Google web client. A separate Code origin goes in the GAIA pairing configuration. See [Google sign-in setup](../docs/deployment/google-sign-in.md). A Google `400 origin_mismatch` happens before account selection. Check scheme, hostname and port before investigating account permissions.
+For Google sign-in, register the Assistant origin that renders the sign-in button in the Google web client. A separate Code origin goes in the GAIA pairing configuration. See [Google sign-in setup](../deployment/google-sign-in.md). A Google `400 origin_mismatch` happens before account selection. Check scheme, hostname and port before investigating account permissions.
 
 ### Production access policy
 
@@ -298,7 +298,7 @@ With `NODE_ENV=production` or `GAIA_ENV=production` the Code host requires an
 explicit access policy. Add this member to the existing Code configuration
 and adapt the allowlists to the deployment.
 
-Before testing an identity provider, run the [anonymous route checks](../../packages/backend-core/test/acceptance/code/README.md).
+Before testing an identity provider, run the [anonymous route checks](https://github.com/gaia-framework/gaia-framework/blob/develop/packages/backend-core/test/acceptance/code/README.md).
 If authentication returns 401 and Code capabilities returns 404, check
 the same versioned path on the selected Code owner. A 401 there points
 to the gateway path or upstream selection. A 404 there calls for checking
@@ -353,7 +353,7 @@ and include the default `model`. Clients offer effort choices from
 `reasoningEfforts[model]`. Auto uses the model default. None is an explicit
 level when available. The server revalidates a saved choice before launching
 queued work. Search by model or provider. A search changes the list, keeping
-the selected model until you choose another one. The number in **Show reasoning**
+the selected model until you choose another one. The number in **Reasoning summary**
 counts available summaries for that turn. A single summary has no count.
 Expand the timeline to see summaries in order alongside updates and tool calls.
 
@@ -502,7 +502,7 @@ private keys outside working copies, logs, models and browser configuration.
 Any client of this CA is trusted as a worker, so isolate the CA and use
 restricted filesystem permissions. Restart the processes when rotating keys.
 
-The internal [workspace call](gaia-code-worker.openapi.yaml) requires mutual
+The internal [workspace call](pathname:///api-reference/) requires mutual
 TLS on loopback. Never publish or proxy that port. The owner checks the active
 Run, actor, conversation, permissions and task before using a tool. A worker
 cannot select a filesystem root, destination or terminal. An interrupted
@@ -529,11 +529,6 @@ Keep the mTLS checks inside the tunnel. No checkout mount or public worker
 endpoint is needed. Losing the owner interrupts Code operations even if
 other workers are healthy.
 
-For a transport regression check, build backend-core and run
-`node packages/backend-core/test/acceptance/code/workspace/worker-transport.ts`
-from the repository root with OpenSSL 3 on PATH. It creates a disposable CA,
-verifies worker identity and rejection paths, and removes the test keys.
-
 ## Active and standby recovery
 
 A combined process takes an exclusive SQLite lock before recovering any interrupted tasks. For a supervised active/passive deployment set `coordinatorCluster` to the same stable cluster name on both hosts. Configure `GAIA_CODE_COORDINATOR_URL` outside the JSON as a PostgreSQL connection URL without query parameters. Use a dedicated database and direct session connection. The role needs permission to create and access `gaia_code_coordinators`, `gaia_code_replicas` and `gaia_code_replica_chunks`. Remote connections require verified TLS. Transaction pooling is incompatible with session advisory locks.
@@ -554,16 +549,14 @@ For encrypted storage recovery, add `"replicateStorage": true` alongside `coordi
 - Before resuming writes that need synchronous durability, seed a replacement physical standby from the promoted primary and verify replay. Configure `synchronous_commit=remote_apply` and a priority-based `synchronous_standby_names` policy on the primary. Check that the expected physical standby reports `streaming`, `sync` and a replay position in `pg_stat_replication`.
 - To enforce this check at startup, on each coordinator heartbeat, at write admission and before a confirmed repository action, enable `"requireSynchronousReplica": true` alongside `"replicateStorage": true` and `coordinatorCluster`. Restart the combined host after configuration changes. This optional check needs visibility into replication and backend status, such as PostgreSQL's `pg_read_all_stats` role. It requires a physical priority standby. Logical and quorum-only configurations do not satisfy this check. If the check fails, the coordinator stops new work and requests cancellation of active jobs and closes its interactive terminals. Restore replication and restart the host. The heartbeat is periodic. PostgreSQL enforces synchronous commit waits, and the operator must still fence isolated hosts and prevent database policy downgrades.
 - With a clean, current generation, start the new combined host with a **nonexistent** destination directory on a private disk. Keep target grants and paths consistent. Restore authenticates the data, validates the journal and installs it from a staging directory. Existing stale directories, wrong keys and configuration downgrades fail closed. Do not modify markers or database flags to bypass these checks.
-- For a dirty generation reconnect the original disk. If lost, stop and reconcile the last verified backup and any external effects manually. Check pending publication receipts against the remote. Never replay a push, draft or destructive change automatically. A supervisor remains responsible for promotion and routing. See the [two-computer partition drill](../../packages/backend-core/test/acceptance/code/README.md#repeat-the-automatic-partition-exercise) for a disposable rehearsal. Missing management access must block promotion until an independent mechanism confirms the old writer is isolated.
-
-After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.ts` and `node packages/backend-core/test/acceptance/code/storage/replicated-storage.ts` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.
+- For a dirty generation reconnect the original disk. If lost, stop and reconcile the last verified backup and any external effects manually. Check pending publication receipts against the remote. Never replay a push, draft or destructive change automatically. A supervisor remains responsible for promotion and routing. See the [two-computer partition drill](https://github.com/gaia-framework/gaia-framework/blob/develop/packages/backend-core/test/acceptance/code/README.md#repeat-the-automatic-partition-exercise) for a disposable rehearsal. Missing management access must block promotion until an independent mechanism confirms the old writer is isolated.
 
 ### Desktop installation
 
-See the [Windows installer](../../apps/local-agent/installers/windows/README.md),
-[Mac package](../../apps/local-agent/installers/macos/README.md),
-[Linux packages and login service](../../apps/local-agent/installers/linux/README.md)
-and [Windows and macOS update contract](../../apps/local-agent/installers/UPDATE.md).
+See the [Windows installer](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/windows/README.md),
+[Mac package](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/macos/README.md),
+[Linux packages and login service](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/linux/README.md)
+and [Windows and macOS update contract](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/UPDATE.md).
 Check each platform’s packaging instructions for its signing requirements and local test commands.
 
 A trusted signature lets the installer and updater check who published a package and whether its contents have changed. This matters because the Local Agent can run commands and work on approved folders. Verify the expected Windows publisher or Apple Developer ID and notarization before distribution. These checks do not authorize repositories or replace runtime permissions, code review or the separate approval to publish Git changes.
@@ -593,284 +586,6 @@ To offer suggestions, set `"chatDelegation": true` at the top level of the priva
 
 On desktop, drag the panel edge or focus it with Tab and use the arrow keys. Shift increases the step. Double-click or press Enter to reset. Browser local storage holds the width. Session storage holds only the last selected task ID for this account and chat. It is matched against a fresh permission-filtered list before reuse.
 
-## Review individual hunks
+## Next steps
 
-Update the backend, executor, paired Local Agent and web client together. In a paired Code client with interactive checkout access, open **Changes** and choose **Unstaged** to stage a hunk or **Staged** to unstage it. Inspect the other scope to verify the index. The working files stay intact. The server compares the selected hunk with the current Git diff before applying it. Refresh if the file or index changed.
-
-Use a complete, unfiltered text diff. Hunk controls are unavailable for incomplete comparisons, renames, mode changes, binary files and views that hide imports or whitespace. An unsupported host must reject a hunk action without staging the entire file. The preview still commits the exact reviewed tree. Resolve any partially staged state and rerun checks before requesting a commit.
-
-## Compare work across two repositories
-
-In GAIA Code web, open **Linked tasks** after starting two tasks. Optionally narrow
-the choices to a Code project. Select two distinct tasks, including tasks on
-different repositories. The panel shows saved reviews, model, host, branch,
-revision, changed paths and check output. Expand a check to see the last 8,000
-characters. Use **Open task** for the full review or **Refresh** for new results.
-A saved check describes its recorded revision. It cannot certify a new checkout.
-
-**Rerun both checks** asks each writer independently. One may finish while the
-other fails. A lost acknowledgement offers **Retry request** on the affected
-task with the same request ID, version and payload. Refresh after a conflict.
-When the paired server advertises `linkedChecks`, it saves the latest ordered
-pair for this account before dispatch. The record contains two task IDs,
-versions, review revisions and independent request IDs. Reopen **Linked tasks**
-and choose **Open last check pair** after a restart. **Resume pending checks**
-reuses the original IDs only for unchanged, authorized reviews. Completed or
-advanced tasks are excluded. Opening the pair never submits anything. Forgetting
-a pair clears the record and leaves both tasks running. A new pair replaces
-the previous record. Older servers keep retries in the open panel only.
-
-Use **Prepare handoff here** on the destination. Type instructions or insert the
-other agent’s last summary, remove anything private, choose a permitted model
-and select **Send handoff**. The selected model receives those instructions
-within the destination session. Treat imported summaries as untrusted text.
-The panel does not attach the source transcript, checks, files or credentials.
-Each destination retains its own access checks and publication approvals.
-It cannot combine commits, authorize publication or roll back both tasks as a
-transaction. Routines are excluded from receiving handoffs.
-
-### Verification
-
-Run `yarn workspace @gaia-framework/code-frontend test`, then the workspace's
-`lint` and `build` scripts. For a live exercise, use disposable repositories with
-one passing and one failing check. Drop one response after the server accepts
-a rerun. Retry only that task, verify the identical request ID and check both
-versions. Approve an edited summary on the destination with a different model.
-Verify that the peer's version stays unchanged. Revoke a grant or advance a
-version in a second client and confirm that the panel requires a fresh review.
-
-
-## Advanced workflows in the local preview
-
-| Workflow | Available scope | Limits |
-| --- | --- | --- |
-| Linked reviews | Web, WinUI, SwiftUI and Android Code apps | Two independent writers. One saved pair per account. No automatic handoff or shared transcript. |
-| Revision comparison | Web, WinUI, SwiftUI and Android, interactive managed repositories | Select two distinct retained revisions. Arbitrary remote refs are excluded. |
-| File merge | The same Code clients, interactive managed repositories | Compare a regular text file present in the task, the common base and the configured source branch. This does not merge an entire branch. |
-| Branch rebase | All four dedicated clients on interactive managed targets | Clean unpublished linear commits only. Preview whole-file choices, then apply separately. |
-| Debug controls | Paired clients with optional debugger images | Managed guests or an opted-in Local Agent. The host advertises runtime profiles. See [installation and limits](../../apps/workspace-executor/docker/debug/README.md). |
-| Checks before a routine | All Code clients and the shared HTTP API | Set `requiresPassing` to a checks routine ID. The latest saved run for its current definition must have passed. A missing, running or failed run blocks a manual request. A scheduled occurrence is consumed without dispatch. No backlog or automatic retries. |
-| Managed extensions | Paired Code clients, interactive managed target | Operator-defined commands run against a snapshot in a network-isolated guest. Results describe that revision and are untrusted. |
-| Android WebView capture | Standalone developer tool | Static local HTML, fresh API 37 emulator and app-only PNG. No connected phones or personal AVDs. |
-| Linux agent | x86-64 Linux guests and Debian 12 ARM64 | Test DEB, RPM and APK installation, update, rollback, grant preservation, revocation and removal. See [Linux packaging](../../apps/local-agent/installers/linux/README.md). |
-
-### Previewing files in a checkout
-
-In a paired interactive session, open **Files** and select a Markdown or
-HTML file. Switch between **Preview** and **Source** to compare the rendered
-document with the text you are editing. **Copy page** on web and Android
-and **Copy file contents** on Windows copy the current source, including
-unsaved edits. Switching views does not save changes or rerun checks.
-Review the source before sharing it.
-
-| Content | Where to review it |
-| --- | --- |
-| Markdown | Preview headings, tables, lists, links and fenced code. Open Source to edit the original formatting. |
-| Static HTML | Inspect text, layout and styles offline. A page can use up to four relative CSS files from the same checkout with a combined budget of 256 KiB. |
-| Interactive site | Choose **Run app** on a saved HTML entry to open a separate Chromium session. The rendered file remains available in Files. |
-| Other text files | Open the file in the source editor. The existing 256 KiB limit applies per text file, independently of the repository size. |
-
-The preview uses the same authenticated file reads as the editor. It does
-not expose the checkout as a web server. Browser resources, fonts, scripts
-and network access are restricted, so a static page can look different from
-a running app. File switching uses the selected task's checkout. The managed
-backend resolves a literal Git path and checks the blob size before reading
-its content. If the reviewed task changes during a read, reload the review.
-
-#### Interact with an app
-
-On web, Windows and Android, opening Markdown or HTML goes straight to
-the document preview. You can read and copy a page without starting any
-project code. A page that only mounts a JavaScript component may have no
-visible HTML until you run it.
-
-Save the files you want to test, select the HTML entry and choose **Run
-app**. Click or tap the rendered app, focus a field to type, scroll and
-follow links within the app. Back and Forward step through the app's
-history. Reload refreshes the same snapshot. To include new saved changes,
-stop the app and launch again. The browser uses the task's existing
-interactive session. Guest changes do not write back to the checkout.
-
-The page follows the size of its pane. Resizing preserves form values and
-navigation history. Zoom magnifies the picture independently of app layout.
-Older pinned images still use the original 1280 × 720 layout.
-
-An active interactive session has no fixed end time. Successful authorized
-reads and input renew a 30-minute idle timeout. Visible clients can renew
-without requesting new frames. Hidden views should stop polling. Stop the
-app when finished to free a slot immediately. Revocation, a lost host,
-a changed checkout or expired credentials can still end access.
-
-The host needs permission to run an isolated session, Docker and the
-[optional Chromium image and policy](../../apps/workspace-executor/docker/debug/README.md).
-The guest starts a local development server with preinstalled dependencies.
-It has its own temporary browser profile. GAIA credentials and the user's
-browser cookies stay outside the guest. Use test data in forms. The app
-can read text entered into its fields. External APIs require explicit
-operator configuration. Live input is available only with a compatible
-server and guest image.
-
-### Reviewing changes and using the debugger
-
-The repository configuration selects a check command. It may be as narrow
-as a syntax check or run a full project test suite. In a managed task it
-runs on an isolated copy with networking disabled. Supply the toolchain
-and dependencies in the approved image. A zero exit code means the
-command succeeded. It does not certify the entire task or replace hosted CI.
-
-Checks describe the saved revision. **Checks failed** means at least one
-configured check returned a failure. Open Verification to see the command and
-output. **No check results** means there is no evidence for this revision,
-including after edits or restores. **Checks incomplete** indicates an unknown
-outcome. Only a complete review with all configured checks passing qualifies
-for the existing publication flow. Approval remains a separate step.
-
-In web Files, save your work and select **Merge**. Resolve each block with
-the current text, incoming text, both or a manual edit. Compare the base as
-needed. Saving records a file edit and retains the prior checkpoint. Reopen
-the comparison if the target tip, file or task changed. Rerun checks. The
-source is the configured local mirror, which must already be up to date.
-This operation does not fetch remote refs, push, create merge commits,
-resolve renames or handle binary files.
-
-For an entire task branch, select **Rebase** after committing the changes
-locally. The source is the operator's approved local mirror. Refresh the mirror
-before starting. Each commit is replayed onto that tip with Git merge-tree,
-using a temporary index. Choose the complete task or upstream version of a
-conflicting text file, binary file or set of related rename paths. A choice
-can discard the other side's changes. Review each round before **Apply rebase**.
-The operation retains the old head at `refs/gaia/pre-rebase/<old-sha>`.
-It rewrites the task's local commit IDs and clears verification. Rerun checks
-and review the result before any publication.
-
-Use recent Git with `merge-tree --write-tree --merge-base`. The preview
-limits replay to 256 linear commits and 256 conflict decisions. Published
-branches, rewritten upstream history, merge commits, unsafe paths and
-unsupported file types need separate review. Binary diffs still block
-automatic publication. Never force-push a rebased task.
-
-### Enabling structured debugging
-
-Follow [the debugger image guide](../../apps/workspace-executor/docker/debug/README.md)
-to install individual profiles. The standard execution image stays unchanged.
-Deploy the matching Code owner, Runs worker and Local Agent versions together.
-Only the host of the isolated checkout needs the images.
-
-On a paired target with `shell` and `interactive` enabled, choose **Terminal**
-and open the debugger. Set a relative entry file and optional first breakpoint.
-The controls follow the selected runtime. An isolated launch always starts from
-the reviewed revision. Restart keeps the session's breakpoints and watches.
-Human-operated debuggers share the renewable session. Automated debugger
-runs retain a separate five-minute safety budget. A workspace check uses
-its own snapshot and never depends on debugger output.
-
-For manual agent investigations, grant `agentDebug: true` only on selected
-managed targets. Require recent authentication via your deployment policy.
-The user must also allow debugging for this turn or session. Debugger output,
-selected variables and browser text can be sent to the model. The client
-can inspect revision-labelled captures under **Browser evidence**.
-A passing test or screenshot does not authorize publication.
-
-### Operator configuration
-
-Add `requiresPassing` to the downstream routine. Both targets must be granted
-to the same account. The prerequisite must be an independent checks routine
-without a prerequisite of its own. The result describes the saved upstream
-revision, which may differ from its current remote branch tip. Publishing
-still requires a separate decision.
-
-```json
-{
-  "routines": [
-    { "id": "library", "name": "Test library", "targetId": "lib", "kind": "checks" },
-    { "id": "app", "name": "Test app", "targetId": "app", "kind": "checks", "requiresPassing": "library" }
-  ]
-}
-```
-
-For an extension, add an entry to `extensions` in the Code configuration.
-Use a trusted image with Node, a shell and any required tools, pinned as
-`registry/repository@sha256:<64 lowercase hex digits>`. Never put credentials
-in a recipe. Authorized users can read its command. A configuration example
-can be generated with the following command from the Framework root.
-
-```sh
-node apps/code-frontend/tools/browser-check.ts app "$PINNED_PLAYWRIGHT_IMAGE" index.html phone
-```
-
-The browser recipe supports phone, tablet and desktop viewports. Use it only
-with trusted static fixtures. Recreate any old recipes and provision the
-[Chromium profile](../../apps/workspace-executor/docker/debug/README.md#chromium-isolation)
-on the Docker host. The generated recipe declares `sandbox: "chromium"`
-and leaves Chromium sandboxing enabled. This profile is limited to approved
-browser checks and debugging. No general shell permissions change.
-
-A check reports the requested and actual layout widths, title, images without
-alt attributes and a small capture when it fits the output limit. The requested
-widths are 390 px for phones, 820 px for tablets and 1440 px for desktops.
-The check fails on a different layout width, horizontal overflow or missing alt
-attributes. A phone rendering a 980 px layout may be missing a viewport meta
-tag even if the entire page appears to fit. Run these checks alongside
-accessibility reviews and physical-device tests.
-The terminal shows the exact command before execution. Removing the entry
-or changing its command, image or target grant invalidates the extension
-revision. The host rechecks running extensions every 500 ms and before
-returning output. Removal does not revoke ordinary terminal access, which
-is a separate grant.
-
-For a separate native rendering check, set `ANDROID_HOME` and `JAVA_HOME`
-to the Android SDK and JDK 17 or later. Install platform 37.0, build tools
-37.0.0, emulator, platform tools and the Google Play x86_64 API 37.0 image.
-Run from a trusted checkout with Node 24. Supply one self-contained HTML file
-up to 256 KiB and a new output filename. The tool disables JavaScript,
-file access and network loads, and records hashes for the input and PNG.
-Use a local disk with room for a fresh AVD. Set `GAIA_PREVIEW_TEMP` to choose
-a scratch directory.
-
-```sh
-node apps/code-frontend/tools/android-check/capture.ts example.html phone.png phone
-node apps/code-frontend/tools/android-check/capture.ts example.html tablet.png tablet
-```
-
-### Installer and availability boundaries
-
-The manual `code-macos-installer.yml` workflow builds two ad hoc test versions
-from the same revision on a GitHub-hosted Mac. It checks the receipt, app version
-and embedded helper after each Installer transaction, simulates failed validation,
-restores the earlier package and removes it. Use a disposable hosted guest.
-For a developer Mac use `apps/local-agent/installers/macos/test/test-payloads.sh` on an isolated sparse APFS image.
-Neither rehearsal qualifies Developer ID trust, notarization or a real user upgrade.
-
-A standalone deployment can use backups and manual recovery. Keep the previous
-writer offline until restore and authorization checks pass. Before claiming
-automatic cross-site recovery, exercise external fencing, independent routing,
-replicated state, isolation and failback in separate failure domains. Stopping
-a local process does not test loss of the entire host.
-
-## Debugging a Windows application
-
-In GAIA Code for Windows, choose **Debug a local Windows app**. This separate desktop flow requires explicit approval, a trusted unpackaged x64 .NET build, matching portable symbols, local source and the supported NetCoreDbg archive. Attach is restricted to the app started from that debugger window. Local builds run with the current Windows user's permissions. A remote request or a model cannot start this desktop debugger. Use the isolated Code debugger for untrusted projects. See the Windows client README for build and adapter requirements.
-
-## Saved check groups
-
-On a server advertising `checkBatches`, open **Linked tasks → Check a group of tasks** in GAIA Code web or the corresponding Linked tasks view on Windows, Apple and Android. Choose two to eight reviews. The server validates all selected versions and revisions before replacing the previous group. The saved group belongs to the current user. It is separate from paired handoffs and is hidden as a whole if a member becomes inaccessible.
-
-Clients submit checks in small batches. An accepted request can still produce a failed test. Open the individual tasks for their results. Closing the app leaves accepted operations running. Resume uses the original request IDs for unchanged reviews only. A changed review requires a fresh selection. Forgetting a group does not cancel work. The client must stay open for pending submissions. To start independent work on fresh checkouts, use a server workflow.
-
-## Approved routine workflows
-
-In a paired GAIA Code client, open **Routines → Workflow**. The server must advertise `workflows`. Add two to eight different operator-approved routines in execution order. For each step, choose earlier steps that must pass. A required check from the routine definition always applies. Review each repository, host, instructions, mode and model before starting. A review agent can inspect a checkout. A maintenance agent can edit its own checkout. Neither receives another task's transcript, secrets or publication approval.
-
-One plan per owner can be active. The server starts up to two tasks concurrently. It accepts a dependent step only after its prerequisites have saved passing checks. A superseded required check, missing result or changed task version blocks pending work that depends on that result, including indirect dependencies. For example, if Build changes after Review starts, Review keeps its actual result but cannot unlock a pending Verify step that depends on it. Independent branches can still finish. **Complete** means scheduling has finished. Inspect the per-step status and open a task for its logs or changes.
-
-Closing the workflow panel leaves the dispatcher active. New launches require the originating pairing, parent session, authority, repository access and routine definitions to remain valid and stop after one hour at the latest. Signing out or revoking the grant blocks pending launches. **Cancel pending** only prevents additional starts. Stop already accepted tasks individually.
-
-A paired client reads the latest plan via `GET /code/workflow`. To submit, use `POST /code/workflow` with a unique `requestId` and ordered `steps` containing `id`, `revision` and `after` (routine IDs). Send `{ "cancel": "<workflow-id>" }` to stop pending starts. Reuse the request ID only with the original plan. The coordinator persists the launch intent before each submission and recovers from the task receipt. If the receipt is missing after interruption, the step is blocked for review. Inspect the existing tasks before approving a new plan.
-
-## Capturing a review on an isolated Android emulator
-
-On a trusted workstation with the Android capture prerequisites, run
-`node apps/code-frontend/tools/android-check/session.ts <API-base> <task-id> index.html phone new.png`
-with one fresh pairing code on redirected standard input. Use the full HTTPS URL ending in `/api/v1` or HTTP on loopback. Use `tablet` for the larger layout. Never include the code in the command line, environment, repository or logs.
-
-The tool reads an authorized HTML file up to 256 KiB. It launches a new temporary emulator, then rechecks the task and file before writing the PNG and adjacent JSON receipt. A stale review invalidates the result. Keep both files private. This is a static WebView check without JavaScript, network or access to existing devices. It does not exercise a native APK or upload evidence. For interactive web apps use the sandboxed browser debugger and its [operator-approved service routes](../../apps/workspace-executor/docker/debug/README.md).
+See [workspace operations](./gaia-code-workspace.md) for linked tasks, previews, check groups, debugging and Android capture.

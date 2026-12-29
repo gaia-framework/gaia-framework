@@ -6,7 +6,7 @@ Work on a repository in a paired GAIA session. Ask the coding agent to make a ch
 
 ## Run locally
 
-Use Node.js 24 and the repository's Yarn version. On your [GAIA server](../../docs/docs/getting-started/setup.md), set `GAIA_CODE_CONFIG` to the absolute path of the [private configuration file](../../docs/proposals/gaia-code-local.md) with an approved repository. Set `VITE_GAIA_CODE_PREVIEW=true` on GAIA Assistant to show the Code page. Restart the affected services after changing their settings.
+Use Node.js 24 and the repository's Yarn version. On your [GAIA server](../../docs/docs/getting-started/setup.md), set `GAIA_CODE_CONFIG` to the absolute path of the [private configuration file](../../docs/docs/using-gaia/gaia-code-server.md) with an approved repository. Set `VITE_GAIA_CODE_PREVIEW=true` on GAIA Assistant to show the Code page. Restart the affected services after changing their settings.
 
 Run these commands from the Framework root.
 
@@ -16,7 +16,7 @@ yarn workspace @gaia-framework/core-sdk build
 yarn workspace @gaia-framework/code-frontend dev
 ```
 
-Open the local URL printed by Vite. In GAIA Assistant, open **Code → Pair GAIA Code**. Enter the one-time code in the workbench, select the repository and start a task. The development proxy expects the API at `http://127.0.0.1:3001`. For a different server or an optimized build, see [configuration](docs/development.md#configuration).
+Open the local URL printed by Vite. In GAIA Assistant, open **Code → Devices → Pair GAIA Code**. Enter the one-time code in the workbench, select the repository and start a task. The development proxy expects the API at `http://127.0.0.1:3001`. For a different server or an optimized build, see [configuration](docs/development.md#configuration).
 
 ## Where to start
 

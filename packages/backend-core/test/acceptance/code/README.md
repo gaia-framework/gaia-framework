@@ -247,3 +247,34 @@ node packages/backend-core/test/acceptance/code/storage/two-computer.ts
 The remote Node path is optional when Node is already in the login path. An optional `GAIA_TEST_CODE_SSH_KEY` specifies the local identity file. PostgreSQL traffic uses separate loopback tunnels. Keep the management channel available. A random per-run name scopes the two fixture containers and cleanup.
 
 The drill interrupts replication while leaving the old primary alive. It requires the worker to refuse a write, verifies the candidate's database identity, replay position and clean checkpoint, stops and removes the exact primary container, verifies absence and rechecks the candidate before promoting it. Strict admission stays closed until a replacement is replaying. A second loss checks offline recovery on a fresh volume. Keep the deployment orchestrator separate. These checks cannot establish quorum between independent sites or isolate a host on an unreachable management network.
+
+## Browser response contracts
+
+For the paired worktree browser check set `GAIA_CODE_QA_LOCAL=true` and provide a passing review with an added file and an edited file. It checks the host path control, permissions, patch download and line-number columns. The check does not alter the repository.
+
+For a browser regression check, create a disposable reviewed task with several uncommitted text changes and a last-turn snapshot. Use a loopback preview. Supply `GAIA_CODE_QA_URL` (origin), `GAIA_CODE_QA_SESSION` (task ID) and `GAIA_CODE_QA_PAIR` (a fresh single-use pairing code) privately to the test process. Optionally set `PUPPETEER_EXECUTABLE_PATH` for an existing Chrome installation. From the Framework root, run the following.
+
+```sh
+node --import tsx packages/backend-core/test/acceptance/code/workspace/managed-browser.ts
+```
+
+The test validates JSON response shapes against the generated Code tasks contract. It checks all six comparisons, file navigation, split view, comment cancellation, phone and tablet widths, and sign-out. It rejects network writes except exchange and logout. It never sends a follow-up prompt or approves a repository change.
+
+## Linked reviews
+
+Run `yarn workspace @gaia-framework/code-frontend test`, then the workspace's
+`lint` and `build` scripts. For a live exercise, use disposable repositories with
+one passing and one failing check. Drop one response after the server accepts
+a rerun. Retry only that task, verify the identical request ID and check both
+versions. Approve an edited summary on the destination with a different model.
+Verify that the peer's version stays unchanged. Revoke a grant or advance a
+version in a second client and confirm that the panel requires a fresh review.
+
+## Worker transport and storage checks
+
+For a transport regression check, build backend-core and run
+`node packages/backend-core/test/acceptance/code/workspace/worker-transport.ts`
+from the repository root with OpenSSL 3 on PATH. It creates a disposable CA,
+verifies worker identity and rejection paths, and removes the test keys.
+
+After building backend-core, run `node packages/backend-core/test/acceptance/code/storage/standby.ts` and `node packages/backend-core/test/acceptance/code/storage/replicated-storage.ts` from the repository root. The default drill uses two disposable PostgreSQL 17 containers, streams WAL, promotes a physical standby, restores a receipt, interrupts a writer and exercises refusal cases. Add `--with-api` to the replicated-storage command to exercise production-mode authorization, the GAIA API, checkout edits, scheduling and a real local Git push after promotion. Use `--sync --replicate-identity` for a two-promotion replay and GAIA session recovery drill with three isolated pgvector containers. This option includes the API test. The test stops the Code host before terminating the primary. It does not provide automatic promotion, independent host fencing or production identity-provider configuration. If Docker has exhausted its address pools, provide a free private subnet in `GAIA_TEST_DOCKER_SUBNET`.

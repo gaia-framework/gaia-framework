@@ -65,6 +65,9 @@ const topicGroups: Record<string, readonly TopicGroup[]> = {
         'mqtt-connected-devices',
         'realtime-media'
       ]),
+    topic('using-gaia', 'gaia-code', 'GAIA Code',
+      'Install a client, approve a repository and review coding tasks.',
+      ['gaia-code', 'gaia-code-server', 'gaia-code-workspace', 'gaia-code-speech', 'gaia-code-chrome']),
     topic('using-gaia', 'code-review', 'Code Review',
       'Set up, operate, and secure GAIA code review for GitHub pull requests.',
       ['code-review', 'code-review-github-app-setup', 'code-review-operations', 'code-review-security']),
@@ -112,6 +115,7 @@ const sidebarLabels: Record<string, string> = {
   'core-concepts/plugins': 'Plugins',
   'core-concepts/runs': 'Runs',
   'core-concepts/workflow-runs': 'Workspace Execution',
+  'using-gaia/gaia-code': 'Overview and setup',
   'using-gaia/code-review-github-app-setup': 'GitHub App Setup',
   'using-gaia/code-review-operations': 'Operations',
   'using-gaia/code-review-security': 'Security Model',
@@ -151,6 +155,7 @@ const readingOrderCategories = new Set([
   'Authentication & Accounts',
   'Execution & Conversations',
   'MQTT',
+  'GAIA Code',
 ]);
 
 function groupTopics(category: Category): Sidebar {
