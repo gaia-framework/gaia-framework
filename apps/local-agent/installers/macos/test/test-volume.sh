@@ -31,37 +31,38 @@ diskutil() {
 sleep() {
     local delay="$1"
     waits=$((waits + 1))
-    [[ "$delay" == "$waits" ]]
+    [[ "$delay" == "$waits" ]] || exit 1
 }
 
+# The system Bash on macOS ignores errexit on a bare [[ ... ]] condition.
 detach_test_volume "$point"
-[[ $attempts == 0 ]]
+[[ $attempts == 0 ]] || exit 1
 
 scenario=unknown
 if detach_test_volume "$point"; then exit 1; fi
-[[ $attempts == 0 ]]
+[[ $attempts == 0 ]] || exit 1
 
 scenario=transient
 detach_test_volume "$point"
-[[ $attempts == 2 ]]
+[[ $attempts == 2 ]] || exit 1
 
 # Poll for a delayed detach without ejecting the same volume twice.
 scenario=delayed
 attempts=0
 waits=0
 detach_test_volume "$point"
-[[ $attempts == 1 && $waits == 2 ]]
+[[ $attempts == 1 && $waits == 2 ]] || exit 1
 
 # Even a successful eject must not permit removal while the mount is visible.
 scenario=stale
 attempts=0
 waits=0
 if detach_test_volume "$point" 2>/dev/null; then exit 1; fi
-[[ $attempts == 1 ]]
+[[ $attempts == 1 ]] || exit 1
 
 scenario=busy
 attempts=0
 waits=0
 if detach_test_volume "$point" 2>/dev/null; then exit 1; fi
-[[ $attempts == 5 ]]
+[[ $attempts == 5 ]] || exit 1
 echo "PASS temporary volume cleanup guards"

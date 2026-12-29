@@ -77,10 +77,16 @@ pkgbuild --root "$tmp/payload" --component-plist "$tmp/components.plist" --ident
     --version "$version" --install-location /Applications --ownership recommended \
     ${pkg[@]+"${pkg[@]}"} "$tmp/Agent.pkg"
 if [[ $# -eq 4 ]]; then
-    xcrun notarytool submit "$tmp/Agent.pkg" --keychain-profile "$GAIA_NOTARY_PROFILE" --wait
+    xcrun notarytool submit "$tmp/Agent.pkg" --keychain-profile "$GAIA_NOTARY_PROFILE" \
+        --wait --output-format plist > "$tmp/notary.plist"
+    if [[ "$(plutil -extract status raw -o - "$tmp/notary.plist")" != Accepted ]]; then
+        echo 'Apple did not accept the Local Agent installer for notarization.' >&2
+        exit 1
+    fi
     xcrun stapler staple "$tmp/Agent.pkg"
     xcrun stapler validate "$tmp/Agent.pkg"
     spctl --assess --type install "$tmp/Agent.pkg"
 fi
 cp -n "$tmp/Agent.pkg" "$destination"
+cmp "$tmp/Agent.pkg" "$destination"
 shasum -a 256 "$destination"
