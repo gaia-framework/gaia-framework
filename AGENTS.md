@@ -34,6 +34,8 @@ The root workspace uses Yarn workspaces for `apps/*` and `packages/*`.
 
 - `apps/backend` (`@gaia-framework/backend`): runtime backend application and process entrypoints. It depends on `@gaia-framework/backend-core` and starts API and worker processes.
 - `apps/frontend` (`@gaia-framework/frontend`): main React/Vite user-facing frontend. It consumes `@gaia-framework/browser-sdk` and shared auth UI.
+- `apps/code-frontend` (`@gaia-framework/code-frontend`): GAIA Code web client. Follow the [workbench development guide](apps/code-frontend/docs/development.md) for task UI and client validation.
+- `apps/local-agent` (`@gaia-framework/local-agent-app`): standalone desktop host, tray, installers and [Chrome integration](apps/local-agent/docs/chrome.md). Keep reusable runtime behavior in `packages/local-agent`.
 - `apps/admin-frontend` (`@gaia-framework/admin-frontend`): React/Vite admin interface. It uses the same browser SDK/auth UI family and admin-specific UI such as data grids.
 - `apps/workspace-executor` (`@gaia-framework/workspace-executor`): workspace execution service. It depends on `@gaia-framework/action-executor-core` and exposes execution behavior over Express/WebSocket primitives.
 
