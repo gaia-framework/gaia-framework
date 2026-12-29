@@ -1,15 +1,9 @@
 // Run against a disposable local task with an uncommitted, multi-file review.
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { readFileSync } from 'node:fs';
-import { load } from 'js-yaml';
+import { createCodeTasksHttpDocument } from '../../../../src/infrastructure/code/openapi/CodeTasks.openapi.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats, { type FormatsPlugin } from 'ajv-formats';
-
-interface Spec {
-  components: object;
-  paths: Record<string, Record<string, { responses: Record<number, { content?: Record<string, { schema: object }> }> }>>;
-}
 
 declare global {
   interface Window {
@@ -18,24 +12,34 @@ declare global {
   }
 }
 
-const spec = load(
-  readFileSync(new URL('../../../../../../docs/proposals/gaia-code-v1.openapi.yaml', import.meta.url), 'utf8'),
-) as Spec;
+const spec = createCodeTasksHttpDocument('test');
 const ajv = new Ajv2020({ strict: false });
 (addFormats as unknown as FormatsPlugin)(ajv);
-const validators = new Map();
+const validators = new Map<string, ReturnType<typeof ajv.compile>>();
+assert.ok(spec.paths);
 for (const [route, methods] of Object.entries(spec.paths)) {
-  for (const [method, operation] of Object.entries(methods)) {
-    // OpenAPI allows path-level parameters shared by several HTTP methods.
-    if (method === 'parameters') continue;
-    const response = operation.responses[200]?.content?.['application/json'];
-    if (response)
+  for (const method of ['get', 'post'] as const) {
+    const response = methods[method]?.responses?.['200'];
+    if (!response || !('content' in response)) continue;
+    const schema = response.content?.['application/json']?.schema;
+    if (schema) {
       validators.set(
         method.toUpperCase() + ' ' + route,
-        ajv.compile({ ...response.schema, components: spec.components }),
+        ajv.compile({ ...schema, components: spec.components }),
       );
+    }
   }
 }
+
+function contractPath(pathname: string) {
+  const path = pathname.slice('/api/v1/code'.length);
+  return path
+    .replace(/^\/sessions\/[\w-]+(?=\/|$)/, '/sessions/{id}')
+    .replace(/\/activity\/[a-f0-9-]{36}$/, '/activity/{entryId}')
+    .replace(/\/agents\/[a-f0-9-]{36}$/, '/agents/{agentId}')
+    .replace(/\/attachments\/[a-f0-9-]{36}$/, '/attachments/{attachmentId}');
+}
+
 const { GAIA_CODE_QA_URL, GAIA_CODE_QA_SESSION: id, GAIA_CODE_QA_PAIR: pair } = process.env;
 assert.ok(GAIA_CODE_QA_URL, 'Set GAIA_CODE_QA_URL');
 const origin = new URL(GAIA_CODE_QA_URL);
@@ -56,7 +60,7 @@ try {
   page.on('response', (response) => {
     const { pathname } = new URL(response.url());
     if (!pathname.startsWith('/api/v1/code/') || response.status() !== 200) return;
-    const path = pathname.slice('/api/v1/code'.length).replace('/sessions/' + id, '/sessions/{id}');
+    const path = contractPath(pathname);
     const key = response.request().method() + ' ' + path;
     const validate = validators.get(key);
     if (!validate) {

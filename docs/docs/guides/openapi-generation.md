@@ -137,6 +137,8 @@ an unbounded wait. The test uses a controlled model provider and does not verify
 | --- | --- |
 | `openapi.json` / `openapi.yaml` | `packages/backend-core/build/openapi/` |
 | `voice-media-worker.json` / `.yaml` | `packages/backend-core/build/openapi/` |
+| `code-tasks.json` / `.yaml` | `packages/backend-core/build/openapi/` |
+| `code-worker.json` / `.yaml` | `packages/backend-core/build/openapi/` |
 | `worker-health.json` / `.yaml` | `packages/backend-core/build/openapi/` |
 | `cold-recovery-authority.json` / `.yaml` (private recovery listener) | `packages/backend-core/build/openapi/` |
 | `cold-recovery-blob.json` / `.yaml` (private recovery listener) | `packages/backend-core/build/openapi/` |

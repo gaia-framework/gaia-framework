@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const site = join(root, 'docs/generated/api-reference');
 const release = join(root, 'artifacts/openapi/release');
 
-const names = ['openapi', 'voice-media-worker', 'worker-health', 'cold-recovery-authority', 'cold-recovery-blob', 'fcm-preflight', 'mcp-gateway', 'cli-loopback', 'browser-startup'];
+const names = ['openapi', 'voice-media-worker', 'code-tasks', 'code-worker', 'worker-health', 'cold-recovery-authority', 'cold-recovery-blob', 'fcm-preflight', 'mcp-gateway', 'cli-loopback', 'browser-startup'];
 
 test('site and release contain identical, self-contained contracts with verifiable checksums', () => {
   const manifest = JSON.parse(readFileSync(join(release, 'openapi-manifest.json'), 'utf8'));

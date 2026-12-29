@@ -60,7 +60,7 @@
     "build:compile": "yarn clean && tsc && node scripts/bundleElevenLabsSdk.ts && node build/src/infrastructure/api/openapi/generate.js",
     "openapi:generate": "node --import tsx src/infrastructure/api/openapi/generate.ts",
     "openapi:test": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --timeout 30000 \"test/unit/openapi/**/*.test.ts\" \"test/integration/openapi/*.test.ts\"",
-    "openapi:lint": "redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml",
+    "openapi:lint": "redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/code-tasks.yaml build/openapi/code-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml",
     "recovery:operator": "node build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js"
   },
   "bin": {

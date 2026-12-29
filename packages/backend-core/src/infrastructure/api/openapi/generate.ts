@@ -1,3 +1,5 @@
+import { createCodeTasksHttpDocument } from '../../code/openapi/CodeTasks.openapi.js';
+import { createCodeWorkerHttpDocument } from '../../code/openapi/CodeWorker.openapi.js';
 import { copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,6 +38,8 @@ export function generateBackendOpenApi(): string {
   );
   writeOpenApiDocument(output, 'cold-recovery-authority', createColdRecoveryIssuerHttpDocument());
   writeOpenApiDocument(output, 'cold-recovery-blob', createColdRecoveryBlobHttpDocument());
+  writeOpenApiDocument(output, 'code-tasks', createCodeTasksHttpDocument(version));
+  writeOpenApiDocument(output, 'code-worker', createCodeWorkerHttpDocument(version));
   const scalarRoot = new URL('./', import.meta.resolve('@scalar/api-reference'));
   copyFileSync(new URL('browser/standalone.js', scalarRoot), join(output, 'scalar.js'));
   copyFileSync(join(root, 'resources/openapi/SCALAR-LICENSE'), join(output, 'SCALAR-LICENSE'));

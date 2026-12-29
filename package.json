@@ -54,7 +54,7 @@
     "test:packed-sdks": "tsc -p test/integration/sdk-packaging/tsconfig.json && node --import tsx --test test/integration/sdk-packaging/SdkPackages.test.ts",
     "test:package-artifacts": "node --import tsx --test test/integration/sdk-packaging/PackageArtifacts.test.ts",
     "openapi:package-check": "yarn workspace @gaia-framework/action-executor-core build && yarn workspace @gaia-framework/workspace-executor build && node --import tsx --test test/integration/sdk-packaging/OpenApiPackage.test.ts",
-    "openapi:lint": "yarn workspace @gaia-framework/backend-core exec redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml ../../apps/backend/build/openapi/fcm-preflight.yaml ../../apps/mcp-gateway/build/openapi/mcp-gateway.yaml ../cli-core/build/openapi/cli-loopback.yaml ../../apps/workspace-executor/build/openapi/browser-startup.yaml"
+    "openapi:lint": "yarn workspace @gaia-framework/backend-core exec redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/code-tasks.yaml build/openapi/code-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml ../../apps/backend/build/openapi/fcm-preflight.yaml ../../apps/mcp-gateway/build/openapi/mcp-gateway.yaml ../cli-core/build/openapi/cli-loopback.yaml ../../apps/workspace-executor/build/openapi/browser-startup.yaml"
   },
   "dependencies": {
     "concurrently": "^10.0.6"
