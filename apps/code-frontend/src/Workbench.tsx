@@ -135,9 +135,10 @@ function Studio({
   const [caps, setCaps] = useState<CodeCapabilities | null>();
   const [id, setId] = useState(initialSelection);
   const [model, setModel] = useState('');
-  const [target = '', setTarget] = useState<string>(),
+  const [selectedTarget, setSelectedTarget] = useState<string>(),
     [session, setSession] = useState<CodeSession>(),
     [search, setSearch] = useState('');
+  const target = selectedTarget ?? '';
   const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
@@ -509,7 +510,7 @@ function Studio({
       if (!saved.sessionId && saved.delegation) {
         setWorkspace(saved.agentEdits ? (saved.agentWorkspace ?? 'isolated') : 'advice');
       }
-      setTarget(saved.target);
+      setSelectedTarget(saved.target);
       if (c.models?.includes(saved.model)) {
         setModel(saved.model);
         restoreEffort(saved.model, saved.reasoningEffort);
@@ -543,7 +544,7 @@ function Studio({
           return (c.model ?? '');
         },
       );
-      setTarget((old) => repositorySelection(old, c.targets));
+      setSelectedTarget((old) => repositorySelection(old, c.targets));
       const item = id
         ? await api.get(id, options).catch((e) => {
             if (e.status === 404 || e.status === 403) return undefined;
@@ -1066,7 +1067,7 @@ function Studio({
         <aside aria-label="Task navigation">
           <header>
             <img src={mark} alt="" />
-            GAIA Code
+            <span>GAIA Code</span>
             <button ref={hideButton} title="Hide sidebar" className="icon" onClick={() => setSide(false)}>
               <FiSidebar />
             </button>
@@ -1861,7 +1862,7 @@ function Studio({
                 disabled={busy || speech.inCall}
                 onChange={(e) => {
                   setAccess(undefined);
-                  setTarget(e.target.value);
+                  setSelectedTarget(e.target.value);
                   setWorkspace(undefined);
                   setDelegation(undefined);
                 }}

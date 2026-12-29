@@ -34,8 +34,11 @@ export function ReviewDecision({
   const { review, id } = selected;
   const [failure, setFailure] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+  const message = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (action && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (!action || !dialog.current || dialog.current.open) return;
+    dialog.current.showModal();
+    message.current?.focus();
   }, [action]);
 
   const [preview, setPreview] = useState<CodeEvidence>();
@@ -99,13 +102,13 @@ export function ReviewDecision({
     }
     if (action === 'push') return null;
     return (
-        <textarea
-          autoFocus
-          value={body}
-          onChange={(e) => note(e.target.value)}
-          placeholder={action === 'comment' ? 'Review comment' : 'Commit message'}
-          aria-label={action === 'comment' ? 'Review comment' : 'Commit message'}
-        />
+      <textarea
+        ref={message}
+        value={body}
+        onChange={(e) => note(e.target.value)}
+        placeholder={action === 'comment' ? 'Review comment' : 'Commit message'}
+        aria-label={action === 'comment' ? 'Review comment' : 'Commit message'}
+      />
     );
   };
 

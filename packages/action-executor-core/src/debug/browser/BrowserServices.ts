@@ -67,7 +67,8 @@ export class BrowserServices {
 
   private static resolveBearer(bearer: { sessionId: string; owner: string; name: string; expiresAt: string }, scope?: ServiceScope) {
     const { sessionId, owner, name, expiresAt } = bearer;
-    if (!scope || scope.sessionId !== sessionId || scope.owner !== owner) return;
+    if (!scope) return;
+    if (scope.sessionId !== sessionId || scope.owner !== owner) return;
     if (
       !sessionId ||
       !owner ||

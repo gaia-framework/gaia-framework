@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import { WindowSplitter } from '@gaia-framework/code-preview-client/react';
 
 const preferredWidth = 800;
 const minimum = 560;
 const maximum = 1280;
 const storageKey = 'gaia.code.panel.width';
-const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value));
 
 function readWidth() {
   try {
@@ -39,46 +39,17 @@ export function CodePanelResize({ width, setWidth }: Readonly<ReturnType<typeof 
     return () => window.removeEventListener('resize', update);
   }, []);
   const limit = Math.max(minimum, Math.min(maximum, viewport));
-  const current = Math.min(width, limit);
   return (
-    <hr
-      aria-label="Panel width"
-      aria-orientation="vertical"
-      aria-valuemin={minimum}
-      aria-valuemax={limit}
-      aria-valuenow={current}
-      aria-valuetext={current + ' pixels'}
-      title="Drag or use arrow keys to resize. Double-click to reset."
-      tabIndex={0}
+    <WindowSplitter
       className="code-sheet-resize"
-      onPointerDown={(event) => {
-        if (!event.isPrimary || event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.currentTarget.dataset.dragging = 'true';
-      }}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          setWidth(clamp(Math.min(limit, Math.round(viewport - event.clientX))));
-        }
-      }}
-      onLostPointerCapture={(event) => {
-        delete event.currentTarget.dataset.dragging;
-      }}
-      onDoubleClick={() => setWidth(preferredWidth)}
-      onKeyDown={(event) => {
-        const step = event.shiftKey ? 80 : 16;
-        const sizes: Record<string, number> = {
-          Home: minimum,
-          End: limit,
-          ArrowLeft: current + step,
-          ArrowRight: current - step,
-          Enter: preferredWidth,
-        };
-        if (!Object.hasOwn(sizes, event.key)) return;
-        event.preventDefault();
-        setWidth(clamp(Math.min(limit, sizes[event.key])));
-      }}
+      label="Panel width"
+      unit="pixels"
+      minimum={minimum}
+      maximum={limit}
+      width={Math.min(width, limit)}
+      preferred={preferredWidth}
+      step={16}
+      onResize={setWidth}
     />
   );
 }

@@ -241,7 +241,7 @@ function Workbench() {
           <aside>
             <header>
               <img src={mark} alt="" />
-              GAIA Code
+              <span>GAIA Code</span>
               <button className="icon" title="Hide sidebar" onClick={() => setSidebar(false)}>
                 <FiSidebar />
               </button>
@@ -326,7 +326,7 @@ function Workbench() {
                 </div>
                 <div className="brand">
                   <img src={mark} alt="" />
-                  GAIA <small>Run summary · {session.model.replace('openai/', '')}</small>
+                  <span>GAIA</span> <small>Run summary · {session.model.replace('openai/', '')}</small>
                 </div>
                 <p>The calendar used UTC. At 04:30 UTC on January 1, it was still December 31 in New York.</p>
                 {session.initial && (

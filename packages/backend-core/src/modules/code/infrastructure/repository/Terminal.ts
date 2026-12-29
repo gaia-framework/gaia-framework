@@ -11,6 +11,13 @@ import { stripVTControlCharacters } from 'node:util';
 import { requireCode, field, type Task } from '../../domain/Session.js';
 import { command, runtimeEnv, type Repository } from './Repository.js';
 
+function validateLine(line: string) {
+  for (const character of line) {
+    const code = character.codePointAt(0) ?? 0;
+    requireCode(code >= 32 && code !== 127);
+  }
+}
+
 interface Lease {
   id: string;
   key: string;
@@ -129,7 +136,7 @@ export class Terminals {
     if (input.op === 'line' || input.op === 'interrupt') {
       requireCode(lease.sequence === input.sequence, 'Input already submitted. Refresh terminal.', 409);
       const line = input.op === 'line' ? field(input.line, 2048) : '';
-      requireCode(!Array.from(line).some((c) => c.codePointAt(0)! < 32 || c.codePointAt(0)! === 127));
+      validateLine(line);
       requireCode(
         lease.process.stdin.writable && lease.process.stdin.writableLength < 8192,
         'Terminal busy',

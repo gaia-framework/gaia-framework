@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSummary } from '../CodeClient';
+import { useScrollRegion } from '../accessibility/scrollRegion';
 import { QuestionGroup } from './QuestionGroup';
 
 type Props = {
@@ -30,6 +31,7 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
   const [expanded, setExpanded] = useState(false);
   const promptId = useId();
   const content = useRef<HTMLElement>(null);
+  const attachContent = useScrollRegion(content);
   const expandButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const restoreFocus = useRef(false);
@@ -105,8 +107,7 @@ function SingleQuestion({ api, id, question, refresh, icon, hidden, alternate, c
       </div>
       <section
         className="question-content"
-        ref={content}
-        tabIndex={expanded || overflow ? 0 : undefined}
+        ref={attachContent}
         aria-label={expanded || overflow ? 'Question and suggested answers' : undefined}
       >
         <div className="question-text" aria-live="polite" id={promptId}>

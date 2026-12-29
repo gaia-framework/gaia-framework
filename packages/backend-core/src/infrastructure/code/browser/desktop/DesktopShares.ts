@@ -365,11 +365,9 @@ export class DesktopShares {
           },
           agent: grant.agentDebug === true,
           open: () => {
-            requireCode(
-              !share.task && this.live.get(connection.id) === share && !share.ending,
-              'Tab unavailable.',
-              409,
-            );
+            if (share.task || this.live.get(connection.id) !== share || share.ending) {
+              return Promise.reject(new CodeError(409, 'Tab unavailable.'));
+            }
             share.task = task.id;
             share.controller = 'human';
             return Promise.resolve(this.driver(connection, share));

@@ -37,6 +37,16 @@ const policy =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'";
 const maxSheets = 4;
 
+function safeAttribute(tag: string, name: string, value: string) {
+  const inlinePicture =
+    tag === 'img' &&
+    name === 'src' &&
+    /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(value);
+  const inputType =
+    tag === 'input' && name === 'type' && /^(checkbox|radio|button|range|number)$/i.test(value);
+  return fields.has(name) || /^(aria|data)-[a-z0-9_-]+$/.test(name) || inlinePicture || inputType;
+}
+
 // Parse without a live DOM so even speculative loading cannot send a request.
 // Only reconstructed HTML is passed to a sandboxed, opaque-origin srcdoc frame.
 export function staticPage(path: string, source: string) {
@@ -87,16 +97,6 @@ export function staticPage(path: string, source: string) {
     const key = target.path + (target.fragment ? '#' + target.fragment : '');
     links.set(key, value);
     return node.attrs.some((a) => a.name === 'title') ? '' : ' title="Open via Linked files · ' + escape(key) + '"';
-  }
-
-  function safeAttribute(tag: string, name: string, value: string) {
-    const inlinePicture =
-      tag === 'img' &&
-      name === 'src' &&
-      /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(value);
-    const inputType =
-      tag === 'input' && name === 'type' && /^(checkbox|radio|button|range|number)$/i.test(value);
-    return fields.has(name) || /^(aria|data)-[a-z0-9_-]+$/.test(name) || inlinePicture || inputType;
   }
 
   function attributesFor(node: DefaultTreeAdapterMap['element']) {

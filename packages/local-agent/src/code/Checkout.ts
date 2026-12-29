@@ -436,7 +436,7 @@ export class Checkout {
       case 'stageHunk':
         return this.stageHunk(args, head, revision, staged);
       case 'stage':
-        return this.stageFile(args, head, revision);
+        return this.stageFile(args, head, revision, staged);
       case 'preview':
         return await this.compare(revision, t.checkpoint!, []);
       case 'commit': {
@@ -472,7 +472,7 @@ export class Checkout {
     return (await this.git(['write-tree'])).trim();
   }
 
-  private async stageFile(args: unknown[], head: string, revision: string) {
+  private async stageFile(args: unknown[], head: string, revision: string, staged: string) {
     const [name, undo] = args;
     guard(typeof name === 'string' && allowedPath(name));
     const change = (await this.compare(undo ? head : staged, undo ? staged : revision, [])).files.find(
@@ -480,6 +480,7 @@ export class Checkout {
     );
     guard(change);
     await this.ensure();
+    guard((await this.git(['write-tree'])).trim() === staged);
     await this.git([
       'restore',
       '--staged',

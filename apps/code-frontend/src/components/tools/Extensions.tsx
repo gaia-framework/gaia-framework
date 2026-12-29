@@ -36,9 +36,9 @@ function Report({ output }: Readonly<{ output: string }>) {
     /* Regular command output */
   }
   return (
-    <pre ref={scrollRegion} role="region" aria-label="Extension output">
-      {output}
-    </pre>
+    <section aria-label="Extension output">
+      <pre ref={scrollRegion} aria-label="Extension output">{output}</pre>
+    </section>
   );
 }
 
@@ -109,9 +109,9 @@ export function Extensions({
         <>
           <details>
             <summary>Review image and command</summary>
-            <pre ref={scrollRegion} role="region" aria-label="Extension image and command">
-              {selected.image + '\n' + selected.command}
-            </pre>
+            <section aria-label="Extension image and command">
+              <pre ref={scrollRegion} aria-label="Extension image and command">{selected.image + '\n' + selected.command}</pre>
+            </section>
           </details>
           <button disabled={!ready || busy} onClick={() => run(selected)}>
             {busy ? 'Running…' : 'Run extension'}
@@ -120,9 +120,9 @@ export function Extensions({
       )}
       {error && <p role="alert">{error}</p>}
       {result && (
-        <div role="status">
+        <div>
           <small>
-            {result.name} · {result.revision.slice(0, 10)} · Exit {result.exitCode}
+            <output>{result.name} · {result.revision.slice(0, 10)} · Exit {result.exitCode}</output>
           </small>
           <Report output={result.output} />
         </div>

@@ -35,6 +35,11 @@ function conflictKind(type: string): Conflict['kind'] {
   return type.includes('binary') ? 'binary' : 'text';
 }
 
+function comparePaths(left: string, right: string) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function conflicts(records: string[], commit: string, target: string) {
   const separator = records.indexOf('');
   requireCode(separator > 0, 'Invalid merge result', 409);
@@ -66,7 +71,7 @@ function conflicts(records: string[], commit: string, target: string) {
   }
   const result = groups.map((group) => {
     // Keep hash inputs stable across locales and compatible with existing conflict IDs.
-    const paths = [...group.paths].sort();
+    const paths = [...group.paths].sort(comparePaths);
     for (const path of paths) {
       requireCode(allowedPath(path), 'Unsupported conflict path', 422);
       unresolved.delete(path);

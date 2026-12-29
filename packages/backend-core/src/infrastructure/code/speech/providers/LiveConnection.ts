@@ -81,7 +81,6 @@ export function liveConnection(
         break;
       case 'ready':
         return ready(event);
-        break;
       case 'delegation':
         questionAudio?.reset();
         if (external) {
@@ -90,20 +89,16 @@ export function liveConnection(
           release = setTimeout(releaseRequest, 10_000);
         }
         break;
-      case 'audio': {
+      case 'audio':
         return acceptAudio(event);
-        break;
-      }
       case 'interrupted':
         questionAudio?.reset();
         clearTimeout(timers.assistant);
         text.assistant = '';
         sink.interrupt();
         break;
-      case 'transcript': {
+      case 'transcript':
         return acceptTranscript(event);
-        break;
-      }
       case 'closed':
       case 'error':
         return endSegment(event);
@@ -140,6 +135,7 @@ export function liveConnection(
           : now;
     }
   }
+
   function acceptTranscript(event: Extract<VoiceProviderEvent, { type: 'transcript' }>) {
     questionAudio?.reset();
     const { speaker } = event;

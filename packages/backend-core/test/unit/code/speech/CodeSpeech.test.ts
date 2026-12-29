@@ -201,10 +201,10 @@ describe('Code speech hang-up', () => {
 
       await post('/voice/exchange');
       sinon.assert.calledOnce(mutate);
-      const [, , kind, , , , checkCall, verifyDevice] = mutate.firstCall.args as Parameters<
-        CodeHost['mutate']
-      >;
+      const [, , kind, , , , options] = mutate.firstCall.args as Parameters<CodeHost['mutate']>;
       assert.equal(kind, 'queue');
+      assert.ok(options);
+      const { revalidate: checkCall, verifySession: verifyDevice } = options;
       assert.ok(checkCall && verifyDevice);
       await checkCall();
       assert.deepEqual(await post('/voice/stop'), { closed: true });
