@@ -30,7 +30,8 @@ const changedFiles = z.object({
     .max(8),
 });
 function digest(files: [string, string][]) {
-  return hash(JSON.stringify(files.sort(([a], [b]) => compareOrdinalStrings(a, b))));
+  files.sort(([a], [b]) => compareOrdinalStrings(a, b));
+  return hash(JSON.stringify(files));
 }
 function message(a: Assignment, s: Step) {
   return (

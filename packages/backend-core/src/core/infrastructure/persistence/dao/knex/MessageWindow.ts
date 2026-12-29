@@ -93,14 +93,16 @@ async function selectBounds(
   }
   if (!input.aroundMessageId) {
     const rows: Boundary[] = await scan().orderBy(position, 'desc').limit(take);
-    return { rows: rows.reverse(), anchor: rows.length - 1 };
+    rows.reverse();
+    return { rows, anchor: rows.length - 1 };
   }
 
   const anchor = await scan().where({ id: input.aroundMessageId }).first();
   if (!anchor) unavailable();
   const left: Boundary[] = await scan().where(position, '<', anchor.pos).orderBy(position, 'desc').limit(take);
   const right: Boundary[] = await scan().where(position, '>', anchor.pos).orderBy(position, 'asc').limit(take);
-  return { rows: [...left.reverse(), anchor, ...right], anchor: left.length };
+  left.reverse();
+  return { rows: [...left, anchor, ...right], anchor: left.length };
 }
 
 export async function readMessageWindow(

@@ -181,7 +181,8 @@ function timeline(goal: Goal, choices: Map<string, LinkChoice>, records: Match[]
             : 'First seen';
     events.push({ at: iso(row.updatedAt), detail: action + ' · ' + candidate.title });
   }
-  return events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 24);
+  events.sort((a, b) => b.at.localeCompare(a.at));
+  return events.slice(0, 24);
 }
 
 // Derive readable text only from the current authorized selection. A link stores
