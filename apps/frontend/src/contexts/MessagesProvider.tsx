@@ -91,7 +91,7 @@ const findPromotableLocalAssistantIndex = (
 
 interface RealtimeTimelineOptions {
   messageId?: string;
-  voice?: ChatMessage['voice'];
+  voice?: Exclude<ChatMessage['voice'], undefined>;
   sessionId?: string;
   turnId?: string;
   entryId?: string;
@@ -1182,7 +1182,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const completeStreamingAssistantMessage = (
     botResponse: ChatMessage['content'],
     activeConversationId: string,
-    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; conversationSources?: ChatMessage['conversationSources']; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
+    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; conversationSources?: Exclude<ChatMessage['conversationSources'], undefined>; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
   ) => {
     setMessages(prevMessages => {
       const updatedMessages = new Map(prevMessages);
@@ -1372,7 +1372,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
   //   });
   // };
 
-  const addStreamingAssistantMessage = (activeConversationId: string, options?: { renderKey?: string; messageId?: string; voice?: ChatMessage['voice'] }) => {
+  const addStreamingAssistantMessage = (activeConversationId: string, options?: { renderKey?: string; messageId?: string; voice?: Exclude<ChatMessage['voice'], undefined> }) => {
     setMessages(prevMessages => {
       const updatedMessages = new Map(prevMessages);
       const messagesForConvo = [...(updatedMessages.get(activeConversationId) || [])];

@@ -961,7 +961,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
 
   private async deleteEventsWithReferences(eventIds: string[]): Promise<number> {
     if (eventIds.length === 0) return 0;
-    return this.knex.transaction(async trx => {
+    return await this.knex.transaction(async trx => {
       for (const eventId of eventIds) {
         await this.mediaReferenceRecorder.deleteReferences(trx, 'connected_device_event', eventId);
       }
@@ -1696,7 +1696,7 @@ export class KnexConnectedDeviceDao implements ConnectedDeviceDao {
     disconnectedAt: Date;
     staleBefore?: Date;
   }): Promise<boolean> {
-    return this.knex.transaction(async trx => {
+    return await this.knex.transaction(async trx => {
       const candidate = await trx("connected_device_connections")
         .where({ sessionId: input.sessionId, ownerGeneration: input.ownerGeneration })
         .first();

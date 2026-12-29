@@ -1,6 +1,10 @@
-import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
-import type { GetRealtimeProvidersResponse } from "@gaia-framework/browser-sdk";
-import type { VoiceCompanionDirectionRequest, VoiceRequestAnswer, VoiceRequestDecision } from '@gaia-framework/browser-sdk';
+import {
+  GaiaFrameworkClient,
+  type GetRealtimeProvidersResponse,
+  type VoiceCompanionDirectionRequest,
+  type VoiceRequestAnswer,
+  type VoiceRequestDecision,
+} from "@gaia-framework/browser-sdk";
 
 export class RealtimeService {
   private readonly imagePreviews = new Map<string, { mediaId: string; type: string; data: string }>();

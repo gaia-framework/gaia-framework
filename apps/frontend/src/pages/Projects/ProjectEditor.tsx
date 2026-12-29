@@ -50,10 +50,10 @@ export default function ProjectEditor({
         : await projectsService.create({ ...input, memoryMode, ...(assistantId && { defaultAssistantId: assistantId }) });
       await refresh();
       onSaved(saved);
-    } catch (failure) {
+    } catch (error_) {
       setError(
-        failure instanceof Error
-          ? failure.message
+        error_ instanceof Error
+          ? error_.message
           : 'Unable to save project. Your draft is preserved.',
       );
     } finally {

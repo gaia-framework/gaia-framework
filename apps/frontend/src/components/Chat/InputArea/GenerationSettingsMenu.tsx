@@ -274,7 +274,7 @@ const GenerationSettingsMenu = ({
                     checked={adjustableOnly}
                     onChange={event => setAdjustableOnly(event.target.checked)}
                   />
-                  Adjustable reasoning only
+                  {"Adjustable reasoning only"}
                 </label>
               )}
             </div>

@@ -333,7 +333,7 @@ function sanitizeOutput(...values: Array<string | null | undefined>): string {
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
 function delay(milliseconds: number): Promise<void> {

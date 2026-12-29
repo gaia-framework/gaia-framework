@@ -28,10 +28,10 @@ export default function MoveConversationDialog({
     try {
       await move(conversation.id, projectId || null);
       onClose();
-    } catch (failure) {
+    } catch (error_) {
       setError(
-        failure instanceof Error
-          ? failure.message
+        error_ instanceof Error
+          ? error_.message
           : 'Unable to move this chat.',
       );
     } finally {

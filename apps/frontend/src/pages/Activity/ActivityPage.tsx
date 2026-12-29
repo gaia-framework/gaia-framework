@@ -291,7 +291,7 @@ function Workspace({ owner, id }: Readonly<{ owner?: string; id?: string }>) {
             }}
           >
             <label>
-              One-time code from another device
+              {"One-time code from another device"}
               <input required autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
             </label>
             <button type="submit">Open assignment</button>

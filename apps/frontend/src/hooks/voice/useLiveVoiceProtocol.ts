@@ -6,9 +6,19 @@ import { VoiceCaptionPreviews } from '../../utils/voice/VoiceCaptionPreviews';
 import { companionActivity } from '../../utils/voice/companionActivity';
 import { voiceTiming } from '../../utils/voice/voiceTiming';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserVoiceMediaSession, LiveVoiceSession, VoiceConnectionRecovery, RecoverableVoiceMediaError } from '@gaia-framework/browser-sdk';
-import type { VoiceDelegationMode, VoiceModel, VoiceSessionEvent, VoiceTranscriptEntry, VoiceMediaGrant } from '@gaia-framework/browser-sdk';
-import type { VoicePendingRequest, VoiceToolReceipt } from '@gaia-framework/browser-sdk';
+import {
+  BrowserVoiceMediaSession,
+  LiveVoiceSession,
+  VoiceConnectionRecovery,
+  RecoverableVoiceMediaError,
+  type VoiceDelegationMode,
+  type VoiceModel,
+  type VoiceSessionEvent,
+  type VoiceTranscriptEntry,
+  type VoiceMediaGrant,
+  type VoicePendingRequest,
+  type VoiceToolReceipt,
+} from '@gaia-framework/browser-sdk';
 import { useBriefingReply } from './useBriefingReply';
 import { useInsightVoiceOffer } from './useInsightVoiceOffer';
 import { useServices } from '../useServices';

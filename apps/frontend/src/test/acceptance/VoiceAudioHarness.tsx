@@ -202,7 +202,7 @@ function VoiceAudioHarness() {
       oscillator.start();
       oscillatorStarted = true;
       let sequence = 0;
-      const silentFrame = btoa(String.fromCharCode(...new Uint8Array(1_920)));
+      const silentFrame = btoa(String.fromCodePoint(...new Uint8Array(1_920)));
       playbackTimer = setInterval(() => {
         try {
           player.enqueue(silentFrame, sequence++);

@@ -48,7 +48,7 @@ function RepairStep({ node, apply }: Readonly<{ node: WorkflowNode; apply: (valu
       <h3>Step settings</h3>
       <p>This step needs settings that the form cannot display. You can edit its definition here.</p>
       <label>
-        Step definition (JSON)
+        {"Step definition (JSON)"}
         <textarea rows={12} value={value} onChange={(e) => setValue(e.target.value)} />
       </label>
       {error && <p role="alert">{error}</p>}

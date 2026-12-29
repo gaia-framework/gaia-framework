@@ -293,7 +293,7 @@ export default function Briefing({ assignment, scope, update, destination, onDir
           }}
         >
           <label>
-            Routine name
+            {"Routine name"}
             <input
               ref={routineName}
               maxLength={200}

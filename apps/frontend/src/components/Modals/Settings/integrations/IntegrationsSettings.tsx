@@ -391,7 +391,7 @@ const IntegrationsSettings: React.FC = () => {
         <Button variant="link" size="sm" disabled={loading} onClick={() => void fetchIntegrations()}>Retry</Button>
       </Alert>}
       {!detailProvider && (providers.length > 0 || mcpAvailable) && <label className="integration-search">
-        Search integrations
+        {"Search integrations"}
         <input ref={searchRef} type="search" className="form-control" value={query} placeholder="Provider or service name"
           onChange={event => setQuery(event.target.value)} />
       </label>}

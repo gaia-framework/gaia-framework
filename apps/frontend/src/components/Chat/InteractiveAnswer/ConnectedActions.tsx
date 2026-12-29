@@ -133,7 +133,7 @@ function Reminder({ initialText }: Readonly<{ initialText: string }>) {
   if (status === 'unknown') return <p role="alert">Couldn’t confirm “{text}”. Check scheduled tasks before trying again.</p>;
   return (
     <fieldset disabled={status === 'saving'} className="connected-reminder">
-      <label>Reminder message
+      <label>{"Reminder message"}
         <textarea value={text} rows={2} autoComplete="off" onChange={event => setEdited(event.target.value)} />
       </label>
       <div className="connected-row">

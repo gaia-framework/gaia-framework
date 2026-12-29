@@ -15,7 +15,7 @@ export class VoicePresence {
   private yielding = false;
   private thinkingUntil = 0;
   private speakingUntil = 0;
-  private envelope: Envelope[] = [];
+  private readonly envelope: Envelope[] = [];
   private report?: () => Cursor | undefined;
   private sequence = -1;
   private lastPlayed = -1;

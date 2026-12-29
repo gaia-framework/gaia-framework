@@ -202,7 +202,7 @@ export class DefaultContentMediaService implements ContentMediaService {
           ? await this.mediaRepository.findById(mediaId)
           : await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-        if (!media || media.status !== "ready" || media.type !== candidate.type) {
+        if (media?.status !== "ready" || media.type !== candidate.type) {
           return OMIT_STRUCTURED_VALUE;
         }
 
@@ -453,7 +453,7 @@ export class DefaultContentMediaService implements ContentMediaService {
 
         const media = mediaById.get(item.mediaId);
 
-        if (!media || media.status !== "ready" || media.type !== item.type) {
+        if (media?.status !== "ready" || media.type !== item.type) {
           throw new ContentMediaStorageError("Stored media is unavailable");
         }
         if (purpose === 'model_input' && media.type === 'image' && (media.mimeType === 'image/gif' || media.metadata?.kind === 'image_edit_mask'))
@@ -553,7 +553,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   private async requireOwnedMedia(mediaId: string, userId: string, type: MediaType): Promise<Media> {
     const media = await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-    if (!media || media.status !== "ready" || media.type !== type) {
+    if (media?.status !== "ready" || media.type !== type) {
       throw new ContentMediaStorageError("Media is unavailable or not owned by the current user");
     }
 

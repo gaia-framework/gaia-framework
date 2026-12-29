@@ -229,7 +229,7 @@ export class AutomationRun {
       dispatchHash: digest([policy.model, payload]),
       status: 'review_requested',
     };
-    return this.db.transaction(async (tx) => {
+    return await this.db.transaction(async (tx) => {
       const active = await tx('insight_accounts')
         .where({ userId: owner.userId, revision: owner.revision, enabled: true })
         .update({ revision: owner.revision });

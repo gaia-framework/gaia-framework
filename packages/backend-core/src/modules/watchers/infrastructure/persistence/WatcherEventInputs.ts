@@ -34,7 +34,7 @@ export class WatcherEventInputs {
   private async persist(watcherId: string, event: WatcherEventInput, now: Date) {
     const occurredAt = event.occurredAt.toISOString();
 
-    return this.db.transaction(async trx => {
+    return await this.db.transaction(async trx => {
       // The same row lock governs event admission, edits and closing a window.
       const locked = await trx("watchers")
         .where({ id: watcherId, userId: event.userId, status: "active",

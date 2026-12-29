@@ -154,7 +154,7 @@ export function ReleaseSteps({
       <div className="activity-builder-fields">
         {options.length > 1 && (
           <label>
-            Operation
+            {"Operation"}
             <select
               value={choice.kind}
               onChange={(e) => {
@@ -185,7 +185,7 @@ export function ReleaseSteps({
           </p>
         )}
         <label>
-          GitHub repository
+          {"GitHub repository"}
           <input
             value={repo}
             onChange={(e) => setRepo(e.target.value)}

@@ -214,7 +214,7 @@ export class KnexConversationRecallSearchRepository implements ConversationRecal
     const tokens = tokenizeConversationRecallLexicalQuery(input.query);
     if (tokens.length === 0) return [];
     const rows = await this.baseActiveQuery(input, "activeLexicalRevision")
-      .andWhere(builder => tokens.forEach(token => builder.orWhereRaw("lower(c.title) LIKE ? ESCAPE '\\\\' OR lower(c.body) LIKE ? ESCAPE '\\\\'", [`%${this.escapeLike(token)}%`, `%${this.escapeLike(token)}%`])))
+      .andWhere(builder => tokens.forEach(token => builder.orWhereRaw(String.raw`lower(c.title) LIKE ? ESCAPE '\\' OR lower(c.body) LIKE ? ESCAPE '\\'`, [`%${this.escapeLike(token)}%`, `%${this.escapeLike(token)}%`])))
       .limit(Math.max(input.limit * 4, input.limit)) as ConversationRecallChunkRow[];
     const normalizedQuery = input.query.toLowerCase();
     return rows
@@ -283,7 +283,7 @@ export class KnexConversationRecallSearchRepository implements ConversationRecal
   }
 
   private escapeLike(value: string): string {
-    return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+    return value.replaceAll("\\", "\\\\").replaceAll("%", String.raw`\%`).replaceAll("_", String.raw`\_`);
   }
 
   private parseVector(value: unknown): readonly number[] {

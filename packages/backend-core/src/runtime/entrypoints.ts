@@ -355,7 +355,7 @@ async function revokeMicrosoftSessions(
   now: Date,
 ): Promise<number> {
   if (sessionIds.length === 0) return 0;
-  return knex.transaction(async transaction => {
+  return await knex.transaction(async transaction => {
     const activeIds = (await transaction('auth_sessions')
       .select('id')
       .whereIn('id', sessionIds)
@@ -410,7 +410,7 @@ function projectionVersions(feature: EmbeddingProjectionFeature): {
 
 async function reconcileEmbeddingIndexes(knex: Knex): Promise<Record<string, unknown>> {
   if (knex.client.config.client !== "pg") return { database: "sqlite", ensured: 0, status: "not_required" };
-  return knex.transaction(async transaction => {
+  return await knex.transaction(async transaction => {
     await transaction.raw("SELECT pg_advisory_xact_lock(hashtext(?))", ["gaia_embedding_index_reconcile"]);
     const spaces = await transaction("embedding_spaces as s")
       .join("embedding_projection_generations as g", "g.embeddingSpaceKey", "s.key")

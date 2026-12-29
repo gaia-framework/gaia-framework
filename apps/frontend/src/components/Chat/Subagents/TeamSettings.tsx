@@ -41,8 +41,8 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
     const controller = new AbortController();
     void service.client.capabilities({ signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setCapabilities(result);
-    }).catch(issue => {
-      if (controller.signal.aborted || (issue?.status === 404 && !management)) return;
+    }).catch(error_ => {
+      if (controller.signal.aborted || (error_?.status === 404 && !management)) return;
       setError('Team settings are unavailable.');
     });
     return () => controller.abort();
@@ -64,13 +64,13 @@ export function TeamSettings({ value, onChange, compact, management, projectId, 
       if (result && 'id' in result) setTeam(result.id);
       else setTeam();
       refresh();
-    } catch (issue) {
-      if (issue instanceof Error && 'status' in issue && issue.status === 409) {
+    } catch (error_) {
+      if (error_ instanceof Error && 'status' in error_ && error_.status === 409) {
         setDraft(undefined);
         setDeleting(undefined);
         setReload(current => current + 1);
         setError('This team has changed. Check the latest roles before trying again.');
-      } else setError(issue instanceof Error ? issue.message : 'Unable to save team roles.');
+      } else setError(error_ instanceof Error ? error_.message : 'Unable to save team roles.');
     } finally { setSaving(false); }
   };
 

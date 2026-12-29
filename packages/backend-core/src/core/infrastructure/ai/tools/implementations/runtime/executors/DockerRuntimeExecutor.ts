@@ -41,7 +41,7 @@ export function resolveDockerExecutable(
 
 function dockerExecutableCandidates(): string[] {
   if (process.platform === 'win32') {
-    const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const programFiles = process.env.ProgramFiles ?? String.raw`C:\Program Files`;
     return [join(programFiles, 'Docker', 'Docker', 'resources', 'bin', 'docker.exe')];
   }
   if (process.platform === 'darwin') {

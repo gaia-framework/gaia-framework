@@ -240,7 +240,9 @@ interface StepFields {
   devices: ConnectedDevice[];
 }
 
-function ChildWorkflowFields({ node, others, update }: Readonly<Pick<StepFields, 'node' | 'others' | 'update'>>) {
+type EditableStepFields = Readonly<Pick<StepFields, 'node' | 'others' | 'update'>>;
+
+function ChildWorkflowFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {(node.kind === 'subworkflow' || node.kind === 'forEach') && (
@@ -342,7 +344,7 @@ function ChildWorkflowFields({ node, others, update }: Readonly<Pick<StepFields,
   );
 }
 
-function ValueFields({ node, others, update }: Readonly<Pick<StepFields, 'node' | 'others' | 'update'>>) {
+function ValueFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {node.kind === 'notification' && (
@@ -398,7 +400,7 @@ function ValueFields({ node, others, update }: Readonly<Pick<StepFields, 'node' 
   );
 }
 
-function ConditionFields({ node, others, update }: Readonly<Pick<StepFields, 'node' | 'others' | 'update'>>) {
+function ConditionFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {node.kind === 'condition' && (

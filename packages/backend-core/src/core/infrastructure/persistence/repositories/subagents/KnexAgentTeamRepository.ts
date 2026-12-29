@@ -76,7 +76,7 @@ export class KnexAgentTeamRepository implements AgentTeamRepository {
   }
 
   private async needsRepair(rootRunId: string) {
-    return this.repairs().where('b.rootRunId', rootRunId).first('b.rootRunId');
+    return await this.repairs().where('b.rootRunId', rootRunId).first('b.rootRunId');
   }
 
   async reconcilePending(limit: number): Promise<AgentTeam[]> {

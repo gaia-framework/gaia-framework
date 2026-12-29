@@ -1,6 +1,9 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
-import { GaiaFrameworkClient } from "@gaia-framework/browser-sdk";
-import type { Conversation, UpdateConversationParams } from "@gaia-framework/browser-sdk";
+import {
+  GaiaFrameworkClient,
+  type DelegationSettings,
+  type Conversation,
+  type UpdateConversationParams,
+} from "@gaia-framework/browser-sdk";
 
 export interface ConversationListResponse {
   conversations: Conversation[];

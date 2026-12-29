@@ -84,7 +84,7 @@ async function lockParent(trx: Knex.Transaction, request: SubagentWaitRequest, a
 }
 
 export async function selectSubagentWait(db: Knex, request: SubagentWaitRequest, authority?: RunExecutionAuthority): Promise<SubagentWaitSelection> {
-  return db.transaction(async trx => {
+  return await db.transaction(async trx => {
     await lockParent(trx, request, authority);
     const selection = await freezeSelection(trx, request);
     const { userId, parentRunId } = request;
@@ -110,7 +110,7 @@ export async function saveSubagentWaitDelivery(db: Knex, request: SubagentWaitRe
   authority?: RunExecutionAuthority): Promise<SubagentWaitDelivery> {
   if (!request.invocationId) return delivery;
 
-  return db.transaction(async trx => {
+  return await db.transaction(async trx => {
     await lockParent(trx, request, authority);
     const updated = await trx('subagent_wait_selections').where(key(request)).whereNull('delivery')
       .update({ delivery: JSON.stringify(delivery) });

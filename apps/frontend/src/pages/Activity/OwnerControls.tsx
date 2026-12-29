@@ -70,7 +70,7 @@ export function OwnerControls({ caps, saved }: Readonly<Props>) {
       {caps.mode === 'execute' && (
         <>
           <label>
-            Changes per day
+            {"Changes per day"}
             <input
               type="number"
               name="dailyLimit"
@@ -90,7 +90,7 @@ export function OwnerControls({ caps, saved }: Readonly<Props>) {
       {caps.contextAvailable && (
         <label className="activity-check">
           <input type="checkbox" name="contextAllowed" defaultChecked={caps.contextAllowed !== false} />
-          Allow selected references and one-time handoff codes
+          {"Allow selected references and one-time handoff codes"}
         </label>
       )}
       <p>

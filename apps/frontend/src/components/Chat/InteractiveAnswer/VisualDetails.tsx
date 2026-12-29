@@ -28,7 +28,7 @@ function tableCells(items: VisualItem[], value: string) {
 export function VisualTable({ label, value, items, search }: Readonly<VisualProps>) {
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<Sort>();
-  const [requestedPage, setPage] = useState(0);
+  const [requestedPage, setRequestedPage] = useState(0);
   // Some models put the delimited column names in the title instead of the value.
   const headingsInLabel = !value.trim() && label.includes('|') && label.split('|').every(part => part.trim());
   const title = headingsInLabel ? '' : label;
@@ -47,7 +47,7 @@ export function VisualTable({ label, value, items, search }: Readonly<VisualProp
   function changeOrder(field: number) {
     if (sort?.field !== field) setSort({ field, descending: false });
     else setSort(sort.descending ? undefined : { field, descending: true });
-    setPage(0);
+    setRequestedPage(0);
   }
 
   return (
@@ -58,7 +58,7 @@ export function VisualTable({ label, value, items, search }: Readonly<VisualProp
           <label className="visual-search">
             <FiSearch aria-hidden="true" />
             <input type="search" aria-label={'Filter ' + (title || 'rows')} placeholder="Filter rows" value={filter}
-              onChange={event => { setFilter(event.target.value); setPage(0); }} />
+              onChange={event => { setFilter(event.target.value); setRequestedPage(0); }} />
           </label>
         )}
       </div>
@@ -93,10 +93,10 @@ export function VisualTable({ label, value, items, search }: Readonly<VisualProp
       {rows.length > 0 && (items.length > pageSize || query) && (
         <div className="visual-pagination">
           <output>{start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}</output>
-          <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <button type="button" aria-label="Previous page" disabled={page === 0} onClick={() => setRequestedPage(page - 1)}>
             <FiChevronLeft />
           </button>
-          <button type="button" aria-label="Next page" disabled={page === lastPage} onClick={() => setPage(page + 1)}>
+          <button type="button" aria-label="Next page" disabled={page === lastPage} onClick={() => setRequestedPage(page + 1)}>
             <FiChevronRight />
           </button>
         </div>

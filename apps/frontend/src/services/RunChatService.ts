@@ -54,7 +54,9 @@ export interface SendRunChatMessageOptions {
   providerStreamingEnabled?: boolean;
 }
 
-export interface RunChatStreamResponse extends Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> {
+type RunStreamMetadata = Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'>;
+
+export interface RunChatStreamResponse extends RunStreamMetadata {
   runId: string;
   conversationId: string;
   resultMessageId?: string | null;
@@ -105,7 +107,7 @@ export interface CancelRunResponse {
   status: 'cancelling' | 'cancelled';
 }
 
-interface RunStreamAccumulator extends Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> {
+interface RunStreamAccumulator extends RunStreamMetadata {
   lastSequence?: number;
   retainedSequence?: number;
   resultMessageId?: string | null;
@@ -120,7 +122,7 @@ interface RunStreamAccumulator extends Pick<MessageRecord, 'conversationSources'
 export type RunPause = 'waiting_for_budget' | 'waiting_for_recovery';
 
 export type RunProgress =
-  | { runId: string; state: 'started'; conversationId: string; hasText: boolean; companion?: SendRunChatMessageOptions['companion'] }
+  | { runId: string; state: 'started'; conversationId: string; hasText: boolean; companion?: Exclude<SendRunChatMessageOptions['companion'], undefined> }
   | { runId: string; state: RunPause | 'responding' | 'researching' | 'tool' | 'working' | 'completed' | 'failed' | 'cancelled' };
 
 export class RunChatService {
@@ -527,7 +529,7 @@ export class RunChatService {
       seedResultMessageId?: string | null;
       seedPendingApproval?: PendingRunApproval;
       seedContent?: MessageContentItem[];
-      seedMetadata?: Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'>;
+      seedMetadata?: RunStreamMetadata;
     } = {},
   ): Promise<RunStreamAccumulator> {
     const accumulator: RunStreamAccumulator = {
@@ -979,7 +981,7 @@ export class RunChatService {
   private updateSavedMessageMetadata(
     accumulator: RunStreamAccumulator,
     messageId?: string | null,
-    metadata?: Pick<MessageRecord, 'conversationSources' | 'webSources' | 'voice'> | null,
+    metadata?: RunStreamMetadata | null,
   ): void {
     Object.assign(accumulator, reconcileSavedMessageMetadata(accumulator, accumulator.resultMessageId, metadata, messageId));
     accumulator.resultMessageId = messageId ?? accumulator.resultMessageId;

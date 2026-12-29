@@ -14,12 +14,12 @@ function describe(item: MailBriefing) {
 export default function InboxBriefings({ accounts, close, accountsReady = true }: Readonly<{ accounts: Account[]; accountsReady?: boolean; close: () => void }>) {
   const { insightsService: service } = useServices();
   const [items, setItems] = useState<MailBriefing[]>([]);
-  const [selection, select] = useState<Account>();
+  const [selection, setSelection] = useState<Account>();
   const [time, setTime] = useState('');
   const [weekdaysOnly, setWeekdaysOnly] = useState(true);
   const [hours, setHours] = useState<12 | 24>(24);
   const [busy, setBusy] = useState(true);
-  const [error, report] = useState('');
+  const [error, setError] = useState('');
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const readable = accounts.filter(account =>
     account.permissions.includes(account.provider === 'google' ? 'gmail.read' : 'outlook.read'));
@@ -31,7 +31,7 @@ export default function InboxBriefings({ accounts, close, accountsReady = true }
     void service.mailBriefings().then(result => {
       if (active) setItems(result.items);
     }).catch(() => {
-      if (active) report('Could not load schedules. Check your connection and Insights settings.');
+      if (active) setError('Could not load schedules. Check your connection and Insights settings.');
     }).finally(() => {
       if (active) setBusy(false);
     });
@@ -42,12 +42,12 @@ export default function InboxBriefings({ accounts, close, accountsReady = true }
   async function change(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
-    report('');
+    setError('');
     try {
       await work();
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
-      report(status === 403
+      setError(status === 403
         ? 'Enable personal Insights, follow-ups and read access to this mailbox before scheduling.'
         : 'Reopen inbox briefings to check your current schedules before trying again.');
     } finally {
@@ -62,7 +62,7 @@ export default function InboxBriefings({ accounts, close, accountsReady = true }
       timeZone, localTime: time, weekdaysOnly, lookbackHours: hours,
     });
     setItems(previous => [...previous, item]);
-    select(undefined);
+    setSelection(undefined);
     setTime('');
   }
 
@@ -89,8 +89,8 @@ export default function InboxBriefings({ accounts, close, accountsReady = true }
     </div>)}
     {accountsReady && !busy && !readable.length && <p>Connect a mailbox and enable reading in Integrations to add a schedule.</p>}
     {!!unused.length && <fieldset disabled={busy || !!error}>
-      <label>Mailbox
-        <select title={selection?.label} value={selection ? unused.indexOf(selection) : -1} onChange={event => select(unused[Number(event.target.value)])}>
+      <label>{"Mailbox"}
+        <select title={selection?.label} value={selection ? unused.indexOf(selection) : -1} onChange={event => setSelection(unused[Number(event.target.value)])}>
           <option value={-1}>Choose an inbox</option>
           {unused.map((account, index) => <option key={account.provider + account.id} value={index}>{account.label}</option>)}
         </select>
@@ -98,14 +98,14 @@ export default function InboxBriefings({ accounts, close, accountsReady = true }
       <AccountHint account={selection} />
       <div className="desk-line">
         <label>Check at · {timeZone}<input type="time" value={time} onChange={event => setTime(event.target.value)} /></label>
-        <label>Repeat
+        <label>{"Repeat"}
           <select value={weekdaysOnly ? 'weekdays' : 'all'} onChange={event => setWeekdaysOnly(event.target.value === 'weekdays')}>
             <option value="weekdays">Weekdays</option>
             <option value="all">Every day</option>
           </select>
         </label>
       </div>
-      <label>Include unread messages from
+      <label>{"Include unread messages from"}
         <select value={hours} onChange={event => setHours(event.target.value === '12' ? 12 : 24)}>
           <option value="12">The last 12 hours</option>
           <option value="24">The last 24 hours</option>

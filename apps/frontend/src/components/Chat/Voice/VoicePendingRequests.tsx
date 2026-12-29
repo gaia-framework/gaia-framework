@@ -37,8 +37,8 @@ export function VoicePendingRequestCard({ sessionId, request, changed, questionI
         : await realtimeService.cancelVoiceRequest(sessionId, request.id, command.input);
       localStorage.removeItem(key); setPending(undefined);
       setSubmitted(command.kind === 'answer' ? receipt.request.revision : undefined); changed();
-    } catch (failure) {
-      const status = (failure as { status?: number; statusCode?: number }).status ?? (failure as { statusCode?: number }).statusCode;
+    } catch (error_) {
+      const status = (error_ as { status?: number; statusCode?: number }).status ?? (error_ as { statusCode?: number }).statusCode;
       if (status && status >= 400 && status < 500) { localStorage.removeItem(key); setPending(undefined); changed(); }
       setError(status === 409 ? 'This request changed. Review its current question before answering.'
         : 'The response could not be confirmed. Retry to check the same command.');

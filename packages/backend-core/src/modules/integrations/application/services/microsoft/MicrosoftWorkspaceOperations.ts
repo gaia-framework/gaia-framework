@@ -407,7 +407,7 @@ function exactSearchFilename(query: string): boolean {
     query.lastIndexOf('.') > 0 &&
     /^[\p{L}\p{N}_-]{1,32}$/u.test(extension) &&
     !/\p{Cc}/u.test(query) &&
-    ![...query].some(character => '/\\:*?"<>|()[]{}='.includes(character)) &&
+    ![...query].some(character => String.raw`/\:*?"<>|()[]{}=`.includes(character)) &&
     !/\b(?:AND|OR|NOT|NEAR)\b/i.test(query);
 }
 

@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { createHash } from 'node:crypto';
 import { inject, injectable } from 'inversify';
 import type { MemoryActionKind } from '../../../domain/models/memories/ConsolidatedMemory.js';
@@ -12,7 +13,7 @@ function canonical(value: unknown): unknown {
   if (value && typeof value === 'object')
     return Object.fromEntries(
       Object.entries(value)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => compareOrdinalStrings(a, b))
         .map(([key, v]) => [key, canonical(v)]),
     );
   return value;

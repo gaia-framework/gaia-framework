@@ -155,9 +155,9 @@ function fixtureCall(state: FixtureState): { name: string; arguments: RunApprova
 }
 
 function writeWorkspaceStateCommand(state: FixtureState): string {
-  const command = "printf 'once\\n' >> counter.txt; printf 'persisted workspace bytes' > ../artifacts/result.txt; cat counter.txt";
+  const command = String.raw`printf 'once\n' >> counter.txt; printf 'persisted workspace bytes' > ../artifacts/result.txt; cat counter.txt`;
   if (!state.retainedHome) return command;
-  return command + '; test "$HOME" = /workspace-home && printf \'retained workload home bytes\\n\' > "$HOME/qualification-home.txt"';
+  return command + String.raw`; test "$HOME" = /workspace-home && printf 'retained workload home bytes\n' > "$HOME/qualification-home.txt"`;
 }
 
 function readWorkspaceStateCommand(state: FixtureState): string {

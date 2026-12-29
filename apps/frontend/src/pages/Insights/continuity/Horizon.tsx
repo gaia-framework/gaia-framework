@@ -153,7 +153,7 @@ export function SpokenSettings({
       </div>
       {data.spokenBriefings && (
         <label className="goal-limit">
-          Briefing length
+          {"Briefing length"}
           <select
             value={data.briefingLength ?? 'brief'}
             disabled={busy || !available || !prefs.voice}

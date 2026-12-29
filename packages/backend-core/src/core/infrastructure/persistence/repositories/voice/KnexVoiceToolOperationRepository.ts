@@ -20,7 +20,7 @@ export class KnexVoiceToolOperationRepository implements VoiceToolOperationRepos
     if (current) return;
 
     const task = await lockVoiceTask(trx, authority.sessionId, authority.taskId, authority.userId);
-    if (!session || session.status !== 'active' || !task || task.runId !== authority.runId || proposal.runId !== task.runId
+    if (session?.status !== 'active' || !task || task.runId !== authority.runId || proposal.runId !== task.runId
       || task.taskRevision !== authority.taskRevision || task.state !== 'active')
       throw new AppError(409, 'The voice task has changed.', { code: 'voice_task_superseded' });
 

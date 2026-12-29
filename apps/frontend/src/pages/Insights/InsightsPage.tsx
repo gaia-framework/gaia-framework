@@ -51,7 +51,7 @@ function InsightViews({
   if (compact) {
     return (
       <label className="insight-view-select">
-        View
+        {"View"}
         <select aria-label="Insight view" value={view} onChange={(event) => choose(event.target.value)}>
           {options.map(([key, title]) => (
             <option key={key} value={key}>
@@ -227,7 +227,7 @@ function OwnedInsights({
     return () => controller.abort();
   }, [activityService, currentUser]);
   const [error, setError] = useState('');
-  const [message, notify] = useState('');
+  const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const saveWarning = useRef<HTMLDivElement>(null);
   const [editingRevision, setEditingRevision] = useState<number>();
@@ -308,9 +308,9 @@ function OwnedInsights({
   async function run(work: () => Promise<string>) {
     setBusy(true);
     setError('');
-    notify('');
+    setMessage('');
     try {
-      notify(await work());
+      setMessage(await work());
       changed();
     } catch {
       setError('Unable to save this change. Reload to review the current settings.');

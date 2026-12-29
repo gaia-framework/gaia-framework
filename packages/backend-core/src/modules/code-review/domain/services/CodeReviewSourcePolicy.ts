@@ -37,7 +37,7 @@ export function isCompleteCodeReviewPatch(
       continue;
     }
     if (!hunk) continue;
-    if (line.startsWith("\\ No newline at end of file")) continue;
+    if (line.startsWith(String.raw`\ No newline at end of file`)) continue;
     if (hunk.oldRemaining === 0 && hunk.newRemaining === 0) {
       if (line === "") continue;
       return false;
@@ -89,6 +89,6 @@ export function matchesSimpleGlob(path: string, pattern: string): boolean {
 }
 
 function escapeRegexLiteral(value: string): string {
-  const specialCharacters = ".+^$(){}|[]\\?";
+  const specialCharacters = String.raw`.+^$(){}|[]\?`;
   return [...value].map(character => specialCharacters.includes(character) ? `\\${character}` : character).join("");
 }

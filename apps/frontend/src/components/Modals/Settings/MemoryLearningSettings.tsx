@@ -127,9 +127,9 @@ export function MemoryLearningSettings({
     setError("");
     try {
       await action();
-    } catch (failure) {
+    } catch (error_) {
       setError(
-        conflictMessage && (failure as ApiClientError)?.status === 409
+        conflictMessage && (error_ as ApiClientError)?.status === 409
           ? conflictMessage
           : "Could not complete the memory request.",
       );

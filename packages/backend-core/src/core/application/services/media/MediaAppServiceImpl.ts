@@ -650,7 +650,7 @@ export class MediaAppServiceImpl implements MediaAppService {
   private async requireOwnedMedia(id: string, userId: string): Promise<Media> {
     const media = await this.mediaRepository.findByIdForUser(id, userId);
 
-    if (!media || media.status !== "ready")
+    if (media?.status !== "ready")
       throw this.notFound();
 
     return media;

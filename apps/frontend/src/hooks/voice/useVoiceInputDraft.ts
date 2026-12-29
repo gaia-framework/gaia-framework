@@ -70,9 +70,9 @@ export function useVoiceInputDraft(
 
         setImages(current => [...current, { mediaId: uploaded.mediaId, name: file.name }]);
       }
-    } catch (failure) {
+    } catch (error_) {
       if (!controller.signal.aborted)
-        setError(failure instanceof Error ? failure.message : 'Image upload failed.');
+        setError(error_ instanceof Error ? error_.message : 'Image upload failed.');
     } finally {
       if (operation.current === controller) {
         operation.current = undefined;

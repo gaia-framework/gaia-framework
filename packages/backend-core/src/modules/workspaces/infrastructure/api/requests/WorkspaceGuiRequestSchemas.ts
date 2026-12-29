@@ -19,7 +19,7 @@ const generationQueryPattern = new RegExp('^(?:' + [
   '9007199254740[0-8][0-9]{2}',
   '90071992547409[0-8][0-9]',
   '900719925474099[01]',
-].join('|') + ')(?![\\s\\S])');
+].join('|') + String.raw`)(?![\s\S])`);
 const buttonEdges = z.array(z.strictObject({ x: coordinate.max(1279), y: coordinate.max(799) })).max(16);
 const viewShape = { viewId: z.uuid(), generation: positive, parentRunId: z.string().min(1).max(256) };
 export const workspaceGuiViewSchema = z.strictObject(viewShape);

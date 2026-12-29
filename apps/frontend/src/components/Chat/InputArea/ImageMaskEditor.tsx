@@ -172,7 +172,12 @@ export default function ImageMaskEditor({ sourceUrl, initialMask, maxInputPixels
     if (!size || !ready) return;
     const active = pointers.current;
     const previous = active.get(event.pointerId);
-    if (!previous) { if (event.pointerType !== 'touch' && !active.size) setCursor(point); return; }
+    if (!previous) {
+      if (event.pointerType !== 'touch' && !active.size) {
+        setCursor(point);
+      }
+      return;
+    }
     const before = [...active.values()];
     active.set(event.pointerId, point);
     if (active.size === 2) {

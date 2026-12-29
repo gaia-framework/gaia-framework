@@ -41,7 +41,7 @@ const container = getActiveContainer();
 
 for (const provider of container.getAll<VideoGenerationProvider>(types.VideoGenerationProvider)) {
   provider.generateVideo = provider.id === 'google' ? synthetic.generateVideo
-    : async () => { throw new Error('Fixture forbids other video providers'); };
+    : () => { return Promise.reject(new Error('Fixture forbids other video providers')); };
 }
 
 assert.equal(container.get<VideoGenerationProviderFactory>(types.VideoGenerationProviderFactory)

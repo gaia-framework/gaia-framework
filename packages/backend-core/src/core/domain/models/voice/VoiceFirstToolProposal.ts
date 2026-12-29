@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import type { Message } from '../messages/Message.js';
 import { createHash } from 'node:crypto';
 
@@ -51,7 +52,7 @@ export function voiceProposalHash(value: unknown): string {
   // Database JSON may reorder object keys. Array order and scalar types are significant.
   const json = JSON.stringify(value, (_key, item: unknown) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => compareOrdinalStrings(a, b)));
   });
 
   return createHash('sha256').update(json).digest('hex');

@@ -125,10 +125,10 @@ export function preparedWindowsInspection(directory: string, value: unknown): Co
 function inspectionEnvironment(directory: string): Record<string, string> {
   const profile = win32.join(directory, 'profile'), temp = win32.join(directory, 'temp');
   const environment = {
-    SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', PATH: 'C:\\Windows\\System32',
+    SystemRoot: String.raw`C:\Windows`, WINDIR: String.raw`C:\Windows`, PATH: String.raw`C:\Windows\System32`,
     HOME: profile, USERPROFILE: profile, HOMEDRIVE: 'E:', HOMEPATH: profile.slice(2),
     APPDATA: win32.join(profile, 'AppData', 'Roaming'), LOCALAPPDATA: win32.join(profile, 'AppData', 'Local'),
-    TEMP: temp, TMP: temp, PSModulePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules'
+    TEMP: temp, TMP: temp, PSModulePath: String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\Modules`
   };
   return environment;
 }

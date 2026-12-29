@@ -63,11 +63,11 @@ export function useVoiceComposerInput(conversationId?: string | null) {
       await call.sendText(text, mediaIds);
 
       return !controller.signal.aborted;
-    } catch (failure) {
+    } catch (error_) {
       if (!controller.signal.aborted)
-        setError((failure as { status?: number })?.status === 413
+        setError((error_ as { status?: number })?.status === 413
           ? 'The image upload was rejected as too large. Your draft is still here. Try a smaller image.'
-          : failure instanceof Error ? failure.message : 'Voice input could not be sent.');
+          : error_ instanceof Error ? error_.message : 'Voice input could not be sent.');
 
       return false;
     } finally {

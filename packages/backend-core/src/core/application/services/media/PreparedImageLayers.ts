@@ -38,7 +38,7 @@ export class PreparedImageLayers {
     if (!this.editing.getCapabilities().enabled) throw unavailable();
     const [source] = await this.inputs.authorize(userId, [sourceId]);
     const file = await this.media.findByIdForUser(documentId, userId);
-    if (!file || file.status !== 'ready' || file.type !== 'file' || file.metadata?.kind !== 'image_layer_document'
+    if (file?.status !== 'ready' || file.type !== 'file' || file.metadata?.kind !== 'image_layer_document'
       || file.metadata.sourceMediaId !== sourceId || file.metadata.sourceContentHash !== source.contentHash) {
       throw unavailable();
     }

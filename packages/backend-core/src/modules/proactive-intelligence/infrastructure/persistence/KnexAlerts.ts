@@ -57,7 +57,7 @@ export class KnexAlerts implements AlertStore {
     reason: string | undefined,
     edit: (s: Alert, tx: Knex.Transaction) => Promise<Alert | undefined> | Alert | undefined,
   ) {
-    return this.db.transaction(async (tx) => {
+    return await this.db.transaction(async (tx) => {
       const { userId, revision } = a;
       if (!(await tx('insight_accounts').where({ userId, revision, enabled: true }).update({ revision })))
         return false;

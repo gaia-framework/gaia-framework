@@ -70,7 +70,7 @@ export default function ProviderDetails({
         <div className="integration-section-heading">
           <div>
             <h2 id="connected-accounts-title">
-              Connected accounts
+              {"Connected accounts"}
               <span className="integration-count">{accounts.length}</span>
             </h2>
             <p className="integration-hint">{accountHint(accounts, integration, canList && canLink)}</p>

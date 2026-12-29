@@ -30,8 +30,8 @@ export function VoiceRecordingCollection({ sessionId, kind, segments, active }: 
       controller.signal.throwIfAborted();
       const stream = await file.createWritable();
       await realtimeService.exportRecordings(sessionId, kind, stream, controller.signal);
-    } catch (failure) {
-      if (!controller.signal.aborted && !(failure instanceof DOMException && failure.name === 'AbortError')) setError('Export failed. Retry to create a complete archive.');
+    } catch (error_) {
+      if (!controller.signal.aborted && !(error_ instanceof DOMException && error_.name === 'AbortError')) setError('Export failed. Retry to create a complete archive.');
     } finally { if (download.current === controller) { download.current = undefined; setExporting(false); } }
   };
   if (!available.length) return null;

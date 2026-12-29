@@ -344,7 +344,15 @@ export function commitmentSubject(text: string): string | null {
       (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
         .filter((w) => !ignore.has(w))
         .map((w) =>
-          w === 'checking' || w === 'checked' ? 'check' : w.length > 3 ? w.replace(/s$/u, '') : w,
+          {
+          if (w === 'checking' || w === 'checked') {
+            return 'check';
+          }
+          if (w.length > 3) {
+            return w.replace(/s$/u, '');
+          }
+          return w;
+        },
         ),
     ),
   ].sort((a, b) => a.localeCompare(b));

@@ -710,7 +710,10 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     const previous = text.charCodeAt(offset - 1);
     const current = text.charCodeAt(offset);
     const split = previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff;
-    return split ? offset + (direction === "forward" ? 1 : -1) : offset;
+    if (split) {
+      return offset + (direction === "forward" ? 1 : -1);
+    }
+    return offset;
   }
 
   private assertCursorScope(captured: ContextScope | undefined, current: ContextScope): void {

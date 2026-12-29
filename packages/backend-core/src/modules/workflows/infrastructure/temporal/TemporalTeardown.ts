@@ -14,7 +14,7 @@ export class TemporalTeardown {
   ) {}
 
   async prepare(executionId: string, nonce: string, at: string) {
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       const live = await trx('workflow_executions')
         .where({ id: executionId, runtimeProfile: this.profile, runtimeDeploymentId: this.deploymentId })
         .update({ updatedAt: trx.ref('updatedAt') });

@@ -31,7 +31,7 @@ export function Delivery({ state, act, scope, draft, onChange }: Readonly<Props>
     <details className="briefing-options">
       <summary>Alerts and learning</summary>
       <label>
-        Assignment alerts
+        {"Assignment alerts"}
         <select
           value={values.alerts}
           onChange={(e) => update({ alerts: e.target.value as AssignmentAlerts })}
@@ -56,7 +56,7 @@ export function Delivery({ state, act, scope, draft, onChange }: Readonly<Props>
           checked={values.learning}
           onChange={(e) => update({ learning: e.target.checked })}
         />
-        Learn from future assignments here
+        {"Learn from future assignments here"}
       </label>
       <p>
         {!values.learning && original.learning

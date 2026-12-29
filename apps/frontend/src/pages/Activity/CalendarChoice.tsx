@@ -38,7 +38,7 @@ export function CalendarChoice({ add }: Readonly<{ add: (label: string) => void 
       {status && <p role="status">{status}</p>}
       {items?.length ? (
         <label>
-          Verify this appointment before proceeding
+          {"Verify this appointment before proceeding"}
           <select
             defaultValue=""
             onChange={(e) => {

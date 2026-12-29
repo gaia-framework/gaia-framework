@@ -221,7 +221,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         </div>
       )}
       <label>
-        What should GAIA keep track of?
+        {"What should GAIA keep track of?"}
         <input
           required
           name="objective"
@@ -235,7 +235,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         <p>Linked to your selected Insights goal. Leave checks empty to use its remaining steps.</p>
       )}
       <label>
-        Permission
+        {"Permission"}
         <select value={permission} onChange={(e) => setPermission(e.target.value as AssignmentLevel)}>
           <option value="track">Monitor only</option>
           {['prepare', 'execute'].includes(caps.mode) && (
@@ -255,7 +255,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
       </label>
       {['release', 'review', 'selected'].includes(permission) && (
         <label>
-          Change limit for this plan
+          {"Change limit for this plan"}
           <input
             type="number"
             name="changeLimit"
@@ -295,7 +295,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         />
       )}
       <label>
-        Steps in order, one per line
+        {"Steps in order, one per line"}
         <textarea
           value={steps}
           onChange={(e) => setSteps(e.target.value)}
@@ -308,11 +308,11 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         <div className="activity-related-draft">
           <label className="activity-check">
             <input type="checkbox" checked={openDraft} onChange={(e) => setOpenDraft(e.target.checked)} />
-            Open a draft PR after verifying the new branch
+            {"Open a draft PR after verifying the new branch"}
           </label>
           {openDraft && (
             <label>
-              Target branch
+              {"Target branch"}
               <input
                 required
                 value={draftBase}
@@ -356,7 +356,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         <fieldset className="activity-reminder">
           <legend>Personal reminder{permission === 'review' ? ' (optional)' : ''}</legend>
           <label>
-            Message
+            {"Message"}
             <input
               maxLength={200}
               required={permission === 'selected' || !!remindAt}
@@ -381,7 +381,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         <details>
           <summary>Add a GitHub link</summary>
           <label>
-            Pull request or release URL
+            {"Pull request or release URL"}
             <input
               type="url"
               value={url}
@@ -430,7 +430,7 @@ export default function NewAssignment({ caps }: Readonly<{ caps: DelegationCapab
         )}
       </details>
       <label>
-        Stop checking at (local time)
+        {"Stop checking at (local time)"}
         <input type="datetime-local" name="expires" />
       </label>
       <p>Defaults to seven days. Reviewing a plan saves a draft without starting it.</p>

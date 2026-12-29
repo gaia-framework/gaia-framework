@@ -142,8 +142,8 @@ export class KnexMemoryDao implements MemoryDao {
     if (input.projectId !== undefined) baseQuery.where({ projectId: input.projectId });
 
     if (input.query) {
-      const escapedQuery = input.query.toLowerCase().replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
-      baseQuery.andWhereRaw("LOWER(??) LIKE ? ESCAPE '\\'", ['content', `%${escapedQuery}%`]);
+      const escapedQuery = input.query.toLowerCase().replaceAll('\\', '\\\\').replaceAll('%', String.raw`\%`).replaceAll('_', String.raw`\_`);
+      baseQuery.andWhereRaw(String.raw`LOWER(??) LIKE ? ESCAPE '\'`, ['content', `%${escapedQuery}%`]);
     }
 
     const countRow = await baseQuery.clone().clearSelect().clearOrder().count({ total: '*' }).first() as

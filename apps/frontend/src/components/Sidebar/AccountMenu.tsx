@@ -77,7 +77,7 @@ const AccountMenu: React.FC = () => {
         <Dropdown.Divider />
         <Dropdown.Item className="account-menu__logout" onClick={() => void logout()}>
           <span className="account-menu__item-symbol" aria-hidden="true">↪</span>
-          Log out
+          {"Log out"}
         </Dropdown.Item>
       </Dropdown.Menu>
     </Dropdown>

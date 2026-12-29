@@ -60,9 +60,9 @@ function ProjectWorkspace({ projectId }: Readonly<{ projectId?: string }>) {
 
     try {
       await createProjectChat(project.id, assistant);
-    } catch (failure) {
+    } catch (error_) {
       setActionError(
-        failure instanceof Error ? failure.message : 'Unable to create chat.',
+        error_ instanceof Error ? error_.message : 'Unable to create chat.',
       );
     } finally {
       mutationPending.current = false;
@@ -79,10 +79,10 @@ function ProjectWorkspace({ projectId }: Readonly<{ projectId?: string }>) {
     try {
       await remove(project);
       navigate('/projects');
-    } catch (failure) {
+    } catch (error_) {
       setActionError(
-        failure instanceof Error
-          ? failure.message
+        error_ instanceof Error
+          ? error_.message
           : 'Unable to delete project.',
       );
       setDeleting(false);

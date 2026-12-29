@@ -250,7 +250,7 @@ export class KnexSubagentUsageLedger {
       if (value != null && (!Number.isSafeInteger(value) || value < 0)) throw new SubagentStateError('budget_exhausted');
     }
 
-    return this.db.transaction(async trx => {
+    return await this.db.transaction(async trx => {
       const run = await trx('runs').where({ id: runId, userId }).first('rootRunId');
 
       if (!run) throw new SubagentStateError('not_found');

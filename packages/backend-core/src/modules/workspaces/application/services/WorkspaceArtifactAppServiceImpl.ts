@@ -158,7 +158,7 @@ export class WorkspaceArtifactAppServiceImpl implements WorkspaceArtifactAppServ
   private safeDownloadName(value: string): string {
     const name = Array.from(value.trim(), character => {
       const code = character.charCodeAt(0);
-      return code <= 31 || code === 127 || '"\\/'.includes(character) ? '-' : character;
+      return code <= 31 || code === 127 || String.raw`"\/`.includes(character) ? '-' : character;
     }).join('').slice(0, 180);
     return name || 'workspace-artifact';
   }

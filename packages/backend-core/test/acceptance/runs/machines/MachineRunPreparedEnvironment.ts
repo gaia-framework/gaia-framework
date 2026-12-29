@@ -404,15 +404,15 @@ async function windowsPrivate(path: string, create: boolean, inspection?: Compat
     'foreach($rule in $rules){',
     "if($rule.IdentityReference.Value -notin $allowed -or $rule.AccessControlType -ne 'Allow'){throw 'private rule'}}",
   ].join('\n');
-  const executable = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const executable = String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`;
   const args = ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
   if (inspection) {
     await runCompatibleAclChild(executable, args, preparedReaderWindowsChildEnvironment(inspection, path, create), observer);
   } else {
-    await runFile('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    await runFile(String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       { windowsHide: true, maxBuffer: 16_384, env: {
-        SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', GAIA_MACHINE_RUN_PRIVATE_PATH: path,
+        SystemRoot: String.raw`C:\Windows`, WINDIR: String.raw`C:\Windows`, GAIA_MACHINE_RUN_PRIVATE_PATH: path,
         GAIA_MACHINE_RUN_PRIVATE_CREATE: String(create),
       } });
   }

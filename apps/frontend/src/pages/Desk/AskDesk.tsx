@@ -27,7 +27,7 @@ export default function AskDesk({ close }: Readonly<{ close: () => void }>) {
   const custom = supported.find(model => model.id === alternative)?.id;
   const model = defaultSupport === false ? custom : selectedModel;
   const drafts = useSharedComposerDrafts();
-  const [selection, select] = useState(0);
+  const [selection, setSelection] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -73,10 +73,10 @@ export default function AskDesk({ close }: Readonly<{ close: () => void }>) {
     <p>Choose a starting point. Edit the request in chat or start a voice call.</p>
     <div className="desk-starters" role="group" aria-label="Mail requests">
       {starters.map(([label], index) => <button type="button" key={label} disabled={busy}
-        aria-pressed={selection === index} onClick={() => select(index)}>{label}</button>)}
+        aria-pressed={selection === index} onClick={() => setSelection(index)}>{label}</button>)}
     </div>
     <div className="desk-prompt" aria-live="polite">{starters[selection][1].trimEnd()}{starters[selection][1].endsWith(' ') && '…'}</div>
-    {defaultSupport === false && (supported.length ? <label>This model can’t use tools. Choose one for this chat
+    {defaultSupport === false && (supported.length ? <label>{"This model can’t use tools. Choose one for this chat"}
       <select value={custom ?? ''} onChange={event => setAlternative(event.target.value)} disabled={busy}>
         <option value="" disabled>Select a model</option>
         {supported.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}

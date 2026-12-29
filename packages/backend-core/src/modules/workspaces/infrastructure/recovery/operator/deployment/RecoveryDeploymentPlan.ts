@@ -1095,7 +1095,7 @@ const computeResource = (kind: 'virtualMachines' | 'disks') =>
     .max(2048)
     .regex(
       new RegExp(
-        '^/subscriptions/[a-f0-9-]{36}/resourceGroups/[^/?#]+/providers/Microsoft\\.Compute/' + kind + '/[^/?#]+$'
+        String.raw`^/subscriptions/[a-f0-9-]{36}/resourceGroups/[^/?#]+/providers/Microsoft\.Compute/` + kind + '/[^/?#]+$'
       )
     );
 const certificate = z

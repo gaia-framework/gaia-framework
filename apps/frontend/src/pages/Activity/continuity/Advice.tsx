@@ -29,7 +29,7 @@ function commitPin(line: string, repo: string) {
 
 function safeCheck(check: string, steps: string[]) {
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(check) || check.length > 240 || steps.length >= 16) return false;
-  const match = /^build ([\w-]{1,100}\/[\w][\w.-]{0,99}) ([a-f0-9]{40}) \S+(?: \S+)*$/.exec(check);
+  const match = /^build ([\w-]{1,100}\/\w[\w.-]{0,99}) ([a-f0-9]{40}) \S+(?: \S+)*$/.exec(check);
   if (!match) return false;
   const lines = steps.map((line) => line.replace(/^after (?:none|[\d,]+): /, ''));
   const pins = new Set(lines.map((line) => commitPin(line, match[1])).filter(Boolean));

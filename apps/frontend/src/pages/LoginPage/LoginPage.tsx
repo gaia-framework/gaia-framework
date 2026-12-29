@@ -7,10 +7,17 @@ import './LoginPage.css';
 import SignUpModal from '../../components/Modals/SignUpModal';
 import { toast } from 'react-toastify';
 import type { SetLoading } from '../../types';
-import { AuthService } from '../../services/AuthService';
-import { ApiClientError } from '../../services/AuthService';
-import { getPasskeyLoginErrorMessage, persistPostLoginRedirect } from '../../services/AuthService';
-import type { AuthLoginResponse, BrowserSessionResponse, TotpLoginChallengeResponse } from '../../services/AuthService';
+import {
+  AuthService,
+  ApiClientError,
+  getPasskeyLoginErrorMessage,
+  persistPostLoginRedirect,
+  type AuthLoginResponse,
+  type BrowserSessionResponse,
+  type TotpLoginChallengeResponse,
+  type AuthCapabilities,
+  type GoogleAuthChallengeResponse,
+} from '../../services/AuthService';
 import { UserService } from '../../services/UserService';
 import { ensureMsalInitialized, msalClient, presentMicrosoftAuthenticationError, resolveMicrosoftAuthority } from '../../lib/auth/msalClient';
 import { useAuth } from '../../hooks';
@@ -22,7 +29,6 @@ import { isPasskeySupported, verifyWithPasskey } from '../../lib/auth/passkeys';
 import { useTheme } from '../../hooks/useTheme';
 import { FiKey, FiMail, FiMoon, FiSun, FiUserPlus } from 'react-icons/fi';
 import { GoogleIdentityButton } from '@gaia-framework/auth-ui';
-import type { AuthCapabilities, GoogleAuthChallengeResponse } from '../../services/AuthService';
 import {
   TOTP_CHALLENGE_STORAGE_KEY,
   consumeGoogleRedirectError,

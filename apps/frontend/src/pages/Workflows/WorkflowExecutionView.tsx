@@ -355,7 +355,7 @@ function ExecutionActions({
                 checked={riskAccepted}
                 onChange={(e) => setRiskAccepted(e.target.checked)}
               />
-              I authorize a new attempt and understand that the destination may apply this action twice.
+              {"I authorize a new attempt and understand that the destination may apply this action twice."}
             </label>
           )}
           <Field label="Evidence">

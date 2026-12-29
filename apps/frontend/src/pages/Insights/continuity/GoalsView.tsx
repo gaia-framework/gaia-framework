@@ -136,7 +136,7 @@ function GoalEditor({
     >
       <h3>{goal ? 'Edit goal' : 'New goal'}</h3>
       <label>
-        Goal name
+        {"Goal name"}
         <input
           ref={input}
           required
@@ -147,7 +147,7 @@ function GoalEditor({
         />
       </label>
       <label>
-        Milestones, one per line
+        {"Milestones, one per line"}
         <textarea
           value={value}
           required
@@ -433,7 +433,7 @@ function Learning({ data, onChange, busy, prefs, settings, voiceAvailable }: Rea
       {data.investigationLimit !== undefined && data.backgroundInvestigations && (
         <label className="goal-limit">
           <span>
-            GitHub comparison limit
+            {"GitHub comparison limit"}
             <small>
               Extra comparisons with passing checks across your account in 24 hours. Zero stops comparisons.
               Milestone checks continue.

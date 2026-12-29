@@ -1,7 +1,7 @@
 // Deliberately narrow grammar. Keep order and all identifying words. A similar
 // topic, a proposed change or an unqualified "move it" cannot close a promise.
-const explicitDay = '(?:today|the day after tomorrow|tomorrow|\\d{4}-\\d{2}-\\d{2})';
-const time = '(?: (?:at|by) (?:[01]\\d|2[0-3]):[0-5]\\d| (?:at|by) (?:[1-9]|1[0-2])(?::[0-5]\\d)? ?[ap]m)?';
+const explicitDay = String.raw`(?:today|the day after tomorrow|tomorrow|\d{4}-\d{2}-\d{2})`;
+const time = String.raw`(?: (?:at|by) (?:[01]\d|2[0-3]):[0-5]\d| (?:at|by) (?:[1-9]|1[0-2])(?::[0-5]\d)? ?[ap]m)?`;
 const dateTail = new RegExp(' (?:on |by |to |for )?(' + explicitDay + ')' + time + '[.!]?$', 'i');
 const unsafe =
   /\b(?:not|if|unless|or|and|but|maybe|partially|only|think|perhaps|might|tentative|reminder|notification|except|example|instead|never|possibly|from|until|no|next|last)\b/i;
