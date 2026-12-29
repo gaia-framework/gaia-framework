@@ -7,7 +7,7 @@ import { ImageUtilityService } from "../../services/media/ImageUtilityService.js
 @injectable()
 export class GeminiChatMessageTransformer implements ChatMessageTransformer {
   constructor(
-    @inject(CoreTypes.ImageUilityService) private imageUtilService: ImageUtilityService,
+    @inject(CoreTypes.ImageUilityService) private readonly imageUtilService: ImageUtilityService,
   ) { }
   
   async transformChatMessage(

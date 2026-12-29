@@ -56,8 +56,8 @@ const runtime = {
     await finish[index].promise;
     assert(await state.create('effects', workspace.binding.workspaceId + '.txt', 'one effect'));
   },
-  async observe() {
-    return 'running';
+  observe() {
+    return Promise.resolve('running');
   },
   async stop() {
     throw new Error('Qualification must not stop workspace writers');

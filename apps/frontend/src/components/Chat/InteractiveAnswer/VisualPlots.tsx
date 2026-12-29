@@ -7,11 +7,15 @@ type PlotProps = {
   unit: string;
   active?: string;
   preview: (id?: string) => void;
+};
+
+type DonutProps = PlotProps & {
+  total: number;
   select: (id: string) => void;
 };
 
 // Pointer targets in both plots mirror the keyboard-accessible legend buttons.
-export function Donut({ data, unit, total, active, preview, select }: PlotProps & { total: number }) {
+export function Donut({ data, unit, total, active, preview, select }: Readonly<DonutProps>) {
   const current = data.find(row => row.id === active);
   const amount = current?.amount ?? total;
   const display = formatAmount(amount, unit);

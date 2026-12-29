@@ -22,8 +22,7 @@ import {
 } from '../../models/embeddings/EmbeddingProfile.js';
 import { EmbeddingFailure } from '../../models/embeddings/EmbeddingFailure.js';
 import { validateEmbeddingResults } from './EmbeddingVectorPolicy.js';
-import { chunkEmbeddingText } from './EmbeddingTextChunker.js';
-import { EMBEDDING_CHUNKER_VERSION } from './EmbeddingTextChunker.js';
+import { chunkEmbeddingText, EMBEDDING_CHUNKER_VERSION } from './EmbeddingTextChunker.js';
 import type { EmbeddingProjectionGenerationRepository } from '../../ports/repositories/knowledge/EmbeddingProjectionGenerationRepository.js';
 import type { MetricsService } from '../../ports/metrics/MetricsService.js';
 import { waitForSharedPromise } from '../../../../shared/runtime/waitForSharedPromise.js';

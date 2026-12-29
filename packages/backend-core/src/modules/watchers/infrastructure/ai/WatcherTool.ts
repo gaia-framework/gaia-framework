@@ -88,8 +88,14 @@ export class WatcherTool extends BaseTool {
           if (!commitmentMemoryId) return this.watchers.create(userId,payload,conversationId,source);
           return this.memoryActions!.activate({ userId,conversationId,context,memoryId:commitmentMemoryId,kind:'watcher',payload,
             create:reservedId => this.watchers.create(userId,payload,conversationId,{...source,reservedId}),
-            read:async id => { try { return await this.watchers.get(userId,id,source); }
-              catch (error) { if (error instanceof AppError && error.statusCode === 404) return null; throw error; } },
+            read: async id => {
+              try {
+                return await this.watchers.get(userId,id,source);
+              } catch (error) {
+                if (error instanceof AppError && error.statusCode === 404) return null;
+                throw error;
+              }
+            },
           });
         }),
       },

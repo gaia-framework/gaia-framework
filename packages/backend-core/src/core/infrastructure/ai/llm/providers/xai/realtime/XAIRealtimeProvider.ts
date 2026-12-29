@@ -35,20 +35,20 @@ export class XAIRealtimeProvider extends BaseRealtimeProvider {
   private readonly DEFAULT_MODEL = 'grok-voice-think-fast-1.0';
   private readonly DEFAULT_VOICE = 'eve';
 
-  private eventDispatcher: EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>;
-  private conversationHistorySender = new OpenAIRealtimeConversationHistorySender();
-  private eventHandlerRegistry: OpenAIRealtimeEventHandlerRegistry;
+  private readonly eventDispatcher: EventDispatcher<OpenAIRealtimeEventHandlerMap, ServerEvent>;
+  private readonly conversationHistorySender = new OpenAIRealtimeConversationHistorySender();
+  private readonly eventHandlerRegistry: OpenAIRealtimeEventHandlerRegistry;
 
   constructor(
     @inject(CoreTypes.LoggerService) protected loggerService: LoggerService,
     @inject(CoreTypes.ToolExecutor) toolExecutor: DefaultToolExecutor,
-    @inject(CoreTypes.ToolRegistry) private toolRegistry: ToolRegistry,
-    @inject(CoreTypes.ConnectionContextService) private connectionContextService: ConnectionContextService,
-    @inject(CoreTypes.MessageAppService) private messageAppService: MessageAppService,
-    @inject(CoreTypes.ContentMediaService) private contentMediaService: ContentMediaService,
+    @inject(CoreTypes.ToolRegistry) private readonly toolRegistry: ToolRegistry,
+    @inject(CoreTypes.ConnectionContextService) private readonly connectionContextService: ConnectionContextService,
+    @inject(CoreTypes.MessageAppService) private readonly messageAppService: MessageAppService,
+    @inject(CoreTypes.ContentMediaService) private readonly contentMediaService: ContentMediaService,
     @inject(SharedTypes.ConversationResponseNotificationService)
-    private conversationResponseNotificationService: ConversationResponseNotificationService,
-    @inject(CoreTypes.RealtimeWorkingContextRegistry) private realtimeWorkingContextRegistry: RealtimeWorkingContextRegistry,
+    private readonly conversationResponseNotificationService: ConversationResponseNotificationService,
+    @inject(CoreTypes.RealtimeWorkingContextRegistry) private readonly realtimeWorkingContextRegistry: RealtimeWorkingContextRegistry,
     @inject(CoreTypes.ConfigService) private readonly configService: ConfigService,
     @inject(CoreTypes.GaiaPromptTemplates) private readonly promptTemplates: GaiaPromptTemplates,
   ) {

@@ -27,10 +27,9 @@ import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateCon
 import type { Message } from '../../../../domain/models/messages/Message.js';
 import { VoiceTaskTransitionService } from './VoiceTaskTransitionService.js';
 import { admissionEntries, captureAdmissionEvidence, nextReviewSpan, spanIsCurrent, userEvidenceFingerprint } from '../review/VoiceReviewInput.js';
-import { publicRequest, requestModelContext } from '../session/VoiceRequestContext.js';
+import { pendingRequestRecords, publicRequest, requestModelContext } from '../session/VoiceRequestContext.js';
 import type { VoiceRequestCommand } from '../../../../domain/models/voice/VoiceRequestContext.js';
 import { VoiceInputService } from '../intake/VoiceInputService.js';
-import { pendingRequestRecords } from '../session/VoiceRequestContext.js';
 
 const INPUT_SETTLE_MS = 400;
 const STREAM_QUIET_MS = 1_000;

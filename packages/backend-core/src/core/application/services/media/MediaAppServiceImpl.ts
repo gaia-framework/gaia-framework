@@ -1,16 +1,18 @@
 import { inspectChatAudio } from './ChatAudio.js';
-import { DEFAULT_AUDIO_DURATION, DEFAULT_AUDIO_UPLOAD_BYTES } from '../../../domain/models/media/VideoUpload.js';
+import {
+  DEFAULT_AUDIO_DURATION,
+  DEFAULT_AUDIO_UPLOAD_BYTES,
+  videoUploadLimit,
+} from '../../../domain/models/media/VideoUpload.js';
 import { createReadStream } from 'node:fs';
 import { fileTypeFromFile } from 'file-type';
 import type { ConfigService } from '@gaia-framework/config';
-import { videoUploadLimit } from '../../../domain/models/media/VideoUpload.js';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { createHash } from "node:crypto";
-import { open, stat } from "node:fs/promises";
 import { inject, injectable, optional } from "inversify";
 import type { Media } from "../../../domain/models/media/Media.js";
 import type { MediaContentItem } from "../../../domain/models/messages/Message.js";

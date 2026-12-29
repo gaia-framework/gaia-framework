@@ -26,12 +26,12 @@ export class NvidiaLLMProvider extends BaseLLMProvider {
 
 
   constructor(
-    @inject(CoreTypes.NvidiaService) private nvidiaService: NvidiaService,
-    @inject(CoreTypes.LoggerService) private loggerService: LoggerService,
-    @inject(CoreTypes.ChatCompletionService) private chatCompletionService: ChatCompletionService,
-    @inject(CoreTypes.ChatMessageTransformer) private messageTransformer: DefaultChatMessageTransformer,
-    @inject(CoreTypes.ChatCompletionMessageMapper) private messageMapper: ChatCompletionMessageMapper,
-    @inject(CoreTypes.ConfigService) private configService: ConfigService
+    @inject(CoreTypes.NvidiaService) private readonly nvidiaService: NvidiaService,
+    @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
+    @inject(CoreTypes.ChatCompletionService) private readonly chatCompletionService: ChatCompletionService,
+    @inject(CoreTypes.ChatMessageTransformer) private readonly messageTransformer: DefaultChatMessageTransformer,
+    @inject(CoreTypes.ChatCompletionMessageMapper) private readonly messageMapper: ChatCompletionMessageMapper,
+    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
   ) {
     super();
   }

@@ -1,7 +1,6 @@
 import { ResumableMediaUploads } from '../../../../../application/services/media/ResumableMediaUploads.js';
-import { optional } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
 import type { ConfigService } from '@gaia-framework/config';
-import { inject, injectable } from "inversify";
 import type { Response } from "express";
 import type { MediaOrigin, MediaType } from "../../../../../domain/models/media/Media.js";
 import type { MediaAppService } from "../../../../../application/services/media/MediaAppService.js";

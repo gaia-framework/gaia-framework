@@ -1,5 +1,8 @@
-import { onRequestGuidance, spokenExplanationGuidance } from '../../../../domain/services/memory/FreshChatPolicy.js';
-import { freshChatGuidance } from '../../../../domain/services/memory/FreshChatPolicy.js';
+import {
+  freshChatGuidance,
+  onRequestGuidance,
+  spokenExplanationGuidance,
+} from '../../../../domain/services/memory/FreshChatPolicy.js';
 import { sameVoiceScope } from '../../../../domain/models/projects/ContextScope.js';
 import { liveMemoryCheck } from '../../../../domain/ports/services/RunMemoryContext.js';
 import type { ContextScopeResolver } from '../../../../domain/ports/services/ContextScopeResolver.js';

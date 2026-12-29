@@ -100,7 +100,10 @@ export class MemoriesController {
     try {
       const id = await this.learned!.manage(req.userId,req.params.memoryId as string,changes.data);
       return id ? res.json({id}) : res.sendStatus(404);
-    } catch (e) { if (e instanceof TypeError) return res.sendStatus(400); throw e; }
+    } catch (e) {
+      if (e instanceof TypeError) return res.sendStatus(400);
+      throw e;
+    }
   }
 
   async forgetLearned(req: AuthenticatedRequest, res: Response) {

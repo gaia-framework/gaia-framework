@@ -376,7 +376,7 @@ async function getLocalAgentSession(backendApiUrl: string, apiAccessKey: string,
 function createLocalAgentSdk(backendApiUrl: string, apiAccessKey: string): GaiaFrameworkClient {
   return new GaiaFrameworkClient({
     endpoint: backendApiUrl,
-    auth: { credential: { getAccessToken: async () => apiAccessKey } },
+    auth: { credential: { getAccessToken: () => Promise.resolve(apiAccessKey) } },
   });
 }
 

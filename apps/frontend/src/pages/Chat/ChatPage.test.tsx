@@ -211,6 +211,21 @@ vi.mock('../../components/Chat/InputArea/InputArea', () => ({
 }));
 
 describe('ChatPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSettingsMock.mockReturnValue({
+      settings: { showIntermediateMessages: false },
+    });
+  });
+
+  afterEach(() => {
+    useConversationMock.mockReset();
+    useMessagesMock.mockReset();
+    useServicesMock.mockReset();
+    useRunActivityMock.mockReset();
+    useSettingsMock.mockReset();
+  });
+
   it('retains explicit parent progress in live and saved content while diagnostic intermediates are hidden', () => {
     const progress = { type: 'intermediate_text' as const, contentItemId: 'subagent_update_milestone', text: 'Worker found the schema mismatch.' };
     const final = { type: 'text' as const, text: 'Verified the fix.' };
@@ -583,21 +598,6 @@ describe('ChatPage', () => {
     expect(scenario.messageActions.completeStreamingAssistantMessage).not.toHaveBeenCalled();
     expect(scenario.setPendingRunApproval).toHaveBeenCalledTimes(1);
     expect(scenario.clearPendingRun).not.toHaveBeenCalled();
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    useSettingsMock.mockReturnValue({
-      settings: { showIntermediateMessages: false },
-    });
-  });
-
-  afterEach(() => {
-    useConversationMock.mockReset();
-    useMessagesMock.mockReset();
-    useServicesMock.mockReset();
-    useRunActivityMock.mockReset();
-    useSettingsMock.mockReset();
   });
 
   it('still fetches persisted history when only a recovery preview is present', async () => {

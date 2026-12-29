@@ -4,7 +4,7 @@ import { MailFollowUps } from './mail/MailFollowUps.js';
 import { investigating } from './continuity/GoalProgress.js';
 import { SpokenBriefing, type VoiceRequest } from './continuity/SpokenBriefing.js';
 import { interruptionHold } from './Availability.js';
-import { defaultPolicy, restrictPolicy } from '../domain/reliability/Policy.js';
+import { defaultPolicy, projectAllowed, restrictPolicy } from '../domain/reliability/Policy.js';
 import { available, describe, dispatchPlan, validateResponse, reasonToHold } from './reliability/Alerts.js';
 import type { Reaction } from './reliability/Contract.js';
 import { ContinuityService } from './continuity/ContinuityService.js';
@@ -29,7 +29,6 @@ import {
   type InsightSettings,
   type Scope,
 } from '../domain/Insight.js';
-import { projectAllowed } from '../domain/reliability/Policy.js';
 import {
   forecast,
   includeCapacity,

@@ -1,6 +1,8 @@
-import { inlineReferenceBytes } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
+import {
+  inlineReferenceBytes,
+  VideoGenerationFailure,
+} from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 import type { GenerateVideoParams } from '../../../../../domain/ports/ai/videos/VideoGenerationProvider.js';
-import { VideoGenerationFailure } from '../../../../../domain/models/videos/VideoGenerationRequest.js';
 
 export const OMNI_NATIVE_MODEL = 'gemini-omni-1.1-flash';
 export const OMNI_JSON_LIMIT = 8 * 1024 * 1024;
