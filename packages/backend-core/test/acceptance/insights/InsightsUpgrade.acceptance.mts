@@ -362,9 +362,9 @@ const workerConfig = {
 function provider(db: Knex, calls: Map<string, number>, unexpected: string[]): Sources {
   const predicate = savedPledgePredicate(db.client.dialect === 'postgresql');
   return {
-    catalog: async () => [],
-    destinations: async () => [personal],
-    valid: async () => true,
+    catalog: () => Promise.resolve([]),
+    destinations: () => Promise.resolve([personal]),
+    valid: () => Promise.resolve(true),
     collect: async ({ userId }, scope, now) => {
       calls.set(userId, (calls.get(userId) ?? 0) + 1);
       await sleep(15);
@@ -383,8 +383,8 @@ function provider(db: Knex, calls: Map<string, number>, unexpected: string[]): S
         'UTC',
       );
     },
-    voiceAllowed: async () => false,
-    channels: async () => ({ toast: false, push: false }),
+    voiceAllowed: () => Promise.resolve(false),
+    channels: () => Promise.resolve({ toast: false, push: false }),
     notify: async () => {
       unexpected.push('notification');
     },

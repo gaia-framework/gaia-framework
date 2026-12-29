@@ -211,9 +211,7 @@ async function* streamExternalJoinFixture(options: LLMResponseOptions): AsyncGen
     contextWindowTokens: 8192,
     reservedOutputTokens: FIXTURE_OUTPUT_TOKENS,
     countTokens: async values => Math.ceil(JSON.stringify(values).length / 4) + 256,
-    compact: async () => {
-      throw new Error('This deterministic provider does not qualify context compaction');
-    },
+    compact: () => Promise.reject(new Error('This deterministic provider does not qualify context compaction')),
   });
 
   await context.onModelUsage?.({ inputTokens: 20, outputTokens: 5 });

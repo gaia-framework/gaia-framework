@@ -27,9 +27,9 @@ repo.sync = async (...args) => {
 };
 let unexpected = 0;
 const input: Sources = {
-  catalog: async () => [],
-  destinations: async () => [personal],
-  valid: async () => true,
+  catalog: () => Promise.resolve([]),
+  destinations: () => Promise.resolve([personal]),
+  valid: () => Promise.resolve(true),
   collect: async (account, scope, now) => {
     await sleep(15);
     return memoryRules(
@@ -46,8 +46,8 @@ const input: Sources = {
       'UTC',
     );
   },
-  voiceAllowed: async () => false,
-  channels: async () => ({ push: false, toast: false }),
+  voiceAllowed: () => Promise.resolve(false),
+  channels: () => Promise.resolve({ push: false, toast: false }),
   notify: async () => {
     unexpected++;
   },

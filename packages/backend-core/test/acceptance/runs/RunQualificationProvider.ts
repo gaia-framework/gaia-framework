@@ -98,9 +98,7 @@ async function* stream(coordinator: ApprovalAwareToolCallCoordinator<RunQualific
       contextWindowTokens: 131072,
       reservedOutputTokens: 256,
       countTokens: async values => Math.ceil(JSON.stringify(values).length / 4) + 256,
-      compact: async () => {
-        throw new Error('This bounded scripted qualification does not qualify compaction');
-      },
+      compact: () => Promise.reject(new Error('This bounded scripted qualification does not qualify compaction')),
     });
 
     state = readRunQualificationState(prepared);

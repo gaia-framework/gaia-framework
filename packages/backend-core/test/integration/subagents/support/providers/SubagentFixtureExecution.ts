@@ -15,9 +15,7 @@ export async function prepareSubagentFixtureRequest(options: LLMResponseOptions,
     contextWindowTokens: 8192,
     reservedOutputTokens: FIXTURE_OUTPUT_TOKENS,
     countTokens: async values => Math.ceil(JSON.stringify(values).length / 4) + 256,
-    compact: async () => {
-      throw new Error('This deterministic provider does not qualify context compaction');
-    },
+    compact: () => Promise.reject(new Error('This deterministic provider does not qualify context compaction')),
   });
 
   assert(prepared && Number.isSafeInteger(prepared.stage) && prepared.stage >= 0

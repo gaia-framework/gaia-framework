@@ -94,9 +94,7 @@ async function prepareFixtureRequest(options: LLMResponseOptions, phase: 'initia
     contextWindowTokens: 32768,
     reservedOutputTokens: 2048,
     countTokens: async values => Math.ceil(JSON.stringify(values).length / 4),
-    compact: async () => {
-      throw new Error('Synthetic video fixture does not qualify compaction');
-    },
+    compact: () => Promise.reject(new Error('Synthetic video fixture does not qualify compaction')),
   });
 
   assert.deepEqual(prepared, request, 'Protected fixture continuation must preserve its model and phase');
