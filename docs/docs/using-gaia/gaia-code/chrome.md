@@ -1,8 +1,12 @@
 ---
+sidebar_position: 5
+slug: /using-gaia/gaia-code-chrome
 title: Connect Chrome
 ---
 
 # Connect Chrome to a GAIA Code task
+
+Start with [GAIA Code setup](./overview.md) to pair a client and run your first task.
 
 Install the extension on the Windows PC or Mac where Chrome runs. A phone, tablet or second computer only needs a paired GAIA Code client.
 
@@ -12,7 +16,7 @@ Chrome can use your signed-in accounts. The desktop bridge can share titles, sit
 | --- | --- |
 | Ask for one existing tab by name for a single turn | **Connect from chat** |
 | Select tabs yourself and decide when to give control | **Toolbar sharing** |
-| Test without sharing your Chrome profile | [Workspace preview or Private browser](../architecture/code-task-browser.md) |
+| Test without sharing your Chrome profile | [Workspace preview or Private browser](../../architecture/code-task-browser.md) |
 
 Already set up? [Pair a client](#pair-a-client-with-a-configured-desktop) or [try a chat request](#connect-from-a-task-message).
 
@@ -59,7 +63,7 @@ The Code server authorizes the repository, user and desktop. Chrome launches a l
 
 ### Server policy
 
-Use the [task browser configuration guide](../architecture/code-task-browser.md) to set `interactive: true` on a repository in the `targets` array of the file named by `GAIA_CODE_CONFIG`. Use a new target ID when introducing a different policy so existing tasks retain their original grant. Set `agentDebug: true` on the target for agent control, including chat requests. This setting also permits debugger features. Manual viewing alone does not require it.
+Use the [task browser configuration guide](../../architecture/code-task-browser.md) to set `interactive: true` on a repository in the `targets` array of the file named by `GAIA_CODE_CONFIG`. Use a new target ID when introducing a different policy so existing tasks retain their original grant. Set `agentDebug: true` on the target for agent control, including chat requests. This setting also permits debugger features. Manual viewing alone does not require it.
 
 **Plan the change before issuing pairing codes.** A device credential is bound to the entire set of targets available to its user. Even an added target changes that binding for affected users. Check paired devices, outstanding codes, drafts, scheduled work and workflows before editing the policy. If there are active connections, schedule a change and re-pair the affected clients. Never rewrite stored credential hashes. A new target protects old task records but does not preserve active device credentials. Leave unrelated users outside its `users` list and keep previous targets unchanged.
 

@@ -33,7 +33,7 @@ To run a complete installation, use the [single-host Compose recipe](./self-host
 
 ### Pair GAIA Code
 
-1. On the backend that serves Code, set `GAIA_CODE_CONFIG` to the absolute path of a private configuration file with approved repositories. Mount that file inside the backend container. See the [server configuration guide](../using-gaia/gaia-code-server.md).
+1. On the backend that serves Code, set `GAIA_CODE_CONFIG` to the absolute path of a private configuration file with approved repositories. Mount that file inside the backend container. See the [server configuration guide](../using-gaia/gaia-code/server.md).
 2. Set `VITE_GAIA_CODE_PREVIEW=true` on `frontend`. This shows **Code → Devices → Pair GAIA Code** in Assistant. The backend checks who can pair.
 3. Set `CODE_API_ORIGIN` on `code-frontend` to the trusted backend origin without `/api/v1`. Expose the workbench through HTTPS. Enter the one-time code from Assistant in the workbench.
 

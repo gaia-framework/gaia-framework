@@ -64,7 +64,7 @@ docker run --rm --network none --mount "type=bind,source=$DEB,target=/qa/test.de
 ## Optional user service
 
 DEB and RPM install a systemd user unit without starting or enabling it.
-Configure the [agent grant](../../../../docs/docs/using-gaia/gaia-code-server.md)
+Configure the [agent grant](../../../../docs/docs/using-gaia/gaia-code/server.md)
 with a private `~/.config/gaia-code/grants.json` and restrict the directory
 to the current user. Put the backend URL, enrolled device settings and
 allowed roots into a private `~/.config/gaia-code/agent.env` file (mode

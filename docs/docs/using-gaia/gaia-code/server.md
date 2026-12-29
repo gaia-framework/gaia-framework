@@ -1,10 +1,12 @@
 ---
+sidebar_position: 2
+slug: /using-gaia/gaia-code-server
 title: Server configuration
 ---
 
 # Configure a GAIA Code server
 
-Follow [the first task walkthrough](./gaia-code.md) for client installation. This reference covers repository grants, access, execution and recovery. Use a combined host or distribute processes with one active Code owner. Keep the service private. For paired clients, see [speech and voice](./gaia-code-speech.md) and [Chrome access](./gaia-code-chrome.md).
+Follow [the first task walkthrough](./overview.md) for client installation. This reference covers repository grants, access, execution and recovery. Use a combined host or distribute processes with one active Code owner. Keep the service private. For checkout and review controls, see [workspace operations](./workspace.md). For paired clients, see [speech and voice](./speech.md) and [Chrome access](./chrome.md).
 
 ## Enable a managed checkout
 
@@ -287,7 +289,7 @@ The snapshot is encrypted with a key derived from this pairing and task context.
 
 If the connection fails after sending a task, check the session before retrying. In the same tab an unchanged retry retains the request ID and original submission, including the reviewed base or queued attempt. Editing the request or selecting another model creates a new submission. A conflict requires reviewing current state first.
 
-For Google sign-in, register the Assistant origin that renders the sign-in button in the Google web client. A separate Code origin goes in the GAIA pairing configuration. See [Google sign-in setup](../deployment/google-sign-in.md). A Google `400 origin_mismatch` happens before account selection. Check scheme, hostname and port before investigating account permissions.
+For Google sign-in, register the Assistant origin that renders the sign-in button in the Google web client. A separate Code origin goes in the GAIA pairing configuration. See [Google sign-in setup](../../deployment/google-sign-in.md). A Google `400 origin_mismatch` happens before account selection. Check scheme, hostname and port before investigating account permissions.
 
 ### Production access policy
 
@@ -588,4 +590,4 @@ On desktop, drag the panel edge or focus it with Tab and use the arrow keys. Shi
 
 ## Next steps
 
-See [workspace operations](./gaia-code-workspace.md) for linked tasks, previews, check groups, debugging and Android capture.
+See [workspace operations](./workspace.md) for linked tasks, previews, check groups, debugging and Android capture.

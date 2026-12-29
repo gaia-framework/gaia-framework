@@ -1,8 +1,12 @@
 ---
+sidebar_position: 4
+slug: /using-gaia/gaia-code-speech
 title: Voice calls and speech
 ---
 
 # GAIA Code speech and voice delegation
+
+Start with [GAIA Code setup](./overview.md) to pair a client and run your first task.
 
 ## Operator setup
 

@@ -107,7 +107,7 @@ and ad hoc launches remain available without the XPC service.
    its packaged CLI directly. Each grant has a private configuration under
    `~/Library/Application Support/org.gaiaframework.LocalAgent/Code/<name>/grants.json`.
    Keep this directory and its signing keys private.
-3. Follow the [Local Agent linking steps](../../../../docs/docs/using-gaia/gaia-code-server.md#work-on-a-repository-through-a-paired-local-agent)
+3. Follow the [Local Agent linking steps](../../../../docs/docs/using-gaia/gaia-code/server.md#work-on-a-repository-through-a-paired-local-agent)
    with that configuration. Link the approved owner and registered device
    on the trusted host. The preview requires a trusted local Git installation
    and a trusted repository. Grant creation alone does not start a connection.

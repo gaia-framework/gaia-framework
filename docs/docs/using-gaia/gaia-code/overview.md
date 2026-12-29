@@ -1,4 +1,7 @@
 ---
+sidebar_position: 1
+slug: /using-gaia/gaia-code
+sidebar_label: Overview and setup
 title: GAIA Code
 description: Set up a coding workspace, pair a client and review a change on your GAIA server.
 ---
@@ -7,14 +10,24 @@ description: Set up a coding workspace, pair a client and review a change on you
 
 Start a coding task from **Code** in GAIA Assistant or connect a standalone workbench for the editor, terminal, browser and agent activity. A task has its own conversation, checkout and history. You can start an investigation on a phone, inspect the changes on a desktop and decide what to publish.
 
-For automated reviews of GitHub pull requests, see the separate [Code Review Action](./code-review.mdx).
+For automated reviews of GitHub pull requests, see the separate [Code Review Action](../code-review.mdx).
+
+## Find the right guide
+
+| I want to… | Start here |
+| --- | --- |
+| Install a client and pair it | [Choose a client](#choose-a-client) and [run your first task](#run-your-first-task) |
+| Approve repositories and control access | [Server configuration](./server.md) |
+| Inspect a checkout, run checks or debug a task | [Workspace operations](./workspace.md) |
+| Delegate work by voice | [Voice calls and speech](./speech.md) |
+| Connect an existing browser tab | [Connect Chrome](./chrome.md) |
 
 ## Choose a client
 
 | Client | Getting started |
 | --- | --- |
 | GAIA Assistant | Sign in and open **Code**, or delegate instructions from a saved chat. |
-| [Web workbench](https://github.com/gaia-framework/gaia-framework/tree/develop/apps/code-frontend) | Run the development server below or deploy the [`code-frontend` container](../deployment/container-images.md#pair-gaia-code). |
+| [Web workbench](https://github.com/gaia-framework/gaia-framework/tree/develop/apps/code-frontend) | Run the development server below or deploy the [`code-frontend` container](../../deployment/container-images.md#pair-gaia-code). |
 | [Android](https://github.com/gaia-framework/gaia-code-android) | Follow the Android project's build and install instructions for a phone or tablet. |
 | [iPhone, iPad and Mac](https://github.com/gaia-framework/gaia-code-apple) | Choose the Apple target and follow its Xcode and signing instructions. |
 | [Windows](https://github.com/gaia-framework/gaia-code-windows) | Follow the WinUI project's build and installation instructions. |
@@ -23,9 +36,9 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 
 ### 1. Approve a repository
 
-Start with a [working GAIA server](../getting-started/setup.md), a signed-in user and a model that supports tools. For a first deployment use a combined backend, Git, Docker and a disposable repository with a committed test. Give the service account a private data directory outside the repository. Preload a trusted test image with the project's dependencies and pin its digest.
+Start with a [working GAIA server](../../getting-started/setup.md), a signed-in user and a model that supports tools. For a first deployment use a combined backend, Git, Docker and a disposable repository with a committed test. Give the service account a private data directory outside the repository. Preload a trusted test image with the project's dependencies and pin its digest.
 
-Copy the [managed checkout example](./gaia-code-server.md#enable-a-managed-checkout) into a private JSON file outside the checkout. Replace the example paths, model, test image, branch and GAIA user ID. Apply the following settings and restart the affected services.
+Copy the [managed checkout example](./server.md#enable-a-managed-checkout) into a private JSON file outside the checkout. Replace the example paths, model, test image, branch and GAIA user ID. Apply the following settings and restart the affected services.
 
 | Service | Setting | Purpose |
 | --- | --- | --- |
@@ -54,7 +67,7 @@ Open the address printed by Vite. The development proxy expects `http://127.0.0.
 2. Enter the one-time code in the standalone client connected to the same server. If the code expires, issue a fresh one.
 3. Confirm the account, repository, host and base branch. Revoke devices from **Devices → Paired sessions**.
 
-On the web, **Sign in with GAIA** also works when both apps trust each other's origins. Set `VITE_GAIA_ASSISTANT_ORIGIN` on the workbench and follow [access and reconnection](./gaia-code-server.md#access-and-reconnection). Pairing authorizes a client. A repository grant controls which work it can perform.
+On the web, **Sign in with GAIA** also works when both apps trust each other's origins. Set `VITE_GAIA_ASSISTANT_ORIGIN` on the workbench and follow [access and reconnection](./server.md#access-and-reconnection). Pairing authorizes a client. A repository grant controls which work it can perform.
 
 ### 4. Review a change
 
@@ -77,8 +90,8 @@ The owner checks the user, task and repository grant before dispatching work. Th
 | Mode | Where work happens | When to use it |
 | --- | --- | --- |
 | Managed checkout | The owner creates a separate checkout. Commands and checks run in disposable containers. | The server has access to the approved source and a test image. Save lasting edits through the editor. |
-| [Paired Local Agent](./gaia-code-server.md#work-on-a-repository-through-a-paired-local-agent) | An enrolled host uses its repository grant, approved root and private worktree directory. | Source lives on a developer or build machine. Check the expected base first. |
-| [Distributed GAIA](./gaia-code-server.md#distributed-apis-and-runs-workers) | One active owner serves the Code routes. Runs workers use an authenticated channel. | API and Runs processes are separate. Route Code requests to the active owner. Never share a writable journal between owners. |
+| [Paired Local Agent](./server.md#work-on-a-repository-through-a-paired-local-agent) | An enrolled host uses its repository grant, approved root and private worktree directory. | Source lives on a developer or build machine. Check the expected base first. |
+| [Distributed GAIA](./server.md#distributed-apis-and-runs-workers) | One active owner serves the Code routes. Runs workers use an authenticated channel. | API and Runs processes are separate. Route Code requests to the active owner. Never share a writable journal between owners. |
 
 ## Work with the agent
 
@@ -86,14 +99,14 @@ The owner checks the user, task and repository grant before dispatching work. Th
 - **Choose permissions.** Session auto-approval covers eligible operations. Mandatory approvals still apply. Debugging requires an approved runtime and session permission.
 - **Delegate.** Under **Agent options**, choose independent **Subagents** or a coordinated **Agent team**. Share a workspace for related edits, choose separate worktrees to review proposals before applying them, or choose advice only for analysis. Inspect assignments, visible messages and individual context usage in **Agents**. The lead handles checks and publication. Teams require enabled subagents and `AGENT_TEAMS_ENABLED=true`.
 - **Attach media.** Use **+** or paste an image. Choose a model that accepts the selected format. The server stages chunks, stores accepted files as Media and restores them in history. Configure `BLOB_STORAGE_ENABLED=true` with a filesystem or Azure Blob store. A prompt attachment stays outside the checkout.
-- **Call the agent.** Enable [speech and voice](./gaia-code-speech.md). Select separate coding, calling and read-aloud settings. Start a call in a task or select a target first. Say **Code task** followed by the instruction. Check the transcript and receipt. Hanging up leaves accepted work running.
+- **Call the agent.** Enable [speech and voice](./speech.md). Select separate coding, calling and read-aloud settings. Start a call in a task or select a target first. Say **Code task** followed by the instruction. Check the transcript and receipt. Hanging up leaves accepted work running.
 - **Inspect and test.** Use Files, Changes, Terminal and available debugger tools. Compare revisions, review individual hunks and check linked tasks across repositories. Side conversations keep discussion separate from coding instructions.
-- **Automate repeatable work.** Configure [approved routines](./gaia-code-server.md#approved-routines), saved checks, watchers or linked workflows. Limit each grant to reviewed repositories, users and commands.
-- **Publish deliberately.** Configure [GitHub access](./gaia-code-server.md#optional-github-drafts) only when needed. Inspect the diff and current checks in Assistant before approving publication. Reconcile uncertain pushes and pull requests before retrying.
+- **Automate repeatable work.** Configure [approved routines](./server.md#approved-routines), saved checks, watchers or linked workflows. Limit each grant to reviewed repositories, users and commands.
+- **Publish deliberately.** Configure [GitHub access](./server.md#optional-github-drafts) only when needed. Inspect the diff and current checks in Assistant before approving publication. Reconcile uncertain pushes and pull requests before retrying.
 
 ## Test in a browser
 
-Use **Workspace preview** for a saved project or **Private browser** for an approved website in a clean profile. To use an existing signed-in tab, set up the [Chrome extension](./gaia-code-chrome.md) on the machine that runs Chrome. A paired phone can then request a tab on that desktop. Website permissions and server restrictions both apply. A **Computer** provides manual control of a separate enrolled desktop. See [browser architecture and limits](../architecture/code-task-browser.md).
+Use **Workspace preview** for a saved project or **Private browser** for an approved website in a clean profile. To use an existing signed-in tab, set up the [Chrome extension](./chrome.md) on the machine that runs Chrome. A paired phone can then request a tab on that desktop. Website permissions and server restrictions both apply. A **Computer** provides manual control of a separate enrolled desktop. See [browser architecture and limits](../../architecture/code-task-browser.md).
 
 ## Build a client
 
@@ -101,7 +114,7 @@ Use **Workspace preview** for a saved project or **Private browser** for an appr
 - Start with `GET /api/v1/code/capabilities`. Check account and target capabilities before offering an action. Human sessions follow normal GAIA authentication and CSRF rules. Paired clients use scoped bearer tokens. Keep tokens out of logs and URLs.
 - List tasks with `GET /api/v1/code/sessions` and follow opaque cursors. Read a selected task by ID. Use the event stream to invalidate cached snapshots. Refresh after reconnect. Fetch earlier turns from the history endpoint and preserve the scroll anchor when prepending a page.
 - Reuse the original request ID for an uncertain retry of the same operation. Check the task version and attempt before a new mutation. On conflict, refresh and review the new state.
-- Protect prompts, source files, screenshots, call history, command output and journal backups. Review [operator controls and recovery](./gaia-code-server.md) before granting access to real projects.
+- Protect prompts, source files, screenshots, call history, command output and journal backups. Review [operator controls and recovery](./server.md) before granting access to real projects.
 
 ## Troubleshooting
 

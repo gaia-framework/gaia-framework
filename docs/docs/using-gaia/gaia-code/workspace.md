@@ -1,10 +1,14 @@
 ---
+sidebar_position: 3
+slug: /using-gaia/gaia-code-workspace
 title: Workspace operations
 ---
 
 # Workspace operations
 
-Start with [a configured Code server](./gaia-code-server.md) and a paired client. Available tools depend on the repository grant, installed runtimes and current task state.
+Start with [GAIA Code setup](./overview.md) to pair a client and run your first task.
+
+Start with [a configured Code server](./server.md) and a paired client. Available tools depend on the repository grant, installed runtimes and current task state.
 
 ## Review individual hunks
 
