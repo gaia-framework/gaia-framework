@@ -49,6 +49,30 @@ describe("ToolRegistry", () => {
     }
   };
 
+  beforeEach(() => {
+    const configService = {
+      getOptional: sinon.stub().returns(undefined),
+    } as unknown as ConfigService;
+
+    toolA = sinon.createStubInstance<Tool>(WeatherTool);
+    toolA.getFunctionMappings.returns({ get_weather: async () => "weather" });
+    toolA.getSchemas.returns([schemaA]);
+    toolA.handle.resolves("weather");
+
+    toolB = sinon.createStubInstance<Tool>(NewsTool);
+    toolB.getFunctionMappings.returns({ get_news: async () => "news" });
+    toolB.getSchemas.returns([schemaB]);
+    toolB.handle.resolves("news");
+
+    // Set constructor.name for getSchemasForTools
+    (toolA as any).constructor = { name: "WeatherTool" };
+    (toolB as any).constructor = { name: "NewsTool" };
+
+    registry = new ToolRegistry(configService,
+      [toolA, toolB] as any,
+      personalContextScopes);
+  });
+
   it('keeps supporting facts separate from direct readback and rejects hidden or invalid results', () => {
     const weather = new WeatherTool({} as never);
     const project = sinon.stub().returns('Observed rain');
@@ -104,30 +128,6 @@ describe("ToolRegistry", () => {
         toolId: weather.id, functionName: 'get_current_weather', displayResult: { value }
       }), temperature).to.be.undefined;
     }
-  });
-
-  beforeEach(() => {
-    const configService = {
-      getOptional: sinon.stub().returns(undefined),
-    } as unknown as ConfigService;
-
-    toolA = sinon.createStubInstance<Tool>(WeatherTool);
-    toolA.getFunctionMappings.returns({ get_weather: async () => "weather" });
-    toolA.getSchemas.returns([schemaA]);
-    toolA.handle.resolves("weather");
-
-    toolB = sinon.createStubInstance<Tool>(NewsTool);
-    toolB.getFunctionMappings.returns({ get_news: async () => "news" });
-    toolB.getSchemas.returns([schemaB]);
-    toolB.handle.resolves("news");
-
-    // Set constructor.name for getSchemasForTools
-    (toolA as any).constructor = { name: "WeatherTool" };
-    (toolB as any).constructor = { name: "NewsTool" };
-
-    registry = new ToolRegistry(configService,
-      [toolA, toolB] as any,
-      personalContextScopes);
   });
 
   it("should find tool for function name", () => {

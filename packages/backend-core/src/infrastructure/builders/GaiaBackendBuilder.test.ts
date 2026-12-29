@@ -53,30 +53,6 @@ describe("GaiaBackendBuilder", () => {
   let fakePrepare: sinon.SinonStub;
   let createPrepareResult: (overrides?: PrepareResultOverrides) => GaiaBackendHandle;
 
-  it('passes documentation metadata through constructor and setOptions', async () => {
-    const first = { info: { title: 'Consumer API', version: '1.0.0' }, servers: [{ url: '/' }] };
-    await new GaiaBackendBuilder({ openapi: first }, fakePrepare).prepare();
-    expect(fakePrepare.lastCall.args[0].openapi).to.equal(first);
-
-    const second = { info: { title: 'Updated API', version: '2.0.0' } };
-    await new GaiaBackendBuilder({ openapi: first }, fakePrepare).setOptions({ openapi: second }).prepare();
-    expect(fakePrepare.lastCall.args[0].openapi).to.equal(second);
-  });
-
-  it('passes optional media-worker composition through constructor and setOptions', async () => {
-    const first = { workerEntrypoint: new URL('file:///voice/worker.js') };
-
-    await new GaiaBackendBuilder({ voiceMedia: first }, fakePrepare).prepare();
-
-    expect(fakePrepare.lastCall.args[0].voiceMedia).to.equal(first);
-
-    const second = { workerEntrypoint: new URL('file:///voice/other.js') };
-
-    await new GaiaBackendBuilder(undefined, fakePrepare).setOptions({ voiceMedia: second }).prepare();
-
-    expect(fakePrepare.lastCall.args[0].voiceMedia).to.equal(second);
-  });
-
   beforeEach(() => {
     createPrepareResult = ({
       apiBasePath = "/api/v1",
@@ -104,6 +80,30 @@ describe("GaiaBackendBuilder", () => {
 
   afterEach(() => {
     sinon.restore();
+  });
+
+  it('passes documentation metadata through constructor and setOptions', async () => {
+    const first = { info: { title: 'Consumer API', version: '1.0.0' }, servers: [{ url: '/' }] };
+    await new GaiaBackendBuilder({ openapi: first }, fakePrepare).prepare();
+    expect(fakePrepare.lastCall.args[0].openapi).to.equal(first);
+
+    const second = { info: { title: 'Updated API', version: '2.0.0' } };
+    await new GaiaBackendBuilder({ openapi: first }, fakePrepare).setOptions({ openapi: second }).prepare();
+    expect(fakePrepare.lastCall.args[0].openapi).to.equal(second);
+  });
+
+  it('passes optional media-worker composition through constructor and setOptions', async () => {
+    const first = { workerEntrypoint: new URL('file:///voice/worker.js') };
+
+    await new GaiaBackendBuilder({ voiceMedia: first }, fakePrepare).prepare();
+
+    expect(fakePrepare.lastCall.args[0].voiceMedia).to.equal(first);
+
+    const second = { workerEntrypoint: new URL('file:///voice/other.js') };
+
+    await new GaiaBackendBuilder(undefined, fakePrepare).setOptions({ voiceMedia: second }).prepare();
+
+    expect(fakePrepare.lastCall.args[0].voiceMedia).to.equal(second);
   });
 
   describe("constructor", () => {

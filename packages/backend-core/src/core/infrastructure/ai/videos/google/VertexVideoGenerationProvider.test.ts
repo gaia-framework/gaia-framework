@@ -6,7 +6,7 @@ import { GoogleAuth as StorageAuth } from 'google-auth-library';
 import { ConfigService } from '@gaia-framework/config';
 import { GoogleVideoGenerationProvider } from './GoogleVideoGenerationProvider.js';
 import { VertexVeoOutput } from './VertexVeoOutput.js';
-import { validateVideoOptions, VERTEX_OMNI_VIDEO_MODEL } from '../../../../domain/models/videos/VideoGenerationRequest.js';
+import { validateVideoOptions, VERTEX_OMNI_VIDEO_MODEL, VideoGenerationFailure } from '../../../../domain/models/videos/VideoGenerationRequest.js';
 
 const sdkRequire = createRequire(createRequire(import.meta.url).resolve('@google/genai'));
 const { GoogleAuth } = sdkRequire('google-auth-library') as typeof import('google-auth-library');
@@ -39,7 +39,7 @@ describe('Vertex video generation', () => {
     expect(provider('global', 'us-central1').getModels()).to.deep.equal([]);
     expect(provider('', '').getModels().map(entry => entry.id)).to.deep.equal([VERTEX_OMNI_VIDEO_MODEL]);
     expect(() => validateVideoOptions(VERTEX_OMNI_VIDEO_MODEL, { resolution: '360p' })).not.to.throw();
-    expect(() => validateVideoOptions('vertex/' + model, { resolution: '360p' })).to.throw();
+    expect(() => validateVideoOptions('vertex/' + model, { resolution: '360p' })).to.throw(VideoGenerationFailure, 'Unsupported video generation options.');
   });
 
   it('posts and polls with ADC on the same regional endpoint, and consumes inline video', async () => {

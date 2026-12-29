@@ -909,7 +909,7 @@ describe('Desk boundary and durable decisions', () => {
     expect(() => preserveDeskPermissions(['outlook.drafts'], ['outlook.read'])).to.throw(/capabilityVersion/);
     expect(preserveDeskPermissions(['contacts.read'], ['gmail.read'], 2)).to.deep.equal(['contacts.read']);
     expect(preserveDeskPermissions(['gmail.read'], ['gmail.drafts'], 2)).to.deep.equal(['gmail.read']);
-    expect(() => requireWorkspaceRead('gmail.send')).to.throw();
-    expect(() => requireWorkspaceRead('drive.delete' as never)).to.throw();
+    expect(() => requireWorkspaceRead('gmail.send')).to.throw(TypeError, 'Unsupported workspace read.');
+    expect(() => requireWorkspaceRead('drive.delete' as never)).to.throw(TypeError, 'Unsupported workspace read.');
   });
 });

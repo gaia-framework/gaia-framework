@@ -266,7 +266,7 @@ for (const dialect of dialects) describe("Watcher lifecycle using migrated " + d
     const oldHistory = await db("watcher_checks").where({ id: first }).first();
     expect(oldHistory.decision).to.equal("quiet");
     expect(oldHistory.candidateGzip).to.be.null;
-    expect((await db("watcher_checks").where({ id: latest }).first()).candidateGzip).not.to.equal(null);
+    expect((await db("watcher_checks").where({ id: latest }).first()).candidateGzip).to.not.be.null;
 
     reader.resolves("x".repeat(MAX_EVIDENCE_BYTES));
     minutes(5);

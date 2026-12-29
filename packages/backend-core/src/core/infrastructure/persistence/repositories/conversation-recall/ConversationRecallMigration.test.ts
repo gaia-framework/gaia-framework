@@ -414,12 +414,12 @@ describe("conversation recall SQLite persistence", () => {
     }
     const repository = () => new KnexConversationRecallIndexRepository(knex, new KnexConversationRecallMutationRecorder());
     expect(await repository().deleteUnneededProjections(false, 1)).to.equal(0);
-    expect((await knex("conversation_recall_chunks")).length).to.equal(5);
+    expect(await knex("conversation_recall_chunks")).to.be.an("array").with.lengthOf(5);
     expect(await knex("conversation_recall_index_state").first()).to.include({
       activeLexicalRevision: null, activeSemanticRevision: null, fullRebuildRequired: 1,
     });
     expect(await repository().deleteUnneededProjections(true, 1)).to.equal(0);
-    expect((await knex("conversation_recall_chunks")).length).to.equal(5);
+    expect(await knex("conversation_recall_chunks")).to.be.an("array").with.lengthOf(5);
     expect(await repository().deleteUnneededProjections(false, 1)).to.equal(1);
     expect(await knex("conversation_recall_fts_keys")).to.deep.equal([]);
     expect(await knex("conversation_recall_index_state")).to.deep.equal([]);

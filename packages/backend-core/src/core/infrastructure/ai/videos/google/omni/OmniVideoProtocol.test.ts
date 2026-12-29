@@ -23,6 +23,11 @@ import { normalizeOmniFailure } from './OmniVideoFailure.js';
 import { rejects } from 'node:assert/strict';
 
 describe('Omni video protocol', () => {
+
+  const sandbox = sinon.createSandbox();
+
+  afterEach(() => sandbox.restore());
+
   it('caps accepted output at the storage limit, up to the provider ceiling by default', () => {
     expect(omniOutputByteLimit()).to.equal(OMNI_VIDEO_LIMIT);
     expect(omniOutputByteLimit(1024)).to.equal(1024);
@@ -37,10 +42,6 @@ describe('Omni video protocol', () => {
     expect(Buffer.from(decodeOmniVideo(data, 7)).toString()).to.equal('fixture');
     expect(() => decodeOmniVideo(data, 6)).to.throw(VideoGenerationFailure);
   });
-
-  const sandbox = sinon.createSandbox();
-
-  afterEach(() => sandbox.restore());
 
   it('normalizes failures without returning provider text or request content', () => {
     for (const [status, message, code] of [

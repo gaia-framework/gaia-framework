@@ -23,6 +23,9 @@ import { LocalSocketInvocationRouter } from "./LocalSocketInvocationRouter.js";
 use(chaiAsPromised);
 
 describe("LocalSocketInvocationRouter", () => {
+
+  afterEach(() => sinon.restore());
+
   it('refuses missing SQL machine authority instead of falling through to a registered legacy socket', async () => {
     const router = new LocalSocketInvocationRouter(new ToolInvocationCoordinator(), 'workspace-machine'), send = sinon.spy();
     router.bindMachineAuthority({ resolve: async () => ({ kind: 'unavailable' }), assertCurrent: async () => { throw new Error('unavailable'); } });
@@ -76,9 +79,6 @@ describe("LocalSocketInvocationRouter", () => {
     expect(JSON.parse(pending.send.firstCall.args[0]).deadlineAt).to.equal(1_000_075);
     await pending.router.stop();
   });
-
-
-  afterEach(() => sinon.restore());
 
   it("preserves the existing correlated WebSocket invocation behavior", async () => {
     const coordinator = new ToolInvocationCoordinator();

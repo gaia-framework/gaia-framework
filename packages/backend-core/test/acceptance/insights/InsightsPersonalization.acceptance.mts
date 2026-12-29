@@ -141,7 +141,7 @@ const sources: Sources = {
   valid: () => Promise.resolve(true),
   destinations: () => Promise.resolve([personal]),
   collect: async (owner) => current(histories.find((h) => h.userId === owner.userId)!),
-  busy: async () => busy(),
+  busy: () => Promise.resolve(busy()),
   voiceAllowed: () => Promise.resolve(false),
   channels: () => Promise.resolve({ toast: true, push: false }),
   notify: async (userId, _id, itemId) => {

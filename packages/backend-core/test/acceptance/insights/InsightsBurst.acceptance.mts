@@ -48,16 +48,17 @@ const input: Sources = {
   },
   voiceAllowed: () => Promise.resolve(false),
   channels: () => Promise.resolve({ push: false, toast: false }),
-  notify: async () => {
+  notify: () => {
     unexpected++;
+    return Promise.resolve();
   },
-  investigate: async () => {
+  investigate: () => {
     unexpected++;
-    return '';
+    return Promise.resolve('');
   },
-  rank: async () => {
+  rank: () => {
     unexpected++;
-    return [];
+    return Promise.resolve([]);
   },
 };
 try {

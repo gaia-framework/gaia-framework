@@ -508,7 +508,7 @@ describe('GAIA-owned voice recordings', () => {
       }
     ]);
     expect(finalized[1].gaps).to.deep.equal([]);
-    expect(stored[0].length).to.equal(44 + 400 * 48);
+    expect(stored[0]).to.be.instanceOf(Buffer).with.lengthOf(44 + 400 * 48);
     expect(stored[0].subarray(44, 44 + pcm.length)).to.deep.equal(pcm);
     expect(stored[0].subarray(44 + 300 * 48)).to.deep.equal(pcm);
     expect(written.map(item => item.offsetSamples)).to.deep.equal([0, 7_200, 0]);
@@ -552,7 +552,7 @@ describe('GAIA-owned voice recordings', () => {
         reason: 'no_audio_received'
       }
     ]);
-    expect(stored[0].length).to.equal(44 + 300 * 96);
+    expect(stored[0]).to.be.instanceOf(Buffer).with.lengthOf(44 + 300 * 96);
     expect(stored[0].readInt16LE(44)).to.equal(257);
     expect(stored[0].readInt16LE(46)).to.equal(514);
     expect(stored[0].readInt16LE(44 + 100 * 96 + 2)).to.equal(0);
