@@ -153,21 +153,19 @@ export class DebugSession {
             docker: ['exec', '-i', name, 'node'],
           });
           signal.throwIfAborted();
-          this.options = options;
-          // Automated investigations retain their independent time budget.
-          const timer = this.policy.interactive ? undefined : setTimeout(() => this.close(), 295000);
-          timer?.unref();
-          this.current = new Debugger(
-            name,
-            options,
-            () => {
+          let timer: NodeJS.Timeout | undefined;
+          this.current = Debugger.start(name, options, {
+            previous: restart ? this.current : undefined,
+            revision: source.revision,
+            scope: source.serviceScope,
+            ended: () => {
               clearTimeout(timer);
               void cleanup();
             },
-            restart ? this.current : undefined,
-            source.revision,
-            source.serviceScope,
-          );
+          });
+          this.options = options;
+          // Arm the budget only after a valid launch. A rejected launch must not close a later session.
+          if (!this.policy.interactive) timer = setTimeout(() => this.close(), 295000).unref();
         } catch (error) {
           await cleanup();
           throw error;

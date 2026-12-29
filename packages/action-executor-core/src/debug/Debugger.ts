@@ -65,6 +65,13 @@ type Snapshot = {
   elements?: { role: string; name: string; x: number; y: number }[];
 };
 
+type LaunchContext = {
+  ended?: () => void;
+  previous?: Debugger;
+  revision?: string;
+  scope?: ServiceScope;
+};
+
 export class Debugger {
   readonly snapshot: Snapshot;
   private readonly finished = new Set<DapChannel>();
@@ -86,16 +93,22 @@ export class Debugger {
   private filters: string[] = [];
   private readonly test: boolean;
   private assembly?: string;
+  private ended?: () => void;
 
-  constructor(
+  // Return the starting snapshot immediately so callers can poll or cancel during a build.
+  static start(container: string, input: Record<string, unknown>, context: LaunchContext = {}) {
+    const session = new Debugger(container, input, context);
+    void session.prepare().catch(() => session.fail());
+    return session;
+  }
+
+  private constructor(
     private readonly container: string,
     input: Record<string, unknown>,
-    private ended?: () => void,
-    previous?: Debugger,
-    revision?: string,
-    scope?: ServiceScope,
+    { ended, previous, revision, scope }: LaunchContext,
   ) {
     const { runtime, path, mode } = launchSettings(input);
+    this.ended = ended;
     if (runtime === 'browser') {
       if (previous?.resizable) this.viewport = previous.viewport;
       else if (input.width !== undefined || input.height !== undefined)
@@ -122,7 +135,6 @@ export class Debugger {
       watches: [],
       expanded: [],
     };
-    void this.prepare().catch(() => this.fail());
   }
 
   private async prepare() {

@@ -1,8 +1,8 @@
-# GAIA Code · CODE-001
+# GAIA Code test environment
 
 This is a disposable acceptance host. It does not install a production Code router, change existing accounts, or enable an unrestricted coding agent. The default Workspace acceptance path remains offline. The separate web app is a single-user local review surface for this exercise.
 
-See the [local results and limitations](RESULTS.md) and [portable review example](./fixtures/review.v1.json).
+The [portable review example](./fixtures/review.v1.json) shows the format expected by an offline review client.
 
 ## Reproduce on Windows
 

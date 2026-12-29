@@ -73,16 +73,41 @@ function pending(toolName = 'code_workspace'): PendingRunApproval {
   };
 }
 
-describe('Code debugger revocation', () => {
+describe('Code run approvals', () => {
+  it('only lets the main task clear a resolved approval when polling the run', async () => {
+    const session = managedSession();
+    const { host, job } = session.groupFixture();
+    const { row } = job;
+    const run = { statusDetail: 'waiting_for_approval' };
+    Object.defineProperty(host, 'runs', { value: { getRun: async () => run } });
+
+    try {
+      row.approval = projectCodeApproval(pending(), false);
+      job.side = true;
+      await assert.rejects(host['observeRun'](job, row.run!, row.actor!), { status: 422 });
+      run.statusDetail = 'running';
+      assert.equal(await host['observeRun'](job, row.run!, row.actor!), run);
+      assert.equal(row.approval?.id, 'proposal');
+
+      job.side = false;
+      assert.equal(await host['observeRun'](job, row.run!, row.actor!), run);
+      assert.equal(row.approval, undefined);
+    } finally {
+      host.journal.close();
+      rmSync(session.dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps browser approvals pending but rejects proposals containing a debugger action', async () => {
     const session = managedSession();
     const { host, job } = session.groupFixture();
     const { row } = job;
+    const run = { statusDetail: 'waiting_for_approval' };
     let proposal = pending('code_browser');
     const rejected: string[] = [];
     Object.defineProperty(host, 'runs', {
       value: {
-        getRun: async () => ({ statusDetail: 'waiting_for_approval' }),
+        getRun: async () => run,
         getPendingRunApproval: async () => proposal,
         rejectRunApproval: async (_run: string, id: string) => rejected.push(id),
       },
@@ -99,7 +124,7 @@ describe('Code debugger revocation', () => {
       assert.equal(revoked.approval?.id, proposal.approvalRequestId);
 
       proposal = { ...pending('code_browser'), approvalRequestId: 'next-browser' };
-      await host['observeRun'](job, row.run!, row.actor!);
+      assert.equal(await host['observeRun'](job, row.run!, row.actor!), run);
       assert.equal(row.approval?.id, 'next-browser');
       assert.deepEqual(rejected, []);
 
@@ -108,7 +133,7 @@ describe('Code debugger revocation', () => {
         approvalRequestId: 'mixed',
         gatedToolCalls: [...proposal.gatedToolCalls, ...pending('workspace_debug_start').gatedToolCalls],
       };
-      await host['observeRun'](job, row.run!, row.actor!);
+      assert.equal(await host['observeRun'](job, row.run!, row.actor!), run);
       assert.equal(row.approval, undefined);
       assert.deepEqual(rejected, ['mixed']);
     } finally {

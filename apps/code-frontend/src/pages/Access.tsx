@@ -325,7 +325,6 @@ function Pairing({ Studio }: AccessProps) {
             id="pair"
             type="password"
             autoComplete="off"
-            autoFocus={!origin}
             value={code}
             onChange={(e) => input(e.target.value)}
           />

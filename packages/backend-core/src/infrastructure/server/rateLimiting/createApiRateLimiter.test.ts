@@ -25,15 +25,16 @@ function fixture(store = new MemoryStore()) {
 
 describe('Global API accounting for Code calls', () => {
   it('credits accepted audio frames and retains the shared limit for other requests', async () => {
-    const { api, store } = fixture();
+    const { api, store, warn } = fixture();
     try {
-      await api.post('/frame').expect('X-RateLimit-Remaining', '999');
-      await api.post('/frame').expect('X-RateLimit-Remaining', '999');
+      await api.post('/frame').expect(200).expect('X-RateLimit-Remaining', '999');
+      await api.post('/frame').expect(200).expect('X-RateLimit-Remaining', '999');
       await api.post('/ordinary').expect('X-RateLimit-Remaining', '999');
       await api.post('/unpaired').expect(403).expect('X-RateLimit-Remaining', '998');
       await api.post('/failed').expect(500).expect('X-RateLimit-Remaining', '997');
-      await api.post('/frame').expect('X-RateLimit-Remaining', '996');
-      await api.post('/ordinary').expect('X-RateLimit-Remaining', '996');
+      await api.post('/frame').expect(200).expect('X-RateLimit-Remaining', '996');
+      await api.post('/ordinary').expect(200).expect('X-RateLimit-Remaining', '996');
+      assert.equal(warn.callCount, 0);
     } finally {
       store.shutdown();
     }

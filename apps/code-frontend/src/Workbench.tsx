@@ -30,7 +30,6 @@ import {
   useTurnPages,
   reasoningLabel,
 } from '@gaia-framework/code-preview-client/react';
-import { LinkedTasks } from './components/linked/LinkedTasks';
 import {
   worktreeIssue,
   LocalStatus,
@@ -47,7 +46,7 @@ import { Divider } from './components/layout/Divider';
 import { Shell } from './Shell';
 import { SharedBrowser } from './browser/shared/SharedBrowser';
 import { LiveBrowser } from './browser/LiveBrowser';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DraftFiles, FilePicker } from './attachments/Attachments';
 import { useAttachments } from './attachments/useAttachments';
@@ -87,8 +86,6 @@ import {
 } from 'react-icons/fi';
 import './styles/style.css';
 import './styles/workspace.css';
-
-const mark = new URL('./gaia.svg', import.meta.url).href;
 import './styles/review.css';
 import './styles/conversation.css';
 import { Stats, Changes } from './components/review/Changes';
@@ -96,6 +93,8 @@ import { Navigation } from './components/navigation/Navigation';
 import { useTaskList } from './components/navigation/useTaskList';
 import { CheckReports, Tabs, SideChat, type Pane } from './components/layout/Panels';
 
+const LinkedTasks = lazy(() => import('./components/linked/LinkedTasks'));
+const mark = new URL('./gaia.svg', import.meta.url).href;
 const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
 const guidanceWarning = 'Guidance unconfirmed. Check the conversation before retrying.';
@@ -939,19 +938,21 @@ function Studio({
     <SpeechContext.Provider value={speech.sound}>
       {speech.modal}
       {caps?.projects && linked && (
-        <LinkedTasks
-          api={api}
-          caps={caps}
-          rows={rows}
-          current={id}
-          close={() => showLinked(false)}
-          open={(next) => {
-            showLinked(false);
-            pick(next);
-            refreshNow();
-          }}
-          refresh={refreshNow}
-        />
+        <Suspense fallback={<span role="status">Opening linked tasks…</span>}>
+          <LinkedTasks
+            api={api}
+            caps={caps}
+            rows={rows}
+            current={id}
+            close={() => showLinked(false)}
+            open={(next) => {
+              showLinked(false);
+              pick(next);
+              refreshNow();
+            }}
+            refresh={refreshNow}
+          />
+        </Suspense>
       )}
       {caps?.routines && routines && (
         <Routines

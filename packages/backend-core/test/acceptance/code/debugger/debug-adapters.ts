@@ -49,8 +49,9 @@ async function waitForState(state: Debugger['snapshot'], test: () => unknown) {
 
 async function stepThroughCall(runtime: string, path: string, script: string) {
   writeScript(path, script);
-  const debug = new Debugger(name, { path, runtime, lines: [5] });
+  const debug = Debugger.start(name, { path, runtime, lines: [5] });
   const state = debug.snapshot;
+  assert.equal(state.state, 'starting');
   const paused = () => state.state === 'paused';
 
   try {
@@ -77,7 +78,7 @@ async function stepThroughCall(runtime: string, path: string, script: string) {
 
 async function exercise(runtime: string, path: string, script: string) {
   writeScript(path, script);
-  const debug = new Debugger(name, { path, runtime, lines: [3] });
+  const debug = Debugger.start(name, { path, runtime, lines: [3] });
   const state = debug.snapshot;
 
   try {
@@ -105,7 +106,7 @@ async function exercise(runtime: string, path: string, script: string) {
 async function inspectNestedFrames() {
   writeScript('maths.py', 'def verify(payload):\n    n = payload["count"]\n    raise ValueError(n)\n');
   writeScript('scenario.py', 'from maths import verify\nouter = 10\nverify({"count":3})\n');
-  const debug = new Debugger(name, { runtime: 'python', path: 'scenario.py' });
+  const debug = Debugger.start(name, { runtime: 'python', path: 'scenario.py' });
   const state = debug.snapshot;
   try {
     await waitForState(state, () => state.state === 'paused');
@@ -136,7 +137,7 @@ async function inspectNestedFrames() {
 
 async function interrupt(runtime: string, path: string, script: string) {
   writeScript(path, script);
-  const debug = new Debugger(name, { path, runtime });
+  const debug = Debugger.start(name, { path, runtime });
   const paused = () => waitForState(debug.snapshot, () => debug.snapshot.state === 'paused');
 
   try {
@@ -181,7 +182,7 @@ docker(
   '180',
 );
 try {
-  assert.throws(() => new Debugger(name, { path: '../test.py', runtime: 'python' }));
+  assert.throws(() => Debugger.start(name, { path: '../test.py', runtime: 'python' }));
   await exercise('python', 'check.py', 'amount=30\nprint("(Pdb) ")\namount+=3\nprint(amount)\n');
   await exercise(
     'node',

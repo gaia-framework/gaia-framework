@@ -1,7 +1,7 @@
 #!/bin/bash
 # BuildKit supplies an ephemeral writable mount of the Debian guest stage.
 set -eu
-test "$PWD" = /work && test -f /guest/etc/debian_version || exit 64
+[[ $PWD == /work && -f /guest/etc/debian_version ]] || exit 64
 cd /guest
 mountpoint -q dev && exit 1
 arch=$1
@@ -10,7 +10,8 @@ case "$arch" in
   arm64) tty=ttyAMA0 ;;
   *) exit 64 ;;
 esac
-test -f boot/vmlinuz-*-cloud-"$arch" || exit 64
+kernels=(boot/vmlinuz-*-cloud-"$arch")
+[[ ${#kernels[@]} == 1 && -f ${kernels[0]} ]] || exit 64
 
 # Order the login after a successful install, without executing any of the
 # supplied package's maintainer scripts in the outer container.
@@ -72,7 +73,7 @@ chmod 600 home/testuser/.config/gaia-code/*
 chown -R 1000:1000 home/testuser
 
 echo "$arch" > /work/guest-arch
-cp boot/vmlinuz-*-cloud-"$arch" /work/kernel
+cp "${kernels[0]}" /work/kernel
 cp boot/initrd.img-*-cloud-"$arch" /work/initrd
 truncate -s 2600M /work/disk
 mkfs.ext4 -q -d /guest /work/disk

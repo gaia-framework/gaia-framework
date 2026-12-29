@@ -7,8 +7,11 @@ export function turnBlocks(source: string): TurnBlock[] {
   let start = 0;
   let opening: { marker: string; language: string; start: number; body: number } | undefined;
 
-  for (const match of source.matchAll(/^(\x60{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gm)) {
-    const [line, marker, info] = match;
+  // Match the line first so a long fence cannot backtrack into the info string.
+  for (const match of source.matchAll(/^(?:\x60{3}|~{3})[^\r\n]*(?:\r?\n|$)/gm)) {
+    const [line] = match;
+    const marker = line.match(/^(?:\x60+|~+)/)![0];
+    const info = line.slice(marker.length);
     if (!opening) {
       if (marker[0] === '\x60' && info.includes('\x60')) continue;
       const language = info.trim().split(/\s+/, 1)[0];

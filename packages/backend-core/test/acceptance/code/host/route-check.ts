@@ -43,10 +43,14 @@ export async function checkRoutes(api: string, frontend: string, transport: Rout
   const base = parseEndpoint(api);
   const web = parseEndpoint(frontend);
   if (web.pathname !== '/') throw Error('Provide just the frontend origin.');
+  const path = base.pathname;
+  let end = path.length;
+  while (end > 0 && path[end - 1] === '/') end--;
+  const prefix = path.slice(0, end);
   const failures = [];
   for (const route of ['/auth/verify', '/code/capabilities']) {
     const url = new URL(base);
-    url.pathname = base.pathname.replace(/\/+$/, '') + route;
+    url.pathname = prefix + route;
     const { statusCode, cors } = await probe(url, web.origin, transport);
     console.log(route, statusCode, cors ? 'origin accepted' : 'credentialed origin missing');
     if (statusCode !== 401) failures.push(route + ' expected HTTP 401, received ' + statusCode);

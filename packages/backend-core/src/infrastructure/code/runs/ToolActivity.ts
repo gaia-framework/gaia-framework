@@ -17,7 +17,7 @@ function visible(text: string) {
     .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 [redacted]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[redacted]@')
     .replace(
-      /(\b[\w-]{0,96}(?:token|secret|password|api[_-]?key|authorization)["']?[ \t]*(?:[:=][ \t]*|[ \t]+))(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
+      /(\b[\w-]{0,96}(?:token|secret|password|api[_-]?key|authorization)["']?(?:[ \t]*[:=][ \t]*|[ \t]+))(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi,
       '$1[redacted]',
     )
     .replace(/\b(?:gc_|pair_|gh[pousr]_|github_pat_|sk-)[a-zA-Z0-9_-]{14,}/g, '[redacted]')

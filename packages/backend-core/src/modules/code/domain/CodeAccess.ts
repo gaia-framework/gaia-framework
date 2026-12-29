@@ -93,7 +93,7 @@ export function checkRecentLogin(
   now = Date.now(),
 ) {
   if (!policy.maxApprovalAgeSeconds) return;
-  const age = now - (authenticatedAt?.getTime() ?? NaN);
+  const age = now - (authenticatedAt?.getTime() ?? Number.NaN);
   if (!(age >= -30000 && age < policy.maxApprovalAgeSeconds * 1000)) {
     throw new CodeAuthenticationRequired('recent_login');
   }

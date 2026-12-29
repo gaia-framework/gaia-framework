@@ -80,7 +80,13 @@ describe('Public coding turn activity', () => {
       const command = new ToolTrace(task, journal, 'check', undefined, 'node --token=private');
       command.checked({
         name: 'node --token=private',
-        output: 'Authorization: Bearer sensitive\n' + 'x'.repeat(70000),
+        output: [
+          'Authorization: Bearer sensitive',
+          'api_key' + ' '.repeat(12000) + '= "private secret"',
+          'token' + '\t'.repeat(12000) + ',',
+          'password  hidden',
+          'x'.repeat(70000),
+        ].join('\n'),
         status: 'failed',
       });
       command.finish(false, false);
@@ -95,7 +101,8 @@ describe('Public coding turn activity', () => {
       assert.throws(() => journal.activityDetail({ ...loaded, id: 'other' }, edit.id!));
       assert.throws(() => journal.activityDetail({ ...loaded, history: [] }, edit.id!));
       const result = journal.activityDetail(loaded, run.id!);
-      assert.doesNotMatch(result.output!, /sensitive/);
+      assert.doesNotMatch(result.output!, /sensitive|private|hidden/);
+      assert.match(result.output!, /password {2}\[redacted\]/);
       assert.ok(result.truncated);
     } finally {
       journal.close();

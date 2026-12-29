@@ -1183,15 +1183,20 @@ export class CodeHost {
   private async observeRun(job: Job, runId: string, actor: string) {
     const run = await this.runs.getRun(runId, actor);
     job.abort.signal.throwIfAborted();
-    const { row } = job;
-    if (job.deciding) return run;
     const waiting = run?.statusDetail === 'waiting_for_approval';
+    if (!job.deciding && (waiting || job.row.approval)) {
+      await this.syncRunApproval(job, runId, actor, waiting);
+    }
+    return run;
+  }
+
+  private async syncRunApproval(job: Job, runId: string, actor: string, waiting: boolean) {
     // A read-only discussion shares the checkout, never the main task's journal or decisions.
     if (job.side) {
       requireCode(!waiting, 'This tool needs approval. Use the main task instead.', 422);
-      return run;
+      return;
     }
-    if (!waiting && !row.approval) return run;
+    const { row } = job;
     const previous = row.approval;
     const pending = waiting ? await this.runs.getPendingRunApproval(runId, actor) : null;
     if (
@@ -1200,26 +1205,25 @@ export class CodeHost {
       job.deciding ||
       row.approval !== previous ||
       job.abort.signal.aborted
-    )
-      return run;
-    if (row.approval?.id !== pending?.approvalRequestId) {
-      if (pending && (await this.trySessionApproval(job, pending))) return run;
-      if (row.run !== runId || job.abort.signal.aborted || row.state !== 'running') return run;
-      if (job.debuggerRevoked && pending?.gatedToolCalls.some((call) => isDebugToolName(call.toolName))) {
-        // Decline a debugger proposal that was already pending when the user revoked access.
-        row.approval = projectCodeApproval(pending, true);
-        await this.decideApproval(
-          row.owner,
-          row.id,
-          { approvalId: row.approval.id, decision: 'reject' },
-          async () => {},
-        );
-        return run;
-      }
-      row.approval = pending ? projectCodeApproval(pending, !!job.debug) : undefined;
-      this.journal.save(row);
+    ) return;
+
+    if (row.approval?.id === pending?.approvalRequestId) return;
+    if (pending && (await this.trySessionApproval(job, pending))) return;
+    if (row.run !== runId || job.abort.signal.aborted || row.state !== 'running') return;
+
+    if (job.debuggerRevoked && pending?.gatedToolCalls.some((call) => isDebugToolName(call.toolName))) {
+      // Decline a debugger proposal that was already pending when the user revoked access.
+      row.approval = projectCodeApproval(pending, true);
+      await this.decideApproval(
+        row.owner,
+        row.id,
+        { approvalId: row.approval.id, decision: 'reject' },
+        async () => {},
+      );
+      return;
     }
-    return run;
+    row.approval = pending ? projectCodeApproval(pending, !!job.debug) : undefined;
+    this.journal.save(row);
   }
 
   private async agent(job: Job, prompt: string) {

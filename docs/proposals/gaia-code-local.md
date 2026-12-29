@@ -564,8 +564,7 @@ See the [Windows installer](../../apps/local-agent/installers/windows/README.md)
 [Mac package](../../apps/local-agent/installers/macos/README.md),
 [Linux packages and login service](../../apps/local-agent/installers/linux/README.md)
 and [Windows and macOS update contract](../../apps/local-agent/installers/UPDATE.md).
-See [qualification results](../../packages/backend-core/test/acceptance/code/PHASE-8.md)
-for the tested platforms and remaining release checks.
+Check each platform’s packaging instructions for its signing requirements and local test commands.
 
 A trusted signature lets the installer and updater check who published a package and whether its contents have changed. This matters because the Local Agent can run commands and work on approved folders. Verify the expected Windows publisher or Apple Developer ID and notarization before distribution. These checks do not authorize repositories or replace runtime permissions, code review or the separate approval to publish Git changes.
 

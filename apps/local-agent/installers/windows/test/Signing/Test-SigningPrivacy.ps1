@@ -2,10 +2,10 @@
 # Offline regression checks. Do not create profiles or use signing credentials.
 $ErrorActionPreference = 'Stop'
 $template = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../Signing/PublicTrustProfile.json" | ConvertFrom-Json
-$profile = $template.resources[0].properties
-if ($profile.profileType -cne 'PublicTrust' -or
-    $profile.includeStreetAddress -isnot [bool] -or $profile.includeStreetAddress -or
-    $profile.includePostalCode -isnot [bool] -or $profile.includePostalCode) {
+$trustSettings = $template.resources[0].properties
+if ($trustSettings.profileType -cne 'PublicTrust' -or
+    $trustSettings.includeStreetAddress -isnot [bool] -or $trustSettings.includeStreetAddress -or
+    $trustSettings.includePostalCode -isnot [bool] -or $trustSettings.includePostalCode) {
     throw 'The release profile must explicitly omit the street address and postal code.'
 }
 

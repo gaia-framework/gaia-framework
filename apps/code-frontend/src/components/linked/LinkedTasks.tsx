@@ -32,7 +32,7 @@ const messages = {
   rejected: 'Request declined. Refresh to check the task.',
 };
 
-export function LinkedTasks(props: Props) {
+export default function LinkedTasks(props: Props) {
   const { api, rows, current, close } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const [warning, warn] = useState('');

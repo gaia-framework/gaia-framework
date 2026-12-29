@@ -35,7 +35,7 @@ On Apple silicon, use a disposable ARM64 Debian guest with Apple Virtualization,
 mounts disabled and no container runtime. Check `uname -m` for `aarch64` and
 `systemd-detect-virt` for `apple`. Install Git and the ARM64 DEB inside the guest.
 Use a fresh unprivileged test account with lingering disabled. Configure the
-synthetic loopback device and empty grants as in [the guest fixture](lifecycle/prepare.sh). Sign in
+synthetic loopback device and empty grants as in [the guest fixture](test/lifecycle/prepare.sh). Sign in
 through PAM over guest-local SSH. Enable the unit, record its MainPID and close
 the last login. Wait for systemd-logind to stop the user manager, then verify
 the process is gone. Log back in and check that the unit starts under a new

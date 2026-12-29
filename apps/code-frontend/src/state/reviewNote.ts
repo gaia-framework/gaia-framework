@@ -43,7 +43,7 @@ function database(): Promise<IDBDatabase> {
     const request = indexedDB.open('gaia-code-review', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('notes');
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error('Review note storage unavailable'));
   });
 }
 

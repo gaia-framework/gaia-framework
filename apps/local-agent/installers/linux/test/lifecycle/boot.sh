@@ -1,8 +1,8 @@
 #!/bin/bash
 # Only the Debian disposable QEMU guest contains an auto-login user.
 set -eu
-test -f /.dockerenv && test -f /qa/test.deb || exit 64
-test "$(id -u)" -ne 0 || exit 64
+[[ -f /.dockerenv && -f /qa/test.deb ]] || exit 64
+[[ $EUID -ne 0 ]] || exit 64
 cd /work
 arch=$(dpkg-deb -f /qa/test.deb Architecture)
 case "$arch" in
@@ -10,7 +10,7 @@ case "$arch" in
   arm64) emulator=(qemu-system-aarch64 -machine virt -cpu cortex-a72); tty=ttyAMA0 ;;
   *) exit 64 ;;
 esac
-test "$arch" = "$(cat guest-arch)" || exit 64
+[[ $arch == "$(cat guest-arch)" ]] || exit 64
 
 # Install through dpkg inside the isolated VM. The unprivileged runner only
 # writes a copy of the package to its own disposable disk, without a mount.
