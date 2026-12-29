@@ -1,4 +1,4 @@
-import { ModelPicker, useCodeReasoning } from '@gaia-framework/code-preview-client/react';
+import { ModelPicker, useCodeReasoning, scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { CheckBatch } from '../review/CheckBatch';
 import { failuresFirst } from '../review/verification';
 import { useEffect, useRef, useState } from 'react';
@@ -431,7 +431,7 @@ function Evidence({ session }: { session: CodeSession }) {
           <summary>
             <b data-check={check.status}>{check.status}</b> · {check.name}
           </summary>
-          <pre tabIndex={0} role="region" aria-label={'Check output for ' + check.name}>
+          <pre ref={scrollRegion} role="region" aria-label={'Check output for ' + check.name}>
             {check.output.length > 8000
               ? '…' + check.output.slice(-8000)
               : check.output || 'No output recorded.'}

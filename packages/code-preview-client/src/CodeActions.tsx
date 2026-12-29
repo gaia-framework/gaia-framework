@@ -3,6 +3,7 @@ import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession, HostedChec
 import { WorkflowPanel } from './workflow/WorkflowPanel';
 import './code-actions.css';
 
+export { scrollRegion, useScrollRegion } from './accessibility/scrollRegion';
 export { QuestionCard } from './questions/QuestionCard';
 export { clearQuestionDrafts } from './questions/answers';
 export { ApprovalCard } from './requests/ApprovalCard';

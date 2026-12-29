@@ -7,13 +7,6 @@ $manifest = Join-Path $folder 'approved.json'
 $entry = Join-Path $PSScriptRoot '../../Signing/Invoke-WindowsReleaseSigning.ps1'
 $oldCI = $env:CI
 
-# Text fixtures are not executable files. Simulate unsigned status only in
-# this test so the real hash and file selection checks run on both inputs.
-function Get-AuthenticodeSignature([string] $LiteralPath) {
-    if ($LiteralPath -notin $agent, $tray) { throw 'Unexpected signature request.' }
-    [pscustomobject]@{ Status = 'NotSigned' }
-}
-
 function Assert-RejectedBatch([string] $Expected, [switch] $Manual) {
     try {
         & $entry -Product Agent -Stage Payload -Directory $folder -ApprovedManifest $manifest -Manual:$Manual
@@ -29,8 +22,16 @@ try {
 
     $agent = Join-Path $folder 'gaia-local-agent.exe'
     $tray = Join-Path $folder 'Gaia.Agent.Tray.exe'
-    Set-Content -LiteralPath $agent -Value 'Unsigned test input'
-    Set-Content -LiteralPath $tray -Value 'Second test input'
+    # Exercise the real Authenticode check with two distinct unsigned PE files.
+    # Neither fixture is run, and all cases fail before the signing stage.
+    Add-Type -TypeDefinition 'public sealed class UnsignedAgent {}' -OutputAssembly $agent
+    Add-Type -TypeDefinition 'public sealed class UnsignedTray {}' -OutputAssembly $tray
+    foreach ($file in $agent, $tray) {
+        if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') {
+            throw 'Expected an unsigned test fixture.'
+        }
+    }
+
     $approved = @{
         'gaia-local-agent.exe' = (Get-FileHash -LiteralPath $agent).Hash
         'Gaia.Agent.Tray.exe' = (Get-FileHash -LiteralPath $tray).Hash

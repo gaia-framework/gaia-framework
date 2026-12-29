@@ -275,6 +275,7 @@ export function Changes({
     current.scrollTo(position.current.left, position.current.top);
   }, [visible]);
   const treeButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (tree) review.current?.querySelector<HTMLInputElement>('.changed-tree input')?.focus();
   }, [tree]);
@@ -349,9 +350,20 @@ export function Changes({
   return (
     <div
       className="review"
+      role="group"
+      aria-label="Review changes"
       ref={review}
       onKeyDown={(event) => {
-        if (tree && event.key === 'Escape') {
+        if (event.key !== 'Escape') return;
+        const inTree = tree && (
+          event.target === treeButton.current ||
+          (event.target instanceof Element && event.target.closest('.changed-tree'))
+        );
+        if (menu && !inTree) {
+          event.stopPropagation();
+          show(false);
+          settingsButton.current?.focus();
+        } else if (tree) {
           event.stopPropagation();
           toggle(false);
           treeButton.current?.focus();
@@ -432,7 +444,7 @@ export function Changes({
         >
           {all ? <FiChevronsUp /> : <FiChevronsDown />}
         </button>
-        <button title="Diff settings" aria-expanded={menu} onClick={() => show(!menu)}>
+        <button ref={settingsButton} title="Diff settings" aria-expanded={menu} onClick={() => show(!menu)}>
           <FiMoreHorizontal />
         </button>
         <button

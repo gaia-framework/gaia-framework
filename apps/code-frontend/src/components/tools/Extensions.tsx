@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useState } from 'react';
 import type { CodeClient, CodeExtension, CodeSession } from '@gaia-framework/code-preview-client';
 
@@ -35,7 +36,7 @@ function Report({ output }: { output: string }) {
     /* Regular command output */
   }
   return (
-    <pre tabIndex={0} role="region" aria-label="Extension output">
+    <pre ref={scrollRegion} role="region" aria-label="Extension output">
       {output}
     </pre>
   );
@@ -108,7 +109,7 @@ export function Extensions({
         <>
           <details>
             <summary>Review image and command</summary>
-            <pre tabIndex={0} role="region" aria-label="Extension image and command">
+            <pre ref={scrollRegion} role="region" aria-label="Extension image and command">
               {selected.image + '\n' + selected.command}
             </pre>
           </details>

@@ -1,3 +1,4 @@
+import { scrollRegion } from '../accessibility/scrollRegion';
 import { memo, useEffect, useState } from 'react';
 import type { CodeActivity, CodeActivityDetail, CodeClient } from '../CodeClient';
 import './tool-group.css';
@@ -78,7 +79,7 @@ const Patch = memo(function Patch({ patch, single }: { patch: string; single: bo
     started = false;
   return (
     <>
-      <pre className="trace-patch" tabIndex={0} aria-label="Changes made in this edit">
+      <pre className="trace-patch" ref={scrollRegion} aria-label="Changes made in this edit">
         {lines.slice(0, limit).map((line, i) => {
           const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
           if (hunk) {
@@ -161,7 +162,7 @@ function Detail({ item, api, sessionId }: ActivitySource & { item: Entry }) {
         <span role="status">Loading…</span>
       ) : null}
       {value?.patch && <Patch patch={value.patch} single={item.operation === 'create'} />}
-      {value?.output !== undefined && <pre tabIndex={0}>{value.output || 'No output'}</pre>}
+      {value?.output !== undefined && <pre ref={scrollRegion}>{value.output || 'No output'}</pre>}
       <div className="trace-meta">
         {value?.truncated && <span>Preview truncated</span>}
         <span role="status">{copied}</span>

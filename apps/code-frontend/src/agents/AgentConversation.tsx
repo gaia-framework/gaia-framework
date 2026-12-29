@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiArrowLeft, FiArrowUpRight, FiCheck, FiGitBranch, FiRefreshCw, FiTool } from 'react-icons/fi';
 import type { AgentActivity, AgentMessages, CodeClient } from '@gaia-framework/code-preview-client';
-import { ContextMeter, TurnText } from '@gaia-framework/code-preview-client/react';
+import { ContextMeter, TurnText, useScrollRegion } from '@gaia-framework/code-preview-client/react';
 import { CopyText } from '../preview/CopyText';
 import { active, editLabels } from './presentation';
 
@@ -63,6 +63,7 @@ export function AgentConversation({ api, session, activity, agent, visible, back
   const [attempt, retry] = useState(0);
   const previous = useRef<HTMLButtonElement>(null);
   const feed = useRef<HTMLDivElement>(null);
+  const attachFeed = useScrollRegion(feed);
   const scroll = useRef(0);
   const before = cursors.at(-1);
   const live = active(agent);
@@ -128,8 +129,7 @@ export function AgentConversation({ api, session, activity, agent, visible, back
       </div>
       <div
         className="agent-feed"
-        tabIndex={0}
-        ref={feed}
+        ref={attachFeed}
         role="region"
         aria-label="Agent messages"
         onScroll={event => { scroll.current = event.currentTarget.scrollTop; }}

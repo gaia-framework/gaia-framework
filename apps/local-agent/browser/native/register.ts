@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { readFile, mkdir, writeFile, rename, lstat, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { launcherScripts, updateRegistration } from './launcher.ts';
 import { extensionAccess } from './extensions.ts';
 import { readBridgeKey, readBridge } from './configuration.ts';
 
@@ -12,8 +12,11 @@ const mac = process.platform === 'darwin';
 
 async function install() {
   if (!windows && !mac) throw new Error('Use a Windows or macOS desktop.');
-  if (!process.argv[2]) throw new Error('Specify a local bridge configuration file.');
-  const file = resolve(process.argv[2]);
+  const [, , input, mode, ...extra] = process.argv;
+  if (!input || (mode !== undefined && mode !== '--check' && mode !== '--update') || extra.length) {
+    throw new Error('Specify a local bridge configuration file and optionally --check or --update.');
+  }
+  const file = resolve(input);
   const configFile = await readBridge(file);
   const { keyFile, endpoint, host, origins } = configFile;
   const allowedOrigins = [...extensionAccess(configFile).keys()];
@@ -49,21 +52,16 @@ async function install() {
     : join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts');
   const launcher = join(dir, name + (windows ? '.cmd' : '.sh'));
   const manifest = join(dir, name + '.json');
-  const binary = fileURLToPath(new URL('host.mjs', import.meta.url));
-  const parts = [process.execPath, binary, file];
-  if (parts.some((value) => /[\r\n"%!`$]/.test(value)))
-    throw new Error('Unsupported launcher path character.');
-  const command = parts.map((value) => '"' + value + '"').join(' ');
-  const script = windows ? '@echo off\r\n@' + command + ' %*\r\n' : '#!/bin/sh\nexec ' + command + ' "$@"\n';
+  const scripts = launcherScripts(import.meta.url, file, windows);
   const config = {
     name,
     description: 'GAIA Code shared tab',
     path: launcher,
-    type: 'stdio',
+    type: 'stdio' as const,
     allowed_origins: allowedOrigins,
   };
 
-  if (process.argv[3] === '--check') {
+  if (mode === '--check') {
     console.log('Bridge configuration checked. No changes made.');
     return;
   }
@@ -82,33 +80,13 @@ async function install() {
     if (current && !current.trimEnd().endsWith(manifest)) throw new Error('A different host is registered.');
   }
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  // Update only an installation pointing at this exact executable, checkout
-  // and configuration file. Do not substitute a different native launcher.
-  if (process.argv[3] === '--update') {
-    const prior = JSON.parse(await readFile(manifest, 'utf8'));
-    if (
-      !(await lstat(launcher)).isFile() ||
-      !(await lstat(manifest)).isFile() ||
-      (await readFile(launcher, 'utf8')) !== script ||
-      prior.name !== name ||
-      prior.path !== launcher ||
-      prior.type !== 'stdio' ||
-      !prior.allowed_origins?.includes(config.allowed_origins[0])
-    ) {
-      throw new Error('The existing registration belongs to a different installation.');
-    }
-    const temporary = manifest + '.' + process.pid + '.tmp';
-    await writeFile(temporary, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
-    try {
-      await rename(temporary, manifest);
-    } finally {
-      await unlink(temporary).catch(() => {});
-    }
-    console.log('Updated allowed extensions for the current installation.');
+  if (mode === '--update') {
+    await updateRegistration(manifest, config, scripts);
+    console.log('Updated the current installation’s native launcher and allowed extensions.');
     return;
   }
 
-  await writeFile(launcher, script, { mode: 0o700, flag: 'wx' });
+  await writeFile(launcher, scripts.current, { mode: 0o700, flag: 'wx' });
   await writeFile(manifest, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
   if (windows) execFileSync(registry, ['add', location, '/ve', '/t', 'REG_SZ', '/d', manifest, '/f']);
   console.log('Registered the current user’s GAIA Code tab bridge.');

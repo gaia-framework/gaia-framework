@@ -1,3 +1,4 @@
+import { useScrollRegion } from '../accessibility/scrollRegion';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CodeClient, QuestionItem } from '../CodeClient';
 import { answersFor, differsFromVoice, readDrafts, saveDrafts, spoken, type Draft } from './answers';
@@ -26,6 +27,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
   const [pending, lock] = useState(false);
   const [error, warn] = useState('');
   const content = useRef<HTMLDivElement>(null);
+  const attachContent = useScrollRegion(content);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const focus = useRef(false);
@@ -161,8 +163,7 @@ export function QuestionGroup({ api, id, groupId, items, hidden, alternate, refr
       </div>
       <div
         className="group-body"
-        ref={content}
-        tabIndex={0}
+        ref={attachContent}
         role="region"
         aria-label={item ? `Question ${index + 1} of ${total}` : 'Review all answers'}
         aria-describedby={item ? promptId : undefined}

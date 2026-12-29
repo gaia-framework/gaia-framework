@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { extensionAccess } from '../../native/extensions.ts';
 
-const program = fileURLToPath(new URL('../../native/host.mjs', import.meta.url));
+const program = fileURLToPath(new URL('../../native/host.ts', import.meta.url));
 const extensionId = 'a'.repeat(32);
 const chatExtensionId = 'b'.repeat(32);
 const storeId = 'gdmfihlgaffpcdicfglppceflbikpmhg';

@@ -1,3 +1,4 @@
+import { useScrollRegion } from '@gaia-framework/code-preview-client/react';
 import { DebugControls, type DebugRequest } from './components/debugger/DebugControls';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession, ShellOutput } from '@gaia-framework/code-preview-client';
@@ -30,6 +31,7 @@ export function Shell({
   const sending = useRef(false);
   const recovery = useRef<AbortController | undefined>(undefined);
   const output = useRef<HTMLPreElement>(null);
+  const attachOutput = useScrollRegion(output);
   const id = terminal?.id;
   const uncertain = !!id && !!actionError;
   const blocked = busy || uncertain || !!problem;
@@ -243,7 +245,7 @@ export function Shell({
                   send={(value) => void send('debug', value)}
                 />
               )}
-              <pre ref={output} tabIndex={0} role="region" aria-label="Terminal output">
+              <pre ref={attachOutput} role="region" aria-label="Terminal output">
                 {terminal.output}
               </pre>
               {!terminal.debugOnly && (

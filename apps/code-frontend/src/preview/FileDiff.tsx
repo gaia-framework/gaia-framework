@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useMemo } from 'react';
 import { createTwoFilesPatch } from 'diff';
 import { parseDiff, type Patch } from '@gaia-framework/code-preview-client';
@@ -22,7 +23,7 @@ export default function FileDiff({ file, text, patch, changed, truncated }: Prop
     })[0];
   }, [file, text, patch, changed]);
   return (
-    <div className="document-diff" role="region" aria-label="File changes" tabIndex={0}>
+    <div className="document-diff" role="region" aria-label="File changes" ref={scrollRegion}>
       <div className="file-heading">
         {changed ? 'Unsaved edits' : 'Saved branch changes'}
         {current && <Stats files={[current]} />}

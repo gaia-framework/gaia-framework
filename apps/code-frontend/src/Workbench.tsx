@@ -29,6 +29,8 @@ import {
   useCodeReasoning,
   useTurnPages,
   reasoningLabel,
+  scrollRegion,
+  useScrollRegion,
 } from '@gaia-framework/code-preview-client/react';
 import {
   worktreeIssue,
@@ -258,6 +260,7 @@ function Studio({
   );
   const review = selected?.review;
   const transcript = useRef<HTMLDivElement>(null);
+  const attachTranscript = useScrollRegion(transcript);
   const newestTurn = useRef<HTMLDivElement>(null);
   const pages = useTurnPages(api, selected, transcript);
   const chosen = inspected?.id === id ? inspected.activity : undefined;
@@ -1091,9 +1094,8 @@ function Studio({
         {speech.inline}
         <div
           className="scroll"
-          ref={transcript}
+          ref={attachTranscript}
           aria-busy={pages.loading}
-          tabIndex={0}
           role="region"
           aria-label={id ? 'Task conversation' : 'New task instructions'}
         >
@@ -1835,7 +1837,7 @@ function Studio({
                 Each command runs in a fresh copy for up to 30 seconds. No network. File changes here are
                 discarded.
               </small>
-              <pre tabIndex={0} role="region" aria-label="Command output">
+              <pre ref={scrollRegion} role="region" aria-label="Command output">
                 {output}
               </pre>
               <input

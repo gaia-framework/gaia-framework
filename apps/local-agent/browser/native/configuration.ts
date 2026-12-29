@@ -29,7 +29,7 @@ function isLocal(file: unknown): file is string {
 
 // Both registration and Chrome startup must read the same local, regular file.
 // Keep the launcher's original path so an existing registration can be updated.
-async function readLocalFile(file: string, limit: number) {
+export async function readLocalFile(file: string, limit: number) {
   if (!isLocal(file)) {
     throw new Error('Choose an absolute path on the local computer.');
   }

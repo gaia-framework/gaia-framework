@@ -177,7 +177,11 @@
   margin-top: 10px;
 }
 
-.guest-frame img {
+.studio .guest-frame input[type='image'] {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   flex: none;
   height: auto;
   display: block;
@@ -191,7 +195,12 @@
   outline-offset: 2px;
 }
 
-.studio .guest-frame img:focus {
+.studio .guest-frame input[type='image']:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.studio .guest-frame input[type='image']:focus {
   outline: none;
 }
 

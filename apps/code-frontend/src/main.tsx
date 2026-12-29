@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RevisionNotes } from './components/review/RevisionNotes';
@@ -70,7 +71,7 @@ function Changes({ review }: { review: CodeEvidence }) {
         <span role="status">{copy}</span>
       </div>
       {review.truncated && <p>Partial diff</p>}
-      <div className="diff" tabIndex={0} aria-label="Changes to calendar.js">
+      <div className="diff" ref={scrollRegion} aria-label="Changes to calendar.js">
         {lines.slice(Math.max(0, first)).map((line, i) => {
           const header = line.startsWith('@@');
           const plus = line.startsWith('+'),

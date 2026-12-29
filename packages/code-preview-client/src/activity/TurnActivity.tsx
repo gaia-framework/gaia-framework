@@ -209,12 +209,17 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
   return (
     <div
       className="code-message-actions"
+      role="group"
+      aria-label="Message tools"
       ref={menu}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) toggle(false);
       }}
       onKeyDown={(event) => {
-        if (open && event.key === 'Escape') closeMenu();
+        if (open && event.key === 'Escape') {
+          event.stopPropagation();
+          closeMenu();
+        }
       }}
     >
       <span role="status">{feedback}</span>

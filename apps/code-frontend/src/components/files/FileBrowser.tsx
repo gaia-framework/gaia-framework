@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { useFilePage } from './useFilePage';
 import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiList, FiPlus } from 'react-icons/fi';
 
@@ -12,9 +12,21 @@ type NewFileProps = {
 
 export function NewFile({ ready, exists, create }: NewFileProps) {
   const [name, setName] = useState<string>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const editing = name !== undefined;
+  const wasEditing = useRef(false);
+
+  // Follow the user's explicit open and cancel actions, never the initial file browser render.
+  useLayoutEffect(() => {
+    if (editing) input.current?.focus();
+    else if (wasEditing.current) trigger.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
   if (name === undefined) {
     return (
-      <button disabled={!ready} onClick={() => setName('')}>
+      <button ref={trigger} type="button" disabled={!ready} onClick={() => setName('')}>
         <FiPlus /> New text file
       </button>
     );
@@ -43,10 +55,10 @@ export function NewFile({ ready, exists, create }: NewFileProps) {
       }}
     >
       <input
+        ref={input}
         aria-label="New file path"
         aria-invalid={!!issue}
         aria-describedby={issue ? 'file-path-error' : undefined}
-        autoFocus
         placeholder="docs/notes.md"
         maxLength={511}
         value={name}

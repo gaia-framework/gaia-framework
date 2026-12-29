@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   FiArrowLeft,
   FiArrowRight,
@@ -201,6 +201,8 @@ function Viewer({
 }: BrowserState & { session: SharedBrowserView; scope: ReturnType<typeof viewScope> }) {
   const [handoffPage, ask] = useState<string>();
   const giveControl = useRef<HTMLButtonElement>(null);
+  const cancelControl = useRef<HTMLButtonElement>(null);
+  const consentText = useId();
   const [zoom, enlarge] = useState(false);
   const [viewport, resize] = useState<Viewport>();
   const measure = useCallback((next: Viewport) => {
@@ -215,6 +217,15 @@ function Viewer({
   const confirm = handoffPage === page && supports('release') && session.agentAllowed;
   // Returning to an earlier tab group must not reopen its confirmation.
   if (handoffPage !== undefined && !confirm) ask(undefined);
+  useLayoutEffect(() => {
+    if (confirm) cancelControl.current?.focus();
+  }, [confirm]);
+
+  function cancelHandoff() {
+    ask(undefined);
+    giveControl.current?.focus();
+  }
+
   const tabStrip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // A remote tab switch can select a tab outside a compact pane. Reveal
@@ -286,13 +297,12 @@ function Viewer({
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.stopPropagation();
-              ask(undefined);
-              giveControl.current?.focus();
+              cancelHandoff();
             }
           }}
         >
           <strong>Share this browser with the agent?</strong>
-          <p>
+          <p id={consentText}>
             The agent can interact with this page on your next turn. Page content and screenshots can be sent
             to your model and saved in the run.
             {session.kind === 'chrome' &&
@@ -307,13 +317,7 @@ function Viewer({
             </ul>
           )}
           <div>
-            <button
-              autoFocus
-              onClick={() => {
-                ask(undefined);
-                giveControl.current?.focus();
-              }}
-            >
+            <button type="button" ref={cancelControl} aria-describedby={consentText} onClick={cancelHandoff}>
               Cancel
             </button>
             <button

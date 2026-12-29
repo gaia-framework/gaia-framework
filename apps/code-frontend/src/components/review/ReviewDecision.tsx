@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useRef, useState } from 'react';
 import type { CodeSession, CodeClient, CodeEvidence } from '@gaia-framework/code-preview-client';
 
@@ -120,7 +121,7 @@ export function ReviewDecision({
                   {preview.files?.length} affected {preview.files?.length === 1 ? 'file' : 'files'}{' '}
                   {preview.truncated ? '· Incomplete preview' : ''}
                 </strong>
-                <pre tabIndex={0} role="region" aria-label="Changes to restore">
+                <pre ref={scrollRegion} role="region" aria-label="Changes to restore">
                   {preview.diff || 'No changes'}
                 </pre>
               </>

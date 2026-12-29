@@ -1,10 +1,11 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { Button } from 'react-bootstrap';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
-import { TurnActivity, TurnText, useTurnPages } from '@gaia-framework/code-preview-client/react';
+import { TurnActivity, TurnText, useTurnPages, useScrollRegion } from '@gaia-framework/code-preview-client/react';
 
 export function CodeHistory({ api, selected }: { api: CodeClient; selected: CodeSession }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const attachViewport = useScrollRegion(viewport);
   const pages = useTurnPages(api, selected, viewport);
   const { historyStart: start, history: turns } = pages.page;
   const { latest, total } = pages;
@@ -27,8 +28,7 @@ export function CodeHistory({ api, selected }: { api: CodeClient; selected: Code
       role="region"
       aria-label="Task conversation"
       aria-busy={pages.loading}
-      ref={viewport}
-      tabIndex={0}
+      ref={attachViewport}
       style={{ maxHeight: 'min(60dvh, 42rem)', overflowY: 'auto', overflowAnchor: 'none' }}
     >
       {pages.failed === 'earlier' && (

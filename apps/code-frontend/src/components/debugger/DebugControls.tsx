@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { DebugAdapter, DebugState } from '@gaia-framework/code-preview-client';
 
@@ -498,7 +499,7 @@ export function DebugControls({
             </>
           )}
           {debug.output && (
-            <pre role="region" tabIndex={0} aria-label="Debug output">
+            <pre role="region" ref={scrollRegion} aria-label="Debug output">
               {debug.output}
             </pre>
           )}

@@ -1,3 +1,4 @@
+import { scrollRegion, useScrollRegion } from '@gaia-framework/code-preview-client/react';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import type { Root, Element } from 'hast';
@@ -32,7 +33,7 @@ function CodeBlock({ node, children }: { node?: Element; children?: ReactNode })
         <span>{language || 'Code'}</span>
         {content?.type === 'text' && <CopyText label="Copy code" text={content.value} />}
       </div>
-      <pre role="group" tabIndex={0} aria-label="Code example">
+      <pre role="group" ref={scrollRegion} aria-label="Code example">
         {children}
       </pre>
     </div>
@@ -75,7 +76,7 @@ function elements(path: string, navigate: FileLink): Partial<Components> {
     },
     img: ({ alt }) => <span className="image-label">Image · {alt || 'Preview unavailable'}</span>,
     table: ({ children }) => (
-      <div className="markdown-table" role="group" tabIndex={0} aria-label="Markdown table">
+      <div className="markdown-table" role="group" ref={scrollRegion} aria-label="Markdown table">
         <table>{children}</table>
       </div>
     ),
@@ -100,6 +101,7 @@ type Props = {
 
 export default function Markdown({ path, text, open, fragment, position, onNavigated }: Props) {
   const root = useRef<HTMLDivElement>(null);
+  const attachRoot = useScrollRegion(root);
   const positioned = useRef(false);
   const latest = useRef(open);
   useLayoutEffect(() => {
@@ -165,12 +167,11 @@ export default function Markdown({ path, text, open, fragment, position, onNavig
         </small>
       )}
       <div
-        ref={root}
+        ref={attachRoot}
         className="markdown-page"
         role="region"
         aria-label={'Markdown preview · ' + path}
         aria-busy={!tree || !complete}
-        tabIndex={0}
         onScroll={(event) => {
           position.top = event.currentTarget.scrollTop;
         }}

@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useRef, useState } from 'react';
 import { FiCopy, FiX } from 'react-icons/fi';
 import type { DraftConflict } from '../../state/tabDraft';
@@ -20,13 +21,13 @@ function CompareDraft({ file }: { file: DraftConflict }) {
       <div className="merge-pair draft-pair">
         <section>
           <b>Tab draft</b>
-          <pre tabIndex={0} role="region" aria-label="Tab draft">
+          <pre ref={scrollRegion} role="region" aria-label="Tab draft">
             {file.draft}
           </pre>
         </section>
         <section>
           <b>Checkout at recovery</b>
-          <pre tabIndex={0} role="region" aria-label="Checkout at recovery">
+          <pre ref={scrollRegion} role="region" aria-label="Checkout at recovery">
             {file.current}
           </pre>
         </section>

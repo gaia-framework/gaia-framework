@@ -104,6 +104,8 @@ export function FileDocument({
         <div
           key={path}
           className="file-more"
+          role="group"
+          aria-label="File actions"
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node)) showMenu(false);
           }}
@@ -118,6 +120,7 @@ export function FileDocument({
           <button
             className="icon"
             title="File actions"
+            aria-label="File actions"
             aria-expanded={menu}
             onClick={() => showMenu(!menu)}
             ref={trigger}
@@ -125,7 +128,7 @@ export function FileDocument({
             <FiMoreHorizontal />
           </button>
           {menu && (
-            <div className="file-actions" role="group" aria-label="File actions">
+            <div className="file-actions">
               <CopyPath path={path} inMenu />
               {draft.revision !== 'new' && (
                 <>

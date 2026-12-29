@@ -151,15 +151,17 @@ For a **first installation**, run this once in the same terminal on either platf
 node apps/local-agent/browser/native/register.ts "$bridge"
 ```
 
-To update the allowed extension IDs on an existing installation, stop sharing, edit the same configuration file, run the check again and use the following command instead of a new installation.
+For an **existing installation**, stop sharing before you update. If the launcher still points to `native/host.mjs` from an earlier checkout, run this one-time upgrade after pulling the new source and before trying to connect. Use the same Node.js 24 executable, checkout, desktop account and configuration file as the original registration. No pairing code, replacement key or extension reinstall is needed.
+
+Use the same command to update the allowed extension IDs after editing the configuration. Run the check above first.
 
 ```sh
 node apps/local-agent/browser/native/register.ts "$bridge" --update
 ```
 
-The updater checks the existing launcher, Node executable, checkout, configuration path and an already registered `extensionId` before replacing the manifest. It does not rebuild the extension. The combined build reads only the files copied during preparation. To update it, prepare a new folder and replace the contents of the original unpacked folder with those generated files before choosing **Reload** in Chrome. Keep the same path to retain its unpacked ID.
+The updater accepts only a matching launcher and manifest with an already registered `extensionId`. It switches the old host command to `native/host.ts` and refreshes the manifest. If it reports a different installation, verify the original paths and extension ID. Keep the existing registration intact until you identify the mismatch. The standalone reviewer demo uses its own generated host.
 
-Existing native registrations still point to `native/host.mjs`, which launches the TypeScript host directly on Node.js 24. This source upgrade does not change bridge keys or device pairings. If you change an unpacked extension’s folder, verify its new ID in Chrome and update the bridge allowlist.
+Updating the launcher does not rebuild the extension. The combined build reads only the files copied during preparation. To update it, prepare a new folder and replace the contents of the original unpacked folder with those generated files before choosing **Reload** in Chrome. Keep the same path to retain its unpacked ID.
 
 To revoke the extra Store registration, stop its shares, turn off both switches in its **Chrome access** page, remove `allowStoreExtension` and repeat the check and update. The Store build keeps access if you explicitly set either active extension ID to its ID. Review both fields when retiring a build.
 

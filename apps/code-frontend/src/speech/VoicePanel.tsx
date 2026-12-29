@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useContext, useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -226,7 +227,7 @@ export function VoicePanel({
         <p role="status">Your microphone is temporarily unavailable. Audio will resume when it returns.</p>
       )}
       {live && reader && prompt && (
-        <div key={prompt.id} role="status" className="call-readback" tabIndex={0}>
+        <div key={prompt.id} role="status" className="call-readback" ref={scrollRegion}>
           {prompt.text.replace(/^Code · /, '')}
         </div>
       )}

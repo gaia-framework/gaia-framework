@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useRef, useState } from 'react';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
 import { FiGitMerge, FiX } from 'react-icons/fi';
@@ -133,20 +134,20 @@ export function MergeDialog({ api, id, version, file, dismiss, saved }: Props) {
             <div className="merge-pair">
               <section>
                 <b>Current task</b>
-                <pre tabIndex={0} role="region" aria-label="Current task">
+                <pre ref={scrollRegion} role="region" aria-label="Current task">
                   {conflict ? conflict.current.join('\n') : preview.ours}
                 </pre>
               </section>
               <section>
                 <b>Incoming branch</b>
-                <pre tabIndex={0} role="region" aria-label="Incoming branch">
+                <pre ref={scrollRegion} role="region" aria-label="Incoming branch">
                   {conflict ? conflict.incoming.join('\n') : preview.theirs}
                 </pre>
               </section>
             </div>
             <details>
               <summary>Common base</summary>
-              <pre tabIndex={0} role="region" aria-label="Common base">
+              <pre ref={scrollRegion} role="region" aria-label="Common base">
                 {conflict ? conflict.base.join('\n') : preview.base}
               </pre>
             </details>

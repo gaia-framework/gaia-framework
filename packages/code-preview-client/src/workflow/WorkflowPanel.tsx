@@ -1,3 +1,4 @@
+import { scrollRegion } from '../accessibility/scrollRegion';
 import { useEffect, useState } from 'react';
 import { watchWorkflow } from './WatchWorkflow';
 import type {
@@ -81,7 +82,7 @@ export function WorkflowPanel({ api, items, caps, open, busy, sending }: Props) 
 
   return (
     <>
-      <section className="gc-body gc-flow" aria-label="Workflow setup" tabIndex={0}>
+      <section className="gc-body gc-flow" aria-label="Workflow setup" ref={scrollRegion}>
         {loading && <p role="status">Loading workflow…</p>}
         {current && (
           <div className="gc-brief">

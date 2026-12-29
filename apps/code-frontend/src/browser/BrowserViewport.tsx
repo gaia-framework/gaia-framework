@@ -57,12 +57,14 @@ export function BrowserViewport({
   click,
 }: ViewportProps) {
   const frame = useRef<HTMLDivElement>(null);
-  const target = useRef<HTMLImageElement>(null);
+  const target = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
   const [text, type] = useState('');
   const [key, choose] = useState<(typeof keys)[number]>('Tab');
   const help = useId();
+  // A pending click temporarily pauses input. Keep focus until the next frame
+  // so the user can type without clicking the remote field a second time.
   const canType = running && enhanced && !paused;
   const hasImage = !!image;
   const sharedLabel = shared === 'desktop' ? 'Private desktop' : 'Shared browser page';
@@ -112,11 +114,14 @@ export function BrowserViewport({
             </button>
           </div>
         ) : image ? (
-          <img
+          <input
+            type="image"
+            disabled={!running}
+            aria-disabled={paused || !running}
+            tabIndex={canType ? 0 : -1}
             ref={target}
             alt={shared ? sharedLabel : 'Running app in isolated Chromium'}
             aria-describedby={help}
-            tabIndex={canType ? 0 : -1}
             draggable={false}
             src={'data:image/jpeg;base64,' + image}
             style={{
@@ -155,6 +160,7 @@ export function BrowserViewport({
               });
             }}
             onClick={(event) => {
+              event.preventDefault();
               if (!running || paused || !event.detail || swiped.current) return;
               const node = event.currentTarget;
               const location = point(node.getBoundingClientRect(), event.clientX, event.clientY, viewport);

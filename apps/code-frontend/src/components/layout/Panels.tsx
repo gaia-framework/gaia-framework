@@ -1,3 +1,4 @@
+import { scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { useEffect, useRef, useState } from 'react';
 import {
   FiPlus,
@@ -369,7 +370,7 @@ export function CheckReports({ review, dismiss }: { review: CodeSession['review'
           <small>Revision {review.revision.slice(0, 9)}</small>
         </div>
         <code>{check.name}</code>
-        <pre tabIndex={0} role="region" aria-label={'Check output for ' + check.name}>
+        <pre ref={scrollRegion} role="region" aria-label={'Check output for ' + check.name}>
           {check.output || 'No output recorded.'}
         </pre>
       </section>

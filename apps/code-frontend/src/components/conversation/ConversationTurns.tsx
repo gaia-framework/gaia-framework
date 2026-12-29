@@ -5,7 +5,7 @@ import type { InsertTurn } from './turnDraft';
 import { CopyText } from '../../preview/CopyText';
 import { SavedFiles } from '../../attachments/Attachments';
 import { AgentGroup } from '../../agents/Agents';
-import { TurnActivity, TurnText, RunInspector } from '@gaia-framework/code-preview-client/react';
+import { TurnActivity, TurnText, RunInspector, scrollRegion } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
   api: CodeClient;
@@ -136,7 +136,7 @@ function snippet(text: string, language: string) {
         <span>{language || 'Code'}</span>
         {text && <CopyText text={text} label="Copy code" detail={language} />}
       </span>
-      <code tabIndex={0} role="group" aria-label={language ? language + ' code' : 'Code'}>
+      <code ref={scrollRegion} role="group" aria-label={language ? language + ' code' : 'Code'}>
         {text}
       </code>
     </span>
