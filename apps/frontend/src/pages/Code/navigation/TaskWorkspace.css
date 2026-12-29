@@ -158,24 +158,56 @@
   padding: 0.15rem 0.65rem;
 }
 
-.code-timeline > details {
-  padding-block: 0.65rem;
-  border-bottom: 1px solid var(--shell-border);
+.code-timeline {
+  max-height: min(60dvh, 42rem);
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding-inline-end: 0.4rem;
 }
 
-.code-timeline > details > summary {
-  color: var(--shell-muted);
-  font-size: 0.9rem;
+.code-exchange {
+  padding-block: 0.25rem 0.75rem;
 }
 
-.code-timeline > details > summary + p {
-  margin: 0.75rem 0 1rem auto;
+.code-exchange + .code-exchange {
+  margin-top: 0.75rem;
+}
+
+.code-instruction,
+.code-filename {
+  margin: 0 0 1rem auto;
   width: fit-content;
   max-width: 90%;
   padding: 0.75rem 1rem;
   white-space: pre-wrap;
   background: var(--shell-hover);
   border-radius: 1rem 1rem 0.25rem 1rem;
+}
+
+.code-instruction small,
+.code-filename {
+  display: block;
+  color: var(--shell-muted);
+  font-size: 0.875rem;
+  margin-bottom: 0.35rem;
+}
+
+.code-response {
+  line-height: 1.6;
+  margin-block-start: 0.5rem;
+}
+
+.code-response > :last-child {
+  margin-bottom: 0;
+}
+
+.code-response-actions .code-message-actions {
+  margin: 0.25rem 0 0;
+  width: fit-content;
+}
+
+.code-response-actions .code-message-menu {
+  inset: auto auto calc(100% + 0.25rem) 0;
 }
 
 .code-workspace > :not(h2) + .code-task-form {

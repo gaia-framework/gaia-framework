@@ -47,6 +47,6 @@ if verify 1.0.0; then exit 1; fi
 remove_version 1.0.1 rejected
 # The previous bundle stays on disk during recovery to catch relocation errors.
 install_version 1.0.0
-test "$(plutil -extract CFBundleVersion raw "$work/rejected.app/Contents/Info.plist")" = 1.0.1
+[[ "$(plutil -extract CFBundleVersion raw "$work/rejected.app/Contents/Info.plist")" == 1.0.1 ]]
 remove_version 1.0.0 recovered
 echo 'PASS installed versions, receipt checks, recovery by reinstall and removal'

@@ -534,7 +534,7 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   padding-block: 0;
 }
 @container (max-width: 540px) {
-  .code-submit .btn {
+  .code-submit .btn:not(.code-round-action) {
     width: 100%;
   }
   .code-submit {

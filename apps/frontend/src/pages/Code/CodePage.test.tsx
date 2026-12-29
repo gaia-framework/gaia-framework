@@ -97,20 +97,20 @@ test('restoring a compact page does not fetch in reverse until the reader scroll
   });
   const { view } = renderPagedHistory(request, 80);
   fireEvent.scroll(view);
-  await screen.findByText('Review 41', { selector: 'summary' });
+  await screen.findByText('Review 41');
   simulateRowPosition(view, view.querySelector<HTMLElement>('[data-turn="40"]')!);
   view.scrollTop = 0;
   fireEvent.scroll(view);
-  await screen.findByText('Review 1', { selector: 'summary' });
+  await screen.findByText('Review 1');
   expect(view.scrollTop).toBe(960);
   fireEvent.scroll(view);
   expect(request).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText('Current turn')).toBeNull();
+  expect(view.querySelector('[aria-current]')).toBeNull();
 
   // The latest page is already in the session snapshot.
   view.scrollTop += 10;
   fireEvent.scroll(view);
-  await screen.findByText('Current turn');
+  expect(await screen.findByText('Review 120')).toBeVisible();
   expect(request).toHaveBeenCalledTimes(2);
 });
 
@@ -126,9 +126,9 @@ test('keeps earlier Code turns available from the Assistant review without relab
   fireEvent.scroll(view);
   await screen.findByText('Earlier response');
   expect(view.querySelector('[data-turn="1"]')).toBe(anchor);
-  expect(view.querySelector('[data-turn="0"] summary')).toHaveTextContent('First instruction');
+  expect(view.querySelector('[data-turn="0"] .code-instruction')).toHaveTextContent('First instruction');
   expect(request.mock.calls[0]).toContain('/code/sessions/c/history?before=1');
-  expect(screen.getByText('Current turn').parentElement).toHaveAttribute('data-turn', '40');
+  expect(screen.getByText('Review 41').closest('article')).toHaveAttribute('data-turn', '40');
 });
 
 test('retries a failed history page at the same edge without replacing the current turn', async () => {
@@ -141,7 +141,7 @@ test('retries a failed history page at the same edge without replacing the curre
   );
   request.mockResolvedValueOnce(Response.json({ error: 'Temporarily unavailable' }, { status: 503 }));
   const { view } = renderPagedHistory(request);
-  const current = screen.getByText('Current turn');
+  const current = screen.getByText('Review 41');
   fireEvent.scroll(view);
   const retry = await screen.findByRole('button', { name: /load earlier messages/ });
   fireEvent.scroll(view);
@@ -150,7 +150,7 @@ test('retries a failed history page at the same edge without replacing the curre
   await screen.findByText('Original answer');
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1]).toContain('/code/sessions/c/history?before=1');
-  expect(screen.getByText('Current turn')).toBe(current);
+  expect(screen.getByText('Review 41')).toBe(current);
   expect(retry).not.toBeInTheDocument();
 });
 
@@ -730,6 +730,9 @@ test('keeps new instructions and follow-ups separate when switching tasks', asyn
   expect(screen.getByLabelText('Task')).toHaveValue('New instructions');
   fireEvent.click(screen.getByRole('button', { name: /Timezone task/ }));
   expect(await screen.findByLabelText('Follow-up')).toHaveValue('Another check');
+  expect(screen.getAllByRole('region', { name: 'Task conversation' })).toHaveLength(1);
+  expect(screen.getAllByText('Previous request')).toHaveLength(1);
+  expect(screen.getByText('Previous request').closest('article')).toHaveAttribute('aria-current', 'true');
 });
 
 test('only reviewable sessions offer follow-up and uncertain requests retain their retry ID', async () => {

@@ -1,3 +1,4 @@
+import { emptyChanges } from '../../state/taskStatus';
 import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -385,9 +386,8 @@ export function Changes({
   }, [menu, tree]);
 
   const checkHint = () => {
-    if (session.state !== 'review') return 'Waiting for a review snapshot…';
-    if (compare && !evidence) return current?.error || 'Comparing…';
-    return 'No changes in this view.';
+    if (session.state === 'review' && compare && !evidence) return current?.error || 'Comparing…';
+    return emptyChanges(session.state, !!evidence);
   };
 
   return (

@@ -660,7 +660,7 @@ export function SessionManager({
       <div className={singleForm ? 'code-grid code-draft' : 'code-grid'}>
         {!singleForm && (
           <div className="code-navigation" data-open={tasksOpen}>
-            <div className="code-toolbar">
+            <div className="code-toolbar gaia-themed-actions">
               <h2>Tasks</h2>
               <Button
                 className="code-mobile-tasks"
@@ -738,9 +738,11 @@ export function SessionManager({
                   GAIA works in a separate checkout. You approve any push or pull request.
                 </p>
               )}
-              <div className="code-target-fields">
-                {!selection && <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />}
-              </div>
+              {!selection && (
+                <div className="code-target-fields">
+                  <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />
+                </div>
+              )}
               <div className="code-composer">
                 <TaskInput
                   draft={!!pendingDraft}
@@ -751,7 +753,7 @@ export function SessionManager({
                   prompt={prompt}
                   setPrompt={setPrompt}
                 />
-                <div className="code-submit">
+                <div className="code-submit gaia-themed-actions">
                   {(showModel || reasoning.available) && (
                     <div className="code-turn-options">
                       <ModelPicker

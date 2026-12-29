@@ -284,7 +284,7 @@ export const speechPaths: ZodOpenApiPathsObject = {
                   type: 'string',
                   minLength: 1,
                   maxLength: 4000,
-                  pattern: '\\S',
+                  pattern: String.raw`\S`,
                   description: 'Requires a call model that supports text input.',
                 },
               },

@@ -53,6 +53,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createRoot } from 'react-dom/client';
 import { DraftFiles, FilePicker } from './attachments/Attachments';
 import { useAttachments } from './attachments/useAttachments';
+import { taskLabels } from './state/taskStatus';
 import { AgentPanel, DelegationPicker } from './agents/Agents';
 import {
   findAgentTurn,
@@ -856,15 +857,15 @@ function Studio({
   const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
   const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
   const reviewStatus = () => {
-    if (selected?.state !== 'review') return selected?.state;
+    if (!selected) return undefined;
+    if (selected.state !== 'review') return taskLabels[selected.state];
     if (worktree === 'checking') return 'Verifying worktree…';
     if (issue) return issue[0];
     if (review?.truncated) return 'Review incomplete';
     return checkResult.label;
   };
 
-  const status =
-    reviewStatus();
+  const status = reviewStatus();
   const resolveCheckIcon = () => {
     if (active) return FiRefreshCw;
     if (verified) return FiCheckCircle;
@@ -1242,7 +1243,7 @@ function Studio({
         {!reportedStop &&
           (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
             <output className={'check-state ' + tone}>
-              <CheckIcon /> {status} {active && ' · ' + selected.message}
+              <CheckIcon /> {status} {active && selected.message && ' · ' + selected.message}
             </output>
           )}
         {selected.routine?.kind === 'checks' &&

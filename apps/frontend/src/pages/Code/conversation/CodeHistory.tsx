@@ -1,13 +1,20 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { Button } from 'react-bootstrap';
+import { FiPaperclip } from 'react-icons/fi';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
 import {
   occurrenceKeys,
+  RunInspector,
   TurnActivity,
   TurnText,
   useTurnPages,
   useScrollRegion,
 } from '@gaia-framework/code-preview-client/react';
+
+function guidanceLabel(status: string) {
+  if (status === 'applied') return 'Guidance delivered';
+  return status === 'pending' ? 'Waiting for the next step…' : 'Guidance not delivered';
+}
 
 export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selected: CodeSession }>) {
   const viewport = useRef<HTMLElement>(null);
@@ -36,48 +43,64 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
       aria-label="Task conversation"
       aria-busy={pages.loading}
       ref={attachViewport}
-      style={{ maxHeight: 'min(60dvh, 42rem)', overflowY: 'auto', overflowAnchor: 'none' }}
     >
       {pages.failed === 'earlier' && (
         <Button variant="link" onClick={pages.retry}>
           Couldn’t load earlier messages · Retry
         </Button>
       )}
-      {turns.map((turn, i, turns) => (
-        <details
-          data-turn={start + i}
+      {turns.map((turn, i) => (
+        <article
+          className="code-exchange"
           key={selected.id + ':' + (start + i)}
-          open={latest && i === turns.length - 1}
+          data-turn={start + i}
+          aria-current={latest && i === turns.length - 1 ? 'true' : undefined}
         >
-          <summary>
-            {latest && i === turns.length - 1
-              ? 'Current turn'
-              : turn.prompt.length > 80
-                ? turn.prompt.slice(0, 80) + '…'
-                : turn.prompt}
-          </summary>
-          <p>{turn.prompt}</p>
+          {turn.attachments?.map((file) => (
+            <div className="code-filename" key={file.id}>
+              <FiPaperclip aria-label="Attachment" /> {file.name}
+            </div>
+          ))}
+          {turn.prompt && <p className="code-instruction">{turn.prompt}</p>}
           <TurnActivity
             api={api}
             sessionId={selected.id}
             activity={turn.activity}
-            summary={turn.summary}
+            actionsBelow={!!turn.summary}
             model={turn.model ?? selected.model}
             reasoningEffort={turn.reasoningEffort}
             message={latest && i === turns.length - 1 ? selected.message : undefined}
           />
-          {turn.summary && (
-            <p>
-              <TurnText text={turn.summary} />
-            </p>
-          )}
+          {turn.steering?.map((note) => (
+            <div className="code-instruction" key={note.id}>
+              <small>{guidanceLabel(note.status)}</small>
+              {note.prompt}
+            </div>
+          ))}
           {turn.clarifications?.map((item) => (
             <blockquote key={clarificationKey(item.question)} className="border-start ps-3">
               {item.question}
               <div>{item.answer ?? 'Skipped'}</div>
             </blockquote>
           ))}
-        </details>
+          {turn.summary && (
+            <>
+              <div className="code-response">
+                <TurnText text={turn.summary} />
+              </div>
+              <div className="code-run code-response-actions">
+                <RunInspector
+                  api={api}
+                  sessionId={selected.id}
+                  activity={turn.activity}
+                  summary={turn.summary}
+                  model={turn.model ?? selected.model}
+                  reasoningEffort={turn.reasoningEffort}
+                />
+              </div>
+            </>
+          )}
+        </article>
       ))}
       {pages.failed === 'later' && (
         <Button variant="link" onClick={pages.retry}>

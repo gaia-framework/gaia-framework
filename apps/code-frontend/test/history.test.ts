@@ -1,3 +1,4 @@
+import { emptyChanges } from '../src/state/taskStatus.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repositorySelection, selectionId } from '../src/state/selection.ts';
@@ -98,4 +99,13 @@ test('live updates replace overlapping turns without moving an older range', () 
   assert.deepEqual(refreshWindow(active, tail).history, [{ prompt: 'earlier' }, { prompt: 'final' }]);
   assert.throws(() => extendWindow(active, old, 'earlier'));
   assert.throws(() => extendWindow(active, tail, 'later'));
+});
+
+test('the Changes pane stops promising a snapshot when the task ends', () => {
+  for (const state of ['failed', 'stopped', 'blocked'] as const) {
+    assert.doesNotMatch(emptyChanges(state, false), /waiting/i);
+    assert.equal(emptyChanges(state, true), 'No changes in this view.');
+  }
+  assert.match(emptyChanges('running', false), /waiting/i);
+  assert.match(emptyChanges('stopped', false), /stopped/i);
 });
