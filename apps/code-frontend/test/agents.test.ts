@@ -6,6 +6,7 @@ import {
   latestActivity,
   selectTurnModel,
   sessionPermissions,
+  taskSelection,
   taskState,
   workspaceChoice,
 } from '../src/state/workbenchChoices.ts';
@@ -81,6 +82,21 @@ test('old grants cannot turn on tools or debugging after reconnecting to a restr
   assert.deepEqual(sessionPermissions('a', caps, selected, {}, undefined).permissions, restricted);
   assert.deepEqual(sessionPermissions('a', caps, undefined, target, undefined).permissions, restricted);
   assert.deepEqual(sessionPermissions('a', caps, { ...selected, routine: {} }, target, undefined).permissions, restricted);
+});
+
+test('opening a task ignores the previous session while keeping the same list scope', () => {
+  const previous = { id: 'a' };
+  const caps = { draftScope: 'paired' };
+  assert.deepEqual(taskSelection('b', previous, caps), {
+    selected: undefined,
+    openingTask: true,
+    listScope: 'paired',
+  });
+  assert.equal(taskSelection('a', previous, caps).selected, previous);
+  assert.equal(taskSelection('', previous, caps).openingTask, false);
+  assert.equal(taskSelection('b', previous, null).openingTask, false);
+  assert.equal(taskSelection('b', previous, undefined).listScope, undefined);
+  assert.equal(taskSelection('b', previous, {}).listScope, '');
 });
 
 test('a model switch hides stale context and never leaks a selection to another session', () => {

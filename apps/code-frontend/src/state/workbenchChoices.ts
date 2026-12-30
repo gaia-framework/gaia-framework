@@ -5,6 +5,15 @@ import { isActiveTask } from './taskStatus.ts';
 type Destination = CodeCapabilities['targets'][number] | undefined;
 type Capabilities = CodeCapabilities | null | undefined;
 
+// When switching tasks the previous request may have resolved before the new
+// one. Never use that previous session for the new task's composer or tools.
+export function taskSelection(id: string, session: CodeSession | undefined, caps: Capabilities) {
+  const selected = session?.id === id ? session : undefined;
+  const openingTask = !!id && !selected && caps !== null;
+  const listScope = caps ? (caps.draftScope ?? '') : undefined;
+  return { selected, openingTask, listScope };
+}
+
 export function selectTurnModel(
   id: string,
   selected: CodeSession | undefined,

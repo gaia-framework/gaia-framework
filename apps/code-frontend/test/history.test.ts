@@ -158,6 +158,7 @@ test('same-title checkouts can be told apart before their individual branches ar
   const navigation = navigationRows(rows, undefined, '', false);
   assert.deepEqual([...navigation.references.values()], ['#00000001', '#00000002', '#abcdefgh', 'trial']);
   assert.deepEqual(navigationRows(rows, undefined, '#00000002', false).matches, [rows[1]]);
+  assert.deepEqual(navigationRows(rows, undefined, '#', false).matches, []);
   assert.deepEqual(navigationRows(rows, undefined, 'abcd', false).matches, []);
 });
 

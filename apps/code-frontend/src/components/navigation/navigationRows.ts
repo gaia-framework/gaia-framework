@@ -16,6 +16,19 @@ function shortBranch(row: CodeSummary) {
   return (row.branch ?? '').trim().replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
 }
 
+function matchesQuery(row: CodeSummary, query: string, project?: string) {
+  if (!query) return true;
+  if (query.startsWith('#') && query.length > 1 && row.id.toLowerCase().includes(query.slice(1))) return true;
+  const values = [row.title, row.branch, row.host, row.repository, project];
+  return values.join(' ').toLowerCase().includes(query);
+}
+
+function appendToGroup(groups: Map<string, CodeSummary[]>, key: string, row: CodeSummary) {
+  const group = groups.get(key);
+  if (group) group.push(row);
+  else groups.set(key, [row]);
+}
+
 function duplicateValues(rows: CodeSummary[], label: (row: CodeSummary) => string) {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
@@ -60,22 +73,14 @@ export function navigationRows(
   const pinned: CodeSummary[] = [];
   const folders = new Map<string, CodeSummary[]>();
   const titles = new Map<string, CodeSummary[]>();
-  const identifier = query.startsWith('#') ? query.slice(1) : '';
 
   const isArchived = (row: CodeSummary) => archive && meta.get(row.id)?.archivedVersion === row.version;
 
   // All groups follow the same stable order as the task index.
   for (const row of rows) {
     const item = meta.get(row.id);
-    if (query) {
-      const values = [row.title, row.branch, row.host, row.repository, names.get(item?.projectId ?? '')];
-      const identified = identifier && row.id.toLowerCase().includes(identifier);
-      if (!identified && !values.join(' ').toLowerCase().includes(query)) continue;
-    }
-    const key = titleGroup(row);
-    const group = titles.get(key);
-    if (group) group.push(row);
-    else titles.set(key, [row]);
+    if (!matchesQuery(row, query, names.get(item?.projectId ?? ''))) continue;
+    appendToGroup(titles, titleGroup(row), row);
 
     if (isArchived(row)) {
       previous.push(row);
@@ -85,11 +90,7 @@ export function navigationRows(
     if (isActiveTask(row)) active.push(row);
     if (needsAttention(row)) attention.push(row);
     if (item?.pinned) pinned.push(row);
-    if (item?.projectId) {
-      const folder = folders.get(item.projectId);
-      if (folder) folder.push(row);
-      else folders.set(item.projectId, [row]);
-    }
+    if (item?.projectId) appendToGroup(folders, item.projectId, row);
   }
 
   const references = taskReferences(titles);

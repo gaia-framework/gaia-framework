@@ -61,6 +61,7 @@ import {
   runningId,
   selectTurnModel,
   sessionPermissions,
+  taskSelection,
   taskState,
   workspaceChoice,
 } from './state/workbenchChoices';
@@ -230,14 +231,13 @@ function Studio({
   const [locationHint, setLocationHint] = useState<{ path: string; line?: number }>();
   const decision = useRef<number | undefined>(undefined);
 
-  const selected = session?.id === id ? session : undefined;
+  const { selected, openingTask, listScope } = taskSelection(id, session, caps);
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
-    caps ? (caps.draftScope ?? '') : undefined,
+    listScope,
     reload,
     selected,
   );
-  const openingTask = !!id && !selected && caps !== null;
   const headerTask = openingTask ? rows.find((task) => task.id === id) : selected;
   const conversation = useRef<HTMLElement>(null);
   const workspaceButton = useRef<HTMLButtonElement>(null);

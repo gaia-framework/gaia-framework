@@ -215,11 +215,20 @@ export const Navigation = memo(function Navigation({
     return 'New Code project';
   };
 
-  const emptyMessage = {
-    all: 'No recent tasks',
-    active: 'No active tasks',
-    attention: 'No tasks need your attention',
-  };
+  function recentTasks() {
+    const emptyMessage = {
+      all: 'No recent tasks',
+      active: 'No active tasks',
+      attention: 'No tasks need your attention',
+    };
+    return (
+      <details key={'tasks:' + filter + (q ? ':search' : '')} open>
+        <summary>{filtered ? 'Filtered tasks' : 'Recents'}</summary>
+        <TaskRows key={q} rows={shown} entry={entry} />
+        {!shown.length && !stale && !loading && <small>{q ? 'No matching tasks' : emptyMessage[filter]}</small>}
+      </details>
+    );
+  }
 
   const sessions = (
     <div className="sessions">
@@ -248,11 +257,7 @@ export const Navigation = memo(function Navigation({
           </div>
         </>
       )}
-      <details key={'tasks:' + filter + (q ? ':search' : '')} open>
-        <summary>{filtered ? 'Filtered tasks' : 'Recents'}</summary>
-        <TaskRows key={q} rows={shown} entry={entry} />
-        {!shown.length && !stale && !loading && <small>{q ? 'No matching tasks' : emptyMessage[filter]}</small>}
-      </details>
+      {recentTasks()}
       {filtered && <button className="more-tasks" onClick={() => setFilter('all')}>Clear filter</button>}
       {!filtered && !!previous.length && (
         <details key={'archive:' + q} open={!!q}>
