@@ -1,4 +1,11 @@
 import type { CodeSummary, Organization } from '@gaia-framework/code-preview-client';
+import { isActiveTask } from '../../state/taskStatus.ts';
+
+export type TaskFilter = 'all' | 'active' | 'attention';
+
+export function needsAttention(row: CodeSummary) {
+  return !!(row.approval || row.question || row.state === 'blocked');
+}
 
 export function navigationRows(
   rows: CodeSummary[],
@@ -10,6 +17,8 @@ export function navigationRows(
   const meta = new Map(organization?.items.map((item) => [item.sessionId, item]));
   const names = new Map(all.map((project) => [project.id, project.name]));
   const matches: CodeSummary[] = [];
+  const active: CodeSummary[] = [];
+  const attention: CodeSummary[] = [];
   const previous: CodeSummary[] = [];
   const pinned: CodeSummary[] = [];
   const folders = new Map<string, CodeSummary[]>();
@@ -43,6 +52,8 @@ export function navigationRows(
       continue;
     }
     matches.push(row);
+    if (isActiveTask(row)) active.push(row);
+    if (needsAttention(row)) attention.push(row);
     const item = meta.get(row.id);
     if (item?.pinned) pinned.push(row);
     if (item?.projectId) {
@@ -52,5 +63,5 @@ export function navigationRows(
     }
   }
 
-  return { all, meta, matches, previous, pinned, folders, repeated, isArchived };
+  return { all, meta, matches, active, attention, previous, pinned, folders, repeated, isArchived };
 }

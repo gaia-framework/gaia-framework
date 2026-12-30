@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repositorySelection, selectionId } from '../src/state/selection.ts';
 import { navigationRows } from '../src/components/navigation/navigationRows.ts';
+import { refreshTaskIndex, updateTaskIndex } from '../src/components/navigation/taskIndex.ts';
 import {
   endOf,
   extendWindow,
@@ -64,6 +65,76 @@ test('project search and pinning include deep matches while keeping archives ver
   const single = navigationRows(rows, organization, 'gaia/0', true);
   assert.deepEqual(single.matches, [rows[0]]);
   assert.equal(single.repeated(rows[0]), false);
+});
+
+test('active and attention filters respect search, pinning and the current archive version', () => {
+  const states = ['running', 'queued', 'stopping', 'review', 'blocked', 'failed', 'stopped', 'running'] as const;
+  const rows = states.map(
+    (state, i) => ({
+      id: String(i),
+      title: i === 1 ? 'Release notes' : 'Calendar',
+      repository: 'App',
+      branch: 'gaia/' + i,
+      host: 'Managed',
+      model: 'test',
+      version: 2,
+      updatedAt: new Date(i * 1000).toISOString(),
+      state,
+      question: i === 3 ? { id: 'q', text: 'Which date?', options: [] } : undefined,
+      approval: i === 0 ? { id: 'a', summary: 'Run checks?', tools: [], createdAt: '' } : undefined,
+    }),
+  );
+  const organization = {
+    projects: [],
+    version: 1,
+    items: [
+      { sessionId: '0', pinned: true, archivedVersion: 1 },
+      { sessionId: '7', pinned: false, archivedVersion: 2 },
+    ],
+  };
+  const full = navigationRows(rows, organization, '', true);
+  assert.deepEqual(full.active, [rows[2], rows[1], rows[0]]);
+  assert.deepEqual(full.attention, [rows[4], rows[3], rows[0]]);
+  const release = navigationRows(rows, organization, 'release', true);
+  assert.deepEqual(release.active, [rows[1]]);
+  assert.deepEqual(release.attention, []);
+});
+
+test('sidebar retains newer task status across switches without retaining session content', () => {
+  const task = {
+    id: 'calendar',
+    title: 'Check dates',
+    repository: 'App',
+    branch: 'gaia/task',
+    host: 'Managed',
+    model: 'test',
+    version: 1,
+    updatedAt: '2026-01-02',
+    state: 'running' as const,
+    question: { id: 'q', text: 'Which date?', options: [] },
+  };
+  const rows = [task];
+  const session = {
+    ...task,
+    question: undefined,
+    state: 'review' as const,
+    version: 2,
+    history: [{ prompt: 'Long conversation' }],
+    debugEvidence: [{ jpeg: 'image', revision: 'abc', label: 'Preview' }],
+    review: { diff: 'patch' },
+  };
+  const updated = updateTaskIndex(rows, session);
+  assert.equal(rows[0].state, 'running');
+  assert.equal(updated[0].state, 'review');
+  assert.equal(updated[0].question, undefined);
+  for (const key of ['history', 'debugEvidence', 'review']) assert.equal(key in updated[0], false);
+  assert.equal(updateTaskIndex(updated, task), updated);
+  assert.equal(updateTaskIndex(rows, { ...session, id: 'another' }), rows);
+  assert.equal(refreshTaskIndex(updated, [{ ...updated[0] }]), updated);
+  assert.deepEqual(refreshTaskIndex(updated, rows), updated);
+  const latest = { ...task, version: 3 };
+  assert.deepEqual(refreshTaskIndex(updated, [latest]), [latest]);
+  assert.deepEqual(refreshTaskIndex(updated, []), []);
 });
 
 test('reads every turn in a long legacy conversation without accumulating rendered rows', () => {

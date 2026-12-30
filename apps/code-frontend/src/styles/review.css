@@ -1,6 +1,46 @@
 .studio aside {
   width: clamp(245px, 19vw, 315px);
 }
+.studio .task-filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  min-width: 0;
+  border: 0;
+  gap: 6px;
+  margin: 2px 0;
+  padding: 0;
+}
+.task-filters button {
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  color: var(--hint);
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 34px;
+}
+.task-filters button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.task-filters span {
+  font-variant-numeric: tabular-nums;
+}
+.sessions .task-attention {
+  color: var(--accent);
+  font-weight: 600;
+}
+.studio .task-loading {
+  display: block;
+  text-align: center;
+  color: var(--hint);
+}
+@media (pointer: coarse) {
+  .task-filters button {
+    min-height: 44px;
+  }
+}
 .studio .sessions {
   margin-inline-end: -6px;
   padding: 0 6px 16px 0;
@@ -283,11 +323,12 @@
 .spacer {
   flex: 1;
 }
-div.review,
+.change-page > .review,
 .side-chat {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   flex: 1;
 }
 .diff-tools {
@@ -691,9 +732,6 @@ div.review,
   display: flex;
   flex: 1;
   min-height: 0;
-}
-.change-page > .review {
-  min-width: 0;
 }
 .split-grid {
   display: grid;

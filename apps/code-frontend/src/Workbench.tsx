@@ -53,7 +53,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createRoot } from 'react-dom/client';
 import { DraftFiles, FilePicker } from './attachments/Attachments';
 import { useAttachments } from './attachments/useAttachments';
-import { taskLabels } from './state/taskStatus';
+import { isActiveTask, taskLabels } from './state/taskStatus';
 import { AgentPanel, DelegationPicker } from './agents/Agents';
 import {
   findAgentTurn,
@@ -71,7 +71,6 @@ import {
   CodeClient,
   type CodeCapabilities,
   type CodeSession,
-  type CodeSummary,
 } from '@gaia-framework/code-preview-client';
 import {
   FiArrowUp,
@@ -104,12 +103,12 @@ import './styles/review.css';
 import './styles/conversation.css';
 import { Stats, Changes } from './components/review/Changes';
 import { Navigation } from './components/navigation/Navigation';
+import type { TaskFilter } from './components/navigation/navigationRows';
 import { useTaskList } from './components/navigation/useTaskList';
 import { CheckReports, Tabs, SideChat, type Pane } from './components/layout/Panels';
 
 const LinkedTasks = lazy(() => import('./components/linked/LinkedTasks'));
 const mark = new URL('./gaia.svg', import.meta.url).href;
-const waiting = (s?: CodeSummary) => s && ['running', 'queued', 'stopping'].includes(s.state);
 const requestId = () => crypto.randomUUID();
 const guidanceWarning = 'Guidance unconfirmed. Check the conversation before retrying.';
 
@@ -138,7 +137,8 @@ function Studio({
   const [model, setModel] = useState('');
   const [selectedTarget, setSelectedTarget] = useState<string>(),
     [session, setSession] = useState<CodeSession>(),
-    [search, setSearch] = useState('');
+    [search, setSearch] = useState(''),
+    [filter, setFilter] = useState<TaskFilter>('all');
   const target = selectedTarget ?? '';
   const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
@@ -189,6 +189,8 @@ function Studio({
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       event.stopPropagation();
+      // Let the native search field clear before the drawer closes.
+      if (event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value) return;
       setSide(false);
     };
     hideButton.current?.focus();
@@ -201,6 +203,9 @@ function Studio({
   const [actionBusy, setActionBusy] = useState(false),
     [error, setError] = useState(''),
     [reload, setReload] = useState(0);
+  const workspaceError = error && (
+    <div ref={scrollRegion} className="workspace-error" role="alert">{error}</div>
+  );
   const [sendingGuidance, setSendingGuidance] = useState(false);
   const busy = actionBusy || sendingGuidance;
   const [prompt, setPrompt] = useState(''),
@@ -226,14 +231,16 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const selected = session?.id === id ? session : undefined;
-  const { rows, navigation, stale } = useTaskList(
+  const { rows, navigation, stale, loading } = useTaskList(
     api,
     caps ? (caps.draftScope ?? '') : undefined,
     reload,
-    id,
     selected,
   );
+  const openingTask = !!id && !selected && caps !== null;
+  const headerTask = openingTask ? rows.find((task) => task.id === id) : selected;
   const conversation = useRef<HTMLElement>(null);
+  const workspaceButton = useRef<HTMLButtonElement>(null);
   const workspaceOnly = !!pane && !!selected && (stacked || full);
   const conversationCovered = drawerOpen || workspaceOnly;
 
@@ -559,7 +566,7 @@ function Studio({
         openTask('');
         setError('This task is no longer available.');
       }
-      timer = window.setTimeout(poll, waiting(item) ? 1500 : 8000);
+      timer = window.setTimeout(poll, isActiveTask(item) ? 1500 : 8000);
     }
 
     async function poll() {
@@ -619,10 +626,19 @@ function Studio({
   }, [hasDraft]);
   function inspect(name?: Pane) {
     setLaunchPage(undefined);
-    if (!name) setFull(false);
+    if (!name) {
+      setFull(false);
+      requestAnimationFrame(() => workspaceButton.current?.focus({ preventScroll: true }));
+    }
     setPane(name);
     if (innerWidth < 1150) setSide(false);
   }
+
+  function toggleWorkspace() {
+    if (pane) inspect();
+    else inspect(openTools.includes(lastPane.current) ? lastPane.current : 'Changes');
+  }
+
   function canPerform(kind: string) {
     if (actionBusy || (sendingGuidance && kind !== 'stop')) return false;
     if (
@@ -1100,6 +1116,7 @@ function Studio({
           <label className="search">
             <FiSearch />
             <input
+              type="search"
               aria-label="Search tasks"
               value={search}
               placeholder="Search tasks"
@@ -1114,7 +1131,10 @@ function Studio({
             refresh={refreshNow}
             rows={navigation}
             stale={stale}
+            loading={loading || (caps === undefined && !error)}
             search={search}
+            filter={filter}
+            setFilter={setFilter}
             id={id}
             busy={busy}
             pick={pick}
@@ -1584,7 +1604,7 @@ function Studio({
           expand={setFull}
         />
         {speech.inCall && (stacked || full) && <div ref={speech.mount} className="call-slot" />}
-        {error && <p role="alert">{error}</p>}
+        {workspaceOnly && workspaceError}
         <div hidden={pane !== 'Changes'} className="change-page">
           <Changes
             key={'changes-' + id}
@@ -1679,7 +1699,7 @@ function Studio({
               discarded.
             </small>
             <section className="terminal-output" aria-label="Command output">
-              <pre ref={scrollRegion} aria-label="Command output">{output}</pre>
+              <pre ref={scrollRegion}>{output}</pre>
             </section>
             <input
               aria-label="Command"
@@ -1719,13 +1739,14 @@ function Studio({
       <section
         className="scroll"
         ref={attachTranscript}
-        aria-busy={pages.loading}
+        aria-busy={pages.loading || (openingTask && !error)}
         aria-label={id ? 'Task conversation' : 'New task instructions'}
       >
         <article>
           {recoveryNotice && <p><output>{recoveryNotice}</output></p>}
-          {error && <p role="alert">{error}</p>}
-          {!id && !speech.inCall && (
+          {!error && openingTask && <output className="task-loading">Opening task…</output>}
+          {!error && !id && caps === undefined && <output className="task-loading">Loading workspace…</output>}
+          {!id && !speech.inCall && caps && (
             <div className="intro">
               <img src={mark} alt="" />
               <h1>What are we building?</h1>
@@ -1955,9 +1976,9 @@ function Studio({
           >
             <FiSidebar />
           </button>
-          <strong>{selected?.repository ?? 'New task'}</strong>
-          <small className="crumb" title={selected?.branch}>
-            {selected?.branch.slice(0, 13)}
+          <strong>{headerTask?.repository ?? (id ? 'Task' : 'New task')}</strong>
+          <small className="crumb" title={headerTask?.branch}>
+            {headerTask?.branch.slice(0, 13)}
           </small>
           {local && (
             <small className="crumb" title={selected?.host}>
@@ -1978,28 +1999,19 @@ function Studio({
             <button
               className="icon"
               title="Toggle review"
-              onClick={() =>
-                {
-                  const nextPane = () => {
-                    if (pane) return undefined;
-                    if (openTools.includes(lastPane.current)) return lastPane.current;
-                    return 'Changes';
-                  };
-
-                  return inspect(
-                  nextPane(),
-                );
-                }
-              }
+              ref={workspaceButton}
+              aria-expanded={!!pane}
+              onClick={toggleWorkspace}
             >
               <FiColumns />
             </button>
           )}
         </header>
+        {!workspaceOnly && workspaceError}
         {speech.inline}
         {conversationHistory()}
         {requests()}
-        {composerForm()}
+        {caps && !openingTask && composerForm()}
       </main>
       {pane && selected && !full && <Divider inert={drawerOpen} />}
       {workspacePanel()}

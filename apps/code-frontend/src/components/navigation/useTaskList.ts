@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
+import { refreshTaskIndex, updateTaskIndex } from './taskIndex';
 
 const empty: CodeSummary[] = [];
 
@@ -9,7 +10,6 @@ export function useTaskList(
   api: CodeClient,
   scope: string | undefined,
   reload: number,
-  id: string,
   selected?: CodeSummary,
 ) {
   const [snapshot, setSnapshot] = useState<{ scope: string; items: CodeSummary[] }>();
@@ -26,11 +26,20 @@ export function useTaskList(
     let timer: number;
 
     async function refresh() {
-      if (scope === undefined || document.hidden || signal.aborted) return;
+      if (scope === undefined || signal.aborted) return;
+      // Workbench refreshes immediately on visibilitychange. Keep the timer
+      // alive as a fallback if a browser resumes from suspension without it.
+      if (document.hidden) {
+        timer = window.setTimeout(refresh, 8000);
+        return;
+      }
       try {
         const items = await api.list({ signal });
         if (signal.aborted) return;
-        setSnapshot({ scope, items });
+        setSnapshot((previous) => ({
+          scope,
+          items: previous?.scope === scope ? refreshTaskIndex(previous.items, items) : items,
+        }));
         setStale(false);
         timer = window.setTimeout(refresh, 8000);
       } catch {
@@ -45,18 +54,23 @@ export function useTaskList(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, scope, reload, id]);
+  }, [api, scope, reload]);
 
-  const rows = snapshot && snapshot.scope === scope ? snapshot.items : empty;
-  const navigation = useMemo(() => {
-    if (!selected) return rows;
-    const index = rows.findIndex((item) => item.id === selected.id);
-    if (index === -1) return [selected, ...rows];
-    if (rows[index].version >= selected.version) return rows;
-    const updated = rows.slice();
-    updated[index] = selected;
-    return updated;
-  }, [rows, selected]);
+  const items = snapshot && snapshot.scope === scope ? snapshot.items : empty;
+  const rows = useMemo(() => (selected ? updateTaskIndex(items, selected) : items), [items, selected]);
 
-  return { rows, navigation, stale };
+  useEffect(() => {
+    if (!snapshot || rows === items) return;
+    setSnapshot((current) => (current === snapshot ? { scope: snapshot.scope, items: rows } : current));
+  }, [snapshot, items, rows]);
+
+  // Tasks opened by link can arrive before the index. Don't persist them in
+  // the index until a successful list response confirms membership.
+  const navigation = useMemo(
+    () => (selected && !rows.some((row) => row.id === selected.id) ? [selected, ...rows] : rows),
+    [rows, selected],
+  );
+
+  const loading = scope !== undefined && snapshot?.scope !== scope && !stale;
+  return { rows, navigation, stale, loading };
 }

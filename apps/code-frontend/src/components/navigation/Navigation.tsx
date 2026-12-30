@@ -2,7 +2,7 @@ import { memo, useMemo, useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
 
-import { navigationRows } from './navigationRows';
+import { navigationRows, needsAttention, type TaskFilter } from './navigationRows';
 import { TaskRows } from './TaskRows';
 
 type Project = Organization['projects'][number];
@@ -17,7 +17,10 @@ type Props = {
   refresh: () => void;
   rows: CodeSummary[];
   stale: boolean;
+  loading: boolean;
   search: string;
+  filter: TaskFilter;
+  setFilter: (filter: TaskFilter) => void;
   busy: boolean;
   id: string;
   pick: (id: string) => void;
@@ -31,7 +34,10 @@ export const Navigation = memo(function Navigation({
   refresh,
   rows,
   stale,
+  loading,
   search,
+  filter,
+  setFilter,
   busy,
   id,
   pick,
@@ -43,30 +49,38 @@ export const Navigation = memo(function Navigation({
     [folder, setFolder] = useState<Project>(),
     [name, setName] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+
   function accept(value: Organization) {
     setData((prev) => (prev && prev.version > value.version ? prev : value));
   }
+
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
-    const read = () =>
-      api
-        .organization()
-        .then((d) => {
-          if (active) accept(d);
-        })
-        .catch(() => {
-          if (active) setError('Could not refresh projects.');
-        });
+    let mounted = true;
+    let timer: number;
+    const failure = 'Could not refresh projects.';
+
+    async function read() {
+      if (!document.hidden && !dialog.current?.open) {
+        try {
+          const projects = await api.organization();
+          if (!mounted) return;
+          accept(projects);
+          setError((previous) => (previous === failure ? '' : previous));
+        } catch {
+          if (mounted) setError(failure);
+        }
+      }
+      if (mounted) timer = window.setTimeout(read, 12000);
+    }
+
     void read();
-    const timer = setInterval(() => {
-      if (!document.hidden && !dialog.current?.open) void read();
-    }, 12000);
     return () => {
-      active = false;
-      clearInterval(timer);
+      mounted = false;
+      clearTimeout(timer);
     };
   }, [api, enabled]);
+
   async function change(input: Change) {
     if (!data || saving) return;
     setSaving(true);
@@ -84,11 +98,14 @@ export const Navigation = memo(function Navigation({
       setSaving(false);
     }
   }
+
   const q = search.trim().toLowerCase();
-  const { all, meta, matches, previous, pinned, folders, repeated, isArchived } = useMemo(
+  const { all, meta, matches, active, attention, previous, pinned, folders, repeated, isArchived } = useMemo(
     () => navigationRows(rows, data, q, !!archive),
     [rows, data, q, archive],
   );
+  const filtered = filter !== 'all';
+  const shown = { all: matches, active, attention }[filter];
 
   function show(t?: CodeSummary, p?: Project) {
     setError('');
@@ -116,6 +133,7 @@ export const Navigation = memo(function Navigation({
       setSaving(false);
     }
   }
+
   function entry(s: CodeSummary) {
     const branch = s.branch.replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
     const taskStatus = () => {
@@ -148,7 +166,7 @@ export const Navigation = memo(function Navigation({
               {s.repository}
               {repeated(s) && ' · ' + branch}
             </span>
-            <span>{taskStatus()}</span>
+            <span className={needsAttention(s) ? 'task-attention' : undefined}>{taskStatus()}</span>
           </small>
         </button>
         {data && (
@@ -159,6 +177,7 @@ export const Navigation = memo(function Navigation({
       </div>
     );
   }
+
   function project(p: Project) {
     const children = folders.get(p.id) ?? [];
     const open = !!q || (meta.get(id)?.projectId === p.id && !(p.pinned && meta.get(id)?.pinned));
@@ -186,6 +205,7 @@ export const Navigation = memo(function Navigation({
       </div>
     );
   }
+
   const item = task && meta.get(task.id);
   const organizerHeading = () => {
     if (task) return 'Organize task';
@@ -193,21 +213,27 @@ export const Navigation = memo(function Navigation({
     return 'New Code project';
   };
 
-  return (
+  const emptyMessage = {
+    all: 'No recent tasks',
+    active: 'No active tasks',
+    attention: 'No tasks need your attention',
+  };
+
+  const sessions = (
     <div className="sessions">
       {stale && <small><output>Couldn’t refresh the task list. Retrying…</output></small>}
-      {data && (
+      {loading && <small><output>Loading tasks…</output></small>}
+      {data && !filtered && (
         <>
-          <details open>
-            <summary>Pinned</summary>
-            {all.filter((p) => p.pinned).map(project)}
-            <TaskRows key={q} rows={pinned} entry={entry} />
-            {!q && !pinned.length && !all.some((p) => p.pinned) && (
-              <small>Pin a task or project for quick access.</small>
-            )}
-          </details>
-          <div className="nav-group">
+          {(pinned.length > 0 || all.some((p) => p.pinned)) && (
             <details open>
+              <summary>Pinned</summary>
+              {all.filter((p) => p.pinned).map(project)}
+              <TaskRows key={q} rows={pinned} entry={entry} />
+            </details>
+          )}
+          <div className="nav-group">
+            <details open={all.some((p) => !p.pinned)}>
               <summary>Projects</summary>
               {all.filter((p) => !p.pinned).map(project)}
               {!q && all.every((p) => p.pinned) && (
@@ -220,13 +246,14 @@ export const Navigation = memo(function Navigation({
           </div>
         </>
       )}
-      <details open>
-        <summary>Recents</summary>
-        <TaskRows key={q} rows={matches} entry={entry} />
-        {!matches.length && !stale && <small>{q ? 'No matching tasks' : 'No recent tasks'}</small>}
+      <details key={'tasks:' + filter + (q ? ':search' : '')} open>
+        <summary>{filtered ? 'Filtered tasks' : 'Recents'}</summary>
+        <TaskRows key={q} rows={shown} entry={entry} />
+        {!shown.length && !stale && !loading && <small>{q ? 'No matching tasks' : emptyMessage[filter]}</small>}
       </details>
-      {!!previous.length && (
-        <details key={q} open={!!q}>
+      {filtered && <button className="more-tasks" onClick={() => setFilter('all')}>Clear filter</button>}
+      {!filtered && !!previous.length && (
+        <details key={'archive:' + q} open={!!q}>
           <summary>Archived · {previous.length}</summary>
           <TaskRows rows={previous} entry={entry} initiallyVisible={!!q} />
         </details>
@@ -366,5 +393,29 @@ export const Navigation = memo(function Navigation({
         </div>
       </dialog>
     </div>
+  );
+
+  return (
+    <>
+      {(filtered || active.length > 0 || attention.length > 0) && (
+        <fieldset className="task-filters" aria-label="Filter tasks">
+          <button
+            aria-pressed={filter === 'active'}
+            title="Show running, queued and stopping tasks"
+            onClick={() => setFilter(filter === 'active' ? 'all' : 'active')}
+          >
+            Active <span>{active.length}</span>
+          </button>
+          <button
+            aria-pressed={filter === 'attention'}
+            title="Show questions, approvals and blocked tasks"
+            onClick={() => setFilter(filter === 'attention' ? 'all' : 'attention')}
+          >
+            Needs you <span>{attention.length}</span>
+          </button>
+        </fieldset>
+      )}
+      {sessions}
+    </>
   );
 });

@@ -1,5 +1,6 @@
 import type { CodeActivity, CodeCapabilities, CodeSession, DelegationMode } from '@gaia-framework/code-preview-client';
 import type { AccessChoice } from '../components/repository/SessionAccess';
+import { isActiveTask } from './taskStatus.ts';
 
 type Destination = CodeCapabilities['targets'][number] | undefined;
 type Capabilities = CodeCapabilities | null | undefined;
@@ -48,7 +49,7 @@ export function latestActivity(selected: CodeSession | undefined, currentModel: 
 
 export function taskState(selected: CodeSession | undefined, caps: Capabilities, busy: boolean, attachmentCount: number) {
   const ready = selected?.state === 'review' && !busy;
-  const active = selected && ['running', 'queued', 'stopping'].includes(selected.state);
+  const active = isActiveTask(selected);
   const canSteer = !!(
     !attachmentCount &&
     caps?.steering &&

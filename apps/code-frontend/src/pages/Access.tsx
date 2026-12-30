@@ -191,6 +191,7 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
   }, []);
   const exchange = useCallback(
     async (value: string) => {
+      setError(false);
       setBusy(true);
       try {
         const result = await api.exchange(value);
@@ -323,12 +324,18 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
             id="pair"
             type="password"
             autoComplete="off"
+            readOnly={busy}
+            aria-invalid={error}
+            aria-describedby={error ? 'pair-error' : undefined}
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(false);
+            }}
           />
-          {error && <p role="alert">Pairing failed. Check the server and request a fresh code.</p>}
+          {error && <p role="alert" id="pair-error">Pairing failed. Check the server and request a fresh code.</p>}
           <button type="submit" disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>
-            Connect <FiChevronRight />
+            {busy ? 'Connecting…' : 'Connect'} <FiChevronRight />
           </button>
         </form>
       )}

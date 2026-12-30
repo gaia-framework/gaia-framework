@@ -26,7 +26,9 @@ export function TaskRows({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setCount(count + batch);
       },
-      { root: button.closest('.sessions'), rootMargin: '240px 0px' },
+      // In landscape the whole sidebar scrolls. Observing the expanding
+      // sessions list itself would load every batch without a single scroll.
+      { root: button.closest('aside'), rootMargin: '240px 0px' },
     );
     observer.observe(button);
     return () => observer.disconnect();

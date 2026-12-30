@@ -2,6 +2,10 @@ import type { CodeSession } from '@gaia-framework/code-preview-client';
 
 type State = CodeSession['state'];
 
+export function isActiveTask(task?: Pick<CodeSession, 'state'>): boolean {
+  return task?.state === 'running' || task?.state === 'queued' || task?.state === 'stopping';
+}
+
 export const taskLabels: Record<State, string> = {
   queued: 'Queued',
   running: 'Working',

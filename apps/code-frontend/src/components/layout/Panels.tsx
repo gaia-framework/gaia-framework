@@ -158,6 +158,15 @@ export function Tabs({
   const strip = useRef<HTMLFieldSetElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLFieldSetElement>(null);
+
+  function restoreTabFocus() {
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        current.current?.querySelector('button')?.focus({ preventScroll: true });
+      }
+    });
+  }
+
   useEffect(() => {
     setMenu(false);
   }, [pane]);
@@ -253,6 +262,7 @@ export function Tabs({
                     const keep = active.filter((t) => t !== p);
                     update(keep);
                     if (p === pane) inspect(keep[active.indexOf(p)] ?? keep.at(-1));
+                    restoreTabFocus();
                   }}
                 >
                   <FiX />
@@ -294,7 +304,14 @@ export function Tabs({
                   <span>{label(path)}</span>
                   {modified(item) && <i className="unsaved" />}
                 </button>
-                <button disabled={busy} title={'Close ' + path} onClick={() => files.close(item)}>
+                <button
+                  disabled={busy}
+                  title={'Close ' + path}
+                  onClick={() => {
+                    files.close(item);
+                    restoreTabFocus();
+                  }}
+                >
                   <FiX />
                 </button>
               </div>
