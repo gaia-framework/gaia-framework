@@ -26,6 +26,8 @@ export function isInitialAdoptionBase(base: string): boolean {
 }
 
 export const serviceDocuments = {
+  'code-worker': 'packages/backend-core/build/openapi/code-worker.json',
+  'code-tasks': 'packages/backend-core/build/openapi/code-tasks.json',
   openapi: 'packages/backend-core/build/openapi/openapi.json',
   'voice-media-worker': 'packages/backend-core/build/openapi/voice-media-worker.json',
   'worker-health': 'packages/backend-core/build/openapi/worker-health.json',
@@ -129,6 +131,8 @@ function compareServiceDocuments(
 }
 
 const newContractSources = {
+  'code-worker': ['packages/backend-core/src/infrastructure/code/openapi/CodeWorker.openapi.ts'],
+  'code-tasks': ['packages/backend-core/src/infrastructure/code/openapi/CodeTasks.openapi.ts'],
   'browser-startup': ['apps/workspace-executor/src/isolated/workload/browser/BrowserStartupPage.openapi.ts'],
   'cold-recovery-authority': [
     'packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator/authority/RecoveryColdMachineAuthority.openapi.ts',

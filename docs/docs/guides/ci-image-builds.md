@@ -6,12 +6,13 @@ Routine CI verifies the application images and Helm chart. The release workflow 
 
 ## Build graph
 
-The main `build` job starts alongside the SDK matrix. After both checks and release versioning succeed, each of the five groups runs on native Linux AMD64 and ARM64 runners.
+The main build, SDK matrix and Chrome bridge checks run in parallel. After those checks and release versioning succeed, each of the six groups runs on native Linux AMD64 and ARM64 runners.
 
 | Job | Images | Reason |
 | --- | --- | --- |
 | Backend | Base, backend, voice-media | One Buildx Bake solve provides the common base and backend application files. Validation-only runs use the tested Linux build from CI for backend and voice-media. Publishing runs compile once from source for both images. Each runtime image runs its production-artifact checks. |
 | Frontend | React frontend | Independent final image. |
+| Code frontend | GAIA Code workbench | Independent final image with the Code API proxy. |
 | Admin frontend | Admin frontend | Independent final image. |
 | Workspace | Headless workspace executor | Independent runtime and build. |
 | Workspace GUI | GUI workspace executor | Builds and validates the GUI runtime on a separate runner. |
@@ -25,7 +26,7 @@ or cancelled by this concurrency policy.
 
 Routine CI builds inside BuildKit without registry writes. The `build-images`
 job waits for the image groups and CLI validation. It checks receipts for
-all seven application images on each architecture before Helm validation.
+all eight application images on each architecture before Helm validation.
 
 When `PUBLISH_CONTAINERS` is enabled, the separate release workflow stages
 the application images and five runtimes by digest in GHCR. It tests each
@@ -45,7 +46,7 @@ release receipts after 14 days. Rerun all jobs if required receipts have expired
 BuildKit restores GitHub Actions cache v2 with a separate scope per image and architecture.
 A publishing run can refresh the full backend cache (`mode=max`). Routine
 validation skips that backend cache export. Base, voice-media, workspace and
-both frontend caches retain their existing export settings. Cache export is
+all three frontend caches retain their existing export settings. Cache export is
 best effort. Image validation runs even on a cache miss.
 
 On validation-only runs, the backend image job downloads the compiled outputs
@@ -63,7 +64,7 @@ still invalidate the applicable build/test steps. Frontend Yarn configuration
 retains environment placeholders; credentials come from BuildKit secret mounts,
 not rendered files exported with intermediate caches.
 
-CI builds all seven application images because their inputs overlap. A change to a shared package, lockfile or base image can affect several targets. Unchanged build layers can be reused subject to GitHub Actions cache limits and branch scope.
+CI builds all eight application images because their inputs overlap. A change to a shared package, lockfile or base image can affect several targets. Unchanged build layers can be reused subject to GitHub Actions cache limits and branch scope.
 
 ## Validation and measurement
 
@@ -101,11 +102,11 @@ including the distributed tests that cannot run inside an ordinary Docker build.
 An image build cannot bypass that job in CI. Standalone local `docker build`
 validates packaging; it is not a replacement for running the test suite.
 
-The backend, frontend and Admin validation jobs restrict build inputs to their
+The backend, frontend, Code and Admin validation jobs restrict build inputs to their
 owner, simulating a checkout with `umask 077`. The backend job also restricts the
 restored build artifact and builds the optional MCP gateway, which checks its
 entrypoint and imports its runtime as the Node user. The images set permissions
-on the public files their runtime users need. Both web images check their startup
+on the public files their runtime users need. All three web images check their startup
 script, templates, license and static assets as the Nginx user.
 
 Both backend and voice-media targets run

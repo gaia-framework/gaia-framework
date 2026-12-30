@@ -21,7 +21,9 @@ export const groqModelInfo: LLMInfo[] = [
   model('llama3-groq-70b-8192-tool-use-preview', 'Llama3 Groq 70B (Preview)', { maxContextLength: 8_192 }),
   model('llama3-groq-8b-8192-tool-use-preview', 'Llama3 Groq 8B (Preview)', { maxContextLength: 8_192 }),
   model('llama-3.1-405b-reasoning', 'Llama 3.1 405B (Reasoning)'),
-  model('llama-3.3-70b-versatile', 'Llama 3.3 70B (Versatile)', {
+  // Keep explicit selections on their original model even after it leaves the live catalog.
+  model('llama-3.3-70b-versatile', 'Llama 3.3 70B (Versatile, legacy)', {
+    deprecated: true,
     maxContextLength: 131_072,
     maxOutputTokens: 32_768,
   }),

@@ -18,6 +18,8 @@ const revision = execFileSync(resolveExecutable('GIT_BINARY', 'git'), ['rev-pars
 const services = [
   { name: 'openapi', directory: 'packages/backend-core', label: 'Backend API' },
   { name: 'voice-media-worker', directory: 'packages/backend-core', label: 'Voice media worker (internal)' },
+  { name: 'code-tasks', directory: 'packages/backend-core', label: 'GAIA Code tasks' },
+  { name: 'code-worker', directory: 'packages/backend-core', label: 'GAIA Code worker (internal)' },
   { name: 'worker-health', directory: 'packages/backend-core', label: 'Worker health (internal)' },
   { name: 'cold-recovery-authority', directory: 'packages/backend-core', label: 'Cold recovery authority (private)' },
   { name: 'cold-recovery-blob', directory: 'packages/backend-core', label: 'Cold recovery Blob proxy (private)' },

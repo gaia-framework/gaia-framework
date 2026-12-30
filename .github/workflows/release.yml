@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: platform-release-${{ github.event.pull_request.head.ref || inputs.container_tag }}
+  group: platform-release-${{ github.event.pull_request.number || inputs.container_tag }}
   cancel-in-progress: false
 
 jobs:

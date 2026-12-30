@@ -25,6 +25,8 @@ function lacksInputBudget<T>(adapter: RunContextAdapter<T>): boolean {
 
 /** Produces a candidate context. The execution session must persist it before using it. */
 export class RunContextManager {
+  constructor(private readonly onCompacting?: () => Promise<void>) {}
+
   async recover<T>(input: readonly T[], settings: RunContextSettings, adapter: RunContextAdapter<T>, signal?: AbortSignal): Promise<PreparedRunContext<T>> {
     if (settings.mode !== 'auto') throw new RunContextManagementError('input_too_large');
 
@@ -33,6 +35,7 @@ export class RunContextManager {
     const target = Math.floor(Math.min(budget.target / 2, count === undefined ? budget.target : count / 2));
 
     if (count === undefined && settings.unsupportedContent === 'compact_text' && adapter.compactUncountableContent) {
+      await this.onCompacting?.();
       const prepared = await this.providerOperation(() => adapter.compactUncountableContent!(input, { ...budget, target, trigger: 0 }, signal), signal);
 
       if (!prepared.compacted) throw new RunContextManagementError('input_too_large');
@@ -42,6 +45,7 @@ export class RunContextManager {
 
     if (count === undefined) throw new RunContextManagementError('input_too_large');
 
+    await this.onCompacting?.();
     const items = await this.providerOperation(() => adapter.compact(input, target, signal, budget.window), signal);
     const after = await this.providerOperation(() => adapter.countTokens(items, signal), signal);
 
@@ -127,6 +131,7 @@ export class RunContextManager {
   ): Promise<PreparedRunContext<T>> {
     let items: T[];
     try {
+      await this.onCompacting?.();
       items = await this.providerOperation(() => adapter.compact(structuredClone(input), budget.target, signal, budget.window), signal);
     } catch (error) {
       // Only skip a preflight refusal. Malformed tool batches and provider

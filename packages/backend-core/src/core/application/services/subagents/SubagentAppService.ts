@@ -2,6 +2,7 @@ import { PERSONAL_CONTEXT_SCOPE, sameContextScope, type ContextScope } from '../
 import { SubagentBudgetAdmissionSuspended, isSubagentBudgetStateError } from '../../../domain/errors/SubagentBudgetAdmissionSuspended.js';
 import type { TeamOperation } from '../../../domain/models/subagents/AgentTeam.js';
 import type { SubagentActivityReader } from './SubagentActivityReader.js';
+import { subagentPreview } from './SubagentPreview.js';
 import { SubagentProgressService } from './SubagentProgressService.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { inject, injectable, optional } from 'inversify';
@@ -428,12 +429,13 @@ export class SubagentAppService {
       this.activityReader?.read(worker, { limit: 1 }),
     ]);
     const assignment = this.assignmentText(firstPage.items[0]?.content);
-    const task = this.assignmentText((currentAdmission ?? firstPage.items[0])?.content)?.replace(/\s+/g, ' ').trim().slice(0, 240);
+    const currentTask = this.assignmentText((currentAdmission ?? firstPage.items[0])?.content);
+    const task = currentTask && subagentPreview(currentTask.replace(/\s+/g, ' ').trim());
 
     const reports = await this.progress?.list(worker.userId, worker.id, includeAssignment ? 64 : 1) ?? [];
     const report = reports.at(-1);
     const latestUpdate = report && (!activity?.latestUpdate || report.createdAt > activity.latestUpdate.at)
-      ? { text: report.message.slice(0, 240), at: report.createdAt } : activity?.latestUpdate;
+      ? { text: subagentPreview(report.message), at: report.createdAt } : activity?.latestUpdate;
     const configuration = currentAdmission?.configuration ?? worker.configuration;
 
     return {

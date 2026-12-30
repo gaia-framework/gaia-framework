@@ -8,7 +8,7 @@ export interface VoiceService {
   listOwnedVoices(userId: string): Promise<UserVoice[]>;
   cloningAvailability(provider?: string): Promise<VoiceCloningAvailability>;
   deleteVoice(userId: string, id: string): Promise<void>;
-  listVoices(userId: string): Promise<SpeechVoices>;
+  listVoices(userId: string, providers?: readonly string[]): Promise<SpeechVoices>;
   cloneVoice(
     userId: string,
     description: string,

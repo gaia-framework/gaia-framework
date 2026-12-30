@@ -3,14 +3,15 @@ name: Optional machine execution components
 on:
   workflow_dispatch:
   push:
-    branches: [main, develop, 'codex/**']
-    paths:
+    branches: [main, develop, 'feature/**', 'codex/**']
+    paths: &affected
       - '.github/workflows/machine-execution-components.yml'
       - 'apps/workspace-machine-agent/**'
       - 'apps/workspace-executor/**'
       - 'infra/azure/computers/*.py'
       - 'packages/workspace-machine-protocol/**'
       - 'packages/action-executor-core/**'
+      - 'packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator/**'
       - 'scripts/workspaces/machine-agent/**'
       - 'scripts/workspaces/recovery/**'
       - 'scripts/workspaces/vm/**'
@@ -19,6 +20,9 @@ on:
       - '.dockerignore'
       - '.yarnrc.yml'
       - '.yarn/releases/**'
+  pull_request:
+    branches: [develop, main, 'release/**', 'hotfix/**']
+    paths: *affected
 
 permissions:
   contents: read
@@ -36,6 +40,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the headless workspace
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -90,6 +96,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'
@@ -362,6 +370,8 @@ jobs:
       RECOVERY_OPERATOR: packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'

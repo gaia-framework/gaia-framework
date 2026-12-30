@@ -21,7 +21,13 @@ import type { SubagentCompletion } from '../../models/subagents/Subagent.js';
 import { isOperationCancelledError } from '../../errors/OperationCancelledError.js';
 import type { SubagentRunCoordinator } from '../../ports/services/runs/SubagentRunCoordinator.js';
 import { VOICE_ADMISSION_PROVIDER, type RunApprovalCheckpoint } from '../../models/runs/RunApproval.js';
-import { readSubagentCompletion, readSubagentJoinObservation, subagentJoinInputBoundary, SUBAGENT_COMPLETION_PROVIDER } from './SubagentJoinContinuation.js';
+import {
+  readSubagentCompletion,
+  readSubagentJoinObservation,
+  subagentJoinInputBoundary,
+  SUBAGENT_COMPLETION_PROVIDER,
+  teamDecisionNotice,
+} from './SubagentJoinContinuation.js';
 import type { VoiceRunGuard } from '../../ports/services/runs/VoiceRunGuard.js';
 import { mergeToolInvocationContent } from '../../models/tools/ToolInvocationStatusPolicy.js';
 import { toToolInvocationContentItem } from '../../models/tools/ToolInvocation.js';
@@ -469,7 +475,12 @@ export class NativeRunEngine implements RunEngine {
         refreshed = await restoreMemoryRange(this.memory,input.memoryContextRange,refreshed,input.userId,input.contextScope,
           !!executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation);
       }
-      const instructions = joinObservation ? `${refreshed}\n\n${joinObservation}` : refreshed;
+      let instructions = refreshed;
+      if (executionRequest.teamDecision) {
+        instructions = [refreshed, joinObservation, teamDecisionNotice].filter(Boolean).join('\n\n');
+      } else if (joinObservation) {
+        instructions += '\n\n' + joinObservation;
+      }
 
       if (recoveringVoiceRun)
         await this.assertVoiceRunCanRestart(input, !!executionRequest.approvalResumeCheckpoint);
@@ -2024,9 +2035,23 @@ export class NativeRunEngine implements RunEngine {
     await this.reconcileWorkspaceActions(input, signal);
     await this.assertNoUncertainActions(input);
 
+    const coding = input.tools?.some((tool) => tool.name === 'gaiaCodeRepository');
     return this.executionSessions.create({
       authority: { runId: input.runId, ownerId: input.executionControl.ownerId },
       userId: input.userId, settings: input.execution, signal,
+      ...(coding && input.conversationId ? { steeringConversation: input.conversationId } : {}),
+      onContextUsage: coding || input.subagentBudget ? async (usage) => {
+        const payload = { event: 'run.context.usage', usage };
+        await this.appendAndPublish(await this.createSequencedExecutionEvent(input.runId, payload));
+      } : undefined,
+      onCompaction: coding || input.subagentBudget
+        ? async (state) => {
+            const event = await this.createSequencedExecutionEvent(input.runId, {
+              event: 'run.context.' + state,
+            });
+            await this.appendAndPublish(event);
+          }
+        : undefined,
     });
   }
 
@@ -2082,7 +2107,10 @@ export class NativeRunEngine implements RunEngine {
     assistantContentPrefix: ContentItem[],
     sealed?: SubagentCompletion,
   ): Promise<Pick<LLMExecutionRequest, "messages" | "approvalResumeCheckpoint" | "assistantContentPrefix"> & {
-    subagentJoinObservation?: string; hasDurableContinuation: boolean; inputBoundary?: RunExecutionInputBoundary;
+    subagentJoinObservation?: string;
+    teamDecision?: boolean;
+    hasDurableContinuation: boolean;
+    inputBoundary?: RunExecutionInputBoundary;
   }> {
     if (sealed) return { messages: [], approvalResumeCheckpoint: null, assistantContentPrefix, hasDurableContinuation: true };
     const messages = await Promise.all(input.trimmedMessageHistory.map(async (message) => ({
@@ -2129,6 +2157,7 @@ export class NativeRunEngine implements RunEngine {
         messages,
         approvalResumeCheckpoint: null,
         assistantContentPrefix,
+        teamDecision: !!input.agentTeam && completionJoin.childRunIds.length === 0,
         hasDurableContinuation: true,
         inputBoundary
       };
@@ -2154,6 +2183,7 @@ export class NativeRunEngine implements RunEngine {
       approvalResumeCheckpoint,
       assistantContentPrefix,
       subagentJoinObservation,
+      teamDecision: !!input.agentTeam && join?.childRunIds.length === 0,
       inputBoundary,
       hasDurableContinuation: !!approvalResumeCheckpoint,
     };

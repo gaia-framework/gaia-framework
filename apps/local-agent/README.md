@@ -1,6 +1,17 @@
 # GAIA Local Agent App
 
+To use existing tabs in GAIA Code, [install from the Chrome Web Store](docs/chrome.md#install-from-the-chrome-web-store) or [load the extension from source](docs/chrome.md#install-a-development-build). Both paths use a [native bridge](docs/chrome.md#configure-the-server-and-desktop) on the computer running Chrome. A [private task browser](../code-frontend/docs/task-browser.md#pick-a-destination) works without this extension.
+
 This private workspace builds the standalone host for the shared [local-agent runtime](../../packages/local-agent). Use it on the machine you intend GAIA to operate. The [Windows app](https://github.com/gaia-framework/gaia-windows) can supervise its packaged executable. Use the published `@gaia-framework/local-agent` library when writing your own host, or the user CLI’s `gaia agent start` command for an interactive session. See [local agent setup and session management](../../docs/docs/using-gaia/local-agent.mdx).
+
+## Desktop installation
+
+- [Windows MSI](installers/windows/README.md) covers packaging and installer checks.
+- [macOS package](installers/macos/README.md) covers the installer and disposable Mac rehearsal.
+- [Linux packages](installers/linux/README.md) covers DEB, RPM, Alpine APK and the optional systemd user service.
+- [Windows and macOS updates](installers/UPDATE.md) describes verification and rollback.
+
+## Running from source
 
 From the repository root, build the runtime dependencies and start the host with an existing session:
 
@@ -44,13 +55,29 @@ Outputs:
 - Windows: `apps/local-agent/dist/sea/gaia-local-agent.exe`
 - macOS/Linux: `apps/local-agent/dist/sea/gaia-local-agent`
 
+For side-by-side builds, append `--output-dir <absolute-path>` to the command.
+Choose a fresh directory under `apps/local-agent/dist/`, the repository's
+`artifacts/` directory, or the system temporary directory (including `/tmp` on
+macOS). Use an absolute local path without `.` or `..` components. The parent
+must already exist and resolve inside an approved staging directory.
+
+For an external release drive, set `GAIA_SEA_OUTPUT_ROOT` in the trusted build
+environment to an existing, dedicated staging directory. For example, set it
+to `D:\Releases\GAIA` on Windows or `/srv/releases/gaia` on Linux. Pass a fresh
+child path under that directory to `--output-dir`. A filesystem root cannot
+authorize a whole drive.
+
+The build refuses to reuse a custom directory, so rebuilding cannot replace a
+signed binary there. The default build refreshes only generated SEA files
+in `dist/sea`. Keep signed releases elsewhere.
+
 The executable is a packaging artifact for desktop installers and service hosts. It should not replace the normal TypeScript build or workspace package flow.
 
 ## How `scripts/build-sea.ts` Works
 
 The SEA builder performs these packaging steps:
 
-1. Bundle `src/index.ts` with `esbuild` into `dist/sea/local-agent.bundle.cjs`.
+1. Bundle `src/index.ts` with `esbuild` into `local-agent.bundle.cjs` in a private staging directory.
 2. Check whether the active Node runtime supports `node --build-sea`.
 3. If `--build-sea` is available, ask Node to generate the executable directly.
 4. If `--build-sea` is not available, use the Node 24 compatible fallback:
@@ -58,7 +85,8 @@ The SEA builder performs these packaging steps:
    - copy the current Node executable
    - best-effort remove the copied binary signature with `signtool` or `codesign`
    - inject the blob with `postject`
-5. Leave final signing to release CI before bundling the executable with a desktop installer.
+5. Copy the generated files to the output directory and remove the temporary staging directory.
+6. Leave final signing to release CI before bundling the executable with a desktop installer.
 
 The script uses erasable TypeScript and runs directly under Node 24 with ESM imports and top-level `await`, without a separate compilation step.
 
@@ -105,3 +133,14 @@ packaging or injecting a binary:
 ```sh
 yarn node node_modules/typescript/bin/tsc -p apps/local-agent/scripts/tsconfig.json
 ```
+
+
+### Optional Code debugger
+
+Use `--allow-debug` only when creating a grant for an approved repository.
+Set `interactive` and `shell` on the matching Code target. Install Docker
+and the [selected adapter images](../workspace-executor/docker/debug/README.md)
+on this machine. Restart the Agent with the image IDs in its environment.
+The debugger runs in a temporary copy of the signed worktree. It cannot
+open a general host shell. `--deny-shell` disables both checks and debugging.
+To remove access, revoke the grant and issue a new one without the flag.

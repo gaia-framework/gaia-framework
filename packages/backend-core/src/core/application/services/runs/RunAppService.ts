@@ -18,6 +18,8 @@ export interface RunAppService {
   createWorkflowRun(dto: CreateRunRequestDto, identity: WorkflowRunIdentity): ReturnType<RunAppService['createRun']>;
   getRunToolResult?(runId: string, userId: string, checkpointId: string, providerCallId: string): Promise<RunToolCallExecutionResult | null>;
   getRunExecutionStatus?(runId: string, userId: string): Promise<RunExecutionStatusDto | null>;
+  /** Internal Code journal reconciliation. Separate from the public execution status. */
+  getRunSteeringSequence?(runId: string, userId: string, conversationId: string): Promise<number | null>;
   resumeInterruptedRun?(runId: string, userId: string): Promise<void>;
   extendExecutionPolicy?(runId: string, userId: string, extension: RunExecutionPolicyExtension): Promise<RunExecutionPolicyRevision>;
   extendSharedBudget?(runId: string, userId: string, extension: Omit<ExtendSubagentBudgetInput, 'now'>): Promise<SubagentExecutionBudget>;

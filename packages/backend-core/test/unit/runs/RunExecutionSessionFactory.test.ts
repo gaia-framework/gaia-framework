@@ -67,6 +67,60 @@ function fixture(mediaArchive?: ConstructorParameters<typeof RunExecutionSession
 }
 
 describe('Durable working context', () => {
+  it('reports the post-compaction input once, separate from cumulative usage, or clears it', async () => {
+    const f = fixture();
+    const reports: unknown[] = [];
+    const session = await f.factory.create({
+      ...input,
+      settings: resolveRunExecutionSettings(undefined),
+      onContextUsage: async (snapshot) => { reports.push(snapshot); },
+    });
+    const reduced = await session.prepareRequest(binding, Array(8).fill('message'), {
+      ...f.adapter, countAccuracy: 'measured',
+    });
+    const expected = { inputTokens: 20, windowTokens: 100, reservedOutputTokens: 10, usableTokens: 90 };
+    assert.deepEqual(reports, [{ ...expected, accuracy: 'measured' }]);
+    await session.prepareRequest(binding, reduced, f.adapter);
+    assert.deepEqual(reports.at(-1), { ...expected, accuracy: 'estimated' });
+    await session.prepareRequest(binding, reduced);
+    assert.equal(reports.at(-1), null);
+  });
+
+  it('signals automatic compaction only across a real reduction and confirmed context save', async () => {
+    const f = fixture();
+    const events: string[] = [];
+    const session = await f.factory.create({
+      ...input,
+      settings: resolveRunExecutionSettings(undefined),
+      onCompaction: async (state) => {
+        events.push(state);
+        if (state === 'compacted') events.push('saved:' + f.state().compactions);
+      },
+    });
+    const history = Array.from({ length: 8 }, (_, i) => 'message-' + i);
+    const compact = async () => {
+      events.push('provider');
+      return f.adapter.compact();
+    };
+    const reduced = await session.prepareRequest(binding, history, { ...f.adapter, compact });
+    assert.deepEqual(events, ['compacting', 'provider', 'compacted', 'saved:1']);
+    events.length = 0;
+    await session.prepareRequest(binding, reduced, f.adapter);
+    assert.deepEqual(events, []);
+  });
+
+  it('keeps the saved context when a progress subscriber is unavailable', async () => {
+    const f = fixture();
+    const session = await f.factory.create({
+      ...input,
+      settings: resolveRunExecutionSettings(undefined),
+      onCompaction: async () => { throw new Error('offline'); },
+    });
+    const history = Array.from({ length: 8 }, (_, i) => 'message-' + i);
+    assert.deepEqual(await session.prepareRequest(binding, history, f.adapter), await f.adapter.compact());
+    assert.equal(f.state().compactions, 1);
+  });
+
   const reservations: Record<string, number> = { 'output fills window': 100, 'one input token': 99 };
   for (const capability of ['no adapter', 'no window', 'output fills window', 'one input token', 'uncountable media']) {
     it('keeps estimated input through restart for automatic Runs with ' + capability, async () => {

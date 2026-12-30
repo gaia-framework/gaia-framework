@@ -54,6 +54,7 @@ export interface PortableContextCodec<T> {
 }
 
 export interface PortableContextOperations<T> {
+  readonly countAccuracy?: 'estimated' | 'measured';
   readonly mediaRetrievalAvailable?: boolean;
   countTokens(items: readonly T[], signal?: AbortSignal): Promise<number>;
   /** A shorter summary must not increase the provider's input ceiling. */
@@ -71,6 +72,7 @@ const MIN_SUMMARY_TOKENS = 128;
 
 /** Provider-native messages stay intact in the retained suffix, including signed blocks. */
 export class PortableContextAdapter<T> implements RunContextAdapter<T> {
+  get countAccuracy() { return this.operations.countAccuracy ?? 'estimated'; }
   get toolResults() { return this.codec.toolResults; }
   get mediaContext() {
     return this.codec.media ? { retirementAllowed: this.operations.mediaRetrievalAvailable === true, codec: this.codec.media, partition: (items: readonly T[]) => this.codec.partition(items) } : undefined;

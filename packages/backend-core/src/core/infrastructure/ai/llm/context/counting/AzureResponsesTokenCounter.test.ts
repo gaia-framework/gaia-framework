@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import { encoding_for_model } from 'tiktoken';
 import { createAzureResponsesTokenCounter } from './AzureResponsesTokenCounter.js';
 import { estimateResponsesRequestTokens } from './ResponsesContextTokenEstimator.js';
@@ -23,6 +24,61 @@ describe('Azure Responses token counting', () => {
       return 1234;
     });
     assert.equal(count, 1234);
+  });
+
+  it('repeats only a dropped count with the same request and cancellation signal', async () => {
+    const signal = new AbortController().signal;
+    const counter = createAzureResponsesTokenCounter('gpt-6.2-sol');
+    let calls = 0;
+    const count = await counter(request, signal, async (body, passedSignal) => {
+      assert.equal(body, request);
+      assert.equal(passedSignal, signal);
+      if (++calls === 1) throw new APIConnectionError({ cause: new TypeError('fetch failed') });
+      return 42;
+    });
+    assert.equal(calls, 2);
+    assert.equal(count, 42);
+  });
+
+  it('estimates only after the retry explicitly reports unsupported counting', async () => {
+    const counter = createAzureResponsesTokenCounter('gpt-6.2-sol');
+    let calls = 0;
+    const count = async () => {
+      if (++calls === 1) throw new APIConnectionTimeoutError();
+      return unsupported();
+    };
+    const estimate = estimateResponsesRequestTokens(request);
+    assert.equal(await counter(request, undefined, count), estimate);
+    assert.equal(await counter(request, undefined, count), estimate);
+    assert.equal(calls, 2);
+  });
+
+  it('propagates a second connection failure without disabling later native counts', async () => {
+    const counter = createAzureResponsesTokenCounter('gpt-6.2-sol');
+    const failure = new APIConnectionTimeoutError();
+    let calls = 0;
+    await assert.rejects(async () => counter(request, undefined, async () => {
+      calls++;
+      throw failure;
+    }), failure);
+    assert.equal(calls, 2);
+    assert.equal(await counter(request, undefined, async () => 19), 19);
+  });
+
+  it('does not repeat an aborted count or a request cancelled during a connection failure', async () => {
+    const counter = createAzureResponsesTokenCounter('gpt-6.2-sol');
+    const controller = new AbortController();
+    let calls = 0;
+    await assert.rejects(async () => counter(request, undefined, async () => {
+      calls++;
+      throw new APIUserAbortError();
+    }), APIUserAbortError);
+    await assert.rejects(async () => counter(request, controller.signal, async () => {
+      calls++;
+      controller.abort();
+      throw new APIConnectionError({});
+    }), { name: 'AbortError' });
+    assert.equal(calls, 2);
   });
 
   it('uses the known base model encoding, including Unicode, tools, schemas and literal special-token text', async () => {
@@ -64,7 +120,9 @@ describe('Azure Responses token counting', () => {
     it(`propagates non-capability HTTP ${status} without poisoning later counts`, async () => {
       const error = Object.assign(new Error('Invalid request or unavailable service'), { status });
       const counter = createAzureResponsesTokenCounter('gpt-4.1');
-      await assert.rejects(async () => counter(request, undefined, async () => { throw error; }), error);
+      let calls = 0;
+      await assert.rejects(async () => counter(request, undefined, async () => { calls++; throw error; }), error);
+      assert.equal(calls, 1);
       assert.equal(await counter(request, undefined, async () => 17), 17);
     });
   }

@@ -48,6 +48,10 @@ limactl shell --workdir /tmp gaia-desktop
 
 ## Create the VM on a Windows x64 host
 
+These steps use Hyper-V Manager. If you run a custom QEMU launcher with `-accel whpx` or `accel=whpx`, [check the guest before enrollment](#check-a-custom-qemu-whpx-guest) instead of changing Windows security settings.
+
+For a new Windows Computer, prefer **native Generation 2 Hyper-V**. On a CET-capable host, a disposable Ubuntu 24.04 guest with Secure Boot on and processor compatibility mode off ran a protected thread without the CPU state warning seen under QEMU. Check [the actual guest and process](#verify-shadow-stacks-after-a-change) on your hardware. An offline test can verify local process protection and service startup. A networked workspace still needs a desktop and storage check.
+
 1. On a Windows edition with Hyper-V enabled, open Hyper-V Manager and choose **New → Virtual Machine**. Select **Generation 2**, allocate 9 GiB of memory and create a 50 GiB OS VHDX. Before starting, open **Settings → Processor** and set the virtual processor count (6 in this example). Select a virtual switch that gives the guest outbound access to GAIA and the image sources. [Install Hyper-V](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/install-hyper-v)
 2. Attach the Ubuntu Server 24.04 LTS **amd64** ISO. For Secure Boot, select the **Microsoft UEFI Certificate Authority** template. Install Ubuntu on the OS disk. [Create a Hyper-V virtual machine](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/get-started/create-a-virtual-machine-in-hyper-v)
 3. Shut down the new guest, attach a separate new DATA VHDX on its SCSI controller, and start Ubuntu. Use `lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID,MOUNTPOINTS` to identify the added disk. Partition and format **only that blank disk** as ext4. Mount it at `/srv/gaia-data` by filesystem UUID in `/etc/fstab`, then verify the mount after a reboot. If attaching an existing DATA disk, use its existing UUID and preserve its contents.
@@ -67,8 +71,12 @@ findmnt --mountpoint /srv/gaia-data --output TARGET,SOURCE,FSTYPE,UUID
 
 Use the same GAIA release or exact Git commit as the backend. Clone or copy that checkout into the guest. Run the following in a root shell from the checkout root on Ubuntu. Install rootful Docker, Buildx and Compose v2 from your Ubuntu package source. These commands build one native platform at a time. Run them in each target guest when offering both architectures.
 
+The first check skips guests outside the known QEMU WHPX configuration. If it stops the build, [review the guest's CPU state](#check-a-custom-qemu-whpx-guest) before continuing.
+
 ```bash
 set -eu
+bash scripts/workspaces/vm/qualification/check-whpx-guest.sh --if-applicable
+
 apt-get update
 apt-get install -y docker.io docker-buildx docker-compose-v2 jq
 systemctl enable --now docker
@@ -168,6 +176,61 @@ docker compose -f "$compose_file" run --no-deps --rm --pull never agent --check
 | Agent keeps reconnecting | Check the agent logs, DNS, route, certificate chain and WebSocket upgrade for the exact management audience. Verify that gateway and agent were built from the same release. Preserve the existing enrollment and DATA disk while diagnosing the connection. |
 | Computer connects but the desktop is unavailable | Verify the workspace is running with a GUI profile, the supervisor can reach the configured runner callback, and the viewer is signed in as the owner. For missing WebRTC frames, check the [media diagnostics](./azure/personal-computers.md#diagnose-a-webrtc-viewer-with-no-frames). |
 
+### Check a custom QEMU WHPX guest
+
+Use this check **only** for an x86-64 Linux guest started with [QEMU's Windows Hypervisor Platform accelerator](https://www.qemu.org/docs/master/system/whpx.html). The standard Hyper-V Manager setup above needs no change. The check reads the current boot inside the guest, outside Docker. It makes no configuration changes.
+
+The build instructions check for the observed combination of x86-64, QEMU firmware vendor and Microsoft hypervisor. To check before enrollment or after changing QEMU, the virtual CPU or the kernel, run this from the framework checkout in the guest with access to the kernel journal.
+
+```bash
+bash scripts/workspaces/vm/qualification/check-whpx-guest.sh
+```
+
+If the build skipped the check because your guest uses custom vendor identifiers, first confirm on the host that QEMU is running with WHPX. Then append `--confirmed-whpx` to the command above to check the x86-64 guest's kernel directly.
+
+| Exit code | Next step |
+| --- | --- |
+| 0 | No matching conflict was found. Shadow stacks may still be unavailable. Verify the protection separately if you require it. |
+| 1 | Pause enrollment. Linux reported inconsistent CPU state or a boot warning. Check the virtual CPU configuration and retest on a disposable guest. |
+| 2 | The guest is outside the check's scope or evidence is incomplete. Confirm the launcher and kernel journal access. |
+
+On Ubuntu 24.04 with kernel `6.8.0-147-generic` and QEMU 11.1.0, Linux advertised `user_shstk` without the corresponding user CET register state. A firmware metadata refresh triggered a PID 1 crash even with Docker stopped. A failed refresh on its own is insufficient evidence. Check the guest's serial log or the previous boot's kernel journal for `systemd[1]` faults with error `44` or `46` and `Attempted to kill init! exitcode=0x0000008b`. A panic can prevent the last messages from reaching the journal.
+
+Prefer a virtual CPU and kernel combination that supports the protection without boot warnings. If you reproduce this failure and accept the tradeoff, test the Linux parameter [`nousershstk`](https://docs.kernel.org/arch/x86/shstk.html) **only on the affected guest**. It disables userspace shadow stacks throughout that guest. For direct kernel boot, append the parameter to the existing `-append` string, preserving the disk, root and console settings. Keep the firmware refresh timer enabled.
+
+#### Verify shadow stacks after a change
+
+[QEMU 11.2 changed how WHPX reports CET](https://github.com/qemu/qemu/commit/632b0c71d358b64139af06676a2d279a6ad0cbdd). On the same Ubuntu guest kernel, the `qemu64` model booted without the workaround but offered no shadow stacks. The `host` model allowed a test process to enable them, yet Linux warned about `misordered xstate`. A successful refresh alone cannot establish that the protection works correctly.
+
+In a controlled comparison, passing through the WHPX XSAVE component flags (ECX from CPUID leaf `0xD`, subleaf `0xB` for user CET state) let Linux identify the supervisor-managed state correctly. The original and modified builds both ran the refresh service, but only the modified build passed the boot check. This was an experimental source build. Use a supported hypervisor and verify its behavior before deployment.
+
+On a disposable guest, run an application that opts into shadow stacks. Use the application thread's numeric ID in place of `1234`. Read the journal with sufficient permissions.
+
+```bash
+tid=1234
+grep -m1 -ow user_shstk /proc/cpuinfo
+grep '^x86_Thread_features:' "/proc/$tid/status"
+journalctl -k -b --no-pager --output=cat --grep='^x86/fpu:'
+systemctl list-timers fwupd-refresh.timer --no-pager
+journalctl -b -u fwupd-refresh.service --no-pager
+```
+
+Look for `user_shstk`, an active `shstk` entry on that thread and a boot log with user CET state (bit 11 of the enabled xstate mask) and no `misordered xstate` warning. An empty thread line says only that this thread has no active features. Missing boot records leave the result inconclusive. Exercise desktop input through a scheduled refresh and check the kernel log again. [Linux per-process status](https://docs.kernel.org/arch/x86/shstk.html#proc-status)
+
+For an enrolled Computer, [drain and restart the same guest](#restart-the-same-guest) with both disks and its original identity. Rerun the check, confirm the timer runs without new kernel faults, then [verify desktop input and handback](#verify-the-owners-desktop-and-files). After a kernel or hypervisor update, test a disposable guest without the parameter before removing it from the enrolled guest.
+
+Moving from QEMU to Hyper-V requires a separate migration. Before converting any disk, shut down the source and back up both disks and their backing files. Keep the original guest available for rollback. Verify firmware boot compatibility, the DATA filesystem UUID, the machine identity and network isolation on the destination. Never start two guests with the same enrolled identity. A freshly enrolled Computer has separate storage and will not inherit the old workspaces automatically.
+
+## Start the Windows guest automatically
+
+If this Computer should come up after every Windows restart, open **Hyper-V Manager → Settings** for the enrolled VM. In **Automatic Start Action**, select **Always start this virtual machine automatically** and set a startup delay, for example 30 seconds. In **Automatic Stop Action**, select **Shut down the guest operating system**. Confirm that guest shutdown integration works before relying on it. To start only when the guest was running before shutdown, choose the conditional start option. [Hyper-V startup options](https://learn.microsoft.com/en-us/powershell/module/hyper-v/set-vm)
+
+Starting a VM and starting the GAIA services are separate steps.
+
+1. In Ubuntu, use the same DATA mount, image and identity checks as [a manual restart](#restart-the-same-guest). Only start the existing Compose service after those checks pass. Do not run enrollment on boot.
+2. If the API or a private relay depends on a signed-in Windows user, arrange for those services to start at sign-in. Wait for Docker Desktop if required. Reuse healthy processes and stop on an unexpected port owner or missing configuration.
+3. Test the guest starting before the API. Confirm that the same agent reconnects when the API returns, that an owner stop stays in effect and that retained files still match. Run a desktop task and check input and handback.
+
 ## Restart the same guest
 
 Compose uses `restart: "no"` for the agent. Drain the Computer and settle active work before shutting down its VM. On the Mac, stop or start the existing VM with `limactl stop gaia-desktop` or `limactl start gaia-desktop`. On Windows, shut down Ubuntu and use **Start** on the same Hyper-V VM. Keep both disks attached.
@@ -191,5 +254,7 @@ docker compose -f "$compose_file" logs --tail 20 agent
 ## Verify the owner's desktop and files
 
 In the web client, enable the workspace GUI functions you intend to use under **Settings → Tools**. The model needs `workspace_gui_run_start` for an explicit GUI launch. Leave the GUI workspace running while the owner opens **Computers → Details and workspaces → Open desktop**.
+
+For a repeatable test, have the Run use `workspace_write_file` with the exact path `review.html` in a fresh workspace. Open `file:///workspace/review.html` in Firefox. The relative path `workspace/review.html` creates a nested directory. After the page loads, have the Run call `workspace_gui_wait` with `until="run_control"` and `ms=210000`. Take control and hand it back during that interval. Check that the wait returned `run_control` before finishing the workspace. A timeout alone does not verify a handback.
 
 Select this Computer in a chat and start a GUI workspace. Open **Desktop**, take control, click and type in Firefox, and return control to the Run. If your deployment offers both HTTPS and LiveKit, repeat on each transport. Have the Run write a known file under `/workspace` and report its SHA-256. Finish with files retained, reopen the same workspace from the conversation and compare the hash. To stop the self-managed VM, drain active workspaces first and preserve both virtual disks. [Use your personal Computer](../using-gaia/personal-computer.md)

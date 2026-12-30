@@ -1,0 +1,30 @@
+import type { CodeSession } from '@gaia-framework/code-preview-client';
+
+type State = CodeSession['state'];
+
+export const taskLabels: Record<State, string> = {
+  queued: 'Queued',
+  running: 'Working',
+  stopping: 'Stopping…',
+  review: 'Review changes',
+  blocked: 'Needs attention',
+  failed: 'Task failed',
+  stopped: 'Task stopped',
+};
+
+export function emptyChanges(state: State, hasSnapshot: boolean): string {
+  if (hasSnapshot || state === 'review') return 'No changes in this view.';
+
+  switch (state) {
+    case 'failed':
+      return 'Task failed before a snapshot was available. Check the conversation for details.';
+    case 'stopped':
+      return 'This task stopped without a review snapshot.';
+    case 'blocked':
+      return 'This task needs attention. Check the conversation to continue.';
+    case 'stopping':
+      return 'Stopping the task…';
+    default:
+      return 'Waiting for a review snapshot…';
+  }
+}

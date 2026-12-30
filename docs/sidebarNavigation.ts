@@ -151,6 +151,7 @@ const readingOrderCategories = new Set([
   'Authentication & Accounts',
   'Execution & Conversations',
   'MQTT',
+  'GAIA Code',
 ]);
 
 function groupTopics(category: Category): Sidebar {

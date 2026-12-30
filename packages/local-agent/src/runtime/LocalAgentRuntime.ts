@@ -1,3 +1,4 @@
+import {codeActions} from "../code/Action.js";
 import path from "node:path";
 import os from "node:os";
 import { randomInt, randomUUID } from "node:crypto";
@@ -115,11 +116,21 @@ export async function verifyLocalAgentSession(options: {
   apiAccessKey?: string;
   deviceKey?: string;
 }): Promise<string> {
+  return (await requestSocketCredential(options)).access_token;
+}
+
+async function requestSocketCredential(options: {
+  getApiAccessKey?: () => Promise<string>;
+  backendApiUrl: string;
+  sessionId: string;
+  apiAccessKey?: string;
+  deviceKey?: string;
+}, signal?: AbortSignal): Promise<VerifySessionResponse> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
 
-  const accessKey = options.deviceKey ?? options.apiAccessKey;
+  const accessKey = options.deviceKey ?? (options.getApiAccessKey ? await options.getApiAccessKey() : options.apiAccessKey);
   if (accessKey) {
     headers.Authorization = `Bearer ${accessKey}`;
   }
@@ -130,6 +141,7 @@ export async function verifyLocalAgentSession(options: {
       method: "POST",
       headers,
       body: JSON.stringify({ sessionId: options.sessionId }),
+      redirect: "error", signal,
     });
   } catch (error: any) {
     throw new LocalAgentRuntimeError(
@@ -157,7 +169,7 @@ export async function verifyLocalAgentSession(options: {
     );
   }
 
-  return data.access_token;
+  return data;
 }
 
 function createRealtimeMediaRelease(
@@ -180,13 +192,13 @@ async function prepareRuntimeCapabilities(
   permissions: Required<ActionPermissions>,
   logger: LocalAgentLogger,
 ) {
-  const core = registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
+  const core = options.codeConfig ? codeActions(options.codeConfig,permissions) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
   const displayBackend = await resolveDisplayBackend({
     env: options.displayBackend
       ? { ...process.env, GAIA_DISPLAY_BACKEND: options.displayBackend }
       : process.env,
   });
-  const supportedActions = options.supportedActions
+  const supportedActions = options.codeConfig ? ["local_agent_code_workspace"] : options.supportedActions
     ?? listRuntimeSupportedActions(core, displayBackend.supportedActions);
   const actionDescriptors = listRuntimeActionDescriptors(
     options.actionDescriptors ?? listActionDescriptors(core),
@@ -228,9 +240,9 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
   const rootDir = allowedRoots[0] === "*" ? workingDirectory : allowedRoots[0];
 
   emitLifecycle("verifying_session", "normal", "info", "Verifying local-agent session.");
-  let token: string;
+  let credential: VerifySessionResponse;
   try {
-    token = await verifyLocalAgentSession(options);
+    credential = await requestSocketCredential(options);
   } catch (error: any) {
     emitLifecycle("error", getRuntimeErrorReason(error), getRuntimeErrorSeverity(error), getSafeErrorMessage(error), getRuntimeErrorDetails(error));
     throw error;
@@ -263,7 +275,7 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
   emitLifecycle("connecting", "normal", "info", "Connecting local-agent WebSocket.");
   const socket = new WebSocketCtor(wsUrl, undefined, {
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${credential.access_token}`,
     },
   });
   const artifactControlHandlers: Array<(message: DeviceArtifactControlMessage) => void> = [];
@@ -433,6 +445,39 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
     }
   };
 
+  // Keep the connection, in-flight commands and device registration intact across bearer rotation.
+  const renewal = new AbortController();
+  let renewalTimer: ReturnType<typeof setTimeout> | undefined;
+  let awaitingRenewal = false;
+  function planRenewal() {
+    const seconds = credential.expires_in;
+    if (!credential.socket_renewal || !seconds || !Number.isFinite(seconds) || seconds < 1) return;
+    renewalTimer = setTimeout(() => void renew(), seconds * 700);
+  }
+  async function renew() {
+    if (renewal.signal.aborted || socket.readyState !== WebSocketCtor.OPEN) return;
+    try {
+      const next = await requestSocketCredential(options, AbortSignal.any([renewal.signal, AbortSignal.timeout(12_000)]));
+      if (renewal.signal.aborted || socket.readyState !== WebSocketCtor.OPEN) return;
+      credential = next;
+      awaitingRenewal = true;
+      socket.send(JSON.stringify({ type: "local_agent_auth_renew", token: next.access_token }));
+      renewalTimer = setTimeout(() => {
+        if (awaitingRenewal && socket.readyState === WebSocketCtor.OPEN) socket.close(4001, "Renewal timeout");
+      }, 12_000);
+    } catch (error) {
+      if (renewal.signal.aborted) return;
+      const reason = getRuntimeErrorReason(error);
+      if (reason === "auth_failed" || reason === "session_expired") {
+        emitLifecycle("error", reason, "warn", "Local agent access needs reauthorization.");
+        socket.close(4003, "Authorization ended");
+      } else {
+        emitLifecycle("error", reason, "warn", "Unable to renew socket credential. Retrying.");
+        renewalTimer = setTimeout(() => void renew(), 10_000);
+      }
+    }
+  }
+
   const handleSocketError = (error: Error) => {
     stopHeartbeat();
     logger.error(`Local agent WebSocket error: ${error.message}`);
@@ -488,6 +533,7 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
       socket.send(JSON.stringify({ type: "local_agent_hello", payload: hello }));
       emitLifecycle("connected", "normal", "info", "Local agent WebSocket connected.");
       startHeartbeat();
+      planRenewal();
       logger.info(`Local agent connected for session ${options.sessionId} with working directory ${workingDirectory}`);
       resolve();
     });
@@ -513,6 +559,15 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
       return;
     }
 
+    if (parsedMessage?.type === "local_agent_auth_renewed") {
+      if (awaitingRenewal && !renewal.signal.aborted) {
+        clearTimeout(renewalTimer);
+        awaitingRenewal = false;
+        logger.info("Local agent WebSocket credential renewed.");
+        planRenewal();
+      }
+      return;
+    }
     if (!isActionMessage(parsedMessage)) {
       if (parsedMessage?.type === "local_agent_device_registered") {
         const deviceId = parsedMessage?.payload?.deviceId;
@@ -639,6 +694,8 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
   });
 
   socket.on("close", (code, reason) => {
+    renewal.abort();
+    clearTimeout(renewalTimer);
     eventDeliveryController.disconnect();
     stopHeartbeat();
     stopCapabilityRetry();
@@ -1432,6 +1489,7 @@ function inferActionFailureReason(error?: string): LocalAgentLifecycleReason {
 function inferCloseReason(code: number, reason?: string): LocalAgentLifecycleReason {
   const lower = (reason ?? "").toLowerCase();
   if (code === 1000) return "normal";
+  if (code === 4003) return "auth_failed";
   if (lower.includes("revoked")) return "device_revoked";
   if (lower.includes("registration failed")) return "device_revoked";
   if (code === 1008) return "websocket_closed";

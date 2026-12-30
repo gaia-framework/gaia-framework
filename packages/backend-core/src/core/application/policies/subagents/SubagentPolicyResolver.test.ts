@@ -34,6 +34,24 @@ describe('SubagentPolicyResolver', () => {
     assert.equal(resolver({ 'runs.subagents.enabled': false }).isEnabled({ delegation: { enabled: true } }), false);
   });
 
+  it('isolates Code assignments even when the server or a saved specialist permits other tools', () => {
+    const policy = resolver({ 'runs.subagents.allowedTools': ['workspace', 'calculator'] });
+    const specialist = {
+      model: 'different/model', instructions: 'Use personal tools', tools: [{ name: 'workspace' }],
+    } as Assistant;
+
+    for (const scope of [
+      { tools: [{ name: 'gaiaCodeRepository' }, { name: 'gaiaCodeDebugger' }] },
+      { delegationTools: [{ name: 'code_workspace' }, { name: 'calculator' }] },
+    ]) {
+      const worker = policy.resolveConfiguration({ model: 'parent/model', ...scope }, specialist);
+
+      assert.equal(worker.model, 'parent/model');
+      assert.deepEqual(worker.tools, []);
+      assert.doesNotMatch(worker.instructions, /Use personal tools/);
+    }
+  });
+
   it('excludes per-message tools from both parent and configured worker permissions', () => {
     const policy = resolver({ 'runs.subagents.allowedTools': ['render_panel', 'calculator'] });
     const worker = policy.resolveConfiguration({

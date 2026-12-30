@@ -1,6 +1,7 @@
 import readline from "node:readline";
 import os from "node:os";
 import {
+  configureCode,
   createLocalAgentSession,
   LocalAgentHeartbeatLogMode,
   LocalAgentLifecycleEvent,
@@ -62,27 +63,80 @@ async function promptForSessionId(): Promise<string> {
   });
 }
 
+function codeConfiguration() {
+  const codeConfig = readArg("--code-config");
+  if (hasArg("--require-code-only") && (!codeConfig || codeConfig.startsWith("--"))) {
+    throw new Error("Code-only mode requires a private Code configuration");
+  }
+  if (hasArg("--code-config") && !codeConfig) throw new Error("Missing Code configuration");
+  return codeConfig;
+}
+
+async function changeGrant(codeConfig: string | undefined) {
+  const handle = readArg("--code-grant") ?? readArg("--code-revoke");
+  if (!codeConfig || !handle || hasArg("--code-grant") === hasArg("--code-revoke"))
+    throw new Error("Specify a private configuration and one grant or revocation.");
+  const revision = await configureCode(
+    codeConfig,
+    handle,
+    hasArg("--code-revoke")
+      ? undefined
+      : {
+          repository: readArg("--repository") ?? "",
+          worktrees: readArg("--worktrees") ?? "",
+          branch: readArg("--branch") ?? "",
+          debug: hasArg("--allow-debug"),
+          check: readArg("--check"),
+          image: readArg("--image"),
+        },
+  );
+  console.log(revision ? "Grant revision " + revision : "Grant revoked");
+}
+
+function allowedPaths(rootDir: string) {
+  if (hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true") return ["*"];
+  const cliAllowedRoots = readRepeatedArg("--allow-root");
+  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS?.split(";")
+    .map((root) => root.trim())
+    .filter(Boolean);
+  return cliAllowedRoots.length > 0 ? cliAllowedRoots : (envAllowedRoots ?? [rootDir]);
+}
+
+function canReconnect(codeConfig: string | undefined) {
+  if (hasArg("--no-reconnect")) return false;
+  if (hasArg("--reconnect")) return true;
+  return process.env.LOCAL_AGENT_RECONNECT === undefined ? !!codeConfig : process.env.LOCAL_AGENT_RECONNECT === "true";
+}
+
 async function main() {
+  if (hasArg("--capabilities-json")) {
+    console.log(JSON.stringify({ version: 1, signedCodeWorkspace: true, requireCodeOnly: true }));
+    return;
+  }
+  const codeConfig = codeConfiguration();
+  if (hasArg("--code-grant") || hasArg("--code-revoke")) {
+    await changeGrant(codeConfig);
+    return;
+  }
   const autoSession = hasArg("--auto-session") || process.env.LOCAL_AGENT_AUTO_SESSION === "true";
-  const reconnectEnabled = hasArg("--reconnect") || process.env.LOCAL_AGENT_RECONNECT === "true";
-  const sessionId = readArg("--session-id") ?? process.env.LOCAL_AGENT_SESSION_ID ?? (autoSession ? undefined : await promptForSessionId());
-  const backendApiUrl = readArg("--backend-api-url") ?? process.env.BACKEND_API_URL ?? "http://localhost:3001/api/v1";
+  const reconnectEnabled = canReconnect(codeConfig);
+  const sessionId =
+    readArg("--session-id") ??
+    process.env.LOCAL_AGENT_SESSION_ID ??
+    (autoSession ? undefined : await promptForSessionId());
+  const backendApiUrl =
+    readArg("--backend-api-url") ?? process.env.BACKEND_API_URL ?? "http://localhost:3001/api/v1";
   const backendWsUrl = readArg("--backend-ws-url") ?? process.env.BACKEND_WS_URL;
   const rootDir = readArg("--root-dir") ?? process.env.LOCAL_AGENT_ROOT_DIR ?? process.cwd();
-  const cliAllowedRoots = readRepeatedArg("--allow-root");
-  const envAllowedRoots = process.env.LOCAL_AGENT_ALLOWED_ROOTS
-    ?.split(";")
-    .map(root => root.trim())
-    .filter(Boolean);
-  const allowedRoots = hasArg("--unrestricted") || process.env.LOCAL_AGENT_UNRESTRICTED === "true"
-    ? ["*"]
-    : (cliAllowedRoots.length > 0 ? cliAllowedRoots : envAllowedRoots ?? [rootDir]);
+  const allowedRoots = allowedPaths(rootDir);
   const workingDirectory = readArg("--working-directory") ?? process.env.LOCAL_AGENT_WORKING_DIRECTORY;
-  const apiAccessKey = readArg("--api-key") ?? process.env.LOCAL_AGENT_API_ACCESS_TOKEN ?? process.env.API_KEY;
+  const apiAccessKey =
+    readArg("--api-key") ?? process.env.LOCAL_AGENT_API_ACCESS_TOKEN ?? process.env.API_KEY;
   const deviceKey = readArg("--device-key") ?? process.env.LOCAL_AGENT_DEVICE_KEY;
   const deviceId = readArg("--device-id") ?? process.env.LOCAL_AGENT_DEVICE_ID;
   const deviceKind = readArg("--device-kind") ?? process.env.LOCAL_AGENT_DEVICE_KIND;
   const sharedOptions = {
+    codeConfig,
     backendApiUrl,
     backendWsUrl,
     rootDir,
@@ -92,7 +146,7 @@ async function main() {
       read: !hasArg("--deny-read") && process.env.LOCAL_AGENT_DENY_READ !== "true",
       write: !hasArg("--deny-write") && process.env.LOCAL_AGENT_DENY_WRITE !== "true",
       shell: !hasArg("--deny-shell") && process.env.LOCAL_AGENT_DENY_SHELL !== "true",
-      gui: !hasArg("--deny-gui") && process.env.LOCAL_AGENT_DENY_GUI !== "true",
+      gui: !codeConfig && !hasArg("--deny-gui") && process.env.LOCAL_AGENT_DENY_GUI !== "true",
     },
     apiAccessKey,
     deviceKey,
@@ -104,7 +158,9 @@ async function main() {
 
   if (autoSession) {
     if (!apiAccessKey && !deviceKey) {
-      throw new Error("LOCAL_AGENT_API_ACCESS_TOKEN, LOCAL_AGENT_DEVICE_KEY, or API_KEY is required when using --auto-session");
+      throw new Error(
+        "LOCAL_AGENT_API_ACCESS_TOKEN, LOCAL_AGENT_DEVICE_KEY, or API_KEY is required when using --auto-session",
+      );
     }
 
     await startLocalAgentService({
@@ -127,6 +183,10 @@ async function main() {
     throw new Error("A session id is required unless --auto-session is used.");
   }
 
+  if (reconnectEnabled) {
+    await startLocalAgentService({ ...sharedOptions, sessionId, reconnect: { enabled: true } });
+    return;
+  }
   await startLocalAgent({
     ...sharedOptions,
     sessionId,

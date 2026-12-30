@@ -1,4 +1,5 @@
 import { inject, injectable } from 'inversify';
+import { subagentSummary } from './SubagentPreview.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { Subagent } from '../../../domain/models/subagents/Subagent.js';
 import type { ContentItem, Message } from '../../../domain/models/messages/Message.js';
@@ -131,8 +132,8 @@ function projectVisibleItem(item: ContentItem, budget: TextBudget): SubagentVisi
 function latestVisibleText(content: readonly ContentItem[]): string {
   for (const item of [...content].reverse()) {
     if (item.type !== 'text' && item.type !== 'intermediate_text') continue;
-    const text = item.text.replace(/\s+/g, ' ').trim();
-    if (text) return text.length > 240 ? `${text.slice(0, 237)}...` : text;
+    const text = subagentSummary(item.text);
+    if (text) return text;
   }
   const tool = [...content].reverse().find(item => item.type === 'tool_invocation');
   return tool ? `${tool.functionName.slice(0, 128)}: ${tool.status}` : '';

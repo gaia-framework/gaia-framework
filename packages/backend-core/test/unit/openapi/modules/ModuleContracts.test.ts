@@ -14,6 +14,7 @@ const routerFiles: Record<string, string> = {
   AdminRouter: 'admin/infrastructure/api/v1/AdminRouter.ts',
   AuthRouter: 'auth/infrastructure/api/v1/routers/AuthRouter.ts',
   OAuthRouter: 'auth/infrastructure/api/v1/routers/OAuthRouter.ts',
+  registerCode: '../infrastructure/code/registerCode.ts',
   CodeReviewRouter: 'code-review/infrastructure/api/CodeReviewRouter.ts',
   CodeReviewWebhookRouter: 'code-review/infrastructure/api/CodeReviewWebhookRouter.ts',
   ExecutionRunRouter: 'executions/infrastructure/api/ExecutionRunRouter.ts',

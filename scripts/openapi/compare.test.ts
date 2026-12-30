@@ -30,6 +30,8 @@ import {
 const browserOwner = 'apps/workspace-executor/src/isolated/workload/browser/BrowserStartupPage.openapi.ts';
 
 const introducedOwners = {
+  'code-worker': 'packages/backend-core/src/infrastructure/code/openapi/CodeWorker.openapi.ts',
+  'code-tasks': 'packages/backend-core/src/infrastructure/code/openapi/CodeTasks.openapi.ts',
   'browser-startup': browserOwner,
   'cold-recovery-authority': 'packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator/authority/RecoveryColdMachineAuthority.openapi.ts',
   'cold-recovery-blob': 'packages/backend-core/src/modules/workspaces/infrastructure/recovery/operator/azure/AzureBlobRecoveryWriter.openapi.ts',

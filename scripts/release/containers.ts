@@ -201,6 +201,7 @@ export function workspaceInventory() {
     const byName = new Map(manifests.map(manifest => [manifest.name, manifest]));
     const roots: Partial<Record<Image, string>> = {
         backend: 'backend', 'voice-media': 'backend', frontend: 'frontend', 'admin-frontend': 'admin-frontend',
+        'code-frontend': 'code-frontend',
         workspace: 'workspace-executor', 'workspace-gui': 'workspace-executor',
     };
     const versions = (items: WorkspaceManifest[]) => Object.fromEntries(items

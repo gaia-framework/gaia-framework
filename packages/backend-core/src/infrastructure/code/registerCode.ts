@@ -1,0 +1,814 @@
+import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
+import { codeDelegation } from './assistant/CodeDelegation.js';
+import type { ConfigService } from '@gaia-framework/config';
+import {
+  checkPrincipal,
+  checkRecentLogin,
+  CodeAuthenticationRequired,
+} from '../../modules/code/domain/CodeAccess.js';
+import type { AuthenticatedRequest } from '../../shared/types/authTypes.js';
+import type { AuthorizationSessionService } from '../../modules/auth/application/services/sessions/AuthorizationSessionService.js';
+import AuthTypes from '../../modules/auth/infrastructure/di/types.js';
+import { codeObservation } from './assistant/CodeObservation.js';
+import { WorkflowRunner } from '../../modules/code/application/WorkflowRunner.js';
+import { WorkflowStore } from '../../modules/code/infrastructure/persistence/WorkflowStore.js';
+import { CodeAutomation } from '../../modules/code/application/CodeAutomation.js';
+import { approvedRoutines } from '../../modules/code/domain/Routine.js';
+import { RoutineStore } from '../../modules/code/infrastructure/persistence/RoutineStore.js';
+import type { UserService } from '../../modules/user/domain/services/UserService.js';
+import UserTypes from '../../modules/user/infrastructure/di/types.js';
+import { Repository } from '../../modules/code/infrastructure/repository/Repository.js';
+import { Terminals } from '../../modules/code/infrastructure/repository/Terminal.js';
+import { digest } from '../../modules/code/infrastructure/persistence/Journal.js';
+import express from 'express';
+import type { GaiaBackendBuilder } from '../builders/GaiaBackendBuilder.js';
+import type { AuthMiddleware } from '../../core/infrastructure/api/v1/middleware/AuthMiddleware.js';
+import Types from '../../core/infrastructure/di/types.js';
+import { getActiveContainer } from '../runtime/runtimeContext.js';
+import { Computers } from './browser/targets/Computers.js';
+import { isChromeRequest } from './browser/chat/ChromeRequest.js';
+import { pollDesktop } from './browser/desktop/DesktopBridge.js';
+import { DesktopShares } from './browser/desktop/DesktopShares.js';
+import { browserError } from './browser/BrowserHub.js';
+import { CodeHost } from './CodeHost.js';
+import { agentThread } from './agents/AgentThread.js';
+import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
+import { CodeError, field, requireCode, project, type Task } from '../../modules/code/domain/Session.js';
+
+/** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
+export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
+  const host = await CodeHost.open(configFile, authority);
+  const policy = () => CodeHost.policy(host.config());
+  async function authority(owner: string, session?: string): Promise<string> {
+    const user = await getActiveContainer().get<UserService>(UserTypes.UserService).findByUserId(owner);
+    requireCode(user?.status === 'active' && user.type === 'user', 'Code session revoked', 401);
+    const p = policy();
+    requireCode(!p.roles.length || p.roles.includes(user.role), 'Role cannot access Code', 403);
+    if (session) {
+      const active = await getActiveContainer()
+        .get<AuthorizationSessionService>(AuthTypes.AuthorizationSessionService)
+        .getCurrent(owner, session, user.authSessionVersion ?? 0);
+      requireCode(active, 'Authorization session ended. Pair again.', 401);
+      checkPrincipal(p, user.role, active.assuranceLevel, active.clientId);
+    }
+    const targets = host.grants(owner);
+    requireCode(targets.length, 'Code unavailable', 403);
+    return digest(
+      JSON.stringify([owner, user.authSessionVersion ?? 0, user.role, targets, host.models(), p]),
+    );
+  }
+  async function authorize(token: string, kind: 'pair' | 'access') {
+    const binding = host.journal.credential(token, kind);
+    requireCode(binding.session, 'Pair again to bind this device to an active GAIA session', 401);
+    requireCode(
+      binding.authority === (await authority(binding.owner, binding.session)),
+      'Code access changed. Pair again.',
+      401,
+    );
+    if (kind === 'access') host.journal.resolve(token, kind);
+    return binding;
+  }
+  function sessionVerifier(token: string, owner: string) {
+    const hash = digest(token);
+    return async () => {
+      const binding = host.journal.activeDevice(hash);
+      requireCode(binding.owner === owner && binding.session, 'Reconnect to Code', 401);
+      requireCode(
+        binding.authority === (await authority(owner, binding.session)),
+        'Code access changed',
+        401,
+      );
+      host.journal.activeDevice(hash);
+      checkRecentLogin(policy(), binding.authenticatedAt);
+    };
+  }
+
+  async function hostedChecks(owner: string, id: string) {
+    const row = host.read(owner, id);
+    requireCode(row.github && row.pushed, 'No hosted publication', 409);
+    const data = await host.publisher(row).ci();
+    const current = host.read(owner, id);
+    requireCode(current.version === row.version && current.pushed === data.sha, 'Publication changed', 409);
+    return data;
+  }
+  const routines = new RoutineStore(host.journal.db);
+  const workflows = new WorkflowRunner(new WorkflowStore(host.journal.db), {
+    latest: (owner, id, revision) => routines.recent(owner, id, revision)[0],
+    authority,
+    read: (owner, id) => host.read(owner, id),
+    hash: digest,
+    write: (work) => host.write(work),
+    catalog: (owner) => approvedRoutines(host.config(), owner, host.models(), digest),
+    launch: (owner, routine, requestId) =>
+      host.mutate(
+        owner,
+        undefined,
+        'create',
+        {
+          targetId: routine.targetId,
+          model: routine.model,
+          prompt: routine.prompt,
+          requestId,
+        },
+        true,
+        routine,
+      ),
+  });
+  const automation = new CodeAutomation(routines, {
+    workflows,
+    authority,
+    read: (owner, id) => host.read(owner, id),
+    hash: digest,
+    write: (work) => host.write(work),
+    catalog: (owner) => approvedRoutines(host.config(), owner, host.models(), digest),
+    launch: (owner, routine, requestId, paired) =>
+      host.mutate(
+        owner,
+        undefined,
+        'create',
+        {
+          targetId: routine.targetId,
+          model: routine.model,
+          prompt: routine.prompt,
+          requestId,
+        },
+        paired,
+        routine,
+      ),
+  });
+  const chatDelegation = host.config().chatDelegation === true;
+  if (chatDelegation)
+    builder.addTool(
+      codeDelegation({
+        enabled: () => host.config().chatDelegation === true,
+        authority,
+      }),
+    );
+  const registeredStatusTools = host.config().statusTools === true;
+  if (registeredStatusTools)
+    builder.addTool(
+      codeObservation({
+        enabled: () => host.config().statusTools === true,
+        authority,
+        read: (owner, id) => host.read(owner, id),
+        ci: hostedChecks,
+        routine: (owner, id, revision) => automation.observe(owner, id, revision),
+      }),
+    );
+  const terminals = new Terminals(host.lifetimeSignal);
+  const speech = new CodeSpeech(host);
+  const needsRecentLogin = (path: string, body: Record<string, unknown>) =>
+    ((typeof body.prompt === 'string' && isChromeRequest(body.prompt.trim())) ||
+      body.allowDebug === true ||
+      (path.endsWith('/browser') && (body.op === 'open' || body.op === 'release')) ||
+      (path.endsWith('/approval') && body.decision === 'approve') ||
+      (path.endsWith('/shell') && body.op === 'debug' && (body.action === 'start' || body.action === 'restart')) ||
+      path === '/pairings' ||
+      (path === '/workflow' && !body.cancel) ||
+      (path === '/schedules' && !body.cancel) ||
+      (path.endsWith('/actions') &&
+        typeof body.action === 'string' &&
+        ['commit', 'push', 'draft', 'restore'].includes(body.action)));
+  const sessionResources = new Set([
+    'turns', 'actions', 'stop', 'queue', 'steer', 'answer', 'approval', 'permissions', 'rename',
+    'side', 'diff', 'stream', 'restore-preview', 'tree', 'location', 'freshness', 'ci', 'file',
+    'terminal', 'shell', 'browser', 'rebase', 'events',
+  ]);
+  const router = express.Router();
+  router.use(express.json({ limit: '512kb' }));
+  const computers = new Computers(host.lifetimeSignal);
+  const desktop = new DesktopShares(() => host.config().targets, host.lifetimeSignal);
+  router.post('/browser-bridge', pollDesktop(desktop));
+  router.use(async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (req.path === '/exchange' && req.method === 'POST') {
+        const code = field(req.body?.code, 100);
+        host.journal.checkPair(code);
+        const token = await host.write(async () => {
+          const binding = await authorize(code, 'pair');
+          return host.journal.issue(
+            binding.owner,
+            'access',
+            binding.authority,
+            binding.session,
+            policy().accessSeconds,
+            binding.authenticatedAt,
+            CodeHost.renewalSeconds(host.config()),
+          );
+        });
+        computers.bind(code, token.token);
+        res.json(token);
+        return;
+      }
+      if (req.headers.authorization?.startsWith('Bearer gc_')) {
+        const token = req.headers.authorization.slice(7);
+        res.locals.codeToken = token;
+        const binding = await authorize(token, 'access');
+        res.locals.codeOwner = binding.owner;
+        if (req.path === '/capabilities')
+          res.locals.draftScope = digest(
+            JSON.stringify(['code-drafts-v1', policy().deploymentId, binding.authority]),
+          );
+        next();
+        return;
+      }
+      await getActiveContainer()
+        .get<AuthMiddleware>(Types.AuthMiddleware)
+        .authenticateHumanSession(req, res, () => {
+          const principal = req as AuthenticatedRequest;
+          res.locals.codeOwner = principal.userId;
+          res.locals.codeSession = principal.sessionId;
+          next();
+        });
+    } catch (e) {
+      next(e);
+    }
+  });
+  router.use(async (req, res, next) => {
+    try {
+      const owner: string = res.locals.codeOwner,
+        token = res.locals.codeToken;
+      const principal = req as AuthenticatedRequest;
+      if (!token) checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
+      const grants = host.grants(owner);
+      const allowedComputers = () => grants.flatMap(g => g.interactive ? g.browser?.computers ?? [] : []);
+      requireCode(owner && grants.length, 'Code unavailable', 403);
+      const path = req.path.replace(/%2d/gi, '-').replace(/%5f/gi, '_'),
+        post = req.method === 'POST',
+        body = req.body ?? {};
+      requireCode(post || req.method === 'GET', 'Unsupported method', 405);
+      let reply: unknown;
+      const send = (value: unknown) => {
+        if (post) reply = value;
+        else res.json(value);
+      };
+      const sensitive = post && needsRecentLogin(path, body);
+      const recheck = async () => {
+        const binding = token ? await authorize(token, 'access') : undefined;
+        if (!token) {
+          requireCode(res.locals.codeSession, 'Sign in again', 401);
+          checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
+          await authority(owner, res.locals.codeSession);
+        }
+        if (sensitive)
+          checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
+      };
+      const verifySession = token ? sessionVerifier(token, owner) : undefined;
+
+      // A local agent or Git operation can finish after the device was revoked
+      // or another turn replaced the checkout. Verify both before sending bytes.
+      const sendCheckoutRead = async (
+        { id, version }: Pick<Task, 'id' | 'version'>,
+        value: unknown,
+        changed = 'Task changed',
+      ) => {
+        await recheck();
+        requireCode(host.read(owner, id).version === version, changed, 409);
+        send(value);
+      };
+
+      const browserRequest = async (id: string) => {
+        requireCode(post && token && verifySession, 'Pair a Code client first.', 403);
+        res.setHeader('Cache-Control', 'no-store');
+        const task = host.read(owner, id);
+        const grant = host.authorize(task);
+        requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
+        const key = digest(token);
+        try {
+          const result = await host.browsers.request({
+            key, grant, task, desktop, computers, repository: host.repository(task),
+            verify: async () => {
+              await verifySession();
+              host.read(owner, id);
+            },
+          }, body);
+          // Discovery can return desktop targets without an active browser session.
+          if (body.op === 'list') {
+            await recheck();
+            host.read(owner, id);
+          }
+          send(result);
+        } catch (error) {
+          browserError(error);
+        }
+      };
+
+      const submitMutation = async (id: string, kind: string) => {
+        requireCode(['turns', 'actions', 'stop', 'queue', 'steer', 'file', 'terminal', 'rebase'].includes(kind));
+        const bound = token ? undefined : await authority(owner, res.locals.codeSession);
+        const revalidate = async () => {
+          await recheck();
+          if (!token)
+            requireCode(
+              bound === (await authority(owner, res.locals.codeSession)),
+              'Account permissions changed',
+              403,
+            );
+        };
+        send(
+          await host.mutate(owner, id, kind, body, !!token, undefined, {
+            revalidate,
+            verifySession,
+            deviceKey: token ? digest(token) : undefined,
+            desktop,
+          }),
+        );
+      };
+
+      const streamSession = async (id: string, row: ReturnType<CodeHost['read']>) => {
+        // Bounded, resumable change notifications. Fetch the authorized snapshot after each change.
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders();
+        let sent = -1;
+        const update = async (version: number) => {
+          try {
+            if (token) await authorize(token, 'access');
+            else await authority(owner, res.locals.codeSession);
+            if (res.writableEnded || version <= sent) return;
+            sent = version;
+            host.authorize(row);
+            res.write('data: ' + version + '\n\n');
+          } catch {
+            res.end();
+          }
+        };
+        const timer = setTimeout(() => res.end(), 30000);
+        const off = () => {
+          clearTimeout(timer);
+          host.journal.changes.off(id, update);
+        };
+        res.once('close', off);
+        host.journal.changes.on(id, update);
+        await update(row.version);
+      };
+
+      const readSession = async (id: string, kind: string) => {
+        const row = host.read(owner, id);
+        if (!kind) {
+          const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
+          send({ ...project(row, true), browserActivity });
+          return;
+        }
+        if (kind === 'stream') return streamSession(id, row);
+        if (kind === 'events') {
+          const after = Number(req.query.after ?? 0);
+          requireCode(Number.isSafeInteger(after) && after >= 0);
+          const events = host.journal.events(id, after);
+          send({ events, cursor: events.at(-1)?.seq ?? after });
+          return;
+        }
+        requireCode(token && host.authorize(row).interactive, 'Paired access required', 403);
+        requireCode(row.state === 'review', 'Checkout busy', 409);
+        const repo = host.repository(row);
+        if (kind === 'location') {
+          requireCode(!(repo instanceof Repository), 'Local target required', 403);
+          return sendCheckoutRead(row, await repo.location());
+        }
+        if (kind === 'restore-preview') {
+          return sendCheckoutRead(row, await repo.previewRestore(field(req.query.checkpoint, 64)));
+        }
+
+        const readTree = async () => {
+          const { q = '', limit = '250', cursor } = req.query;
+          if (req.query.limit === undefined && req.query.q === undefined && cursor === undefined) {
+            return sendCheckoutRead(row, { files: (await repo.entries()).map((e) => e.path) });
+          }
+          requireCode(
+            typeof limit === 'string' &&
+              /^[1-9]\d{0,2}$/.test(limit) &&
+              Number(limit) <= 500 &&
+              typeof q === 'string' &&
+              q.length <= 512 &&
+              (cursor === undefined ||
+                (typeof cursor === 'string' && cursor.length <= 128 && cursor.length > 0)),
+            'Invalid file page',
+          );
+          const page = await repo.page({ session: id, limit: Number(limit), q, cursor });
+          requireCode(!page.stale, 'Files changed. Start again from the first page.', 409);
+          return sendCheckoutRead(row, page);
+        };
+        const readFile = async () => {
+          const filePath = field(req.query.path, 512);
+          if (req.query.merge !== undefined) {
+            requireCode(
+              req.query.merge === 'target' && repo instanceof Repository,
+              'Managed branch comparison required',
+              403,
+            );
+            return sendCheckoutRead(row, await repo.mergePreview(filePath));
+          } else {
+            const read = new AbortController();
+            const cancel = () => read.abort();
+            res.once('close', cancel);
+            try {
+              const file = await repo.file(filePath, read.signal);
+              if (read.signal.aborted) return;
+              await sendCheckoutRead(row, file);
+            } finally {
+              res.off('close', cancel);
+            }
+          }
+        };
+        if (kind === 'tree') return readTree();
+        if (kind === 'file') return readFile();
+        next();
+      };
+
+      const sessionRequest = async () => {
+        const match = /^\/sessions\/([\w-]+)(?:\/([\w-]+))?$/.exec(path);
+        requireCode(match && (!match[2] || sessionResources.has(match[2])), 'Missing route', 404);
+        const [, id, kind] = match;
+        const conversationRequest = async () => {
+          if (post && kind === 'permissions') {
+            requireCode(token, 'Paired access required', 403);
+            send(host.revokePermissions(owner, id, body));
+            return;
+          }
+          if (post && kind === 'approval') {
+            send(await host.decideApproval(owner, id, body, recheck));
+            return;
+          }
+          if (post && (kind === 'rename' || kind === 'answer')) {
+            await recheck();
+            send(host.updateConversation(owner, id, kind, body));
+            return;
+          }
+          if (!post && kind === 'ci') {
+            return sendCheckoutRead(host.read(owner, id), await hostedChecks(owner, id));
+          }
+          if (kind === 'side') {
+            host.read(owner, id);
+            send(post ? await host.discuss(owner, id, body) : host.journal.discussion(id));
+            return;
+          }
+          if (!post && kind === 'freshness') {
+            const result = await host.freshness(owner, id);
+            return sendCheckoutRead({ id, version: result.version }, result, 'Review changed');
+          }
+        };
+        const reviewRequest = async () => {
+          if (!post && kind === 'diff') {
+            const task = host.read(owner, id);
+            requireCode(task.state === 'review', 'Checkout unavailable', 409);
+            const repo = host.repository(task);
+            if (req.query.scope === 'range') {
+              requireCode(
+                token && repo instanceof Repository && host.authorize(task).interactive,
+                'Managed access required',
+                403,
+              );
+              return sendCheckoutRead(task, await repo.range(field(req.query.from, 64), field(req.query.to, 64)));
+            }
+            return sendCheckoutRead(task, await repo.scoped(field(req.query.scope, 30)));
+          }
+          if (kind === 'rebase' && (!post || body.apply !== true)) {
+            const task = host.read(owner, id);
+            const repo = host.repository(task);
+            requireCode(
+              token && host.authorize(task).interactive && repo instanceof Repository,
+              'Paired managed checkout required',
+              403,
+            );
+            return sendCheckoutRead(task, await repo.rebase(post ? body : undefined), 'Session changed');
+          }
+        };
+        const shellRequest = async () => {
+          const task = host.read(owner, id);
+          const grant = host.authorize(task);
+          requireCode(token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
+          const repo = host.repository(task);
+          if (!(repo instanceof Repository)) {
+            requireCode(
+              task.state === 'review' &&
+                task.review &&
+                (body.op !== 'open' || body.version === task.version) &&
+                ['open', 'debug', 'read', 'close'].includes(field(body.op)),
+              'Only isolated debugging is supported',
+              403,
+            );
+            send(await repo.debug(digest(token), body));
+            return;
+          }
+          send(await terminals.request(task, digest(token), repo, host.config().image, body));
+        };
+
+        if (kind === 'browser') return browserRequest(id);
+        if (
+          (post && ['permissions', 'approval', 'rename', 'answer'].includes(kind)) ||
+          (!post && ['ci', 'freshness'].includes(kind)) ||
+          kind === 'side'
+        ) return conversationRequest();
+        if ((!post && kind === 'diff') || (kind === 'rebase' && (!post || body.apply !== true))) return reviewRequest();
+        if (post && kind === 'shell') return shellRequest();
+        if (post) return submitMutation(id, kind);
+        return readSession(id, kind);
+      };
+
+      const readSessionResource = async () => {
+        const attachment = /^\/sessions\/([a-zA-Z0-9_-]+)\/attachments\/([a-f0-9-]{36})$/.exec(path);
+        if (attachment) {
+          const task = host.read(owner, attachment[1]);
+          const read = new AbortController();
+          const cancel = () => read.abort();
+          res.once('close', cancel);
+          try {
+            const chunk = await host.media.read(task, attachment[2], req.query.offset ?? '0', read.signal);
+            await recheck();
+            host.read(owner, task.id);
+            if (!read.signal.aborted) send(chunk);
+          } finally {
+            res.off('close', cancel);
+          }
+          return;
+        }
+        const agent = /^\/sessions\/([a-zA-Z0-9_-]+)\/agents\/([a-f0-9-]{36})$/.exec(path);
+        if (agent) {
+          const task = host.read(owner, agent[1]);
+          const result = await agentThread(host.journal, task, req.query.activity, agent[2], req.query.before);
+          await recheck();
+          host.read(owner, task.id);
+          send(result);
+          return;
+        }
+        const history = /^\/sessions\/([a-zA-Z0-9_-]+)\/history$/.exec(path);
+        if (history) {
+          const task = host.read(owner, history[1]);
+          send(host.journal.turns.page(task, req.query));
+          return;
+        }
+        const detail = /^\/sessions\/([a-zA-Z0-9_-]+)\/activity\/([a-f0-9-]{36})$/.exec(path);
+        if (detail) {
+          send(host.journal.activityDetail(host.read(owner, detail[1]), detail[2]));
+          return;
+        }
+        return sessionRequest();
+      };
+
+      const speechRequest = async () => {
+        requireCode(token, 'Pair a Code client to use speech.', 403);
+        if (path === '/voice/start') await recheck();
+        send(
+          await speech.handle({
+            owner,
+            device: digest(token),
+            path,
+            req,
+            res,
+            recheck,
+            verify: sessionVerifier(token, owner),
+          }),
+        );
+        // Only a frame accepted by the paired device's active, rate-limited
+        // call earns credit. Typed commands still count against the API limit.
+        if (path === '/voice/exchange' && body.text === undefined) {
+          res.locals.acceptedCodeAudioFrame = true;
+        }
+      };
+
+      const dispatch = async () => {
+        if (isSpeechRoute(path)) return speechRequest();
+        if (post) await recheck();
+        const targets = grants.map((grant) => {
+          const { id, name, branch, interactive, shell, local, agentDebug } = grant;
+          return {
+            autoApproveTools: token && path === '/capabilities' ? host.sessionTools(grant) : undefined,
+            id,
+            name,
+            branch,
+            shell: !!(token && interactive && shell),
+            agentDebug: !!(
+              token &&
+              interactive &&
+              shell &&
+              !local &&
+              agentDebug === true &&
+              adapters().length
+            ),
+            local: !!local,
+            host: local ? 'Local Agent · ' + local.label : 'Managed Docker',
+            interactive: !!interactive,
+          };
+        });
+        const availableActions = () => [
+          'comment',
+          'rerun',
+          'commit',
+          ...(token && targets.some((t) => t.interactive)
+            ? ['stage', 'unstage', 'stageHunk', 'unstageHunk', 'restore', 'recover', 'snapshot']
+            : []),
+          ...(grants.some((g) => g.publish || (!token && g.github)) ? ['push'] : []),
+          ...(!token && grants.some((g) => g.github) ? ['draft'] : []),
+        ];
+        const sendCapabilities = async () => {
+          const models = host.models();
+          const statusTools = !token && registeredStatusTools && host.config().statusTools === true;
+          const config = statusTools
+            ? getActiveContainer().get<ConfigService>(Types.ConfigService)
+            : undefined;
+          send({
+            enabled: true,
+            version: 1,
+            canPair: !token,
+            pairingComputers: !token && allowedComputers().length
+              ? await computers.available(principal, allowedComputers()).catch(() => [])
+              : undefined,
+            questions: true,
+            groupedQuestions: true,
+            browserSessions: !!token && grants.some(g => g.interactive && !!g.browser),
+            steering: true,
+            toolApprovals: true,
+            sessionPermissions: !!token,
+            renameSessions: true,
+            draftScope: res.locals.draftScope,
+            chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
+            statusTools,
+            statusAlerts: statusTools && config?.getOptionalBoolean('watchers.enabled') !== false,
+            statusWorkflows: statusTools && config?.getOptionalBoolean('workflows.enabled') !== false,
+            ci: grants.some((g) => !!g.github),
+            routines: automation.available(owner),
+            workflows: !!token && automation.available(owner),
+            vt: !!token && targets.some((t) => t.interactive && t.shell),
+            canCreate: true,
+            canReview: true,
+            projects: true,
+            linkedChecks: !!token,
+            checkBatches: !!token,
+            ranges: !!token,
+            rebase: !!token && grants.some((g) => !!g.interactive && !g.local),
+            mergePreview: !!token && grants.some((g) => !!g.interactive && !g.local),
+            extensions: token ? host.extensions(owner) : undefined,
+            archive: true,
+            reviewScopes: true,
+            turnModels: true,
+            worktreeStatus: true,
+            sideChat: true,
+            interactive: !!token && targets.some((t) => t.interactive),
+            actions: availableActions(),
+            targets,
+            model: host.config().model,
+            models,
+            reasoningEfforts: await host.reasoning.capabilities(models),
+            mediaInputs: await host.media.capabilities(models),
+            delegationModes: host.delegationModes(),
+            agentEdits: host.supportsAgentEdits(),
+            sharedAgentEdits: host.supportsAgentEdits(),
+            localAgentEdits: host.supportsAgentEdits(),
+          });
+        };
+        const projects = () => {
+          if (
+            post &&
+            ['linkChecks', 'unlinkChecks', 'saveCheckBatch', 'forgetCheckBatch'].includes(body.action)
+          )
+            requireCode(token, 'Pair first', 403);
+          if (post && body.action === 'archive') {
+            const session = host.read(owner, field(body.sessionId, 80));
+            requireCode(
+              session.version === body.sessionVersion && !['running', 'stopping'].includes(session.state),
+              'Task changed or still active',
+              409,
+            );
+          }
+          send(
+            post
+              ? host.journal.organization(owner, (id) => host.read(owner, id), body)
+              : host.listProjects(owner),
+          );
+        };
+        const sessions = async () => {
+          if (post) {
+            res.status(202);
+            send(
+              await host.mutate(
+                owner,
+                undefined,
+                'create',
+                body,
+                !!token,
+                undefined,
+                { verifySession, deviceKey: token ? digest(token) : undefined, desktop },
+              ),
+            );
+            return;
+          }
+          // A paired Code credential cannot probe private Assistant conversation bindings.
+          requireCode(!token || req.query.origin === undefined, 'Chat binding requires Assistant', 403);
+          const origin = req.query.origin === undefined ? undefined : field(req.query.origin, 100);
+          const page = host.listSessions(owner, req.query.cursor, origin);
+          send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
+        };
+        const deviceRoutes = async () => {
+          if (post && path === '/renew' && token) {
+            send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
+            return;
+          }
+          if (post && path === '/logout' && token) {
+            host.journal.revoke(token);
+            computers.revoke(digest(token));
+            speech.disconnect(digest(token));
+            await host.browsers.disconnect(digest(token));
+            await terminals.disconnect(digest(token));
+            send({});
+            return;
+          }
+          if (path === '/devices') {
+            requireCode(!token, 'Manage paired sessions in Assistant', 403);
+            if (post) {
+              const device = host.journal.disconnect(owner, field(body.id, 64));
+              computers.revoke(device);
+              await host.browsers.disconnect(device);
+              speech.disconnect(device);
+              await terminals.disconnect(device);
+            }
+            send({ devices: host.journal.devices(owner) });
+            return;
+          }
+          if (post && path === '/pairings') {
+            requireCode(!token, 'Create pairings in Assistant', 403);
+            const computer = body.computerId ? computers.authorize(
+              principal, field(body.computerId, 128), allowedComputers(),
+            ) : undefined;
+            const { token: code, expiresAt } = host.journal.issue(
+              owner,
+              'pair',
+              await authority(owner, res.locals.codeSession),
+              res.locals.codeSession,
+              policy().pairingSeconds,
+              principal.authenticatedAt,
+            );
+            if (computer) computers.offer(code, computer, expiresAt);
+            send({ code, expiresAt });
+          }
+        };
+        const automationRoutes = async () => {
+          if (path === '/workflow') {
+            requireCode(token, 'Pair first', 403);
+            send(workflows.request(owner, digest(token), post ? body : undefined));
+            return;
+          }
+          if (path === '/routines') {
+            res.status(post ? 202 : 200);
+            send(post ? await automation.run(owner, body, !!token) : automation.list(owner));
+            return;
+          }
+          if (post && path === '/schedules') {
+            requireCode(!token, 'Manage schedules from Assistant', 403);
+            send(await automation.schedule(owner, body));
+          }
+        };
+        const workspaceRoutes = async () => {
+          if (!post && path === '/capabilities') {
+            return sendCapabilities();
+          }
+          if (!post && ['/locations', '/repositories'].includes(path)) {
+            send({ targets });
+            return;
+          }
+          if (!post && path === '/repositories/status') {
+            requireCode(token, 'Pairing required', 403);
+            const status = await host.inspectLocal(owner, field(req.query.target, 80));
+            await recheck();
+            send(status);
+            return;
+          }
+          if (path === '/projects') {
+            return projects();
+          }
+          if (path === '/sessions') {
+            return sessions();
+          }
+          if (post && path === '/attachments') {
+            send(await host.upload(owner, body));
+            return;
+          }
+          requireCode(false, 'Missing route', 404);
+        };
+
+        if (path === '/devices' || (post && path === '/pairings') ||
+          (post && token && (path === '/renew' || path === '/logout'))) return deviceRoutes();
+        if (path === '/workflow' || path === '/routines' || (post && path === '/schedules')) return automationRoutes();
+        if (!path.startsWith('/sessions/')) return workspaceRoutes();
+        return post ? sessionRequest() : readSessionResource();
+      };
+      if (post && path !== '/attachments' && !path.endsWith('/shell') && !path.endsWith('/browser') && !isSpeechRoute(path))
+        await host.write(dispatch);
+      else await dispatch();
+      if (post && reply !== undefined) res.json(reply);
+    } catch (e) {
+      next(e);
+    }
+  });
+  const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
+    if (res.destroyed) return;
+    if (error instanceof CodeAuthenticationRequired || error instanceof DebugError)
+      res.status(error.status).json({ error: error.message, reason: error.reason });
+    else if (error instanceof CodeError) res.status(error.status).json({ error: error.message });
+    else res.status(500).json({ error: 'Code request could not be completed.' });
+  };
+  router.use(errors);
+  builder.addTool(host.tool).addTool(host.debuggerTool).addTool(host.browserTool)
+    .addTool(host.workerDraftTool).addTool(host.workerReviewTool).registerRouter('/code', router);
+  return { host, automation };
+}

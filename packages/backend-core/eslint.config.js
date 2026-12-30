@@ -70,6 +70,19 @@ export default [
     },
   },
   {
+    files: [
+      "test/acceptance/code/identity/browser-mfa.ts",
+      "test/acceptance/code/identity/tls-mfa.ts",
+      "test/acceptance/code/workspace/Browser.test.ts",
+      "test/acceptance/code/workspace/managed-browser.ts",
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: [join(tsconfigRootDir, "test/acceptance/code/tsconfig.json")],
+      },
+    },
+  },
+  {
     files: ["test/acceptance/realtime/browser/**/*.ts"],
     languageOptions: {
       parserOptions: {

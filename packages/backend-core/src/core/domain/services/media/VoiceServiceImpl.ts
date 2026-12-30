@@ -24,10 +24,24 @@ export default class VoiceServiceImpl implements VoiceService {
     @inject(CoreTypes.LoggerService) @optional() private readonly loggerService?: LoggerService,
   ) {}
 
-  async listVoices(userId: string): Promise<SpeechVoices> {
+  async listVoices(userId: string, providers?: readonly string[]): Promise<SpeechVoices> {
     const platforms = [];
 
     for (const service of this.speechServices) {
+      if (providers && !providers.includes(service.id)) continue;
+
+      // ElevenLabs exposes an account-wide catalog. Only registered voices
+      // belonging to this user may be shown, even if provider discovery fails.
+      const elevenLabsVoices = service.id === 'elevenlabs'
+        ? (await this.voiceRepository.getVoicesByUser(userId)).filter(
+            (voice) => voice.userId === userId && voice.provider === service.id && voice.externalVoiceId,
+          )
+        : undefined;
+      if (elevenLabsVoices?.length === 0) {
+        platforms.push({ name: service.id, voices: [] });
+        continue;
+      }
+
       // A missing credential or provider outage must not hide healthy providers.
       // Ownership/database failures below still fail closed.
       const platformVoices = await service
@@ -35,25 +49,18 @@ export default class VoiceServiceImpl implements VoiceService {
         .catch(() => ({ name: service.id, voices: [] }));
       let voices = platformVoices.voices;
 
-      // If ElevenLabs, filter by userId and merge metadata
-      if (service.id === 'elevenlabs') {
-        const userVoices = await this.voiceRepository.getVoicesByUser(userId);
-        const ownedVoices = userVoices.filter((v) => v.provider === service.id);
-        const allowedVoiceIds = new Set(ownedVoices.map((v) => v.externalVoiceId));
-
-        voices = voices
-          .filter((v) => v.id && allowedVoiceIds.has(v.id))
-          .map((v) => {
-            const userVoice: UserVoice | undefined = ownedVoices.find(
-              (uv) => uv.externalVoiceId === v.id,
-            );
-            return {
-              ...v,
-              name: userVoice?.name ?? v.name,
-              metadata: userVoice?.metadata,
-              description: userVoice?.description,
-            };
-          });
+      if (elevenLabsVoices) {
+        const owned = new Map(elevenLabsVoices.map((voice) => [voice.externalVoiceId, voice]));
+        voices = voices.flatMap((voice) => {
+          const saved = voice.id && owned.get(voice.id);
+          if (!saved) return [];
+          return [{
+            ...voice,
+            name: saved.name ?? voice.name,
+            metadata: saved.metadata,
+            description: saved.description,
+          }];
+        });
       }
 
       if (service.supportsPersonalAndSystemVoices) {

@@ -223,16 +223,18 @@ test("filesystem actions respect multiple allowed roots", async () => {
   assert.equal((responses[0].payload as any).content, "from-b");
 });
 
-test("filesystem actions cannot escape allowed roots through a symlink", async (t) => {
-  if (process.platform === "win32") {
-    t.skip("Creating directory symlinks requires elevated Windows privileges");
-    return;
-  }
-
+test("filesystem actions cannot escape allowed roots through a directory link", async (t) => {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "gaia-action-core-root-"));
   const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "gaia-action-core-outside-"));
   await fs.writeFile(path.join(outsideDir, "secret.txt"), "outside");
-  await fs.symlink(outsideDir, path.join(rootDir, "escape"), "dir");
+  const link = path.join(rootDir, "escape");
+  t.after(async () => {
+    await fs.rm(link, { force: true });
+    await fs.rm(rootDir, { recursive: true, force: true });
+    await fs.rm(outsideDir, { recursive: true, force: true });
+  });
+  // Junctions also redirect directory access, without requiring elevation on Windows.
+  await fs.symlink(outsideDir, link, process.platform === "win32" ? "junction" : "dir");
   const core = new ActionExecutorCore();
   const responses: ActionResponse[] = [];
 

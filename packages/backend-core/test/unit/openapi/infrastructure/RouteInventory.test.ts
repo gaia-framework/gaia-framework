@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createCodeWorkerHttpDocument } from '../../../../src/infrastructure/code/openapi/CodeWorker.openapi.js';
 import { createGatewayDocument } from '../../../../../../apps/mcp-gateway/server.openapi.js';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -192,6 +193,19 @@ describe('HTTP route inventory', () => {
     assert.equal(routes[0]?.path, '/new-built-in');
   });
 
+  it('checks the API mount of a built-in router registered through the backend builder', () => {
+    const path = '/src/infrastructure/optional/feature.ts';
+    const prefix = 'import express from "express"; const router = express.Router();';
+    const inspect = (args: string) => inventorySource(`${prefix} builder.addTool(tool).registerRouter(${args});`, path);
+
+    assert.deepEqual(inspect("'/feature', router").mounts, [
+      { parent: 'GaiaHttpServer', child: 'feature', path: '$api/feature' },
+    ]);
+    assert.deepEqual(inspect('router').mounts, [{ parent: 'GaiaHttpServer', child: 'feature', path: '$api' }]);
+    assert.throws(() => inspect('dynamicPath, router'), /Unsupported HTTP route path/);
+    assert.throws(() => inspect("'/feature', unresolved"), /Cannot resolve builder router/);
+  });
+
   it('resolves an inline typed container router mount without omitting middleware', () => {
     const prefix = 'import express from "express"; const router = express.Router();';
     const { mounts } = inventorySource(`${prefix}
@@ -340,6 +354,7 @@ describe('HTTP route inventory', () => {
     assert.deepEqual(Object.keys(blobDocument.paths?.['/v1/blob/{enrollmentId}/{generation}/{container}'] ?? {}).sort(), ['get', 'head']);
     assert.deepEqual(Object.keys(blobDocument.paths?.['/v1/blob/{enrollmentId}/{generation}/{container}/{blob}'] ?? {}).sort(), ['delete', 'get', 'head', 'put']);
     assert.deepEqual(Object.keys(blobDocument.paths?.['/{container}/{blob}'] ?? {}).sort(), ['get', 'head', 'options']);
+    const codeWorker = createCodeWorkerHttpDocument('test');
     const expected = new Map<string, { count: number; paths: string[]; variants?: string[][] }>([
       ['/modules/workspaces/infrastructure/recovery/operator/azure/AzureBlobRecoveryWriter.ts', { count: 1, paths: [] }],
       ['/modules/workspaces/infrastructure/recovery/operator/authority/RecoveryColdMachineAuthority.ts', {
@@ -349,6 +364,7 @@ describe('HTTP route inventory', () => {
         ],
       }],
       ['/mcp-gateway/server.js', { count: 1, paths: Object.keys(createGatewayDocument('test').paths) }],
+      ['/infrastructure/code/CodeWorker.ts', { count: 1, paths: Object.keys(codeWorker.paths ?? {}).sort() }],
       ['/infrastructure/server/server.ts', { count: 2, paths: [] }], // These listeners delegate to the fully inventoried Express app.
       [
         '/infrastructure/server/startWorkerHealthServer.ts',

@@ -230,6 +230,8 @@ export interface RealtimeMediaRuntimeManager {
 }
 
 export interface StartLocalAgentOptions {
+  /** Resolve a current user credential for the existing account before verifying the same session. */
+  getApiAccessKey?: () => Promise<string>;
   sessionId: string;
   backendApiUrl: string;
   backendWsUrl?: string;
@@ -293,6 +295,8 @@ export interface StartLocalAgentOptions {
   heartbeatIntervalMs?: number;
   heartbeatLogMode?: LocalAgentHeartbeatLogMode;
   heartbeatSummaryIntervalMs?: number;
+  /** Serve only locally approved coding worktrees. */
+  codeConfig?: string;
   core?: ActionExecutorCore;
   WebSocketCtor?: typeof WebSocket;
 }
@@ -355,6 +359,7 @@ export interface LocalAgentRuntimeMetadata {
 }
 
 export interface VerifySessionResponse {
+  socket_renewal?: boolean;
   access_token: string;
   type?: string;
   expires_in?: number;

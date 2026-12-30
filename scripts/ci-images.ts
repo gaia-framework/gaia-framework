@@ -10,6 +10,7 @@ export const images = {
     backend: { group: 'backend', repository: 'backend', file: 'apps/backend/Dockerfile' },
     'voice-media': { group: 'backend', repository: 'voice-media', file: 'apps/backend/Dockerfile' },
     frontend: { group: 'frontend', repository: 'frontend', file: 'apps/frontend/Dockerfile' },
+    'code-frontend': { group: 'code-frontend', repository: 'code-frontend', file: 'apps/code-frontend/Dockerfile' },
     'admin-frontend': { group: 'admin-frontend', repository: 'admin-frontend', file: 'apps/admin-frontend/Dockerfile' },
     workspace: { group: 'workspace', repository: 'gaia-workspace-executor', file: 'apps/workspace-executor/docker/Dockerfile' },
     'workspace-gui': { group: 'workspace-gui', repository: 'gaia-workspace-executor-gui', file: 'apps/workspace-executor/docker/gui/Dockerfile' },
@@ -74,7 +75,7 @@ export function bakePlan(group: string, release: ImageRelease, sourcemap = '') {
     const target = Object.fromEntries(names.map(name => {
         // Publish builds still compile from source and can refresh the shared builder cache.
         // Routine validation restores any existing cache without exporting it again.
-        const mode = ['backend', 'frontend', 'admin-frontend'].includes(name) ? 'max' : 'min';
+        const mode = ['backend', 'frontend', 'code-frontend', 'admin-frontend'].includes(name) ? 'max' : 'min';
         const architecture = release.architecture ?? 'amd64';
         const cache = `type=gha,version=2,scope=gaia-image-v1-${name}-${architecture}`;
         const usesBackendBuild = !release.publish && (name === 'backend' || name === 'voice-media');
@@ -221,7 +222,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
             // the registry-writing executable after repository build steps.
             promoteImages(release, receipts, args => execFileSync('/usr/bin/docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
         }
-        console.log(release.publish ? 'Published all seven images.' : 'Validated all seven images; publication disabled by release policy.');
+        console.log(release.publish ? 'Published all platform images.' : 'Validated all platform images. Publication disabled by release policy.');
     } else {
         throw new Error('Expected plan <group> <file>, record <group> <file>, references <receipt-directory> <file>, or publish <receipt-directory>');
     }

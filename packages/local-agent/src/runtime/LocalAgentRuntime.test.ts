@@ -52,12 +52,15 @@ async function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 1_
   }
 }
 
-async function createFakeBackend() {
+async function createFakeBackend(renew = false) {
+  let verification = 0;
   const server = http.createServer((req, res) => {
     if (req.method === "POST" && req.url === "/api/v1/sessions/local-agent/verify") {
       assert.equal(req.headers.authorization, "Bearer user-token");
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ access_token: "scoped-local-agent-token" }));
+      res.end(JSON.stringify(renew ? {
+        access_token: "scoped-" + ++verification, expires_in: 1, socket_renewal: true,
+      } : { access_token: "scoped-local-agent-token" }));
       return;
     }
 
@@ -922,4 +925,36 @@ test("emits backend-unreachable lifecycle event when verification cannot reach b
   assert.equal(lifecycleEvents.some(event =>
     event.state === "error" && event.reason === "backend_unreachable"
   ), true);
+});
+test("renews two scoped credentials without re-registering or exposing the device key", async () => {
+  const backend = await createFakeBackend(true);
+  let connections = 0;
+  const received: string[] = [];
+  const rotated = new Promise<void>((resolve) => {
+    backend.wss.on("connection", (socket) => {
+      connections++;
+      socket.on("message", data => {
+        const message = JSON.parse(data.toString());
+        if (message.type !== "local_agent_auth_renew") return;
+        received.push(message.token);
+        socket.send(JSON.stringify({ type: "local_agent_auth_renewed" }));
+        if (received.length === 2) resolve();
+      });
+    });
+  });
+  const runtime = await startLocalAgent({
+    sessionId: "test-rotation",
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    backendWsUrl: `ws://127.0.0.1:${backend.port}/local-agent`,
+    deviceKey: "user-token",
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  try {
+    await withTimeout(rotated, "second in-place renewal", 6_000);
+    assert.equal(connections, 1);
+    assert.deepEqual(received, ["scoped-2", "scoped-3"]);
+  } finally {
+    runtime.stop();
+    await backend.close();
+  }
 });

@@ -42,6 +42,7 @@ jobs:
       - name: Checkout complete Git history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Use Node.js 24.x
@@ -57,14 +58,14 @@ jobs:
 
       - name: Calculate semantic version
         id: gitversion
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
+        if: github.event_name != 'pull_request' && !github.event.repository.fork && github.ref != 'refs/heads/main'
         uses: gittools/actions/gitversion/execute@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
         with:
           configFilePath: GitVersion.yml
 
       - name: Calculate semantic version on main
         id: main
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !github.event.repository.fork
         run: node scripts/release/platform-version.ts main "$GITHUB_SHA"
 
       - name: Test release-channel policy
@@ -85,7 +86,7 @@ jobs:
         id: channel
         env:
           REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.event_name == 'pull_request' && 'pull_request' || github.ref_type }}
+          REF_TYPE: ${{ github.event_name == 'pull_request' && 'pull_request' || github.event.repository.fork && 'fork' || github.ref_type }}
           SEMVER: ${{ steps.main.outputs.semVer || steps.gitversion.outputs.semVer }}
           MAJOR_MINOR_PATCH: ${{ steps.main.outputs.majorMinorPatch || steps.gitversion.outputs.majorMinorPatch }}
         run: node scripts/resolve-gaia-release-channel.ts
@@ -99,6 +100,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -152,6 +155,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       
       - name: Setup Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -208,6 +213,11 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
         run: yarn workspace @gaia-framework/backend-core typecheck:tests
+
+      - name: Check Code workspace isolation, debugging and recovery
+        run: |
+          node --test "packages/action-executor-core/dist/**/*.test.js" packages/local-agent/dist/runtime/CodeWorktree.test.js
+          node --test packages/backend-core/test/acceptance/code/storage/partition-drill.test.ts packages/backend-core/test/acceptance/code/CodePilot.test.ts
 
       - name: Run backend unit and integration tests with coverage
         env:
@@ -355,6 +365,13 @@ jobs:
       - name: Build frontend
         run: yarn workspace @gaia-framework/frontend build
 
+      - name: Check the Code workbench and shared client
+        run: |
+          yarn workspace @gaia-framework/code-frontend lint
+          yarn workspace @gaia-framework/code-frontend test
+          node --import tsx --test "packages/code-preview-client/test/*.test.ts"
+          yarn workspace @gaia-framework/code-frontend build
+
       - name: Build admin frontend
         run: yarn workspace @gaia-framework/admin-frontend build
 
@@ -405,10 +422,10 @@ jobs:
 
       - name: Archive the tested backend build
         run: |
-          tar --exclude='packages/connected-device-protocol/dist/*.test.*' --exclude='packages/workspace-machine-protocol/dist/*.test.*' \
+          tar --exclude='packages/action-executor-core/dist/*.test.*' --exclude='packages/connected-device-protocol/dist/*.test.*' --exclude='packages/workspace-machine-protocol/dist/*.test.*' \
             -czf "$RUNNER_TEMP/backend-build.tar.gz" \
             apps/backend/build packages/backend-core/build \
-            packages/workspace-machine-protocol/dist packages/connected-device-protocol/dist packages/voice-media-runtime/dist
+            packages/workspace-machine-protocol/dist packages/connected-device-protocol/dist packages/voice-media-runtime/dist packages/action-executor-core/dist
 
       - name: Upload the tested backend build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -420,16 +437,37 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Exercise native messaging on Windows and Chrome with its sandbox enabled.
+  browser-bridge:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - run: corepack enable
+      - run: yarn install --immutable --mode=skip-build
+      # The standalone reviewer demo uses the same contracts and tab policy as the host.
+      - run: yarn workspace @gaia-framework/connected-device-protocol build
+      - run: yarn workspace @gaia-framework/workspace-machine-protocol build
+      - run: yarn workspace @gaia-framework/action-executor-core build
+      - run: yarn workspace @gaia-framework/backend-core puppeteer browsers install chrome
+      - run: yarn workspace @gaia-framework/local-agent-app browser:build
+      - run: yarn workspace @gaia-framework/local-agent-app browser:check
+
   # Backend/base/voice share a solve; independent image families run in parallel.
   # Keep all images selected: SDK and shared-package inputs cross app boundaries.
   image-build:
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    needs: [build, build-sdks, version]
+    needs: [build, build-sdks, browser-bridge, version]
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        group: [backend, frontend, admin-frontend, workspace, workspace-gui]
+        group: [backend, frontend, code-frontend, admin-frontend, workspace, workspace-gui]
     env:
       PUBLISH_IMAGES: 'false'
       IMAGE_VERSION: ${{ needs.version.outputs.version }}
@@ -440,6 +478,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -472,7 +512,7 @@ jobs:
 
       # Exercise the real non-root image checks without a second set of builds.
       - name: Simulate a checkout with umask 077
-        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'admin-frontend'
+        if: matrix.group == 'backend' || matrix.group == 'frontend' || matrix.group == 'code-frontend' || matrix.group == 'admin-frontend'
         run: |
           chmod -R go-rwx apps packages .yarn/releases docker package.json yarn.lock LICENSE
           if [ -d out/ci-backend-build ]; then
@@ -487,7 +527,7 @@ jobs:
       - name: Prepare image build plan
         env:
           IMAGE_GROUP: ${{ matrix.group }}
-          GENERATE_SOURCEMAP: ${{ secrets.GENERATE_SOURCEMAP }}
+          GENERATE_SOURCEMAP: ${{ github.event_name != 'pull_request' && !github.event.repository.fork && secrets.GENERATE_SOURCEMAP || 'false' }}
         run: node scripts/ci-images.ts plan "$IMAGE_GROUP" "$RUNNER_TEMP/images.json"
 
       - name: Build images without release tags
@@ -525,6 +565,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -552,6 +594,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -647,6 +691,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

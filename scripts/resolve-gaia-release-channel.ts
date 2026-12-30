@@ -19,6 +19,8 @@ interface ReleaseResult {
 export function resolveGaiaReleaseChannel({ refName, refType = "branch", semVer, majorMinorPatch }: ReleaseInput): ReleaseResult {
     requireValue("refName", refName);
     requireValue("refType", refType);
+    // A fork can contain only a feature branch. It needs no release history or tags.
+    if (refType === "fork") return validationResult("0.0.0-fork");
     if (refType === "pull_request") {
         const mergeRef = /^([1-9]\d*)\/merge$/.exec(refName);
         if (!mergeRef) {

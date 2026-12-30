@@ -39,6 +39,8 @@ import { KnexRunMediaArchiveRepository } from '../persistence/repositories/runs/
 import { PdfMediaPageService } from '../services/media/PdfMediaPageService.js';
 import { KnexRunExecutionPolicyRepository } from '../persistence/repositories/runs/KnexRunExecutionPolicyRepository.js';
 import { RunExecutionSessionFactoryImpl } from '../../application/services/runs/RunExecutionSessionFactoryImpl.js';
+import { RunSteeringSource } from '../../domain/services/runs/RunSteering.js';
+import { steeringUserMessage } from '../ai/llm/context/codecs/RunSteeringCodec.js';
 import { VoiceReviewDecisionService } from '../../application/services/voice/review/VoiceReviewDecisionService.js';
 import { VoiceTaskResultDelivery } from '../../application/services/voice/tasks/VoiceTaskResultDelivery.js';
 import { VoiceReviewPreparation } from '../../application/services/voice/review/VoiceReviewPreparation.js';
@@ -1411,6 +1413,7 @@ export function registerCore(container: Container) {
   container.bind(CoreTypes.RunMediaArchiveRepository).to(KnexRunMediaArchiveRepository).inSingletonScope();
   container.bind(CoreTypes.MediaPageService).to(PdfMediaPageService).inSingletonScope();
   container.bind(CoreTypes.RunExecutionPolicyRepository).to(KnexRunExecutionPolicyRepository).inSingletonScope();
+  container.bind(RunSteeringSource).toConstantValue(new RunSteeringSource(steeringUserMessage));
   container.bind(CoreTypes.RunExecutionSessionFactory).to(RunExecutionSessionFactoryImpl).inSingletonScope();
   container.bind<RunApprovalRepository>(CoreTypes.RunApprovalRepository).to(RunApprovalRepositoryImpl).inSingletonScope();
   container.bind<ToolInvocationRepository>(CoreTypes.ToolInvocationRepository).to(ToolInvocationRepositoryImpl).inSingletonScope();
