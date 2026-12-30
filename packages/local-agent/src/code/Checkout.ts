@@ -350,16 +350,7 @@ export class Checkout {
   async dispatch(op: string, args: any[], signal?: AbortSignal) {
     const t = this.task;
     try {
-      if (op === 'branches') {
-        guard(this.allowBranches && t.branch === this.grant.branch && !t.base);
-        await verify(this.grant.repository);
-        const output = await git(this.grant.repository,
-          ['for-each-ref', '--sort=refname', '--count=501', '--format=%(refname:strip=2)', '--', 'refs/heads/']);
-        const refs = output.split(/\r?\n/).filter(Boolean);
-        const names = refs.filter(name => validTaskBranch(name, this.grant.branch));
-        await this.ensure();
-        return { branches: names.slice(0, 499), truncated: refs.length > 500 || names.length > 499 };
-      }
+      if (op === 'branches') return await this.listBranches();
       if (op === 'inspect') return await this.inspectRepository();
       const bound = await this.attach(op === 'clone');
       if (op === 'clone') {
@@ -382,53 +373,70 @@ export class Checkout {
         if (op === 'file') return await this.file(args[0]);
         return await this.edit(args[0], args[1], args[2], args[3]);
       }
-      const revision = await this.tree();
-      const head = t.commitSha ?? t.base!;
-      if (op === 'tree') return revision;
-      if (op === 'entries') return await this.entries();
-      if (op === 'review') {
-        await this.git(['update-ref', 'refs/gaia/checkpoints/' + t.id + '/' + revision, revision]);
-        return await this.compare(t.base!, revision, []);
-      }
-      if (op === 'check') {
-        guard(revision === args[0]);
-        const result = await runCheck(this.grant, this.root, await this.entries(), signal);
-        guard(revision === (await this.tree()));
-        return result;
-      }
-      guard(t.review === revision);
-      if (op === 'sync') {
-        guard(args.length === 1 && (t.accessMode === undefined || t.accessMode === 'workspace' || t.accessMode === 'full'));
-        return await syncCheckout(this, args[0], head, revision, allowedPath);
-      }
-      if (op === 'publicationPack') {
-        guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
-        guard(t.commitSha && valid(t.commitSha) && t.base && valid(t.base));
-        guard((await this.git(['rev-parse', 'HEAD^{tree}'])).trim() === revision);
-        await this.ensure();
-        return packReview(this.root, t.base, t.commitSha);
-      }
-      if (op === 'debug') {
-        guard(this.grant.debug === true);
-        return await debugLease(
-          t.id,
-          args[0],
-          args[1],
-          {
-            root: this.root,
-            revision,
-            tree: () => this.tree(),
-            files: () => this.entries(),
-            gitEnv: runtimeEnv('git'),
-            dockerEnv: runtimeEnv('docker'),
-          },
-          this.ensure,
-        );
-      }
-      return await this.dispatchReview(op, args, head, revision);
+      return await this.dispatchSnapshot(op, args, signal);
     } finally {
       await rm(this.index, { force: true });
     }
+  }
+
+  private async listBranches() {
+    const t = this.task;
+    guard(this.allowBranches && t.branch === this.grant.branch && !t.base);
+    await verify(this.grant.repository);
+    const output = await git(this.grant.repository,
+      ['for-each-ref', '--sort=refname', '--count=501', '--format=%(refname:strip=2)', '--', 'refs/heads/']);
+    const refs = output.split(/\r?\n/).filter(Boolean);
+    const names = refs.filter(name => validTaskBranch(name, this.grant.branch));
+    await this.ensure();
+    return { branches: names.slice(0, 499), truncated: refs.length > 500 || names.length > 499 };
+  }
+
+  private async dispatchSnapshot(op: string, args: any[], signal?: AbortSignal) {
+    const t = this.task;
+    const revision = await this.tree();
+    const head = t.commitSha ?? t.base!;
+    if (op === 'tree') return revision;
+    if (op === 'entries') return await this.entries();
+    if (op === 'review') {
+      await this.git(['update-ref', 'refs/gaia/checkpoints/' + t.id + '/' + revision, revision]);
+      return await this.compare(t.base!, revision, []);
+    }
+    if (op === 'check') {
+      guard(revision === args[0]);
+      const result = await runCheck(this.grant, this.root, await this.entries(), signal);
+      guard(revision === (await this.tree()));
+      return result;
+    }
+    guard(t.review === revision);
+    if (op === 'sync') {
+      guard(args.length === 1 && (t.accessMode === undefined || t.accessMode === 'workspace' || t.accessMode === 'full'));
+      return await syncCheckout(this, args[0], head, revision, allowedPath);
+    }
+    if (op === 'publicationPack') {
+      guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
+      guard(t.commitSha && valid(t.commitSha) && t.base && valid(t.base));
+      guard((await this.git(['rev-parse', 'HEAD^{tree}'])).trim() === revision);
+      await this.ensure();
+      return packReview(this.root, t.base, t.commitSha);
+    }
+    if (op === 'debug') {
+      guard(this.grant.debug === true);
+      return await debugLease(
+        t.id,
+        args[0],
+        args[1],
+        {
+          root: this.root,
+          revision,
+          tree: () => this.tree(),
+          files: () => this.entries(),
+          gitEnv: runtimeEnv('git'),
+          dockerEnv: runtimeEnv('docker'),
+        },
+        this.ensure,
+      );
+    }
+    return await this.dispatchReview(op, args, head, revision);
   }
 
   private async inspectRepository() {

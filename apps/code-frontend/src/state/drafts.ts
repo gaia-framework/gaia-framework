@@ -86,21 +86,33 @@ function requestSettings(task: TaskRequest) {
   };
 }
 
+function creationSettings(task: TaskRequest) {
+  return {
+    ...(task.delegation ? { delegation: task.delegation } : {}),
+    ...(task.delegation && task.agentEdits ? { agentEdits: true, agentWorkspace: task.agentWorkspace } : {}),
+    ...(task.accessMode ? { accessMode: task.accessMode } : {}),
+    ...(task.baseBranch ? { baseBranch: task.baseBranch } : {}),
+    ...(task.additionalTargetIds ? { additionalTargetIds: task.additionalTargetIds } : {}),
+    ...(task.branchName ? { branchName: task.branchName } : {}),
+  };
+}
+
+function interactiveSettings(task: TaskRequest) {
+  return {
+    ...(task.permissions ? { permissions: task.permissions } : {}),
+    ...(task.allowDebug ? { allowDebug: true } : {}),
+  };
+}
+
 export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
   const settings = requestSettings(task);
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
   if (!id)
     return api.create({
-      ...(task.delegation ? { delegation: task.delegation } : {}),
-      ...(task.delegation && task.agentEdits ? { agentEdits: true, agentWorkspace: task.agentWorkspace } : {}),
-      ...(task.permissions ? { permissions: task.permissions } : {}),
-      ...(task.allowDebug ? { allowDebug: true } : {}),
+      ...creationSettings(task),
+      ...interactiveSettings(task),
       requestId,
       targetId: target,
-      ...(task.accessMode ? { accessMode: task.accessMode } : {}),
-      ...(task.baseBranch ? { baseBranch: task.baseBranch } : {}),
-      ...(task.additionalTargetIds ? { additionalTargetIds: task.additionalTargetIds } : {}),
-      ...(task.branchName ? { branchName: task.branchName } : {}),
       expectedBase,
       model: model || undefined,
       ...settings,
@@ -112,8 +124,7 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
     : api.turn(id, {
         ...turn,
         ...(task.githubHead ? { githubHead: task.githubHead } : {}),
-        ...(task.permissions ? { permissions: task.permissions } : {}),
-        ...(task.allowDebug ? { allowDebug: true } : {}),
+        ...interactiveSettings(task),
       });
 }
 

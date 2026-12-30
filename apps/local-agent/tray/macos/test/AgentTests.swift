@@ -121,12 +121,12 @@ struct AgentTests {
         let image = "node@sha256:" + String(repeating: "a", count: 64)
         func grant(_ destination: String, checks: Bool = true) throws -> CodeGrant {
             try CodeGrant(handle: "export", repository: repository, worktrees: worktrees,
-                          branch: "develop", check: checks ? "node --test" : "", image: checks ? image : "",
+                          branch: "develop", verification: checks ? ("node --test", image) : ("", ""),
                           githubRepository: destination, store: store)
         }
         let destination = "Example/Week_View"
         precondition((try? grant(destination, checks: false)) == nil)
-        for value in ["", "user", "org/repo.git", "user/name/branch", "https://github.com/org/repo",
+        for value in ["", "user", "org/repo.git", "user/name/branch", "https://github.com/\(destination)",
                       "user/../repo", "user/repo\n", " user/repo", "--flag/repo", "user/répo"] {
             precondition((try? grant(value)) == nil)
         }
@@ -278,7 +278,7 @@ struct AgentTests {
         func grant(_ name: String = "example", _ branch: String = "develop", _ root: URL? = nil,
                    _ check: String = "", _ image: String = "") throws -> CodeGrant {
             try CodeGrant(handle: name, repository: root ?? repo, worktrees: worktrees,
-                          branch: branch, check: check, image: image, store: store)
+                          branch: branch, verification: (check, image), store: store)
         }
         precondition((try? grant("../test")) == nil)
         precondition((try? grant("repo", "--code-revoke")) == nil)

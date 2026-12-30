@@ -41,6 +41,11 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
         GithubAccessLevel: { type: 'string', enum: ['read', 'contribute', 'maintain'] },
         GithubPreferences: {
           type: 'object', required: ['version', 'level', 'repositories'],
+          examples: [{
+            version: '3e1a934808cb286a35c1bc7e7ca80439ac0f4285c26ded2667f972f6a6135680',
+            level: 'read',
+            repositories: { 'example/calendar': 'contribute' },
+          }],
           properties: {
             version: { type: 'string', description: 'Value returned by the last read. Refresh if permissions changed.' },
             level: { $ref: '#/components/schemas/GithubAccessLevel' },

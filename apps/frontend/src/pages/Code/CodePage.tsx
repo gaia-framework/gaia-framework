@@ -1,4 +1,3 @@
-import { TaskBranchField } from '@gaia-framework/code-preview-client/react';
 import { CodeHistory } from './conversation/CodeHistory';
 import type { CodeDraft, CodeInput, CodeRequest } from './conversation/codeDraft';
 import { CodeMonitor } from './automation/CodeMonitor';
@@ -7,6 +6,7 @@ import {
   Checks,
   ContextMeter,
   TaskRequests,
+  TaskBranchField,
   occurrenceKeys,
   useCodeReasoning,
   ModelPicker,
@@ -384,6 +384,10 @@ function taskAvailability(
   return { queueable, canContinue, canSend, canStop };
 }
 
+function runningSessionId(selected?: CodeSession) {
+  return selected?.state === 'running' && selected.attempt ? selected.id : undefined;
+}
+
 export function SessionManager({
   api,
   caps,
@@ -526,7 +530,7 @@ export function SessionManager({
     operation.current = null;
   }
   const selected = !connection && selection && detail?.id === selection ? detail : undefined;
-  const watching = selected?.state === 'running' && selected.attempt ? selected.id : undefined;
+  const watching = runningSessionId(selected);
   useEffect(() => {
     if (!watching) return;
     const controller = new AbortController();

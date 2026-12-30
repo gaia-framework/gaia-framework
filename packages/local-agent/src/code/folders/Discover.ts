@@ -21,7 +21,7 @@ function bounded(value: number, limit: number) {
   if (value > limit) throw new Error('Too many folders or repositories. Choose a more specific parent folder.');
 }
 
-async function metadata(file: string) {
+function metadata(file: string) {
   return lstat(file).catch((error) => {
     if (error.code !== 'ENOENT') throw error;
     return undefined;
@@ -57,7 +57,7 @@ async function subdirectories(search: Search, folder: string) {
     if (search.worktrees && relative(search.worktrees, child) === '') continue;
     children.push(child);
   }
-  return children.sort();
+  return children.sort((left, right) => left.localeCompare(right, 'en'));
 }
 
 async function walk(search: Search, folder: string, depth: number, inheritedIgnore: boolean) {

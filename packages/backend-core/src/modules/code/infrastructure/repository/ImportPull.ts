@@ -64,7 +64,7 @@ function checkPath(path: string) {
   requireCode(allowedPath(path) && !/^\.github\/workflows\//i.test(path), 'Unsupported import path.', 403);
   for (const part of path.split('/')) {
     requireCode(!/[. ]$|[~"*?<>|]/.test(part) && !/^\.(?:gitmodules|gitattributes)$/i.test(part) &&
-      !/^(?:aux|prn|con|nul|lpt[0-9]|com[0-9])(?:\.|$)/i.test(part), 'Unsupported import path.', 403);
+      !/^(?:aux|prn|con|nul|lpt\d|com\d)(?:\.|$)/i.test(part), 'Unsupported import path.', 403);
   }
 }
 

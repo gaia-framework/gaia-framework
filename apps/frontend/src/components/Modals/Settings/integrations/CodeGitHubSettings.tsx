@@ -45,7 +45,8 @@ export function CodeGitHubSettings() {
     <p className="text-body-secondary mt-3">Code uses this GitHub connection. Contribute allows pushes and pull requests.
       Maintain also allows approved merges and releases. Repository and host restrictions still apply.</p>
     <fieldset disabled={busy}>
-      <label className="d-block mb-3">Default for approved repositories
+      <label className="d-block mb-3">
+        <span>Default for approved repositories</span>
         <select className="form-select" value={state.level} onChange={event => {
           setNotice(''); setState({ ...state, level: event.target.value as Level });
         }}>{options()}</select>
@@ -66,7 +67,7 @@ export function CodeGitHubSettings() {
       </label>)}
       <p className="small">Changing access can interrupt sessions and require pairing again.</p>
       <button type="button" className="btn btn-primary" onClick={() => void save()}>Save Code access</button>
-      <span role="status" className="ms-2">{notice}</span>
+      <output className="ms-2">{notice}</output>
     </fieldset>
   </details>;
 }

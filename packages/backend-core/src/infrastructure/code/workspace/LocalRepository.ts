@@ -21,6 +21,12 @@ type Binding = Pick<
   'id' | 'owner' | 'accessMode' | 'systemLease' | 'branch' | 'branchName' | 'baseBranch' | 'base' | 'expectedBase' | 'commitSha' | 'review' | 'lastTurn'
 >;
 
+function workspacePermission(op: string) {
+  if (['systemCommand', 'check', 'debug'].includes(op)) return 'shell';
+  if (['sync', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op)) return 'write';
+  return 'read';
+}
+
 export class LocalChannel<T extends Binding = Binding> {
   constructor(
     protected task: T,
@@ -72,14 +78,13 @@ export class LocalChannel<T extends Binding = Binding> {
       const key = this.local.registeredFolder ? binding?.key : await readFile(keyFile!);
       requireCode(key?.length === 32);
       const mac = createHmac('sha256', key).update(body).digest('hex');
-      const edit = ['sync', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op) ? 'write' : 'read';
       const timeout = ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
       const response = await this.service.invoke<{ accepted: boolean; result: T; browserFailure?: unknown }>(
         t.owner,
         {
           action: 'local_agent_code_workspace',
           payload: { body, mac },
-          requiredPermission: op === 'systemCommand' || op === 'check' || op === 'debug' ? 'shell' : edit,
+          requiredPermission: workspacePermission(op),
           ...(binding ? { sessionId: binding.sessionId } : { deviceId }),
           // Signed requests must still be accepted within one minute. Materializing
           // and checking a large worktree can take longer after admission.

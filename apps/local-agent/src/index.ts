@@ -110,6 +110,19 @@ function canReconnect(codeConfig: string | undefined) {
   return process.env.LOCAL_AGENT_RECONNECT === undefined ? !!codeConfig : process.env.LOCAL_AGENT_RECONNECT === "true";
 }
 
+function codeConnectionOptions(codeConfig: string | undefined) {
+  const codeOnly = !!codeConfig && hasArg("--require-code-only");
+  const allowCodeBranches = hasArg("--allow-code-branches");
+  if (allowCodeBranches && !codeOnly) throw new Error("Branch selection requires Code-only mode.");
+  const allowCodeSystemAccess = hasArg("--allow-code-system-access");
+  if (allowCodeSystemAccess && (!codeOnly || hasArg("--deny-shell") || process.env.LOCAL_AGENT_DENY_SHELL === "true")) {
+    throw new Error("Full access requires a Code-only session with commands enabled.");
+  }
+  const registerCodeFolders = hasArg("--register-code-folders");
+  if (registerCodeFolders && !codeOnly) throw new Error("Folder registration requires Code-only mode.");
+  return { allowCodeBranches, allowCodeSystemAccess, registerCodeFolders };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (isFolderCommand(args)) {
@@ -121,13 +134,7 @@ async function main() {
     return;
   }
   const codeConfig = codeConfiguration();
-  const allowCodeBranches = hasArg("--allow-code-branches");
-  if (allowCodeBranches && (!codeConfig || !hasArg("--require-code-only"))) throw new Error("Branch selection requires Code-only mode.");
-  const allowCodeSystemAccess = hasArg("--allow-code-system-access");
-  if (allowCodeSystemAccess && (!codeConfig || !hasArg("--require-code-only") || hasArg("--deny-shell") ||
-    process.env.LOCAL_AGENT_DENY_SHELL === "true")) throw new Error("Full access requires a Code-only session with commands enabled.");
-  const registerCodeFolders = hasArg("--register-code-folders");
-  if (registerCodeFolders && (!codeConfig || !hasArg("--require-code-only"))) throw new Error("Folder registration requires Code-only mode.");
+  const { allowCodeBranches, allowCodeSystemAccess, registerCodeFolders } = codeConnectionOptions(codeConfig);
   if (hasArg("--code-grant") || hasArg("--code-revoke")) {
     await changeGrant(codeConfig);
     return;

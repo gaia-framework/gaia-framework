@@ -27,7 +27,7 @@ test('signed tasks enforce read-only, workspace and connection-scoped full acces
     const body = JSON.stringify({ task: scope, op, args, handle: 'calendar', revision,
       expires: Date.now() + 30000, nonce: randomUUID() });
     const mac = createHmac('sha256', key).update(body).digest('hex');
-    type Result = { accepted: boolean; result?: { base?: string; branch?: string; systemLease?: string; output?: string } };
+    type Result = { accepted: boolean; result?: { base?: string; branch?: string; systemLease?: string; output?: string; exitCode?: number } };
     let reply: Result = { accepted: false };
     await agent.handleMessage({ id: randomUUID(), action: 'local_agent_code_workspace', payload: { body, mac } }, {
       env: { rootDir: root, allowedRoots: [repository, worktrees] },
@@ -54,6 +54,9 @@ test('signed tasks enforce read-only, workspace and connection-scoped full acces
   assert.equal((await send(connect(true, false), full, 'clone')).accepted, false);
   const owner = { ...full, ...(await send(core, full, 'clone')).result };
   assert.ok(owner.systemLease);
+  const version = await send(core, owner, 'systemCommand', ['git --version']);
+  assert.equal(version.result?.exitCode, 0);
+  assert.match(version.result?.output ?? '', /^git version /);
   const command = (agent: typeof core, scope: object) => send(agent, scope, 'systemCommand', ['echo access-test']);
   assert.equal((await command(core, owner)).result?.output?.trim(), 'access-test');
   assert.equal((await command(core, { ...owner, systemLease: undefined })).accepted, false);

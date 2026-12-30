@@ -1,5 +1,4 @@
 import { displayBranch } from './components/navigation/navigationRows';
-import type { WorkspaceOptions } from './state/drafts';
 import { usePairingTarget } from './state/usePairingTarget';
 import { RelatedTasks } from './components/linked/RelatedTasks';
 import { useSpeech } from './speech/useSpeech';
@@ -20,6 +19,7 @@ import {
   type InterruptedDraft,
   type SteeringRequest,
   type TaskRequest,
+  type WorkspaceOptions,
   hasSteeringReceipt,
   prepareSteering,
   prepareTask,
@@ -119,6 +119,35 @@ const mark = new URL('./gaia.svg', import.meta.url).href;
 const requestId = () => crypto.randomUUID();
 const guidanceWarning = 'Guidance unconfirmed. Check the conversation before retrying.';
 
+function accessPrefix(mode?: string) {
+  if (mode === 'full') return 'Full access · ';
+  return mode === 'read' ? 'Read-only · ' : '';
+}
+
+function fileLabel(count: number) {
+  if (!count) return 'Changes';
+  return count === 1 ? '1 changed file' : count + ' changed files';
+}
+
+function reviewChecks(selected: CodeSession | undefined, worktree: ReturnType<typeof useWorktreeState>,
+  ready: boolean, dirty: boolean) {
+  const review = selected?.review;
+  const checkResult = verification(review?.checks ?? []);
+  const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
+  const checksAvailable = ready && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
+  const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
+  return { checkResult, currentChecks, checksAvailable, verified };
+}
+
+function reviewRevision(selected: CodeSession | undefined, local?: boolean) {
+  return local && selected?.state === 'review' ? selected.review?.revision : undefined;
+}
+
+function composerHead(selected: CodeSession | undefined, active: boolean, inCall: boolean) {
+  if (active || inCall || selected?.state !== 'review' || !selected.github || selected.mergedSha) return undefined;
+  return selected.pushed === selected.commitSha ? selected.pushed : undefined;
+}
+
 function Studio({
   expiryWarning,
   running,
@@ -150,7 +179,7 @@ function Studio({
   const [options, setOptions] = useState<WorkspaceOptions>({});
   const integrations = usePairingTarget(!id);
   const [branch, setBranch] = useState('');
-  const branchName = !id && caps?.customBranches && branch.trim() ? branch.trim() : undefined;
+  const branchName = id || !caps?.customBranches ? undefined : branch.trim() || undefined;
   const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
@@ -390,7 +419,7 @@ function Studio({
   const worktree = useWorktreeState(
     api,
     id,
-    local && selected?.state === 'review' ? review?.revision : undefined,
+    reviewRevision(selected, local),
     reload,
     selected?.version,
     caps?.worktreeStatus,
@@ -769,6 +798,15 @@ function Studio({
     }
   }
 
+  function turnPermissions() {
+    if (readOnly || !sessionAccess || active) return undefined;
+    if (permissions.debugging !== 'session' && !permissions.autoApprove) return undefined;
+    return {
+      debug: canDebug && permissions.debugging === 'session',
+      autoApprove: permissions.autoApprove && tools.length > 0,
+    };
+  }
+
   function stageTask(version: number) {
     if (media.unsupported || !prompt.trim()) return false;
     if (id && (!selected || selected.state === 'blocked')) return false;
@@ -780,20 +818,13 @@ function Studio({
         id,
         version,
         prompt,
-        githubHead: !active && selected?.state === 'review' && selected.github &&
-          selected.pushed === selected.commitSha && !selected.mergedSha && !speech.inCall ? selected.pushed : undefined,
+        githubHead: composerHead(selected, active, speech.inCall),
         allowDebug: canDebug && !active && permissions.debugging === 'turn',
         delegation: id ? undefined : delegation,
         agentEdits,
         agentWorkspace,
         attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
-        permissions:
-          !readOnly && sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
-            ? {
-                debug: canDebug && permissions.debugging === 'session',
-                autoApprove: permissions.autoApprove && tools.length > 0,
-              }
-            : undefined,
+        permissions: turnPermissions(),
         model: currentModel,
         reasoningEffort: reasoning.requested,
         target: selected?.targetId ?? target,
@@ -932,10 +963,7 @@ function Studio({
     }
   }
 
-  const checkResult = verification(review?.checks ?? []);
-  const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
-  const checksAvailable = ready && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
-  const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
+  const { checkResult, currentChecks, checksAvailable, verified } = reviewChecks(selected, worktree, ready, !!dirty);
   const reviewStatus = () => {
     if (!selected) return undefined;
     if (selected.state !== 'review') return taskLabels[selected.state];
@@ -1244,7 +1272,7 @@ function Studio({
           {(showDiff || showChecks) && <div className="summary">
             {showDiff && <button onClick={() => inspect('Changes')}>
               <FiFileText />
-              {related ? selected.repository + ' · ' : ''}{fileCount ? fileCount + (fileCount === 1 ? ' changed file' : ' changed files') : 'Changes'}{' '}
+              {related ? selected.repository + ' · ' : ''}{fileLabel(fileCount)}{' '}
               {!!patches.length && !review.truncated && <Stats files={patches} />}
               <span className="review-link">
                 <span>View diff</span>
@@ -1993,7 +2021,7 @@ function Studio({
                   Base <b>{options.baseBranch ?? destination.branch}</b>
                 </span>
                 <span>
-                  {options.accessMode === 'full' ? 'Full access · ' : options.accessMode === 'read' ? 'Read-only · ' : ''}Runs on{' '}
+                  {accessPrefix(options.accessMode)}Runs on{' '}
                   <b
                     title={
                       destination.local
@@ -2073,7 +2101,7 @@ function Studio({
           </small>
           {headerTask?.host && (
             <small className="crumb" title={headerTask.host}>
-              {headerTask.accessMode === 'full' ? 'Full access · ' : headerTask.accessMode === 'read' ? 'Read-only · ' : ''}{headerTask.host}
+              {accessPrefix(headerTask.accessMode)}{headerTask.host}
             </small>
           )}
           <button

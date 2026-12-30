@@ -874,6 +874,10 @@
 }
 .studio .related-repos > button {
   width: 100%;
+  text-align: start;
+  border: 0;
+  border-radius: 0;
+  min-height: 52px;
   color: var(--ink);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -885,7 +889,6 @@
 .studio .related-repos > button:hover {
   background: var(--box);
 }
-.studio .related-repos > button { text-align:start; border:0; border-radius:0; min-height:52px; }
 .studio .related-repos small {
   display: block;
   font-size: 13px;
@@ -915,6 +918,9 @@
   text-align: start;
 }
 .studio dialog.repo-inspector[open] { display: flex; flex-direction: column; }
+/* Filtering a long list should keep the search field under the pointer. */
+.studio dialog.repo-inspector:has(> input) { height: min(86dvh, 740px); }
+.studio .repo-inspector:has(> input) .repository-scroll { flex: 1; }
 .studio .repo-inspector::backdrop { background: #0005; }
 .studio .repo-inspector > header, .studio .repo-inspector > input { flex-shrink:0; }
 .studio .repo-inspector > header {
@@ -938,7 +944,7 @@
   border-color:var(--gaia-dialog-border);
 }
 .studio .repository-scroll { padding:6px 8px; overflow:auto; overscroll-behavior:contain; min-height:min(112px,30dvh); }
-.studio .repository-scroll > p { padding:12px; color:var(--hint); }
+.studio .repository-scroll > output { display:block; padding:12px; color:var(--hint); }
 .studio .repo-inspector .related-repo {
   display:grid;
   position:relative;

@@ -7,7 +7,7 @@ type Branches = { branches: string[]; truncated: boolean };
 export function useBranches(setup: Setup | undefined, editing: boolean) {
   const [result, setResult] = useState<Branches>();
   const [failed, setFailed] = useState(false);
-  const [attempt, refresh] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const target = setup?.target.id;
   const api = setup?.api;
   useEffect(() => {
@@ -26,7 +26,7 @@ export function useBranches(setup: Setup | undefined, editing: boolean) {
   return {
     names: result?.branches ?? fallback, truncated: result?.truncated, failed,
     pending: !!(editing && api?.startingBranches && !result && !failed),
-    retry: () => refresh(n => n + 1),
+    retry: () => setAttempt(n => n + 1),
   };
 }
 
@@ -79,9 +79,9 @@ function BranchList({ choices, current, select }: PickerProps) {
       aria-label="Search branches" placeholder="Search branches" autoComplete="off" autoCapitalize="none"
       spellCheck={false} value={query} ref={search} onKeyDown={move}
       onChange={event => { setQuery(event.target.value); setCursor(event.target.value ? '' : current); }} />
-    {choices.names.length > 6 && !choices.pending && matches.length > 0 && <small role="status">
+    {choices.names.length > 6 && !choices.pending && matches.length > 0 && <output>
       {prefix ? matches.length + ' of ' : ''}{choices.names.length} branches{choices.truncated && ' · List limited by host'}
-    </small>}
+    </output>}
     <div id={id} className="gaia-branch-list" role="listbox" aria-label="Starting branches">
       {matches.map((name, index) => (
         <button type="button" role="option" id={id + '-' + index} key={name} tabIndex={-1}
@@ -91,8 +91,8 @@ function BranchList({ choices, current, select }: PickerProps) {
         </button>
       ))}
     </div>
-    {choices.pending && <small role="status">Loading branches…</small>}
-    {!matches.length && !choices.pending && <small role="status">No matching branches{choices.truncated && ' in this list'}</small>}
+    {choices.pending && <output>Loading branches…</output>}
+    {!matches.length && !choices.pending && <output>No matching branches{choices.truncated && ' in this list'}</output>}
     {!choices.failed && !choices.pending && choices.names.length === 1 && <small>Only this branch is available on the host.</small>}
   </>;
 }
@@ -112,6 +112,6 @@ export function StartingBranch({ choices, current, select }: PickerProps) {
           strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></>}>
       {open && <BranchList choices={choices} current={current} select={choose} />}
     </TurnPopover>
-    {choices.failed && <small role="status">Using configured branches. <button type="button" onClick={choices.retry}>Retry</button></small>}
+    {choices.failed && <output>Using configured branches. <button type="button" onClick={choices.retry}>Retry</button></output>}
   </div>;
 }

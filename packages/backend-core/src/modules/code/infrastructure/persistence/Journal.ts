@@ -25,6 +25,26 @@ export type TurnReceipt = {
   attachments?: { store: AttachmentStore; files: CodeAttachment[] };
 };
 
+// No publication was armed. Keep only an exact match for read-only verification on recovery.
+function retainGithubReview(task: Task) {
+  const previous = task.githubFollowUpReview;
+  task.githubFollowUpReview = undefined;
+  if (task.github && previous && task.pushed && task.pushed === task.commitSha &&
+      previous.revision === task.commitRevision && !task.mergedSha) {
+    task.interruptedGithubHead = task.pushed;
+    task.review = { ...previous, checks: [] };
+  }
+}
+
+function interruptPublication(task: Task) {
+  task.message = 'Publication interrupted. Verify the retained checkout and remote result before continuing.';
+  const turn = task.history.at(-1);
+  if (turn?.activity?.status === 'running') {
+    finishActivity(turn.activity, 'failed');
+    turn.summary = task.message;
+  }
+}
+
 export class Journal {
   readonly db!: DatabaseSync;
   readonly turns: TurnArchive;
@@ -134,25 +154,11 @@ export class Journal {
       }
       finishSteering(task);
       if (task.pendingPublication) {
-        task.message =
-          'Publication interrupted. Verify the retained checkout and remote result before continuing.';
-        const turn = task.history.at(-1);
-        if (turn?.activity?.status === 'running') {
-          finishActivity(turn.activity, 'failed');
-          turn.summary = task.message;
-        }
+        interruptPublication(task);
         this.save(task);
         continue;
       }
-      // No write was armed. Keep the reviewed snapshot for read-only verification
-      // of the branch, tree and remote on explicit recovery. Never replay the turn.
-      const previous = task.githubFollowUpReview;
-      task.githubFollowUpReview = undefined;
-      if (task.github && previous && task.pushed && task.pushed === task.commitSha &&
-          previous.revision === task.commitRevision && !task.mergedSha) {
-        task.interruptedGithubHead = task.pushed;
-        task.review = { ...previous, checks: [] };
-      }
+      retainGithubReview(task);
       // Only an interrupted run may request a fresh snapshot. Never infer the outcome of publication.
       if (!task.github && task.base && !task.review) task.interruptedBase = task.base;
       task.queuedPrompt = undefined;

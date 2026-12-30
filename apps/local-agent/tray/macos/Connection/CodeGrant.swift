@@ -25,7 +25,9 @@ struct CodeGrant: Sendable, Equatable {
     }
 
     init(handle: String, repository: URL, worktrees: URL, branch: String,
-         check: String, image: String, githubRepository: String? = nil, store: URL = Self.store) throws {
+         verification: (command: String, image: String) = ("", ""),
+         githubRepository: String? = nil, store: URL = Self.store) throws {
+        let (check, image) = verification
         let repository = Self.canonical(repository)
         let worktrees = Self.canonical(worktrees)
         let config = try Self.configURL(store, handle)
@@ -98,7 +100,7 @@ struct CodeGrant: Sendable, Equatable {
         guard records.count == 1, let row = records[handle] else { throw Problem.invalid }
         var item = try Self(handle: handle, repository: URL(fileURLWithPath: row.repository),
                             worktrees: URL(fileURLWithPath: row.worktrees), branch: row.branch,
-                            check: row.check ?? "", image: row.image ?? "",
+                            verification: (row.check ?? "", row.image ?? ""),
                             githubRepository: row.githubRepository, store: store)
         guard item.details.repository == row.repository && item.details.worktrees == row.worktrees else { throw Problem.invalid }
         item.fingerprint = Data(SHA256.hash(data: bytes))
@@ -179,7 +181,7 @@ struct CodeGrant: Sendable, Equatable {
         if try exists(audit) { try requirePrivate(audit, file: true, limit: .max) }
         var grant = try Self(handle: handle, repository: URL(fileURLWithPath: row.repository),
                              worktrees: URL(fileURLWithPath: row.worktrees), branch: row.branch,
-                             check: row.check ?? "", image: row.image ?? "",
+                             verification: (row.check ?? "", row.image ?? ""),
                              githubRepository: row.githubRepository, store: store)
         guard row.repository == grant.details.repository, row.worktrees == grant.details.worktrees else { throw Problem.invalid }
         grant.config = url

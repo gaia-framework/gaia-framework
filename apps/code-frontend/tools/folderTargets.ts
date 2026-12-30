@@ -22,8 +22,7 @@ function childOf(folder: string, path: string) {
   return part && !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
 }
 
-/** Bind only the agent's individually granted Git roots. Never authorize a path prefix. */
-export function folderTargets(targets: Target[], action: string, args: string[]) {
+function folderInput(action: string, args: string[]) {
   const [group, config, path, user, deviceId, label, apply] = args;
   if (!['link-folder', 'unlink-folder'].includes(action) || !group ||
       !/^[a-z0-9][a-z0-9_-]{0,35}$/.test(group) || !config || !path || !isAbsolute(path) ||
@@ -34,6 +33,22 @@ export function folderTargets(targets: Target[], action: string, args: string[])
   const folder = action === 'unlink-folder' ? resolve(path) : realpathSync(path);
   const source = resolve(config);
   const binding = fingerprint(JSON.stringify([fingerprint(source), fingerprint(folder), group, user, deviceId]));
+  return { group, folder, source, user, deviceId, label, apply, binding };
+}
+
+function grantedRoot(folder: string, handle: string, grant: DeviceGrant) {
+  const root = realpathSync(grant.repository);
+  if (!childOf(folder, root) || relative(grant.repository, root) !== '' || !grant.branch || !grant.revision ||
+      !/^[A-Za-z0-9][\w-]{0,62}$/.test(handle) || !isAbsolute(grant.keyFile) ||
+      !lstatSync(grant.keyFile).isFile() || lstatSync(grant.keyFile).size !== 32) {
+    throw new Error('Inconsistent folder grant. Recheck this folder in the Local Agent.');
+  }
+  return root;
+}
+
+/** Bind only the agent's individually granted Git roots. Never authorize a path prefix. */
+export function folderTargets(targets: Target[], action: string, args: string[]) {
+  const { group, folder, source, user, deviceId, label, apply, binding } = folderInput(action, args);
   const matched = targets.filter(t => t.folderBinding === binding);
   if (action === 'unlink-folder') {
     for (const target of matched) console.log('Unlink', target.id, target.name);
@@ -47,12 +62,7 @@ export function folderTargets(targets: Target[], action: string, args: string[])
   for (const [handle, grant] of Object.entries(grants)) {
     if (!grant.folder || relative(grant.folder, folder) !== '') continue;
     found++;
-    const root = realpathSync(grant.repository);
-    if (!childOf(folder, root) || relative(grant.repository, root) !== '' || !grant.branch || !grant.revision ||
-        !/^[A-Za-z0-9][\w-]{0,62}$/.test(handle) || !isAbsolute(grant.keyFile) ||
-        !lstatSync(grant.keyFile).isFile() || lstatSync(grant.keyFile).size !== 32) {
-      throw new Error('Inconsistent folder grant. Recheck this folder in the Local Agent.');
-    }
+    const root = grantedRoot(folder, handle, grant);
     const id = group + '-' + fingerprint(binding + ':' + handle).slice(0, 16);
     const existing = targets.find(t => t.id === id);
     if (existing) {

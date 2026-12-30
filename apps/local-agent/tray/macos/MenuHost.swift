@@ -87,7 +87,8 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         let live = next == "registered"
         let title = next == "attention" ? "Action needed" : next.capitalized
         let full = process?.arguments?.contains("--allow-code-system-access") == true
-        let symbol = full ? "exclamationmark.shield.fill" : (live ? "desktopcomputer.and.arrow.down" : "desktopcomputer")
+        let connectionSymbol = live ? "desktopcomputer.and.arrow.down" : "desktopcomputer"
+        let symbol = full ? "exclamationmark.shield.fill" : connectionSymbol
         let name = full ? "GAIA Local Agent · Full access enabled" : "GAIA Local Agent"
         icon.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
         icon.button?.toolTip = name + " · " + title
@@ -396,7 +397,7 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         guard form.runModal() == .alertFirstButtonReturn else { return }
         let destination = github.stringValue
         guard let grant = try? CodeGrant(handle: name.stringValue, repository: root, worktrees: worktrees,
-            branch: branch.stringValue, check: check.stringValue, image: image.stringValue,
+            branch: branch.stringValue, verification: (check.stringValue, image.stringValue),
             githubRepository: destination.isEmpty ? nil : destination) else {
             notify("Use a lowercase name, a branch and separate folders. A check requires a pinned Docker image. "
                 + "GitHub export also requires a check and owner/repo without a URL or .git suffix.")
@@ -522,12 +523,20 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         if systemAccess && !Self.confirmSystemAccess(server: config.endpoint) { return }
         restartBudget = ChildRestartBudget()
         launch(config, grant: grant, remember: remember.state == .on && remember.isEnabled,
-               group: group, syncRepositories: syncRepositories, systemAccess: systemAccess, otherBranches: otherBranches)
+               group: group, consent: CodeConsent(syncRepositories: syncRepositories,
+                                                  systemAccess: systemAccess, otherBranches: otherBranches))
+    }
+
+    // Explicit choices apply to this launch only. Reconnect starts with every option off.
+    private struct CodeConsent {
+        var syncRepositories = false
+        var systemAccess = false
+        var otherBranches = false
     }
 
     private func launch(_ config: DeviceConfiguration, grant: CodeGrant?, remember: Bool = false,
-                        saved: ReconnectProfile? = nil, group: FolderGrant.Connection? = nil, syncRepositories: Bool = false,
-                        systemAccess: Bool = false, otherBranches: Bool = false) {
+                        saved: ReconnectProfile? = nil, group: FolderGrant.Connection? = nil,
+                        consent: CodeConsent = CodeConsent()) {
         guard allowedToStart else { redraw(); return }
         guard process == nil, pendingRestart == nil, !configuring else { return }
         if let grant {
@@ -543,25 +552,25 @@ final class MenuHost: NSObject, NSApplicationDelegate {
         if let group {
             guard grant == nil, !remember, saved == nil,
                   config.root.path == group.repositories.first?.details.repository,
-                  (try? group.configure(child, register: syncRepositories)) != nil else {
+                  (try? group.configure(child, register: consent.syncRepositories)) != nil else {
                 notify("Folder access changed. Review the selected repositories again before connecting.")
                 return
             }
-        } else if syncRepositories {
+        } else if consent.syncRepositories {
             guard let grant, CodeAgentFeatures.probe(binary)?.registerRepository(
                 grant, on: child, savedConnection: saved != nil) == true else {
                 notify("Repository sync is unavailable. Review the selected grant and agent version before connecting.")
                 return
             }
         }
-        if otherBranches {
+        if consent.otherBranches {
             guard grant != nil || group != nil,
                   CodeAgentFeatures.probe(binary)?.enableCodeBranches(child, persistent: remember || saved != nil) == true else {
                 notify("Other branches are unavailable. Review the agent version and use a temporary Code connection.")
                 return
             }
         }
-        if systemAccess {
+        if consent.systemAccess {
             guard CodeAgentFeatures.probe(binary)?.enableSystemAccess(child, persistent: remember || saved != nil) == true else {
                 notify("Full access is unavailable. Review the agent version and use a temporary Code connection.")
                 return

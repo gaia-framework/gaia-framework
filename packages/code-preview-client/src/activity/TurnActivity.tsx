@@ -62,7 +62,7 @@ function InlineLines({ text, pulls }: Readonly<TextProps>) {
   if (!pulls?.length || !text.includes('](https://github.com/')) return <InlineSpans text={text} />;
   return <>{text.split(/\r?\n/).map((line, index) => {
     const match = /^- \[([\w.-]+\/[\w.-]+) #([1-9]\d*)\]\((https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*)\)$/.exec(line);
-    const link = match && match[3] === 'https://github.com/' + match[1] + '/pull/' + match[2] && pulls.includes(match[3]);
+    const link = match?.[3] === 'https://github.com/' + match?.[1] + '/pull/' + match?.[2] && pulls.includes(match[3]);
     return <Fragment key={key(line)}>{index ? '\n' : ''}{link ?
       <a href={match[3]} target="_blank" rel="noreferrer" className="turn-pr-link">
         {match[1]} <span>#{match[2]} ↗</span>
@@ -531,6 +531,18 @@ export function TurnActivity(props: Props) {
   return <RunActivity key={props.activity?.id} {...props} />;
 }
 
+function compactActivity(entries: CodeActivity['entries']) {
+  let latest: CodeActivity['entries'][number] | undefined;
+  let compacted: CodeActivity['entries'][number] | undefined;
+  const lastGroup: CodeActivity['entries'] = [];
+  for (const item of entries) {
+    if (item.kind === 'progress' || item.kind === 'tool') latest = item;
+    if (item.kind === 'compaction') compacted = item;
+    if (item.operation) lastGroup.push(item);
+  }
+  return { latest, compacted, lastGroup };
+}
+
 function RunActivity({ activity, clarifications, message, summary, model, actionsBelow, ...source }: Props) {
   const live = activity?.status === 'running';
   const [expanded, setExpanded] = useState(false);
@@ -538,16 +550,7 @@ function RunActivity({ activity, clarifications, message, summary, model, action
   const hasTimeline = entries.length > 0 || !!clarifications?.length;
   // A workspace action can update the session message without creating a model run.
   if (!activity && !hasTimeline && (!summary || actionsBelow)) return null;
-  let latest: CodeActivity['entries'][number] | undefined;
-  let compacted: CodeActivity['entries'][number] | undefined;
-  const lastGroup: CodeActivity['entries'] = [];
-  if (!expanded) {
-    for (const item of entries) {
-      if (item.kind === 'progress' || item.kind === 'tool') latest = item;
-      if (item.kind === 'compaction') compacted = item;
-      if (item.operation) lastGroup.push(item);
-    }
-  }
+  const { latest, compacted, lastGroup } = compactActivity(expanded ? [] : entries);
 
   return (
     <div className="code-run">

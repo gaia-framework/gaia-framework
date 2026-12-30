@@ -4,7 +4,7 @@ import { occurrenceKeys } from './occurrenceKeys';
 import { WorkflowPanel } from './workflow/WorkflowPanel';
 import './code-actions.css';
 
-export { occurrenceKeys };
+export { occurrenceKeys } from './occurrenceKeys';
 export { WindowSplitter } from './accessibility/WindowSplitter';
 export { scrollRegion, useScrollRegion } from './accessibility/scrollRegion';
 export { Checks } from './publication/GitHubChecks';

@@ -1,6 +1,6 @@
 import type { Grant, Task } from './Session.js';
 
-export const publicationActions = ['push', 'draft', 'ready', 'merge'] as const;
+export const publicationActions: readonly string[] = ['push', 'draft', 'ready', 'merge'];
 
 export function githubActions(grant: Grant, paired: boolean): string[] {
   const config = grant.github;

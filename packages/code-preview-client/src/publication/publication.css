@@ -48,7 +48,7 @@ dialog.gaia-branch-panel {
   padding: 16px;
   overflow-wrap: anywhere;
 }
-.gaia-branch-panel small { color: var(--hint, var(--bs-secondary-color)); }
+.gaia-branch-panel :is(small,output) { color: var(--hint, var(--bs-secondary-color)); }
 dialog.gaia-branch-panel > div { grid-template-columns:minmax(0,1fr); gap:12px; padding:18px; }
 dialog.gaia-branch-panel > div > strong { font-size:16px; font-weight:600; }
 dialog.gaia-branch-panel label {
@@ -69,7 +69,7 @@ dialog.gaia-branch-panel details summary::after {
   margin:0 5px 3px; transform:rotate(45deg); color:var(--hint,var(--bs-secondary-color));
 }
 dialog.gaia-branch-panel details[open] summary::after { transform:rotate(225deg); margin-block:3px 0; }
-dialog.gaia-branch-panel small { display:block; font-size:13px; line-height:1.45; }
+dialog.gaia-branch-panel :is(small,output) { display:block; font-size:13px; line-height:1.45; }
 dialog.gaia-branch-panel small[role=alert] { color: var(--red,var(--bs-danger)); }
 dialog.gaia-branch-panel details { min-width:0; }
 dialog.gaia-branch-panel > div > details > summary span:last-child { margin-inline-start:auto; text-align:end; color:var(--hint,var(--bs-secondary-color)); }
@@ -95,7 +95,7 @@ dialog.gaia-branch-panel .gaia-branch-chooser .code-choice-panel:popover-open {
   display:flex; flex-direction:column; gap:8px;
 }
 .gaia-branch-chooser .code-choice-panel > input { flex-shrink:0; outline-offset:1px; }
-.gaia-branch-chooser .code-choice-panel > small { padding:2px 4px; }
+.gaia-branch-chooser .code-choice-panel > :is(small,output) { padding:2px 4px; }
 dialog.gaia-branch-panel .gaia-branch-list {
   --branch-row:38px;
   display:flex; flex-direction:column; gap:2px; overflow:auto; min-height:0;

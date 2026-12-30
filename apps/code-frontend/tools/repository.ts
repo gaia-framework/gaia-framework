@@ -36,7 +36,7 @@ function checkEntries(entries: string[]) {
   );
 }
 
-function main() {
+function readPolicy() {
   check(
     config && id && ['grant', 'link', 'revoke', 'list', 'link-folder', 'unlink-folder'].includes(action),
     'Use grant CONFIG ID REPO BRANCH USER CHECK, link CONFIG ID AGENT_CONFIG HANDLE USER DEVICE_ID LABEL, revoke CONFIG ID, or list CONFIG all.',
@@ -50,6 +50,11 @@ function main() {
     policy.enabled === true && Array.isArray(policy.targets),
     'Expected an enabled local Code configuration.',
   );
+  return { path, initial, policy };
+}
+
+function main() {
+  const { path, initial, policy } = readPolicy();
   if (action === 'list') {
     for (const target of policy.targets) console.log(target.id, target.name, target.branch);
     return;

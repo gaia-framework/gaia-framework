@@ -89,9 +89,7 @@ async function resolvedTree(
 async function plan(
   checkout: Checkout,
   request: Request,
-  head: string,
-  source: string,
-  common: string,
+  { head, source, common }: { head: string; source: string; common: string },
   selected: Map<string, Side>,
   conflicts: Set<string>,
   allowed: (path: string) => boolean,
@@ -194,7 +192,7 @@ export async function syncCheckout(
   if (common === source) return result('current');
   if (request.operation === 'pull' && common !== head) return result('diverged');
 
-  const next = await plan(checkout, request, head, source, common, selected, conflicts, allowed);
+  const next = await plan(checkout, request, { head, source, common }, selected, conflicts, allowed);
   if (!next) return result('conflict');
   guard([...selected.keys()].every(path => conflicts.has(path)));
   const changes = await git(root, ['diff-tree', '--no-renames', '-r', '-z', '--name-only', head, next]);

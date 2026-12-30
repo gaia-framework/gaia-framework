@@ -1,6 +1,5 @@
-import { randomUUID as leaseId } from 'node:crypto';
+import { createHmac, randomUUID as leaseId, timingSafeEqual } from 'node:crypto';
 import { systemCommand } from './Sandbox.js';
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile, appendFile, writeFile, rename } from 'node:fs/promises';
 import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/action-executor-core';
 import { DebugError } from '@gaia-framework/action-executor-core/debug';
@@ -43,6 +42,24 @@ const readOnly = new Set([
   'preview',
   'last',
 ]);
+
+// The signed task may be narrower than the computer's connection permissions.
+// A read-only session still needs its own isolated checkout for inspection.
+function requireAccess(
+  task: { accessMode?: unknown; systemLease?: unknown },
+  op: string,
+  permissions: ActionPermissions,
+  lease?: string,
+) {
+  const mode = task.accessMode;
+  guard(mode === undefined || mode === 'read' || mode === 'workspace' || mode === 'full');
+  guard(mode !== 'read' || op === 'clone' || readOnly.has(op));
+  guard(readOnly.has(op) || permissions.write !== false);
+  if (op === 'systemCommand' || mode === 'full') {
+    guard(lease && mode === 'full' && (op === 'clone' || task.systemLease === lease));
+  }
+  if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
+}
 
 export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false) {
   const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
@@ -101,16 +118,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
             guard(
               [grant.repository, grant.worktrees].every((p) => roots.some((r) => r === '*' || within(r, p))),
             );
-            // The signed task may be narrower than the computer's connection permissions.
-            // A read-only session still needs its own isolated checkout for inspection.
-            guard(task.accessMode === undefined || task.accessMode === 'read' ||
-              task.accessMode === 'workspace' || task.accessMode === 'full');
-            guard(task.accessMode !== 'read' || op === 'clone' || readOnly.has(op));
-            guard(readOnly.has(op) || permissions.write !== false);
-            if (op === 'systemCommand' || task.accessMode === 'full') {
-              guard(lease && task.accessMode === 'full' && (op === 'clone' || task.systemLease === lease));
-            }
-            if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
+            requireAccess(task, op, permissions, lease);
             const ensure = async () => {
               ctx.env.abortSignal?.throwIfAborted();
               guard((await settings(path)).grants[handle]?.revision === revision);

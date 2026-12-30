@@ -1,9 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Grant } from '../../../../src/modules/code/domain/Session.js';
 import { digest } from '../../../../src/modules/code/infrastructure/persistence/Journal.js';
 import { managedSession } from './ManagedSession.js';
+
+// Never resolve git from the fixture checkout or a test-modified PATH.
+function git(cwd: string, ...args: string[]) {
+  const paths = process.platform === 'win32'
+    ? ['C:/Program Files/Git/cmd/git.exe', 'C:/Program Files/Git/bin/git.exe']
+    : ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git'];
+  const executable = paths.find(path => existsSync(path));
+  if (!executable) throw new Error('Install Git in a standard system location to run the managed sync fixtures.');
+  return execFileSync(executable, [
+    '-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=QA',
+    '-c', 'user.email=qa@localhost', '-c', 'commit.gpgSign=false', ...args,
+  ], { cwd, encoding: 'utf8', windowsHide: true }).trim();
+}
 
 export function managedSync(github?: Grant['github']) {
   const { dir, row, conversationHost } = managedSession();
@@ -25,13 +38,6 @@ export function managedSync(github?: Grant['github']) {
   const job = { row, repo, abort: new AbortController(), repositories: access, side: false };
   host['jobs'].set('conversation', job);
   host['jobs'].set(row.id, job);
-  function git(cwd: string, ...args: string[]) {
-    return execFileSync('git', [
-      '-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=QA',
-      '-c', 'user.email=qa@localhost', '-c', 'commit.gpgSign=false', ...args,
-    ], { cwd, encoding: 'utf8', windowsHide: true }).trim();
-  }
-
   const upstream = (...args: string[]) => git(source, ...args);
   const bare = (...args: string[]) => git(join(dir, row.id + '.git'), ...args);
   function advance(path: string, content: string) {

@@ -358,9 +358,16 @@ test('pre-agent startup remains denied after parent loss or a missing clear comm
   await writeFile(renamed, raw, { mode: 0o600 });
   let returned = false;
   const waiting = waitForComposePendingRetirement(input, raw, async () => {}).then(() => { returned = true; });
-  await new Promise(resolve => setTimeout(resolve, 40)); assert.equal(returned, false);
-  await writeFile(join(directory, 'clear-authorized.json'), canonical({ pendingSha256: digest(value), targetId: value.targetId }), { flag: 'wx', mode: 0o600 });
-  await waiting; assert(returned);
+  // Match the publisher's atomic handoff. The polling reader must never see a partially written file.
+  const authorize = async () => {
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(returned, false);
+    const staged = join(directory, 'clear-authorized.tmp');
+    await writeFile(staged, canonical({ pendingSha256: digest(value), targetId: value.targetId }), { flag: 'wx', mode: 0o600 });
+    await rename(staged, join(directory, 'clear-authorized.json'));
+  };
+  await Promise.all([waiting, authorize()]);
+  assert(returned);
 });
 
 test('missing or foreign actual started-binding never permits pre-agent progress', publisherNativeOptions, async () => {

@@ -13,7 +13,7 @@ function branchError(name: string, base: string) {
   const valid = name.split('/').every((part) =>
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part) &&
     !part.includes('..') && !part.endsWith('.') && !/\.lock$/i.test(part) &&
-    !/^(?:aux|prn|con|nul|lpt[0-9]|com[0-9])(?:\.|$)/i.test(part)
+    !/^(?:aux|prn|con|nul|lpt\d|com\d)(?:\.|$)/i.test(part)
   );
   return valid ? '' : 'Use a name like feature/calendar. Begin each part with a letter or number.';
 }
@@ -28,8 +28,8 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<string>();
-  const [options, update] = useState<Options>({});
-  const [confirmation, confirm] = useState('');
+  const [options, setOptions] = useState<Options>({});
+  const [confirmation, setConfirmation] = useState('');
   const invalid = (options.accessMode === 'full' && confirmation !== 'FULL') || (options.additionalTargetIds?.length ?? 0) > 15;
   const error = branchError(draft?.trim() ?? '', options.baseBranch ?? base);
   const editing = draft !== undefined;
@@ -40,6 +40,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
   useLayoutEffect(() => {
     const dialog = panel.current;
     if (!editing || !dialog) return;
+    dialog.setAttribute('closedby', 'any');
     dialog.showModal?.();
     function place() {
       const rect = trigger.current?.getBoundingClientRect();
@@ -73,7 +74,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
     <div className="gaia-branch-options">
       <button ref={trigger} type="button" disabled={disabled} aria-haspopup="dialog"
         title={value || 'Branch settings'} aria-label={value ? 'Branch settings, ' + value : 'Branch settings'}
-        onClick={() => { confirm(''); update(setup?.options ?? {}); setDraft(value); }}>
+        onClick={() => { setConfirmation(''); setOptions(setup?.options ?? {}); setDraft(value); }}>
         {value && <span>{value}</span>}
         <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
           {[3, 9, 15].map(x => <circle key={x} cx={x} cy="9" r="1.4" />)}
@@ -81,15 +82,15 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
       </button>
       {editing && (
         <dialog ref={panel} aria-label="Branch settings" className="gaia-branch-panel"
-          onCancel={close} onClick={event => { if (event.target === panel.current) close(); }}>
+          onCancel={close}>
           <div>
             <strong>{setup ? 'Workspace settings' : 'Branch settings'}</strong>
             {setup ? <StartingBranch choices={choices} current={options.baseBranch ?? base}
-              select={name => update({ ...options, baseBranch: name === base ? undefined : name })} /> :
+              select={name => setOptions({ ...options, baseBranch: name === base ? undefined : name })} /> :
               <small>Start from <b>{base}</b> in a separate checkout.</small>}
             {unavailable && <small role="alert">Choose an available starting branch.</small>}
             <label className="gaia-task-branch">
-              Task branch
+              <span>Task branch</span>
               <input type="text" aria-label="Task branch" aria-invalid={!!error || conflict}
                 autoCapitalize="none" autoComplete="off" spellCheck={false}
                 value={draft} maxLength={128} disabled={disabled} placeholder="Automatic · gaia/…"
@@ -104,7 +105,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
               {(error || conflict) && <small role="alert">{error || "That branch already exists. Choose a new name."}</small>}
             </label>
             <small>A new branch opens in a separate checkout. Leave blank to name it automatically or in chat.</small>
-            {setup && <WorkspaceSettings setup={setup} value={options} update={update} confirm={confirm} confirmation={confirmation} />}
+            {setup && <WorkspaceSettings setup={setup} value={options} update={setOptions} confirm={setConfirmation} confirmation={confirmation} />}
             <footer>
               <button type="button" onClick={close}>Cancel</button>
               <button type="button" disabled={!!error || disabled || !!blocked} onClick={save}>Done</button>
@@ -140,7 +141,7 @@ type Props = Readonly<{
 }>;
 
 function pullNumber(url?: string) {
-  return url?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/)?.[1];
+  return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/.exec(url ?? '')?.[1];
 }
 
 function Destination({ session }: Readonly<{ session: CodeSession }>) {
@@ -212,12 +213,12 @@ function Confirmation({ session, api, disabled, onUpdate, action, close }: Props
       <p>{details[action]}</p>
       <Destination session={session} />
       {action === 'draft' && (
-        <label>Pull request title
+        <label><span>Pull request title</span>
           <input maxLength={200} value={body} disabled={sending} onChange={(e) => setBody(e.target.value)} />
         </label>
       )}
       {action === 'merge' && (
-        <label>Type <strong>{session.branch}</strong> to confirm
+        <label><span>Type <strong>{session.branch}</strong> to confirm</span>
           <input autoComplete="off" spellCheck={false} value={body} disabled={sending} onChange={(e) => setBody(e.target.value)} />
         </label>
       )}
@@ -294,10 +295,11 @@ export function GitHubReview(props: Props) {
   if (props.inRepositoryList && pr && !session.mergedSha && !action &&
     !(props.canCheck && session.pushed) && !session.githubMonitor) return null;
   const approvalNeeded = !action && !session.githubActions?.length && !session.mergedSha && !session.pullRequest;
+  const pull = pr && props.inRepositoryList ? <span>{pullLabel(session, pr)}</span> : <PullLink session={session} />;
   const controls = (
     <div className="gaia-publication-controls">
       <div className="gaia-publication-row">
-        {pr ? (props.inRepositoryList ? <span>{pullLabel(session, pr)}</span> : <PullLink session={session} />) : <PublicationState session={session} />}
+        {pr ? pull : <PublicationState session={session} />}
         {action && (
           <button className="gaia-publish-next" type="button" disabled={disabled} onClick={() => setDecision(key)}>
             {labels[action]}

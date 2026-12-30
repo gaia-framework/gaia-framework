@@ -83,7 +83,7 @@ function existing(folder: string, handle: string, grant: LocalGrant): CodeFolder
 
 function toRevoke(folder: string, { grants }: Settings) {
   return Object.keys(grants)
-    .sort()
+    .sort((left, right) => left.localeCompare(right, 'en'))
     .filter((handle) => managedBy(folder, grants[handle]))
     .map((handle) => existing(folder, handle, grants[handle]));
 }

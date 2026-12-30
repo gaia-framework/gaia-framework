@@ -166,8 +166,10 @@ export class Repository {
       task.lastTurn = undefined;
       task.checkpoints = snapshot.checkpoints;
     }
-    return { ...result, source: result.target, status: apply ? 'applied' :
-      result.conflicts.length ? 'conflict' : result.target === task.base ? 'current' : 'preview' };
+    const response = { ...result, source: result.target };
+    if (apply) return { ...response, status: 'applied' };
+    if (result.conflicts.length) return { ...response, status: 'conflict' };
+    return { ...response, status: result.target === task.base ? 'current' : 'preview' };
   }
 
   rebase(input?: Record<string, unknown>, confirm?: () => Promise<void>) {

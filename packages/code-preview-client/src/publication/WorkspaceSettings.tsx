@@ -19,7 +19,7 @@ export function WorkspaceSettings({ setup, value, update, confirm, confirmation 
   const available = targets.filter(t => target.relatedTargetIds?.includes(t.id));
   const ids = value.additionalTargetIds;
   return <>
-    {target.accessModes && <label className="gaia-access-level">Access
+    {target.accessModes && <label className="gaia-access-level"><span>Access</span>
       <select value={value.accessMode ?? 'workspace'} onChange={event => {
         confirm('');
         update({ ...value, accessMode: event.target.value as Options['accessMode'] });

@@ -139,7 +139,7 @@ export function draftTitle(value: string) {
 export function publicationSteps(row: Task, revision: string, goal: PublicationGoal) {
   const review = row.review;
   requireCode(row.state === 'review' && (goal === 'commit' || row.github) && !row.pendingPublication && !row.mergedSha &&
-    ((goal !== 'draft' && goal !== 'standard') || !row.pullRequest) && !row.staged && review && review.revision === revision && !review.truncated &&
+    ((goal !== 'draft' && goal !== 'standard') || !row.pullRequest) && !row.staged && review?.revision === revision && !review.truncated &&
     review.files.length && review.checks.length && review.checks.every(check => check.status === 'passed'),
     'Review the current changes and pass all workspace checks before publication.', 409);
   const commit = !row.commitSha || row.commitRevision !== revision;
@@ -154,7 +154,8 @@ export function publicationSteps(row: Task, revision: string, goal: PublicationG
 // last status seen by this turn so the lead can't finish on a stale poll.
 export function observedTask(access: RepositoryAccess, status: ReturnType<typeof taskStatus>) {
   if (status.state === 'running' && !status.needsInput) {
-    (access.awaitingStatus ??= new Set()).add(status.targetId);
+    access.awaitingStatus ??= new Set();
+    access.awaitingStatus.add(status.targetId);
   } else {
     access.awaitingStatus?.delete(status.targetId);
   }

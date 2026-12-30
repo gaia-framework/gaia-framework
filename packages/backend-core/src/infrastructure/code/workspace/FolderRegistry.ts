@@ -109,7 +109,7 @@ export class FolderRegistry {
 
   private current(device: Device) {
     const record = this.entries.get(JSON.stringify([device.owner, device.deviceId]));
-    if (record && record.policy === JSON.stringify(device) && !record.socket.abortSignal?.aborted &&
+    if (record?.policy === JSON.stringify(device) && !record.socket.abortSignal?.aborted &&
       record.socket.sessionId === record.sessionId && record.socket.userId === device.owner &&
       record.socket.deviceId === device.deviceId && (!this.service || this.service.isCurrentCodeSocket(record.socket))) {
       return record;
@@ -130,7 +130,8 @@ export class FolderRegistry {
   binding(owner: string, local: NonNullable<Grant['local']>) {
     const device = this.device(owner, local.deviceId);
     const current = device && this.current(device);
-    requireCode(current && current.grants.some(grant =>
+    requireCode(current, 'Reconnect the approved Code folder.', 403);
+    requireCode(current.grants.some(grant =>
       grant.local?.handle === local.handle && grant.local.revision === local.revision),
     'Reconnect the approved Code folder.', 403);
     return { key: current.key, sessionId: current.sessionId };

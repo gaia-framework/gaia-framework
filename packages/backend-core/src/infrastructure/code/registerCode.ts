@@ -38,6 +38,14 @@ import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
 import { CodeError, field, requireCode, project, projectSummary, type Task } from '../../modules/code/domain/Session.js';
 
 /** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
+function decodeBranchTarget(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new CodeError(400, 'Invalid target');
+  }
+}
+
 export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
   const host = await CodeHost.open(configFile, authority);
   const policy = () => CodeHost.policy(host.config());
@@ -799,12 +807,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           const branchPath = /^\/targets\/([^/]+)\/branches$/.exec(path);
           if (!post && branchPath) {
             requireCode(token, 'Pairing required', 403);
-            let target: string;
-            try {
-              target = decodeURIComponent(branchPath[1]);
-            } catch {
-              throw new CodeError(400, 'Invalid target');
-            }
+            const target = decodeBranchTarget(branchPath[1]);
             const result = await host.branches(owner, field(target, 80));
             await recheck();
             send(result);

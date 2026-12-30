@@ -26,14 +26,19 @@ function needsAttention(task: RelatedTask) {
   return task.needsInput || task.state === 'blocked' || task.state === 'failed' || task.checks?.includes('failed');
 }
 
+function counted(count: number, singular: string, plural: string) {
+  if (!count) return '';
+  return count + ' ' + (count === 1 ? singular : plural);
+}
+
 function summaryFor(tasks: RelatedTask[]) {
   const attention = tasks.filter(needsAttention).length;
   const pulls = tasks.filter(task => task.pullRequest).length;
   const files = tasks.reduce((count, task) => count + (task.changedFiles ?? 0), 0);
   return [
-    files ? files + (files === 1 ? ' changed file' : ' changed files') : '',
-    pulls ? pulls + (pulls === 1 ? ' pull request' : ' pull requests') : '',
-    attention ? attention + (attention === 1 ? ' needs attention' : ' need attention') : '',
+    counted(files, 'changed file', 'changed files'),
+    counted(pulls, 'pull request', 'pull requests'),
+    counted(attention, 'needs attention', 'need attention'),
   ].filter(Boolean).join(' · ');
 }
 
@@ -95,7 +100,7 @@ export function RelatedTasks({ api, session, open, disabled, localStatus, childr
           onChange={event => setQuery(event.target.value)} placeholder="Search repositories, branches or hosts" />}
         <div className="repository-scroll">
           {parentId && root === session && <button type="button" disabled={disabled} onClick={() => pick(parentId)}>Back to main task</button>}
-          {!visible.length && <p role="status">No matching repositories.</p>}
+          {!visible.length && <output>No matching repositories.</output>}
           {visible.map(task => {
             const current = task.id === session.id;
             const verifying = current && localStatus;

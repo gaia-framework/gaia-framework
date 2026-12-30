@@ -11,6 +11,6 @@ export function validTaskBranch(name: unknown, base: string): name is string {
   return name.split('/').every(part =>
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part) &&
     !part.includes('..') && !part.endsWith('.') && !/\.lock$/i.test(part) &&
-    !/^(?:aux|prn|con|nul|lpt[0-9]|com[0-9])(?:\.|$)/i.test(part)
+    !/^(?:aux|prn|con|nul|lpt\d|com\d)(?:\.|$)/i.test(part)
   );
 }

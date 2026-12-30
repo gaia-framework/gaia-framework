@@ -103,14 +103,15 @@ function mergeStages(records: string[]) {
   return stages;
 }
 
-export async function replayBranch(
-  root: string,
-  grant: Grant,
-  task: Task,
-  input?: Input,
-  confirm?: () => Promise<void>,
-  mode: 'rebase' | 'merge' | 'pull' | 'fetch' = 'rebase',
-) {
+type ReplayMode = 'rebase' | 'merge' | 'pull' | 'fetch';
+
+async function replayCommits(head: string, base: string, mode: ReplayMode, value: (...args: string[]) => Promise<string>) {
+  if (head === base) return [];
+  if (mode === 'merge') return [head];
+  return (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
+}
+
+function checkedBranch(grant: Grant, task: Task) {
   const { commitSha: head, base, review, branch } = task;
   requireCode(
     grant.source &&
@@ -128,7 +129,18 @@ export async function replayBranch(
     'Rebase needs a clean, unpublished managed branch',
     409,
   );
+  return { head, base, review, branch, origin: grant.source };
+}
 
+export async function replayBranch(
+  root: string,
+  grant: Grant,
+  task: Task,
+  input?: Input,
+  confirm?: () => Promise<void>,
+  mode: ReplayMode = 'rebase',
+) {
+  const { head, base, review, branch, origin } = checkedBranch(grant, task);
   const git = (args: string[], cwd = root, stdin = '', index?: string, merge = false) =>
     command(
       'git',
@@ -150,8 +162,7 @@ export async function replayBranch(
   );
 
   const choices = decisions(input);
-  const commits = head === base ? [] : mode === 'merge' ? [head] :
-    (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
+  const commits = await replayCommits(head, base, mode, value);
   requireCode(commits.every((c) => hash.test(c)) && commits.length <= 256, 'Unsupported history', 422);
   const plan = { head, base, target, commits: commits.length };
   if (!input && target === base) {
@@ -164,7 +175,7 @@ export async function replayBranch(
     '--no-write-fetch-head',
     '--no-recurse-submodules',
     '--',
-    grant.source,
+    origin,
     target,
   ]);
   requireCode((await value('merge-base', base, target)) === base, 'The base history was rewritten', 409);
@@ -260,6 +271,15 @@ export async function replayBranch(
     return records;
   };
 
+  const recordCommit = async (commit: string) => {
+    const tree = (await git(['write-tree'], root, '', index)).toString().trim();
+    const message = mode === 'merge'
+      ? 'Merge ' + grant.branch + ' into ' + branch
+      : (await git(['show', '-s', '--format=%B', commit])).toString();
+    const parents = mode === 'merge' ? ['-p', head, '-p', target] : ['-p', parent];
+    return (await git(['commit-tree', tree, ...parents, '-F', '-'], root, message)).toString().trim();
+  };
+
   try {
     for (const commit of commits) {
       const records = await mergeCommit(commit);
@@ -270,11 +290,7 @@ export async function replayBranch(
           return { ...plan, ready: false, conflicts: pending };
         }
       }
-      const tree = (await git(['write-tree'], root, '', index)).toString().trim();
-      const message = (await git(['show', '-s', '--format=%B', commit])).toString();
-      const parents = mode === 'merge' ? ['-p', head, '-p', target] : ['-p', parent];
-      parent = (await git(['commit-tree', tree, ...parents, '-F', '-'], root,
-        mode === 'merge' ? 'Merge ' + grant.branch + ' into ' + branch : message)).toString().trim();
+      parent = await recordCommit(commit);
       old = commit;
     }
     requireCode(!choices.size, 'Conflict decisions expired', 409);

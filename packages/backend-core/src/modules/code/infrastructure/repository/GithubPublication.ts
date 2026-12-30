@@ -175,7 +175,7 @@ export class GithubPublication extends GithubRepositoryReader {
       headers: { Authorization: 'Bearer ' + token }, redirect: 'manual', signal: AbortSignal.timeout(15000),
     });
     const target = URL.parse(response.headers.get('location') ?? '');
-    requireCode(response.status === 302 && target && target.protocol === 'https:' && !target.username &&
+    requireCode(response.status === 302 && target?.protocol === 'https:' && !target.username &&
       !target.password && !target.port &&
       ['.blob.core.windows.net', '.actions.githubusercontent.com', '.actions.github.com'].some(end => target.hostname.endsWith(end)),
       'Job logs unavailable.', 409);

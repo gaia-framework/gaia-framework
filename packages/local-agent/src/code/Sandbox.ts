@@ -63,11 +63,15 @@ function command(
 export function systemCommand(cwd: string, input: unknown, signal?: AbortSignal) {
   guard(typeof input === 'string' && input.trim().length > 0 && input.length <= 8192 && !input.includes('\0'));
   const win = process.platform === 'win32';
-  const program = win ? process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' : '/bin/sh';
+  const program = win ? process.env.SystemRoot + String.raw`\System32\WindowsPowerShell\v1.0\powershell.exe` : '/bin/sh';
+  const env = runtimeEnv(program);
+  // PowerShell needs executable extensions to resolve commands such as git
+  // in the restricted environment. Keep the agent's credentials out of it.
+  if (win) env.PATHEXT = '.COM;.EXE;.BAT;.CMD';
   const args = win ? ['-NoProfile', '-NonInteractive', '-Command', input] : ['-c', input];
   return new Promise<{ exitCode: number; output: string }>((resolve, reject) => {
     const child = execFile(program, args, {
-      cwd, signal, env: runtimeEnv(program), windowsHide: true, timeout: 60000, maxBuffer: 262144, encoding: 'utf8',
+      cwd, signal, env, windowsHide: true, timeout: 60000, maxBuffer: 262144, encoding: 'utf8',
     }, (error, stdout, stderr) => {
       if (error && typeof error.code !== 'number') return reject(new Error('Command interrupted or unavailable.'));
       resolve({ exitCode: Number(error?.code ?? 0), output: (stdout + stderr).slice(-16000) });

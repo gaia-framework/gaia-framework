@@ -162,8 +162,7 @@ extension FolderGrant {
             let root = URL(fileURLWithPath: path)
             let worktrees = URL(fileURLWithPath: trees)
             let key = config.deletingLastPathComponent().appendingPathComponent("\(handle)-\(revision).key")
-            let grant = try CodeGrant(handle: handle, repository: root, worktrees: worktrees,
-                                      branch: branch, check: "", image: "")
+            let grant = try CodeGrant(handle: handle, repository: root, worktrees: worktrees, branch: branch)
             guard row["keyFile"] == key.path, grant.details.repository == path, grant.details.worktrees == trees,
                   !CodeGrant.overlaps(folder, worktrees), !CodeGrant.overlaps(worktrees, config) else {
                 throw CodeGrant.Problem.invalid
