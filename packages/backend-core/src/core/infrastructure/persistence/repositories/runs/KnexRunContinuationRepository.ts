@@ -137,7 +137,7 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
   }
 }
 
-async function referencedInputs(
+function referencedInputs(
   trx: Knex.Transaction, runId: string, triggerMessageId: string, sources: Knex.QueryBuilder,
 ): Promise<string[]> {
   return trx('media_references').whereIn('mediaId', sources.clone().select('id'))
