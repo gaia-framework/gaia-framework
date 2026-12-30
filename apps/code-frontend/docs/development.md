@@ -28,6 +28,16 @@ Vite exposes `VITE_` values to the browser. Keep bridge keys and server credenti
 | [Agents](../src/agents), [attachments](../src/attachments) and [speech](../src/speech) | Delegation, media selection, call state and playback |
 | [Browser](../src/browser) | Destination selection, input, frame updates and handoff. See the [host contract](../../../docs/docs/architecture/code-task-browser.md). |
 
+## Working with several tasks
+
+The [task list](../src/components/navigation/useTaskList.ts) reads one paginated index for the workspace. Only the selected task needs an activity stream and detailed updates. A workspace change cancels the previous index read. The sidebar pauses polling in hidden tabs and refreshes when the user returns.
+
+[Task index updates](../src/components/navigation/taskIndex.ts) keep the newest version of each summary without retaining its diff, history or attachments. A background refresh updates rows in place so an incoming event cannot move a different task under the pointer. An explicit refresh restores recency order. [TaskRows](../src/components/navigation/TaskRows.tsx) renders the list in batches of 40, while search and status filters use the whole index.
+
+On the server, the [Code journal](../../../packages/backend-core/src/modules/code/infrastructure/persistence/Journal.ts) caches up to 1,000 compact listings per SQLite connection. Each page rechecks the owner's current repository grants, model access and policy. Job writes invalidate the corresponding entry, and changes from another connection invalidate the cache. A cold read still loads the session document.
+
+When changing this flow, exercise more than one API page, switch tasks during a pending update and check that the previous task's diff and draft disappear. Return to the first task and verify that its draft is intact. The [navigation tests](../test/history.test.ts) cover ordering and stale responses.
+
 ## Build and test
 
 ```sh
