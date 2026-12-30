@@ -56,10 +56,10 @@
   border-radius: 18px;
 }
 
-/* Keep the reply field and actions reachable while long choices scroll. */
+/* Leave room for the prompt even when the keyboard and actions compete for height. */
 .studio .agent-question:has(.question-content) {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(2lh, 1fr) auto auto;
   max-height: min(55dvh, 480px);
 }
 
@@ -122,7 +122,8 @@
   background: color-mix(in srgb, var(--accent) 12%, var(--box));
 }
 
-.studio .question-reply {
+.studio .agent-question .question-reply {
+  flex-wrap: nowrap;
   background: var(--bg);
   border-radius: 24px;
   border: 1px solid var(--edge);
@@ -536,8 +537,8 @@
     margin: 0;
   }
 
-  /* In landscape the prompt needs the full line. Put the short hint next to
-     the reply and keep the separate follow-up composer on one row. */
+  /* Keep the question, reply and hint on separate rows. In landscape
+     the follow-up composer can fit its controls next to the text area. */
   .studio main > .agent-question:has(.question-content) {
     padding-block: 6px;
     line-height: 1.35;
@@ -545,13 +546,7 @@
 
   @container conversation (min-width: 420px) {
     .studio main > .agent-question:has(.question-content) {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
       max-height: max(142px, calc(100dvh - 118px));
-      column-gap: 12px;
-    }
-
-    .studio main > .agent-question :is(.question-label, .question-content, [role='alert']) {
-      grid-column: 1 / -1;
     }
 
     .studio main > .agent-question + .active-composer:has(> textarea) {
@@ -576,29 +571,31 @@
 @media (max-height: 340px) and (pointer: coarse) {
   /* Preserve the touch targets when landscape or a keyboard leaves only
      a few lines. Reclaim room from the surrounding padding instead. */
-  @container conversation (min-width: 420px) {
-    .studio main > .agent-question:has(.question-content) {
-      max-height: max(142px, calc(100dvh - 112px));
-      padding-block: 3px;
-      gap: 3px 12px;
-    }
+  .studio main > .agent-question:has(.question-content) {
+    max-height: max(142px, calc(100dvh - 112px));
+    margin-block: 2px;
+    padding-block: 2px;
+    gap: 2px;
+  }
 
-    .studio main > .agent-question .question-reply {
-      padding-block: 2px;
-    }
+  .studio main > .agent-question .question-reply {
+    padding-block: 2px;
+  }
 
-    .studio main > .agent-question + .composer {
-      padding-block: 2px;
-    }
+  .studio main > .agent-question + .composer {
+    padding-block: 2px;
+  }
+
+  .studio main > .agent-question:has(.question-content) + .composer {
+    margin-block-end: 3px;
   }
 }
 
 @media (max-height: 380px) {
   @container conversation (max-width: 419px) {
     .studio main > .agent-question:has(.question-content) {
-      max-height: max(146px, calc(100dvh - 140px));
-      padding: 4px 10px;
-      gap: 4px;
+      max-height: max(146px, calc(100dvh - 100px));
+      padding-inline: 10px;
     }
 
     .studio main > .agent-question + .composer {
@@ -609,20 +606,18 @@
       display: none;
     }
 
-    /* Keep the hint in the heading on the smallest screens. The full
-       question and the input get their own rows. */
-    .studio main > .agent-question:has(.question-content):not(:has(.request-switch)) {
-      grid-template-columns: auto minmax(0, 1fr);
-      column-gap: 8px;
+    /* Share a row only for an empty follow-up with a simple toolbar.
+       Drafts and additional tools need the full width. */
+    form.agent-question
+      + .active-composer:has(> textarea:first-child:placeholder-shown):not(:has(.media-button, .trace-budget, .voice-open)) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 46%;
+      align-items: center;
+      gap: 4px;
     }
 
-    .studio main > .agent-question:not(:has(.request-switch)) .question-note {
-      grid-area: 1 / 2;
-      align-self: center;
-    }
-
-    .studio main > .agent-question :is(.question-content, .question-reply, [role='alert']) {
-      grid-column: 1 / -1;
+    form.agent-question + .active-composer .code-choice-effort {
+      display: none;
     }
   }
 }
