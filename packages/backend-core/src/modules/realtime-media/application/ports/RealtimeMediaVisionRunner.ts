@@ -10,10 +10,11 @@ export interface RealtimeMediaVisionRunner {
     conversationId: string;
     prompt: string;
     mediaIds: string[];
+    retainEvidence: boolean;
   }): Promise<{ runId: string }>;
   status(userId: string, runId: string): Promise<"queued" | "running" | "completed" | "failed" | "canceled" | "missing">;
   cancel(userId: string, runId: string): Promise<void>;
-  releaseInputMedia(userId: string, runId: string, mediaIds: string[]): Promise<void>;
+  releaseInputMedia(userId: string, runId: string, mediaIds: string[]): Promise<string[]>;
 }
 
 export type RealtimeMediaVisionRunnerErrorCode =

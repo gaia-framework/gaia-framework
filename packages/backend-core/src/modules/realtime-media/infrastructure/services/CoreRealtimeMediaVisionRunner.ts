@@ -41,7 +41,7 @@ export class CoreRealtimeMediaVisionRunner implements RealtimeMediaVisionRunner 
     return { conversationId: conversation.id };
   }
 
-  async start(input: { userId: string; sessionId: string; conversationId: string; prompt: string; mediaIds: string[] }): Promise<{ runId: string }> {
+  async start(input: Parameters<RealtimeMediaVisionRunner["start"]>[0]): Promise<{ runId: string }> {
     const result = await this.getRuns().createRun({
       userId: input.userId,
       conversationId: input.conversationId,
@@ -50,6 +50,9 @@ export class CoreRealtimeMediaVisionRunner implements RealtimeMediaVisionRunner 
         ...input.mediaIds.map(mediaId => ({ type: "image" as const, mediaId })),
       ],
       tools: [],
+      // Automatic context management can archive even the current attachment.
+      // Keep durable checkpoints, but never archive a temporary camera frame.
+      ...(!input.retainEvidence && { execution: { context: { mode: "disabled" as const } } }),
       origin: "interactive",
     });
     return { runId: result.runId };
@@ -65,7 +68,7 @@ export class CoreRealtimeMediaVisionRunner implements RealtimeMediaVisionRunner 
     await this.getRuns().cancelRun(runId, userId);
   }
 
-  async releaseInputMedia(userId: string, runId: string, mediaIds: string[]): Promise<void> {
-    await this.getRuns().releaseTransientInputMedia(runId, userId, mediaIds);
+  async releaseInputMedia(userId: string, runId: string, mediaIds: string[]): Promise<string[]> {
+    return this.getRuns().releaseTransientInputMedia(runId, userId, mediaIds);
   }
 }

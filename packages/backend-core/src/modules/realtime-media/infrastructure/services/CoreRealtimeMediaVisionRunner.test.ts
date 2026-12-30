@@ -61,6 +61,17 @@ describe("CoreRealtimeMediaVisionRunner", () => {
     }));
   });
 
+  it("prevents archival of temporary frames and leaves saved evidence on the configured policy", async () => {
+    const createRun = sinon.stub().resolves({ runId: "run-1" });
+    const runner = createRunner([], sinon.stub(), createRun);
+
+    await runner.start(request());
+    await runner.start({ ...request(), retainEvidence: true });
+
+    expect(createRun.firstCall.args[0].execution).to.deep.equal({ context: { mode: "disabled" } });
+    expect(createRun.secondCall.args[0]).not.to.have.property("execution");
+  });
+
   it("recovers an existing analysis conversation without creating another", async () => {
     const createConversation = sinon.stub();
     const getConversation = sinon.stub().resolves({ id: "conversation-existing" });
@@ -79,7 +90,7 @@ describe("CoreRealtimeMediaVisionRunner", () => {
   });
 
   it("releases transient run input through the run application boundary", async () => {
-    const releaseTransientInputMedia = sinon.stub().resolves();
+    const releaseTransientInputMedia = sinon.stub().resolves(["private-copy"]);
     const runner = new CoreRealtimeMediaVisionRunner(
       () => ({}) as never,
       () => ({ releaseTransientInputMedia }) as never,
@@ -87,7 +98,7 @@ describe("CoreRealtimeMediaVisionRunner", () => {
       {} as never,
     );
 
-    await runner.releaseInputMedia("user-1", "run-1", ["media-1"]);
+    expect(await runner.releaseInputMedia("user-1", "run-1", ["media-1"])).to.deep.equal(["private-copy"]);
 
     sinon.assert.calledOnceWithExactly(releaseTransientInputMedia, "run-1", "user-1", ["media-1"]);
   });
@@ -116,6 +127,7 @@ function request() {
     conversationId: "conversation-1",
     prompt: "Describe the frame",
     mediaIds: ["media-1"],
+    retainEvidence: false,
   };
 }
 

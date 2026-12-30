@@ -18,6 +18,7 @@ import type { Media } from "../../../domain/models/media/Media.js";
 import type { MediaContentItem } from "../../../domain/models/messages/Message.js";
 import {
   MediaInUseError,
+  type MediaDeletionOptions,
   type MediaRepository,
 } from "../../../domain/ports/repositories/media/MediaRepository.js";
 import type { ObjectStorageService } from "../../../domain/ports/services/storage/ObjectStorageService.js";
@@ -368,10 +369,11 @@ export class MediaAppServiceImpl implements MediaAppService {
     return this.toDto(media);
   }
 
-  async deleteMedia(id: string, userId: string): Promise<void> {
+  async deleteMedia(id: string, userId: string, options?: MediaDeletionOptions): Promise<void> {
     try {
-      const media = await this.mediaRepository.claimDeletion(id, userId);
+      const media = await this.mediaRepository.claimDeletion(id, userId, options);
 
+      if (!media && options?.unlistedOnly) return;
       if (!media)
         throw this.notFound();
 

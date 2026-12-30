@@ -130,7 +130,7 @@ describe("RunAppServiceImpl", () => {
       getProvider: sandbox.stub(),
       getLlmProviderForModel: sandbox.stub().resolves({}),
     } as unknown as sinon.SinonStubbedInstance<LLMProviderRegistry>;
-    continuations = { get: sandbox.stub(), save: sandbox.stub() } as unknown as sinon.SinonStubbedInstance<RunContinuationRepository>;
+    continuations = { get: sandbox.stub(), save: sandbox.stub(), releaseTransientMedia: sandbox.stub().resolves([]) } as unknown as sinon.SinonStubbedInstance<RunContinuationRepository>;
     executionApprovals = {
       getActiveCheckpointForRun: sandbox.stub().resolves(null),
       getOwnedToolResultForDelivery: sandbox.stub().resolves(null),
@@ -1979,7 +1979,13 @@ describe("RunAppServiceImpl", () => {
     });
     messageRepository.updateContent.resolves({} as never);
 
-    await service.releaseTransientInputMedia("run-1", "user-1", ["transient-media"]);
+    continuations.releaseTransientMedia.resolves(["working-copy"]);
+
+    const copies = await service.releaseTransientInputMedia("run-1", "user-1", ["transient-media"]);
+
+    expect(copies).to.deep.equal(["working-copy"]);
+    sinon.assert.callOrder(continuations.releaseTransientMedia, runExecutionSnapshotRepository.deleteByRunId, messageRepository.updateContent);
+    sinon.assert.calledOnceWithExactly(continuations.releaseTransientMedia, "run-1", "user-1", ["transient-media"]);
 
     sinon.assert.calledOnceWithExactly(runExecutionSnapshotRepository.deleteByRunId, "run-1");
     sinon.assert.calledOnceWithExactly(messageRepository.updateContent, "trigger-1", [
@@ -1987,6 +1993,40 @@ describe("RunAppServiceImpl", () => {
       { type: "image", mediaId: "retained-media" },
       { type: "text", text: "[Ephemeral realtime analysis frame removed after processing.]" },
     ]);
+  });
+
+  it("keeps the original pinned until the working copies are claimed", async () => {
+    runRepository.getById.resolves({
+      id: "run-1", userId: "owner", triggerMessageId: "trigger", conversationId: "conversation-1",
+      status: "completed", engineType: "native", createdAt: new Date(), updatedAt: new Date(),
+    });
+    continuations.releaseTransientMedia.onFirstCall().rejects(new Error("storage unavailable"));
+
+    const release = () => service.releaseTransientInputMedia("run-1", "owner", ["frame"]);
+    await expect(release()).to.be.rejectedWith("storage unavailable");
+    sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+    sinon.assert.notCalled(messageRepository.updateContent);
+
+    expect(await release()).to.deep.equal([]);
+    sinon.assert.calledTwice(continuations.releaseTransientMedia);
+    sinon.assert.calledOnceWithExactly(runExecutionSnapshotRepository.deleteByRunId, "run-1");
+  });
+
+  it("retries continuation cleanup after redaction and checks run ownership before touching media", async () => {
+    runRepository.getById.resolves({
+      id: "run-1", userId: "owner", triggerMessageId: "trigger", conversationId: "conversation-1",
+      status: "cancelled", engineType: "native", createdAt: new Date(), updatedAt: new Date(),
+    });
+    await expect(service.releaseTransientInputMedia("run-1", "other", ["frame"])).to.be.rejectedWith("Run not found");
+    sinon.assert.notCalled(continuations.releaseTransientMedia);
+    sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+
+    messageRepository.getMessage.resolves({ id: "trigger", conversationId: "conversation-1", role: "user",
+      content: [{ type: "text", text: "Already redacted" }] });
+    await service.releaseTransientInputMedia("run-1", "owner", ["frame"]);
+
+    sinon.assert.notCalled(messageRepository.updateContent);
+    sinon.assert.calledOnceWithExactly(continuations.releaseTransientMedia, "run-1", "owner", ["frame"]);
   });
 
   it("does not release transient media while a run is active", async () => {
@@ -2005,6 +2045,7 @@ describe("RunAppServiceImpl", () => {
       .to.be.rejectedWith("Run input media cannot be released while execution is active");
 
     sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+    sinon.assert.notCalled(continuations.releaseTransientMedia);
   });
 
   afterEach(() => {

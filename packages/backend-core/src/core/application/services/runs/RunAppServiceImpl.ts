@@ -1161,7 +1161,7 @@ export class RunAppServiceImpl implements RunAppService {
     return true;
   }
 
-  async releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<void> {
+  async releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<string[]> {
     const run = await this.runRepository.getById(runId);
 
     if (run?.userId !== userId) {
@@ -1174,11 +1174,19 @@ export class RunAppServiceImpl implements RunAppService {
       });
     }
 
-    const transientIds = new Set(mediaIds);
+    if (!mediaIds.length) return [];
 
+    // Claim working copies while the original is still pinned. If cleanup
+    // stops here, storage maintenance can finish the claim even after a retry.
+    const copies = await this.continuations?.releaseTransientMedia(runId, userId, mediaIds) ?? [];
     await this.runExecutionSnapshotRepository.deleteByRunId(runId);
+    await this.redactTransientInput(run.triggerMessageId, new Set(mediaIds));
 
-    const trigger = await this.messageRepository.getMessage(run.triggerMessageId);
+    return copies;
+  }
+
+  private async redactTransientInput(messageId: string, transientIds: ReadonlySet<string>): Promise<void> {
+    const trigger = await this.messageRepository.getMessage(messageId);
 
     if (!trigger)
       return;

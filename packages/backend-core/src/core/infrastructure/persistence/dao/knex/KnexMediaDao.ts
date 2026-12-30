@@ -5,6 +5,7 @@ import { Media } from '../../../../domain/models/media/Media.js';
 import CoreTypes from '../../../di/types.js';
 import {
   MediaInUseError,
+  type MediaDeletionOptions,
   type MediaListQuery,
   type MediaPage,
   type MediaOrphanDeletionClaim,
@@ -249,15 +250,19 @@ export class KnexMediaDao implements MediaDao {
     return existing?.referenceState === expectedReferenceState && expectedListing ? this.fromRow(existing) : null;
   }
 
-  async claimMediaDeletion(id: string, userId: string): Promise<Media | null> {
+  async claimMediaDeletion(id: string, userId: string, options?: MediaDeletionOptions): Promise<Media | null> {
     return this.knexClient.transaction(async trx => {
-      let mediaQuery = trx('media').where({ id, userId }).first();
+      // A library save and cleanup compete on the same ready row. Apply the
+      // listing condition to both the lock and the actual deletion claim.
+      const candidate = trx('media').where({ id, userId });
+      if (options?.unlistedOnly) candidate.whereNull('listedAt');
+      let mediaQuery = candidate.clone().first();
       if (!String(trx.client.config.client).includes('sqlite')) mediaQuery = mediaQuery.forUpdate();
       const media = await mediaQuery;
       if (!media) return null;
       if (media.status === 'deletion_pending') return this.fromRow(media);
-      const rows = await trx('media')
-        .where({ id, userId, status: 'ready' })
+      const rows = await candidate
+        .where({ status: 'ready' })
         .whereNotExists(trx('media_references').select(trx.raw('1')).where({ mediaId: id }))
         .update({ status: 'deletion_pending', listedAt: null, updatedAt: new Date() })
         .returning('*');
