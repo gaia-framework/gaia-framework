@@ -13,6 +13,9 @@ import { VOICE_ADMISSION_PROVIDER, RunApprovalCheckpoint, RunApprovalCheckpointT
 import { cancelUnclaimedToolCall } from '../../../../domain/models/runs/RunToolCallCancellation.js';
 import { assertVoiceChildApprovalAuthority } from './RunApprovalVoiceChildAuthority.js';
 import { RunApprovalDao } from "../RunApprovalDao.js";
+import { approvalDecisionEvent, type RunApprovalDecision } from '../../../../domain/models/runs/RunApproval.js';
+import { KnexRunEventSequenceGenerator } from '../../../events/run-events/KnexRunEventSequenceGenerator.js';
+import { insertRunEvent } from './KnexRunEventDao.js';
 import CoreTypes from "../../../di/types.js";
 import { assertNoResolvedMediaForPersistence } from "../../../../domain/services/media/DurableMediaGuard.js";
 import type { MediaReferenceRecorder } from "../../repositories/media/KnexMediaReferenceRecorder.js";
@@ -354,7 +357,7 @@ export class KnexRunApprovalDao implements RunApprovalDao {
     return row ? this.mapRequest(row as ApprovalRequestRow) : null;
   }
 
-  async markRequestDecided(params: MarkRequestDecidedParams): Promise<RunApprovalRequest | null> {
+  async markRequestDecided(params: MarkRequestDecidedParams): Promise<RunApprovalDecision | null> {
     return this.knexClient.transaction(async (trx) => {
       // Cancellation writes the parent Run first. Lock it before requests/checkpoints,
       // so consent cannot be recorded after cancellation has already committed.
@@ -416,6 +419,7 @@ export class KnexRunApprovalDao implements RunApprovalDao {
           metadata: JSON.stringify({
             ...(request.metadata ?? {}),
             ...(params.decisionAudit ? { decisionAudit: params.decisionAudit } : {}),
+            ...(params.voiceChildAuthority ? { voiceChildDispatchReady: false } : {}),
           }),
         }).returning('*');
 
@@ -431,7 +435,16 @@ export class KnexRunApprovalDao implements RunApprovalDao {
           updatedAt: params.decidedAt,
         });
 
-      return this.mapRequest(decidedRow as ApprovalRequestRow);
+      const decided = this.mapRequest(decidedRow as ApprovalRequestRow);
+      if (!params.decisionEventId) return decided;
+
+      // A restart between consent and dispatch must preserve the decision in
+      // replay. Roll back both the decision and its sequence if storage fails.
+      const sequence = await new KnexRunEventSequenceGenerator(trx, this.metrics).next(decided.runId);
+      const decisionEvent = approvalDecisionEvent(decided, params.status, params.decisionEventId, sequence);
+      assertNoResolvedMediaForPersistence(decisionEvent.payload);
+      await insertRunEvent(trx, decisionEvent, this.mediaReferenceRecorder);
+      return { ...decided, decisionEvent };
     });
   }
 
@@ -468,6 +481,11 @@ export class KnexRunApprovalDao implements RunApprovalDao {
 
       await assertVoiceChildApprovalAuthority(trx, params.userId, params.authority, request,
         this.mapCheckpoint(checkpointRow as ApprovalCheckpointRow), params.status);
+      // Recovery may deliver this decision only after the final authority
+      // check commits. Never persist the voice authority itself.
+      await trx('run_approval_requests').where({ id: request.id }).update({
+        metadata: JSON.stringify({ ...request.metadata, voiceChildDispatchReady: true }),
+      });
     });
   }
 

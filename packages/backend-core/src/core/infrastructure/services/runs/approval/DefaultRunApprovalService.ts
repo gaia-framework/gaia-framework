@@ -13,6 +13,7 @@ import { AIExecutionFailure, createAIExecutionFailure } from "../../../../domain
 import { inject, injectable, optional } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import { ConfigService } from "@gaia-framework/config";
+import { isApprovalDispatchReady, type RunApprovalDecision } from '../../../../domain/models/runs/RunApproval.js';
 import { VOICE_ADMISSION_PROVIDER, RunApprovalCheckpoint, RunApprovalCompletedToolCall, RunApprovalDecisionAuditMetadata, RunApprovalGatedToolCall, RunApprovalJsonValue, RunApprovalRequest, RunToolCallCheckpoint, PendingRunApproval, RunToolCallExecutionResult, RunToolResultDelivery } from "../../../../domain/models/runs/RunApproval.js";
 import { isCancelledToolCall } from '../../../../domain/models/runs/RunToolCallCancellation.js';
 import type { RunApprovalRepository } from "../../../../domain/ports/repositories/runs/RunApprovalRepository.js";
@@ -471,6 +472,16 @@ export class DefaultRunApprovalService implements RunApprovalService {
     };
   }
 
+  async canResumeChildApproval(checkpoint: RunApprovalCheckpoint, userId: string): Promise<boolean> {
+    if (!checkpoint.approvalRequestId) return false;
+    const request = await this.runApprovalRepository.getRequestById(checkpoint.approvalRequestId);
+    if (!request || request.runId !== checkpoint.runId || request.userId !== userId
+      || request.checkpointId !== checkpoint.id || (request.status !== 'approved' && request.status !== 'rejected')) return false;
+    if ((checkpoint.status === 'approved' || checkpoint.status === 'rejected') && request.status !== checkpoint.status)
+      return false;
+    return isApprovalDispatchReady(request, true);
+  }
+
   async getActiveCheckpointForRun(runId: string, recoverSubagent?: true, authority?: RunExecutionAuthority): Promise<RunApprovalCheckpoint | null> {
     const active = await this.runApprovalRepository.getActiveCheckpointForRun(runId);
     if (!recoverSubagent)
@@ -511,7 +522,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     approvalRequestId: string,
     userId: string,
     audit?: RunApprovalDecisionAuditInput
-  ): Promise<RunApprovalRequest> {
+  ): Promise<RunApprovalDecision> {
     return this.decide(runId, approvalRequestId, userId, 'approved', audit);
   }
 
@@ -520,7 +531,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     approvalRequestId: string,
     userId: string,
     audit?: RunApprovalDecisionAuditInput
-  ): Promise<RunApprovalRequest> {
+  ): Promise<RunApprovalDecision> {
     return this.decide(runId, approvalRequestId, userId, 'rejected', audit);
   }
 
@@ -905,7 +916,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     userId: string,
     status: 'approved' | 'rejected',
     audit?: RunApprovalDecisionAuditInput,
-  ): Promise<RunApprovalRequest> {
+  ): Promise<RunApprovalDecision> {
     const request = await this.runApprovalRepository.getRequestById(approvalRequestId);
 
     if (!request || request.runId !== runId || request.userId !== userId) {
@@ -933,6 +944,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
     });
 
     const decided = await this.runApprovalRepository.markRequestDecided({
+      decisionEventId: uuidv4(),
       ...(audit?.voiceChildAuthority ? { voiceChildAuthority: audit.voiceChildAuthority } : {}),
       approvalRequestId,
       status,

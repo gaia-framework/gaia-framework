@@ -62,6 +62,8 @@ export async function executeWithRunProcessingLease(
 
   try {
     heartbeat = setInterval(() => {
+      // A worker blocked in non-abortable work must not renew a lost lease.
+      if (leaseAbortController.signal.aborted) return;
       void runProcessingLeaseService
         .renew(runId, ownerId)
         .then((renewed) => {

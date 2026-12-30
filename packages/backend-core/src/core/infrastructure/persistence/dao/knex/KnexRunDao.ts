@@ -105,6 +105,12 @@ export class KnexRunDao implements RunDao {
       }
       const current = this.toDomain(currentRow);
 
+      // A voice hold saved by the decision API takes precedence over a late
+      // provider wait. Releasing a hold with consent still pending must park.
+      if (current.statusDetail === 'waiting_for_voice_context' && run.statusDetail === 'waiting_for_approval'
+        && !await transaction('run_approval_requests').where({ runId: run.id, status: 'pending' }).first('id'))
+        return current;
+
       const authoritative = this.mergeConcurrentUpdate(current, run);
       if (authoritative === current) {
         return current;

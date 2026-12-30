@@ -1,4 +1,5 @@
 import type { ToolArgumentDisplay } from "../tools/ToolArgumentDisplay.js";
+import type { RunEvent } from './RunEvent.js';
 
 export type RunApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
@@ -158,6 +159,35 @@ export interface RunApprovalRequest {
   createdAt: Date;
   decidedAt?: Date | null;
   decidedByUserId?: string | null;
+}
+
+export interface RunApprovalDecision extends RunApprovalRequest {
+  /** Present only on the result of a store that committed the event with the decision. */
+  readonly decisionEvent?: RunEvent;
+}
+
+/** A realtime child decision needs a second authority check before any worker can resume it. */
+export function isApprovalDispatchReady(request: RunApprovalRequest, child: boolean): boolean {
+  const ready = request.metadata?.voiceChildDispatchReady;
+  if (ready === false) return false;
+  const audit = request.metadata?.decisionAudit;
+  // Older realtime child decisions carry no proof of the final authority check.
+  return !child || ready === true || !audit || typeof audit !== 'object'
+    || Array.isArray(audit) || audit.source !== 'realtime';
+}
+
+export function approvalDecisionEvent(
+  request: RunApprovalRequest, decision: 'approved' | 'rejected', id: string, sequence: number,
+): RunEvent {
+  return {
+    id, runId: request.runId, sequence, type: `approval.${decision}`,
+    payload: {
+      approvalRequestId: request.id,
+      checkpointId: request.checkpointId,
+      gatedToolCalls: request.gatedToolCalls,
+    },
+    createdAt: request.decidedAt ?? new Date(),
+  };
 }
 
 export interface RunApprovalCheckpoint {

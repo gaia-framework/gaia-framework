@@ -1,6 +1,7 @@
 import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
 import type { RunToolResultCheckpointPage, RunToolResultListPosition } from '../../../models/runs/RunToolResultDiscovery.js';
 import type { RunApprovalVoiceChildAuthority } from '../../../models/runs/RunApproval.js';
+import type { RunApprovalDecision } from '../../../models/runs/RunApproval.js';
 import { RunApprovalCheckpoint, RunApprovalCheckpointToolCalls, RunApprovalDecisionAuditMetadata, RunApprovalRequest, RunToolCallCheckpoint, RunToolCallExecutionResult } from "../../../models/runs/RunApproval.js";
 
 export interface RunApprovalRepository {
@@ -31,13 +32,14 @@ export interface RunApprovalRepository {
   }): Promise<RunApprovalRequest | null>;
 
   markRequestDecided(params: {
+    decisionEventId?: string;
     voiceChildAuthority?: RunApprovalVoiceChildAuthority;
     approvalRequestId: string;
     status: 'approved' | 'rejected';
     decidedByUserId: string;
     decidedAt: Date;
     decisionAudit?: RunApprovalDecisionAuditMetadata;
-  }): Promise<RunApprovalRequest | null>;
+  }): Promise<RunApprovalDecision | null>;
 
   updateCheckpoint(checkpoint: RunApprovalCheckpoint, authority?: RunExecutionAuthority): Promise<RunApprovalCheckpoint>;
   markCheckpointExecuting(checkpointId: string, authority?: RunExecutionAuthority): Promise<RunApprovalCheckpoint | null>;

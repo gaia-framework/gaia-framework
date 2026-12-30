@@ -19,7 +19,7 @@ import { isSubagentTool, coordinationTools, TEAM_WORKSPACE_TOOLS, TEAM_PEER_TOOL
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { failedClarificationAnswer } from '../voice/session/VoiceClarificationAnswer.js';
 import { storedRunRecoveryExplanation } from '../../../domain/errors/RunRecoveryExplanation.js';
-import type { RunToolCallExecutionResult, RunApprovalCheckpoint, PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
+import { approvalDecisionEvent, type RunToolCallExecutionResult, type RunApprovalCheckpoint, type PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { inject, injectable, optional } from "inversify";
 import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
@@ -1354,7 +1354,8 @@ export class RunAppServiceImpl implements RunAppService {
   async resumeVoiceTask(runId: string, userId: string): Promise<void> {
     const run = await this.runRepository.getById(runId);
 
-    if (!run || run.userId !== userId || run.status !== 'running' || run.statusDetail !== 'waiting_for_voice_context')
+    if (!run || run.userId !== userId || run.status !== 'running'
+      || (run.statusDetail !== 'waiting_for_voice_context' && run.statusDetail !== 'waiting_for_approval'))
       return;
 
     const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
@@ -1373,10 +1374,16 @@ export class RunAppServiceImpl implements RunAppService {
       throw error;
     }
 
-    if (!await this.runApprovalService?.getActiveCheckpointForRun(runId))
+    const checkpoint = await this.runApprovalService?.getActiveCheckpointForRun(runId);
+    const decided = checkpoint?.status === 'approved' || checkpoint?.status === 'rejected';
+    if (run.statusDetail === 'waiting_for_approval' && !(decided && checkpoint.approvalRequestId)) return;
+    if (!checkpoint)
       throw new Error('Voice continuation is unavailable');
 
-    await this.runOrchestrator.dispatchRun(snapshot.input, { dispatchClass: 'interactive' });
+    await this.runOrchestrator.dispatchRun(snapshot.input, {
+      dispatchClass: 'interactive',
+      ...(decided && checkpoint.approvalRequestId && { approvalRequestId: checkpoint.approvalRequestId }),
+    });
   }
 
   async notifyVoiceTaskInput(runId: string, userId: string): Promise<void> {
@@ -1988,7 +1995,10 @@ export class RunAppServiceImpl implements RunAppService {
     });
 
     await this.runEventRepository.append(event);
+    await this.publishPersistedEvent(event, run);
+  }
 
+  private async publishPersistedEvent(event: RunEvent, run?: Run): Promise<void> {
     void this.runLiveEventBuffer.acknowledgePersisted(event.runId, event.sequence).catch((error: any) => {
       this.loggerService.warn("[RunAppService] Failed to acknowledge persisted live run event buffer entry", {
         runId: event.runId,
@@ -2087,20 +2097,12 @@ export class RunAppServiceImpl implements RunAppService {
         || !['queued', 'running'].includes(persistedRun.status)))
         throw new AppError(409, 'The child task is no longer accepting a voice decision.', { code: 'voice_task_superseded' });
 
-      const event: RunEvent = {
-        id: uuidv4(),
-        runId,
-        sequence: await this.runEventSequenceGenerator.next(runId),
-        type: decision === "approved" ? "approval.approved" : "approval.rejected",
-        payload: {
-          approvalRequestId: request.id,
-          checkpointId: request.checkpointId,
-          gatedToolCalls: request.gatedToolCalls,
-        },
-        createdAt: new Date(),
-      };
-
-      await step('publishDecision', () => this.appendAndPublish(event, run));
+      await step('publishDecision', async () => {
+        if (request.decisionEvent) return this.publishPersistedEvent(request.decisionEvent, run);
+        // Custom stores can still implement the original request-only contract.
+        const sequence = await this.runEventSequenceGenerator.next(runId);
+        await this.appendAndPublish(approvalDecisionEvent(request, decision, uuidv4(), sequence), run);
+      });
       await step(
         'publishInvocations',
         async () => this.invocationLifecycle?.publish(runId, request.gatedToolCalls.map(call => call.providerCallId), decision)
@@ -2135,6 +2137,7 @@ export class RunAppServiceImpl implements RunAppService {
 
       await this.runOrchestrator.dispatchRun(snapshot.input, {
         dispatchClass: "interactive",
+        approvalRequestId: request.id,
       });
 
     });

@@ -2,6 +2,9 @@ import { resolveRunExecutionSettings } from '../../../src/core/application/servi
 import assert from 'node:assert/strict';
 import knex, { type Knex } from 'knex';
 import sinon from 'sinon';
+import { up as createRunEvents } from '../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20260322164906_create_run_events_table.js';
+import { up as createProjections } from '../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20260412110000_create_run_recovery_projections_table.js';
+import { up as createRunSequences } from '../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20261020000200_create_run_event_sequences_table.js';
 import { up as approvals } from '../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20260427120000_create_run_approvals_tables.js';
 import { up as durable } from '../../../src/core/infrastructure/persistence/db/knex/migrations/runs/20261019001000_add_run_continuations.js';
 import { KnexRunApprovalDao } from '../../../src/core/infrastructure/persistence/dao/knex/KnexRunApprovalDao.js';
@@ -52,6 +55,9 @@ describe('Durable Run continuation against persisted claims', () => {
       table.string('approvalRequestId').nullable().alter();
     });
     await durable(db);
+    await createRunEvents(db);
+    await createProjections(db);
+    await createRunSequences(db);
     await db.schema.createTable('run_processing_leases', table => {
       table.string('runId').primary();
       table.string('ownerId');
@@ -175,6 +181,10 @@ describe('Durable Run continuation against persisted claims', () => {
         const second = await attempt();
         assert.ok('approvalRequestId' in second);
         await service.approve(authority.runId, second.approvalRequestId, context.userId);
+        const history = await db('run_events').where({ runId: authority.runId }).orderBy('sequence');
+        assert.deepEqual(history.map(event => [event.type, JSON.parse(event.payload).approvalRequestId]), [
+          ['approval.rejected', first.approvalRequestId], ['approval.approved', second.approvalRequestId],
+        ]);
         const final = await attempt();
         assert.ok('content' in final);
         assert.deepEqual(final.content, [{ type: 'text', text: 'Saved the note.' }]);
