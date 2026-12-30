@@ -49,7 +49,7 @@ import { Divider } from './components/layout/Divider';
 import { Shell } from './Shell';
 import { SharedBrowser } from './browser/shared/SharedBrowser';
 import { LiveBrowser } from './browser/LiveBrowser';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DraftFiles, FilePicker } from './attachments/Attachments';
 import { useAttachments } from './attachments/useAttachments';
@@ -231,7 +231,7 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const selected = session?.id === id ? session : undefined;
-  const { rows, navigation, stale, loading } = useTaskList(
+  const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
     caps ? (caps.draftScope ?? '') : undefined,
     reload,
@@ -312,17 +312,23 @@ function Studio({
     };
   });
   const openTurnFile = useCallback((path: string) => fileAction.current?.(path), []);
-  useLayoutEffect(() => {
+  const positionTranscript = useEffectEvent(() => {
     const viewport = transcript.current;
     if (!viewport) return;
     const latest = newestTurn.current;
     if (turnCount && !latest) return;
-    // Move only on task changes and new turns. Streaming and polling must not
-    // pull someone away from an earlier message they are reading.
+    if (selected?.state === 'review') {
+      viewport.scrollTop = viewport.scrollHeight;
+      return;
+    }
     viewport.scrollTop =
       turnCount > 1 && latest
         ? viewport.scrollTop + latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12
         : 0;
+  });
+  useLayoutEffect(() => {
+    // Polling the same turn must not pull someone away from an earlier message.
+    positionTranscript();
   }, [selected?.id, turnCount]);
   const patches = useMemo(() => parseDiff(review), [review]);
   const { active, ready, canSteer } = taskState(selected, caps, busy, media.files.length);
@@ -777,6 +783,7 @@ function Studio({
     setPrompt('');
     edit();
     setChoice(undefined);
+    if (!id) refreshOrder();
     setId(value.id);
     rememberSelection(value.id);
     history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
@@ -970,7 +977,10 @@ function Studio({
     disabled: voiceUnavailable(),
     newTask: newVoiceTask(),
     follow: (task) => {
-      if (!id && !dirty) pick(task, true);
+      if (!id && !dirty) {
+        pick(task, true);
+        refreshOrder();
+      }
       refreshNow();
     },
     refreshTask: refreshNow,
@@ -1960,6 +1970,7 @@ function Studio({
           onStarted={(row) => {
             setRoutines(false);
             pick(row.id);
+            refreshOrder();
             refreshNow();
           }}
         />
@@ -1978,7 +1989,7 @@ function Studio({
           </button>
           <strong>{headerTask?.repository ?? (id ? 'Task' : 'New task')}</strong>
           <small className="crumb" title={headerTask?.branch}>
-            {headerTask?.branch.slice(0, 13)}
+            {headerTask?.branch?.slice(0, 13)}
           </small>
           {local && (
             <small className="crumb" title={selected?.host}>
@@ -1990,6 +2001,7 @@ function Studio({
             title="Refresh"
             onClick={() => {
               setError('');
+              refreshOrder();
               refreshNow();
             }}
           >

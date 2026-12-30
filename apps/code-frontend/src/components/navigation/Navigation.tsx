@@ -100,11 +100,13 @@ export const Navigation = memo(function Navigation({
   }
 
   const q = search.trim().toLowerCase();
-  const { all, meta, matches, active, attention, previous, pinned, folders, repeated, isArchived } = useMemo(
+  const { all, meta, matches, active, attention, previous, pinned, folders, references, isArchived } = useMemo(
     () => navigationRows(rows, data, q, !!archive),
     [rows, data, q, archive],
   );
   const filtered = filter !== 'all';
+  const showActive = active.length > 0 || filter === 'active';
+  const showAttention = attention.length > 0 || filter === 'attention';
   const shown = { all: matches, active, attention }[filter];
 
   function show(t?: CodeSummary, p?: Project) {
@@ -135,7 +137,7 @@ export const Navigation = memo(function Navigation({
   }
 
   function entry(s: CodeSummary) {
-    const branch = s.branch.replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
+    const reference = references.get(s.id);
     const taskStatus = () => {
       if (s.approval) return 'Approval';
       if (s.question) return 'Question';
@@ -155,16 +157,16 @@ export const Navigation = memo(function Navigation({
         <button
           disabled={busy}
           className="task"
-          title={s.title + ' · ' + s.branch}
+          title={[s.title, s.branch, s.id].filter(Boolean).join(' · ')}
           aria-pressed={id === s.id}
           onClick={() => pick(s.id)}
         >
           <span className="task-name">{s.title}</span>
           <small>
             <i className={s.state} />
-            <span className="task-repo">
+            <span className="task-repo" title={[s.repository, s.branch, s.id].filter(Boolean).join(' · ')}>
+              {reference && reference + ' · '}
               {s.repository}
-              {repeated(s) && ' · ' + branch}
             </span>
             <span className={needsAttention(s) ? 'task-attention' : undefined}>{taskStatus()}</span>
           </small>
@@ -397,22 +399,26 @@ export const Navigation = memo(function Navigation({
 
   return (
     <>
-      {(filtered || active.length > 0 || attention.length > 0) && (
+      {(showActive || showAttention) && (
         <fieldset className="task-filters" aria-label="Filter tasks">
-          <button
-            aria-pressed={filter === 'active'}
-            title="Show running, queued and stopping tasks"
-            onClick={() => setFilter(filter === 'active' ? 'all' : 'active')}
-          >
-            Active <span>{active.length}</span>
-          </button>
-          <button
-            aria-pressed={filter === 'attention'}
-            title="Show questions, approvals and blocked tasks"
-            onClick={() => setFilter(filter === 'attention' ? 'all' : 'attention')}
-          >
-            Needs you <span>{attention.length}</span>
-          </button>
+          {showActive && (
+            <button
+              aria-pressed={filter === 'active'}
+              title="Show running, queued and stopping tasks"
+              onClick={() => setFilter(filter === 'active' ? 'all' : 'active')}
+            >
+              Active <span>{active.length}</span>
+            </button>
+          )}
+          {showAttention && (
+            <button
+              aria-pressed={filter === 'attention'}
+              title="Show questions, approvals and blocked tasks"
+              onClick={() => setFilter(filter === 'attention' ? 'all' : 'attention')}
+            >
+              Needs you <span>{attention.length}</span>
+            </button>
+          )}
         </fieldset>
       )}
       {sessions}

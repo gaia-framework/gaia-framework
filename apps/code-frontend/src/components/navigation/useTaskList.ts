@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import type { CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
 import { refreshTaskIndex, updateTaskIndex } from './taskIndex';
 
@@ -12,7 +12,8 @@ export function useTaskList(
   reload: number,
   selected?: CodeSummary,
 ) {
-  const [snapshot, setSnapshot] = useState<{ scope: string; items: CodeSummary[] }>();
+  const [order, refreshOrder] = useReducer((value: number) => value + 1, 0);
+  const [snapshot, setSnapshot] = useState<{ scope: string; items: CodeSummary[]; order: number }>();
   const [stale, setStale] = useState(false);
 
   useEffect(() => {
@@ -34,12 +35,14 @@ export function useTaskList(
         return;
       }
       try {
-        const items = await api.list({ signal });
+        const incoming = await api.list({ signal });
         if (signal.aborted) return;
-        setSnapshot((previous) => ({
-          scope,
-          items: previous?.scope === scope ? refreshTaskIndex(previous.items, items) : items,
-        }));
+        setSnapshot((previous) => {
+          const current = previous?.scope === scope ? previous : undefined;
+          const items = refreshTaskIndex(current?.items ?? empty, incoming, current?.order !== order);
+          if (current?.order === order && current.items === items) return current;
+          return { scope, items, order };
+        });
         setStale(false);
         timer = window.setTimeout(refresh, 8000);
       } catch {
@@ -54,14 +57,14 @@ export function useTaskList(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, scope, reload]);
+  }, [api, scope, reload, order]);
 
   const items = snapshot && snapshot.scope === scope ? snapshot.items : empty;
   const rows = useMemo(() => (selected ? updateTaskIndex(items, selected) : items), [items, selected]);
 
   useEffect(() => {
     if (!snapshot || rows === items) return;
-    setSnapshot((current) => (current === snapshot ? { scope: snapshot.scope, items: rows } : current));
+    setSnapshot((current) => (current === snapshot ? { ...snapshot, items: rows } : current));
   }, [snapshot, items, rows]);
 
   // Tasks opened by link can arrive before the index. Don't persist them in
@@ -72,5 +75,5 @@ export function useTaskList(
   );
 
   const loading = scope !== undefined && snapshot?.scope !== scope && !stale;
-  return { rows, navigation, stale, loading };
+  return { rows, navigation, stale, loading, refreshOrder };
 }

@@ -51,20 +51,21 @@ test('project search and pinning include deep matches while keeping archives ver
     })),
   };
 
-  const full = navigationRows(rows, organization, '', true);
+  const index = refreshTaskIndex([], rows);
+  const full = navigationRows(index, organization, '', true);
   assert.equal(full.matches.length, 9999);
   assert.deepEqual(full.previous, [rows[75]]);
   assert.deepEqual(full.pinned, [rows[9000], rows[0]]);
   assert.deepEqual(full.folders.get('docs'), full.pinned);
-  assert.equal(full.repeated(rows[0]), true);
+  assert.equal(full.references.get(rows[0].id), 'gaia/0');
   assert.equal(rows[0].id, '0');
 
-  const project = navigationRows(rows, organization, 'publishing', false);
+  const project = navigationRows(index, organization, 'publishing', false);
   assert.deepEqual(project.matches, [rows[9000], rows[75], rows[0]]);
   assert.deepEqual(project.previous, []);
-  const single = navigationRows(rows, organization, 'gaia/0', true);
+  const single = navigationRows(index, organization, 'gaia/0', true);
   assert.deepEqual(single.matches, [rows[0]]);
-  assert.equal(single.repeated(rows[0]), false);
+  assert.equal(single.references.size, 0);
 });
 
 test('active and attention filters respect search, pinning and the current archive version', () => {
@@ -92,12 +93,72 @@ test('active and attention filters respect search, pinning and the current archi
       { sessionId: '7', pinned: false, archivedVersion: 2 },
     ],
   };
-  const full = navigationRows(rows, organization, '', true);
+  const index = refreshTaskIndex([], rows);
+  const full = navigationRows(index, organization, '', true);
   assert.deepEqual(full.active, [rows[2], rows[1], rows[0]]);
   assert.deepEqual(full.attention, [rows[4], rows[3], rows[0]]);
-  const release = navigationRows(rows, organization, 'release', true);
+  const release = navigationRows(index, organization, 'release', true);
   assert.deepEqual(release.active, [rows[1]]);
   assert.deepEqual(release.attention, []);
+});
+
+test('passive updates preserve task positions until a manual refresh restores recency', () => {
+  const tasks = Array.from({ length: 16 }, (_, i) => ({
+    id: String(i),
+    title: 'Create a new workspace file for trial ' + i,
+    repository: 'Calendar',
+    branch: 'trial-' + i,
+    host: 'Managed',
+    state: 'running' as const,
+    model: 'test',
+    version: 1,
+    updatedAt: new Date(i * 1000).toISOString(),
+  }));
+  const initial = refreshTaskIndex([], tasks);
+  assert.equal(initial[0].id, '15');
+  const streamed = updateTaskIndex(initial, {
+    ...tasks[3],
+    version: 3,
+    updatedAt: new Date(40000).toISOString(),
+  });
+  const incoming = tasks.map((row, i) => ({
+    ...row,
+    version: 2,
+    updatedAt: new Date((30 - i) * 1000).toISOString(),
+  }));
+  const live = refreshTaskIndex(streamed, incoming);
+  const navigation = navigationRows(live, undefined, 'workspace', true);
+  assert.deepEqual(navigation.active.map((task) => task.id), initial.map((task) => task.id));
+  assert.equal(navigation.references.get(tasks[0].id), 'trial-0');
+  assert.equal(navigation.active[12].version, 3);
+  assert.equal(refreshTaskIndex(live, incoming), live);
+
+  const refreshed = refreshTaskIndex(live, incoming, true);
+  assert.equal(refreshed[0].id, '3');
+  assert.equal(refreshed[1].id, '0');
+  const replacement = { ...tasks[0], id: 'new' };
+  const changed = refreshTaskIndex(refreshed, [replacement, ...incoming.slice(1)]);
+  assert.equal(changed[0].id, '3');
+  assert.equal(changed.at(-1)?.id, 'new');
+  assert.ok(!changed.some((row) => row.id === '0'));
+});
+
+test('same-title checkouts can be told apart before their individual branches are ready', () => {
+  const rows = ['12345678-00000001', '12345678-00000002', 'abcdefgh-00000001', 'task', 'other'].map((id, i) => ({
+    id,
+    title: 'Test workspace',
+    repository: i === 4 ? 'Other' : 'Calendar',
+    branch: ['main', 'main', '', 'trial', 'main'][i],
+    host: 'Managed',
+    model: 'test',
+    state: 'queued' as const,
+    version: 1,
+    updatedAt: new Date().toISOString(),
+  }));
+  const navigation = navigationRows(rows, undefined, '', false);
+  assert.deepEqual([...navigation.references.values()], ['#00000001', '#00000002', '#abcdefgh', 'trial']);
+  assert.deepEqual(navigationRows(rows, undefined, '#00000002', false).matches, [rows[1]]);
+  assert.deepEqual(navigationRows(rows, undefined, 'abcd', false).matches, []);
 });
 
 test('sidebar retains newer task status across switches without retaining session content', () => {
