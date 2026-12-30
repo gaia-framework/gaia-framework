@@ -10,11 +10,15 @@ export const taskLabels: Record<State, string> = {
   queued: 'Queued',
   running: 'Working',
   stopping: 'Stopping…',
-  review: 'Review changes',
+  review: 'Completed',
   blocked: 'Needs attention',
   failed: 'Task failed',
   stopped: 'Task stopped',
 };
+
+export function taskStateLabel(state: State): string {
+  return state === 'review' ? taskLabels.review : state;
+}
 
 export function emptyChanges(state: State, hasSnapshot: boolean): string {
   if (hasSnapshot || state === 'review') return 'No changes in this view.';

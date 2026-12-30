@@ -9,15 +9,28 @@ export function verification(checks: readonly Check[]) {
     return {
       kind: 'failed',
       label: 'Checks failed',
-      hint: failed + ' of ' + checks.length + ' failed. Open Verification to see the output.',
+      hint: failed + ' of ' + checks.length + ' failed',
     };
   if (passed !== checks.length)
     return {
       kind: 'incomplete',
       label: 'Checks incomplete',
-      hint: 'Some results are unknown. Run checks again.',
+      hint: checks.length - passed + ' of ' + checks.length + ' unknown. Run checks again.',
     };
   return { kind: 'passed', label: 'Checks passed', hint: '' };
+}
+
+export function verificationDetail(
+  review: { checks: readonly Check[]; revision: string; truncated?: boolean },
+  current: boolean,
+  result: ReturnType<typeof verification>,
+): string {
+  const count = review.checks.length;
+  const summary = count + (count === 1 ? ' check' : ' checks');
+  const revision = 'Revision ' + review.revision.slice(0, 9);
+  if (!current) return revision + ' · ' + summary;
+  if (review.truncated) return revision + ' · ' + summary + ' · Review all changes before publishing.';
+  return revision + ' · ' + (result.hint || summary);
 }
 
 export function failuresFirst<T extends Check>(checks: readonly T[]) {

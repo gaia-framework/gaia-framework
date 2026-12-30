@@ -1,4 +1,5 @@
 import { verification } from './verification';
+import { taskStateLabel } from '../../state/taskStatus';
 import { useState } from 'react';
 import type {
   CodeClient,
@@ -49,7 +50,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
         const review = row.review;
         if (row.id !== entry.sessionId) throw new Error('Task changed');
         const checkStatus = () => {
-          if (row.state !== 'review' || !review) return row.state;
+          if (row.state !== 'review' || !review) return taskStateLabel(row.state);
           if (review.revision !== entry.revision) return 'Revision changed · open task';
           return verification(review.checks).label + ' · ' + review.revision.slice(0, 9);
         };
@@ -177,7 +178,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
                       ? row.branch.slice(0, 13)
                       : row.branch}
                     {' · '}
-                    {states[row.id] ?? row.state}
+                    {states[row.id] ?? taskStateLabel(row.state)}
                   </small>
                 </span>
               </label>

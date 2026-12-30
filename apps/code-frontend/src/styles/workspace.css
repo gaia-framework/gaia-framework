@@ -539,15 +539,43 @@
 .studio .report-heading [data-result='passed'] {
   color: var(--green);
 }
-.studio .check-hint {
-  display: block;
-  color: var(--hint);
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 2px 0 12px;
+.studio .summary {
+  container-type: inline-size;
 }
 .studio .summary button span {
   min-width: 0;
   text-align: end;
   white-space: normal;
+}
+.studio .summary button.verification {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  outline-offset: -3px;
+}
+.studio .summary button .check-label {
+  display: block;
+  text-align: start;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.studio .check-label small {
+  display: block;
+  color: var(--hint);
+  font-size: 13px;
+}
+.studio .summary button .review-link:last-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hint);
+}
+@container (max-width: 355px) {
+  .studio .summary button .review-link > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

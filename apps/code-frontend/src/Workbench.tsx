@@ -7,7 +7,7 @@ import { appendTurn, promptLimit, type InsertTurn } from './components/conversat
 import { SessionAccess, type AccessChoice } from './components/repository/SessionAccess';
 import { TabDraft } from './components/editor/TabDraft';
 import { RebaseDialog } from './components/review/RebaseDialog';
-import { verification } from './components/review/verification';
+import { verification, verificationDetail } from './components/review/verification';
 import { MergeDialog } from './components/review/MergeDialog';
 import { Extensions } from './components/tools/Extensions';
 import {
@@ -1172,11 +1172,23 @@ function Studio({
             <FiFileText />
             {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
             {!!patches.length && !review.truncated && <Stats files={patches} />}
-            <span>View diff</span>
+            <span className="review-link">
+              <span>View diff</span>
+              <FiChevronRight aria-hidden />
+            </span>
           </button>
-          <button onClick={() => inspect('Checks')}>
-            <CheckIcon className={tone} />
-            Verification <span className={tone}>{status}</span>
+          <button className="verification" onClick={() => inspect('Checks')}>
+            {selected.state === 'review' ? <CheckIcon className={tone} aria-hidden /> : <FiClock aria-hidden />}
+            <span className="check-label">
+              <span aria-live="polite" className={tone}>
+                {selected.state === 'review' ? status : 'Saved checks'}
+              </span>
+              <small>{verificationDetail(review, currentChecks, checkResult)}</small>
+            </span>
+            <span className="review-link">
+              <span>View checks</span>
+              <FiChevronRight aria-hidden />
+            </span>
           </button>
         </div>
         {selected.comments?.map((c) => (
@@ -1268,7 +1280,8 @@ function Studio({
     if (!selected) return null;
     return (
       <>
-        {!reportedStop &&
+        {(!review || selected.state !== 'review') &&
+          !reportedStop &&
           (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
             <output className={'check-state ' + tone}>
               <CheckIcon /> {status} {active && selected.message && ' · ' + selected.message}
@@ -1280,14 +1293,6 @@ function Studio({
           selected.state !== 'blocked' &&
           selected.message &&
           selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
-        {currentChecks && (
-          <small className="check-hint">
-            Revision {review.revision.slice(0, 9)} ·{' '}
-            {review.truncated
-              ? 'Review all changes before publishing.'
-              : checkResult.hint || review.checks.length + ' passed'}
-          </small>
-        )}
         {issue && <p><output>{issue[1]}</output></p>}
         {local && selected.state === 'review' && interactive && (
           <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />

@@ -454,19 +454,12 @@
 .source-lines .line {
   display: grid;
   align-items: start;
-  grid-template-columns: 4.5ch 4.5ch 3ch auto;
+  grid-template-columns: var(--number-width) 3ch auto;
   width: max-content;
   min-width: 100%;
   border-left: 3px solid transparent;
   white-space: pre;
   padding-right: 10px;
-}
-.source-lines.single-gutter .line {
-  grid-template-columns: 4.5ch 3ch auto;
-}
-.studio .source-lines.single-gutter .line > :first-child {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 .source-lines.wrap .line {
   white-space: pre-wrap;
@@ -480,6 +473,7 @@
 .studio .source-lines .line > button {
   font: inherit;
   display: block;
+  font-variant-numeric: tabular-nums;
   padding: 0;
   text-align: right;
   color: var(--hint);
@@ -488,18 +482,10 @@
   line-height: inherit;
   white-space: nowrap;
 }
-.line button svg {
-  display: none;
-}
-.source-lines .line button:hover svg {
-  display: inline;
-}
-.studio .source-lines .line button:hover {
-  font-size: 0;
-}
-.line button:is(:hover, :focus-visible) svg {
-  font-size: 14px;
-  color: var(--accent);
+.studio .source-lines .line button:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  outline-offset: -2px;
 }
 .source-lines .line > span.marker {
   text-align: center;
@@ -750,13 +736,12 @@
 }
 .source-lines.split .line {
   width: auto;
-  grid-template-columns: 5ch auto;
+  grid-template-columns: var(--number-width) auto;
   min-width: 0;
   gap: 10px;
 }
 @container (max-width: 520px) {
   .source-lines.split .line {
-    grid-template-columns: 3.5ch auto;
     gap: 6px;
     padding-right: 4px;
   }

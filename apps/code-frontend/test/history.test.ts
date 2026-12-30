@@ -1,4 +1,4 @@
-import { emptyChanges } from '../src/state/taskStatus.ts';
+import { emptyChanges, taskStateLabel, taskLabels } from '../src/state/taskStatus.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repositorySelection, selectionId } from '../src/state/selection.ts';
@@ -232,6 +232,14 @@ test('live updates replace overlapping turns without moving an older range', () 
   assert.deepEqual(refreshWindow(active, tail).history, [{ prompt: 'earlier' }, { prompt: 'final' }]);
   assert.throws(() => extendWindow(active, old, 'earlier'));
   assert.throws(() => extendWindow(active, tail, 'later'));
+});
+
+test('finished tasks are completed independently of the review evidence', () => {
+  assert.equal(taskLabels.review, 'Completed');
+  assert.equal(taskStateLabel('review'), 'Completed');
+  assert.equal(taskStateLabel('running'), 'running');
+  assert.equal(taskStateLabel('stopped'), 'stopped');
+  assert.equal(taskStateLabel('failed'), 'failed');
 });
 
 test('the Changes pane stops promising a snapshot when the task ends', () => {

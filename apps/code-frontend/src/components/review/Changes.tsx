@@ -27,6 +27,7 @@ import {
   type Patch,
   type Scope,
 } from '@gaia-framework/code-preview-client';
+import { lineGutter, unifiedLine } from './lineGutter';
 import { CopyPath } from '../../preview/CopyText';
 
 const scopes: Record<Scope, string> = {
@@ -47,6 +48,12 @@ const labels = {
 };
 
 type Options = typeof defaults;
+
+const markers = {
+  add: <span role="img" aria-label="Added">+</span>,
+  del: <span role="img" aria-label="Removed">−</span>,
+  context: ' ',
+};
 
 function Text({ line, words }: Readonly<{ line: DiffLine; words: boolean }>) {
   if (!words || !line.partner || line.text.length > 4096 || line.partner.length > 4096)
@@ -97,19 +104,21 @@ export function Lines({
       (imports && /^\s*(import |from \S+ import |using |#include )/.test(line.text))
     );
   }
+  function numberCell(number?: number, allowComment = false) {
+    if (!allowComment || !comment || !number) return <span>{number}</span>;
+    const label = 'Comment on line ' + number;
+    return (
+      <button type="button" title={label} aria-label={label} onClick={() => comment(number)}>
+        {number}
+      </button>
+    );
+  }
   function cell(line: DiffLine | undefined, before = false) {
     if (!line || hidden(line)) return <div className="absent" />;
     const n = before ? line.old : line.next;
     return (
       <div className={'line ' + line.kind}>
-        {!before && comment && n ? (
-          <button title={'Comment on line ' + n} onClick={() => comment(n)}>
-            {n}
-            <FiMessageSquare />
-          </button>
-        ) : (
-          <span>{n}</span>
-        )}
+        {numberCell(n, !before)}
         <code>
           <Text line={line} words={words} />
         </code>
@@ -117,11 +126,16 @@ export function Lines({
     );
   }
   const lineKey = occurrenceKeys();
+  const gutter = useMemo(
+    () => ({ '--number-width': lineGutter(file.lines) } as React.CSSProperties),
+    [file.lines],
+  );
   const single = file.status === 'A' || file.status === 'D';
   if (!single && options.split && file.lines.length)
     return (
       <section
         className={'source-lines split' + (wrap ? ' wrap' : '')}
+        style={gutter}
         tabIndex={wrap ? undefined : 0}
         aria-label={'Side by side changes in ' + file.path}
       >
@@ -143,7 +157,8 @@ export function Lines({
     );
   return (
     <section
-      className={'source-lines' + (single ? ' single-gutter' : '') + (wrap ? ' wrap' : '')}
+      className={'source-lines' + (wrap ? ' wrap' : '')}
+      style={gutter}
       tabIndex={wrap ? undefined : 0}
       aria-label={'Changes in ' + file.path}
     >
@@ -162,32 +177,10 @@ export function Lines({
             </div>
           );
         if (hidden(line)) return null;
-        const lineControl = () => {
-          if (file.status === 'D') return null;
-          if (comment && line.next) {
-            return (
-              <button title={'Comment on line ' + line.next} onClick={() => comment(line.next!)}>
-                {line.next}
-                <FiMessageSquare />
-              </button>
-            );
-          }
-          return (
-            <span>{line.next}</span>
-          );
-        };
-
-        const linePrefix = () => {
-          if (line.kind === 'add') return '+';
-          if (line.kind === 'del') return '−';
-          return '';
-        };
-
         return (
           <div key={lineKey([line.kind, line.old, line.next].join(':'))} className={'line ' + line.kind}>
-            {file.status !== 'A' && <span>{line.old}</span>}
-            {lineControl()}
-            <span className="marker">{linePrefix()}</span>
+            {numberCell(unifiedLine(line), file.status !== 'D' && line.kind !== 'del' && !!line.next)}
+            <span className="marker">{markers[line.kind]}</span>
             <code>
               <Text line={line} words={words} />
             </code>

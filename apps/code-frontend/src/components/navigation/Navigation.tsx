@@ -3,6 +3,7 @@ import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
 
 import { navigationRows, needsAttention, type TaskFilter } from './navigationRows';
+import { taskStateLabel } from '../../state/taskStatus';
 import { TaskRows } from './TaskRows';
 
 type Project = Organization['projects'][number];
@@ -141,7 +142,7 @@ export const Navigation = memo(function Navigation({
     const taskStatus = () => {
       if (s.approval) return 'Approval';
       if (s.question) return 'Question';
-      return s.state;
+      return taskStateLabel(s.state);
     };
 
     return (

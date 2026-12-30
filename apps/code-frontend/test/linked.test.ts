@@ -1,5 +1,6 @@
 import { pausedSource, scriptAllowed, position } from '../src/components/debugger/debugger.ts';
-import { verification, failuresFirst } from '../src/components/review/verification.ts';
+import { verification, verificationDetail, failuresFirst } from '../src/components/review/verification.ts';
+import { lineGutter, unifiedLine } from '../src/components/review/lineGutter.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { candidates, available, plan, runLinked, pendingChecks, runCheckBatch } from '../src/components/linked/linked.ts';
@@ -120,6 +121,32 @@ test('unverified revisions stay distinct from explicit failures', () => {
   assert.equal(verification(checks).kind, 'failed');
   assert.equal(failuresFirst(checks)[0].status, 'failed');
   assert.equal(checks[0].status, 'passed');
+});
+
+test('the checks row describes saved evidence without endorsing an out-of-date revision', () => {
+  const review = { revision: '526a0be4102', checks: [{ status: 'passed' }] } as const;
+  const result = verification(review.checks);
+  assert.equal(verificationDetail(review, true, result), 'Revision 526a0be41 · 1 check');
+  assert.match(verificationDetail({ ...review, truncated: true }, true, result), /Review all changes/);
+  const failed = { ...review, checks: [...review.checks, { status: 'failed' }] } as const;
+  assert.match(verificationDetail(failed, true, verification(failed.checks)), /1 of 2 failed/);
+  assert.equal(verificationDetail(failed, false, verification(failed.checks)), 'Revision 526a0be41 · 2 checks');
+  assert.match(verificationDetail({ ...review, checks: [] }, true, verification([])), /Run checks/);
+  assert.match(verification([{ status: 'unknown' }]).hint, /1 of 1 unknown/);
+});
+
+test('unified diffs preserve code and anchors while displaying a single line number', () => {
+  const context = { kind: 'context', text: '    render()', old: 91, next: 99 } as const;
+  const deletion = { kind: 'del', text: '  before()', old: 1000000 } as const;
+  const addition = { kind: 'add', text: '\tafter()', next: 100 } as const;
+  assert.equal(unifiedLine(context), 99);
+  assert.equal(unifiedLine({ ...context, next: undefined }), 91);
+  assert.equal(unifiedLine({ ...deletion, next: 1 }), 1000000);
+  assert.equal(unifiedLine(addition), 100);
+  assert.equal(unifiedLine({ kind: 'hunk', text: '@@ -10,2 +15,1 @@' }), undefined);
+  assert.equal(lineGutter([addition]), '4ch');
+  assert.equal(lineGutter([context, addition, deletion]), '8ch');
+  assert.deepEqual(context, { kind: 'context', text: '    render()', old: 91, next: 99 });
 });
 
 test('debug position comes only from the paused frame for this file', () => {

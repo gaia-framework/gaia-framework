@@ -13,6 +13,14 @@ Use **Keep draft in tab** to save an encrypted copy of all modified and new file
 
 After reloading, open **Files** in the same task and choose **Restore tab draft**. GAIA rechecks each original file and confirms new paths are still available. Files already saved or unavailable are skipped individually. Use **Review conflicts** to compare and copy a draft when its file has changed elsewhere. This view never writes to the checkout. The encrypted copy remains until replaced, discarded or disconnected. Closing the browser tab can also clear the copy.
 
+## Reviewing a completed task
+
+**Completed** means the agent finished its run. Open **View diff** to inspect the edits. The unified view shows one line number per row. Deletions use the original number. Added and unchanged lines use the updated number. Use the side-by-side view to compare both sets of line numbers.
+
+**View checks** opens the commands and output for the displayed revision. The count is the number of configured checks, not individual test cases. For example, a command that runs a dozen tests counts as one check. A successful run does not guarantee that checks passed, that the checkout is current or that anything was committed.
+
+If the worktree changes, run the checks again. **Saved checks** belong to an earlier snapshot and do not verify a later attempt. GitHub checks on a pull request run separately.
+
 ## Preview boundaries
 
 - Use **Copy path** in File actions or a changed file's header to copy its repository-relative path, including folders. **Copy page** copies the current source instead.
