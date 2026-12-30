@@ -530,7 +530,8 @@
 
   /* In landscape the prompt needs the full line. Put the short hint next to
      the reply and keep the separate follow-up composer on one row. */
-  .studio main:has(> .agent-question:not([hidden])) > header {
+  .studio main:has(> .agent-question:not([hidden])) > header,
+  .studio main:not([inert]):has(> .agent-question:not([hidden])) ~ .right > .tabs {
     height: 44px;
   }
 

@@ -198,7 +198,6 @@
   overflow: hidden;
 }
 .studio .right .tabs {
-  height: 52px;
   padding: 0 10px;
   z-index: 2;
 }
@@ -249,8 +248,8 @@
 .new-tab {
   position: absolute;
   right: 10px;
-  top: 46px;
-  max-height: calc(100dvh - 58px);
+  top: calc(100% + 1px);
+  max-height: calc(100dvh - 100% - 9px);
   overflow-y: auto;
   background: var(--side);
   border: 1px solid var(--edge);
