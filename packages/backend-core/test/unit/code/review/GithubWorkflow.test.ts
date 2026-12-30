@@ -175,6 +175,16 @@ describe('GitHub review workflow', () => {
     assert.deepEqual(writes, ['confirm', 'POST /graphql']);
   });
 
+  it('refuses to mark a PR ready when its head stays stale through every retry', async function () {
+    // Reading the same ref after a push includes 250, 750 and 1500 ms of backoff.
+    this.timeout(6000);
+    const { publisher, confirm, proof, writes } = fixture();
+    proof.staleReads = 4;
+    await assert.rejects(publisher.ready(confirm), /base or head changed/);
+    assert.equal(proof.staleReads, 0);
+    assert.deepEqual(writes, []);
+  });
+
   it('rejects changed refs, draft PRs, failed checks, wrong confirmation and unmergeable PRs before a write', async () => {
     const { publisher, confirm, row, pr, proof, writes } = fixture();
     await assert.rejects(publisher.merge(branch, confirm));
@@ -185,9 +195,6 @@ describe('GitHub review workflow', () => {
     pr.base.sha = head;
     await assert.rejects(publisher.merge(branch, confirm));
     pr.base.sha = base;
-    pr.head.sha = base;
-    await assert.rejects(publisher.ready(confirm));
-    pr.head.sha = head;
     pr.mergeable = false;
     await assert.rejects(publisher.merge(branch, confirm));
     pr.mergeable = true;
