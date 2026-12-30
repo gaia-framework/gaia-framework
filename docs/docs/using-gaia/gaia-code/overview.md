@@ -51,6 +51,8 @@ Copy the [managed checkout example](./server.md#enable-a-managed-checkout) into 
 | Assistant web | `VITE_GAIA_CODE_PREVIEW=true` | Show **Code**. The existing configuration name is unchanged. |
 | Assistant web | `VITE_GAIA_CODE_ORIGIN` | Optional trusted workbench origin for task links and browser pairing. |
 
+**Open in GAIA Code** in Assistant web uses the origin configured for that deployment. For example, setting `VITE_GAIA_CODE_ORIGIN=https://code.example.org` produces links such as `https://code.example.org/?session=abc123`. Use a separate HTTPS origin, or a loopback address for local development. The link carries only the session identifier. The workbench still requires its own sign-in or pairing and checks access to the session. This web link does not automatically launch a desktop app.
+
 Browser settings are public. Keep credentials, grants and bridge keys out of `VITE_` variables. Use HTTPS for remote access. Keep the Code owner and its data inside the trusted network.
 
 ### 2. Start the web workbench

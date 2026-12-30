@@ -14,7 +14,9 @@ Both [repository hosts](./overview.md#where-tasks-run) start from the approved b
 
 ### Choose task access
 
-Select the repository and host first. Open the settings beside the repository to review available bases, permissions and other approved projects. Settings depend on the host and client.
+Every Code task starts with an approved Git repository. A sidebar project is optional and only organizes sessions. For a conversation without a checkout, start in GAIA Assistant. To work on code, open Code and select the repository. Pasting a folder path into a message does not register it.
+
+**Runs on** follows the selected repository. For Managed Docker, choose a checkout configured on the server. For Local Agent, choose a repository on the approved computer. On the web, open **… → Workspace settings** beside the repository to choose a starting branch, access level and additional repositories. The available options depend on the host and client.
 
 - **Read only** for exploring code or asking questions without editing files or running commands.
 - **Workspace** for work within the approved repositories using the configured tools and checks.
@@ -42,9 +44,11 @@ Choose the initial repository, then name the other [approved repositories](./ser
 
 Use the target ID instead of a path if you prefer. A missing repository needs approval on its computer first. Select the starting branch for the first repository before sending. Each additional task starts from the base configured for its target. A Local Agent creates a separate worktree from the selected base and leaves uncommitted changes in the original checkout alone.
 
-Leave the approved group available or restrict this task to the primary repository and up to 15 selected additional targets. Choosing an available repository does not schedule work there. Name the repositories in your message and say whether to push, leave drafts open or stop after local checks.
+To narrow the scope on the web, open **Other repositories**, choose **Only this repository**, then check up to 15 additional repositories and select **Done**. Leave the approved group selected if you want GAIA to choose among all eligible repositories. Name the repositories in your message and say whether to push, leave drafts open or stop after local checks.
 
-If your operator has enabled [automatic registration](./server.md#approve-a-folder-of-repositories), preview and approve the repositories on the host computer in the Local Agent tray. Connect with folder registration enabled, then pair GAIA Code. You can work on those repositories while connected. A folder grant alone does not authorize GitHub publication. A path in a message can only identify an approved repository.
+Read-only applies to linked tasks. Full access applies only to the starting checkout. **Other repositories** controls which linked tasks GAIA can open. It cannot confine a full-access shell on a Local Agent. That shell can use the computer user's existing tools, files and signed-in accounts. Use Workspace when you want to limit work to the approved repositories.
+
+If your operator has enabled [automatic registration](./server.md#approve-a-folder-of-repositories), preview and approve the repositories on the host computer using the Windows grant dialog or the macOS Local Agent menu. Connect with folder registration enabled, then pair GAIA Code. You can work on those repositories while connected. A folder grant alone does not authorize GitHub publication. A path in a message can only identify an approved repository.
 
 For a task that spans repositories, open **Repositories** in the results to see each host, branch, status and linked pull request. Search the list for a repository or branch in larger tasks. The links in the conversation still work after you close the list. Choose a repository to open its task, answer a question or inspect its diff and checks. Each task can have one linked PR. Use the repository name to distinguish identical PR numbers in different projects. Review manual actions in the task’s Git or review menu. Workspace checks and GitHub CI are independent. The model can open drafts only where the operator has enabled chat publication.
 

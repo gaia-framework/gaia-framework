@@ -123,6 +123,15 @@ function codeConnectionOptions(codeConfig: string | undefined) {
   return { allowCodeBranches, allowCodeSystemAccess, registerCodeFolders };
 }
 
+function connectionPermissions(codeConfig: string | undefined) {
+  return {
+    read: !hasArg("--deny-read") && process.env.LOCAL_AGENT_DENY_READ !== "true",
+    write: !hasArg("--deny-write") && process.env.LOCAL_AGENT_DENY_WRITE !== "true",
+    shell: !hasArg("--deny-shell") && process.env.LOCAL_AGENT_DENY_SHELL !== "true",
+    gui: !codeConfig && !hasArg("--deny-gui") && process.env.LOCAL_AGENT_DENY_GUI !== "true",
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (isFolderCommand(args)) {
@@ -166,12 +175,7 @@ async function main() {
     rootDir,
     allowedRoots,
     workingDirectory,
-    permissions: {
-      read: !hasArg("--deny-read") && process.env.LOCAL_AGENT_DENY_READ !== "true",
-      write: !hasArg("--deny-write") && process.env.LOCAL_AGENT_DENY_WRITE !== "true",
-      shell: !hasArg("--deny-shell") && process.env.LOCAL_AGENT_DENY_SHELL !== "true",
-      gui: !codeConfig && !hasArg("--deny-gui") && process.env.LOCAL_AGENT_DENY_GUI !== "true",
-    },
+    permissions: connectionPermissions(codeConfig),
     apiAccessKey,
     deviceKey,
     deviceId,

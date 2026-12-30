@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession } from './CodeClient';
-import { occurrenceKeys } from './occurrenceKeys';
 import { WorkflowPanel } from './workflow/WorkflowPanel';
 import './code-actions.css';
 

@@ -2269,7 +2269,7 @@ export class CodeHost {
     // command or replace the previous diff. Never reuse checks after an edit.
     const lookupOnly = job.github?.inspected && !job.github.workspaceChanged && !job.evidence;
     const previous = lookupOnly && !job.declined ? job.github?.review : undefined;
-    const retained = previous && start === previous.revision && start === await repo.tree() ? previous : undefined;
+    const retained = previous?.revision === start && start === await repo.tree() ? previous : undefined;
     const check = lookupOnly ? undefined : await this.checkTurn(job, prompt);
     await this.validateJob(job);
     row.review = retained ?? await repo.review(check ? [check] : []);
