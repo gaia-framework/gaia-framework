@@ -1027,11 +1027,9 @@ function Studio({
   };
 
   const followUpHint = () => {
-    if (canSteer) {
-      if (selected?.queuedPrompt) return 'Guide the current task…';
-      return 'Steer this task or queue a follow-up…';
-    }
-    return 'Queue a follow-up…';
+    if (!canSteer) return 'Queue a follow-up…';
+    if (selected?.queuedPrompt) return 'Guide the current task…';
+    return selected?.question ? 'Steer or queue…' : 'Steer this task or queue a follow-up…';
   };
 
   const stopLabel = () => {
@@ -1337,9 +1335,7 @@ function Studio({
             ref={composer}
             aria-label="Follow-up"
             rows={1}
-            placeholder={
-              followUpHint()
-            }
+            placeholder={followUpHint()}
             maxLength={promptLimit}
             disabled={busy}
             value={prompt}

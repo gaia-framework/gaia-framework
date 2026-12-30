@@ -501,6 +501,10 @@
     padding-block: 5px;
     max-height: max(98px, 28dvh);
   }
+  /* A separate draft can wrap Steer, Queue and Stop below the tool row. */
+  .studio main > .agent-question + .active-composer:has(.steer-action + .queue-action) {
+    max-height: max(144px, 28dvh);
+  }
   .studio main > .agent-question + .composer textarea {
     height: 34px;
     margin: 0;
@@ -549,7 +553,7 @@
       max-height: max(142px, calc(100dvh - 118px));
     }
 
-    .studio main > .agent-question + .active-composer:has(> textarea) {
+    .studio main > .agent-question + .active-composer:has(> textarea):not(:has(.queue-action)) {
       display: grid;
       grid-template-columns: minmax(154px, 1fr) minmax(0, min(60%, 330px));
       align-items: center;
@@ -568,10 +572,11 @@
   }
 }
 
-@media (max-height: 340px) and (pointer: coarse) {
+@media (max-height: 380px) {
   /* Preserve the touch targets when landscape or a keyboard leaves only
      a few lines. Reclaim room from the surrounding padding instead. */
   .studio main > .agent-question:has(.question-content) {
+    grid-template-rows: auto minmax(1lh, 1fr) auto auto;
     max-height: max(142px, calc(100dvh - 112px));
     margin-block: 2px;
     padding-block: 2px;
@@ -586,20 +591,19 @@
     padding-block: 2px;
   }
 
+  .studio main > .agent-question + .active-composer:has(.queue-action) textarea {
+    min-height: 30px;
+    height: 30px;
+  }
+
   .studio main > .agent-question:has(.question-content) + .composer {
     margin-block-end: 3px;
   }
-}
 
-@media (max-height: 380px) {
   @container conversation (max-width: 419px) {
     .studio main > .agent-question:has(.question-content) {
       max-height: max(146px, calc(100dvh - 100px));
       padding-inline: 10px;
-    }
-
-    .studio main > .agent-question + .composer {
-      padding-block: 2px;
     }
 
     .studio main > .agent-question .question-label svg {
@@ -618,6 +622,41 @@
 
     form.agent-question + .active-composer .code-choice-effort {
       display: none;
+    }
+  }
+}
+
+/* With only a few lines above the keyboard, let Expand share the prompt
+   row. Keep the reply and its note full width and the task actions pinned. */
+@media (max-height: 319px) {
+  .studio main > .agent-question:has(.question-content) {
+    grid-template-rows: minmax(44px, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1px 6px;
+
+    & .question-label {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: start;
+    }
+
+    & .question-label :is(svg, strong) {
+      display: none;
+    }
+
+    & :is(.question-reply, .question-note) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .studio main > .agent-question + .active-composer .composer-actions:has(.steer-action + .queue-action) {
+    flex-wrap: nowrap;
+
+    & .composer-tools {
+      flex-basis: 0;
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+      scrollbar-width: thin;
     }
   }
 }

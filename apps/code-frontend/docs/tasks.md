@@ -6,7 +6,7 @@ Use **Steer** to correct a running task or **Queue** to request another turn. A 
 
 ## Follow several tasks
 
-Choose **Active** to see work in progress, or **Needs you** to find questions, approvals and blocked tasks. Select the filter again to return to the full list. Search also works across older tasks that you have not scrolled to yet.
+Choose **Active** to see work in progress, or **Needs you** to find questions, approvals and blocked tasks. The sidebar groups matches under **Filtered tasks**. Select the same filter again or choose **Clear filter** at the bottom to bring back **Projects**, **Recents** and any pinned items. Clear the search box to see all projects. Search also finds older tasks you haven't scrolled to yet.
 
 When two titles start the same way, check the short branch or task reference under the title. Background updates keep the existing rows in place. Use **Refresh** to put recent activity first.
 
@@ -39,6 +39,8 @@ The server can disable delegation with `SUBAGENTS_ENABLED=false`. Teams addition
 ## Answer questions
 
 The coding agent can ask one question or a group of two to five independent questions while continuing other work. Each task can have one open request for clarification. For a single question, choose a suggestion or type a reply and press **Send**. **Skip** dismisses it without starting another turn. Avoid sharing credentials in replies.
+
+If a question is too long for the available space, choose **Expand** to read it and see all the suggestions. Closing the expanded view keeps your draft. Use **Reply** to answer the question. The separate follow-up field lets you steer or queue work without answering.
 
 For a group, use **Back** and **Next** to move between questions. Each has its own draft. Choose **Skip** for any item you want to leave unanswered. **Review** lets you edit any response before **Submit all** sends the whole set. If the run finishes first, your answers start one follow-up. Skipping every item closes the group without starting a follow-up.
 
