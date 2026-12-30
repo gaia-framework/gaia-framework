@@ -9,6 +9,7 @@ import { up, down } from '../../../src/core/infrastructure/persistence/db/knex/m
 import { RunRecoveryRequiredError } from '../../../src/core/domain/errors/RunRecoveryRequiredError.js';
 import { KnexRunContinuationRepository } from '../../../src/core/infrastructure/persistence/repositories/runs/KnexRunContinuationRepository.js';
 import { KnexMediaReferenceRecorder } from '../../../src/core/infrastructure/persistence/repositories/media/KnexMediaReferenceRecorder.js';
+import { KnexMediaDao } from '../../../src/core/infrastructure/persistence/dao/knex/KnexMediaDao.js';
 
 for (const client of ['better-sqlite3', 'pg']) {
   const suite = client === 'pg' && process.env.GAIA_RUN_POSTGRES_MEDIA_TESTS !== 'true' ? describe.skip : describe;
@@ -199,6 +200,49 @@ for (const client of ['better-sqlite3', 'pg']) {
         assert.equal((await db('media').where({ id: source }).first()).status, 'ready');
       });
     }
+
+    for (const format of ['inline', 'copy', 'direct']) {
+      it(`keeps a frame saved during analysis and removes its ${format} recovery data`, async () => {
+        const { runId, userId, repository, source, image, saveContext, pinned } = await createFrameRun();
+        const media = new KnexMediaDao(db);
+        const copies = format === 'copy' ? [await image()] : [];
+        await saveContext(format === 'direct' ? [source] : copies);
+        const triggerMessageId = randomUUID();
+        await db('runs').where({ id: runId }).update({ triggerMessageId });
+        await db('media_references').insert({
+          mediaId: source, ownerType: 'message', ownerId: triggerMessageId,
+          contentPath: '$', contentPathHash: 'f'.repeat(64),
+        });
+        const saved = await media.setMediaListed(source, userId, true);
+        assert.ok(saved?.listedAt);
+        await db('runs').where({ id: runId }).update({ status: 'completed' });
+
+        assert.deepEqual(await repository.releaseTransientMedia(runId, userId, [source]), copies);
+        assert.deepEqual(await pinned(), []);
+        assert.equal((await repository.get(runId))?.workingContext, undefined);
+        await db.transaction(trx => new KnexMediaReferenceRecorder().deleteReferences(trx, 'message', triggerMessageId));
+        assert.equal(await media.claimMediaDeletion(source, userId, { unlistedOnly: true }), null);
+        assert.deepEqual(await media.getMedia(source), saved);
+        assert.equal((await media.claimMediaDeletion(source, userId))?.status, 'deletion_pending');
+      });
+    }
+
+    it('respects a save between unpinning and deletion and rejects a save after deletion wins', async () => {
+      const { runId, userId, repository, source, image, saveContext } = await createFrameRun();
+      const other = await image({ origin: 'tool_output' });
+      const media = new KnexMediaDao(db);
+      await saveContext([source, other]);
+      await db('runs').where({ id: runId }).update({ status: 'failed' });
+      await repository.releaseTransientMedia(runId, userId, [source, other]);
+
+      const cleanup = (id: string) => media.claimMediaDeletion(id, userId, { unlistedOnly: true });
+      assert.ok((await media.setMediaListed(source, userId, true))?.listedAt);
+      assert.equal(await cleanup(source), null);
+      assert.equal((await media.getMedia(source))?.status, 'ready');
+      assert.equal((await cleanup(other))?.status, 'deletion_pending');
+      assert.equal(await media.setMediaListed(other, userId, true), null);
+      assert.equal((await cleanup(other))?.status, 'deletion_pending');
+    });
 
     it('leaves deletion of a directly referenced original to the caller after its last pin is released', async () => {
       const { runId, userId, repository, source, saveContext, pinned } = await createFrameRun();

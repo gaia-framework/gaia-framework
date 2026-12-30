@@ -802,8 +802,8 @@ describe("RealtimeMediaAppServiceImpl", () => {
     expect(repository.analysis.ephemeralMediaIds).to.deep.equal([]);
     sinon.assert.calledOnceWithExactly(releaseInputMedia, "user-1", "run-1", ["media-1"]);
     sinon.assert.calledTwice(deleteMedia);
-    sinon.assert.calledWithExactly(deleteMedia, "media-1", "user-1");
-    sinon.assert.calledWithExactly(deleteMedia, "working-copy", "user-1");
+    sinon.assert.calledWithExactly(deleteMedia, "media-1", "user-1", { unlistedOnly: true });
+    sinon.assert.calledWithExactly(deleteMedia, "working-copy", "user-1", { unlistedOnly: true });
   });
 
   it("preserves saved evidence and its recovery state when an analysis finishes", async () => {
@@ -903,7 +903,7 @@ describe("RealtimeMediaAppServiceImpl", () => {
     expect(repository.analysis.failureCode).to.equal("run_timeout");
     expect(repository.analysis.ephemeralMediaIds).to.deep.equal([]);
     sinon.assert.calledOnceWithExactly(releaseInputMedia, "user-1", "run-timeout", ["media-timeout"]);
-    sinon.assert.calledOnceWithExactly(deleteMedia, "media-timeout", "user-1");
+    sinon.assert.calledOnceWithExactly(deleteMedia, "media-timeout", "user-1", { unlistedOnly: true });
   });
 
   it("reissues an interrupted timeout cancellation while the run remains active", async () => {

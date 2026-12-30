@@ -1,6 +1,7 @@
 import type { MediaListResponseDto, MediaDto } from "../../dtos/media/responses/MediaDto.js";
 import type { MediaOrigin, MediaType } from "../../../domain/models/media/Media.js";
 import type { MediaContentItem } from "../../../domain/models/messages/Message.js";
+import type { MediaDeletionOptions } from "../../../domain/ports/repositories/media/MediaRepository.js";
 
 export interface MediaListInput {
   cursor?: string | null;
@@ -83,7 +84,7 @@ export interface MediaAppService {
   ): Promise<{ bytes: Buffer; mimeType: string; fileName: string }>;
   getMediaContent(id: string, userId: string): Promise<MediaContentItem>;
   setLibraryStatus(id: string, userId: string, listed: boolean): Promise<MediaDto>;
-  deleteMedia(id: string, userId: string): Promise<void>;
+  deleteMedia(id: string, userId: string, options?: MediaDeletionOptions): Promise<void>;
   ingestConnectedDeviceMedia(input: IngestConnectedDeviceMediaInput): Promise<ConnectedDeviceMediaUploadResult>;
   stageConnectedDeviceMedia(input: IngestConnectedDeviceMediaInput): Promise<ConnectedDeviceMediaUploadResult>;
   stageConnectedDeviceMediaFile(input: IngestConnectedDeviceMediaFileInput): Promise<ConnectedDeviceMediaUploadResult>;

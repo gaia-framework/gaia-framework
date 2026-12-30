@@ -58,12 +58,16 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
       }
 
       const sources = trx('media').whereIn('id', mediaIds)
-        .where({ userId, type: 'image', origin: 'tool_output' }).whereNull('listedAt');
+        .where({ userId, type: 'image', origin: 'tool_output', status: 'ready' });
+      // Saving the original does not retain private recovery data. A listed
+      // image must belong to this Run before its hash can identify a copy.
+      const inputs = await referencedInputs(trx, runId, run.triggerMessageId, sources);
+      sources.where(query => query.whereNull('listedAt').orWhereIn('id', inputs));
       const ids = await transientPins(trx, runId, userId, sources);
 
       // Some providers encode bytes inside the encrypted context without a
       // media pin. In that case verify the source against this Run's input.
-      if (!ids.length && !await hasTransientInput(trx, runId, run.triggerMessageId, sources)) return [];
+      if (!ids.length && !inputs.length) return [];
       await clearWorkingContext(trx, runId);
       if (!ids.length) return [];
 
@@ -133,15 +137,14 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
   }
 }
 
-async function hasTransientInput(
+async function referencedInputs(
   trx: Knex.Transaction, runId: string, triggerMessageId: string, sources: Knex.QueryBuilder,
-): Promise<boolean> {
-  const reference = await trx('media_references').whereIn('mediaId', sources.clone().select('id'))
+): Promise<string[]> {
+  return trx('media_references').whereIn('mediaId', sources.clone().select('id'))
     .where(query => query.where({ ownerType: 'message', ownerId: triggerMessageId })
+      .orWhere({ ownerType: 'run_continuation', ownerId: runId })
       .orWhere({ ownerType: 'run_snapshot', ownerId: runId }))
-    .first('mediaId');
-
-  return Boolean(reference);
+    .pluck('mediaId');
 }
 
 async function clearWorkingContext(trx: Knex.Transaction, runId: string): Promise<void> {
@@ -164,9 +167,10 @@ async function transientPins(trx: Knex.Transaction, runId: string, userId: strin
   const pins = trx('media_references').select('mediaId').where({ ownerType: 'run_continuation', ownerId: runId });
   const rows = await trx('media').select('id', 'key', 'origin')
     .whereIn('id', pins)
-    .where({ userId, type: 'image', status: 'ready' }).whereNull('listedAt')
+    .where({ userId, type: 'image', status: 'ready' })
     .where(query => query.whereIn('id', sources.clone().select('id'))
-      .orWhere(copy => copy.where({ origin: 'uploaded' }).whereIn('contentHash', sources.clone().select('contentHash'))))
+      .orWhere(copy => copy.where({ origin: 'uploaded' }).whereNull('listedAt')
+        .whereIn('contentHash', sources.clone().select('contentHash'))))
     .orderBy('id').forUpdate();
 
   const prefix = contentMediaPath({ runId, userId, scope: WORKING_CONTEXT_SCOPE }) + '/';

@@ -42,6 +42,11 @@ export interface MediaOrphanDeletionClaim {
   reason: 'abandoned_upload' | 'unreferenced_ready';
 }
 
+export interface MediaDeletionOptions {
+  /** Claim only if still absent from the library at deletion time. */
+  unlistedOnly?: boolean;
+}
+
 export class MediaInUseError extends Error {
   constructor(readonly mediaId: string) {
     super('Media is still referenced by durable content');
@@ -89,7 +94,7 @@ export interface MediaRepository {
   ): Promise<Media>;
   setListed(id: string, userId: string, listed: boolean): Promise<Media | null>;
   activateStagedConnectedDeviceMedia(id: string, userId: string, listed?: boolean): Promise<Media | null>;
-  claimDeletion(id: string, userId: string): Promise<Media | null>;
+  claimDeletion(id: string, userId: string, options?: MediaDeletionOptions): Promise<Media | null>;
   claimOrphanDeletions(olderThan: Date, limit: number): Promise<MediaOrphanDeletionClaim[]>;
   findDeletionPending(limit: number): Promise<Media[]>;
   completeDeletion(id: string): Promise<void>;

@@ -620,7 +620,7 @@ export class RealtimeMediaAppServiceImpl implements RealtimeMediaAppService, Rea
     const ids = new Set([...analysis.ephemeralMediaIds, ...copies]);
     await Promise.all([...ids].map(async id => {
       try {
-        await this.media.deleteMedia(id, analysis.userId);
+        await this.media.deleteMedia(id, analysis.userId, { unlistedOnly: true });
       } catch (error) {
         // An earlier cleanup attempt may have deleted only part of the batch.
         if (!(error instanceof AppError && error.statusCode === 404 && error.code === "media_not_found")) throw error;
