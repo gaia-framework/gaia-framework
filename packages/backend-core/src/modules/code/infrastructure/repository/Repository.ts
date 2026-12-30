@@ -12,6 +12,7 @@ import {
 } from '@gaia-framework/action-executor-core/checkout';
 import { GithubPublication, githubRepository } from './GithubPublication.js';
 import { execFile } from 'node:child_process';
+import { setImmediate as yieldToIO } from 'node:timers/promises';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -57,7 +58,12 @@ export function runtimeEnv(program: string) {
   return env;
 }
 
-export function command(
+// Windows starts the child synchronously even with execFile. Spread bursts
+// over event-loop turns so Stop and status requests can run between launches.
+// Only the starts are paced. Already launched commands still run in parallel.
+let nextLaunch = Promise.resolve();
+
+export async function command(
   program: 'git' | 'docker',
   args: string[],
   cwd: string,
@@ -66,6 +72,13 @@ export function command(
   indexFile?: string,
   { githubAuth, allowConflict = false }: { githubAuth?: string; allowConflict?: boolean } = {},
 ) {
+  signal?.throwIfAborted();
+  if (process.platform === 'win32') {
+    const ready = nextLaunch;
+    nextLaunch = ready.then(() => yieldToIO());
+    await ready;
+    signal?.throwIfAborted();
+  }
   const env = runtimeEnv(program);
   if (indexFile) env.GIT_INDEX_FILE = indexFile;
   if (githubAuth && program === 'git') {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Repository } from '../../../../src/modules/code/infrastructure/repository/Repository.js';
+import { command, Repository } from '../../../../src/modules/code/infrastructure/repository/Repository.js';
 import { allowedPath } from '../../../../src/modules/code/domain/Session.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
@@ -19,6 +19,20 @@ describe('Managed Code session — Checkout', function () {
   });
 
   afterEach(() => rmSync(session.dir, { recursive: true, force: true }));
+
+  it('cancels a pending launch without blocking other sessions', async () => {
+    const controller = new AbortController();
+    const first = command('git', ['--version'], dir);
+    if (process.platform !== 'win32') controller.abort();
+    const cancelled = command('git', ['--version'], dir, '', controller.signal);
+    controller.abort();
+    const last = command('git', ['--version'], dir);
+
+    await assert.rejects(cancelled, { name: 'AbortError' });
+    const [before, after] = await Promise.all([first, last]);
+    assert.match(before.toString(), /^git version/);
+    assert.deepEqual(after, before);
+  });
 
   it('restricts paths and credentials', () => {
     for (const path of ['../out', '.git/config', 'a/.env.local', '/file', 'C:\\file', 'x/id_rsa', 'key.pem'])

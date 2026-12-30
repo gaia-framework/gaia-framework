@@ -1,10 +1,11 @@
 import { organize, type Organization } from '../../../../src/modules/code/domain/Organization.js';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CodeHost } from '../../../../src/infrastructure/code/CodeHost.js';
 import { Journal, digest } from '../../../../src/modules/code/infrastructure/persistence/Journal.js';
-import { project, type Task } from '../../../../src/modules/code/domain/Session.js';
+import { project, projectSummary, type Task } from '../../../../src/modules/code/domain/Session.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
 describe('Managed Code session — Session Navigation', function () {
@@ -201,6 +202,100 @@ describe('Managed Code session — Session Navigation', function () {
     }
   });
 
+  it('reuses only the list projection and rechecks permissions, updates and ownership', () => {
+    const j = new Journal(dir);
+    const second = new DatabaseSync(join(dir, 'sessions.db'));
+    try {
+      row.history = [{ prompt: 'Private prompt', summary: 'Private response' }];
+      row.draftId = 'private-draft';
+      j.save(row);
+      const list = () => j.page(row.owner, undefined, (item) => item.policy === row.policy).sessions;
+      const first = list();
+      assert.equal(first.length, 1);
+      assert.ok(!('history' in first[0]!));
+      assert.deepEqual(JSON.parse(JSON.stringify(list())), JSON.parse(JSON.stringify(first)));
+      assert.deepEqual(j.page(row.owner, undefined, () => false).sessions, []);
+      assert.deepEqual(j.list('bob'), []);
+      assert.equal(j.get(row.owner, row.id).history[0]?.prompt, 'Private prompt');
+
+      row.title = 'New task title';
+      j.save(row);
+      assert.equal(list()[0]?.title, row.title);
+      j.db.exec('BEGIN; DELETE FROM jobs; ROLLBACK');
+      assert.equal(list()[0]?.title, row.title);
+      second
+        .prepare('UPDATE jobs SET data=? WHERE id=?')
+        .run(JSON.stringify({ ...row, policy: 'changed' }), row.id);
+      assert.deepEqual(list(), []);
+
+      j.save(row);
+      assert.equal(list().length, 1);
+      j.db.prepare('DELETE FROM jobs WHERE id=?').run(row.id);
+      assert.deepEqual(list(), []);
+    } finally {
+      second.close();
+      j.close();
+    }
+  });
+
+  it('keeps cached approval and origin fields scoped to the current state and caller', () => {
+    const j = new Journal(dir);
+    try {
+      row.draftId = 'private-draft';
+      row.approval = {
+        id: 'review-check',
+        summary: 'Start verification?',
+        createdAt: new Date().toISOString(),
+        tools: [{ name: 'checks', summary: 'Run tests' }],
+      };
+      j.save(row);
+      const read = () => j.list(row.owner)[0]!;
+      const first = read();
+      first.approval!.summary = 'Client mutation';
+      const cached = read();
+      assert.equal(cached.approval?.summary, row.approval.summary);
+      assert.equal(projectSummary(cached).origin, undefined);
+      assert.equal(projectSummary(cached).draftId, undefined);
+      assert.equal(projectSummary(cached, true).origin, row.origin);
+      assert.equal(projectSummary(cached, true).draftId, row.draftId);
+      assert.ok(!('policy' in projectSummary(cached, true)));
+      assert.ok(!('owner' in projectSummary(cached, true)));
+      row.state = 'stopped';
+      j.save(row);
+      const stopped = read();
+      assert.equal(stopped.state, 'stopped');
+      assert.equal(stopped.approval, undefined);
+      assert.equal(read().approval, undefined);
+    } finally {
+      j.close();
+    }
+  });
+
+  it('bounds cached listings across pages without evicting the underlying tasks', () => {
+    const j = new Journal(dir);
+    try {
+      const insert = j.db.prepare('INSERT INTO jobs VALUES(?,?,?,?)');
+      const updatedAt = new Date().toISOString();
+      for (let i = 0; i < 1100; i++) {
+        const id = 'sample-' + i;
+        insert.run(id, row.owner, updatedAt, JSON.stringify({ ...row, id, updatedAt }));
+      }
+      let cursor: string | undefined;
+      const ids = new Set<string>();
+      do {
+        const page = j.page(row.owner, cursor, () => true);
+        for (const item of page.sessions) ids.add(item.id);
+        cursor = page.next;
+      } while (cursor);
+      assert.equal(ids.size, 1100);
+      assert.equal(j.db.prepare('SELECT count(*) AS n FROM temp.listings').get()!.n, 1000);
+      assert.equal(j.list(row.owner).length, 100);
+      assert.equal(j.get(row.owner, 'sample-0').owner, row.owner);
+    } finally {
+      j.close();
+    }
+  });
+
   it('paginates tied updates with no missing, repeated or unauthorized sessions', () => {
     const j = new Journal(dir);
     try {
@@ -216,7 +311,7 @@ describe('Managed Code session — Session Navigation', function () {
           JSON.stringify({ ...row, id, owner, updatedAt, origin: i % 2 === 0 ? 'chat-a' : 'chat-b' }),
         );
       }
-      const eligible = (t: Task) => t.id !== 'task-150';
+      const eligible = (t: Pick<Task, 'id'>) => t.id !== 'task-150';
       const first = j.page('alice', undefined, eligible);
       const next = j.page('alice', first.next, eligible);
       const last = j.page('alice', next.next, eligible);

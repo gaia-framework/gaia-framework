@@ -4,7 +4,13 @@ import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { finishSteering, requireCode, type Task } from '../../domain/Session.js';
+import {
+  finishSteering,
+  projectSummary,
+  requireCode,
+  type SessionListing,
+  type Task,
+} from '../../domain/Session.js';
 import type { CodeAttachment } from '../../domain/Attachments.js';
 import type { AttachmentStore } from './AttachmentStore.js';
 import { TurnArchive } from './TurnArchive.js';
@@ -24,6 +30,7 @@ export class Journal {
   // A second process must win exclusive ownership before inspecting interrupted jobs.
   // Keep the lock on a separate file so a journal commit cannot accidentally release it.
   private readonly writer: DatabaseSync;
+  private dataVersion = 0;
 
   constructor(dir: string) {
     this.writer = new DatabaseSync(join(dir, 'coordinator.db'));
@@ -64,6 +71,17 @@ export class Journal {
  CREATE TABLE IF NOT EXISTS receipts(owner TEXT, op TEXT, fingerprint TEXT, job TEXT, result TEXT, PRIMARY KEY(owner,op));
  CREATE TABLE IF NOT EXISTS events(job TEXT, seq INTEGER, state TEXT, message TEXT, PRIMARY KEY(job,seq));
  CREATE TABLE IF NOT EXISTS keys(hash TEXT PRIMARY KEY,owner TEXT,kind TEXT,expiry INTEGER,authority TEXT NOT NULL DEFAULT '');`);
+    // The cache belongs to this connection. Triggers invalidate even direct writes
+    // and roll back with the job. No persistent schema or snapshot migration.
+    this.db.exec(`
+      CREATE TEMP TABLE listings(job TEXT UNIQUE, data TEXT NOT NULL);
+      CREATE TEMP TRIGGER listing_update AFTER UPDATE ON main.jobs
+        BEGIN DELETE FROM listings WHERE job=OLD.id OR job=NEW.id; END;
+      CREATE TEMP TRIGGER listing_insert AFTER INSERT ON main.jobs
+        BEGIN DELETE FROM listings WHERE job=NEW.id; END;
+      CREATE TEMP TRIGGER listing_delete AFTER DELETE ON main.jobs
+        BEGIN DELETE FROM listings WHERE job=OLD.id; END;
+    `);
     if (
       !this.db
         .prepare('PRAGMA table_info(keys)')
@@ -178,7 +196,24 @@ export class Journal {
     return this.page(owner, undefined, () => true).sessions;
   }
 
-  page(owner: string, cursor: unknown, allowed: (task: Task) => boolean, origin?: string) {
+  private refreshListings() {
+    // A separate SQLite connection cannot run this connection's temporary triggers.
+    const version = Number(this.db.prepare('PRAGMA main.data_version').get()!.data_version);
+    if (version !== this.dataVersion) {
+      this.db.exec('DELETE FROM listings');
+      this.dataVersion = version;
+    }
+  }
+
+  private rememberListings(misses: SessionListing[]) {
+    if (!misses.length) return;
+    const insert = this.db.prepare('INSERT OR REPLACE INTO listings(job,data) VALUES(?,?)');
+    for (const row of misses) insert.run(row.id, JSON.stringify(row));
+    // Bound the working set even when clients page through years of tasks.
+    this.db.exec('DELETE FROM listings WHERE rowid <= (SELECT max(rowid) FROM listings) - 1000');
+  }
+
+  page(owner: string, cursor: unknown, allowed: (task: SessionListing) => boolean, origin?: string) {
     requireCode(
       cursor === undefined ||
         (typeof cursor === 'string' &&
@@ -186,30 +221,39 @@ export class Journal {
       'Invalid page cursor',
     );
     const [date, id] = cursor ? cursor.split('|') : ['9999-12-31T23:59:59.999Z', '~'];
-    const sessions: Task[] = [];
-    // Stable ordering for equal timestamps. Only ever return a cursor for an authorized row.
+    this.refreshListings();
+    const sessions: SessionListing[] = [];
+    const misses: SessionListing[] = [];
+    // Read a full document only on a miss. Re-evaluate access on every page,
+    // including cache hits, and never return a cursor for an unauthorized row.
+    const select = `SELECT l.job, coalesce(l.data,j.data) AS data FROM jobs j
+      LEFT JOIN listings l ON l.job=j.id WHERE j.owner=?`;
+    const order = ' AND (j.updated,j.id)<(?,?) ORDER BY j.updated DESC,j.id DESC';
     const rows =
       origin === undefined
-        ? this.db
-            .prepare(
-              'SELECT data FROM jobs WHERE owner=? AND (updated,id)<(?,?) ORDER BY updated DESC,id DESC',
-            )
-            .iterate(owner, date!, id!)
+        ? this.db.prepare(select + order).iterate(owner, date!, id!)
         : this.db
-            .prepare(
-              "SELECT data FROM jobs WHERE owner=? AND json_extract(data,'$.origin')=? AND (updated,id)<(?,?) ORDER BY updated DESC,id DESC",
-            )
+            .prepare(select + " AND json_extract(j.data,'$.origin')=?" + order)
             .iterate(owner, origin, date!, id!);
+    let next: string | undefined;
     for (const row of rows) {
-      const task: Task = JSON.parse(String(row.data));
+      const task: SessionListing = JSON.parse(String(row.data));
       if (!allowed(task)) continue;
       if (sessions.length === 100) {
         const last = sessions.at(-1)!;
-        return { sessions, next: last.updatedAt + '|' + last.id };
+        next = last.updatedAt + '|' + last.id;
+        break;
       }
-      sessions.push(task);
+      if (row.job !== null) {
+        sessions.push(task);
+      } else {
+        const entry = { ...projectSummary(task, true), owner: task.owner, policy: task.policy };
+        misses.push(entry);
+        sessions.push(entry);
+      }
     }
-    return { sessions };
+    this.rememberListings(misses);
+    return { sessions, next };
   }
 
   // Record intent before transport. Keep the last visible review until the operation

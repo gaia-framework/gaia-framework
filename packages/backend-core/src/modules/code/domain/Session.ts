@@ -122,14 +122,10 @@ export function finishSteering(row: Task) {
   }
 }
 
-export type Task = {
-  steerable?: boolean;
+export type SessionListing = {
   permissions?: SessionPermissions;
-  // Pinned to the operator list at consent. Never silently broaden an existing session.
-  autoApprovalScope?: string[];
   question?: PendingQuestion;
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
-  debugEvidence?: { label: string; revision: string; jpeg: string }[];
   id: string;
   owner: string;
   targetId: string;
@@ -145,6 +141,17 @@ export type Task = {
   version: number;
   state: 'running' | 'review' | 'stopping' | 'blocked' | 'stopped' | 'failed';
   updatedAt: string;
+  approval?: CodeApproval;
+  origin?: string;
+  draftId?: string;
+  policy: string;
+};
+
+export type Task = SessionListing & {
+  steerable?: boolean;
+  // Pinned to the operator list at consent. Never silently broaden an existing session.
+  autoApprovalScope?: string[];
+  debugEvidence?: { label: string; revision: string; jpeg: string }[];
   message: string;
   attempt?: string;
   routine?: { id: string; name: string; kind: Routine['kind']; revision: string };
@@ -152,13 +159,9 @@ export type Task = {
   queuedAttachments?: CodeAttachment[];
   queuedModel?: string;
   queuedReasoningEffort?: ReasoningEffort;
-  approval?: CodeApproval;
   actor?: string;
   conversation?: string;
   run?: string;
-  origin?: string;
-  draftId?: string;
-  policy: string;
   interruptedBase?: string;
   expectedBase?: string;
   base?: string;
@@ -225,9 +228,9 @@ export function allowedPath(path: string) {
   );
 }
 
-export function project(row: Task, full: boolean, includeOrigin = false) {
+export function projectSummary(row: SessionListing, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
-  const summary = {
+  return {
     permissions: row.permissions,
     approval: row.state === 'running' ? row.approval : undefined,
     question: row.question,
@@ -249,6 +252,10 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     origin: includeOrigin ? origin : undefined,
     draftId: includeOrigin ? row.draftId : undefined,
   };
+}
+
+export function project(row: Task, full: boolean, includeOrigin = false) {
+  const summary = projectSummary(row, includeOrigin);
   if (!full) return summary;
   const {
     attempt,
@@ -268,7 +275,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   } = row;
   return {
     ...summary,
-    steerable: !!row.steerable && state === 'running' && !row.approval && !row.routine,
+    steerable: !!row.steerable && row.state === 'running' && !row.approval && !row.routine,
     steering: history.at(-1)?.activity?.id === attempt ? history.at(-1)?.steering : undefined,
     hasLastTurn: !!row.lastTurn,
     debugEvidence: includeOrigin ? undefined : row.debugEvidence,

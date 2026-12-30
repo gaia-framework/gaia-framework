@@ -374,7 +374,7 @@ export class CodeHost {
     const config = this.config();
     const models = configuredModels(config);
     const grants = new Map(grantsFor(config, owner).map((grant) => [grant.id, { grant, policy: '' }]));
-    return (row: Task) => {
+    return (row: Pick<Task, 'owner' | 'targetId' | 'policy' | 'model'>) => {
       this.coordinator?.assertActive();
       if (row.owner !== owner || !models?.has(row.model)) return false;
       const entry = grants.get(row.targetId);

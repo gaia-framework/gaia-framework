@@ -33,7 +33,7 @@ import { browserError } from './browser/BrowserHub.js';
 import { CodeHost } from './CodeHost.js';
 import { agentThread } from './agents/AgentThread.js';
 import { CodeSpeech, isSpeechRoute } from './speech/CodeSpeech.js';
-import { CodeError, field, requireCode, project, type Task } from '../../modules/code/domain/Session.js';
+import { CodeError, field, requireCode, project, projectSummary, type Task } from '../../modules/code/domain/Session.js';
 
 /** Explicit installation into the checkout owner (combined or distributed API). Disabled unless called. */
 export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
@@ -697,7 +697,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           requireCode(!token || req.query.origin === undefined, 'Chat binding requires Assistant', 403);
           const origin = req.query.origin === undefined ? undefined : field(req.query.origin, 100);
           const page = host.listSessions(owner, req.query.cursor, origin);
-          send({ sessions: page.sessions.map((s) => project(s, false, !token)), next: page.next });
+          send({ sessions: page.sessions.map((s) => projectSummary(s, !token)), next: page.next });
         };
         const deviceRoutes = async () => {
           if (post && path === '/renew' && token) {
