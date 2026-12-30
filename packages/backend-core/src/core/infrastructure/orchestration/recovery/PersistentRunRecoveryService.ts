@@ -43,7 +43,7 @@ export class PersistentRunRecoveryService implements RunRecoveryService {
     if (!checkpoint?.approvalRequestId || (checkpoint.status !== 'approved' && checkpoint.status !== 'rejected')) return;
 
     const request = await this.approvals.getRequestById(checkpoint.approvalRequestId);
-    if (!request || request.runId !== run.id || request.userId !== run.userId
+    if (request?.runId !== run.id || request.userId !== run.userId
       || request.checkpointId !== checkpoint.id || request.status !== checkpoint.status) return;
 
     // Give the deciding API the current scan interval to publish the decision

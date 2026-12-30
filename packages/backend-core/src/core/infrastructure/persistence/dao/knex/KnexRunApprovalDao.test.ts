@@ -422,7 +422,7 @@ describe("KnexRunApprovalDao approval continuation lifecycle", () => {
       await knex.raw('DROP TRIGGER fail_event');
       const decided = await decide();
       expect(decided?.decisionEvent).to.include({ id: 'decision-event', type: `approval.${status}`, sequence: 1 });
-      expect(await decide()).to.equal(null);
+      expect(await decide()).to.be.null;
       const events = await knex('run_events');
       expect(events).to.have.length(1);
       expect(JSON.parse(events[0].payload)).to.deep.equal({

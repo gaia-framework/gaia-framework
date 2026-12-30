@@ -7,14 +7,19 @@ import { bindImageEditSelection } from '../../../../domain/services/media/ImageE
 import { RunContextManagementError } from '../../../../domain/errors/RunContextManagementError.js';
 import { isOperationCancelledError } from '../../../../domain/errors/OperationCancelledError.js';
 import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunExecutionSettings.js';
-import type { RunApprovalProviderContinuationBinding, RunApprovalVoiceChildAuthority } from '../../../../domain/models/runs/RunApproval.js';
+import {
+  VOICE_ADMISSION_PROVIDER, isApprovalDispatchReady, type PendingRunApproval,
+  type RunApprovalCheckpoint, type RunApprovalCompletedToolCall, type RunApprovalDecision,
+  type RunApprovalDecisionAuditMetadata, type RunApprovalGatedToolCall, type RunApprovalJsonValue,
+  type RunApprovalProviderContinuationBinding, type RunApprovalRequest,
+  type RunApprovalVoiceChildAuthority, type RunToolCallCheckpoint, type RunToolCallExecutionResult,
+  type RunToolResultDelivery,
+} from '../../../../domain/models/runs/RunApproval.js';
 import { createHash } from "node:crypto";
 import { AIExecutionFailure, createAIExecutionFailure } from "../../../../domain/errors/AIExecutionFailure.js";
 import { inject, injectable, optional } from "inversify";
 import { v4 as uuidv4 } from "uuid";
 import { ConfigService } from "@gaia-framework/config";
-import { isApprovalDispatchReady, type RunApprovalDecision } from '../../../../domain/models/runs/RunApproval.js';
-import { VOICE_ADMISSION_PROVIDER, RunApprovalCheckpoint, RunApprovalCompletedToolCall, RunApprovalDecisionAuditMetadata, RunApprovalGatedToolCall, RunApprovalJsonValue, RunApprovalRequest, RunToolCallCheckpoint, PendingRunApproval, RunToolCallExecutionResult, RunToolResultDelivery } from "../../../../domain/models/runs/RunApproval.js";
 import { isCancelledToolCall } from '../../../../domain/models/runs/RunToolCallCancellation.js';
 import type { RunApprovalRepository } from "../../../../domain/ports/repositories/runs/RunApprovalRepository.js";
 import { RunApprovalDecisionAuditInput, RunApprovalService, ToolApprovalBatchEvaluationInput, ToolApprovalEvaluationInput, ToolApprovalEvaluationResult, ToolApprovalPolicy } from "../../../../domain/services/runs/RunApprovalService.js";
@@ -475,7 +480,7 @@ export class DefaultRunApprovalService implements RunApprovalService {
   async canResumeChildApproval(checkpoint: RunApprovalCheckpoint, userId: string): Promise<boolean> {
     if (!checkpoint.approvalRequestId) return false;
     const request = await this.runApprovalRepository.getRequestById(checkpoint.approvalRequestId);
-    if (!request || request.runId !== checkpoint.runId || request.userId !== userId
+    if (request?.runId !== checkpoint.runId || request.userId !== userId
       || request.checkpointId !== checkpoint.id || (request.status !== 'approved' && request.status !== 'rejected')) return false;
     if ((checkpoint.status === 'approved' || checkpoint.status === 'rejected') && request.status !== checkpoint.status)
       return false;

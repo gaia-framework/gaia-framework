@@ -1,8 +1,10 @@
 import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
 import type { RunToolResultCheckpointPage, RunToolResultListPosition } from '../../../models/runs/RunToolResultDiscovery.js';
-import type { RunApprovalVoiceChildAuthority } from '../../../models/runs/RunApproval.js';
-import type { RunApprovalDecision } from '../../../models/runs/RunApproval.js';
-import { RunApprovalCheckpoint, RunApprovalCheckpointToolCalls, RunApprovalDecisionAuditMetadata, RunApprovalRequest, RunToolCallCheckpoint, RunToolCallExecutionResult } from "../../../models/runs/RunApproval.js";
+import type {
+  RunApprovalCheckpoint, RunApprovalCheckpointToolCalls, RunApprovalDecision,
+  RunApprovalDecisionAuditMetadata, RunApprovalRequest, RunApprovalVoiceChildAuthority,
+  RunToolCallCheckpoint, RunToolCallExecutionResult,
+} from '../../../models/runs/RunApproval.js';
 
 export interface RunApprovalRepository {
   assertVoiceChildApprovalAuthority(params: {
