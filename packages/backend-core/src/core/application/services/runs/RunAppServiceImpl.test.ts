@@ -1917,6 +1917,27 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runExecutionSnapshotRepository.save);
   });
 
+  for (const statusDetail of ['waiting_for_approval', 'waiting_for_voice_context']) {
+    it(`retains the approval ID on voice release while ${statusDetail}`, async () => {
+      const input = {
+        runId: 'run-1', userId: 'user-1', conversationId: 'conversation', triggerMessageId: 'trigger',
+        model: 'fixture', instructions: '', trimmedMessageHistory: [],
+        voice: { sessionId: 'session', taskId: 'task', contextRevision: 1 },
+      };
+      runRepository.getById.resolves({ id: input.runId, userId: input.userId, status: 'running', statusDetail } as never);
+      runExecutionSnapshotRepository.getByRunId.resolves({ input } as never);
+      executionApprovals.getActiveCheckpointForRun.resolves({ status: 'approved', approvalRequestId: 'gate' } as never);
+      await service.resumeVoiceTask(input.runId, input.userId);
+      sinon.assert.calledOnceWithExactly(runOrchestrator.dispatchRun, input, {
+        dispatchClass: 'interactive', approvalRequestId: 'gate',
+      });
+      executionApprovals.getActiveCheckpointForRun.resolves({ status: 'waiting', approvalRequestId: 'next' } as never);
+      await service.resumeVoiceTask(input.runId, input.userId);
+      if (statusDetail === 'waiting_for_approval') sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+      else sinon.assert.calledWithExactly(runOrchestrator.dispatchRun, input, { dispatchClass: 'interactive' });
+    });
+  }
+
   it("continues persisted event numbering when clarification arrives after restart", async () => {
     runRepository.getById.resolves({
       id: 'run-1',
@@ -3389,8 +3410,30 @@ describe("RunAppServiceImpl", () => {
       sinon.assert.callOrder(runEventRepository.append, lifecycle.publish, runOrchestrator.dispatchRun);
       sinon.assert.calledOnceWithExactly(runOrchestrator.dispatchRun, snapshot.input, {
         dispatchClass: "interactive",
+        approvalRequestId: "approval-1",
       });
     });
+
+  it('publishes the committed approval event without allocating or appending a second one', async () => {
+    const run = { id: 'run-1', userId: 'owner', status: 'running', statusDetail: 'waiting_for_approval' } as Run;
+    const decisionEvent = {
+      id: 'stored', runId: run.id, sequence: 8, type: 'approval.approved',
+      payload: { approvalRequestId: 'request' }, createdAt: new Date(),
+    };
+    runRepository.getById.resolves(run);
+    runRepository.update.resolves(run);
+    runExecutionSnapshotRepository.getByRunId.resolves({ input: { runId: run.id } } as never);
+    runEventRepository.list.resolves([]);
+    Object.assign(executionApprovals, { approve: sandbox.stub().resolves({
+      id: 'request', runId: run.id, gatedToolCalls: [], decisionEvent,
+    }) });
+    await service.approveRunApproval(run.id, 'request', run.userId);
+    sinon.assert.notCalled(runEventSequenceGenerator.next);
+    sinon.assert.notCalled(runEventRepository.append);
+    sinon.assert.calledOnceWithExactly(runEventBus.publish, decisionEvent);
+    sinon.assert.calledOnceWithExactly(runRecoveryProjectionService.applyEvent, run, decisionEvent);
+    sinon.assert.callOrder(runEventBus.publish, runOrchestrator.dispatchRun);
+  });
 
   for (const fresh of [false, true]) {
     it(`expands only implicit tools for a delegated Run with no tool selection (fresh=${fresh})`, async () => {

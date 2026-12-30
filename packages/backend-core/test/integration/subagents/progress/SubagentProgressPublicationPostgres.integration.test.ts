@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import createKnex, { type Knex } from 'knex';
 import sinon from 'sinon';
 import { SubagentProgressService } from '../../../../src/core/application/services/subagents/SubagentProgressService.js';
@@ -38,7 +39,7 @@ describe('Subagent progress publication through PostgreSQL JSONB', function () {
       table.uuid('runId').primary(); table.integer('lastSequence').notNullable();
     });
     await database.schema.createTable('run_events', table => {
-      table.uuid('id').primary(); table.uuid('runId'); table.integer('sequence');
+      table.uuid('id').primary(); table.uuid('runId').references('id').inTable('runs'); table.integer('sequence');
       table.string('type'); table.jsonb('payload'); table.timestamp('createdAt');
     });
   });
@@ -48,8 +49,39 @@ describe('Subagent progress publication through PostgreSQL JSONB', function () {
     await resources?.close();
   });
 
+  it('leaves the sequence available to the approval writer while a parent progress event waits for its Run', async () => {
+    const runId = randomUUID();
+    await database('runs').insert({ id: runId });
+    await new KnexRunEventSequenceGenerator(database).initialize(runId);
+    const events = new KnexRunEventDao({} as LoggerService, database, new KnexMediaReferenceRecorder());
+    const approval = await database.transaction();
+    try {
+      await approval('runs').where({ id: runId }).forUpdate().first();
+      const progress = events.appendOnce({
+        runId, id: randomUUID(), type: 'subagent.progress', payload: {}, createdAt: new Date(),
+      });
+      // Observe the actual lock wait instead of guessing how fast the other connection is.
+      const until = Date.now() + 10_000;
+      while (true) {
+        const blocked = await approval.raw(`SELECT EXISTS (
+          SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS waiting`);
+        if (blocked.rows[0].waiting) break;
+        assert(Date.now() < until, 'Expected a progress writer waiting for the parent Run lock');
+        await delay(20);
+      }
+      await approval('run_event_sequences').where({ runId }).forUpdate().noWait().first();
+      assert.equal(await new KnexRunEventSequenceGenerator(approval).next(runId), 1);
+      await approval.commit();
+      assert.equal((await progress).sequence, 2);
+    } finally {
+      if (!approval.isCompleted()) await approval.rollback();
+    }
+  });
+
   it('recovers the report outbox and retries the same update while rejecting different content', async () => {
     const run = { id: randomUUID(), userId: 'owner', status: 'running' };
+    await database('runs').insert({ id: run.id });
     const report = { id: randomUUID(), subagentId: randomUUID(), childRunId: randomUUID(),
       parentRunId: run.id, sequence: 1, message: 'A meaningful milestone', createdAt: new Date() };
     let published = false;

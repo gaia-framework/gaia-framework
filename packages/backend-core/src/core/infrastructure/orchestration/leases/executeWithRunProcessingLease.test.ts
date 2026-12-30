@@ -71,6 +71,24 @@ describe("executeWithRunProcessingLease", () => {
     sinon.assert.calledWith(metricsService.incrementCounter, "run_lease_acquire_failed_total", 1, sinon.match.object);
   });
 
+  it('stops renewing a lost lease even when the previous worker has not returned', async () => {
+    const clock = sandbox.useFakeTimers();
+    const renew = sandbox.stub().resolves(true);
+    renew.onFirstCall().rejects(new Error('database unavailable'));
+    await executeWithRunProcessingLease({
+      runId: 'blocked', ownerId: 'worker', loggerService, source: 'test',
+      runProcessingLeaseService: {
+        getLeaseDurationMs: () => 3_000, tryAcquire: sandbox.stub().resolves(true),
+        renew, release: sandbox.stub().resolves(),
+      },
+      work: async control => {
+        await clock.tickAsync(5_000);
+        expect(control.abortSignal?.aborted).to.equal(true);
+        sinon.assert.calledOnce(renew);
+      },
+    });
+  });
+
   it("renews while running, exposes lease loss to work, and releases in finally", async () => {
     const clock = sandbox.useFakeTimers({ now: new Date("2026-03-23T00:00:00Z") });
     const renew = sandbox.stub();

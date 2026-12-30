@@ -4,8 +4,12 @@ import createKnex, { type Knex } from "knex";
 import sinon from "sinon";
 import { up as createRunApprovalTables } from "../../db/knex/migrations/runs/20260427120000_create_run_approvals_tables.js";
 import { up as createRunContinuations } from '../../db/knex/migrations/runs/20261019001000_add_run_continuations.js';
+import { up as createRunEvents } from '../../db/knex/migrations/runs/20260322164906_create_run_events_table.js';
+import { up as createProjections } from '../../db/knex/migrations/runs/20260412110000_create_run_recovery_projections_table.js';
+import { up as createRunSequences } from '../../db/knex/migrations/runs/20261020000200_create_run_event_sequences_table.js';
 import type { MediaReferenceRecorder } from "../../repositories/media/KnexMediaReferenceRecorder.js";
 import { KnexRunApprovalDao } from "./KnexRunApprovalDao.js";
+import { KnexRunEventDao } from './KnexRunEventDao.js';
 import type { RunApprovalCheckpoint } from '../../../../domain/models/runs/RunApproval.js';
 import { encodeSubagentCompletion, SUBAGENT_COMPLETION_PROVIDER } from '../../../../domain/services/runs/SubagentJoinContinuation.js';
 import { RunRecoveryRequiredError } from '../../../../domain/errors/RunRecoveryRequiredError.js';
@@ -350,6 +354,84 @@ describe("KnexRunApprovalDao approval continuation lifecycle", () => {
         expect(await dao.getRequestById('request-1')).to.deep.equal(before);
         expect(await dao.getCheckpointById('checkpoint-1')).to.deep.equal(checkpoint);
       });
+
+  async function pendingApprovalEvents() {
+    await insertApproval('waiting');
+    await createRunEvents(knex);
+    await createProjections(knex);
+    await createRunSequences(knex);
+    const events = new KnexRunEventDao({ debug() {}, info() {}, warn() {}, error() {} }, knex, mediaReferenceRecorder);
+    const required = {
+      id: 'required', runId: 'run-1', type: 'approval.required', createdAt: new Date(),
+      payload: { approvalRequestId: 'request-1', checkpointId: 'checkpoint-1' },
+    };
+    const decide = () => dao.markRequestDecided({
+      approvalRequestId: 'request-1', status: 'approved', decidedByUserId: 'user-1',
+      decidedAt: new Date(), decisionEventId: 'decision',
+    });
+    return { events, required, decide };
+  }
+
+  it('only appends a matching pending request and orders it before the decision', async () => {
+    const { events, required, decide } = await pendingApprovalEvents();
+    await knex('runs').insert({ id: 'other' });
+    expect(await events.appendForPendingApproval({ ...required, runId: 'other' }, 'request-1')).to.be.null;
+    expect(await events.appendForPendingApproval(required, 'missing')).to.be.null;
+    await knex('runs').where({ id: required.runId }).update({ cancelRequestedAt: new Date() });
+    expect(await events.appendForPendingApproval(required, 'request-1')).to.be.null;
+    await knex('runs').where({ id: required.runId }).update({ cancelRequestedAt: null, status: 'cancelled' });
+    expect(await events.appendForPendingApproval(required, 'request-1')).to.be.null;
+    expect(await knex('run_event_sequences')).to.be.empty;
+
+    await knex('runs').where({ id: required.runId }).update({ status: 'running' });
+    expect(await events.appendForPendingApproval(required, 'request-1')).to.deep.equal({ ...required, sequence: 1 });
+    expect((await decide())?.decisionEvent?.sequence).to.equal(2);
+    expect(await events.appendForPendingApproval({ ...required, id: 'late' }, 'request-1')).to.be.null;
+    expect((await events.list(required.runId)).map(event => event.type)).to.deep.equal(['approval.required', 'approval.approved']);
+    expect((await knex('run_event_sequences').first()).lastSequence).to.equal(2);
+  });
+
+  it('rolls back the request event and sequence on attachment failure so the decision replays without a gap', async () => {
+    const { events, required, decide } = await pendingApprovalEvents();
+    const attach = sinon.stub().resolves();
+    attach.onFirstCall().rejects(new Error('attachment failed'));
+    mediaReferenceRecorder.addReferences = attach;
+    await rejects(events.appendForPendingApproval(required, 'request-1'), /attachment failed/);
+    expect(await events.list(required.runId)).to.be.empty;
+    expect(await knex('run_event_sequences')).to.be.empty;
+    expect((await decide())?.decisionEvent?.sequence).to.equal(1);
+    expect((await events.list(required.runId)).map(event => [event.type, event.sequence])).to.deep.equal([['approval.approved', 1]]);
+  });
+
+  for (const status of ['approved', 'rejected'] as const) {
+    it(`stores the ${status} event with the checkpoint or rolls back all three writes`, async () => {
+      await insertApproval('waiting');
+      await createRunEvents(knex);
+      await createProjections(knex);
+      await createRunSequences(knex);
+      const decide = () => dao.markRequestDecided({
+        approvalRequestId: 'request-1', status, decidedByUserId: 'user-1',
+        decidedAt: new Date(), decisionEventId: 'decision-event',
+      });
+      await knex.raw("CREATE TRIGGER fail_event BEFORE INSERT ON run_events BEGIN SELECT RAISE(ABORT, 'event failed'); END");
+      await rejects(decide(), /event failed/);
+      expect((await dao.getRequestById('request-1'))?.status).to.equal('pending');
+      expect((await dao.getCheckpointById('checkpoint-1'))?.status).to.equal('waiting');
+      expect(await knex('run_event_sequences')).to.be.empty;
+
+      await knex.raw('DROP TRIGGER fail_event');
+      const decided = await decide();
+      expect(decided?.decisionEvent).to.include({ id: 'decision-event', type: `approval.${status}`, sequence: 1 });
+      expect(await decide()).to.be.null;
+      const events = await knex('run_events');
+      expect(events).to.have.length(1);
+      expect(JSON.parse(events[0].payload)).to.deep.equal({
+        approvalRequestId: 'request-1', checkpointId: 'checkpoint-1', gatedToolCalls: decided?.gatedToolCalls,
+      });
+      expect((await dao.getCheckpointById('checkpoint-1'))?.status).to.equal(status);
+      expect(await dao.getRequestById('request-1')).not.to.have.property('decisionEvent');
+    });
+  }
 
   for (const status of ['queued', 'running'])
     it(`records a normal ${status} approval with Run, request, checkpoint lock ordering`, async () => {
