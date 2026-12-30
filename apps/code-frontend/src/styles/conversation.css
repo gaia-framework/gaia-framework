@@ -509,6 +509,14 @@
   }
 }
 
+/* Only compact the header in single-pane layouts. The split view needs
+   room above and below the 44px touch targets in the tab strip. */
+@media (max-height: 480px) and (max-width: 879px) {
+  .studio main:has(> .agent-question:not([hidden])) > header {
+    height: 44px;
+  }
+}
+
 @media (max-height: 480px) {
   .studio main:has(> .agent-question:not([hidden])) {
     container: conversation / inline-size;
@@ -530,11 +538,6 @@
 
   /* In landscape the prompt needs the full line. Put the short hint next to
      the reply and keep the separate follow-up composer on one row. */
-  .studio main:has(> .agent-question:not([hidden])) > header,
-  .studio main:not([inert]):has(> .agent-question:not([hidden])) ~ .right > .tabs {
-    height: 44px;
-  }
-
   .studio main > .agent-question:has(.question-content) {
     padding-block: 6px;
     line-height: 1.35;
