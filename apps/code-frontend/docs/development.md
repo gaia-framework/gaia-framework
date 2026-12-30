@@ -36,7 +36,7 @@ The [task list](../src/components/navigation/useTaskList.ts) reads one paginated
 
 On the server, the [Code journal](../../../packages/backend-core/src/modules/code/infrastructure/persistence/Journal.ts) caches up to 1,000 compact listings per SQLite connection. Each page rechecks the owner's current repository grants, model access and policy. Job writes invalidate the corresponding entry, and changes from another connection invalidate the cache. A cold read still loads the session document.
 
-When changing this flow, exercise more than one API page, switch tasks during a pending update and check that the previous task's diff and draft disappear. Return to the first task and verify that its draft is intact. The [navigation tests](../test/history.test.ts) cover ordering and stale responses.
+When changing this flow, exercise more than one API page, switch tasks during a pending update and check that the previous task's diff disappears. With an unsent draft, cancel the switch and verify that the draft is intact. Confirm the discard and check that the next task opens with a clean composer. The [navigation tests](../test/history.test.ts) cover ordering and stale responses.
 
 ## Build and test
 

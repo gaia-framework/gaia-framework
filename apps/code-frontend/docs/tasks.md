@@ -4,6 +4,14 @@ Choose an approved repository, check the base branch and select a model. Describ
 
 Use **Steer** to correct a running task or **Queue** to request another turn. A question, a tool approval and permission to use a browser are separate decisions.
 
+## Follow several tasks
+
+Choose **Active** to see work in progress, or **Needs you** to find questions, approvals and blocked tasks. Select the filter again to return to the full list. Search also works across older tasks that you have not scrolled to yet.
+
+When two titles start the same way, check the short branch or task reference under the title. Background updates keep the existing rows in place. Use **Refresh** to put recent activity first.
+
+If you have an unsent draft, cancel the switch to keep writing or confirm that you want to discard it. Switching tasks leaves the other task running.
+
 ## Attach a file
 
 Choose **+** in the composer or paste an image. Add instructions explaining what to inspect. Remove a file before sending with its **×** button. If you switch to a model that cannot use a selected file, choose a compatible model or remove that file. During a run, send attachments with a queued follow-up. Steering is text only.
