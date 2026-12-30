@@ -15,6 +15,8 @@ import type { CodeAttachment } from '../../domain/Attachments.js';
 import type { AttachmentStore } from './AttachmentStore.js';
 import { TurnArchive } from './TurnArchive.js';
 
+const listingLimit = 1000;
+
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export type TurnReceipt = {
@@ -74,7 +76,8 @@ export class Journal {
     // The cache belongs to this connection. Triggers invalidate even direct writes
     // and roll back with the job. No persistent schema or snapshot migration.
     this.db.exec(`
-      CREATE TEMP TABLE listings(job TEXT UNIQUE, data TEXT NOT NULL);
+      CREATE TEMP TABLE listings(job TEXT UNIQUE, updated TEXT NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX temp.listing_order ON listings(updated,job);
       CREATE TEMP TRIGGER listing_update AFTER UPDATE ON main.jobs
         BEGIN DELETE FROM listings WHERE job=OLD.id OR job=NEW.id; END;
       CREATE TEMP TRIGGER listing_insert AFTER INSERT ON main.jobs
@@ -207,10 +210,29 @@ export class Journal {
 
   private rememberListings(misses: SessionListing[]) {
     if (!misses.length) return;
-    const insert = this.db.prepare('INSERT OR REPLACE INTO listings(job,data) VALUES(?,?)');
-    for (const row of misses) insert.run(row.id, JSON.stringify(row));
-    // Bound the working set even when clients page through years of tasks.
-    this.db.exec('DELETE FROM listings WHERE rowid <= (SELECT max(rowid) FROM listings) - 1000');
+    // A full scan must not displace the newest pages with older history on each poll.
+    // Use the same timestamp and ID ordering as the session cursor, including ties.
+    const cutoff = this.db
+      .prepare('SELECT updated,job FROM listings ORDER BY updated DESC,job DESC LIMIT 1 OFFSET ?')
+      .get(listingLimit - 1);
+    const insert = this.db.prepare('INSERT INTO listings(job,updated,data) VALUES(?,?,?)');
+    for (const row of misses) {
+      if (
+        cutoff &&
+        (row.updatedAt < String(cutoff.updated) ||
+          (row.updatedAt === cutoff.updated && row.id <= String(cutoff.job)))
+      ) {
+        break;
+      }
+      insert.run(row.id, row.updatedAt, JSON.stringify(row));
+    }
+    this.db
+      .prepare(
+        `DELETE FROM listings WHERE rowid IN (
+          SELECT rowid FROM listings ORDER BY updated DESC,job DESC LIMIT -1 OFFSET ?
+        )`,
+      )
+      .run(listingLimit);
   }
 
   page(owner: string, cursor: unknown, allowed: (task: SessionListing) => boolean, origin?: string) {

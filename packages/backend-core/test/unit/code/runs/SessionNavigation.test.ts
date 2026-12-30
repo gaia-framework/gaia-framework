@@ -280,16 +280,30 @@ describe('Managed Code session — Session Navigation', function () {
         const id = 'sample-' + i;
         insert.run(id, row.owner, updatedAt, JSON.stringify({ ...row, id, updatedAt }));
       }
-      let cursor: string | undefined;
-      const ids = new Set<string>();
-      do {
-        const page = j.page(row.owner, cursor, () => true);
-        for (const item of page.sessions) ids.add(item.id);
-        cursor = page.next;
-      } while (cursor);
-      assert.equal(ids.size, 1100);
+      function scan() {
+        let cursor: string | undefined;
+        const ids = new Set<string>();
+        do {
+          const page = j.page(row.owner, cursor, () => true);
+          for (const item of page.sessions) ids.add(item.id);
+          cursor = page.next;
+        } while (cursor);
+        return ids;
+      }
+
+      const changes = () => j.db.prepare('SELECT total_changes() AS n').get()!.n;
+      const initial = scan();
+      assert.equal(initial.size, 1100);
       assert.equal(j.db.prepare('SELECT count(*) AS n FROM temp.listings').get()!.n, 1000);
-      assert.equal(j.list(row.owner).length, 100);
+      const warm = changes();
+      assert.deepEqual(scan(), initial);
+      assert.equal(changes(), warm);
+
+      const newest = { ...row, id: 'recent', updatedAt: '2099-01-01T00:00:00.000Z' };
+      insert.run(newest.id, row.owner, newest.updatedAt, JSON.stringify(newest));
+      assert.equal(j.list(row.owner)[0]?.id, newest.id);
+      assert.ok(j.db.prepare('SELECT 1 FROM temp.listings WHERE job=?').get(newest.id));
+      assert.equal(j.db.prepare('SELECT count(*) AS n FROM temp.listings').get()!.n, 1000);
       assert.equal(j.get(row.owner, 'sample-0').owner, row.owner);
     } finally {
       j.close();
