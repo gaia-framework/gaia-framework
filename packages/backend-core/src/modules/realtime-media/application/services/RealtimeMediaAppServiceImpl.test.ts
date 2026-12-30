@@ -782,7 +782,7 @@ describe("RealtimeMediaAppServiceImpl", () => {
       createdAt: now, updatedAt: now,
     };
     const deleteMedia = sinon.stub().resolves();
-    const releaseInputMedia = sinon.stub().resolves();
+    const releaseInputMedia = sinon.stub().resolves(["working-copy"]);
     const service = new RealtimeMediaAppServiceImpl(
       repository,
       {} as never,
@@ -801,7 +801,64 @@ describe("RealtimeMediaAppServiceImpl", () => {
     expect(repository.analysis.state).to.equal("completed");
     expect(repository.analysis.ephemeralMediaIds).to.deep.equal([]);
     sinon.assert.calledOnceWithExactly(releaseInputMedia, "user-1", "run-1", ["media-1"]);
-    sinon.assert.calledOnceWithExactly(deleteMedia, "media-1", "user-1");
+    sinon.assert.calledTwice(deleteMedia);
+    sinon.assert.calledWithExactly(deleteMedia, "media-1", "user-1");
+    sinon.assert.calledWithExactly(deleteMedia, "working-copy", "user-1");
+  });
+
+  it("preserves saved evidence and its recovery state when an analysis finishes", async () => {
+    const repository = new InMemoryRealtimeMediaRepository();
+    const now = new Date();
+    repository.analysis = {
+      id: "analysis-1", userId: "user-1", sessionId: "session-1", state: "running",
+      prompt: "Describe the frame", frameCount: 1, retainEvidence: true,
+      ephemeralMediaIds: [], runId: "run-1", activeSessionKey: "session-1",
+      createdAt: now, updatedAt: now,
+    };
+    const deleteMedia = sinon.stub();
+    const releaseInputMedia = sinon.stub();
+    const service = new RealtimeMediaAppServiceImpl(
+      repository, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      { deleteMedia } as never,
+      { status: sinon.stub().resolves("completed"), releaseInputMedia } as never,
+    );
+
+    expect((await service.processAnalyses()).completed).to.equal(1);
+    sinon.assert.notCalled(releaseInputMedia);
+    sinon.assert.notCalled(deleteMedia);
+  });
+
+  it("retries interrupted cleanup without swallowing media conflicts or unrelated 404s", async () => {
+    const repository = new InMemoryRealtimeMediaRepository();
+    const now = new Date();
+    repository.analysis = {
+      id: "analysis-1", userId: "user-1", sessionId: "session-1", state: "running",
+      prompt: "Describe the frame", frameCount: 1, retainEvidence: false,
+      ephemeralMediaIds: ["input"], runId: "run-1", activeSessionKey: "session-1",
+      createdAt: now, updatedAt: now,
+    };
+    const deleteMedia = sinon.stub();
+    deleteMedia.withArgs("copy", "user-1").resolves();
+    const source = deleteMedia.withArgs("input", "user-1");
+    source.onFirstCall().rejects(new AppError(409, "Still referenced", { code: "media_in_use" }));
+    source.onSecondCall().rejects(new AppError(404, "Unavailable", { code: "other" }));
+    source.onThirdCall().rejects(new AppError(404, "Already deleted", { code: "media_not_found" }));
+    const releaseInputMedia = sinon.stub().resolves([]);
+    releaseInputMedia.onFirstCall().resolves(["copy"]);
+    const service = new RealtimeMediaAppServiceImpl(
+      repository, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      { deleteMedia } as never,
+      { status: sinon.stub().resolves("completed"), releaseInputMedia } as never,
+    );
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await service.processAnalyses()).completed).to.equal(0);
+      expect(repository.analysis.state).to.equal("running");
+      expect(repository.analysis.ephemeralMediaIds).to.deep.equal(["input"]);
+    }
+    expect((await service.processAnalyses()).completed).to.equal(1);
+    expect(repository.analysis.ephemeralMediaIds).to.deep.equal([]);
+    sinon.assert.calledOnce(deleteMedia.withArgs("copy", "user-1"));
   });
 
   it("cancels a bounded vision run and removes ephemeral frames after its deadline", async () => {
@@ -815,7 +872,7 @@ describe("RealtimeMediaAppServiceImpl", () => {
     };
     const deleteMedia = sinon.stub().resolves();
     const cancel = sinon.stub().resolves();
-    const releaseInputMedia = sinon.stub().resolves();
+    const releaseInputMedia = sinon.stub().resolves([]);
     const status = sinon.stub();
     status.onFirstCall().resolves("running");
     status.onSecondCall().resolves("canceled");

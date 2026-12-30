@@ -520,6 +520,7 @@ export class RealtimeMediaAppServiceImpl implements RealtimeMediaAppService, Rea
       conversationId: analysis.conversationId!,
       prompt: analysis.prompt,
       mediaIds: frames,
+      retainEvidence: analysis.retainEvidence,
     });
     await this.repository.updateAnalysis({
       ...sampling,
@@ -615,15 +616,23 @@ export class RealtimeMediaAppServiceImpl implements RealtimeMediaAppService, Rea
     return Math.min(requested ?? configuredMaximum, configuredMaximum, remainingSessionSeconds);
   }
 
-  private async deleteEphemeralAnalysisMedia(analysis: RealtimeMediaAnalysis): Promise<void> {
-    await Promise.all(analysis.ephemeralMediaIds.map(mediaId => this.media.deleteMedia(mediaId, analysis.userId)));
+  private async deleteEphemeralAnalysisMedia(analysis: RealtimeMediaAnalysis, copies: string[] = []): Promise<void> {
+    const ids = new Set([...analysis.ephemeralMediaIds, ...copies]);
+    await Promise.all([...ids].map(async id => {
+      try {
+        await this.media.deleteMedia(id, analysis.userId);
+      } catch (error) {
+        // An earlier cleanup attempt may have deleted only part of the batch.
+        if (!(error instanceof AppError && error.statusCode === 404 && error.code === "media_not_found")) throw error;
+      }
+    }));
   }
 
   private async releaseEphemeralAnalysisMedia(analysis: RealtimeMediaAnalysis): Promise<void> {
-    if (analysis.runId && analysis.ephemeralMediaIds.length) {
-      await this.visionRunner.releaseInputMedia(analysis.userId, analysis.runId, analysis.ephemeralMediaIds);
-    }
-    await this.deleteEphemeralAnalysisMedia(analysis);
+    const copies = analysis.runId && analysis.ephemeralMediaIds.length
+      ? await this.visionRunner.releaseInputMedia(analysis.userId, analysis.runId, analysis.ephemeralMediaIds)
+      : [];
+    await this.deleteEphemeralAnalysisMedia(analysis, copies);
   }
 
   private async captureFrameMedia(session: RealtimeMediaSession, listInLibrary: boolean, requestedCaptureId?: string): Promise<{ mediaId: string; mimeType: string; fileSize: number; width: number; height: number }> {
