@@ -462,6 +462,43 @@ test("fails visibly when the backend omits acknowledged-event support", async ()
   }
 });
 
+test("capability refresh preserves Code-only action scope", async t => {
+  const backend = await createFakeBackend();
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "gaia-code-refresh-"));
+  t.after(async () => {
+    await backend.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  const messages: Array<{ type: string; payload: { supportedActions: string[] } }> = [];
+  backend.wss.on("connection", socket => {
+    socket.on("message", message => messages.push(JSON.parse(message.toString())));
+  });
+
+  const runtime = await startLocalAgent({
+    sessionId: "session-code-only",
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    backendWsUrl: `ws://127.0.0.1:${backend.port}/local-agent`,
+    apiAccessKey: "user-token",
+    rootDir,
+    codeConfig: path.join(rootDir, "code.json"),
+    logger: { info() { }, warn() { }, error() { } },
+  });
+  try {
+    await waitUntil(() => messages.some(message => message.type === "local_agent_hello"));
+    assert.equal(runtime.refreshCapabilities({
+      snapshotVersion: 1,
+      correlationId: "cap.code-only.1",
+      supportedActions: ["local_agent_read_file"],
+    }), true);
+    const update = () => messages.find(message => message.type === "local_agent_capability_update");
+    await waitUntil(() => Boolean(update()));
+    assert.deepEqual(update()?.payload.supportedActions, ["local_agent_code_workspace"]);
+  } finally {
+    runtime.stop();
+  }
+});
+
 test("capability refresh can clear advertised events and event descriptors", async () => {
   const backend = await createFakeBackend();
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "gaia-local-agent-"));

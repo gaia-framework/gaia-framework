@@ -15,7 +15,7 @@ export type ActivityDetail = { patch?: string; output?: string; truncated: boole
 
 /** A public, task-scoped record. Never store raw provider events or tool arguments here. */
 export type ActivityEntry = Partial<ToolActivity> & {
-  kind: 'progress' | 'tool' | 'reasoning' | 'compaction';
+  kind: 'progress' | 'tool' | 'reasoning' | 'compaction' | 'clarification';
   text: string;
   at: string;
 };
@@ -79,7 +79,7 @@ const replayOrder = new WeakMap<ActivityEntry, number>();
 
 export function addActivity(
   activity: TurnActivity | undefined,
-  kind: ActivityEntry['kind'],
+  kind: Exclude<ActivityEntry['kind'], 'clarification'>,
   value: string,
   at = new Date().toISOString(),
   sequence?: number,
@@ -89,11 +89,27 @@ export function addActivity(
   const trimmed = value.trim();
   if (!trimmed) return false;
   const text = trimmed.length > 3000 ? Array.from(trimmed).slice(0, 2999).join('') + '…' : trimmed;
-  const { entries } = activity;
-  const last = entries.at(-1);
+  const last = activity.entries.at(-1);
   // Distinct summary items may repeat verbatim. RunActivity de-duplicates their event and content IDs.
   if (kind === 'progress' && last?.kind === kind && last.text === text) return false;
-  const entry = { kind, text, at, ...tool };
+  insertEntry(activity, { kind, text, at, ...tool }, sequence);
+  return true;
+}
+
+// The reply itself stays in the turn. A pending question can be answered after
+// the run has finished, so record its position without reopening the run.
+export function markClarification(activity: TurnActivity, index: number, answered: boolean, at: string) {
+  insertEntry(activity, {
+    kind: 'clarification',
+    id: 'clarification:' + index,
+    text: answered ? 'Question answered' : 'Question skipped',
+    at,
+  });
+}
+
+function insertEntry(activity: TurnActivity, entry: ActivityEntry, sequence?: number) {
+  const { entries } = activity;
+  const { at } = entry;
   if (sequence !== undefined) replayOrder.set(entry, sequence);
   const index = entries.findIndex(
     (item) =>
@@ -105,5 +121,4 @@ export function addActivity(
     size -= entries.shift()!.text.length;
     activity.omitted = (activity.omitted ?? 0) + 1;
   }
-  return true;
 }

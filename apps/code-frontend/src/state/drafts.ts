@@ -21,7 +21,14 @@ export function hasSteeringReceipt(
   return !!notes?.some((note) => note.id === request.requestId && note.prompt === request.prompt.trim());
 }
 
-type Submission = {
+export type WorkspaceOptions = {
+  accessMode?: 'read' | 'workspace' | 'full';
+  baseBranch?: string;
+  additionalTargetIds?: string[];
+};
+
+type Submission = WorkspaceOptions & {
+  githubHead?: string;
   delegation?: 'standard' | 'team';
   agentEdits?: boolean;
   agentWorkspace?: 'shared' | 'isolated';
@@ -37,6 +44,7 @@ type Submission = {
   override?: string;
   reasoningEffort?: string | null;
   expectedBase?: string;
+  branchName?: string;
 };
 
 export type TaskRequest = Submission & { requestId: string };
@@ -51,6 +59,11 @@ export function prepareTask(
   if (
     previous?.id === input.id &&
     previous.target === input.target &&
+    previous.githubHead === input.githubHead &&
+    previous.branchName === input.branchName &&
+    previous.baseBranch === input.baseBranch &&
+    previous.accessMode === input.accessMode &&
+    JSON.stringify(previous.additionalTargetIds) === JSON.stringify(input.additionalTargetIds) &&
     previous.prompt === input.prompt &&
     previous.delegation === input.delegation &&
     previous.agentEdits === input.agentEdits &&
@@ -84,6 +97,10 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
       ...(task.allowDebug ? { allowDebug: true } : {}),
       requestId,
       targetId: target,
+      ...(task.accessMode ? { accessMode: task.accessMode } : {}),
+      ...(task.baseBranch ? { baseBranch: task.baseBranch } : {}),
+      ...(task.additionalTargetIds ? { additionalTargetIds: task.additionalTargetIds } : {}),
+      ...(task.branchName ? { branchName: task.branchName } : {}),
       expectedBase,
       model: model || undefined,
       ...settings,
@@ -94,6 +111,7 @@ export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, t
     ? api.queue(id, { ...turn, attempt })
     : api.turn(id, {
         ...turn,
+        ...(task.githubHead ? { githubHead: task.githubHead } : {}),
         ...(task.permissions ? { permissions: task.permissions } : {}),
         ...(task.allowDebug ? { allowDebug: true } : {}),
       });
@@ -117,6 +135,7 @@ interface WorkDraft {
   delegation?: NonNullable<Submission['delegation']>;
   agentEdits?: boolean;
   agentWorkspace?: 'shared' | 'isolated';
+  branchName?: string;
   taskRequest?: TaskRequest;
 }
 

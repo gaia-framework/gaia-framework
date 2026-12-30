@@ -1,3 +1,4 @@
+import { FolderConnection, folderRegistrationConfig } from "../code/FolderConnection.js";
 import {codeActions} from "../code/Action.js";
 import path from "node:path";
 import os from "node:os";
@@ -191,8 +192,10 @@ async function prepareRuntimeCapabilities(
   options: StartLocalAgentOptions,
   permissions: Required<ActionPermissions>,
   logger: LocalAgentLogger,
+  registrationScope?: { value?: string },
 ) {
-  const core = options.codeConfig ? codeActions(options.codeConfig,permissions) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
+  const folders = options.registerCodeFolders ? new FolderConnection(registrationScope) : undefined;
+  const core = options.codeConfig ? codeActions(options.codeConfig, permissions, folders, options.allowCodeSystemAccess === true, options.allowCodeBranches === true) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
   const displayBackend = await resolveDisplayBackend({
     env: options.displayBackend
       ? { ...process.env, GAIA_DISPLAY_BACKEND: options.displayBackend }
@@ -215,6 +218,8 @@ async function prepareRuntimeCapabilities(
   });
   return {
     core,
+    folders,
+    codeOnly: Boolean(options.codeConfig),
     displayBackend,
     supportedActions,
     actionDescriptors,
@@ -226,7 +231,11 @@ async function prepareRuntimeCapabilities(
   };
 }
 
-export async function startLocalAgent(options: StartLocalAgentOptions): Promise<LocalAgentRuntime> {
+export async function startLocalAgent(
+  options: StartLocalAgentOptions,
+  registrationScope?: { value?: string },
+): Promise<LocalAgentRuntime> {
+  const folderConfig = folderRegistrationConfig(options);
   if (options.transport === "mqtt" || options.runtimeTransport?.kind === "mqtt") {
     return startMqttLocalAgent(options);
   }
@@ -248,7 +257,7 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
     throw error;
   }
 
-  const runtimeCapabilities = await prepareRuntimeCapabilities(options, permissions, logger);
+  const runtimeCapabilities = await prepareRuntimeCapabilities(options, permissions, logger, registrationScope);
   const { core, displayBackend, ownsEventDeliveryController, eventDeliveryController } = runtimeCapabilities;
   let { supportedActions, actionDescriptors, actionAvailability, supportedEvents, eventDescriptors } = runtimeCapabilities;
   let components = options.components;
@@ -279,6 +288,23 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
     },
   });
   const artifactControlHandlers: Array<(message: DeviceArtifactControlMessage) => void> = [];
+  const { folders } = runtimeCapabilities;
+  let syncTimer: ReturnType<typeof setInterval> | undefined;
+  let syncPending = false;
+  const syncFolders = async () => {
+    if (!folderConfig || !folders || syncPending || socket.readyState !== WebSocketCtor.OPEN) return;
+    syncPending = true;
+    try {
+      const offer = await folders.offer(folderConfig, allowedRoots, permissions.shell, options.allowCodeSystemAccess === true, options.allowCodeBranches === true);
+      if (offer && socket.readyState === WebSocketCtor.OPEN) socket.send(JSON.stringify(offer));
+    } catch {
+      folders.clear();
+      logger.warn("Folder access changed. Review the approved roots and reconnect for Code.");
+      socket.close(1008, "Review Code folder access");
+    } finally {
+      syncPending = false;
+    }
+  };
   const realtimeMediaStartHandlers: Array<(message: RealtimeMediaStartControlMessage) => void | Promise<void>> = [];
   const realtimeMediaLeaseHandlers: Array<(message: RealtimeMediaLeaseControlMessage) => void | Promise<void>> = [];
   const realtimeMediaStopHandlers: Array<(message: RealtimeMediaStopControlMessage) => void | Promise<void>> = [];
@@ -569,6 +595,16 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
       return;
     }
     if (!isActionMessage(parsedMessage)) {
+      if (parsedMessage?.type === "local_agent_code_folders_result") {
+        if (folders) {
+          if (folders.accept(parsedMessage.payload?.sessionKey)) logger.info("Approved Code repositories registered.");
+          else {
+            folders.clear();
+            logger.warn("Code folder registration unavailable. Check the trusted device on the server.");
+          }
+        }
+        return;
+      }
       if (parsedMessage?.type === "local_agent_device_registered") {
         const deviceId = parsedMessage?.payload?.deviceId;
         if (typeof deviceId === "string" && deviceId.length > 0) {
@@ -594,6 +630,14 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
             return;
           }
           currentDeviceId = deviceId;
+          if (folders && !syncTimer) {
+            if (protocolFeatures.includes("code_folder_registration_v1")) {
+              await syncFolders();
+              if (socket.readyState !== WebSocketCtor.OPEN) return;
+              syncTimer = setInterval(() => void syncFolders(), 15000);
+              syncTimer.unref();
+            } else logger.warn("The server does not support automatic Code folder registration.");
+          }
           await options.onDeviceRegistered?.(deviceId);
           await realtimeMediaManager?.reportCurrentState();
           emitLifecycle("registered", "normal", "info", "Local agent registered connected device.", { deviceId });
@@ -694,6 +738,8 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
   });
 
   socket.on("close", (code, reason) => {
+    folders?.clear();
+    clearInterval(syncTimer);
     renewal.abort();
     clearTimeout(renewalTimer);
     eventDeliveryController.disconnect();
@@ -731,7 +777,7 @@ export async function startLocalAgent(options: StartLocalAgentOptions): Promise<
       return false;
     }
 
-    supportedActions = snapshot.supportedActions ?? supportedActions;
+    if (!runtimeCapabilities.codeOnly) supportedActions = snapshot.supportedActions ?? supportedActions;
     actionDescriptors = snapshot.actionDescriptors === undefined
       ? listRuntimeActionDescriptors(actionDescriptors, supportedActions)
       : listRuntimeActionDescriptors(snapshot.actionDescriptors, supportedActions);
@@ -1215,7 +1261,7 @@ async function startMqttLocalAgent(options: StartLocalAgentOptions): Promise<Loc
 
   const refreshCapabilities = (snapshot: LocalAgentCapabilitySnapshot): boolean => {
     if (!isValidCapabilitySnapshotMetadata(snapshot)) return false;
-    supportedActions = snapshot.supportedActions ?? supportedActions;
+    if (!runtimeCapabilities.codeOnly) supportedActions = snapshot.supportedActions ?? supportedActions;
     actionDescriptors = snapshot.actionDescriptors === undefined
       ? listRuntimeActionDescriptors(actionDescriptors, supportedActions)
       : listRuntimeActionDescriptors(snapshot.actionDescriptors, supportedActions);
@@ -1492,7 +1538,7 @@ function inferCloseReason(code: number, reason?: string): LocalAgentLifecycleRea
   if (code === 4003) return "auth_failed";
   if (lower.includes("revoked")) return "device_revoked";
   if (lower.includes("registration failed")) return "device_revoked";
-  if (code === 1008) return "websocket_closed";
+  if (code === 1008 && reason === "Review Code folder access") return "invalid_configuration";
   return "websocket_closed";
 }
 

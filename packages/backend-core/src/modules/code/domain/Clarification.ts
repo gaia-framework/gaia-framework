@@ -1,8 +1,18 @@
-import { field, requireCode, type PendingQuestion } from './Session.js';
+import { markClarification } from './Activity.js';
+import { field, requireCode, type PendingQuestion, type Task } from './Session.js';
 
 type Input = Record<string, unknown>;
 type Reply = { question: string; answer?: string };
 export type Clarification = Reply & { answers?: Reply[] };
+
+export function recordReplies(turn: Task['history'][number], reply: Clarification) {
+  const at = new Date().toISOString();
+  const answers = (turn.clarifications ??= []);
+  for (const item of reply.answers ?? [reply]) {
+    if (turn.activity) markClarification(turn.activity, answers.length, item.answer !== undefined, at);
+    answers.push(item);
+  }
+}
 
 function answerText(input: Input) {
   requireCode(

@@ -1,3 +1,4 @@
+import { displayBranch } from '../navigation/navigationRows';
 import { verification } from './verification';
 import { taskStateLabel } from '../../state/taskStatus';
 import { useState } from 'react';
@@ -174,9 +175,7 @@ export function CheckBatch({ api, caps, rows, org, busy, setBusy, loaded, refres
                 <span>
                   <b>{row.repository}</b> · {row.title}
                   <small title={row.branch}>
-                    {/^gaia\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.branch)
-                      ? row.branch.slice(0, 13)
-                      : row.branch}
+                    {displayBranch(row.branch)}
                     {' · '}
                     {states[row.id] ?? taskStateLabel(row.state)}
                   </small>

@@ -143,6 +143,8 @@ export async function enableCodeSessions(
             });
         }
 
+        // The device service is available only after the builder has started.
+        host.enableFolderRegistration();
         automation.start(server);
     };
 }

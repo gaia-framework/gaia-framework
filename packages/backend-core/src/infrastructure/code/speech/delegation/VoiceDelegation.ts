@@ -157,6 +157,7 @@ export function voiceStatus(task: Task) {
 }
 
 export function voiceTarget(host: CodeHost, owner: string, raw: Record<string, unknown>) {
+  requireCode(raw.accessMode !== 'full', 'Start full access from a paired text session.', 403);
   const targetId = field(raw.targetId, 128);
   const grant = host.grant(owner, targetId);
   const model = field(raw.model, 160);
@@ -173,6 +174,10 @@ export function voiceTarget(host: CodeHost, owner: string, raw: Record<string, u
     model,
     permissions,
     expectedBase: grant.local ? raw.expectedBase : undefined,
+    accessMode: raw.accessMode,
+    baseBranch: raw.baseBranch,
+    additionalTargetIds: raw.additionalTargetIds,
+    branchName: raw.branchName === undefined ? undefined : field(raw.branchName, 128),
     reasoningEffort: raw.reasoningEffort ?? undefined,
     delegation: raw.delegation,
     agentEdits: raw.agentEdits,

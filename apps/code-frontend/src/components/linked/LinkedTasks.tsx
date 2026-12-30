@@ -1,4 +1,4 @@
-import { occurrenceKeys, ModelPicker, useCodeReasoning, scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { occurrenceKeys, ModelPicker, PullLink, useCodeReasoning, scrollRegion } from '@gaia-framework/code-preview-client/react';
 import { CheckBatch } from '../review/CheckBatch';
 import { failuresFirst } from '../review/verification';
 import { taskStateLabel } from '../../state/taskStatus';
@@ -352,6 +352,7 @@ function Pair({ api, caps, ids, busy, setBusy, editing, edit, open, refresh, org
                   <small>
                     {session.host} · {session.branch}
                   </small>
+                  {session.github && <PullLink session={session} />}
                   <div>{session.title}</div>
                   <small>
                     {session.model} · {taskStateLabel(session.state)}

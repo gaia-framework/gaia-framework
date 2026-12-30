@@ -7,6 +7,12 @@ import { digest } from '../../../../src/modules/code/infrastructure/persistence/
 import { Repository } from '../../../../src/modules/code/infrastructure/repository/Repository.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
+function branchResponse(url: string, sha: string) {
+  const branch = new URL(url).pathname.split('/git/ref/heads/')[1];
+  assert.ok(branch);
+  return Response.json({ ref: 'refs/heads/' + branch, object: { type: 'commit', sha } });
+}
+
 describe('Managed Code session — Github Publication', function () {
   this.timeout(30000);
 
@@ -54,7 +60,7 @@ describe('Managed Code session — Github Publication', function () {
           });
         if (String(url).includes('status?'))
           return Response.json({ sha, statuses: [{ context: 'Lint', state }], total_count: 1 });
-        return Response.json({ sha: head });
+        return branchResponse(String(url), head);
       };
       const provider = new GithubPublication(grant, row, api);
       assert.equal((await provider.ci()).state, 'passed');
@@ -175,7 +181,7 @@ describe('Managed Code session — Github Publication', function () {
       }
       if (path.endsWith('/check-runs')) return Response.json({ total_count: 0, check_runs: [] });
       if (path.endsWith('/status')) return Response.json({ sha, statuses: [], total_count: 0 });
-      return Response.json({ sha: path.endsWith('/main') ? 'base' : sha });
+      return branchResponse(String(url), path.endsWith('/main') ? 'base' : sha);
     };
     const publisher = new GithubPublication(grant, row, api, issuer);
     await publisher.push(async (_url, auth) => {
@@ -275,7 +281,7 @@ describe('Managed Code session — Github Publication', function () {
           });
           throw Error('Lost response after creation');
         }
-        return Response.json({ sha: String(url).endsWith('/main') ? 'base' : head });
+        return branchResponse(String(url), String(url).endsWith('/main') ? 'base' : head);
       };
       assert.throws(() => new GithubPublication({ ...grant, users: ['bob'] }, row, api));
       assert.throws(

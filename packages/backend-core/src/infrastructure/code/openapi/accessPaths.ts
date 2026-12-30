@@ -1,7 +1,30 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { rejected, unconfirmed } from './parameters.js';
 
+const preferences = { $ref: '#/components/schemas/GithubPreferences' };
+const preferenceResponses = {
+  '200': { description: 'Approved repositories and access limits. No credentials are returned.',
+    content: { 'application/json': { schema: preferences } } },
+  '4XX': rejected,
+  default: { description: 'Unable to verify the current GitHub permissions.' },
+};
+
 export const accessPaths: ZodOpenApiPathsObject = {
+  '/github/preferences': {
+    get: {
+      operationId: 'getCodeGithubPreferences',
+      summary: 'Show Code access through the signed-in user’s existing GitHub integration',
+      security: [{ Human: [] }],
+      responses: preferenceResponses,
+    },
+    post: {
+      operationId: 'updateCodeGithubPreferences',
+      summary: 'Set a default and repository overrides after a recent sign-in',
+      security: [{ Human: [] }],
+      requestBody: { required: true, content: { 'application/json': { schema: preferences } } },
+      responses: preferenceResponses,
+    },
+  },
   '/devices': {
     get: {
       operationId: 'listPairedSessions',
@@ -153,12 +176,38 @@ export const accessPaths: ZodOpenApiPathsObject = {
       },
     },
   },
+  '/targets/{targetId}/branches': {
+    get: {
+      operationId: 'listCodeStartingBranches',
+      security: [{ Paired: [] }],
+      summary: 'List approved starting branches from the connected Git checkout',
+      parameters: [{ name: 'targetId', in: 'path', required: true, schema: { type: 'string', minLength: 1, maxLength: 80 } }],
+      responses: {
+        '200': {
+          description: 'Default branch first, followed by eligible local Git heads. No remote fetch or checkout occurs.',
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['branches', 'defaultBranch', 'truncated'],
+            properties: {
+              branches: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'string' } },
+              defaultBranch: { type: 'string' }, truncated: { type: 'boolean' },
+            },
+            examples: [{ branches: ['main', 'develop'], defaultBranch: 'main', truncated: false }],
+          } } },
+        },
+        '4XX': rejected,
+        default: { description: 'The computer or repository is unavailable.' },
+      },
+    },
+  },
   '/repositories/status': {
     get: {
       operationId: 'inspectLocalRepository',
       security: [{ Paired: [] }],
       summary: 'Inspect the approved local branch before creating a worktree',
-      parameters: [{ name: 'target', in: 'query', required: true, schema: { type: 'string' } }],
+      parameters: [
+        { name: 'target', in: 'query', required: true, schema: { type: 'string' } },
+        { name: 'baseBranch', in: 'query', required: false, schema: { type: 'string', minLength: 1, maxLength: 128 } },
+      ],
       responses: {
         '200': {
           description: 'Pinned base commit and a bounded list of paths left in the original checkout.',

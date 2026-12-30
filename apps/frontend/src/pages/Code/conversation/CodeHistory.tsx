@@ -3,7 +3,6 @@ import { Button } from 'react-bootstrap';
 import { FiPaperclip } from 'react-icons/fi';
 import type { CodeClient, CodeSession } from '@gaia-framework/code-preview-client';
 import {
-  occurrenceKeys,
   RunInspector,
   TurnActivity,
   TurnText,
@@ -35,7 +34,6 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
   }, [selected.id, total]);
 
   if (!turns.length) return null;
-  const clarificationKey = occurrenceKeys();
 
   return (
     <section
@@ -67,6 +65,7 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
             api={api}
             sessionId={selected.id}
             activity={turn.activity}
+            clarifications={turn.clarifications}
             actionsBelow={!!turn.summary}
             model={turn.model ?? selected.model}
             reasoningEffort={turn.reasoningEffort}
@@ -78,22 +77,17 @@ export function CodeHistory({ api, selected }: Readonly<{ api: CodeClient; selec
               {note.prompt}
             </div>
           ))}
-          {turn.clarifications?.map((item) => (
-            <blockquote key={clarificationKey(item.question)} className="border-start ps-3">
-              {item.question}
-              <div>{item.answer ?? 'Skipped'}</div>
-            </blockquote>
-          ))}
           {turn.summary && (
             <>
               <div className="code-response">
-                <TurnText text={turn.summary} />
+                <TurnText paragraphs text={turn.summary} pulls={[selected.pullRequest, ...(selected.relatedTasks ?? []).map(task => task.pullRequest)]} />
               </div>
               <div className="code-run code-response-actions">
                 <RunInspector
                   api={api}
                   sessionId={selected.id}
                   activity={turn.activity}
+                  clarifications={turn.clarifications}
                   summary={turn.summary}
                   model={turn.model ?? selected.model}
                   reasoningEffort={turn.reasoningEffort}

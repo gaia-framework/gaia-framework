@@ -5,7 +5,13 @@ export type Grant = {
   id: string;
   name: string;
   source?: string;
-  local?: { deviceId: string; handle: string; revision: string; keyFile: string; label: string };
+  /** Opt-in boundary for spawning related checkouts. No filesystem access by itself. */
+  repositoryGroup?: string;
+  baseBranches?: string[];
+  allowFullAccess?: boolean;
+  allowChatCommit?: boolean;
+  repositoryPathHash?: string;
+  local?: { deviceId: string; handle: string; revision: string; keyFile?: string; registeredFolder?: true; label: string };
   branch: string;
   users: string[];
   test: string;
@@ -13,6 +19,21 @@ export type Grant = {
   github?: {
     repository: string;
     credential?: string;
+    account?: boolean;
+    access?: 'read' | 'contribute' | 'maintain';
+    automation?: {
+      workflows?: string[];
+      logs?: boolean;
+      reviews?: boolean;
+      releases?: boolean;
+      deploymentEnvironments?: string[];
+    };
+    paired?: boolean;
+    allowMerge?: boolean;
+    allowChatReady?: boolean;
+    allowChatDraft?: boolean;
+    allowChatPush?: boolean;
+    allowChatMerge?: boolean;
     app?: { appProfile: string; installationId: string; repositoryId: string };
   };
   interactive?: boolean;
@@ -71,6 +92,10 @@ export type Config = {
   speechProviders?: string[];
   accessRenewalSeconds?: number;
   targets: Grant[];
+  folderDevices?: {
+    owner: string; deviceId: string; label: string; repositoryGroup: string; allowFullAccess?: boolean;
+    github?: { owners: string[] } & Omit<NonNullable<Grant['github']>, 'repository' | 'credential' | 'account' | 'app'>;
+  }[];
 };
 
 export type CodeApproval = {
@@ -132,6 +157,13 @@ export type SessionListing = {
   title: string;
   repository: string;
   branch: string;
+  branchName?: string;
+  baseBranch?: string;
+  parentTaskId?: string;
+  accessMode?: 'read' | 'workspace' | 'full';
+  additionalTargetIds?: string[];
+  systemLease?: string;
+  accessDevice?: string;
   host: string;
   model: string;
   delegation?: 'standard' | 'team';
@@ -164,13 +196,18 @@ export type Task = SessionListing & {
   run?: string;
   interruptedBase?: string;
   expectedBase?: string;
+  pullRequestReady?: boolean;
+  mergedSha?: string;
   base?: string;
   staged?: string;
   lastTurn?: { start: string; end: string };
   commitSha?: string;
   commitRevision?: string;
   pushed?: string;
-  pendingPublication?: { op: string; sha: string; action: 'push' | 'draft'; title?: string };
+  /** Private review snapshot available only for recovery of a foreground GitHub turn. */
+  githubFollowUpReview?: Review;
+  interruptedGithubHead?: string;
+  pendingPublication?: { op: string; sha: string; action: 'push' | 'draft' | 'ready' | 'merge'; title?: string; standard?: boolean };
   destination?: string;
   pullRequest?: string;
   github?: boolean;
@@ -232,13 +269,16 @@ export function projectSummary(row: SessionListing, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   return {
     permissions: row.permissions,
+    accessMode: row.accessMode,
+    baseBranch: row.baseBranch,
+    parentTaskId: row.parentTaskId,
     approval: row.state === 'running' ? row.approval : undefined,
     question: row.question,
     compaction: row.compaction,
     id,
     title,
     repository,
-    branch,
+    branch: row.branchName ?? branch,
     host,
     model,
     delegation: row.delegation,
@@ -283,6 +323,8 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
     interruptedBase: row.interruptedBase,
     github: row.github,
     pullRequest: row.pullRequest,
+    pullRequestReady: row.pullRequestReady,
+    mergedSha: row.mergedSha,
     attempt,
     queuedPrompt,
     queuedAttachments,

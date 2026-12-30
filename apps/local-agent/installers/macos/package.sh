@@ -54,7 +54,8 @@ SWIFT
 fi
 plutil -lint "$contents/Info.plist" "$contents/Library/LaunchAgents/org.gaiaframework.LocalAgent.plist"
 xcrun swiftc -O -swift-version 6 -target "$arch-apple-macos14.0" \
-    "$sourceDir/IPC/AgentIPC.swift" "$sourceDir/Connection/CodeGrant.swift" "$sourceDir/Connection/Reconnect.swift" \
+    "$sourceDir/IPC/AgentIPC.swift" "$sourceDir/Connection/CodeGrant.swift" "$sourceDir/Connection/FolderGrant.swift" \
+    "$sourceDir/Connection/Reconnect.swift" \
     "$sourceDir/Updates/AgentUpdate.swift" "$sourceDir/Updates/UpdatePolicy.swift" "$sourceDir/MenuHost.swift" \
     -o "$contents/MacOS/LocalAgent"
 sign=(-s -)

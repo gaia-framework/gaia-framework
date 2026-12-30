@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -102,12 +103,14 @@ describe('Code checkout read authorization', function () {
   });
 
   it('matches paired HTTP responses to the generated task contract', async () => {
+    execFileSync('git', ['init', '--quiet', '--template=', '-b', 'main'], { cwd: session.dir });
     const doc = createCodeTasksHttpDocument('test');
     const ajv = new Ajv2020({ strict: false });
     (addFormats as unknown as FormatsPlugin)(ajv);
     const routes = [
       '/capabilities',
       '/repositories',
+      '/targets/{targetId}/branches',
       '/projects',
       '/sessions',
       '/sessions/{id}',
@@ -120,7 +123,7 @@ describe('Code checkout read authorization', function () {
       const schema = response.content?.['application/json']?.schema;
       assert.ok(schema, route);
       const validate = ajv.compile({ ...schema, components: doc.components });
-      const path = '/code' + route.replace('{id}', session.row.id);
+      const path = '/code' + route.replace('{id}', session.row.id).replace('{targetId}', session.row.targetId);
       const actual = await request(app).get(path).auth(token, { type: 'bearer' });
       assert.equal(actual.status, 200, route);
       assert.ok(validate(actual.body), route + ' ' + ajv.errorsText(validate.errors));

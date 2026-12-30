@@ -69,7 +69,8 @@ internal sealed partial class Supervisor(LocalStatus status) : IDisposable
             if (Environment.GetEnvironmentVariable(keyName) is { } value) info.Environment[keyName] = value;
         info.Environment["BACKEND_API_URL"] = endpoint.AbsoluteUri.TrimEnd('/');
         if (key != null) info.Environment["LOCAL_AGENT_DEVICE_KEY"] = key;
-        foreach (var option in new[] { "--auto-session", "--reconnect", "--lifecycle-events", "--deny-gui" })
+        var reconnect = workspace?.RequiresFreshConsent is true ? "--no-reconnect" : "--reconnect";
+        foreach (var option in new[] { "--auto-session", reconnect, "--lifecycle-events", "--deny-gui" })
             info.ArgumentList.Add(option);
         if (workspace == null)
         {
@@ -123,6 +124,11 @@ internal sealed partial class Supervisor(LocalStatus status) : IDisposable
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
     }
 
+    internal bool SystemAccess
+    {
+        get { lock (gate) return current?.Workspace?.SystemAccess is true; }
+    }
+
     public void Start(Uri endpoint, string key, Workspace? workspace = null, Guid? device = null)
     {
         lock (gate)
@@ -163,7 +169,8 @@ internal sealed partial class Supervisor(LocalStatus status) : IDisposable
         if (!session.ImageHash.AsSpan().SequenceEqual(hash))
             throw new InvalidOperationException("The Local Agent executable changed.");
         using var config = workspace == null ? null : File.Open(workspace.Config, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (workspace != null && (!Workspace.Supported() || Workspace.Load(workspace.Config) != workspace))
+        if (workspace != null && (!Workspace.Supported(workspace) ||
+            Workspace.Load(workspace.Config).Fingerprint != workspace.Fingerprint))
             throw new InvalidOperationException("The Code-only runtime or grant changed.");
 
         var process = new Process { StartInfo = info };
@@ -226,7 +233,7 @@ internal sealed partial class Supervisor(LocalStatus status) : IDisposable
             int exit = process.ExitCode;
             process.Dispose();
             if (current != session) return;
-            if (exit == 0 || !session.Registered || session.Restarts >= RestartLimit)
+            if (session.Workspace?.RequiresFreshConsent == true || exit == 0 || !session.Registered || session.Restarts >= RestartLimit)
             {
                 EndLocked(State.Failed);
                 return;

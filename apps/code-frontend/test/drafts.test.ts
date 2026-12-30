@@ -196,6 +196,22 @@ test('keep the reviewed local base on retry and allocate a fresh id for changed 
   }
 });
 
+test('only the direct foreground turn carries the reviewed GitHub commit', async () => {
+  const githubHead = 'a'.repeat(40);
+  const input = { id: '123', version: 1, target: 'repo', model: 'qa', prompt: 'review', githubHead };
+  const turn = prepareTask(undefined, input, () => 'one');
+  const api = {
+    turn: async (_id, body) => body,
+    queue: async (_id, body) => body,
+    create: async (body) => body,
+  };
+  assert.equal((await submitTask(api, turn)).githubHead, githubHead);
+  assert.equal((await submitTask(api, { ...turn, attempt: 'queued' })).githubHead, undefined);
+  assert.equal((await submitTask(api, { ...turn, id: '' })).githubHead, undefined);
+  const changed = prepareTask(turn, { ...input, githubHead: 'b'.repeat(40) }, () => 'two');
+  assert.equal(changed.requestId, 'two');
+});
+
 test('debug approval is scoped to the interactive submission and never sent on a queue', async () => {
   const input = { id: '123', version: 1, target: 'repo', model: 'qa', prompt: 'review' };
   const normal = prepareTask(undefined, input, () => 'one');

@@ -853,42 +853,204 @@
     outline: 2px solid Highlight;
   }
 }
-.studio .check-state,
-.studio details.local-status > summary {
+.studio .check-state {
   display: flex;
   align-items: center;
   gap: 6px;
   line-height: 1.4;
   min-height: 24px;
 }
-.studio .check-state > svg,
-.studio details.local-status > summary svg {
+.studio .check-state > svg {
   display: block;
   margin: 0;
   flex-shrink: 0;
 }
-.studio details.local-status > summary {
+.studio .related-repos:not(:first-child) {
+  border-block-start: 1px solid var(--edge);
+}
+.studio .related-repos, .studio .gaia-pull-details {
+  /* Keep the revision actions above the composer when expanding a short list. */
+  scroll-margin-block: 12px 72px;
+}
+.studio .related-repos > button {
   width: 100%;
+  color: var(--ink);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 15px;
+  outline-offset: -3px;
 }
-.studio details.local-status > summary::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-inline-end: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(45deg);
-  margin: -3px 6px 0 auto;
+.studio .related-repos > button:hover {
+  background: var(--box);
 }
-.studio details.local-status[open] > summary::after {
-  transform: rotate(225deg);
-  margin-top: 3px;
+.studio .related-repos > button { text-align:start; border:0; border-radius:0; min-height:52px; }
+.studio .related-repos small {
+  display: block;
+  font-size: 13px;
+  color: var(--hint);
+}
+.studio .related-repos > button span { text-align: start; }
+.studio .revision-card > .gaia-github-review {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.studio .revision-card > .gaia-github-review:not(:first-child) {
+  border-top: 1px solid var(--edge);
+}
+.studio dialog.repo-inspector {
+  box-sizing: border-box;
+  width: min(564px, calc(100vw - 24px));
+  max-height: min(86dvh, 740px);
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  background: var(--side);
+  color: var(--ink);
+  box-shadow: 0 14px 52px #0003;
+  overflow: hidden;
+  font-size: 14px;
+  text-align: start;
+}
+.studio dialog.repo-inspector[open] { display: flex; flex-direction: column; }
+.studio .repo-inspector::backdrop { background: #0005; }
+.studio .repo-inspector > header, .studio .repo-inspector > input { flex-shrink:0; }
+.studio .repo-inspector > header {
+  height: auto;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:12px 18px;
+  gap:12px;
+  border-bottom:1px solid var(--edge);
+  background:transparent;
+}
+.studio .repo-inspector > header strong { font-size:16px; }
+.studio .repo-inspector > header button { padding:7px; border:none; border-radius:50%; }
+.studio .repo-inspector > header button:hover { background:var(--box); }
+.studio .repo-inspector > input {
+  margin:12px 16px 2px;
+  width:calc(100% - 32px);
+  padding:9px 12px;
+  background:var(--gaia-dialog-field);
+  border-color:var(--gaia-dialog-border);
+}
+.studio .repository-scroll { padding:6px 8px; overflow:auto; overscroll-behavior:contain; min-height:min(112px,30dvh); }
+.studio .repository-scroll > p { padding:12px; color:var(--hint); }
+.studio .repo-inspector .related-repo {
+  display:grid;
+  position:relative;
+  grid-template-columns:minmax(0,1fr) minmax(0,max-content);
+  align-items:center;
+  gap:12px;
+  margin:4px 0;
+  padding:10px;
+  border-radius:11px;
+}
+.studio .related-repo:has([aria-current=true]) { background:var(--box); }
+.studio .related-repo:has(button:enabled:hover) { background:color-mix(in srgb,var(--ink) 7%,transparent); }
+.studio .repo-inspector .related-repo > button {
+  display:grid; gap:3px; padding:0; min-width:0; border:0;
+  text-align:start; white-space:normal; overflow-wrap:anywhere;
+  background:transparent; color:var(--ink);
+}
+.studio .related-repo > button::after { content:''; position:absolute; inset:0; border-radius:11px; }
+.studio .related-repo > button:focus-visible::after { outline:2px solid var(--accent); outline-offset:-2px; }
+.studio .repo-inspector .related-repo button span { text-align:start; min-width:0; }
+.studio .repo-name { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-weight:600; }
+.studio .repo-name small { font-size:12px; color:var(--accent); font-weight:500; }
+.studio .repo-branch { color:var(--hint); font-size:13px; }
+.studio .repo-branch svg { vertical-align:middle; margin-inline-end:5px; }
+.studio .repo-result { display:grid; text-align:end; justify-items:end; gap:3px; font-size:13px; }
+.studio .repo-result .repo-pass { color:var(--green); display:flex; align-items:center; gap:5px; }
+.studio .repo-result .gaia-pull-link { position:relative; z-index:1; font-size:13px; color:var(--accent); }
+.studio .repo-result .repo-fail { color:var(--red); }
+.studio .repo-actions:not(:has(.gaia-github-review)) { display:none; }
+.studio .repo-actions > summary {
+  display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px;
+  color:var(--ink); cursor:pointer; overflow-wrap:anywhere; min-height:28px;
+}
+.studio .repo-actions > summary svg { flex-shrink:0; color:var(--hint); }
+.studio .repo-actions[open] > summary svg { transform:rotate(90deg); }
+.studio .repo-actions { flex-shrink:0; border-top:1px solid var(--edge); padding:12px 18px; max-height:33dvh; overflow:auto; }
+@media (max-height:440px) {
+  .studio dialog.repo-inspector[open] { display:block; overflow:auto; }
+  .studio .repo-inspector .repository-scroll, .studio .repo-actions { max-height:none; overflow:visible; }
+}
+.studio .repo-actions .gaia-github-review { border:0; padding:0; margin:0; }
+.studio .repo-actions .gaia-publication-controls { padding:6px 0 0; }
+@media (max-width:420px) {
+  .studio .repo-inspector .related-repo { gap:6px; }
+  .studio .repo-inspector .repo-result { max-width:110px; }
+}
+.studio .revision-tools {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.studio .revision-card > .revision-tools:not(:first-child) {
+  border-block-start: 1px solid var(--edge);
+}
+.studio .working-folder {
+  min-height: 36px;
+  border: 0;
+  padding: 5px 4px;
+  color: var(--hint);
+}
+.studio .working-folder:hover { color: var(--ink); }
+@container (max-width: 390px) {
+  .studio .working-folder { font-size: 14px; }
+  .studio .working-folder > span::first-letter { text-transform: uppercase; }
+  .studio .working-folder > span > span { display: none; }
+  .studio .revision-tools:has(.working-folder) .review-actions > button {
+    padding-inline: 8px;
+  }
+  .studio .revision-tools:has(.working-folder) .review-actions > button > svg:first-child {
+    display: none;
+  }
+}
+@container (max-width: 280px) {
+  .studio .working-folder > svg:first-child { display: none; }
+}
+.studio .working-folder[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+.studio .revision-tools .folder-location {
+  scroll-margin-block: 12px 28px;
+  order: 1;
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 8px 4px 2px;
+}
+@media (pointer: coarse) {
+  .studio .working-folder { min-height: 44px; }
 }
 .studio .folder-location {
-  min-height: 4.7em;
-  padding-block-start: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0 15px 12px;
+  color: var(--hint);
+  font-size: 13px;
+}
+.studio .folder-location output {
+  grid-column: 1 / -1;
+}
+.studio .folder-location output:empty {
+  display: none;
 }
 .studio .folder-location code {
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--ink);
+  user-select: all;
+}
+.studio .folder-location button {
+  min-height: 40px;
 }
 .studio main .scroll {
   scrollbar-gutter: stable both-edges;

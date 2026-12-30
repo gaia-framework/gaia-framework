@@ -1,9 +1,11 @@
 import { browserPolicy, browserResources } from '@gaia-framework/action-executor-core/debug';
+import { pushGithub } from './GithubPush.js';
+import { taskBranch } from './TaskBranch.js';
 import { replayBranch } from './BranchRebase.js';
 import { previewMerge, sourceTip, unresolved } from './FileMerge.js';
+import type { GitHubInteractiveCredentialProvider } from '../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js';
 import type { GitHubInstallationTokenProvider } from '../../../../shared/integrations/github/GitHubInstallationTokenProvider.js';
 import {
-  hostExecutable,
   stagePatch,
   checkoutCapacity,
   transferCheckout,
@@ -11,11 +13,9 @@ import {
   type FileWindow,
 } from '@gaia-framework/action-executor-core/checkout';
 import { GithubPublication, githubRepository } from './GithubPublication.js';
-import { execFile } from 'node:child_process';
-import { setImmediate as yieldToIO } from 'node:timers/promises';
+import { command, runtimeEnv } from './RepositoryCommand.js';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { realpath, rm } from 'node:fs/promises';
 import {
   allowedPath,
@@ -27,89 +27,9 @@ import {
   type Review,
 } from '../../domain/Session.js';
 
+export { command, runtimeEnv } from './RepositoryCommand.js';
+
 const limit = 256 * 1024;
-
-export function runtimeEnv(program: string) {
-  const temp = tmpdir();
-  const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH,
-    SystemRoot: process.env.SystemRoot,
-    ...(isAbsolute(temp) && { TEMP: temp, TMP: temp }),
-    LANG: 'C.UTF-8',
-  };
-  if (program === 'git')
-    Object.assign(env, {
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_ALLOW_PROTOCOL: 'file',
-      GIT_AUTHOR_NAME: 'GAIA Code',
-      GIT_AUTHOR_EMAIL: 'code@localhost',
-      GIT_COMMITTER_NAME: 'GAIA Code',
-      GIT_COMMITTER_EMAIL: 'code@localhost',
-    });
-  else
-    Object.assign(env, {
-      HOME: process.env.HOME,
-      USERPROFILE: process.env.USERPROFILE,
-      APPDATA: process.env.APPDATA,
-      LOCALAPPDATA: process.env.LOCALAPPDATA,
-    });
-  return env;
-}
-
-// Windows starts the child synchronously even with execFile. Spread bursts
-// over event-loop turns so Stop and status requests can run between launches.
-// Only the starts are paced. Already launched commands still run in parallel.
-let nextLaunch = Promise.resolve();
-
-export async function command(
-  program: 'git' | 'docker',
-  args: string[],
-  cwd: string,
-  input: string | Buffer = '',
-  signal?: AbortSignal,
-  indexFile?: string,
-  { githubAuth, allowConflict = false }: { githubAuth?: string; allowConflict?: boolean } = {},
-) {
-  signal?.throwIfAborted();
-  if (process.platform === 'win32') {
-    const ready = nextLaunch;
-    nextLaunch = ready.then(() => yieldToIO());
-    await ready;
-    signal?.throwIfAborted();
-  }
-  const env = runtimeEnv(program);
-  if (indexFile) env.GIT_INDEX_FILE = indexFile;
-  if (githubAuth && program === 'git') {
-    env.GIT_ALLOW_PROTOCOL = 'https';
-    env.GIT_CONFIG_COUNT = '1';
-    env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraHeader';
-    env.GIT_CONFIG_VALUE_0 = 'Authorization: ' + githubAuth;
-  }
-  const gitTimeout = args.includes('clone') ? 180000 : 30000;
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = execFile(
-      hostExecutable(program, cwd),
-      args,
-      {
-        cwd,
-        env,
-        signal,
-        windowsHide: true,
-        timeout: program === 'git' ? gitTimeout : 42000,
-        maxBuffer: 24 * 1024 * 1024,
-        encoding: 'buffer',
-      },
-      (err, out) =>
-        err && !(allowConflict && err.code === 1 && args.includes('merge-tree'))
-          ? reject(new Error(program + ' operation failed'))
-          : resolve(out),
-    );
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(input);
-  });
-}
 
 export class Repository {
   readonly root: string;
@@ -118,7 +38,7 @@ export class Repository {
     private readonly config: Config,
     private readonly grant: Grant,
     private readonly task: Task,
-    private readonly tokens?: GitHubInstallationTokenProvider,
+    private readonly tokens?: GitHubInstallationTokenProvider | GitHubInteractiveCredentialProvider,
   ) {
     this.root = join(config.directory, task.id + '.git');
   }
@@ -132,6 +52,14 @@ export class Repository {
       input,
       signal,
     ).then((b) => b.toString());
+  }
+
+  async nameBranch(branch: string) {
+    const original = this.task.branch;
+    requireCode(original === 'gaia/' + this.task.id && !this.task.commitSha);
+    taskBranch({ id: this.task.id, branchName: branch }, this.grant.branch);
+    requireCode((await this.git(['rev-parse', 'refs/heads/' + original])).trim() === this.task.base);
+    await this.git(['branch', '-m', '--', original, branch]);
   }
 
   async clone(signal?: AbortSignal) {
@@ -157,10 +85,12 @@ export class Repository {
       undefined,
       signal,
     );
+    // A tag with the same name must never replace a branch removed during checkout.
+    requireCode((await this.git(['symbolic-ref', '-q', 'HEAD'])).trim() === 'refs/heads/' + g.branch);
     const head = (await this.git(['rev-parse', 'HEAD'])).trim();
     await this.git(['read-tree', head]);
     this.task.base = head;
-    this.task.branch = 'gaia/' + this.task.id;
+    this.task.branch = taskBranch(this.task, g.branch);
     if (g.github) {
       this.task.github = true;
       this.task.destination =
@@ -215,6 +145,30 @@ export class Repository {
   }
   private readonly mergeGit = (args: string[], cwd: string) =>
     command('git', ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args], cwd);
+
+  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>) {
+    const task = this.task;
+    const head = task.commitSha ?? task.base;
+    requireCode(head && !task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
+    const revision = await this.tree();
+    requireCode((await this.git(['rev-parse', head + '^{tree}'])).trim() === revision,
+      'Commit workspace edits before synchronizing.', 409);
+    const snapshot: Task = { ...task, commitSha: head, commitRevision: revision, state: 'review',
+      review: await this.review(), checkpoints: [...task.checkpoints] };
+    const apply = input.apply === true && operation !== 'fetch';
+    const result = await replayBranch(this.root, this.grant, snapshot, apply ? {
+      target: input.expectedBase, head, base: task.base, version: task.version, revision, choices: input.choices,
+    } : undefined, apply ? verify : undefined, operation);
+    if (apply) {
+      task.base = snapshot.base;
+      task.commitSha = snapshot.commitSha === snapshot.base ? undefined : snapshot.commitSha;
+      task.commitRevision = task.commitSha ? snapshot.commitRevision : undefined;
+      task.lastTurn = undefined;
+      task.checkpoints = snapshot.checkpoints;
+    }
+    return { ...result, source: result.target, status: apply ? 'applied' :
+      result.conflicts.length ? 'conflict' : result.target === task.base ? 'current' : 'preview' };
+  }
 
   rebase(input?: Record<string, unknown>, confirm?: () => Promise<void>) {
     return replayBranch(this.root, this.grant, this.task, input, confirm);
@@ -437,9 +391,9 @@ export class Repository {
 
   async verifyRetainedReview() {
     const t = this.task;
-    requireCode(t.base && t.review && t.branch === 'gaia/' + t.id, 'Missing retained checkout', 409);
+    requireCode(t.base && t.review && t.branch === taskBranch(t, this.grant.branch), 'Missing retained checkout', 409);
     requireCode(
-      !t.github || t.pendingPublication,
+      !t.github || t.pendingPublication || t.interruptedGithubHead,
       'Verify remote state with the repository administrator',
       409,
     );
@@ -474,7 +428,7 @@ export class Repository {
   async push(confirm?: () => Promise<void>) {
     const dest = this.grant.publish;
     const t = this.task;
-    requireCode(t.commitSha && t.pushed !== t.commitSha && t.branch === 'gaia/' + t.id);
+    requireCode(t.commitSha && t.pushed !== t.commitSha && t.branch === taskBranch(t, this.grant.branch));
     requireCode(
       (await this.git(['rev-parse', t.commitSha + '^{tree}'])).trim() === (await this.tree()),
       'Commit this revision first',
@@ -486,33 +440,7 @@ export class Repository {
     const lease = '--force-with-lease=' + ref + ':' + (t.pushed ?? '');
     if (this.grant.github) {
       const publisher = new GithubPublication(this.grant, t, fetch, this.tokens);
-      await publisher.push(
-        (url, auth) =>
-          command(
-            'git',
-            [
-              '-c',
-              'core.hooksPath=/dev/null',
-              '-c',
-              'http.followRedirects=false',
-              '-c',
-              'credential.helper=',
-              'push',
-              '--porcelain',
-              lease,
-              '--',
-              url,
-              t.commitSha + ':refs/heads/' + t.branch,
-            ],
-            this.root,
-            '',
-            undefined,
-            undefined,
-            { githubAuth: auth },
-          ),
-        confirm,
-      );
-      t.pushed = t.commitSha;
+      await pushGithub(t, publisher, this.root, confirm);
       return;
     }
     requireCode(dest && isAbsolute(dest));
@@ -606,6 +534,10 @@ export class Repository {
     } finally {
       await command('docker', ['rm', '-f', name], this.root).catch(() => {});
     }
+  }
+
+  async systemCommand(command: string, signal: AbortSignal) {
+    return this.runCommand(command, signal, this.config.image, 'check');
   }
 
   async check(signal: AbortSignal): Promise<Check> {

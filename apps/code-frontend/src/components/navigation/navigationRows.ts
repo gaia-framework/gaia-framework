@@ -12,8 +12,14 @@ function titleGroup(row: CodeSummary) {
   return JSON.stringify([row.repository, row.title.trimStart().slice(0, 16).toLowerCase()]);
 }
 
+const generatedBranch = /^gaia\/([\da-f]{8})(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export function displayBranch(branch?: string) {
+  return branch?.replace(generatedBranch, 'gaia/$1');
+}
+
 function shortBranch(row: CodeSummary) {
-  return (row.branch ?? '').trim().replace(/^gaia\/([\da-f]{8})-[\da-f-]{27}$/i, '$1');
+  return (row.branch ?? '').trim().replace(generatedBranch, '$1');
 }
 
 function matchesQuery(row: CodeSummary, query: string, project?: string) {

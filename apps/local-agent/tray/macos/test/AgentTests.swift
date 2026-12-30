@@ -117,6 +117,158 @@ struct AgentTests {
         print("PASS opt-in reconnect, changed checkout rejected, locked-vault forgetting, permanent failures and transient retries")
     }
 
+    private static func publicationGrant(repository: URL, worktrees: URL, store: URL) throws -> CodeGrant {
+        let image = "node@sha256:" + String(repeating: "a", count: 64)
+        func grant(_ destination: String, checks: Bool = true) throws -> CodeGrant {
+            try CodeGrant(handle: "export", repository: repository, worktrees: worktrees,
+                          branch: "develop", check: checks ? "node --test" : "", image: checks ? image : "",
+                          githubRepository: destination, store: store)
+        }
+        let destination = "Example/Week_View"
+        precondition((try? grant(destination, checks: false)) == nil)
+        for value in ["", "user", "org/repo.git", "user/name/branch", "https://github.com/org/repo",
+                      "user/../repo", "user/repo\n", " user/repo", "--flag/repo", "user/répo"] {
+            precondition((try? grant(value)) == nil)
+        }
+        let authorized = try grant(destination)
+        precondition(authorized.grantArguments.suffix(2) == ["--github-repository", destination])
+        precondition(authorized.display.contains("GitHub export → \(destination)"))
+        print("PASS exact GitHub export consent, destination and fixed check requirements")
+        return authorized
+    }
+
+    private static func verifyRepositorySync(_ grant: CodeGrant, checkOnly: CodeGrant, device: DeviceConfiguration) throws {
+        let config = DeviceConfiguration(server: device.endpoint.absoluteString,
+            folder: URL(fileURLWithPath: grant.details.repository), deviceKey: device.key)!
+        let child = Process()
+        config.configure(child, executable: config.root.appendingPathComponent("unused"), grant: grant)
+        let manual = child.arguments!
+        precondition(!manual.contains("--register-code-folders"))
+        let legacy = #"{"version":1,"signedCodeWorkspace":true,"requireCodeOnly":true,"registerCodeFolders":true}"#
+        let older = try JSONDecoder().decode(CodeAgentFeatures.self, from: Data(legacy.utf8))
+        precondition(!older.enableCodeBranches(child, persistent: false))
+        precondition(!manual.contains("--allow-code-branches"))
+        precondition(!older.registerRepository(grant, on: child, savedConnection: false))
+        let unsupported = CodeAgentFeatures(version: 1, signedCodeWorkspace: true, requireCodeOnly: true,
+                                            registerCodeFolders: false, registerCodeRepository: true,
+                                            allowCodeSystemAccess: nil, allowCodeBranches: nil)
+        precondition(!unsupported.registerRepository(grant, on: child, savedConnection: false))
+        let features = CodeAgentFeatures(version: 1, signedCodeWorkspace: true, requireCodeOnly: true,
+                                         registerCodeFolders: true, registerCodeRepository: true,
+                                         allowCodeSystemAccess: true, allowCodeBranches: true)
+        precondition(!features.supportsRegistration(checkOnly))
+        precondition(!features.registerRepository(grant, on: Process(), savedConnection: false))
+        precondition(!features.registerRepository(grant, on: child, savedConnection: true))
+        precondition(child.arguments == manual)
+        precondition(features.registerRepository(grant, on: child, savedConnection: false))
+        precondition(child.arguments == manual + ["--require-code-only", "--register-code-folders"])
+        precondition(child.arguments?.contains("--deny-gui") == true)
+        precondition(child.arguments?.contains("--allow-code-system-access") == false)
+        precondition(!features.enableCodeBranches(child, persistent: true))
+        precondition(features.enableCodeBranches(child, persistent: false))
+        precondition(child.arguments == manual + ["--require-code-only", "--register-code-folders", "--allow-code-branches"])
+        let ordinary = Process()
+        config.configure(ordinary, executable: config.root.appendingPathComponent("unused"))
+        precondition(!features.enableCodeBranches(ordinary, persistent: false))
+        let independent = Process()
+        config.configure(independent, executable: config.root.appendingPathComponent("unused"), grant: grant)
+        precondition(features.enableCodeBranches(independent, persistent: false))
+        precondition(independent.arguments == manual + ["--require-code-only", "--allow-code-branches"])
+        print("PASS extra branches require a fresh Code-only connection and remain independent of full access and sync")
+        precondition(child.environment?["GITHUB_TOKEN"] == nil)
+        print("PASS single-repository sync requires both capabilities, destination, check and fresh consent")
+    }
+
+    private static func verifyPublicationGrant(_ fixture: CodeGrant, cli: URL, store: URL) throws {
+        try fixture.apply(revoke: false, executable: cli)
+        let restored = try CodeGrant.read(fixture.handle, store: store)
+        precondition(restored.details == fixture.details)
+        precondition(CodeAgentFeatures.probe(cli)?.supportsRegistration(restored) == true)
+        let adopted = store.deletingLastPathComponent().appendingPathComponent("export-adoption")
+        let (source, consent) = try CodeGrant.inspect(fixture.config, store: adopted)
+        precondition(source.details == fixture.details)
+        try source.adopt(consent, store: adopted)
+        let original = try String(contentsOf: fixture.config, encoding: .utf8)
+        let destination = "\"githubRepository\":"
+        let duplicate = original.replacingOccurrences(of: destination, with: destination + "\"other/repo\", " + destination)
+        for changed in [duplicate, original.replacingOccurrences(of: "\"debug\": false", with: "\"debug\": true")] {
+            precondition(changed != original)
+            try Data(changed.utf8).write(to: fixture.config)
+            precondition((try? CodeGrant.read(fixture.handle, store: store)) == nil)
+            precondition((try? CodeGrant.inspect(fixture.config, store: adopted)) == nil)
+        }
+        let redirected = original.replacingOccurrences(of: "Example/Week_View", with: "Example/Other")
+        try Data(redirected.utf8).write(to: fixture.config)
+        precondition(CodeGrant.active(store: adopted).isEmpty)
+        try Data(original.utf8).write(to: fixture.config)
+        precondition(CodeGrant.active(store: adopted).first?.details == fixture.details)
+        try fixture.apply(revoke: true, executable: cli)
+        print("PASS real CLI GitHub grant, adoption, duplicate fields, debugger escalation and destination change")
+    }
+
+    private static func verifyFolder(_ repository: URL, cli: URL, store: URL) throws {
+        let manager = FileManager.default
+        let home = store.deletingLastPathComponent()
+        let parent = home.appendingPathComponent("trusted projects", isDirectory: true)
+        let trees = home.appendingPathComponent("folder worktrees", isDirectory: true)
+        for url in [trees, parent] {
+            try manager.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        }
+        let group = try FolderGrant(folder: parent, store: store)
+        precondition((try? FolderGrant(folder: store, store: store)) == nil)
+        precondition((try? group.update(executable: cli, worktrees: parent)) == nil)
+        let first = parent.appendingPathComponent("Calendar", isDirectory: true)
+        let second = parent.appendingPathComponent("Widget", isDirectory: true)
+        try manager.copyItem(at: repository, to: first)
+        let stale = try group.update(executable: cli, worktrees: trees)
+        precondition(stale.changes.count == 1 && !manager.fileExists(atPath: group.config.path))
+        try manager.copyItem(at: repository, to: second)
+        precondition((try? group.update(executable: cli, worktrees: trees, approved: stale)) == nil)
+        let preview = try group.update(executable: cli, worktrees: trees)
+        precondition(preview.changes.count == 2 && !preview.applied)
+        _ = try group.update(executable: cli, worktrees: trees, approved: preview)
+        precondition(FolderGrant.active(store: store) == [group])
+        let child = Process()
+        let access = try group.connection()
+        try access.configure(child)
+        let args = child.arguments ?? []
+        precondition(args.contains(first.path) && args.contains(second.path) && args.contains(trees.path))
+        precondition(!args.contains(parent.path) && args.contains("--deny-shell") && args.contains("--deny-gui"))
+        precondition(args.contains("--require-code-only") && !args.contains("--register-code-folders"))
+        precondition(access.supportsRegistration(executable: cli))
+        precondition(!access.supportsRegistration(executable: trees))
+        let capabilities = CodeAgentFeatures(version: 1, signedCodeWorkspace: true, requireCodeOnly: true,
+                                             registerCodeFolders: true, registerCodeRepository: true,
+                                             allowCodeSystemAccess: true, allowCodeBranches: true)
+        precondition(!capabilities.supportsRegistration(access.repositories[0]))
+        precondition(!capabilities.enableSystemAccess(Process(), persistent: false))
+        precondition(!capabilities.enableSystemAccess(child, persistent: true))
+        precondition(child.arguments == args)
+        precondition(!capabilities.enableCodeBranches(child, persistent: true))
+        precondition(capabilities.enableCodeBranches(child, persistent: false))
+        precondition(child.arguments == args + ["--allow-code-branches"])
+        precondition(capabilities.enableSystemAccess(child, persistent: false))
+        precondition(child.arguments?.contains("--allow-code-system-access") == true)
+        precondition(child.arguments?.contains("--require-code-only") == true)
+        precondition(child.arguments?.contains("--deny-shell") == false && child.arguments?.contains("--deny-gui") == true)
+        let optedIn = Process()
+        try access.configure(optedIn, register: true)
+        precondition(optedIn.arguments?.contains("--register-code-folders") == true)
+        let saved = try Data(contentsOf: group.config)
+        let elevated = String(decoding: saved, as: UTF8.self)
+            .replacingOccurrences(of: "\"branch\":", with: "\"debug\":true,\"branch\":")
+        try Data(elevated.utf8).write(to: group.config)
+        precondition((try? access.configure(Process())) == nil)
+        try saved.write(to: group.config)
+        try manager.removeItem(at: first)
+        precondition((try? group.connection()) == nil)
+        let revoke = try group.update(executable: cli, worktrees: nil)
+        precondition(revoke.changes.count == 2)
+        _ = try group.update(executable: cli, worktrees: nil, approved: revoke)
+        precondition(FolderGrant.active(store: store).isEmpty)
+        print("PASS reviewed folder grants, stale approval, scoped roots, authority changes and partial deletion")
+    }
+
     @MainActor static func verifyGrant(in repo: URL, readOnly: DeviceConfiguration) throws {
         let parent = CodeGrant.canonical(repo.deletingLastPathComponent()).appendingPathComponent(UUID().uuidString)
         let worktrees = parent.appendingPathComponent("work trees")
@@ -133,6 +285,9 @@ struct AgentTests {
         precondition((try? grant("repo", "main", parent)) == nil)
         precondition((try? grant("repo", "main", nil, "node --test", "node:latest")) == nil)
         let allowed = try grant()
+        precondition(!allowed.grantArguments.contains("--github-repository") && allowed.display.contains("GitHub export off"))
+        let local = CommandLine.arguments.count == 3 ? URL(fileURLWithPath: CommandLine.arguments[2]) : repo
+        let publication = try publicationGrant(repository: local, worktrees: worktrees, store: store)
         let configured = Process()
         let executable = repo.appendingPathComponent("unused")
         readOnly.configure(configured, executable: executable, grant: allowed)
@@ -143,6 +298,7 @@ struct AgentTests {
                      arguments.filter { $0 == "--allow-root" }.count == 2 &&
                      !arguments.contains(readOnly.key))
         let fixed = try grant("repo", "main", nil, "node --test", "node@sha256:" + String(repeating:"a",count:64))
+        try verifyRepositorySync(publication, checkOnly: fixed, device: readOnly)
         precondition(fixed.grantArguments.contains("node --test"))
         let approvedCheck = Process()
         readOnly.configure(approvedCheck, executable: executable, grant: fixed)
@@ -150,8 +306,10 @@ struct AgentTests {
         print("PASS Code grant separation, permissions, handles, approved checks and pinned images")
         if CommandLine.arguments.count == 3 {
             let cli = URL(fileURLWithPath: CommandLine.arguments[1])
-            let fixture = try grant("example","develop",URL(fileURLWithPath: CommandLine.arguments[2]))
+            try verifyPublicationGrant(publication, cli: cli, store: store)
+            let fixture = try grant("example", "develop", local)
             try fixture.apply(revoke: false, executable: cli)
+            try verifyFolder(local, cli: cli, store: store)
             precondition(CodeGrant.active(store: store).map(\.handle) == ["example"])
             let adopted = parent.appendingPathComponent("adoption")
             let (old, approved) = try CodeGrant.inspect(fixture.config, store: adopted)

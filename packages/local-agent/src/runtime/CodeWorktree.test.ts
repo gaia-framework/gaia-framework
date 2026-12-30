@@ -51,6 +51,10 @@ test('signed worktree operations isolate the original, honor file revisions and 
   const debug = browser || process.env.GAIA_CODE_TEST_LOCAL_DEBUG === '1';
   const grant = { repository: source, worktrees: dest, branch: 'develop', debug };
   await assert.rejects(configureCode(config, 'example', { ...grant, worktrees: source }));
+  const image = 'test@sha256:' + 'a'.repeat(64);
+  const approved = { ...grant, check: 'true', image, githubRepository: 'example/demo' };
+  await assert.rejects(configureCode(config, 'bad', { ...approved, check: ' ' }));
+  await assert.rejects(configureCode(config, 'bad', { ...approved, githubRepository: 'example/demo.git' }));
   const revision = await configureCode(config, 'example', grant);
   await assert.rejects(configureCode(config, 'example', grant));
   const secret = await readFile((await settings(config)).grants.example.keyFile);
@@ -92,7 +96,9 @@ test('signed worktree operations isolate the original, honor file revisions and 
   Object.assign(task, { expectedBase: 'a'.repeat(40) });
   assert.equal((await run(sign('clone'))).accepted, false);
   Object.assign(task, { expectedBase: inspection.base });
-  Object.assign(task, (await run(sign('clone'))).result);
+  const created = (await run(sign('clone', ['example/demo']))).result;
+  assert.equal(created.exportAllowed, undefined);
+  Object.assign(task, created);
   const checkout = join(dest, task.id);
   const initial = (await run(sign('tree'))).result;
   assert.equal(initial, (await git(checkout, ['rev-parse', 'HEAD^{tree}'])).trim());

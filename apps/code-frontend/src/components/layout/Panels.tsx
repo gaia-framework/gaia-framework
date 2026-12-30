@@ -10,6 +10,7 @@ import {
   FiXCircle,
   FiAlertCircle,
   FiCheckCircle,
+  FiPlay,
   FiFolder,
   FiTerminal,
   FiGlobe,
@@ -21,6 +22,7 @@ import {
 } from 'react-icons/fi';
 import type { CodeClient, CodeSession, Discussion } from '@gaia-framework/code-preview-client';
 import { failuresFirst } from '../review/verification';
+import { checkAction } from '../review/actions';
 import { modified } from '../../state/drafts';
 import { previewKind } from '../../preview/links';
 import type { FileModel } from '../editor/Buffers';
@@ -379,18 +381,30 @@ export function Tabs({
 
 const reportIcons = { passed: FiCheckCircle, failed: FiXCircle, unknown: FiAlertCircle };
 
-export function CheckReports({ review, dismiss }: Readonly<{ review: CodeSession['review']; dismiss: () => void }>): ReactNode {
+type CheckReportsProps = {
+  review: CodeSession['review'];
+  current: boolean;
+  dismiss: () => void;
+  run?: () => void;
+};
+
+export function CheckReports({ review, current, dismiss, run }: Readonly<CheckReportsProps>): ReactNode {
+  const runButton = run && (
+    <button type="button" onClick={run}>
+      <FiPlay aria-hidden /> {checkAction(!!review?.checks.length)}
+    </button>
+  );
   if (!review?.checks.length) {
     return (
       <div className="report">
-        <strong>No results for this revision</strong>
-        <small>Run checks from the task when it’s ready for review.</small>
-        <button onClick={dismiss}>Back to task</button>
+        <strong>{review ? 'No results for this revision' : 'Waiting for a review snapshot'}</strong>
+        <small>Checks run the verification command approved for this repository.</small>
+        {runButton ?? <button onClick={dismiss}>Back to task</button>}
       </div>
     );
   }
   const checkKey = occurrenceKeys();
-  return failuresFirst(review.checks).map((check) => {
+  const reports = failuresFirst(review.checks).map((check) => {
     const Icon = reportIcons[check.status];
     return (
       <section className="report" key={checkKey(check.name)}>
@@ -409,6 +423,15 @@ export function CheckReports({ review, dismiss }: Readonly<{ review: CodeSession
       </section>
     );
   });
+  return (
+    <>
+      <div className="check-actions">
+        <strong>{current ? 'Workspace checks' : 'Saved check results'}</strong>
+        {runButton}
+      </div>
+      {reports}
+    </>
+  );
 }
 
 export function SideChat({ api, id, visible }: Readonly<{ api: CodeClient; id: string; visible: boolean }>) {

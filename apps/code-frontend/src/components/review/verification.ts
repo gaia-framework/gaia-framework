@@ -1,6 +1,12 @@
 type Check = { status: 'passed' | 'failed' | 'unknown' };
 
-export function verification(checks: readonly Check[]) {
+type CheckResult = {
+  kind: 'passed' | 'failed' | 'missing' | 'incomplete';
+  label: string;
+  hint: string;
+};
+
+export function verification(checks: readonly Check[]): CheckResult {
   const failed = checks.filter((c) => c.status === 'failed').length;
   const passed = checks.filter((c) => c.status === 'passed').length;
   if (!checks.length)
@@ -18,6 +24,17 @@ export function verification(checks: readonly Check[]) {
       hint: checks.length - passed + ' of ' + checks.length + ' unknown. Run checks again.',
     };
   return { kind: 'passed', label: 'Checks passed', hint: '' };
+}
+
+const workspaceLabels = {
+  passed: 'Workspace checks passed',
+  failed: 'Workspace checks failed',
+  missing: 'No workspace check results',
+  incomplete: 'Workspace checks incomplete',
+};
+
+export function workspaceStatus(result: ReturnType<typeof verification>, github: boolean) {
+  return github ? workspaceLabels[result.kind] : result.label;
 }
 
 export function verificationDetail(

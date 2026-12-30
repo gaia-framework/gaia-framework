@@ -1,10 +1,12 @@
+import { validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile, realpath, writeFile, rename, lstat, stat } from 'node:fs/promises';
+import { readFile, realpath, writeFile, rename, lstat, stat, unlink } from 'node:fs/promises';
 import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { withLease } from './Lease.js';
 
 export function guard(ok: unknown): asserts ok {
   if (!ok) throw new Error('Code access denied. Check repository, branch and local grant.');
@@ -26,10 +28,13 @@ export type LocalGrant = {
   worktrees: string;
   branch: string;
   check?: string;
+  githubRepository?: string;
   debug?: boolean;
   image?: string;
   keyFile: string;
   revision: string;
+  folder?: string;
+  label?: string;
 };
 
 let commandScratch: string | undefined;
@@ -53,7 +58,8 @@ export function commandTempEnv() {
   return { TMPDIR: commandScratch, TEMP: commandScratch, TMP: commandScratch };
 }
 
-export async function git(cwd: string, args: string[], index?: string, input?: string) {
+async function gitBytes(cwd: string, args: string[], index?: string, input?: string) {
+  const checkingIgnore = args[0] === 'check-ignore' || (args[0]?.startsWith('--git-dir=') && args[2] === 'check-ignore');
   const running = promisify(execFile)(
     'git',
     [
@@ -85,7 +91,7 @@ export async function git(cwd: string, args: string[], index?: string, input?: s
         GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
         GIT_TERMINAL_PROMPT: '0',
         GIT_ALLOW_PROTOCOL: 'file',
-        GIT_LITERAL_PATHSPECS: args[0] === 'check-ignore' ? undefined : '1',
+        GIT_LITERAL_PATHSPECS: checkingIgnore ? undefined : '1',
         GIT_INDEX_FILE: index,
         GIT_AUTHOR_NAME: 'GAIA Code',
         GIT_AUTHOR_EMAIL: 'code@localhost',
@@ -97,7 +103,32 @@ export async function git(cwd: string, args: string[], index?: string, input?: s
   running.child.stdin?.on('error', () => {});
   running.child.stdin?.end(input);
   const { stdout } = await running;
-  return stdout.toString();
+  return stdout;
+}
+
+export async function git(cwd: string, args: string[], index?: string, input?: string) {
+  return (await gitBytes(cwd, args, index, input)).toString();
+}
+
+/** Export only the reviewed commit range. No credentials, remote URLs or arbitrary refs cross the bridge. */
+export async function packReview(cwd: string, base: string, head: string) {
+  guard(/^[a-f0-9]{40}$/.test(base) && /^[a-f0-9]{40}$/.test(head));
+  // A second parent would export unreviewed history. Check before making a pack,
+  // even though the receiving server independently checks the imported objects.
+  const output = await git(cwd, ['--no-replace-objects', 'rev-list', '--parents', '--max-count=257', head, '^' + base]);
+  const commits = output.trim().split(/\r?\n/);
+  guard(commits.length <= 256);
+  let expected = head;
+  for (const line of commits) {
+    const [sha, parent, other] = line.split(' ');
+    guard(sha === expected && parent && !other);
+    expected = parent;
+  }
+  guard(expected === base);
+  const bytes = await gitBytes(cwd, ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'],
+    undefined, head + '\n^' + base + '\n');
+  guard(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024);
+  return bytes.toString('base64');
 }
 
 export async function verify(root: string) {
@@ -116,7 +147,7 @@ export async function verify(root: string) {
   );
 }
 
-type Settings = { grants: Record<string, LocalGrant> };
+export type Settings = { grants: Record<string, LocalGrant> };
 
 export async function settings(path: string): Promise<Settings> {
   guard(isAbsolute(path));
@@ -126,43 +157,100 @@ export async function settings(path: string): Promise<Settings> {
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
+export type GrantInput = Omit<LocalGrant, 'keyFile' | 'revision'>;
+
+export async function currentGrants(path: string): Promise<Settings> {
+  const config = await settings(path).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return { grants: {} };
+  });
+  guard(config.grants && typeof config.grants === 'object' && !Array.isArray(config.grants));
+  return config;
+}
+
+export function validateChecks(input: Pick<GrantInput, 'check' | 'image'>) {
+  if (input.check === undefined) return;
+  guard(input.check?.trim() && input.check.length <= 4096);
+  guard(/^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$/.test(input.image ?? ''));
+}
+
+export async function checkedOutBranch(repository: string) {
+  const marker = join(repository, '.git');
+  guard((await lstat(marker)).isDirectory());
+  await canonical(marker);
+  for (const name of ['HEAD', 'config']) guard((await lstat(join(marker, name))).isFile());
+  return (await git(repository, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+}
+
+export async function validateRepository(path: string, repository: string, branch: string, worktrees?: string) {
+  guard(!within(repository, path));
+  if (worktrees) guard(!within(repository, worktrees) && !within(worktrees, repository) && !within(worktrees, path));
+  await verify(repository);
+  guard(/^\w[\w./-]*$/.test(branch));
+  await git(repository, ['check-ref-format', '--branch', branch]);
+  await git(repository, ['rev-parse', '--verify', 'refs/heads/' + branch + '^{commit}']);
+}
+
+type GrantChange = { handle: string; input?: GrantInput };
+
+async function addGrant(path: string, handle: string, input: GrantInput, created: string[]) {
+  const repository = await canonical(input.repository);
+  const worktrees = await canonical(input.worktrees);
+  if (input.folder !== undefined) {
+    guard(within(input.folder, repository) && !input.debug && input.githubRepository === undefined);
+    guard((await checkedOutBranch(repository)) === input.branch);
+  }
+  await validateRepository(path, repository, input.branch, worktrees);
+  if (input.githubRepository !== undefined) guard(input.check?.trim() && validGithubDestination(input.githubRepository));
+  validateChecks(input);
+  const revision = randomUUID();
+  const keyFile = resolve(dirname(path), handle + '-' + revision + '.key');
+  await writeFile(keyFile, randomBytes(32), { mode: 0o600, flag: 'wx' });
+  created.push(keyFile);
+  return { ...input, repository, worktrees, keyFile, revision };
+}
+
+async function persistGrants(path: string, config: Settings, changes: GrantChange[]) {
+  const created: string[] = [];
+  const tmp = path + '.' + randomUUID() + '.tmp';
+  try {
+    for (const { handle, input } of changes) {
+      guard(/^[A-Za-z0-9][\w-]{0,62}$/.test(handle));
+      if (input) {
+        guard(!Object.hasOwn(config.grants, handle));
+        config.grants[handle] = await addGrant(path, handle, input, created);
+      } else {
+        guard(Object.hasOwn(config.grants, handle));
+        delete config.grants[handle];
+      }
+    }
+    await writeFile(tmp, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
+    created.push(tmp);
+    await rename(tmp, path);
+  } catch (error) {
+    await Promise.allSettled(created.map((file) => unlink(file)));
+    throw error;
+  }
+}
+
+/** Write one snapshot for the whole edit. Never overwrite a concurrent grant or revocation. */
+export async function applyGrantChanges(path: string, before: Settings, changes: GrantChange[]) {
+  if (changes.length === 0) return before.grants;
+  return withLease(path + '.edit.lock', undefined, async () => {
+    const config = await currentGrants(path);
+    guard(isDeepStrictEqual(config, before));
+    await persistGrants(path, config, changes);
+    return config.grants;
+  });
+}
+
 export async function configureCode(
   path: string,
   handle: string,
-  input?: Omit<LocalGrant, 'keyFile' | 'revision'>,
+  input?: Omit<GrantInput, 'folder' | 'label'>,
 ) {
-  guard(/^[A-Za-z0-9][\w-]{0,62}$/.test(handle) && isAbsolute(path));
-  const dir = await canonical(dirname(path));
-  const config = await settings(path).catch((e) => {
-    if (e.code !== 'ENOENT' || !input) throw e;
-    return { grants: {} as Record<string, LocalGrant> };
-  });
-  if (!input) {
-    guard(Object.hasOwn(config.grants, handle));
-    delete config.grants[handle];
-  } else {
-    guard(!Object.hasOwn(config.grants, handle));
-    const repository = await canonical(input.repository),
-      worktrees = await canonical(input.worktrees);
-    guard(
-      !within(repository, worktrees) &&
-        !within(worktrees, repository) &&
-        !within(worktrees, path) &&
-        !within(repository, path),
-    );
-    await verify(repository);
-    guard(/^\w[\w./-]*$/.test(input.branch));
-    await git(repository, ['check-ref-format', '--branch', input.branch]);
-    await git(repository, ['rev-parse', '--verify', 'refs/heads/' + input.branch + '^{commit}']);
-    if (input.check)
-      guard(input.check.length <= 4096 && /^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$/.test(input.image ?? ''));
-    const revision = randomUUID(),
-      keyFile = resolve(dir, handle + '-' + revision + '.key');
-    await writeFile(keyFile, randomBytes(32), { mode: 0o600, flag: 'wx' });
-    config.grants[handle] = { ...input, repository, worktrees, keyFile, revision };
-  }
-  const tmp = path + '.' + randomUUID() + '.tmp';
-  await writeFile(tmp, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
-  await rename(tmp, path);
-  return config.grants[handle]?.revision;
+  guard(!input || (!Object.hasOwn(input, 'folder') && !Object.hasOwn(input, 'label')));
+  const current = await currentGrants(path);
+  const result = await applyGrantChanges(path, current, [{ handle, input }]);
+  return result[handle]?.revision;
 }

@@ -1,3 +1,4 @@
+import { CodeGitHubSettings } from './CodeGitHubSettings';
 import type { GitHubAppInstallation } from '@gaia-framework/core-sdk';
 import { ApiClientError } from '@gaia-framework/browser-sdk';
 import { toast } from 'react-toastify';
@@ -390,6 +391,7 @@ const IntegrationsSettings: React.FC = () => {
         {loadFailure}{' '}
         <Button variant="link" size="sm" disabled={loading} onClick={() => void fetchIntegrations()}>Retry</Button>
       </Alert>}
+      {detailProvider === 'github' && !!connectedByProvider.github?.length && <CodeGitHubSettings />}
       {!detailProvider && (providers.length > 0 || mcpAvailable) && <label className="integration-search">
         {"Search integrations"}
         <input ref={searchRef} type="search" className="form-control" value={query} placeholder="Provider or service name"

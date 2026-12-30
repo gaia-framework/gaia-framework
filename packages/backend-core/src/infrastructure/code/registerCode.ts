@@ -1,3 +1,5 @@
+import { workspaceOptions } from './workspace/WorkspaceAccess.js';
+import { githubActions, withGithubActions } from '../../modules/code/domain/GithubActions.js';
 import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
 import { codeDelegation } from './assistant/CodeDelegation.js';
 import type { ConfigService } from '@gaia-framework/config';
@@ -168,7 +170,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       (path === '/schedules' && !body.cancel) ||
       (path.endsWith('/actions') &&
         typeof body.action === 'string' &&
-        ['commit', 'push', 'draft', 'restore'].includes(body.action)));
+        ['commit', 'push', 'draft', 'ready', 'merge', 'restore'].includes(body.action)));
   const sessionResources = new Set([
     'turns', 'actions', 'stop', 'queue', 'steer', 'answer', 'approval', 'permissions', 'rename',
     'side', 'diff', 'stream', 'restore-preview', 'tree', 'location', 'freshness', 'ci', 'file',
@@ -240,8 +242,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       requireCode(post || req.method === 'GET', 'Unsupported method', 405);
       let reply: unknown;
       const send = (value: unknown) => {
-        if (post) reply = value;
-        else res.json(value);
+        const response = withGithubActions(value, grants, !!token);
+        if (post) reply = response;
+        else res.json(response);
       };
       const sensitive = post && needsRecentLogin(path, body);
       const recheck = async () => {
@@ -255,6 +258,11 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
       };
       const verifySession = token ? sessionVerifier(token, owner) : undefined;
+      const verifyRepositories = async () => {
+        await recheck();
+        if (verifySession) await verifySession();
+        else checkRecentLogin(policy(), principal.authenticatedAt);
+      };
 
       // A local agent or Git operation can finish after the device was revoked
       // or another turn replaced the checkout. Verify both before sending bytes.
@@ -273,7 +281,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         res.setHeader('Cache-Control', 'no-store');
         const task = host.read(owner, id);
         const grant = host.authorize(task);
-        requireCode(grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
+        requireCode(task.accessMode !== 'read' && grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
         const key = digest(token);
         try {
           const result = await host.browsers.request({
@@ -306,8 +314,20 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               403,
             );
         };
+        // Only the interactive HTTP composer can bind a reviewed push to a
+        // turn. Voice, linked tasks and queued prompts carry no such authority.
+        const verifyPublication = kind === 'turns' && body.githubHead !== undefined ? async () => {
+          await revalidate();
+          if (verifySession) await verifySession();
+          else checkRecentLogin(policy(), principal.authenticatedAt);
+        } : undefined;
         send(
           await host.mutate(owner, id, kind, body, !!token, undefined, {
+            verifyPublication,
+            verifyRepositories: async () => {
+              await revalidate();
+              await verifyRepositories();
+            },
             revalidate,
             verifySession,
             deviceKey: token ? digest(token) : undefined,
@@ -348,7 +368,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const row = host.read(owner, id);
         if (!kind) {
           const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
-          send({ ...project(row, true), browserActivity });
+          const related = host.relatedTasks(row);
+          send({ ...project(row, true), githubMonitor: host.monitor.status(row), browserActivity, relatedTasks: related.length ? related : undefined });
           return;
         }
         if (kind === 'stream') return streamSession(id, row);
@@ -432,7 +453,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           }
           if (post && (kind === 'rename' || kind === 'answer')) {
             await recheck();
-            send(host.updateConversation(owner, id, kind, body));
+            send(host.updateConversation(owner, id, kind, body, token ? digest(token) : undefined));
             return;
           }
           if (!post && kind === 'ci') {
@@ -477,7 +498,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const shellRequest = async () => {
           const task = host.read(owner, id);
           const grant = host.authorize(task);
-          requireCode(token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
+          requireCode(task.accessMode !== 'read' && token && grant.interactive && grant.shell, 'Terminal unavailable', 403);
           const repo = host.repository(task);
           if (!(repo instanceof Repository)) {
             requireCode(
@@ -570,9 +591,18 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const dispatch = async () => {
         if (isSpeechRoute(path)) return speechRequest();
         if (post) await recheck();
+        if (path === '/github/preferences') {
+          requireCode(!token, 'Manage GitHub access in GAIA integrations.', 403);
+          if (post) await verifyRepositories();
+          return send(host.githubSettings(owner, post ? body : undefined));
+        }
         const targets = grants.map((grant) => {
           const { id, name, branch, interactive, shell, local, agentDebug } = grant;
           return {
+            ...workspaceOptions(grant, grants, !!token),
+            githubRepository: grant.github?.repository,
+            githubAccess: grant.github?.access,
+            githubAccount: grant.github?.account === true || undefined,
             autoApproveTools: token && path === '/capabilities' ? host.sessionTools(grant) : undefined,
             id,
             name,
@@ -598,8 +628,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           ...(token && targets.some((t) => t.interactive)
             ? ['stage', 'unstage', 'stageHunk', 'unstageHunk', 'restore', 'recover', 'snapshot']
             : []),
-          ...(grants.some((g) => g.publish || (!token && g.github)) ? ['push'] : []),
-          ...(!token && grants.some((g) => g.github) ? ['draft'] : []),
+          ...new Set(grants.flatMap(g => g.publish ? ['push'] : githubActions(g, !!token))),
         ];
         const sendCapabilities = async () => {
           const models = host.models();
@@ -630,6 +659,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             routines: automation.available(owner),
             workflows: !!token && automation.available(owner),
             vt: !!token && targets.some((t) => t.interactive && t.shell),
+            customBranches: true,
             canCreate: true,
             canReview: true,
             projects: true,
@@ -688,7 +718,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 body,
                 !!token,
                 undefined,
-                { verifySession, deviceKey: token ? digest(token) : undefined, desktop },
+                { verifySession, verifyRepositories, deviceKey: token ? digest(token) : undefined, desktop },
               ),
             );
             return;
@@ -766,9 +796,24 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             send({ targets });
             return;
           }
+          const branchPath = /^\/targets\/([^/]+)\/branches$/.exec(path);
+          if (!post && branchPath) {
+            requireCode(token, 'Pairing required', 403);
+            let target: string;
+            try {
+              target = decodeURIComponent(branchPath[1]);
+            } catch {
+              throw new CodeError(400, 'Invalid target');
+            }
+            const result = await host.branches(owner, field(target, 80));
+            await recheck();
+            send(result);
+            return;
+          }
           if (!post && path === '/repositories/status') {
             requireCode(token, 'Pairing required', 403);
-            const status = await host.inspectLocal(owner, field(req.query.target, 80));
+            const status = await host.inspectLocal(owner, field(req.query.target, 80),
+              req.query.baseBranch === undefined ? undefined : field(req.query.baseBranch, 128));
             await recheck();
             send(status);
             return;

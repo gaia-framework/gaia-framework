@@ -91,6 +91,83 @@ final class AgentIPC: NSObject, NSXPCListenerDelegate, AgentStatus {
     }
 }
 
+/// Probe only the bundled helper. Legacy binaries must not silently ignore
+/// a requested scope or fall back to a general-purpose device connection.
+struct CodeAgentFeatures: Decodable {
+    let version: Int
+    let signedCodeWorkspace: Bool
+    let requireCodeOnly: Bool
+    let registerCodeFolders: Bool?
+    let registerCodeRepository: Bool?
+    let allowCodeSystemAccess: Bool?
+    let allowCodeBranches: Bool?
+
+    static func probe(_ executable: URL) -> Self? {
+        let task = Process()
+        let pipe = Pipe()
+        task.executableURL = executable
+        task.arguments = ["--capabilities-json"]
+        task.environment = ["HOME": NSHomeDirectory(), "PATH": _PATH_DEFPATH]
+        task.currentDirectoryURL = executable.deletingLastPathComponent()
+        task.standardInput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        task.standardOutput = pipe
+        do { try task.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        guard task.terminationReason == .exit, task.terminationStatus == 0,
+              let features = try? JSONDecoder().decode(Self.self, from: data),
+              features.version == 1, features.signedCodeWorkspace, features.requireCodeOnly else { return nil }
+        return features
+    }
+
+    func supportsRegistration(_ grant: CodeGrant) -> Bool {
+        version == 1 && signedCodeWorkspace && requireCodeOnly
+            && registerCodeFolders == true && registerCodeRepository == true
+            && grant.details.githubRepository != nil && grant.details.check != nil && grant.details.image != nil
+    }
+
+    /// Consent covers this connection to one approved checkout. A saved
+    /// reconnect profile never inherits it, and no extra roots are added.
+    func registerRepository(_ grant: CodeGrant, on child: Process, savedConnection: Bool) -> Bool {
+        guard !savedConnection, supportsRegistration(grant), var flags = child.arguments,
+              flags.contains("--deny-gui"), !flags.contains("--deny-write"), !flags.contains("--deny-shell"),
+              child.currentDirectoryURL?.path == grant.details.repository,
+              let index = flags.firstIndex(of: "--code-config"),
+              flags.indices.contains(index + 1), flags[index + 1] == grant.config.path else { return false }
+        if !flags.contains("--require-code-only") { flags.append("--require-code-only") }
+        flags.append("--register-code-folders")
+        child.arguments = flags
+        return true
+    }
+
+    /// This only expands the starting refs for already approved repositories.
+    /// Preserve GUI and shell restrictions, including for folder connections.
+    func enableCodeBranches(_ child: Process, persistent: Bool) -> Bool {
+        guard !persistent, version == 1, signedCodeWorkspace, requireCodeOnly, allowCodeBranches == true,
+              var flags = child.arguments, flags.contains("--deny-gui"), !flags.contains("--deny-write"),
+              let index = flags.firstIndex(of: "--code-config"), flags.indices.contains(index + 1),
+              !flags[index + 1].isEmpty else { return false }
+        if !flags.contains("--require-code-only") { flags.append("--require-code-only") }
+        flags.append("--allow-code-branches")
+        child.arguments = flags
+        return true
+    }
+
+    /// Called on the new child process only, after the host's explicit warning.
+    /// Reconnect profiles and general device connections cannot inherit this flag.
+    func enableSystemAccess(_ child: Process, persistent: Bool) -> Bool {
+        guard !persistent, version == 1, signedCodeWorkspace, requireCodeOnly, allowCodeSystemAccess == true,
+              var flags = child.arguments, flags.contains("--code-config"), flags.contains("--deny-gui"),
+              !flags.contains("--deny-write") else { return false }
+        flags.removeAll { $0 == "--deny-shell" }
+        if !flags.contains("--require-code-only") { flags.append("--require-code-only") }
+        flags.append("--allow-code-system-access")
+        child.arguments = flags
+        return true
+    }
+}
+
 struct DeviceConfiguration {
     private static let apiVersion = "v1"
     static let apiPath = "/api/\(apiVersion)"

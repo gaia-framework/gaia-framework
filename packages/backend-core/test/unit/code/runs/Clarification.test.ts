@@ -1,4 +1,4 @@
-import { startActivity } from '../../../../src/modules/code/domain/Activity.js';
+import { finishActivity, startActivity } from '../../../../src/modules/code/domain/Activity.js';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { workspaceGroup } from '../../../../src/infrastructure/code/workspace/WorkspaceQuestion.js';
@@ -29,6 +29,10 @@ describe('Managed Code session — Clarification', function () {
     row.question = { id: 'one', text: 'Format?', options: ['Long', 'Short'] };
     const host = conversationHost();
     try {
+      const activity = startActivity('completed-attempt');
+      finishActivity(activity, 'completed');
+      row.history[0].activity = activity;
+      host.journal.save(row);
       const skip = (questionId: string, extra = {}) =>
         host.updateConversation('alice', row.id, 'answer', { questionId, skip: true, ...extra });
       assert.throws(() => skip('stale'));
@@ -43,6 +47,12 @@ describe('Managed Code session — Clarification', function () {
       assert.equal(task.state, 'review');
       assert.equal(task.history.length, 1);
       assert.deepEqual(task.history[0].clarifications, [{ question: 'Format?' }]);
+      const saved = task.history[0].activity!;
+      assert.equal(saved.finishedAt, activity.finishedAt);
+      assert.equal(saved.status, 'completed');
+      assert.equal(saved.entries.length, 1);
+      assert.equal(saved.entries[0].id, 'clarification:0');
+      assert.equal(saved.entries[0].text, 'Question skipped');
     } finally {
       host.journal.close();
     }
@@ -107,6 +117,12 @@ describe('Managed Code session — Clarification', function () {
       assert.equal(row.state, 'running');
       assert.equal(row.history.length, 1);
       assert.equal(row.history[0].clarifications?.[0].answer, 'Central');
+      await tool('progress', '', 'run', 'Reading the regional calendar.');
+      const entries = host.read('alice', row.id).history[0].activity!.entries;
+      assert.deepEqual(entries.map((entry) => entry.kind), ['progress', 'clarification', 'progress']);
+      assert.equal(entries[1].id, 'clarification:0');
+      assert.equal(entries[1].text, 'Question answered');
+      assert.ok(entries[0].at <= entries[1].at && entries[1].at <= entries[2].at);
       await tool('ask', '["One","Two"]', 'run', 'Which format?');
       assert.equal(host.read('alice', row.id).question?.text, 'Which format?');
       assert.notEqual(host.read('alice', row.id).question?.id, question.id);
@@ -117,6 +133,7 @@ describe('Managed Code session — Clarification', function () {
         answer: 'One',
       });
       await tool('pollAnswer');
+      assert.equal(host.read('alice', row.id).history[0].activity!.entries.at(-1)?.id, 'clarification:1');
 
       // Repeated suggestions must not produce duplicate buttons or fail the run.
       await tool('ask', '["A","A"]');
@@ -129,6 +146,7 @@ describe('Managed Code session — Clarification', function () {
 
   it('accepts one complete ordered group and ignores replays, partial replies and unknown IDs', async () => {
     const { host, tool, job } = groupFixture();
+    row.history[0].activity = startActivity('attempt');
     try {
       const content = JSON.stringify(prompts);
       job.side = true;
@@ -168,6 +186,10 @@ describe('Managed Code session — Clarification', function () {
       submit({ answers });
       assert.throws(() => submit({ answers }));
       assert.equal(host.read('alice', row.id).history[0].clarifications?.length, 3);
+      const entries = host.read('alice', row.id).history[0].activity!.entries;
+      assert.deepEqual(entries.map((entry) => entry.id), ['clarification:0', 'clarification:1', 'clarification:2']);
+      assert.equal(new Set(entries.map((entry) => entry.at)).size, 1);
+      assert.equal(entries[1].text, 'Question skipped');
       assert.deepEqual(await tool('pollAnswer'), {
         status: 'answered',
         answers: [

@@ -12,6 +12,59 @@ When two titles start the same way, check the short branch or task reference und
 
 If you have an unsent draft, cancel the switch to keep writing or confirm that you want to discard it. Switching tasks leaves the other task running.
 
+## Coordinate repositories
+
+Name the other approved targets or an approved local Git root in the main conversation. Ask for branch names, checks and a draft per repository as needed. Expand **Related repositories** to see progress. Each checkout has its own task, review and GitHub state. Open the task to see the linked PR and its checks. Stopping the lead leaves existing tasks running. See [repository groups and folder permissions](../../../docs/docs/using-gaia/gaia-code/server.md#approve-a-folder-of-repositories).
+
+## Where the task runs
+
+Choose an approved repository. **Runs on** shows its host. With **Managed Docker**, GAIA manages a separate checkout and runs commands in the configured container. **Local Agent** shows the name of the approved computer that hosts the checkout. The repository grant determines which host is available. You can review the same task from a different device.
+
+Open **…** next to the repository to set an optional **Task branch**. Leave it blank for `gaia/<session ID>`, or ask for a name like `feature/calendar` in the first message. The **Base** identifies where the task starts. Follow-ups keep the task branch. For a Local Agent, review the host’s base commit before approving the new worktree. See [branch naming and manual publishing](../../../docs/docs/using-gaia/gaia-code/workspace.md#commit-and-publish-a-task-branch).
+
+### Scope a task
+
+Open **…** next to the repository and search **Starting branch** for a branch on the selected host. Choose **Done** to apply it. The source checkout stays on its original branch. The host can restrict this list to the configured default. If you change the selection for a Local Agent, wait for GAIA to inspect the new base. Choose read-only access to inspect code or workspace access to edit. **Full access** needs an eligible paired host and typed confirmation. Commands on a local computer can access files and credentials outside this checkout.
+
+Leave the approved group available or choose **Only this repository**, then add up to 15 other targets. Ask in chat for the changes on each repository. Inspect the repository count in the reply to see branches, progress, files and PR links. Each target keeps its own checks and approvals. Search for a specific task when delegated work is grouped under its parent.
+
+**Manage GitHub connection** opens **Integrations → GitHub** in GAIA Assistant. The link uses the configured Assistant origin. If it is missing, open the integration in Assistant directly. Save a default and any per-repository override there for [account-backed targets](../../../docs/docs/using-gaia/gaia-code/server.md#use-the-owners-github-connection). The workbench never needs your GitHub token.
+
+For an unpublished checkout, ask for a [preview of approved base updates](../../../docs/docs/using-gaia/gaia-code/server.md#synchronize-an-unpublished-checkout). Pull is fast-forward only. Use rebase for diverged commits that need GitHub publication. A separate clean paired task can [inspect open issues and import an eligible PR](../../../docs/docs/using-gaia/gaia-code/server.md#inspect-issues-and-import-a-pull-request). Imported text changes stay on the task branch.
+
+## Follow a question
+
+Expand **Working for** during a run or **Worked for** afterward. A submitted answer or skip appears at the time you sent it, between the surrounding updates and tool calls. A group submitted together shares a timestamp and keeps the question order. Collapse the activity to focus on the final response.
+
+## Review changes and checks
+
+Open **View diff** to inspect the files or **View checks** to see the command, revision and output. The managed host uses the repository’s configured `test` command. A Local Agent uses the check approved on that device. One check can run an entire test suite. GitHub reports its own checks after a push.
+
+**Completed** means the agent finished its turn. A declined tool request or a policy requiring approval can leave the revision without check results. Editing or restoring files can also invalidate earlier results. Use **Run checks** when the task is ready. Save or discard unsaved edits first.
+
+For a Local Agent task, **Checking for local changes…** means GAIA is comparing the files in the task checkout with the saved revision. This leaves the files untouched. If **Files changed** appears, inspect the changes and rerun checks. **Working folder** (or **Folder** on narrow screens) shows the path on the host computer.
+
+Review the changes before committing. The confirmation applies to the whole reviewed change. **Add note** and **Rerun checks** appear directly when those are the available actions. Open **More** for additional actions such as **Commit** or **Restore**. You can also rerun checks from the Checks panel.
+
+### Publish a reviewed commit
+
+**Add note** saves feedback on the revision inside GAIA. It does not publish a GitHub comment or start a follow-up.
+
+Ask in chat to commit, push or open drafts on the repositories you name if the operator enabled those actions. Each repository must pass its workspace checks. Open a linked PR from the reply or use the repository list to inspect each task. The review controls remain available for manual publication.
+
+On an unchanged push, ask about GitHub checks, workflow runs and failed jobs. A PR is optional. Operators can enable [workflow, release and review tools](../../../docs/docs/using-gaia/gaia-code/server.md#github-workflow-and-review-operations). Monitoring tracks one commit for up to 24 hours. Verify the current push before acting on a notification.
+
+**Commit** records the change on the task host. To send it to GitHub, the target needs a [configured destination and paired access](../../../docs/docs/using-gaia/gaia-code/server.md#optional-github-publication). A Local Agent must separately authorize that exact repository on its computer. Neither the model nor the web client needs a GitHub token.
+
+1. Choose **Push to GitHub**. Check the repository, task branch and commit SHA before confirming. A push can trigger repository workflows.
+2. Choose **Open draft PR** to propose the change against the configured base branch. Enter a title, confirm and inspect the returned draft on GitHub.
+3. Choose **Mark ready for review** when you want reviewers to see the change. Check hosted CI for the pushed commit.
+4. Stop here to leave the PR open. If direct merge is enabled and appropriate, check the PR on GitHub, choose **Merge pull request** and type the task branch to confirm. This updates the base branch. Review the [merge requirements and limits](../../../docs/docs/using-gaia/gaia-code/server.md#git-publication-safeguards) first.
+
+In a [follow-up](../../../docs/docs/using-gaia/gaia-code/workspace.md#ask-about-github-in-chat), ask about hosted CI or the linked draft. On repositories with [chat publication](../../../docs/docs/using-gaia/gaia-code/server.md#github-tools-in-task-chat) enabled, ask the agent to mark the PR ready or, in a separate turn, merge an already ready PR. The model selects the tool. The server binds the operation to the reviewed push and verifies the result. No additional click is needed. Keep these permissions disabled when every operation needs a manual approval.
+
+The manual controls require a separate confirmation for each action. If the reply is interrupted, refresh and compare the remote state before trying again. The [shared publication controls](../../../packages/code-preview-client/src/publication/GitHubReview.tsx) offer only the [next permitted action](../../../packages/code-preview-client/src/publication/nextPublication.ts) for the saved review.
+
 ## Attach a file
 
 Choose **+** in the composer or paste an image. Add instructions explaining what to inspect. Remove a file before sending with its **×** button. If you switch to a model that cannot use a selected file, choose a compatible model or remove that file. During a run, send attachments with a queued follow-up. Steering is text only.

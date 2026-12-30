@@ -1,9 +1,11 @@
-import { stagePatch, fileWindow, type FileWindow } from '@gaia-framework/action-executor-core/checkout';
+import { packReview } from './Grant.js';
+import { validTaskBranch, stagePatch, fileWindow, type FileWindow } from '@gaia-framework/action-executor-core/checkout';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
 import { guard, git, verify, canonical, type LocalGrant } from './Grant.js';
 import { debugLease } from './DebugLease.js';
+import { syncCheckout } from './CheckoutSync.js';
 import { runCheck, runtimeEnv } from './Sandbox.js';
 
 export function allowedPath(path: string) {
@@ -31,8 +33,11 @@ type Check = { name: string; output: string; status: 'passed' | 'failed' };
 export type Scope = {
   id: string;
   owner: string;
+  accessMode?: 'read' | 'workspace' | 'full';
   branch: string;
   expectedBase?: string;
+  branchName?: string;
+  baseBranch?: string;
   base?: string;
   commitSha?: string;
   review?: string;
@@ -52,10 +57,16 @@ export class Checkout {
     readonly grant: LocalGrant,
     readonly task: Scope,
     readonly ensure: () => Promise<void>,
+    private readonly allowBranches = false,
   ) {
+    if (task.baseBranch !== undefined && task.baseBranch !== grant.branch) {
+      guard(allowBranches && validTaskBranch(task.baseBranch, grant.branch));
+      this.grant = { ...grant, branch: task.baseBranch };
+    }
     this.root = join(grant.worktrees, task.id);
     this.index = join(grant.worktrees, randomUUID() + '.index');
-    this.branch = 'gaia/' + task.id;
+    this.branch = task.branchName ?? 'gaia/' + task.id;
+    guard(validTaskBranch(this.branch, this.grant.branch));
   }
 
   private git(args: string[]) {
@@ -71,7 +82,8 @@ export class Checkout {
     await verify(g.repository);
     await canonical(g.worktrees);
     if (create) {
-      guard(!this.task.base && this.task.branch === g.branch);
+      guard(!this.task.base && this.task.branch === (this.task.branchName ?? g.branch));
+      if (this.task.branchName) guard(this.task.baseBranch === g.branch);
       const base = (
         await git(g.repository, ['rev-parse', '--verify', 'refs/heads/' + g.branch + '^{commit}'])
       ).trim();
@@ -338,9 +350,30 @@ export class Checkout {
   async dispatch(op: string, args: any[], signal?: AbortSignal) {
     const t = this.task;
     try {
+      if (op === 'branches') {
+        guard(this.allowBranches && t.branch === this.grant.branch && !t.base);
+        await verify(this.grant.repository);
+        const output = await git(this.grant.repository,
+          ['for-each-ref', '--sort=refname', '--count=501', '--format=%(refname:strip=2)', '--', 'refs/heads/']);
+        const refs = output.split(/\r?\n/).filter(Boolean);
+        const names = refs.filter(name => validTaskBranch(name, this.grant.branch));
+        await this.ensure();
+        return { branches: names.slice(0, 499), truncated: refs.length > 500 || names.length > 499 };
+      }
       if (op === 'inspect') return await this.inspectRepository();
       const bound = await this.attach(op === 'clone');
-      if (op === 'clone') return bound;
+      if (op === 'clone') {
+        const destination = this.grant.githubRepository;
+        return destination && args[0] === destination ? { ...bound, exportAllowed: true } : bound;
+      }
+      if (op === 'nameBranch') {
+        const [branch] = args;
+        guard(!t.branchName && !t.commitSha && this.branch === 'gaia/' + t.id &&
+          typeof branch === 'string' && validTaskBranch(branch, this.grant.branch));
+        await this.ensure();
+        await this.git(['branch', '-m', '--', this.branch, branch]);
+        return branch;
+      }
       if (op === 'location') return { directory: this.root };
       if (op === 'last') return await this.compare(t.start!, t.end!, []);
       if (op === 'entries' && args[0]) return await this.browse(args[0]);
@@ -364,6 +397,17 @@ export class Checkout {
         return result;
       }
       guard(t.review === revision);
+      if (op === 'sync') {
+        guard(args.length === 1 && (t.accessMode === undefined || t.accessMode === 'workspace' || t.accessMode === 'full'));
+        return await syncCheckout(this, args[0], head, revision, allowedPath);
+      }
+      if (op === 'publicationPack') {
+        guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
+        guard(t.commitSha && valid(t.commitSha) && t.base && valid(t.base));
+        guard((await this.git(['rev-parse', 'HEAD^{tree}'])).trim() === revision);
+        await this.ensure();
+        return packReview(this.root, t.base, t.commitSha);
+      }
       if (op === 'debug') {
         guard(this.grant.debug === true);
         return await debugLease(

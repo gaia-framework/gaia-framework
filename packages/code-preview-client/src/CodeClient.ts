@@ -184,6 +184,7 @@ export interface CodeCapabilities {
   models?: string[];
   reasoningEfforts?: Record<string, string[]>;
   actions?: string[];
+  customBranches?: boolean;
   reviewScopes?: boolean;
   turnModels?: boolean;
   worktreeStatus?: boolean;
@@ -205,6 +206,12 @@ export interface CodeCapabilities {
   vt?: boolean;
   canReview: boolean;
   targets: Array<{
+    accessModes?: Array<'read' | 'workspace' | 'full'>;
+    baseBranches?: string[];
+    relatedTargetIds?: string[];
+    githubAccount?: boolean;
+    githubRepository?: string;
+    githubAccess?: string;
     id: string;
     name: string;
     host: string;
@@ -218,6 +225,9 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  accessMode?: 'read' | 'workspace' | 'full';
+  parentTaskId?: string;
+  baseBranch?: string;
   delegation?: DelegationMode;
   agentEdits?: boolean;
   agentWorkspace?: 'shared' | 'isolated';
@@ -270,6 +280,11 @@ export interface CodeActivityDetail {
   truncated: boolean;
 }
 
+export interface CodeClarification {
+  question: string;
+  answer?: string;
+}
+
 export interface CodeActivity {
   agents?: AgentActivity[];
   context?: ContextUsage;
@@ -278,7 +293,7 @@ export interface CodeActivity {
   finishedAt?: string;
   status: 'running' | 'completed' | 'failed' | 'stopped';
   entries: Array<{
-    kind: 'progress' | 'tool' | 'reasoning' | 'compaction';
+    kind: 'progress' | 'tool' | 'reasoning' | 'compaction' | 'clarification';
     id?: string;
     operation?: 'list' | 'read' | 'edit' | 'create' | 'diff' | 'check' | 'debug' | 'report' | 'verify';
     state?: 'running' | 'completed' | 'failed' | 'stopped';
@@ -302,7 +317,19 @@ export interface CodeSteeringNote {
   status: 'pending' | 'applied' | 'undelivered';
 }
 
+export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'host' | 'branch' | 'state' | 'version'> {
+  needsInput?: boolean;
+  changedFiles?: number;
+  paths?: string[];
+  checks?: string[];
+  pullRequest?: string;
+  pullRequestReady?: boolean;
+  mergedSha?: string;
+}
+
 export interface CodeSession extends CodeSummary {
+  githubMonitor?: { status: string; sha: string };
+  relatedTasks?: RelatedTask[];
   browserActivity?: import('./browser/SharedBrowser').BrowserActivity;
   routine?: Pick<CodeRoutine, 'id' | 'name' | 'kind' | 'revision'>;
   review?: CodeEvidence;
@@ -317,6 +344,9 @@ export interface CodeSession extends CodeSummary {
   initial?: CodeEvidence;
   destination?: string;
   github?: boolean;
+  githubActions?: string[];
+  pullRequestReady?: boolean;
+  mergedSha?: string;
   pullRequest?: string;
   commitSha?: string;
   commitRevision?: string;
@@ -332,7 +362,7 @@ export interface CodeSession extends CodeSummary {
     reasoningEffort?: string;
     prompt: string;
     summary?: string;
-    clarifications?: Array<{ question: string; answer?: string }>;
+    clarifications?: CodeClarification[];
   }>;
   checkpoints?: string[];
   comments?: Array<{ body: string; path?: string; line?: number; revision: string }>;
@@ -369,9 +399,17 @@ export type QuestionItem = {
 
 export type GroupAnswer = { id: string } & ({ answer: string } | { skip: true });
 
+type GithubLevel = 'read' | 'contribute' | 'maintain';
+type GithubPreferences = { level: GithubLevel; version: string; repositories: Record<string, GithubLevel>;
+  choices: { name: string; repository: string; maximum: GithubLevel; host: string }[] };
+
 export class CodeClient {
   readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
   constructor(private readonly transport: Transport) {}
+
+  githubPreferences(update?: Omit<GithubPreferences, 'choices'>) {
+    return this.read<GithubPreferences>('/code/github/preferences', update);
+  }
 
   async capabilities(
     options?: RequestOptions,
@@ -441,9 +479,16 @@ export class CodeClient {
     return page;
   }
 
-  inspectLocal(target: string) {
+  startingBranches(target: string) {
+    return this.read<{ branches: string[]; defaultBranch: string; truncated: boolean }>(
+      '/code/targets/' + encodeURIComponent(target) + '/branches',
+    );
+  }
+
+  inspectLocal(target: string, baseBranch?: string) {
     return this.read<{ base: string; changed: number; paths: string[]; check: boolean }>(
-      '/code/repositories/status?target=' + encodeURIComponent(target),
+      '/code/repositories/status?target=' + encodeURIComponent(target) +
+        (baseBranch ? '&baseBranch=' + encodeURIComponent(baseBranch) : ''),
     );
   }
 
@@ -460,6 +505,10 @@ export class CodeClient {
       requestId: string;
       targetId: string;
       expectedBase?: string;
+      branchName?: string;
+      baseBranch?: string;
+      accessMode?: CodeSummary['accessMode'];
+      additionalTargetIds?: string[];
       allowDebug?: boolean;
       permissions?: CodeSummary['permissions'];
       prompt: string;
@@ -481,6 +530,7 @@ export class CodeClient {
   turn(
     id: string,
     input: {
+      githubHead?: string;
       attachmentIds?: string[];
       allowDebug?: boolean;
       permissions?: CodeSummary['permissions'];

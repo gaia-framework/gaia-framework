@@ -8,6 +8,7 @@ import {
   startLocalAgent,
   startLocalAgentService,
 } from "@gaia-framework/local-agent";
+import { isFolderCommand, runFolderCommand } from "./code/FolderCommand.js";
 
 function readArg(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -87,6 +88,7 @@ async function changeGrant(codeConfig: string | undefined) {
           branch: readArg("--branch") ?? "",
           debug: hasArg("--allow-debug"),
           check: readArg("--check"),
+          githubRepository: readArg("--github-repository"),
           image: readArg("--image"),
         },
   );
@@ -109,17 +111,29 @@ function canReconnect(codeConfig: string | undefined) {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (isFolderCommand(args)) {
+    await runFolderCommand(args);
+    return;
+  }
   if (hasArg("--capabilities-json")) {
-    console.log(JSON.stringify({ version: 1, signedCodeWorkspace: true, requireCodeOnly: true }));
+    console.log(JSON.stringify({ version: 1, signedCodeWorkspace: true, requireCodeOnly: true, registerCodeFolders: true, registerCodeRepository: true, allowCodeBranches: true, allowCodeSystemAccess: true }));
     return;
   }
   const codeConfig = codeConfiguration();
+  const allowCodeBranches = hasArg("--allow-code-branches");
+  if (allowCodeBranches && (!codeConfig || !hasArg("--require-code-only"))) throw new Error("Branch selection requires Code-only mode.");
+  const allowCodeSystemAccess = hasArg("--allow-code-system-access");
+  if (allowCodeSystemAccess && (!codeConfig || !hasArg("--require-code-only") || hasArg("--deny-shell") ||
+    process.env.LOCAL_AGENT_DENY_SHELL === "true")) throw new Error("Full access requires a Code-only session with commands enabled.");
+  const registerCodeFolders = hasArg("--register-code-folders");
+  if (registerCodeFolders && (!codeConfig || !hasArg("--require-code-only"))) throw new Error("Folder registration requires Code-only mode.");
   if (hasArg("--code-grant") || hasArg("--code-revoke")) {
     await changeGrant(codeConfig);
     return;
   }
   const autoSession = hasArg("--auto-session") || process.env.LOCAL_AGENT_AUTO_SESSION === "true";
-  const reconnectEnabled = canReconnect(codeConfig);
+  const reconnectEnabled = !allowCodeBranches && !allowCodeSystemAccess && canReconnect(codeConfig);
   const sessionId =
     readArg("--session-id") ??
     process.env.LOCAL_AGENT_SESSION_ID ??
@@ -137,6 +151,9 @@ async function main() {
   const deviceKind = readArg("--device-kind") ?? process.env.LOCAL_AGENT_DEVICE_KIND;
   const sharedOptions = {
     codeConfig,
+    registerCodeFolders,
+    allowCodeBranches,
+    allowCodeSystemAccess,
     backendApiUrl,
     backendWsUrl,
     rootDir,

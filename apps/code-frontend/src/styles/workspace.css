@@ -149,13 +149,6 @@
   color: var(--hint);
   font-size: 13px;
 }
-.studio .clarification {
-  margin: 12px 0;
-  border-inline-start: 2px solid var(--edge);
-  padding-inline-start: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .studio .context-progress {
   gap: 6px;
   margin-block: 10px;
@@ -292,7 +285,7 @@
   width: min(560px, 94vw);
 }
 .studio .approval::backdrop {
-  background: #0009;
+  background: rgb(0 0 0 / 42%);
 }
 .studio .approval .decision {
   width: 100%;
@@ -506,6 +499,18 @@
 .studio .report > button {
   justify-self: start;
 }
+.studio .check-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--edge);
+}
+.studio .check-actions button {
+  font-size: 13px;
+}
 .studio .report code {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -539,8 +544,64 @@
 .studio .report-heading [data-result='passed'] {
   color: var(--green);
 }
-.studio .summary {
+.studio .revision-card {
+  margin-block: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}
+.studio .revision-card > .gaia-github-review {
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--edge);
+  border-radius: 0;
+}
+.studio .revision-card > .gaia-github-review:last-child,
+.studio .revision-card > .gaia-github-review:last-child .gaia-pull-details:not([open]) > summary {
+  border-end-start-radius: 13px;
+  border-end-end-radius: 13px;
+}
+.studio .revision-card .summary {
   container-type: inline-size;
+  margin: 0;
+  border: 0;
+  border-radius: 13px;
+}
+.studio .revision-card .summary:not(:last-child) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.studio .review-actions {
+  display: flex;
+  margin: 0;
+  margin-inline-start: auto;
+  min-inline-size: 0;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 0;
+  padding: 0;
+}
+.studio .review-actions > button {
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.studio .review-actions .code-choice-panel {
+  width: min(176px, 100vw - 16px);
+  padding: 5px;
+}
+.studio .review-actions .code-choice-panel button {
+  display: flex;
+  min-height: 36px;
+  width: 100%;
+}
+@media (pointer: coarse) {
+  .studio .review-actions button,
+  .studio .check-actions button {
+    min-height: 44px;
+  }
 }
 .studio .summary button span {
   min-width: 0;

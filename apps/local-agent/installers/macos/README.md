@@ -16,7 +16,8 @@ bash installers/macos/package.sh dist/sea/gaia-local-agent 1.0.0 /tmp/Agent.pkg
 pkgutil --expand-full /tmp/Agent.pkg /tmp/Agent-inspection
 codesign --verify --deep --strict "/tmp/Agent-inspection/Payload/GAIA Local Agent.app"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" \
-  tray/macos/IPC/AgentIPC.swift tray/macos/Connection/CodeGrant.swift tray/macos/Connection/Reconnect.swift \
+  tray/macos/IPC/AgentIPC.swift tray/macos/Connection/CodeGrant.swift tray/macos/Connection/FolderGrant.swift \
+  tray/macos/Connection/Reconnect.swift \
   tray/macos/test/AgentTests.swift -o /tmp/AgentTests
 codesign -f -s - --identifier org.gaiaframework.LocalAgentProbe /tmp/AgentTests
 /tmp/AgentTests
@@ -121,7 +122,41 @@ and ad hoc launches remain available without the XPC service.
 
 For a disposable end-to-end smoke test, pass the absolute path of a locally
 built CLI and a throwaway Git repository with a `develop` commit to
-`/tmp/AgentTests`. It creates and revokes a grant under a temporary folder.
+`/tmp/AgentTests`. It copies the disposable repository into two temporary
+checkouts, exercises folder discovery and revocation, and verifies that
+the independent grant is unchanged. Use a small repository without secrets.
+
+## Grant several repositories on a Mac
+
+1. Disconnect, choose **Grant Code folder**, then select a dedicated
+   parent folder containing trusted repositories. Select a private
+   worktree folder outside that tree, accessible only to your account.
+2. Review the resolved paths and branches. Only repositories marked
+   **available** are added. Cancel if the list includes anything you
+   don't want to authorize. If the list changes, review it again.
+3. Choose **Show linking instructions** from the folder menu for the
+   exact `AGENT_CONFIG` and `FOLDER` paths. From the trusted Framework
+   checkout, preview the link using your server configuration, a short
+   lowercase group identifier, the owner ID, the enrolled device ID and
+   a display name. The administrator must have local access to the
+   configuration and grant files. Keep files and private keys off chat.
+
+   ```sh
+   node apps/code-frontend/tools/repository.ts link-folder \
+     "$CONFIG" "$GROUP" "$AGENT_CONFIG" "$FOLDER" "$OWNER_ID" "$DEVICE_ID" "$LABEL"
+   ```
+
+   Review each target, then repeat with `--apply`.
+4. Choose **Connect for Code** from the folder menu. Review the server,
+   repositories and worktrees. Access lasts for this connection. The
+   menu never grants the entire parent or saves folder credentials in
+   Keychain. The folder workflow leaves commands, debugger, desktop
+   control and GitHub export disabled. Use a separate individual grant
+   if a repository needs a pinned check or GitHub publication.
+5. For new clones, choose **Review new repositories** and repeat the link.
+   To remove access, disconnect and choose **Revoke folder grants**.
+   Run the same command with `unlink-folder` instead of `link-folder`
+   and review the preview before applying. Standalone grants are separate.
 
 ## Adopt a command-line grant
 

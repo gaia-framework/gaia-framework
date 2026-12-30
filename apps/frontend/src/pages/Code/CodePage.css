@@ -499,10 +499,15 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
 }
 @container (min-width: 720px) {
   .code-draft .code-target-fields:has(> :nth-child(2)) {
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .6rem;
   }
 }
+.code-draft .code-target-fields:has(.gaia-branch-options) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+}
+.code-target-fields > .gaia-branch-options { margin-top: 1.9rem; }
 .code-submit {
   justify-content: flex-end;
   flex-wrap: wrap;

@@ -38,6 +38,22 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
         },
       },
       schemas: {
+        GithubAccessLevel: { type: 'string', enum: ['read', 'contribute', 'maintain'] },
+        GithubPreferences: {
+          type: 'object', required: ['version', 'level', 'repositories'],
+          properties: {
+            version: { type: 'string', description: 'Value returned by the last read. Refresh if permissions changed.' },
+            level: { $ref: '#/components/schemas/GithubAccessLevel' },
+            repositories: { type: 'object', additionalProperties: { $ref: '#/components/schemas/GithubAccessLevel' } },
+            choices: {
+              type: 'array', readOnly: true,
+              items: { type: 'object', required: ['repository', 'name', 'host', 'maximum'], properties: {
+                repository: { type: 'string' }, name: { type: 'string' }, host: { type: 'string' },
+                maximum: { $ref: '#/components/schemas/GithubAccessLevel' },
+              } },
+            },
+          },
+        },
         ...taskSchemas,
         ...workspaceSchemas,
         PairedSessions: {
@@ -66,6 +82,10 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
             id: { type: 'string' },
             name: { type: 'string' },
             branch: { type: 'string' },
+            baseBranches: { type: 'array', items: { type: 'string' } },
+            accessModes: { type: 'array', items: { type: 'string', enum: ['read', 'workspace', 'full'] } },
+            githubRepository: { type: 'string' }, githubAccount: { type: 'boolean' },
+            relatedTargetIds: { type: 'array', items: { type: 'string' } },
             host: { type: 'string' },
             local: {
               type: 'boolean',
@@ -251,6 +271,7 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
             },
             canPair: { type: 'boolean' },
             vt: { type: 'boolean' },
+            customBranches: { type: 'boolean' },
             canCreate: { type: 'boolean' },
             canReview: { type: 'boolean' },
             projects: { type: 'boolean' },

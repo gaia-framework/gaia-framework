@@ -10,6 +10,8 @@ body {
   --bg: #161718;
   --side: #1d1e20;
   --box: #27282a;
+  --gaia-dialog-field: var(--box);
+  --gaia-dialog-border: color-mix(in srgb, var(--ink) 12%, var(--edge));
   --edge: #343537;
   --ink: #f1f1f2;
   --hint: #a5a8ad;
@@ -45,6 +47,7 @@ body {
     --side: Canvas;
     --box: Canvas;
     --edge: ButtonBorder;
+    --gaia-dialog-border: ButtonBorder;
     --ink: CanvasText;
     --hint: CanvasText;
     --green: CanvasText;

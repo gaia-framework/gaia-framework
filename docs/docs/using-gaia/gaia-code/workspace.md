@@ -6,9 +6,121 @@ title: Workspace operations
 
 # Workspace operations
 
-Start with [GAIA Code setup](./overview.md) to pair a client and run your first task.
+Follow [GAIA Code setup](./overview.md) to pair a client and run your first task. Available tools depend on the [server configuration](./server.md), repository grant, installed runtimes and current task state.
 
-Start with [a configured Code server](./server.md) and a paired client. Available tools depend on the repository grant, installed runtimes and current task state.
+## Commit and publish a task branch
+
+Both [repository hosts](./overview.md#where-tasks-run) start from the approved base commit. **Completed** means the agent finished its turn. Committing or pushing the task branch leaves the base branch unchanged.
+
+### Choose task access
+
+Select the repository and host first. Open the settings beside the repository to review available bases, permissions and other approved projects. Settings depend on the host and client.
+
+- **Read only** for exploring code or asking questions without editing files or running commands.
+- **Workspace** for work within the approved repositories using the configured tools and checks.
+- **Full access** only for a trusted task that needs system commands. On a Local Agent, commands run as the computer user and can access unrelated files and credentials. On Managed Docker, commands use the configured container. Review the warning before granting access. See [host requirements](./server.md#select-workspace-permissions-and-repositories).
+
+### Manage GitHub access
+
+On a repository linked to your GAIA account, choose **Manage GitHub connection**. This opens **Integrations → GitHub** in GAIA Assistant. You can also open `/integrations/github` directly in Assistant when the app has no link configured. The clients use the same account connection. If the repository shows **Managed by the server**, its operator manages the credential.
+
+Connect GitHub, open **GAIA Code access** and save your preferred default and repository overrides. Your [host’s access limit](./server.md#use-the-owners-github-connection) still applies. Never paste a GitHub token into a task.
+
+### Name the task branch
+
+Choose a repository. **Runs on** identifies the host. **Base** is the approved branch GAIA reads to create the checkout. **Task branch** is the new branch for your changes. It defaults to `gaia/<session ID>`.
+
+To start from an existing branch, open the workspace settings beside the repository. Open **Starting branch**, scroll through the list or search for a name such as `develop`, then select it. On the web, use the arrow keys and Enter to select a branch or Escape to dismiss the list. Check the base before sending. GAIA lists approved branches on the selected host. If a branch exists only on GitHub, make it available as a local branch on that host first. If only the default appears, check the [host's branch settings](./server.md#offer-starting-branches). Changing the starting point leaves your original checkout alone.
+
+You can name the branch in your first message. For example, “Use `fix/overnight-events`, keep events on their local start date and run the calendar tests.” To set the name directly, open **…** beside the repository or host, enter a **Task branch** and save. An explicit setting takes precedence. Follow-ups keep the branch, even on another device.
+
+Use 1–128 ASCII characters. Separate parts with slashes and begin each part with a letter or digit. The rest can contain letters, digits, periods, hyphens and underscores. Avoid empty parts, `..`, a final period, a `.lock` suffix and Windows device names. The base name, `HEAD`, `refs/…` and full Git object IDs are reserved. A task cannot take over an existing remote branch.
+
+### Work across repositories in one conversation
+
+Choose the initial repository, then name the other [approved repositories](./server.md#allow-one-chat-to-work-across-repositories) in your message. You can combine Managed Docker and Local Agent. For example, ask GAIA to update an API, change the desktop client in `C:\src\calendar\desktop` on `feature/desktop` and the mobile client on `feature/mobile`, run the checks and open a draft in each repository. Say which changes belong in each checkout.
+
+Use the target ID instead of a path if you prefer. A missing repository needs approval on its computer first. Select the starting branch for the first repository before sending. Each additional task starts from the base configured for its target. A Local Agent creates a separate worktree from the selected base and leaves uncommitted changes in the original checkout alone.
+
+Leave the approved group available or restrict this task to the primary repository and up to 15 selected additional targets. Choosing an available repository does not schedule work there. Name the repositories in your message and say whether to push, leave drafts open or stop after local checks.
+
+If your operator has enabled [automatic registration](./server.md#approve-a-folder-of-repositories), preview and approve the repositories on the host computer in the Local Agent tray. Connect with folder registration enabled, then pair GAIA Code. You can work on those repositories while connected. A folder grant alone does not authorize GitHub publication. A path in a message can only identify an approved repository.
+
+For a task that spans repositories, open **Repositories** in the results to see each host, branch, status and linked pull request. Search the list for a repository or branch in larger tasks. The links in the conversation still work after you close the list. Choose a repository to open its task, answer a question or inspect its diff and checks. Each task can have one linked PR. Use the repository name to distinguish identical PR numbers in different projects. Review manual actions in the task’s Git or review menu. Workspace checks and GitHub CI are independent. The model can open drafts only where the operator has enabled chat publication.
+
+Check each result before treating the work as finished. A task can still be running, waiting for an answer or blocked after another succeeds. Stopping the main task leaves already started tasks independent. Stop them in their own sessions if needed. [Linked tasks](#compare-work-across-two-repositories) also lets you compare two saved reviews.
+
+### Bring in base changes or review an existing PR
+
+On a clean, unpublished paired task, ask “Preview updates from the approved base.” Fetch checks the configured source branch. If it’s a local clone, update that branch on the computer first. Pull requires a fast-forward. For diverging commits that will go to GitHub, ask for a rebase preview and decide conflicts explicitly. A divergent merge stays local. Rerun checks after applying changes. See [synchronization limits](./server.md#synchronize-an-unpublished-checkout).
+
+A merged PR on the starting branch is fine. If your task and its base have both advanced, ask GAIA to preview a rebase before you publish. Neither host can push a task history that includes a new merge commit. This restriction is separate from merging a reviewed PR on GitHub.
+
+Ask “List the open issues” or “Show open PRs.” For a same-repository PR, start a clean paired task on its exact base and ask to preview the import. After checking the head and file list, request the import. GAIA copies supported text changes into the task checkout without modifying the original PR. See [import limits](./server.md#inspect-issues-and-import-a-pull-request).
+
+### Review and commit
+
+Use **Add note** to save feedback with the reviewed revision in GAIA. You can attach it to a file or line. Notes stay in GAIA. To request a change from the agent, send a follow-up in chat.
+
+1. In **Changes**, review the full diff. Resolve partial staging. **Commit** records the whole reviewed tree, including files hidden by display filters.
+2. Check the revision and results in **Checks**. GAIA requires a complete review with changes and at least one check, all passing on the current revision. The managed target supplies `test`. A Local Agent uses the check authorized on that computer. If the grant has no check, ask the operator to configure one. Rerun checks after edits.
+3. Select **Commit**, review the message and confirm. The commit stays on the task host. Publishing it is a separate decision.
+
+### Ask about GitHub in chat
+
+Ask in the main conversation on either host. Name the repositories when you want to include more than one. Choose the final action you want. Each repository needs the corresponding permission and passing checks for its current changes.
+
+| Ask GAIA | What happens |
+| --- | --- |
+| “Commit the API fix. Keep it local.” | GAIA records the reviewed changes on the task host. |
+| “Open a standard PR for each of these changes. Leave them open.” | With both chat draft and ready permissions, GAIA can open each PR and mark it ready for review. This may notify reviewers. |
+| “Push the desktop branch and stop there.” | GAIA commits if necessary and updates the approved remote branch. |
+| “Open a draft in each repository.” | GAIA commits and pushes where needed, then opens a draft against each approved base. |
+| “Did CI pass?” | GAIA reads GitHub checks and commit statuses for this task’s pushed commit. No reported checks means the result is unknown. |
+| “Is this PR still a draft?” | GAIA verifies the linked PR, including its repository, branches and commit IDs. |
+| “Mark this ready for review.” | With chat review enabled, GAIA verifies the draft, marks it ready on GitHub and confirms the new state. This can notify reviewers and start workflows. |
+| “Merge this PR if CI passed.” | In a later message on an already ready PR, GAIA can merge when the administrator allows chat merges and all merge requirements pass. |
+
+These are examples. Ask in your own words and language. The model chooses a tool from the conversation. A status question leaves the PR unchanged. A direct publication request can change GitHub without an additional click. Read the **server result** for confirmation. If the outcome is uncertain, check GitHub before retrying.
+
+[Chat publication](./server.md#github-tools-in-task-chat) is optional. Use the task’s review controls for permitted manual actions. A draft must become ready in a separate turn before the agent can merge it.
+
+After pushing, ask “Which GitHub workflows ran for this commit?” or “Watch the checks and notify me when they finish.” Neither requires a PR. If [GitHub automation](./server.md#github-workflow-and-review-operations) is available, you can also ask about a failed job, request a rerun, inspect review comments or request a release. Monitoring follows one push for up to 24 hours. It does not follow newer commits. Review any approval request carefully, especially for deployments and published releases.
+
+Workspace checks test the checkout on the selected host. GitHub checks run separately, according to the repository’s GitHub configuration. Opening a draft can have different effects from marking it ready. A green workspace result tells you nothing about whether a hosted workflow ran. If a branch moved, check the current revision before proceeding.
+
+### Publish to GitHub from either host
+
+Publication is optional. An existing `origin` gives GAIA no permission to push. An administrator must [configure a destination](./server.md#optional-github-publication) and enable paired access for standalone clients. A Local Agent also requires the same repository in its device grant.
+
+1. In an authorized client, select the reviewed task. Verify the GitHub repository, task branch and full commit ID. Choose **Push to GitHub** and confirm. This can start repository workflows.
+2. For a pull request, confirm the base branch, choose **Open draft PR**, enter a title and confirm. Check the returned GitHub URL. You can stop at the draft.
+3. Choose **Mark ready for review** when you want reviewers to see the change. [Refresh GitHub checks](./server.md#github-checks) for the pushed commit. Workspace checks and GitHub checks are separate.
+4. Merge on GitHub according to your review process, or use **Merge pull request** if your administrator enabled it. Inspect the PR, base, head, reviews and checks. Type the full task branch to confirm. Only this last step changes the base. [Direct merge has limits](./server.md#git-publication-safeguards), including a possible race with other changes to the base.
+
+If a control is unavailable, check the pairing policy, grant, recorded results and current commit. After an interrupted request or a changed remote, [verify the remote state](./server.md#recovering-interrupted-publication) before trying again.
+
+### Push manually from the Local Agent computer
+
+In the web workbench, select **Working folder** below the result (**Folder** on narrow screens) to request the path to this task’s Git worktree on the named Local Agent computer. GAIA requests the path only when you open it. Choose **Copy worktree path** and open the directory in an editor or terminal on that computer. A phone or another computer cannot open the directory through this control.
+
+Use this folder to inspect the task branch or publish outside GAIA with your own Git client and GitHub credentials. While the review is open, GAIA periodically compares the checkout with the saved revision. **Checking for local changes…** is a read-only comparison. It does not rerun tests or request GitHub CI. If **Files changed** appears, review the edits and rerun workspace checks. If the Local Agent is offline, reconnect it so GAIA can verify the checkout again.
+
+Check the worktree, branch, latest commit and push destination. Keep remote URLs private.
+
+```sh
+git status --short --branch
+git log -1 --oneline
+git remote get-url --push origin
+```
+
+Confirm that the branch and commit match the task, the working tree is clean and the remote points to the intended GitHub repository. Replace both placeholders below with the full reviewed commit SHA and the exact task branch. Use the correct remote name if yours differs.
+
+```sh
+git push origin "<reviewed-commit-sha>:refs/heads/<task-branch>"
+```
+
+Verify the branch on GitHub and open a pull request there if needed. If the push is rejected, check your access and the current remote branch before trying again. Avoid force pushes. A manual push does not create a GAIA publication receipt.
 
 ## Review individual hunks
 

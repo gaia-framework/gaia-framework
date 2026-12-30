@@ -8,11 +8,12 @@ type PopoverProps = {
   children: ReactNode;
   disabled: boolean;
   enabled?: boolean;
+  dropdown?: boolean;
   onOpenChange?: (open: boolean) => void;
 };
 
 // Native popovers escape the scrolling composer while staying inside a modal's focus scope.
-export function TurnPopover({ label, trigger, disabled, enabled, children, onOpenChange }: Readonly<PopoverProps>) {
+export function TurnPopover({ label, trigger, disabled, enabled, children, onOpenChange, dropdown }: Readonly<PopoverProps>) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
@@ -31,10 +32,26 @@ export function TurnPopover({ label, trigger, disabled, enabled, children, onOpe
       if (!anchor || !popup) return;
       const box = anchor.getBoundingClientRect();
       const margin = 8;
-      const left = Math.max(margin, Math.min(box.left, window.innerWidth - popup.offsetWidth - margin));
+      const viewport = window.visualViewport;
+      const x = viewport?.offsetLeft ?? 0;
+      const y = viewport?.offsetTop ?? 0;
+      const width = viewport?.width ?? window.innerWidth;
+      const height = viewport?.height ?? window.innerHeight;
+      if (dropdown) popup.style.setProperty('--dropdown-width', Math.min(box.width, width - margin * 2) + 'px');
+      const left = Math.max(x + margin, Math.min(box.left, x + width - popup.offsetWidth - margin));
+      const roomAbove = box.top - y - margin * 2;
+      const roomBelow = y + height - box.bottom - margin * 2;
+      if (dropdown) {
+        // Keep tall lists out of layout, even when the soft keyboard reduces the viewport.
+        const space = Math.max(roomAbove, roomBelow);
+        const room = space >= 180 ? space : height - 2 * margin;
+        popup.style.setProperty('--dropdown-room', Math.min(room, height - 2 * margin) + 'px');
+      }
       const above = box.top - popup.offsetHeight - margin;
-      const below = window.innerHeight - popup.offsetHeight - margin;
-      const top = above >= margin ? above : Math.max(margin, Math.min(box.bottom + margin, below));
+      const below = box.bottom + margin;
+      const preferAbove = dropdown ? roomAbove > roomBelow : roomAbove >= popup.offsetHeight;
+      const top = Math.max(y + margin, Math.min(preferAbove ? above : below,
+        y + height - popup.offsetHeight - margin));
       popup.style.left = left + 'px';
       popup.style.top = top + 'px';
     }
@@ -42,14 +59,18 @@ export function TurnPopover({ label, trigger, disabled, enabled, children, onOpe
     const observer = new ResizeObserver(place);
     observer.observe(popup);
     observer.observe(anchor);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
       observer.disconnect();
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open, disabled]);
+  }, [open, disabled, dropdown]);
 
   return (
     <>

@@ -18,6 +18,10 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 | --- | --- |
 | Install a client and pair it | [Choose a client](#choose-a-client) and [run your first task](#run-your-first-task) |
 | Approve repositories and control access | [Server configuration](./server.md) |
+| Work across several repositories | [Approve a local folder](./server.md#approve-a-folder-of-repositories), [configure a group](./server.md#allow-one-chat-to-work-across-repositories) and [coordinate tasks in chat](./workspace.md#work-across-repositories-in-one-conversation) |
+| Choose where a task runs | [Repository hosts](#where-tasks-run) |
+| Name a branch, push changes or open a pull request | [Commit and publish a task branch](./workspace.md#commit-and-publish-a-task-branch) |
+| Enable GitHub for a managed checkout or a Local Agent | [Configure GitHub publication](./server.md#optional-github-publication) |
 | Inspect a checkout, run checks or debug a task | [Workspace operations](./workspace.md) |
 | Delegate work by voice | [Voice calls and speech](./speech.md) |
 | Connect an existing browser tab | [Connect Chrome](./chrome.md) |
@@ -87,22 +91,33 @@ Assistant or paired client
 
 The owner checks the user, task and repository grant before dispatching work. The model requests operations through GAIA tools. The server validates each operation and records its result. Clients read an authorized snapshot and monitor changes. After reconnecting they can retrieve the latest state without replaying writes.
 
-| Mode | Where work happens | When to use it |
+In a [distributed deployment](./server.md#distributed-apis-and-runs-workers), one active owner serves the Code routes. Runs workers use an authenticated channel. Route Code requests to that owner and keep its writable journal private.
+
+## Where tasks run
+
+Choose a repository and check **Runs on** and the base branch before sending a task. Each approved repository entry has one host. If your administrator configured the same project on two hosts, select the entry for the one you want. To change hosts, start a new task. Opening an existing task on a phone or another computer keeps its original checkout.
+
+| Runs on | Where the checkout lives | How to publish |
 | --- | --- | --- |
-| Managed checkout | The owner creates a separate checkout. Commands and checks run in disposable containers. | The server has access to the approved source and a test image. Save lasting edits through the editor. |
-| [Paired Local Agent](./server.md#work-on-a-repository-through-a-paired-local-agent) | An enrolled host uses its repository grant, approved root and private worktree directory. | Source lives on a developer or build machine. Check the expected base first. |
-| [Distributed GAIA](./server.md#distributed-apis-and-runs-workers) | One active owner serves the Code routes. Runs workers use an authenticated channel. | API and Runs processes are separate. Route Code requests to the active owner. Never share a writable journal between owners. |
+| [**Managed Docker**](./server.md#enable-a-managed-checkout) | GAIA maintains an isolated checkout on the server. Commands and checks run in disposable Docker containers. Save lasting changes through the editor. | Commit on the server. The administrator can enable GitHub for the target. |
+| [**Local Agent · Computer name**](./server.md#work-on-a-repository-through-a-paired-local-agent) | The approved computer creates a linked Git worktree. Check the base revision first. The original folder keeps your uncommitted edits. | Commit on the computer. GitHub publication through GAIA requires matching approval on that computer and the backend. You can also use Git there yourself. |
+
+For example, **Local Agent · Studio PC** identifies the computer hosting the worktree, even when you send the task from an iPhone. The Local Agent can also run its approved check in Docker.
+
+On either host, leave **Task branch** blank for `gaia/<session ID>` or enter a new name such as `feature/calendar`. A commit stays on the task host. To work across projects, [choose additional repositories](./workspace.md#work-across-repositories-in-one-conversation) and describe each change in the same message. Each checkout retains its own permissions, checks and pull request.
+
+For account-backed repositories, manage [GitHub access in Assistant](./server.md#use-the-owners-github-connection). Ask in chat to publish only the changes you want, or [review each operation manually](./workspace.md#commit-and-publish-a-task-branch). Direct merge requires additional permission and a separate decision.
 
 ## Work with the agent
 
 - **Guide a running task.** Use **Steer** for a correction in the active attempt or **Queue** for a follow-up. Review questions individually and submit the group together. Stop cancels the active attempt and drops its queued follow-up.
-- **Choose permissions.** Session auto-approval covers eligible operations. Mandatory approvals still apply. Debugging requires an approved runtime and session permission.
-- **Delegate.** Under **Agent options**, choose independent **Subagents** or a coordinated **Agent team**. Share a workspace for related edits, choose separate worktrees to review proposals before applying them, or choose advice only for analysis. Inspect assignments, visible messages and individual context usage in **Agents**. The lead handles checks and publication. Teams require enabled subagents and `AGENT_TEAMS_ENABLED=true`.
+- **Choose permissions.** Start with [Read only or Workspace](./workspace.md#choose-task-access). Full access on a local host can reach files and credentials outside the checkout. Session auto-approval covers eligible operations. Mandatory approvals still apply. Debugging requires an approved runtime and session permission.
+- **Delegate.** Under **Agent options**, choose independent **Subagents** or a coordinated **Agent team**. Share a workspace for related edits, choose separate worktrees to review proposals before applying them, or choose advice only for analysis. Inspect assignments, visible messages and individual context usage in **Agents**. The lead handles checks. You approve each publication step. Teams require enabled subagents and `AGENT_TEAMS_ENABLED=true`.
 - **Attach media.** Use **+** or paste an image. Choose a model that accepts the selected format. The server stages chunks, stores accepted files as Media and restores them in history. Configure `BLOB_STORAGE_ENABLED=true` with a filesystem or Azure Blob store. A prompt attachment stays outside the checkout.
 - **Call the agent.** Enable [speech and voice](./speech.md). Select separate coding, calling and read-aloud settings. Start a call in a task or select a target first. Say **Code task** followed by the instruction. Check the transcript and receipt. Hanging up leaves accepted work running.
 - **Inspect and test.** Use Files, Changes, Terminal and available debugger tools. Compare revisions, review individual hunks and check linked tasks across repositories. Side conversations keep discussion separate from coding instructions.
 - **Automate repeatable work.** Configure [approved routines](./server.md#approved-routines), saved checks, watchers or linked workflows. Limit each grant to reviewed repositories, users and commands.
-- **Publish deliberately.** Configure [GitHub access](./server.md#optional-github-drafts) only when needed. Inspect the diff and current checks in Assistant before approving publication. Reconcile uncertain pushes and pull requests before retrying.
+- **Publish deliberately.** Configure [GitHub access](./server.md#optional-github-publication) only when needed. Inspect the diff, destination and current checks before approving each step. Reconcile uncertain pushes and pull requests before retrying.
 
 ## Test in a browser
 

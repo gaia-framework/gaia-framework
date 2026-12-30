@@ -59,6 +59,23 @@ function command(
   });
 }
 
+/** Explicit system access only. Do not forward agent session tokens in the environment. */
+export function systemCommand(cwd: string, input: unknown, signal?: AbortSignal) {
+  guard(typeof input === 'string' && input.trim().length > 0 && input.length <= 8192 && !input.includes('\0'));
+  const win = process.platform === 'win32';
+  const program = win ? process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' : '/bin/sh';
+  const args = win ? ['-NoProfile', '-NonInteractive', '-Command', input] : ['-c', input];
+  return new Promise<{ exitCode: number; output: string }>((resolve, reject) => {
+    const child = execFile(program, args, {
+      cwd, signal, env: runtimeEnv(program), windowsHide: true, timeout: 60000, maxBuffer: 262144, encoding: 'utf8',
+    }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') return reject(new Error('Command interrupted or unavailable.'));
+      resolve({ exitCode: Number(error?.code ?? 0), output: (stdout + stderr).slice(-16000) });
+    });
+    child.stdin?.end();
+  });
+}
+
 export async function runCheck(
   grant: LocalGrant,
   root: string,

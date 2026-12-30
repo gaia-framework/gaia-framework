@@ -1,33 +1,13 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { randomUUID as leaseId } from 'node:crypto';
+import { systemCommand } from './Sandbox.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { readFile, open, unlink, appendFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, appendFile, writeFile, rename } from 'node:fs/promises';
 import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/action-executor-core';
 import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { guard, settings, within } from './Grant.js';
+import type { FolderConnection } from './FolderConnection.js';
 import { Checkout } from './Checkout.js';
-
-async function acquire(lock: string, signal?: AbortSignal) {
-  const end = Date.now() + 12000;
-  for (;;) {
-    signal?.throwIfAborted();
-    try {
-      return await open(lock, 'wx', 0o600);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || Date.now() > end) throw e;
-    }
-    await delay(70, undefined, { signal });
-  }
-}
-
-async function withLease<T>(file: string, signal: AbortSignal | undefined, work: () => Promise<T>) {
-  const lease = await acquire(file, signal);
-  try {
-    return await work();
-  } finally {
-    await lease.close();
-    await unlink(file);
-  }
-}
+import { withLease } from './Lease.js';
 
 // A restarted helper must reject the same signed packet even after the in-memory cache is lost.
 // The per-grant exclusive lease protects replacement of this small expiry journal.
@@ -49,6 +29,7 @@ async function consumeNonce(file: string, id: string, expires: number) {
 
 const readOnly = new Set([
   'inspect',
+  'branches',
   'location',
   'entries',
   'file',
@@ -63,7 +44,8 @@ const readOnly = new Set([
   'last',
 ]);
 
-export function codeActions(path: string, permissions: ActionPermissions) {
+export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false) {
+  const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
   const used = new Map<string, number>();
   function acceptNonce(nonce: string, expires: number) {
     const now = Date.now();
@@ -98,11 +80,12 @@ export function codeActions(path: string, permissions: ActionPermissions) {
                 typeof mac === 'string' &&
                 /^[0-9a-f]{64}$/.test(mac),
             );
-            const { handle, revision, task, op, args, nonce, expires } = JSON.parse(body);
+            const { handle, revision, task, op, args, nonce, expires, registeredFolder } = JSON.parse(body);
             guard(typeof handle === 'string' && /^[a-zA-Z0-9][\w-]{0,62}$/.test(handle));
             const grant = (await settings(path)).grants[handle];
             guard(grant && grant.revision === revision);
-            const key = await readFile(grant.keyFile);
+            const key = registeredFolder === true ? folders?.signingKey(handle, grant) : await readFile(grant.keyFile);
+            guard(key);
             guard(
               key.length === 32 &&
                 timingSafeEqual(createHmac('sha256', key).update(body).digest(), Buffer.from(mac, 'hex')),
@@ -118,7 +101,15 @@ export function codeActions(path: string, permissions: ActionPermissions) {
             guard(
               [grant.repository, grant.worktrees].every((p) => roots.some((r) => r === '*' || within(r, p))),
             );
+            // The signed task may be narrower than the computer's connection permissions.
+            // A read-only session still needs its own isolated checkout for inspection.
+            guard(task.accessMode === undefined || task.accessMode === 'read' ||
+              task.accessMode === 'workspace' || task.accessMode === 'full');
+            guard(task.accessMode !== 'read' || op === 'clone' || readOnly.has(op));
             guard(readOnly.has(op) || permissions.write !== false);
+            if (op === 'systemCommand' || task.accessMode === 'full') {
+              guard(lease && task.accessMode === 'full' && (op === 'clone' || task.systemLease === lease));
+            }
             if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
             const ensure = async () => {
               ctx.env.abortSignal?.throwIfAborted();
@@ -145,7 +136,15 @@ export function codeActions(path: string, permissions: ActionPermissions) {
                 guard(expires >= Date.now());
                 await ensure();
                 await audit('started');
-                return new Checkout(grant, task, ensure).dispatch(op, args, signal);
+                const checkout = new Checkout(grant, task, ensure, allowBranches);
+                if (op === 'systemCommand') {
+                  await checkout.attach(false);
+                  await ensure();
+                  return systemCommand(checkout.root, args[0], signal);
+                }
+                const result = await checkout.dispatch(op, args, signal);
+                if (op === 'clone' && task.accessMode === 'full') return { ...Object(result), systemLease: lease };
+                return result;
               };
               const result = browsing ? await dispatch() : await withLease(lock, signal, dispatch);
               await ensure();

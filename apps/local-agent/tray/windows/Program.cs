@@ -20,6 +20,7 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\Gaia.LocalAgentPreview." + identity.User.Value, out var owner);
         if (!owner) return 3;
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.System);
         using var status = new LocalStatus();
         using var agent = new Supervisor(status);
         using var menu = new ContextMenuStrip();
@@ -57,7 +58,7 @@ internal static class Program
             var state = status.Current;
             if (shown == state) return;
             shown = state;
-            icon.Text = $"GAIA Local Agent · {StatusLabel(state)}";
+            icon.Text = agent.SystemAccess ? "GAIA Local Agent · Full access enabled" : $"GAIA Local Agent · {StatusLabel(state)}";
             if (state == State.CredentialsRequired)
                 icon.ShowBalloonTip(6000, "Reconnect GAIA Local Agent",
                     "Open the tray and choose Update device key to sign in again.", ToolTipIcon.Warning);
@@ -79,13 +80,30 @@ internal static class Program
                 try
                 {
                     var workspace = dialog.Config == "" ? null : Workspace.Load(dialog.Config);
-                    var description = workspace == null ? "File, shell and desktop controls are disabled." :
-                        $"Repository\n{workspace.Repository}\nBranch  {workspace.Branch}\nWorktrees\n{workspace.Worktrees}\n\n" +
-                        "Authorized Code sessions may read source and change worktrees. Source may reach your model. " +
-                        (workspace.Checks ? "The configured Docker check can run." : "Command execution is disabled.");
                     var identityNote = dialog.Device is { } legacy ? $"Reuse Assistant device {legacy}. No permissions transfer." :
                         "Do not share a device with a running Assistant.";
-                    if (!Confirm($"Connect to {server}?\n\n{description}\n\n{identityNote}")) continue;
+                    if (workspace != null)
+                    {
+                        using var review = new FolderConsentDialog(server, workspace, identityNote, Workspace.Probe());
+                        if (review.ShowDialog() != DialogResult.OK) continue;
+                        if (review.Register) workspace = workspace.WithRegistration();
+                        if (review.Branches) workspace = workspace.WithBranches();
+                        if (review.SystemAccess)
+                        {
+                            if (!SetupDialog.Confirm("Allow full access to this PC?",
+                                $"Only continue if you trust {server} and everyone with access to this device on that server.\n\n" +
+                                "Full-access sessions can run arbitrary commands as you, read or change any files you can access, " +
+                                "and use existing credentials including GitHub CLI logins, even if GitHub export is off.\n\n" +
+                                "This applies to this connection only. Disconnect in the tray to revoke it.",
+                                "Allow and connect")) continue;
+                            workspace = workspace.WithSystemAccess();
+                        }
+                    }
+                    else
+                    {
+                        if (!SetupDialog.Confirm("Connect for status only?", $"{server}\n\nFile, shell and desktop controls " +
+                            $"are disabled.\n\n{identityNote}", "Connect")) continue;
+                    }
                     endpoint = server;
                     agent.Stop();
                     agent.Start(server, dialog.Key, workspace, dialog.Device);
@@ -94,14 +112,14 @@ internal static class Program
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or Win32Exception or
                     ArgumentException or System.Text.Json.JsonException or UnauthorizedAccessException or InvalidDataException or FormatException)
                 {
-                    MessageBox.Show("Check that the bundled agent is current. For Code, select a single grant, install Git for Windows and use Docker Desktop for checks.",
+                    MessageBox.Show("Use a current Local Agent, Git for Windows and Docker Desktop for checks. Choose a file with one individual grant or approved folder repositories. Keep the two scopes in separate files.",
                         "Unable to connect", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
         };
         disconnect.Click += (_, _) =>
         {
-            if (status.Current is (State.Connected or State.Retrying) &&
+            if (!agent.SystemAccess && status.Current is (State.Connected or State.Retrying) &&
                 !Confirm("Disconnect Local Agent? Finish active local work first. Remote sessions will continue.")) return;
             agent.Stop();
         };
@@ -112,6 +130,7 @@ internal static class Program
             startup.Checked = startup.Enabled && Startup.Enabled();
             connect.Text = status.Current == State.CredentialsRequired ? "Update device key…" : "Connect device…";
             disconnect.Enabled = status.Current != State.Stopped;
+            disconnect.Text = agent.SystemAccess ? "Revoke full access and disconnect" : "Disconnect";
             connect.Enabled = status.Current is State.Stopped or State.CredentialsRequired or State.Failed;
             while (allow.DropDownItems.Count > 0) allow.DropDownItems[0].Dispose();
             foreach (var name in new[] { "GaiaCode", "GaiaDesktop.WinUI" })
@@ -139,8 +158,7 @@ internal static class Program
     };
 
     private static bool Confirm(string message)
-        => MessageBox.Show(message, "GAIA Local Agent Preview", MessageBoxButtons.YesNo,
-            MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        => SetupDialog.Confirm("GAIA Local Agent", message, "Continue");
 
     private static void Grant(LocalStatus status, int id)
     {

@@ -5,9 +5,10 @@ import { latestCodeDraft } from './conversation/codeDraft';
 import { Sessions } from './navigation/Sessions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, test, expect, vi } from 'vitest';
-import { CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
+import { CodeClient, watchLocalReview, type CodeActivity, type CodeCapabilities } from '@gaia-framework/code-preview-client';
 import {
   ApprovalCard,
+  GitHubReview,
   TaskRequests,
   ContextMeter,
   TurnActivity,
@@ -474,6 +475,71 @@ test('separates a measured context budget from estimates and hides unavailable c
   expect(screen.queryByRole('button')).toBeNull();
 });
 
+test('keeps replies between actions inside the run when a live turn finishes', () => {
+  const at = '2026-01-01T00:00:02Z';
+  const activity: CodeActivity = {
+    id: 'calendar',
+    startedAt: '2026-01-01T00:00:00Z',
+    status: 'running',
+    entries: [
+      { kind: 'progress', at, text: 'Reading calendar' },
+      { kind: 'clarification', id: 'clarification:0', at, text: 'Question answered' },
+      { kind: 'clarification', id: 'clarification:1', at, text: 'Question skipped' },
+    ],
+  };
+  const replies = [{ question: 'Use local time?', answer: 'Yes, keep local time' }, { question: 'Use local time?' }];
+  const view = (run: CodeActivity) => <TurnActivity model="fixture" activity={run} clarifications={replies} />;
+  const { rerender } = render(view(activity));
+  fireEvent.click(screen.getByRole('button', { name: /Working for/ }));
+  expect(screen.getAllByText('Use local time?')).toHaveLength(2);
+  const completed: CodeActivity = {
+    ...activity,
+    status: 'completed',
+    finishedAt: at,
+    entries: [...activity.entries, { kind: 'progress', at, text: 'Editing calendar' }],
+  };
+  rerender(view(completed));
+  const rows = screen.getAllByRole('time');
+  expect(rows).toHaveLength(4);
+  expect(rows[1]).toHaveAttribute('datetime', at);
+  expect(rows[0].parentElement).toHaveTextContent('Reading calendar');
+  expect(rows[1].parentElement).toHaveTextContent('Yes, keep local time');
+  expect(rows[2].parentElement).toHaveTextContent('Skipped');
+  expect(rows[3].parentElement).toHaveTextContent('Editing calendar');
+  fireEvent.click(screen.getByRole('button', { name: /Worked for/ }));
+  expect(screen.queryByText('Yes, keep local time')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for/ }));
+  expect(screen.getByText('Yes, keep local time')).toBeVisible();
+});
+
+test('retains answers when the activity limit drops a marker and ignores repeated markers', () => {
+  const at = '2026-01-01T00:00:02Z';
+  const marker = { kind: 'clarification', id: 'clarification:1', text: 'Question answered', at } as const;
+  const replies = [{ question: 'Which day?', answer: 'Friday' }, { question: 'Which month?', answer: 'May' }];
+  render(
+    <TurnActivity
+      model="fixture"
+      clarifications={replies}
+      activity={{
+        id: 'bounded',
+        startedAt: at,
+        status: 'completed',
+        finishedAt: at,
+        omitted: 3,
+        entries: [marker, marker, { ...marker, id: 'clarification:98' }],
+      }}
+    />,
+  );
+  expect(screen.queryByText('May')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Worked for/ }));
+  expect(screen.getAllByLabelText('Clarification').map((el) => el.textContent)).toEqual([
+    'Which day?Friday',
+    'Which month?May',
+  ]);
+  expect(screen.getAllByRole('time')).toHaveLength(1);
+  expect(screen.queryByText('Question answered')).toBeNull();
+});
+
 test('expands only the requested edit and cancels its read on collapse', async () => {
   const at = '2026-01-01T00:00:00Z';
   const detail = vi
@@ -651,6 +717,65 @@ test('only ticks the elapsed time while a live run is visible', () => {
     fireEvent(document, new Event('visibilitychange'));
     expect(vi.getTimerCount()).toBe(baseline);
   } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test('keeps paragraph spacing separate from literal code, line breaks and authorized pull links', () => {
+  const url = 'https://github.com/example/calendar/pull/7';
+  const text = [
+    'First sentence. Same paragraph.',
+    'Second line.',
+    '', '  ', '',
+    '**Draft opened.**',
+    '',
+    '- [example/calendar #7](' + url + ')',
+    '',
+    '~~~ts', 'a', '', '  b', '~~~',
+  ].join('\r\n');
+  const { container, rerender } = render(<TurnText paragraphs pulls={[url]} text={text} />);
+  const parts = container.querySelectorAll('.turn-paragraph');
+  expect(parts).toHaveLength(3);
+  expect(parts[0].textContent).toBe('First sentence. Same paragraph.\r\nSecond line.');
+  expect(parts[1].querySelector('strong')?.textContent).toBe('Draft opened.');
+  expect(screen.getByRole('link', { name: /example\/calendar #7/ })).toHaveAttribute('href', url);
+  expect(container.querySelector('.turn-code-block')?.textContent).toBe('a\r\n\r\n  b');
+  rerender(<TurnText paragraphs text={text} />);
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+test('retries a stalled checkout comparison and ignores stale session versions', async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const stalled = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(stalled.signal);
+  const api = new CodeClient({ request: vi.fn() });
+  const read = vi.spyOn(api, 'freshness')
+    .mockImplementationOnce((_id, signal) => new Promise((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
+    }))
+    .mockResolvedValueOnce({ version: 4, current: true })
+    .mockResolvedValueOnce({ version: 5, current: false })
+    .mockResolvedValue({ version: 5, current: true });
+  const update = vi.fn();
+  const stop = watchLocalReview(api, 'task', 'revision', 5, true, update);
+  try {
+    expect(timeout).toHaveBeenCalledWith(15000);
+    stalled.abort();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(update.mock.calls).toEqual([['retry'], ['retry']]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(update).toHaveBeenLastCalledWith('changed');
+    fireEvent(window, new Event('focus'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(update).toHaveBeenLastCalledWith('current');
+    stop();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally {
+    stop();
+    timeout.mockRestore();
     hidden.mockRestore();
     vi.useRealTimers();
   }
@@ -1031,6 +1156,118 @@ test('an old login cannot generate a code and is given a specific recovery actio
   fireEvent.click(screen.getByRole('button', { name: 'Pair GAIA Code' }));
   expect(await screen.findByText(/requires a recent sign-in/)).toBeTruthy();
   expect(screen.queryByLabelText('Pairing code')).toBeNull();
+});
+
+test('filters long branch lists and keeps the starting branch separate from the new task branch', async () => {
+  const api = new CodeClient({ request: async () => Response.json({ sessions: [] }) });
+  const create = vi.fn().mockResolvedValue(row);
+  api.create = create;
+  const baseBranches = ['develop', ...Array.from({ length: 240 }, (_, i) => 'release/week-' + i)];
+  const target = { ...caps.targets[0], baseBranches };
+  render(<SessionManager api={api} caps={{ ...caps, targets: [target], customBranches: true }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Branch settings' }));
+  // jsdom does not perform the native dialog and popover opening actions.
+  screen.getByRole('dialog', { hidden: true }).setAttribute('open', '');
+  const trigger = screen.getByRole('button', { name: 'Starting branch, develop' });
+  const list = document.getElementById(trigger.getAttribute('popovertarget')!)!;
+  list.style.display = 'block';
+  list.hidePopover = vi.fn();
+  fireEvent(list, Object.assign(new Event('toggle'), { newState: 'open' }));
+  const search = await screen.findByLabelText('Search branches');
+  expect(search).toHaveFocus();
+  fireEvent.change(search, { target: { value: 'not-a-branch' } });
+  expect(screen.getByText('No matching branches')).toBeInTheDocument();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(list.hidePopover).not.toHaveBeenCalled();
+  fireEvent.change(search, { target: { value: 'WEEK-23' } });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(list.hidePopover).toHaveBeenCalledOnce();
+  expect(trigger).toHaveAccessibleName('Starting branch, release/week-230');
+  expect(trigger).toHaveFocus();
+  expect(screen.getByLabelText('Task branch')).toHaveValue('');
+  fireEvent.click(screen.getByText('Done'));
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check calendar' } });
+  fireEvent.click(screen.getByText('Start task'));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    targetId: 'calendar', baseBranch: 'release/week-230',
+  })));
+});
+
+test('sends a task branch only when explicitly selected and prevents using the base', async () => {
+  const api = new CodeClient({ request: async () => Response.json({ sessions: [] }) });
+  const create = vi.fn().mockResolvedValue(row);
+  api.create = create;
+  render(<SessionManager api={api} caps={{ ...caps, customBranches: true }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Branch settings' }));
+  const branch = await screen.findByLabelText('Task branch');
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check calendar' } });
+  fireEvent.change(branch, { target: { value: 'DEVELOP' } });
+  expect(screen.getByText('Done')).toBeDisabled();
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(branch, { target: { value: 'feature/calendar' } });
+  fireEvent.click(screen.getByText('Done'));
+  fireEvent.click(screen.getByText('Start task'));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    targetId: 'calendar', branchName: 'feature/calendar',
+  })));
+});
+
+test('workspace actions without recorded activity do not show an empty run menu or timer', () => {
+  const { container } = render(<TurnActivity model="fixture" message="Committed" />);
+  expect(container).toBeEmptyDOMElement();
+});
+
+test('groups the draft link, commit and hosted checks and resets results after another push', async () => {
+  const api = new CodeClient({ request: vi.fn() });
+  const status = vi.spyOn(api, 'hostedChecks').mockResolvedValue({
+    sha: '11223344', state: 'unknown', truncated: false, checks: [],
+  });
+  const review = (sha: string) => (
+    <GitHubReview
+      api={api}
+      canCheck
+      disabled={false}
+      onUpdate={() => {}}
+      session={{
+        ...row,
+        state: 'review',
+        updatedAt: '2026-12-24T12:00:00.000Z',
+        github: true,
+        commitSha: sha,
+        pushed: sha,
+        pullRequest: 'https://github.com/owner/calendar/pull/56',
+      }}
+    />
+  );
+  const { rerender } = render(review('11223344'));
+  const panel = screen.getByRole('region', { name: 'GitHub publication' });
+  const disclosure = panel.querySelector('details')!;
+  expect(disclosure.open).toBe(false);
+  expect(status).not.toHaveBeenCalled();
+  fireEvent.click(disclosure.querySelector('summary')!);
+  expect(disclosure.open).toBe(true);
+  expect(panel).toContainElement(screen.getByRole('link', { name: 'Draft PR #56' }));
+  expect(panel.textContent?.match(/11223344/g)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+  expect(await screen.findByText('No GitHub checks reported for this commit.')).toBeVisible();
+  expect(status).toHaveBeenCalledWith('c', '11223344');
+  rerender(review('55667788'));
+  expect(screen.queryByText(/No GitHub checks/)).toBeNull();
+  expect(panel.textContent).toContain('55667788');
+});
+
+test('read-only reviews keep notes available without offering checks or publication', () => {
+  const api = new CodeClient({ request: vi.fn() });
+  render(<ReviewActions
+    api={api} caps={{ ...caps, actions: ['rerun', 'comment', 'commit', 'push', 'draft'] }}
+    session={{ ...row, state: 'review', updatedAt: '2026-12-24T12:00:00.000Z', accessMode: 'read',
+      review: { revision: 'current', diff: '+ update', truncated: false, files: [{ path: 'app.ts', status: 'M' }],
+        checks: [{ name: 'unit', status: 'passed', output: '' }] } }}
+    onUpdate={vi.fn()}
+  />);
+  expect(screen.getByRole('button', { name: 'Add note' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /Rerun checks|Commit|Push|Open draft/ })).toBeNull();
 });
 
 test('publication requires a matching commit and an unchanged review while confirming', async () => {

@@ -1,3 +1,4 @@
+import { TaskBranchField } from '@gaia-framework/code-preview-client/react';
 import { CodeHistory } from './conversation/CodeHistory';
 import type { CodeDraft, CodeInput, CodeRequest } from './conversation/codeDraft';
 import { CodeMonitor } from './automation/CodeMonitor';
@@ -137,6 +138,8 @@ function SessionDetails({
           <FiGitBranch aria-hidden="true" /> {sessionBranch(selected.branch)}
         </span>
         <span>{selected.host}</span>
+        {selected.accessMode === 'read' && <span>Read-only</span>}
+        {selected.accessMode === 'full' && <span>Full access</span>}
       </div>
       {selected.compaction &&
         !selected.history?.some((turn) =>
@@ -154,7 +157,8 @@ function SessionDetails({
         question={caps.questions ? selected.question : undefined}
         refresh={() => onUpdate()}
       />
-      {caps.ci && selected.github && selected.pushed && (
+      {caps.ci && selected.github && selected.pushed &&
+        !(selected.githubActions && selected.review && selected.state === 'review') && (
         <Checks key={'checks:' + selected.id + ':' + selected.pushed} api={api} session={selected} />
       )}
       {!origin && caps.statusTools && caps.ci && selected.github && selected.pushed && (
@@ -414,6 +418,9 @@ export function SessionManager({
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
   const [pendingDraft, setPendingDraft] = useState(draft);
+  const [workspace, setWorkspace] = useState<{ accessMode?: 'workspace' | 'read' | 'full'; baseBranch?: string; additionalTargetIds?: string[] }>({});
+  const [branch, setBranch] = useState('');
+  const branchName = caps.customBranches && !selection && branch.trim() ? branch.trim() : undefined;
   const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(
     caps,
     draft,
@@ -548,12 +555,14 @@ export function SessionManager({
   function dispatch(requestId: string, stop: boolean) {
     const text = prompt.trim();
     if (!selected)
-      return api.create({ requestId, targetId: target, model, ...settings, prompt: text, origin });
+      return api.create({ requestId, targetId: target, branchName, ...workspace, model, ...settings, prompt: text, origin });
     const { id, version, attempt } = selected;
     if (stop) return api.stop(id, { requestId, version, attempt });
     const turn = { requestId, version, model: override, ...settings, prompt: text };
     if (queueable && attempt) return api.queue(id, { ...turn, attempt });
-    return api.turn(id, turn);
+    const githubHead = selected.state === 'review' && selected.github &&
+      selected.pushed === selected.commitSha && !selected.mergedSha ? selected.pushed : undefined;
+    return api.turn(id, githubHead ? { ...turn, githubHead } : turn);
   }
 
   function requestFor(stop: boolean) {
@@ -561,6 +570,7 @@ export function SessionManager({
       selection,
       selected?.version,
       target,
+      branchName, workspace,
       model,
       override,
       settings,
@@ -582,6 +592,7 @@ export function SessionManager({
     setNotice('');
     try {
       const value = await dispatch(requestId, stop);
+      setBranch(''); setWorkspace({});
       setChoice(undefined);
       if (pendingDraft && !selected) {
         onSubmitted?.(pendingDraft.id);
@@ -735,12 +746,34 @@ export function SessionManager({
               {origin && !selection && (
                 <p className="code-task-intro text-body-secondary">
                   {pendingDraft ? 'Review the instructions before starting. ' : ''}
-                  GAIA works in a separate checkout. You approve any push or pull request.
+                  GAIA works in a separate checkout. GitHub actions depend on repository permissions.
                 </p>
               )}
               {!selection && (
                 <div className="code-target-fields">
-                  <TargetField caps={caps} target={target} busy={busy} setTarget={setTarget} />
+                  <TargetField caps={caps} target={target} busy={busy} setTarget={(next) => {
+                    setTarget(next);
+                    setBranch(''); setWorkspace({});
+                  }} />
+                  {target && caps.customBranches && (
+                    <TaskBranchField
+                      key={target}
+                      setup={{ target: caps.targets.find(entry => entry.id === target)!, targets: caps.targets,
+                        options: workspace, change: setWorkspace, integrations: '/integrations/github' }}
+                      base={caps.targets.find((entry) => entry.id === target)?.branch ?? ''}
+                      value={branch}
+                      onChange={setBranch}
+                      disabled={busy}
+                    />
+                  )}
+                </div>
+              )}
+              {!selection && (workspace.baseBranch || workspace.accessMode === 'read') && (
+                <div className="code-metadata">
+                  {workspace.baseBranch && <span className="session-location" title={workspace.baseBranch}>
+                    <FiGitBranch aria-hidden="true" /> {workspace.baseBranch}
+                  </span>}
+                  {workspace.accessMode === 'read' && <span>Read-only</span>}
                 </div>
               )}
               <div className="code-composer">

@@ -23,6 +23,7 @@ export type VoiceTarget = {
   reasoningEffort?: string | null;
   permissions?: { debug: boolean; autoApprove: boolean };
   expectedBase?: string;
+  branchName?: string;
   projectId?: string;
 };
 export type SpeechClip = { audio: string; mimeType: string; parts: number };

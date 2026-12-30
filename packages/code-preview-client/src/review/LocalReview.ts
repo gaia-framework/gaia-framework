@@ -30,9 +30,11 @@ export function watchLocalReview(
     if (pending || document.hidden || signal.aborted) return;
     pending = true;
     try {
+      // A stalled device should surface as retrying instead of hiding review actions indefinitely.
+      const attempt = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
       const data = lightweight
-        ? await api.freshness(id, signal)
-        : { version, current: (await api.compare(id, 'uncommitted', signal)).revision === revision };
+        ? await api.freshness(id, attempt)
+        : { version, current: (await api.compare(id, 'uncommitted', attempt)).revision === revision };
       if (signal.aborted) return;
       const freshness = data.current ? 'current' : 'changed';
       update(data.version === version ? freshness : 'retry');

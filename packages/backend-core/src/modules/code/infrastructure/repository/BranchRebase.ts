@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { allowedPath, requireCode, type Task, type Grant } from '../../domain/Session.js';
+import { taskBranch } from './TaskBranch.js';
 import { sourceTip } from './FileMerge.js';
 import { command } from './Repository.js';
 
@@ -108,6 +109,7 @@ export async function replayBranch(
   task: Task,
   input?: Input,
   confirm?: () => Promise<void>,
+  mode: 'rebase' | 'merge' | 'pull' | 'fetch' = 'rebase',
 ) {
   const { commitSha: head, base, review, branch } = task;
   requireCode(
@@ -117,7 +119,7 @@ export async function replayBranch(
       !task.pendingPublication &&
       !task.pullRequest &&
       task.state === 'review' &&
-      branch === 'gaia/' + task.id &&
+      branch === taskBranch(task, grant.branch) &&
       head &&
       base &&
       review &&
@@ -148,7 +150,8 @@ export async function replayBranch(
   );
 
   const choices = decisions(input);
-  const commits = (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
+  const commits = head === base ? [] : mode === 'merge' ? [head] :
+    (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
   requireCode(commits.every((c) => hash.test(c)) && commits.length <= 256, 'Unsupported history', 422);
   const plan = { head, base, target, commits: commits.length };
   if (!input && target === base) {
@@ -165,11 +168,13 @@ export async function replayBranch(
     target,
   ]);
   requireCode((await value('merge-base', base, target)) === base, 'The base history was rewritten', 409);
+  if (mode === 'fetch') return { ...plan, ready: true, conflicts: [] };
+  requireCode(mode !== 'pull' || !commits.length, 'Cannot fast-forward. Preview merge or rebase instead.', 409);
   const temp = await mkdtemp(join(tmpdir(), 'gaia-replay-'));
   const index = join(temp, 'index');
   let parent = target,
     old = base;
-  const updateBranch = async (confirm: () => Promise<void>) => {
+  const verifyPreview = async () => {
     requireCode(
       target !== base &&
         (await sourceTip(git, grant)) === target &&
@@ -177,11 +182,17 @@ export async function replayBranch(
       'Refresh the target branch',
       409,
     );
+  };
+  const updateBranch = async (confirm: () => Promise<void>) => {
+    await verifyPreview();
     const tree = await value('rev-parse', parent + '^{tree}');
     await confirm();
+    // Pairing and policy checks can yield while the source or checkout changes.
+    await verifyPreview();
     await git(['update-ref', 'refs/gaia/pre-rebase/' + head, head]);
     await git(['update-ref', ref, parent, head]);
     try {
+      requireCode((await value('write-tree')) === review.revision, 'Checkout changed', 409);
       await git(['read-tree', tree]);
     } catch (error) {
       await git(['update-ref', ref, head, parent]);
@@ -203,7 +214,7 @@ export async function replayBranch(
         const single = conflict.paths.length === 1 && conflict.kind !== 'rename';
         const entries = stages.get(path);
         requireCode(!single || entries, 'Missing conflict stages', 409);
-      const stage = side === 'task' ? '3' : '2';
+        const stage = side === 'task' ? '3' : '2';
         const entry = single
           ? (entries?.get(stage) ?? '')
           : (await git(['--literal-pathspecs', 'ls-tree', '-z', source, '--', path])).toString();
@@ -231,7 +242,7 @@ export async function replayBranch(
 
   const mergeCommit = async (commit: string) => {
     requireCode(
-      (await value('show', '-s', '--format=%P', commit)) === old,
+      mode === 'merge' || (await value('show', '-s', '--format=%P', commit)) === old,
       'Only linear task commits can be replayed',
       422,
     );
@@ -261,7 +272,9 @@ export async function replayBranch(
       }
       const tree = (await git(['write-tree'], root, '', index)).toString().trim();
       const message = (await git(['show', '-s', '--format=%B', commit])).toString();
-      parent = (await git(['commit-tree', tree, '-p', parent, '-F', '-'], root, message)).toString().trim();
+      const parents = mode === 'merge' ? ['-p', head, '-p', target] : ['-p', parent];
+      parent = (await git(['commit-tree', tree, ...parents, '-F', '-'], root,
+        mode === 'merge' ? 'Merge ' + grant.branch + ' into ' + branch : message)).toString().trim();
       old = commit;
     }
     requireCode(!choices.size, 'Conflict decisions expired', 409);

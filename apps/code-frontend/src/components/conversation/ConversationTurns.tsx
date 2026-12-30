@@ -5,9 +5,10 @@ import type { InsertTurn } from './turnDraft';
 import { CopyText } from '../../preview/CopyText';
 import { SavedFiles } from '../../attachments/Attachments';
 import { AgentGroup } from '../../agents/Agents';
-import { occurrenceKeys, TurnActivity, TurnText, RunInspector, scrollRegion } from '@gaia-framework/code-preview-client/react';
+import { TurnActivity, TurnText, RunInspector, scrollRegion } from '@gaia-framework/code-preview-client/react';
 
 type Props = Pick<CodeSession, 'id' | 'model' | 'message'> & {
+  pulls?: readonly (string | undefined)[];
   api: CodeClient;
   history: NonNullable<CodeSession['history']>;
   start: number;
@@ -26,6 +27,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   latest,
   id,
   model,
+  pulls,
   message,
   newestTurn,
   insertTurn,
@@ -41,6 +43,7 @@ export const ConversationTurns = memo(function ConversationTurns({
           index={start + i}
           turn={turn}
           model={model}
+          pulls={pulls}
           api={api}
           message={latest && i === history.length - 1 ? message : undefined}
           openFile={openFile}
@@ -53,7 +56,7 @@ export const ConversationTurns = memo(function ConversationTurns({
   );
 });
 
-type RowProps = Pick<Props, 'id' | 'model' | 'api' | 'message' | 'openFile' | 'insertTurn' | 'inspectAgents'> & {
+type RowProps = Pick<Props, 'id' | 'model' | 'pulls' | 'api' | 'message' | 'openFile' | 'insertTurn' | 'inspectAgents'> & {
   index: number;
   turn: Props['history'][number];
   newestTurn?: Props['newestTurn'];
@@ -66,13 +69,13 @@ const TurnRow = memo(function TurnRow({
   turn,
   index,
   model,
+  pulls,
   message,
   newestTurn,
   insertTurn,
   inspectAgents,
   openFile,
 }: Readonly<RowProps>) {
-  const clarificationKey = occurrenceKeys();
   return (
     <div className="conversation-turn" data-turn={index} ref={newestTurn}>
       <SavedFiles api={api} session={id} files={turn.attachments} />
@@ -84,6 +87,7 @@ const TurnRow = memo(function TurnRow({
         sessionId={id}
         openFile={openFile}
         activity={turn.activity}
+        clarifications={turn.clarifications}
         model={turn.model ?? model}
         reasoningEffort={turn.reasoningEffort}
         actionsBelow={!!turn.summary}
@@ -105,16 +109,10 @@ const TurnRow = memo(function TurnRow({
           </div>
         );
       })}
-      {turn.clarifications?.map((item) => (
-        <blockquote className="clarification" key={clarificationKey(item.question)}>
-          <div>{item.question}</div>
-          <strong>{item.answer ?? 'Skipped'}</strong>
-        </blockquote>
-      ))}
       {turn.summary && (
         <>
           <div className="agent-answer">
-            <TurnText text={turn.summary} renderCode={snippet} />
+            <TurnText paragraphs pulls={pulls} text={turn.summary} renderCode={snippet} />
           </div>
           <fieldset className="code-run answer-actions" aria-label="Assistant response">
             <AnswerActions id={id} turn={index} text={turn.summary} insertTurn={insertTurn} />
@@ -122,6 +120,7 @@ const TurnRow = memo(function TurnRow({
               sessionId={id}
               api={api}
               activity={turn.activity}
+              clarifications={turn.clarifications}
               model={turn.model ?? model}
               reasoningEffort={turn.reasoningEffort}
             />

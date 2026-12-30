@@ -75,7 +75,7 @@ Code projects organize session IDs per owner. They are separate from personal pr
 
 In Changes compare the branch, most recent agent turn, committed work, all uncommitted work, staged or unstaged changes. Older sessions may lack a turn snapshot. Use the file navigator to jump to a patch, or open a file in the editor. Stage and unstage by file in the respective comparison views. Resolve partial staging before committing. Filters affect the display only. Side chat asks a separate question about the checkout and cannot make changes. New model calls may incur charges.
 
-Review the diff, edit a file, rerun checks and verify the changes in Assistant. Restoring a checkpoint replaces the checkout and clears current checks. Recheck before committing. Commit creates a local branch commit. For local integration tests only, an administrator may add `publish` to a target with the absolute path to an empty, trusted local bare repository without hooks. Push requires its own explicit action and an exact commit match. The destination branch is fixed to `gaia/<session ID>`. Never use an untrusted Git target.
+Review the diff, edit a file, rerun checks and verify the changes in Assistant. Restoring a checkpoint replaces the checkout and clears current checks. Recheck before committing. Commit creates a local branch commit. For local integration tests only, an administrator may add `publish` to a managed target with the absolute path to an empty, trusted local bare repository without hooks. Push requires its own explicit action and an exact commit match. The destination uses the [task branch](./workspace.md#name-the-task-branch). Never use an untrusted Git target.
 
 ## Approved routines
 
@@ -124,14 +124,39 @@ Use this source in a personal Watcher with a comparison on `savedChecks` equal t
 
 For GitHub triage supply the exact published 40-character commit SHA and compare `hostedChecks`. A changed head requires a new observation. Neither observation can start a task, inspect source text or authorize publication. Watchers and Workflows must be enabled separately. Their own scheduling and notification policies apply.
 
-## Optional GitHub drafts
+## Optional GitHub publication
 
-Disabled by default. Give one owner a managed target. Replace `publish` with exactly one GitHub credential source. For a GitHub App installation, configure an approved GAIA profile and install the app on the selected repository. Pin the numeric installation and repository IDs as decimal strings.
+GitHub publication is off by default. Choose one approved GitHub.com repository and a target with exactly one GAIA owner in `users`. Set the target’s `branch` to the existing GitHub base branch. Verify the source and remote tips match before starting. Review the repository’s workflows, branch rules and who can see the changes. Pushing a branch or changing a PR can start CI and notifications.
+
+**Managed Docker.** Configure a [managed checkout](#enable-a-managed-checkout) with a test and omit the local test destination `publish`. Add the `github` object below to that target.
+
+**Local Agent.** Create a [device grant](#work-on-a-repository-through-a-paired-local-agent) with `--github-repository example/project` as well as a check and pinned image. Link it to the registered device. Add the same `github` object to the **backend target** created by `link`, alongside `local`. The helper does not supply GitHub credentials. The device compares the requested destination with the exact `owner/repo` in its own grant before exporting a commit. Keep spelling and case identical on both sides. The local test destination `publish` is unavailable on this host.
+
+### Choose the policy and credentials
+
+For local commits in response to a direct chat request, set `"allowChatCommit": true` **on the target**, alongside `branch` and `users`. This optional grant works on either host without GitHub. It permits the model to commit a checked change in the task checkout. It grants no push, pull request or merge access.
+
+For hosted publication, set the following switches **inside** the target’s `github` object. Choose exactly one credential source. Use `account: true` for the owner’s GAIA GitHub connection, `app` for a pinned installation or `credential` for a server credential. The example below uses a pinned installation and permits manual publication through a ready PR from a paired workbench. Chat publication and merging stay off.
+
+| Setting | Default | What enabling it permits |
+| --- | --- | --- |
+| `paired` | `false` | Paired Code clients for this owner can approve hosted actions on this target. Without it, hosted approvals require the authenticated Assistant account. |
+| `allowChatPush` | `false` | The agent can commit and push the task branch. Includes commit-only requests. Does not permit creating a PR. |
+| `allowChatDraft` | `false` | The agent can commit, push and open a draft PR. Includes commit-only and push-only requests. |
+| `allowChatReady` | `false` | The coding agent can mark this task’s draft ready in response to a direct message. |
+| `allowChatMerge` | `false` | The coding agent can merge an already ready PR on a separate direct request. Requires `allowMerge` and all merge checks. |
+| `allowMerge` | `false` | An authorized human can separately request a [direct merge](#git-publication-safeguards) after satisfying the additional checks. Paired clients need both flags. |
+
+Grant only the highest step you need on each target. For example, `github.allowChatDraft` includes the two earlier steps, so you can omit `allowChatCommit` and `github.allowChatPush`. A paired client needs `github.paired` to use those GitHub permissions. A separate target-level `allowChatCommit` still permits a local commit. Ready and merge permissions remain independent. See [the repository actions](#allow-one-chat-to-work-across-repositories) for the exact tool inputs and review requirements.
+
+For a GitHub App installation, configure an approved GAIA profile and install the app on the selected repository. Pin the numeric installation and repository IDs as decimal strings.
 
 ```json
 {
   "github": {
     "repository": "example/project",
+    "paired": true,
+    "allowMerge": false,
     "app": {
       "appProfile": "interactive",
       "installationId": "123456",
@@ -146,21 +171,171 @@ Disabled by default. Give one owner a managed target. Replace `publish` with exa
 | Operation | Installation token permissions on the pinned repository |
 | --- | --- |
 | Approved push | Contents write |
-| Approved draft | Contents read, pull requests write |
+| Create draft or mark ready for review | Contents read, pull requests write |
 | Read hosted checks | Contents, checks and statuses read |
-| Reconcile an uncertain push or draft | Contents read, plus pull requests read for drafts |
+| Inspect a linked draft in chat | Contents and pull requests read |
+| Direct merge after a separate hosted checks read | Contents write, pull requests read |
+| Reconcile an uncertain result | Contents read, plus pull requests read for PR actions |
 
 The server obtains a short-lived installation token for each operation. It confirms the repository ID, name and availability before using the reviewed refs. Unavailable profiles, changed destinations and expired credentials stop the operation. There is no fallback to a broader credential. Changing a grant invalidates previously bound tasks.
 
 For a separately managed token, use this alternative.
 
 ```json
-{ "github": { "repository": "example/project", "credential": "GAIA_CODE_GITHUB_PROJECT" } }
+{
+  "github": {
+    "repository": "example/project",
+    "paired": true,
+    "allowMerge": false,
+    "credential": "GAIA_CODE_GITHUB_PROJECT"
+  }
+}
 ```
 
-Set the named environment variable on the backend with an expiring repository-scoped token authorized for contents and pull requests. Keep tokens out of the JSON, checkout and client. Check the destination and repository visibility independently. Only an authenticated human in Assistant can approve a GitHub push and then separately open a draft. The paired client and agent cannot approve these actions. The adapter checks the expected base and head against GitHub. If an operation has an uncertain outcome, inspect the remote before doing anything else. There is no automatic retry, CI approval or merge.
+Set the named environment variable on the backend with an expiring repository-scoped token covering the operations in the table. Use a name starting with `GAIA_CODE_GITHUB_` followed by uppercase letters, digits or underscores. Keep the token out of JSON, checkouts, Local Agent settings, logs, chat and clients. A static token retains its assigned permissions across operations. Prefer a GitHub App for short-lived, operation-specific authorization.
+
+Restart the affected processes after changing configuration. Start a fresh task because changing a grant can invalidate existing sessions. Git approvals require [recent authentication](#production-access-policy). Follow [the publication steps](./workspace.md#commit-and-publish-a-task-branch). A coding agent cannot change the grant or authorize itself.
+
+### Use the owner's GitHub connection
+
+For one GAIA user, connect GitHub once in Assistant at `/integrations/github`. Each eligible target still needs an exact destination and an operator-defined limit. A Local Agent must approve the same export destination locally. An existing clone, a folder grant and a paired device alone do not enable export.
+
+Add this fragment to an approved target with exactly one owner in `users`. It allows contribution from a paired client while keeping chat publication off.
+
+```json
+{
+  "github": {
+    "repository": "example/calendar",
+    "account": true,
+    "access": "contribute",
+    "paired": true
+  }
+}
+```
+
+Open **GAIA Code access** under the GitHub integration. Choose **Default for approved repositories**, set optional overrides and select **Save Code access**. The initial owner preference is **Read only**. An override applies to the exact repository across its hosts. Each target retains its own limit.
+
+| Access | Scope |
+| --- | --- |
+| `read` | Read available GitHub state for approved task revisions. No hosted writes. |
+| `contribute` | Permit eligible pushes and pull request updates. Direct merge stays off. |
+| `maintain` | Permit separately enabled merges, tags, releases and deployment reviews. |
+
+Repository overrides use a case-insensitive `owner/repo` name across all hosts. A disconnected Local Agent may temporarily disappear from the list. Saving settings while it is offline preserves narrower overrides and caps any wider override at the new default. Reconnect the agent to review or change its override.
+
+Effective access is the lower of the owner’s selection and the target’s ceiling. If `github.access` is omitted, the ceiling is `contribute` or `maintain` when `allowMerge` is enabled. GitHub permissions, task access, chat switches and branch rules still apply. An owner setting cannot authorize an unapproved repository. Local commits use separate workspace permissions.
+
+The Assistant account can read and update `/api/v1/code/github/preferences`. For a POST, send the current `version`, default `level` and `repositories` map keyed by `owner/repo`. Refresh on a conflict. Paired Code tokens cannot change these preferences. A client should open the same Assistant origin without credentials in the URL. Changing policy can invalidate active work or require pairing again.
+
+Native clients open `/integrations/github` on the paired server. If Assistant has its own origin, route that path to the trusted Assistant UI or open the GitHub integration directly in Assistant. For the separate web workbench, configure the [Assistant origin](#access-and-reconnection) at build time. Keep tokens and pairing codes out of redirects.
 
 ## Task API and progress
+
+### Select workspace permissions and repositories
+
+Read the selected target from `GET /api/v1/code/capabilities`. Send only offered options on `POST /api/v1/code/sessions`. Re-read capabilities after changing host or account.
+
+| Target capability | Create field | Semantics |
+| --- | --- | --- |
+| `baseBranches` | `baseBranch` | Omit to use `branch`. Use the live list below to choose another approved branch. |
+| `relatedTargetIds` | `additionalTargetIds` | Omit for the eligible group, send `[]` for the primary repository only, or send up to 15 distinct approved target IDs. |
+| `accessModes` | `accessMode` | Omit for `workspace`. Choose `read` for inspection or `full` only with explicit informed consent. |
+
+#### Offer starting branches
+
+An interactive Managed Docker target can add `"baseBranches": ["develop", "release/calendar"]` to its configuration. For a repository where every suitable local branch may be read, use `"baseBranches": ["*"]` instead. Omitting the setting keeps the configured base only. Keep a named list for repositories with branches intended for different audiences.
+
+For a Local Agent, approve folder registration and enable **Use other local branches** on Windows or **Offer other local branches for this connection** on macOS. The CLI equivalent is `--allow-code-branches` on the Code-only connection with `--require-code-only` and `--register-code-folders`. The choice applies to the repositories on this connection. Disconnect to revoke it. The switch does not authorize access outside those repositories or grant GitHub permissions.
+
+A paired client can read `GET /api/v1/code/targets/{targetId}/branches`. The response includes `defaultBranch`, `branches` (up to 500, default first) and `truncated`. Discovery reads the host's `refs/heads/` without fetching, listing tags or switching branches. For a different local base, include the same `baseBranch` in the repository status query and session creation. Pass the resulting base commit as `expectedBase` so the server can detect a move before checkout. Clients should refresh when the repository changes and fall back to configured choices if discovery is unavailable.
+
+`read` permits questions, reads and inspection. It rejects file changes, commands, debugging, browser control and publishing. Omit delegation, agent edits and active permission overrides. A GAIA review note remains possible when the account can review. `workspace` uses the ordinary host and tool grants. These modes and the selected base and additional targets also apply to a new voice task. Start full-access tasks through the paired text composer.
+
+**Full access can expose credentials.** The paired target must be interactive and explicitly allow `allowFullAccess: true`. The `workspace_command` tool on Managed Docker runs through the configured container runner. On a Local Agent it runs as the agent’s OS user, starting in the task worktree. Commands may reach unrelated files, network services or existing Git credentials outside GAIA’s publishing rules. Only use this on an isolated, trusted account. Do not enable it for routine repository access.
+
+For a local target, start a temporary Code-only agent with `--allow-code-system-access`, a dedicated `--code-config` and `--require-code-only`. Keep `--deny-gui`. The agent rejects `--deny-shell` and `LOCAL_AGENT_DENY_SHELL=true` for this connection. For automatic folder registration the trusted `folderDevices` entry must also permit full access. The agent returns a per-process lease at checkout creation. Subsequent signed requests bind the grant, revision, task, operation and lease and enforce nonce and expiry checks. The CLI disables automatic reconnection for this mode. Restarting the agent invalidates that lease. A saved ordinary connection cannot resume full access to that task.
+
+### Task branches and review actions
+
+When `capabilities.customBranches` is true, clients can supply `branchName` on `POST /code/sessions` or under `newTask` for a new voice session. Omit it for `gaia/<session ID>`. The selected branch is returned as `session.branch`. Keep the Local Agent’s confirmed `expectedBase` separate from the chosen branch name. See [naming rules](./workspace.md#name-the-task-branch). Follow-ups use the existing checkout.
+
+If the user requests a name in the first task message, the agent can use [`repository_branch`](#allow-one-chat-to-work-across-repositories) before editing to replace the automatic name. A branch chosen in the composer takes precedence. Naming the branch grants no permission to commit, push or open a PR.
+
+The global `actions` list can include operations for other targets. For a paired GitHub task, intersect it with the current review’s `githubActions` and check the publication state. A missing or empty session grant offers no hosted writes. For each explicit confirmation, send `POST /code/sessions/{id}/actions` with `action`, a unique `requestId`, the current session `version` and `revision` from the saved review. Check the returned session before offering the next operation.
+
+| Action | Additional input | Expected result |
+| --- | --- | --- |
+| `commit` | `body` with the commit message, up to 500 characters | `commitSha` and `commitRevision` matching the reviewed tree |
+| `push` | None | `pushed` equals `commitSha` |
+| `draft` | `body` with a single-line title, up to 200 characters | `pullRequest` points to the verified draft |
+| `ready` | None | `pullRequestReady` is true |
+| `merge` | `body` with the exact task branch entered by the user | `mergedSha` identifies the verified merge commit |
+
+The server rechecks authorization, version, revision and checks. Do not infer a successful publication from a completed agent turn or retry an uncertain mutation automatically.
+
+### GitHub tools in task chat
+
+Both hosts use the backend GitHub API client. The checkout and model need no GitHub credential or CLI. For a [direct follow-up](./workspace.md#ask-about-github-in-chat) on a published task, the main model can select these actions on `code_workspace` in the user’s language.
+
+| Tool action | Result |
+| --- | --- |
+| `github_status` | Pushed SHA, combined GitHub status, counts by outcome and a truncation flag. No pull request is required. |
+| `github_review` | Linked PR number and draft state after verifying the repository, refs and commits. |
+| `github_ready` | Requests review on the task’s existing draft when `allowChatReady` is enabled. |
+| `github_merge` | Merges the task’s ready PR when both merge switches are enabled and [merge safeguards](#git-publication-safeguards) pass. |
+
+For example, set the following properties inside the target’s existing `github` object to allow paired clients to request review while keeping merges disabled. Keep the repository and credential configuration.
+
+```json
+{
+  "paired": true,
+  "allowChatReady": true,
+  "allowMerge": false,
+  "allowChatMerge": false
+}
+```
+
+**Delegating publication gives the model real write access.** It can misinterpret a request or be influenced by untrusted content. Keep all chat publication permissions off for repositories where a person must review each operation. Retain branch protection, required checks and independent reviews. For chat merges on a trusted target, enable both `allowMerge` and `allowChatMerge`. A paired device also needs `paired`. Changing policy can invalidate an existing session. Start a new task after reconfiguration.
+
+A direct composer sends the task version and `githubHead`, the exact pushed commit shown to the user, on `POST /code/sessions/{id}/turns`. The head identifies a revision and grants no permissions. Omit it for voice, queues, side chats, routines and generated handoffs. The server binds at most one action to the existing PR and reviewed checkout. A model cannot supply an arbitrary repository, PR, branch or token. A status-only turn preserves the previous diff and checks when the checkout stays unchanged.
+
+The ready and merge tools return pending requests. After the model finishes, the server revalidates the user, client, repository policy, reviewed tree, workspace tests and remote state. Only the verified result should be displayed as success. An interrupted external write uses the same [recovery process](#recovering-interrupted-publication) as manual publication. A single turn cannot both mark a draft ready and merge it.
+
+### Synchronize an unpublished checkout
+
+The `git_sync` action requires a paired interactive task. Start with a clean checkout, no staged files, no push, no linked pull request and no pending publication. Use the approved base branch in the configured source repository. If that source is a local clone, update the local base first. The model cannot supply a fetch URL or switch to another remote.
+
+Leave `path` and `revision` empty. Send a JSON object in `content` with `operation` set to `fetch`, `pull`, `merge` or `rebase`. Fetch inspects the approved source without moving the task branch. Pull is fast-forward only. For diverging histories prefer rebase when the result will be published to GitHub. Both hosts verify a linear chain of up to 256 task commits before publishing. A merge commit at the approved base is fine. A merge in the task’s own history blocks publication, even if a later commit has only one parent. Local Agent validates the history before exporting the pack, and the server checks it again after import.
+
+Preview the operation first. To apply a change set `apply: true` and `expectedBase` to the preview’s exact source commit. Resolve conflicts with the user before applying. Managed workspaces use `choices` entries with `id` and `side` of `target` or `task`. Local Agent uses `resolutions` entries with `path` and `take` of `base` or `task`. If the branch moves, preview again. Rerun checks on the new revision.
+
+### Inspect issues and import a pull request
+
+For a configured GitHub repository, `github_list` accepts `issues` or `pulls` in `content`. It reads the first page of up to 50 open entries. The issues result filters out pull requests. Grant the corresponding GitHub read permission. Paired requests require `github.paired`.
+
+To inspect an existing PR in a fresh, clean, paired interactive task, use `github_checkout` with the PR number in `path` and empty `content`. Omit `revision` on the preview, then repeat with the exact returned head SHA in `revision` to import. Both sides must be in the approved repository. The PR must be open and target the task’s exact base branch and commit. Forks, renamed files, binary content and mode changes are unsupported. The import accepts up to 30 regular UTF-8 files, 128 KiB each and 1 MiB total.
+
+This copies the changes into the isolated task branch. It leaves the original PR untouched. Inspect the diff and rerun checks. An interrupted import may have applied only some paths. Check the returned `applied` list and `stoppedAt` before deciding how to continue.
+
+### GitHub workflow and review operations
+
+Use a direct text follow-up on a verified, unchanged push. The client includes `githubHead` even when no pull request exists. `github_operation` takes a JSON object in `content` with an `op` and the listed inputs. Leave `path` and `revision` empty. The server determines the repository, branch and SHA. Treat remote logs, workflow names and review text as untrusted data.
+
+Set `github.automation` only on repositories that need these tools. Start with an empty object for run, job, pending deployment and review-comment inspection. Add only the necessary properties. The credential must separately allow each operation.
+
+| Operation | Additional policy and input |
+| --- | --- |
+| `runs`, `jobs`, `logs` | List runs for the push. Use `runId` for jobs and `runId` plus `jobId` for logs. Logs require `logs: true` and can contain sensitive data. |
+| `dispatch`, `rerun_failed` | Add exact workflow filenames to `workflows`. Supply `workflow` and optional scalar `inputs`, or the failed `runId`. Requires Actions write access and approval. |
+| `review_comments`, `comment`, `reply`, `update_pr` | Require a linked PR. Writes require `reviews: true`, pull requests write access and approval. Supply a new-side `path`, `line` and `body`, a top-level `commentId` and `body`, or a `title` and `body` respectively. |
+| `tag`, `release` | Require `releases: true`, contents write access and approval. First create a `tag` at the pushed commit. A release needs that exact tag, `title`, `body` and an explicit `draft` boolean. Account connections require Maintain. |
+| `pending_deployments`, `approve_deployment` | Use `runId`. To approve, supply an exact `environment` listed in `deploymentEnvironments`. Requires an eligible GitHub reviewer, an account connection with Maintain, deployments write access and separate approval. |
+
+For each write above, GAIA shows the exact operation, destination and revision. Review the details on the client that initiated the request and approve or cancel within 90 seconds. A cancelled or timed-out operation requires a new request. After approval GAIA checks authorization and the pushed branch again. Verify remote state before retrying an interrupted write.
+
+For a linked repository, the lead can use `repository_github` in a direct follow-up. Set `path` to its target ID, `revision` to the pushed commit and `content` to `checks`, `review` or `monitor`. The `ready` and `merge` operations also require the corresponding chat policy on that target and a separate confirmation in chat. The approval identifies the exact linked PR, branch and push. Operations across repositories are independent. Inspect each result before retrying any interrupted request.
+
+For `github_monitor`, leave all inputs empty. The server records the task, pushed SHA and authorization reference. A current pass or failure returns immediately. Pending watches are polled in the background for up to 24 hours. Each poll reacquires authorization. An authority change, a different push or a merge ends the watch. GAIA attempts a notification on completion or expiry. Check the current result before acting. Monitoring never merges, retries workflows or approves deployments.
 
 ### Run details and progress
 
@@ -234,6 +409,133 @@ The [generated GAIA Code tasks reference](pathname:///api-reference/) documents 
 
 The combined host owns the SQLite journal, file index and running jobs. Do not share this directory between backend replicas. Durable reservations prevent duplicate actions. Restart does not resume interrupted model jobs. PostgreSQL can arbitrate a single active writer and store encrypted recovery checkpoints. Retention, fencing, signing and deployment remain operator responsibilities. Qualify hosted CI, external identity, publisher trust and each client on the intended deployment before using real repositories.
 
+## Approve a folder of repositories
+
+Use folder access when several trusted Git checkouts live on one computer. An administrator authorizes the account and device once. The operator then reviews repositories on the computer and opts in to registration when connecting. This works with a remote GAIA server and requires no command or server edit per folder.
+
+### Trust a Code device once
+
+1. Enroll a dedicated [Local Agent device](../local-agent.mdx) under the intended GAIA user. Use the durable **device ID** and that user’s **GAIA user ID**. Keep the device key on the computer. A Code client pairing, temporary session ID and display name cannot identify the device for this policy.
+2. Add `folderDevices` at the top level of the private `GAIA_CODE_CONFIG` file. Keep the other required fields and the existing `targets` array. An installation using only registered folders can start with `"targets": []`.
+
+```json
+{
+  "folderDevices": [{
+    "owner": "<GAIA user ID>",
+    "deviceId": "<registered Local Agent device ID>",
+    "label": "Studio PC",
+    "repositoryGroup": "calendar"
+  }]
+}
+```
+
+3. Restart the active Code owner. Route the Local Agent WebSocket and the Code API to that owner. Registration lives in memory on that process. Use HTTPS and secure WebSockets. Plain HTTP and WebSockets are supported only on loopback.
+
+Use exactly one entry per account and device pair, a nonempty label and a group of 1–64 lowercase letters, digits, underscores or hyphens starting with a letter or digit. **Trust applies to all eligible folder grants the device offers.** The server assigns their owner, host label and group. Sharing the group with other targets allows the owner’s [cross-repository tasks](#allow-one-chat-to-work-across-repositories) to use them together. Use separate groups for unrelated trust boundaries.
+
+### Register an individual GitHub repository
+
+Use one Code-only configuration per individual checkout. Approve the exact GitHub destination and a fixed check on the computer first. A device administrator can allow automatic registration for a trusted GitHub owner once, without adding a static server target for each repository.
+
+```json
+{
+  "folderDevices": [
+    {
+      "owner": "alice",
+      "deviceId": "studio-pc",
+      "label": "Studio PC",
+      "repositoryGroup": "calendar",
+      "github": {
+        "owners": ["example-org"],
+        "access": "contribute",
+        "paired": true,
+        "allowChatDraft": true
+      }
+    }
+  ]
+}
+```
+
+Only allow GitHub owners whose repositories you trust this computer to register. The server checks the owner against the exact list and takes permissions from the device policy. The computer provides the approved repository name. Its signing key and GitHub credentials stay off the wire. A different destination, an unapproved owner, no fixed check or a debugging grant cannot use this registration. Keep ordinary parent-folder configurations separate.
+
+1. Connect GitHub once in **GAIA → Settings → Integrations → GitHub**. The primary connection needs access to the approved repository.
+2. In the Local Agent tray, choose the individual configuration. Review the exact destination, select registration for this connection and connect. Leave full access off. For the CLI use `--require-code-only --register-code-folders` with the individual configuration, both exact roots and checks enabled.
+3. Under **GAIA Code access** in that same GitHub integration, set the default or an override for the repository. Read only is the initial limit. For this example choose **Contribute** and save. Pair the client again if prompted.
+4. Ask the agent to run the configured check and open a draft for the changes. Match the returned link and head commit to the repository you selected. To stop access, disconnect the computer or revoke its grant. If the connection drops, the service can reconnect to the same approved destination with a fresh signing key. Changing the destination or replacing a revoked grant requires a fresh review. A full-access session never reconnects automatically.
+
+The **Manage GitHub in GAIA** link returns to the same account settings. This registration uses the signed-in user's primary GitHub integration. Keep static targets for pinned installation identities or server-owned credentials. See [publication options](#optional-github-publication).
+
+### Review and connect on the computer
+
+Select a dedicated parent such as `C:\src\calendar` and a private worktree directory outside it. Check repository names, branches and skipped entries before granting access. A scan stops at each Git root and skips links, hidden directories and build output. New clones need another review.
+
+| Platform | Approve repositories | Register with the trusted server |
+| --- | --- | --- |
+| Windows | In GAIA Code choose **Grant access → Access scope → Repositories in a parent folder**. Save a separate private configuration for folder grants. | In the Local Agent tray choose **Connect device → Choose grant file**. Select the saved file, enter the endpoint and device key locally, then choose **Review**. Verify the server and roots, select **Register approved repositories with this server** and choose **Connect and register**. |
+| macOS | In the Local Agent menu choose **Grant Code folder**. Review the list and choose **Grant**. | Open the folder submenu, for example **Folder · calendar**, and choose **Connect for Code**. Enter the endpoint and device key locally. Verify the list, select **Sync approved repositories with this server** and choose **Connect**. |
+
+The checkbox defaults to off. The Code-only agent offers up to 128 approved repositories on connection, then checks the saved grants every 15 seconds and sends changes. It does not scan for new clones on that timer. Registration sends names, branches, handles, revisions, path fingerprints and check availability. The agent retains its grant keys. Treat the server as trusted because the connection can disclose paths, and task source and output can reach the model.
+
+After registration, refresh the repository picker and look for **Local Agent · Studio PC** under the same owner. Pair standalone clients after registering. Changes to the authorized targets can require [pairing again](#access-and-reconnection). A tray connection alone does not prove registration succeeded. If targets are absent, check the device identity, active Code owner, registration checkbox and agent version before changing credentials.
+
+Only the active connection supplies these targets. Disconnecting removes them from the live list. Reconnect and register again to restore access. To add repositories, review the parent again on Windows or choose **Review new repositories** on macOS. Stop active work before revoking. Revoke the folder grants on the computer and reconnect with the remaining roots. Remove the device entry and restart the Code owner to end that server trust. This leaves source, worktrees and saved tasks intact.
+
+Folder grants permit approved worktree operations. They leave GitHub export, debugging, arbitrary shell commands and desktop control off. The macOS folder menu does not configure checks. A task with no configured check can still inspect and edit files, but a verified commit requires passing checks. Automatic registration does not grant chat commit permission. Use [individual grants](#work-on-a-repository-through-a-paired-local-agent) for per-repository checks, another base or GitHub publication.
+
+### Set up from the command line
+
+Run on the trusted computer. Keep configuration and worktrees outside the source folder. The first command previews without saving. Replace the hash in the second command with the returned `previewHash`.
+
+```sh
+node apps/local-agent/dist/index.js --code-config /private/agent/grants.json \
+  --code-folder /src/projects --worktrees /private/worktrees
+
+node apps/local-agent/dist/index.js --code-config /private/agent/grants.json \
+  --code-folder /src/projects --worktrees /private/worktrees \
+  --apply --expected-preview "<previewHash>"
+```
+
+For a common check, add `--image "$PINNED_IMAGE" --check 'node --test'` to **both** commands. Use an immutable Docker image digest. Connect with `--require-code-only --register-code-folders`, the same `--code-config` and one `--allow-root` per approved checkout and worktree root. Avoid granting the entire parent. Reconnect after changing roots. See the [folder CLI guide](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/docs/code-folders.md) for an example, scan limits and rescanning.
+
+### Connect the grants to the server
+
+**Manual fallback only.** Skip this step when using automatic registration. Leave registration off for a manually linked configuration. If the agent and backend share a trusted machine, preview static targets with the following command. Replace the group name `calendar`, owner and device identifiers and display name. Review the list, then repeat with `--apply`. Repeating with the same grants keeps the existing bindings.
+
+```sh
+node apps/code-frontend/tools/repository.ts link-folder /private/code.json calendar \
+  /private/agent/grants.json /src/projects OWNER_ID DEVICE_ID 'Studio PC'
+```
+
+Static targets take precedence over registrations for the same device and handle. For separate machines, use the device policy above or provision individual targets securely. Keep keys and grant configuration private. Reload the Code configuration and pair again if the previous pairing no longer matches the policy.
+
+To remove these server targets, replace `link-folder` with `unlink-folder`, preview and repeat with `--apply`. On the agent, preview removal with `--code-config /private/agent/grants.json --code-folder /src/projects --revoke`, then repeat with `--apply --expected-preview "<previewHash>"`. Restrict the agent roots again. Revocation leaves repositories, existing worktrees, keys and saved tasks on disk.
+
+## Allow one chat to work across repositories
+
+Give each participating target the same `repositoryGroup`, such as `"calendar"`. Automatic registration assigns the device’s group. Manual folder linking uses the group supplied to the command. Use a lowercase identifier beginning with a letter or digit and containing only letters, digits, underscores and hyphens. Keep unrelated trust boundaries in separate groups. Users see only targets they already have permission to use. Without a group, the task stays in its original repository.
+
+A group can include Managed Docker and Local Agent targets on different machines. Select a target by its ID. The `link` and `link-folder` commands also record `repositoryPathHash` for exact local paths. For manual configuration this is the SHA-256 hex digest of the canonical Git root without a trailing slash. For Windows drive paths, use forward slashes and lowercase first. Typing a path in chat sends it to the model. Prefer a target ID for sensitive paths. A path can only select an existing approval. The server does not scan the device or expand path prefixes.
+
+The main conversation can use these `code_workspace` actions on a direct text turn. Each additional checkout has its own task, review, checks and optional publication.
+
+| Action | Inputs and effect |
+| --- | --- |
+| `repository_branch` | On the first turn, pass the requested new branch name in `revision` before editing. Leave `path` and `content` empty. Only the original, unpublished `gaia/<session ID>` branch can be named. The approved base stays fixed. |
+| `repository_list` | Discover eligible targets, their approved base branches and existing related sessions. |
+| `repository_start` | Pass the target ID or approved absolute path in `path`, the edit request in `content` and optionally the new branch name in `revision`. Repeating the same target returns its existing task. |
+| `repository_status` | Pass the target ID in `path` to wait briefly and read status, including whether user input is needed. |
+| `repository_followup` | Pass the target ID, new instructions and the last observed task version in `revision`. |
+| `repository_commit` | Commit the checked changes in the task checkout. Requires target-level `allowChatCommit` or a higher chat publication permission. |
+| `repository_push` | Commit if needed and push the task branch to GitHub without opening a PR. Requires `github.allowChatPush` or `github.allowChatDraft`. |
+| `repository_draft` | Commit and push if needed, then open a draft PR. Requires `github.allowChatDraft`. |
+| `repository_pr` | For an explicit request to open a standard PR, commit and push as needed, open a draft and mark it ready. Requires both `github.allowChatDraft` and `github.allowChatReady`. No merge is implied. |
+
+Allow only groups where the same operator can delegate work across all members. Up to 16 additional targets can run independently per lead task. A related task cannot spawn another group. Use a direct main message without attachments, a browser or debugging. Naming the current task branch and publishing that task do not require a group. If the user already chose a branch in the composer, keep that choice.
+
+For an explicit publication request, select one action per checkout matching the requested result. Pass a nonempty single-line message or title of up to 120 characters in `content`. For the main checkout, leave `path` and `revision` empty. A pending response schedules the operation for the end of the turn. Wait for server confirmation before reporting success. For each related checkout, first inspect `repository_status`, then supply its target ID in `path` and its checked review revision in `revision`. The lead requests publication for the related task.
+
+Each checkout requires its own permission, a complete current review with changes, no staged changes and at least one workspace check, all passing. The server reuses a matching commit or push. Paired clients also need `github.paired` for [GitHub publication](#optional-github-publication). Keep chat publication disabled when a human must approve each step. Marking ready and merging are separate decisions in the task that owns the PR.
+
 ## Work on a repository through a paired Local Agent
 
 The dedicated mode of the existing agent registers a single signed workspace action. Existing agents retain their previous actions. Keep the agent configuration, signing files, audit records and backend configuration in private directories with user-only permissions. On Windows, set an appropriate directory ACL before granting access. Use separate directories for the original repository, worktrees and private records. This preview assumes one trusted operator, a trusted local Git installation and a trusted repository. It does not sandbox Git metadata or defend against a malicious host process.
@@ -243,6 +545,14 @@ The dedicated mode of the existing agent registers a single signed workspace act
 ```sh
 node apps/local-agent/dist/index.js --code-config /private/agent/grants.json --code-grant example --repository /src/example --branch develop --worktrees /private/worktrees --check 'node --test' --image "$PINNED_IMAGE"
 ```
+
+For [optional GitHub publication](#optional-github-publication), use this command **instead** when creating the grant. Replace `example/project` with the approved destination. Use the short repository name without a URL or `.git` suffix. An existing handle cannot be overwritten. To preserve existing work, use a fresh handle and a new target ID when testing a different policy.
+
+```sh
+node apps/local-agent/dist/index.js --code-config /private/agent/grants.json --code-grant example --repository /src/example --branch develop --worktrees /private/worktrees --check 'node --test' --image "$PINNED_IMAGE" --github-repository example/project
+```
+
+You can also create the grant from the desktop UI. In the macOS tray, enter **GitHub owner/repo (optional)** and confirm **Allow GitHub export**. On Windows, open the Local Agent setup in GAIA Code and expand **Docker check and GitHub**. In either case, check the exact repository shown before connecting to the server. Leaving the destination empty keeps export off. A mismatched or older agent can still support a local task without offering GitHub publication.
 
 2. Pair the agent with your private backend using the usual Local Agent credentials in the environment. Do not pass credentials in arguments. Supply both approved roots. Keep the process running.
 
@@ -256,8 +566,13 @@ node apps/local-agent/dist/index.js --auto-session --reconnect --code-config /pr
 node apps/code-frontend/tools/repository.ts link /private/code.json desktop-example /private/agent/grants.json example OWNER_ID DEVICE_ID 'Development PC'
 ```
 
-4. In a paired GAIA Code client select **New task** and the local host. Web shows the approved branch tip and a bounded list of changed paths. When supplied, `expectedBase` must match the tip on the host. The checkout starts from the selected local commit. Staged, unstaged and untracked edits remain in the original directory. A new branch and linked worktree use the task ID. Opening the working folder reveals its path on the host. Other devices cannot use that path to grant access.
-5. Review files, edit, stage or unstage and rerun the fixed check. The editor checks a SHA-256 hash of the bytes it read. The agent builds a temporary Git index for comparison without staging IDE edits. Recheck after external edits before trusting historical evidence. Checks run in a disposable, network-disabled container without a host mount. No shell, interactive terminal, checkpoint restore or publication is exposed on this target. Omitting the check leaves verification unavailable and prevents a verified commit. A commit updates only the task branch. **Changes → Diff settings → Download patch** exports complete text comparisons for local review.
+4. If you enabled export on the device, add [the matching GitHub configuration](#optional-github-publication) to `desktop-example` in `/private/code.json`. Restart the Code owner with the updated configuration.
+5. In a paired GAIA Code client select **New task** and the local host. Web shows the approved branch tip and a bounded list of changed paths. When supplied, `expectedBase` must match the tip on the host. The checkout starts from the selected local commit. Staged, unstaged and untracked edits remain in the original directory. The linked worktree uses the task ID. Its branch uses the selected name or `gaia/<session ID>`. Opening the working folder reveals its path on the host. Other devices cannot use that path to grant access.
+6. Review files, edit, stage or unstage and rerun the fixed check. The editor checks a SHA-256 hash of the bytes it read. The agent builds a temporary Git index for comparison without staging IDE edits. Recheck after external edits before trusting historical evidence. Checks run in a disposable, network-disabled container without a host mount. This target has no shell, interactive terminal or checkpoint restore. Omitting the check prevents a verified commit and GitHub export. A commit updates only the task branch. **Changes → Diff settings → Download patch** exports complete text comparisons for local review.
+
+**How a Local Agent push works.** The signed workspace operation checks the destination, current worktree and committed tree. The agent exports a Git pack covering the task’s commits since the base. This includes intermediate committed history, so review those commits for sensitive content even if the final diff is clean. GitHub credentials stay on the server.
+
+The backend creates a temporary bare repository, fetches the configured GitHub base, checks the base SHA, validates the pack and compares the resulting tree with the reviewed revision. This path supports SHA-1 repositories, a pack of at most **4 MiB** and up to **256 linear commits** back to the base. The backend removes the temporary repository after the push attempt. If the base advanced, review the new base before starting another task. For a larger or nonlinear change, [publish manually on the host](./workspace.md#push-manually-from-the-local-agent-computer).
 
 **Local review status.** When the host advertises `worktreeStatus`, clients can compare a saved review with its checkout through `GET /sessions/{id}/freshness`. The returned version must match the visible session. The web clients verify visible local reviews when opened, on focus and periodically. **Agent offline** means the host could not reach the helper. Reconnect the registered helper and wait for verification. **Files changed** means a successful comparison found a different revision. Inspect the working tree and choose **Rerun** to replace the evidence. Overlapping reads for the same account, task, review, grant and version can share a pending agent request. Completed results are never cached. The host reauthorizes each response and checks the revision independently before writes even when the client displays passing checks.
 
@@ -279,7 +594,7 @@ The file browser requests 250 paths at a time. GET `/code/sessions/{id}/tree` su
 
 **Manual pairing.** Use a human GAIA session and open **Code → Devices → Pair GAIA Code**. Exchange the code before the displayed deadline (two minutes by default). Generating a new code replaces the unused one. Exchange is atomic. Each paired credential is scoped to Code and lasts at most an hour. Keep it out of URLs and logs. In Assistant web, **Devices → Paired sessions** shows expiration times and lets the owner disconnect one client. That blocks further requests. Stop running work separately.
 
-The API checks the current account status, human identity, role, authentication session version, allowed models and repository grants. Pair again after an authority change or the first upgrade from an unbound credential. A paired Code client cannot issue new pairings, disconnect other clients or approve hosted GitHub publication. Use TLS and a private journal directory. Avoid request-body logging for exchange and socket authentication.
+The API checks the current account status, human identity, role, authentication session version, allowed models and repository grants. Pair again after an authority change or the first upgrade from an unbound credential. A paired Code client cannot issue new pairings or disconnect other clients. Approving hosted actions also requires [paired publication access](#optional-github-publication) on the specific repository. Use TLS and a private journal directory. Avoid request-body logging for exchange and socket authentication.
 
 **Unsent changes in Code web.** When a pairing ends unexpectedly, the tab hides the workspace and keeps the current prompt and unsaved file buffers in memory. Reconnect from the same tab. The client checks the account and grant scope, the repository and access to the original task before showing the draft. A different scope or a denied task discards it. A connection failure during that check allows another attempt. The original file revision still applies, so reread conflicting edits before saving. Reconnecting never submits the prompt, runs a command or approves publication. Reloading or closing the tab loses the in-memory draft. Explicit disconnect discards it.
 
@@ -569,13 +884,26 @@ After a hosted push, refresh checks from the task review. The repository token n
 
 ## Recovering interrupted publication
 
-Before sending a push or draft request, the backend records the intended action, request ID and exact commit in the private journal. It also records the proposed title for a draft. A restart with that operation outstanding blocks further changes. **Verify retained checkout** in a paired Code client compares the retained tree, branch, staged content and destination. It can confirm a matching published commit, or a single matching open GitHub draft. The operation uses read-only remote calls. It clears previous check evidence and persists the recovered receipt with the task. Rerun checks before further publication.
+Before a remote write, the backend records the intended action, request ID and exact commit in the private journal. It also records the proposed title for a draft. A restart with that operation outstanding blocks further changes. **Verify retained checkout** in a paired Code client compares the retained checkout with the saved review. The backend uses read-only remote calls to confirm a matching published commit, a single matching open draft, a ready PR or a verified merge commit with the expected parents. It clears previous check evidence and persists the recovered receipt with the task. Rerun checks before further publication.
 
 If the remote result is missing, ambiguous or different, keep the task blocked and inspect it with the repository administrator. Never delete a receipt to force a retry. This recovery requires the original volume and assumes a single active writer. It does not reconstruct a lost checkout or infer that an interrupted write had no effect.
 
 ## Git publication safeguards
 
-Publication requires the reviewed tree, complete passing checks and separate approvals. The server requires the destination ref to match its last publication or be absent on the first push. The next commit must descend from the prior publication. A remote read verifies the new tip. For GitHub drafts the API checks the reviewed base and head, repository names, branches, title, draft state and PR number. If a response is lost, the adapter searches for the matching open draft without repeating the POST. Unexpected or ambiguous results require operator review. Use a disposable repository to qualify the hosted flow before enabling it.
+Publication requires the reviewed tree, complete passing checks and authorization for each action. The first push requires an absent destination ref. Later pushes require the last published SHA at that ref and a descendant commit. The server uses an explicit Git lease to guard the destination during the push and reads back the result. Another person’s update blocks publication.
+
+Draft creation verifies the reviewed base and head, repository names, branches, title, draft state and PR number. If the response is lost, GAIA looks for the matching open draft without repeating the POST. Marking a PR ready uses the GitHub GraphQL API and verifies its state again. A PR with auto-merge enabled, a different base or a changed head cannot advance through the normal ready and merge checks.
+
+The manual merge dialog requires the exact typed branch. Chat merges require a direct, commit-bound turn and the additional `allowChatMerge` permission. Both paths require `allowMerge`, an open ready PR and a fresh, complete [GitHub checks](#github-checks) result. At least one check or status must pass. Every other result must pass or be skipped, including neutral conclusions treated as skipped. GitHub must report the PR mergeable and clean. Keep repository protections, required reviews and required checks in force. GAIA requests a two-parent merge commit. Use GitHub directly for a merge queue, rebase or squash.
+
+**Base branch race.** GAIA checks both commits before sending the request. [GitHub’s merge endpoint](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) accepts a required-match SHA for the PR head only. A concurrent base update can still land between the check and the merge. GAIA verifies both parents afterward. If verification fails, the merge may already exist. Inspect GitHub before acting. Leave `allowMerge` disabled if your process requires an atomic base check.
+
+### Test a private repository
+
+1. Create a disposable private repository with a committed test and a workflow that reports a successful check on pushes or pull requests. Use the same base commit on GitHub and both source machines. Use distinct task branches for each host.
+2. On each host, [review and commit](./workspace.md#review-and-commit) a small change. Confirm that the base and remote branch are untouched before pushing. Check the local source folder for unrelated edits.
+3. Confirm the push and verify the remote tip is the exact recorded commit. Create a draft, verify its base and head on GitHub, then mark it ready if desired. Confirm the hosted checks refer to the pushed SHA.
+4. Check that a failed workspace check, an existing unrelated remote branch or a changed base blocks publication. With paired access disabled, verify the paired client offers no hosted writes. Without `allowMerge`, verify merge is unavailable. Stop before merging unless you intend to update the base.
 
 ## Prepare a coding task from Assistant
 

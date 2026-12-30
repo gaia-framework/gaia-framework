@@ -7,6 +7,7 @@ internal static class Smoke
 {
     public static int Run()
     {
+        if (!WorkspaceSmoke.VerifyConsent()) return 56;
         using var status = new LocalStatus();
         if (StatusProbe.Read(1, 1) != State.Denied) return 10;
         using (var aborted = new NamedPipeClientStream(".", "GAIA.LocalStatus." + Environment.ProcessId,

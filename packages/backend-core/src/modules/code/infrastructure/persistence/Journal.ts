@@ -69,6 +69,7 @@ export class Journal {
  CREATE TABLE IF NOT EXISTS activity_details(job TEXT NOT NULL, entry TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(job,entry));
  CREATE INDEX IF NOT EXISTS owner_jobs ON jobs(owner,updated);
  CREATE INDEX IF NOT EXISTS owner_pages ON jobs(owner,updated,id);
+ CREATE INDEX IF NOT EXISTS owner_related_tasks ON jobs(owner,json_extract(data,'$.parentTaskId'),id) WHERE json_extract(data,'$.parentTaskId') IS NOT NULL;
  CREATE INDEX IF NOT EXISTS owner_chat_pages ON jobs(owner,json_extract(data,'$.origin'),updated,id) WHERE json_extract(data,'$.origin') IS NOT NULL;
  CREATE TABLE IF NOT EXISTS receipts(owner TEXT, op TEXT, fingerprint TEXT, job TEXT, result TEXT, PRIMARY KEY(owner,op));
  CREATE TABLE IF NOT EXISTS events(job TEXT, seq INTEGER, state TEXT, message TEXT, PRIMARY KEY(job,seq));
@@ -135,8 +136,22 @@ export class Journal {
       if (task.pendingPublication) {
         task.message =
           'Publication interrupted. Verify the retained checkout and remote result before continuing.';
+        const turn = task.history.at(-1);
+        if (turn?.activity?.status === 'running') {
+          finishActivity(turn.activity, 'failed');
+          turn.summary = task.message;
+        }
         this.save(task);
         continue;
+      }
+      // No write was armed. Keep the reviewed snapshot for read-only verification
+      // of the branch, tree and remote on explicit recovery. Never replay the turn.
+      const previous = task.githubFollowUpReview;
+      task.githubFollowUpReview = undefined;
+      if (task.github && previous && task.pushed && task.pushed === task.commitSha &&
+          previous.revision === task.commitRevision && !task.mergedSha) {
+        task.interruptedGithubHead = task.pushed;
+        task.review = { ...previous, checks: [] };
       }
       // Only an interrupted run may request a fresh snapshot. Never infer the outcome of publication.
       if (!task.github && task.base && !task.review) task.interruptedBase = task.base;
@@ -193,6 +208,12 @@ export class Journal {
     const row = this.db.prepare('SELECT data FROM jobs WHERE owner=? AND id=?').get(owner, id);
     requireCode(row, 'Session unavailable', 404);
     return JSON.parse(String(row.data)) as Task;
+  }
+
+  related(owner: string, parent: string) {
+    return this.db.prepare(
+      "SELECT id FROM jobs WHERE owner=? AND json_extract(data, '$.parentTaskId')=? ORDER BY id LIMIT 16",
+    ).all(owner, parent).map(row => String(row.id));
   }
 
   list(owner: string) {

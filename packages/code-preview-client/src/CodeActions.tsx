@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession, HostedChecks } from './CodeClient';
+import type { CodeCapabilities, CodeClient, CodeRoutine, CodeSession } from './CodeClient';
 import { occurrenceKeys } from './occurrenceKeys';
 import { WorkflowPanel } from './workflow/WorkflowPanel';
 import './code-actions.css';
@@ -7,6 +7,8 @@ import './code-actions.css';
 export { occurrenceKeys };
 export { WindowSplitter } from './accessibility/WindowSplitter';
 export { scrollRegion, useScrollRegion } from './accessibility/scrollRegion';
+export { Checks } from './publication/GitHubChecks';
+export { GitHubReview, PullLink, TaskBranchField } from './publication/GitHubReview';
 export { QuestionCard } from './questions/QuestionCard';
 export { clearQuestionDrafts } from './questions/answers';
 export { ApprovalCard } from './requests/ApprovalCard';
@@ -324,46 +326,5 @@ export function Routines({
         )}
       </form>
     </dialog>
-  );
-}
-
-export function Checks({ api, session }: Readonly<{ api: CodeClient; session: CodeSession }>) {
-  const [report, setReport] = useState<HostedChecks>(),
-    [state, setState] = useState(''),
-    busy = useRef(false);
-  async function check() {
-    if (!session.pushed || busy.current) return;
-    busy.current = true;
-    setState('Checking…');
-    setReport(undefined);
-    try {
-      setReport(await api.hostedChecks(session.id, session.pushed));
-      setState('');
-    } catch {
-      setState('Couldn’t verify this commit. Refresh the task and retry.');
-    } finally {
-      busy.current = false;
-    }
-  }
-  const checkKey = occurrenceKeys();
-  return (
-    <div className="gc-ci">
-      <div className="gc-bar">
-        <strong>GitHub checks · {session.pushed?.slice(0, 8)}</strong>
-        <button disabled={state === 'Checking…'} type="button" onClick={check}>
-          {report ? 'Refresh' : 'Check status'}
-        </button>
-      </div>
-      <output>
-        {state || report?.state}
-        {report?.truncated ? ' · Results incomplete' : ''}
-      </output>
-      {report?.checks.map((item) => (
-        <div key={checkKey(item.name)} className="gc-bar">
-          <span>{item.name}</span>
-          <span>{item.status}</span>
-        </div>
-      ))}
-    </div>
   );
 }

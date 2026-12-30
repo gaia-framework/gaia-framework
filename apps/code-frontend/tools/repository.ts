@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { fingerprint, folderTargets } from './folderTargets.ts';
 import { hostExecutable } from '../../../packages/action-executor-core/src/runtime/HostExecutable.ts';
 
 const [action, config, id, source, branch, user, test, ...extra] = process.argv.slice(2);
@@ -37,7 +38,7 @@ function checkEntries(entries: string[]) {
 
 function main() {
   check(
-    config && id && ['grant', 'link', 'revoke', 'list'].includes(action),
+    config && id && ['grant', 'link', 'revoke', 'list', 'link-folder', 'unlink-folder'].includes(action),
     'Use grant CONFIG ID REPO BRANCH USER CHECK, link CONFIG ID AGENT_CONFIG HANDLE USER DEVICE_ID LABEL, revoke CONFIG ID, or list CONFIG all.',
   );
   const path = resolve(config);
@@ -55,7 +56,14 @@ function main() {
   }
   check(/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id), 'Use a short lower-case repository identifier.');
   const exists = policy.targets.some((t) => t.id === id);
-  if (action === 'revoke') {
+  if (action === 'link-folder' || action === 'unlink-folder') {
+    const result = folderTargets(policy.targets, action, process.argv.slice(4));
+    if (!result.apply) {
+      console.log('No configuration written. Use --apply after reviewing the proposed changes.');
+      return;
+    }
+    policy.targets = result.targets;
+  } else if (action === 'revoke') {
     check(exists && !source, 'Expected exactly one existing target identifier.');
     policy.targets = policy.targets.filter((t) => t.id !== id);
   } else if (action === 'link') {
@@ -80,6 +88,7 @@ function main() {
     policy.targets.push({
       id,
       name: basename(grant.repository),
+      repositoryPathHash: fingerprint(realpathSync(grant.repository)),
       users: [user],
       branch: grant.branch,
       test: grant.check ?? '',
@@ -129,6 +138,8 @@ function main() {
     throw e;
   }
   const resultLabel = () => {
+    if (action === 'link-folder') return 'Linked the approved repositories. Publication stays off for new targets.';
+    if (action === 'unlink-folder') return 'Unlinked the folder. Session data was retained.';
     if (action === 'link') return 'Linked a host-approved Local Agent worktree.';
     if (action === 'grant') return 'Granted a local checkout without a push destination.';
     return 'Revoked the grant. Retained session data was not deleted.';

@@ -459,6 +459,16 @@ export class LocalAgentToolService implements ConnectedDeviceActionsService {
     }
   }
 
+  isCurrentCodeSocket(socket: SocketWrapper): boolean {
+    const id = socket.sessionId;
+    if (!id || this.sessionWebSocketMap.get(id) !== socket) return false;
+    const session = this.getSessionById(id);
+    const actions = session?.metadata?.supportedActions;
+    return session?.status === 'connected' && session.userId === socket.userId &&
+      !!socket.deviceId && session.deviceId === socket.deviceId &&
+      actions?.length === 1 && actions[0] === 'local_agent_code_workspace';
+  }
+
   getSessionById(sessionId: string): LocalAgentSessionRecord | undefined {
     return this.sessionRecords.get(sessionId);
   }

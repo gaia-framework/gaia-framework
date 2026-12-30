@@ -1,4 +1,4 @@
-import { occurrenceKeys } from '@gaia-framework/code-preview-client/react';
+import { GitHubReview, occurrenceKeys } from '@gaia-framework/code-preview-client/react';
 import { actionHint } from '../access/codeAccessMessage';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
@@ -19,7 +19,7 @@ const actionLabels = {
   },
   push: { title: 'Push commit', confirm: 'Push this commit', input: undefined, limit: undefined },
   commit: { title: 'Commit changes', confirm: 'Commit this revision', input: 'Commit message', limit: 500 },
-  comment: { title: 'Add comment', confirm: 'Save comment', input: 'Comment', limit: 4000 },
+  comment: { title: 'Add note', confirm: 'Save note', input: 'Review note (GAIA only)', limit: 4000 },
 };
 type ReviewAction = keyof typeof actionLabels;
 
@@ -27,7 +27,8 @@ function reviewNotice(state?: LocalReviewState) {
   if (state === 'changed') return 'Files changed. Rerun checks to update this review.';
   if (state === 'offline') return 'Local Agent offline. Reconnect it to verify this review.';
   if (state === 'denied') return 'Check the repository grant on the Local Agent.';
-  return 'Verifying the saved worktree…';
+  if (state === 'retry') return 'Waiting for the Local Agent. GAIA will retry automatically.';
+  return 'Checking for local changes…';
 }
 
 function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabilities) {
@@ -37,12 +38,13 @@ function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabil
       ? r?.revision
       : undefined;
   const [validation, setValidation] = useState<{
+    id: string;
     version: number;
     revision: string;
     state: LocalReviewState;
   }>();
   const state =
-    validation?.version === session.version && validation.revision === revision
+    validation?.id === session.id && validation.version === session.version && validation.revision === revision
       ? validation.state
       : undefined;
   useEffect(() => {
@@ -50,7 +52,7 @@ function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabil
     const id = session.id;
     const version = session.version;
     return watchLocalReview(api, id, revision, version, caps.worktreeStatus, (state) =>
-      setValidation({ version, revision, state }),
+      setValidation({ id, version, revision, state }),
     );
   }, [api, session.id, revision, session.version, caps.worktreeStatus]);
   const current = !revision || state === 'current';
@@ -118,14 +120,17 @@ export function ReviewActions({
   const { current, notice } = useLocalReview(api, session, caps);
   const blocked = !current && ['commit', 'push', 'draft'].includes(action);
   if (!r || session.state !== 'review') return null;
+  const readOnly = session.accessMode === 'read';
+  const hostedControls = !readOnly && !!session.github && !!session.githubActions;
   const publish =
     current &&
+    !session.mergedSha &&
     !r.truncated &&
     r.files?.length &&
     r.checks.length &&
     r.checks.every((c) => c.status === 'passed');
   async function send(kind: string) {
-    if (!r || sending || stale || blocked) return;
+    if (!r || sending || stale || blocked || (readOnly && kind !== 'comment')) return;
     setSending(true);
     setError('');
     try {
@@ -149,7 +154,7 @@ export function ReviewActions({
     }
   }
   const button = (kind: ReviewAction | 'rerun', label: string) =>
-    caps.actions?.includes(kind) && (
+    (!readOnly || kind === 'comment') && caps.actions?.includes(kind) && (
       <Button
         disabled={sending}
         variant="outline-secondary"
@@ -181,27 +186,30 @@ export function ReviewActions({
       {!current && <output className="text-body-secondary">{notice}</output>}
       <div className="d-flex gap-2 flex-wrap">
         {button('rerun', 'Rerun checks')}
-        {button('comment', 'Add comment')}
+        {button('comment', 'Add note')}
         {!!publish && session.commitRevision !== r.revision && button('commit', 'Commit')}
-        {!!publish &&
+        {!hostedControls && !!publish &&
           session.destination &&
           session.commitSha &&
           session.commitRevision === r.revision &&
           session.pushed !== session.commitSha &&
           button('push', 'Push')}
-        {session.github &&
+        {!hostedControls && session.github &&
           !!publish &&
           session.pushed &&
           session.pushed === session.commitSha &&
           session.commitRevision === r.revision &&
           !session.pullRequest &&
           button('draft', 'Open draft PR')}
-        {session.pullRequest && (
+        {!hostedControls && session.pullRequest && (
           <a href={session.pullRequest} target="_blank" rel="noreferrer">
             View draft PR
           </a>
         )}
       </div>
+      {hostedControls && (
+        <GitHubReview session={session} api={api} canCheck={caps.ci} disabled={!current || sending} onUpdate={onUpdate} />
+      )}
       {error && !action && <Alert variant="warning">{error}</Alert>}
       <Modal
         className="code-modal"

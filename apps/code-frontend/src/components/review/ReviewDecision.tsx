@@ -133,10 +133,11 @@ export function ReviewDecision({
           <p role="alert">Session changed. Cancel and review the latest version.</p>
         )}
         <h2>
-          {action[0].toUpperCase() + action.slice(1)} · {selected.repository}
+          {action === 'comment' ? 'Add note' : action[0].toUpperCase() + action.slice(1)} · {selected.repository}
         </h2>
         <p>{action === 'push' ? selected.destination : selected.branch}</p>
         <p>{action === 'push' ? selected.commitSha : review?.revision}</p>
+        {action === 'comment' && <small>Saved with this review in GAIA. It won’t be posted to GitHub.</small>}
         {action === 'comment' && locationHint && (
           <strong>
             {locationHint.path}
@@ -156,7 +157,7 @@ export function ReviewDecision({
             Cancel
           </button>
           <button type="submit" className="primary" disabled={invalid}>
-            Confirm {action}
+            {action === 'comment' ? 'Save note' : 'Confirm ' + action}
           </button>
         </div>
       </form>

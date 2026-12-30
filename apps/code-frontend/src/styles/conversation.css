@@ -190,16 +190,24 @@
   flex: none;
 }
 
+.studio header .crumb {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .studio .composer > .code-destination {
+  container: destination / inline-size;
   justify-content: flex-start;
-  gap: 6px 16px;
+  gap: 6px 12px;
   padding: 0 6px 9px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--edge);
   font-size: 13px;
 }
 
-.studio .code-destination label,
+.studio .code-destination > label,
 .studio .code-host {
   display: flex;
   align-items: center;
@@ -210,6 +218,7 @@
 }
 
 .studio .code-host {
+  flex: 1 1 0;
   gap: 6px;
   overflow-wrap: anywhere;
   font-size: 12px;
@@ -226,10 +235,30 @@
   border-inline-start: 1px solid var(--edge);
 }
 
-.studio .code-destination select {
+.studio .code-destination > label:not(:only-child) {
+  max-width: 36%;
+}
+.studio .code-destination > label select {
+  background-color: var(--gaia-dialog-field);
+  border-color: var(--gaia-dialog-border);
   padding-block: 5px;
   min-width: 0;
   text-overflow: ellipsis;
+}
+
+.studio .code-destination > .gaia-branch-options {
+  max-width: 21%;
+}
+
+/* Keep settings beside the repository when the host needs a line of its own. */
+@container destination (max-width: 590px) {
+  .studio .code-destination > label:not(:only-child) { max-width: calc(100% - 56px); }
+  .studio .code-destination > label:has(~ .gaia-branch-options > button span) { max-width: calc(64% - 12px); }
+  .studio .code-destination > .gaia-branch-options { max-width: 36%; min-width: 44px; }
+  .studio .code-host { flex-basis: 100%; order: 1; }
+}
+@container destination (max-width: 420px) {
+  .studio .code-destination > label > span { display: none; }
 }
 
 .studio .composer-buttons button.primary {

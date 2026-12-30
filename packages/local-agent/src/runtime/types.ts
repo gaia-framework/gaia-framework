@@ -297,6 +297,9 @@ export interface StartLocalAgentOptions {
   heartbeatSummaryIntervalMs?: number;
   /** Serve only locally approved coding worktrees. */
   codeConfig?: string;
+  registerCodeFolders?: boolean;
+  allowCodeSystemAccess?: boolean;
+  allowCodeBranches?: boolean;
   core?: ActionExecutorCore;
   WebSocketCtor?: typeof WebSocket;
 }

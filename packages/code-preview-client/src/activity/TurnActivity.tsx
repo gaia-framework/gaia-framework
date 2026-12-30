@@ -1,14 +1,16 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import { occurrenceKeys } from '../occurrenceKeys';
 import { turnBlocks } from './TurnBlocks';
-import type { CodeActivity } from '../CodeClient';
+import type { CodeActivity, CodeClarification } from '../CodeClient';
 import { reasoningLabel } from '../models/Reasoning';
 import { contextLabel } from '../models/ContextMeter';
-import { groupEntries, ToolGroup, type ActivitySource } from './ToolGroup';
+import { ToolGroup, type ActivitySource } from './ToolGroup';
+import { timelineRows, type ReplyRow } from './TimelineRows';
 import './turn-activity.css';
 
 type Props = ActivitySource & {
   activity?: CodeActivity;
+  clarifications?: CodeClarification[];
   model: string;
   reasoningEffort?: string;
   message?: string;
@@ -18,19 +20,21 @@ type Props = ActivitySource & {
 
 type TextProps = {
   text: string;
+  paragraphs?: boolean;
+  pulls?: readonly (string | undefined)[];
   renderCode?: (text: string, language: string) => ReactNode;
 };
 
 // Keep inline text inert. Only a completed snippet can offer a copy action.
-export function TurnText({ text, renderCode }: Readonly<TextProps>) {
-  if (!text.includes('```') && !text.includes('~~~')) return <InlineText text={text} />;
+export function TurnText({ text, renderCode, pulls, paragraphs }: Readonly<TextProps>) {
+  if (!text.includes('```') && !text.includes('~~~')) return <InlineText text={text} pulls={pulls} paragraphs={paragraphs} />;
 
   const blockKey = occurrenceKeys();
   return (
     <>
       {turnBlocks(text).map((block) => {
         const key = blockKey(block.kind + ':' + block.text);
-        if (block.kind === 'text') return <InlineText key={key} text={block.text} />;
+        if (block.kind === 'text') return <InlineText key={key} text={block.text} pulls={pulls} paragraphs={paragraphs} />;
         if (renderCode) return <Fragment key={key}>{renderCode(block.text, block.language)}</Fragment>;
         return (
           <code className="turn-code-block" key={key}>
@@ -42,7 +46,32 @@ export function TurnText({ text, renderCode }: Readonly<TextProps>) {
   );
 }
 
-function InlineText({ text }: Readonly<{ text: string }>) {
+// Apply paragraph spacing to finished prose only. Single line breaks, indentation,
+// inline formatting, code blocks and the source used by Copy stay intact.
+function InlineText({ text, pulls, paragraphs }: Readonly<TextProps>) {
+  const key = occurrenceKeys();
+  if (!paragraphs || text.includes('```') || text.includes('~~~')) return <InlineLines text={text} pulls={pulls} />;
+  return <>{text.split(/\r?\n(?:[ \t]*\r?\n)+/).map(part => part && (
+    <span className="turn-paragraph" key={key(part)}><InlineLines text={part} pulls={pulls} /></span>
+  ))}</>;
+}
+
+// Render only canonical GitHub links present in the server's current authorized results.
+function InlineLines({ text, pulls }: Readonly<TextProps>) {
+  const key = occurrenceKeys();
+  if (!pulls?.length || !text.includes('](https://github.com/')) return <InlineSpans text={text} />;
+  return <>{text.split(/\r?\n/).map((line, index) => {
+    const match = /^- \[([\w.-]+\/[\w.-]+) #([1-9]\d*)\]\((https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*)\)$/.exec(line);
+    const link = match && match[3] === 'https://github.com/' + match[1] + '/pull/' + match[2] && pulls.includes(match[3]);
+    return <Fragment key={key(line)}>{index ? '\n' : ''}{link ?
+      <a href={match[3]} target="_blank" rel="noreferrer" className="turn-pr-link">
+        {match[1]} <span>#{match[2]} ↗</span>
+      </a> :
+      <InlineSpans text={line} />}</Fragment>;
+  })}</>;
+}
+
+function InlineSpans({ text }: Readonly<{ text: string }>) {
   const spanKey = occurrenceKeys();
   const spans = text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g);
   return (
@@ -180,7 +209,7 @@ function placeMessageMenu(menu: HTMLDivElement | null) {
   }
 }
 
-export function Inspector({ activity, model, reasoningEffort, summary, api, sessionId }: Readonly<Omit<Props, 'message' | 'actionsBelow' | 'openFile'>>) {
+export function Inspector({ activity, clarifications, model, reasoningEffort, summary, api, sessionId }: Readonly<Omit<Props, 'message' | 'actionsBelow' | 'openFile'>>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLFieldSetElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -344,8 +373,8 @@ export function Inspector({ activity, model, reasoningEffort, summary, api, sess
           {activity?.inputTokens != null && (
             <small>Token totals include all model requests in this run.</small>
           )}
-          {activity && activity.entries.length > 0 && (
-            <Timeline key={activity.id} activity={activity} api={api} sessionId={sessionId} />
+          {activity && (activity.entries.length > 0 || !!clarifications?.length) && (
+            <Timeline key={activity.id} activity={activity} clarifications={clarifications} api={api} sessionId={sessionId} />
           )}
         </dialog>
       )}
@@ -401,11 +430,24 @@ function SummaryRow({
   );
 }
 
+function Reply({ at, reply }: Readonly<ReplyRow>) {
+  return (
+    <div className="run-entry">
+      {at && <time dateTime={at}>{timestamp(at)}</time>}
+      <dl className="run-reply" aria-label="Clarification">
+        <dt>{reply.question}</dt>
+        <dd>{reply.answer ? <strong>{reply.answer}</strong> : <em>Skipped</em>}</dd>
+      </dl>
+    </div>
+  );
+}
+
 function Timeline({
   activity,
+  clarifications,
   compact,
   ...source
-}: ActivitySource & { activity: CodeActivity; compact?: boolean }) {
+}: Pick<Props, 'clarifications'> & ActivitySource & { activity: CodeActivity; compact?: boolean }) {
   const [visible, setVisible] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const summaries = activity.entries.filter((entry) => entry.kind === 'reasoning' && entry.text.trim());
@@ -456,13 +498,14 @@ function Timeline({
       </div>
     );
   }
-  const notes = groupEntries(activity);
+  const notes = timelineRows(activity, clarifications);
   let ordinal = 0;
   return (
     <div className="code-run-timeline">
       {count > 0 && <ReasoningButton count={count} open={visible} toggle={() => setVisible(!visible)} />}
       {!!activity.omitted && <small>{activity.omitted} earlier updates omitted</small>}
       {notes.map((items, i): ReactNode => {
+        if ('reply' in items) return <Reply key={items.id} {...items} />;
         const item = items[0];
         if (item.kind === 'reasoning') {
           if (!visible) return null;
@@ -488,10 +531,13 @@ export function TurnActivity(props: Props) {
   return <RunActivity key={props.activity?.id} {...props} />;
 }
 
-function RunActivity({ activity, message, summary, model, actionsBelow, ...source }: Props) {
+function RunActivity({ activity, clarifications, message, summary, model, actionsBelow, ...source }: Props) {
   const live = activity?.status === 'running';
   const [expanded, setExpanded] = useState(false);
   const entries = activity?.entries ?? [];
+  const hasTimeline = entries.length > 0 || !!clarifications?.length;
+  // A workspace action can update the session message without creating a model run.
+  if (!activity && !hasTimeline && (!summary || actionsBelow)) return null;
   let latest: CodeActivity['entries'][number] | undefined;
   let compacted: CodeActivity['entries'][number] | undefined;
   const lastGroup: CodeActivity['entries'] = [];
@@ -518,7 +564,7 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
             <DisclosureChevron open={expanded} />
           </button>
         )}
-        {!actionsBelow && <Inspector activity={activity} model={model} summary={summary} {...source} />}
+        {!actionsBelow && <Inspector activity={activity} clarifications={clarifications} model={model} summary={summary} {...source} />}
       </div>
       {live && !expanded && !latest?.operation && (
         <output className="code-live-text">
@@ -526,10 +572,18 @@ function RunActivity({ activity, message, summary, model, actionsBelow, ...sourc
         </output>
       )}
       {!expanded && lastGroup[0] && <ToolGroup key={lastGroup[0].id} items={lastGroup} {...source} />}
-      {activity && activity.entries.length > 0 && (
-        <Timeline activity={activity} compact={!expanded} {...source} />
+      {activity && hasTimeline && (
+        <Timeline activity={activity} clarifications={clarifications} compact={!expanded} {...source} />
       )}
-      {expanded && activity && !activity.entries.length && (
+      {!activity && !!clarifications?.length && (
+        <details>
+          <summary>Questions</summary>
+          {clarifications.map((reply, index) => (
+            <Reply key={'clarification:' + index} id={'clarification:' + index} reply={reply} />
+          ))}
+        </details>
+      )}
+      {expanded && activity && !hasTimeline && (
         <small>{live ? message : 'No intermediate updates recorded.'}</small>
       )}
       {compacted && !expanded && (

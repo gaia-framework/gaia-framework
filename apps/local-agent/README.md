@@ -10,6 +10,7 @@ This private workspace builds the standalone host for the shared [local-agent ru
 - [macOS package](installers/macos/README.md) covers the installer and disposable Mac rehearsal.
 - [Linux packages](installers/linux/README.md) covers DEB, RPM, Alpine APK and the optional systemd user service.
 - [Windows and macOS updates](installers/UPDATE.md) describes verification and rollback.
+- [Approve a folder of local repositories](docs/code-folders.md) covers discovery, explicit approval, rescanning and revocation.
 
 ## Running from source
 

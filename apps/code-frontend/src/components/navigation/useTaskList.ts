@@ -70,7 +70,12 @@ export function useTaskList(
   // Tasks opened by link can arrive before the index. Don't persist them in
   // the index until a successful list response confirms membership.
   const navigation = useMemo(
-    () => (selected && !rows.some((row) => row.id === selected.id) ? [selected, ...rows] : rows),
+    () => {
+      const loaded = new Set(rows.map(row => row.id));
+      const visible = rows.filter(row => !row.parentTaskId || !loaded.has(row.parentTaskId) ||
+        row.id === selected?.id || row.question || row.approval || row.state === 'failed' || row.state === 'blocked');
+      return selected && !loaded.has(selected.id) ? [selected, ...visible] : visible;
+    },
     [rows, selected],
   );
 

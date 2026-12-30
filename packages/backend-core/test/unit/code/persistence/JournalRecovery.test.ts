@@ -38,6 +38,31 @@ describe('Managed Code session — Journal Recovery', function () {
       j.close();
     }
   });
+  it('retains the exact review without stale checks if interrupted before a GitHub write', () => {
+    let journal = new Journal(dir);
+    row.github = true;
+    row.commitSha = row.pushed = 'b'.repeat(40);
+    row.commitRevision = 'tree';
+    row.githubFollowUpReview = {
+      revision: 'tree', base: 'base', files: [], diff: '', truncated: false,
+      checks: [{ name: 'test', status: 'passed', output: '' }],
+    };
+    journal.save(row);
+    journal.close();
+    journal = new Journal(dir);
+    try {
+      const recovered = journal.get(row.owner, row.id);
+      assert.equal(recovered.state, 'blocked');
+      assert.equal(recovered.interruptedGithubHead, row.pushed);
+      assert.equal(recovered.githubFollowUpReview, undefined);
+      assert.equal(recovered.review?.revision, 'tree');
+      assert.deepEqual(recovered.review?.checks, []);
+      assert.equal(recovered.pendingPublication, undefined);
+    } finally {
+      journal.close();
+    }
+  });
+
   it('recovers a pending publication as blocked and commits the receipt with its confirmation', () => {
     let j = new Journal(dir);
     row.state = 'review';

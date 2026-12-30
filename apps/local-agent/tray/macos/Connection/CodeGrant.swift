@@ -10,6 +10,7 @@ struct CodeGrant: Sendable, Equatable {
         let branch: String
         let check: String?
         let image: String?
+        let githubRepository: String?
     }
     private struct Settings: Decodable { let grants: [String: Details] }
     enum Problem: Error { case invalid, unsafeFolder, failed }
@@ -24,7 +25,7 @@ struct CodeGrant: Sendable, Equatable {
     }
 
     init(handle: String, repository: URL, worktrees: URL, branch: String,
-         check: String, image: String, store: URL = Self.store) throws {
+         check: String, image: String, githubRepository: String? = nil, store: URL = Self.store) throws {
         let repository = Self.canonical(repository)
         let worktrees = Self.canonical(worktrees)
         let config = try Self.configURL(store, handle)
@@ -38,10 +39,16 @@ struct CodeGrant: Sendable, Equatable {
                   check.utf8.count <= 4096 &&
                   image.range(of: #"^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"#, options: .regularExpression) != nil)
         else { throw Problem.invalid }
+        if let destination = githubRepository {
+            let pattern = #"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\z"#
+            guard !check.isEmpty, !destination.lowercased().hasSuffix(".git"),
+                  destination.range(of: pattern, options: .regularExpression) != nil else { throw Problem.invalid }
+        }
         self.handle = handle
         self.config = config
         details = Details(repository: repository.path, worktrees: worktrees.path, branch: branch,
-                          check: check.isEmpty ? nil : check, image: image.isEmpty ? nil : image)
+                          check: check.isEmpty ? nil : check, image: image.isEmpty ? nil : image,
+                          githubRepository: githubRepository)
     }
 
     private static func configURL(_ store: URL, _ handle: String) throws -> URL {
@@ -50,7 +57,7 @@ struct CodeGrant: Sendable, Equatable {
         return store.appendingPathComponent(handle, isDirectory: true).appendingPathComponent("grants.json")
     }
 
-    private static func overlaps(_ a: URL, _ b: URL) -> Bool {
+    static func overlaps(_ a: URL, _ b: URL) -> Bool {
         let x = a.path.lowercased()
         let y = b.path.lowercased()
         return x == y || x.hasPrefix(y + "/") || y.hasPrefix(x + "/")
@@ -64,7 +71,7 @@ struct CodeGrant: Sendable, Equatable {
         return URL(fileURLWithPath: String(cString: pointer))
     }
 
-    private static func requirePrivate(_ url: URL, file: Bool = false, limit: off_t = 131072) throws {
+    static func requirePrivate(_ url: URL, file: Bool = false, limit: off_t = 131072) throws {
         var data = stat()
         guard lstat(url.path, &data) == 0, data.st_uid == geteuid(), data.st_mode & 0o077 == 0,
               data.st_mode & S_IFMT == (file ? S_IFREG : S_IFDIR),
@@ -87,11 +94,12 @@ struct CodeGrant: Sendable, Equatable {
         }
         try requirePrivate(url, file: true)
         let bytes = try Data(contentsOf: url)
-        let records = try JSONDecoder().decode(Settings.self, from: bytes).grants
+        let records = try validatedGrants(bytes)
         guard records.count == 1, let row = records[handle] else { throw Problem.invalid }
         var item = try Self(handle: handle, repository: URL(fileURLWithPath: row.repository),
                             worktrees: URL(fileURLWithPath: row.worktrees), branch: row.branch,
-                            check: row.check ?? "", image: row.image ?? "", store: store)
+                            check: row.check ?? "", image: row.image ?? "",
+                            githubRepository: row.githubRepository, store: store)
         guard item.details.repository == row.repository && item.details.worktrees == row.worktrees else { throw Problem.invalid }
         item.fingerprint = Data(SHA256.hash(data: bytes))
         return item
@@ -104,7 +112,7 @@ struct CodeGrant: Sendable, Equatable {
         let fingerprint: Data
     }
 
-    private static func exists(_ url: URL) throws -> Bool {
+    static func exists(_ url: URL) throws -> Bool {
         var info = stat()
         if lstat(url.path, &info) == 0 { return true }
         guard errno == ENOENT else { throw Problem.unsafeFolder }
@@ -112,7 +120,7 @@ struct CodeGrant: Sendable, Equatable {
     }
 
     // Count delimiters after JSON validation, ignoring escaped quotes.
-    private static func quoteCount(_ data: Data) -> Int {
+    static func quoteCount(_ data: Data) -> Int {
         var quotes = 0
         var escaped = false
         for byte in data {
@@ -121,6 +129,25 @@ struct CodeGrant: Sendable, Equatable {
             else if byte == 34 { quotes += 1 }
         }
         return quotes
+    }
+
+    // A grant must describe exactly the destination and authority that the CLI reads.
+    // Node and JSONDecoder can disagree about repeated fields. Reject duplicates
+    // and never silently adopt a CLI grant that enables the debugger.
+    private static func validatedGrants(_ data: Data) throws -> [String: Details] {
+        guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              document.count == 1, let records = document["grants"] as? [String: Any],
+              records.count == 1, var fields = records.values.first as? [String: Any] else { throw Problem.invalid }
+        let debug = fields.removeValue(forKey: "debug")
+        if let debug {
+            guard let flag = debug as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(), !flag.boolValue
+            else { throw Problem.invalid }
+        }
+        let allowed = ["repository", "worktrees", "branch", "check", "image", "githubRepository", "revision", "keyFile"]
+        guard Set(fields.keys).isSubset(of: allowed), fields.values.allSatisfy({ $0 is String }),
+              data.first == 123, quoteCount(data) == 4 + 4 * fields.count + (debug == nil ? 0 : 2)
+        else { throw Problem.invalid }
+        return try JSONDecoder().decode(Settings.self, from: data).grants
     }
 
     static func inspect(_ url: URL, store: URL = Self.store) throws -> (Self, Reference) {
@@ -133,16 +160,7 @@ struct CodeGrant: Sendable, Equatable {
         try requirePrivate(folder)
         try requirePrivate(url, file: true)
         let data = try Data(contentsOf: url)
-        // Node consumes the last occurrence of a repeated field whereas the
-        // Swift decoder may consume the first. Accept the CLI's exact nesting
-        // with one declaration per field, including the optional command.
-        guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              document.count == 1, let records = document["grants"] as? [String: Any],
-              records.count == 1, let fields = records.values.first as? [String: String],
-              Set(fields.keys).isSubset(of: ["repository","worktrees","branch","check","image","revision","keyFile"]),
-              data.first == 123, quoteCount(data) == 4 + 4 * fields.count
-        else { throw Problem.invalid }
-        let entries = try JSONDecoder().decode(Settings.self, from: data).grants
+        let entries = try validatedGrants(data)
         let identities = try JSONDecoder().decode(Legacy.self, from: data).grants
         guard entries.count == 1, let (handle, row) = entries.first, let id = identities[handle],
               UUID(uuidString: id.revision) != nil else { throw Problem.invalid }
@@ -161,7 +179,8 @@ struct CodeGrant: Sendable, Equatable {
         if try exists(audit) { try requirePrivate(audit, file: true, limit: .max) }
         var grant = try Self(handle: handle, repository: URL(fileURLWithPath: row.repository),
                              worktrees: URL(fileURLWithPath: row.worktrees), branch: row.branch,
-                             check: row.check ?? "", image: row.image ?? "", store: store)
+                             check: row.check ?? "", image: row.image ?? "",
+                             githubRepository: row.githubRepository, store: store)
         guard row.repository == grant.details.repository, row.worktrees == grant.details.worktrees else { throw Problem.invalid }
         grant.config = url
         let fingerprint = Data(SHA256.hash(data: data + keyBytes))
@@ -203,6 +222,7 @@ struct CodeGrant: Sendable, Equatable {
         var args = ["--code-config",config.path,"--code-grant",handle,"--repository",details.repository,
                     "--branch",details.branch,"--worktrees",details.worktrees]
         if let check = details.check, let image = details.image { args += ["--check",check,"--image",image] }
+        if let repository = details.githubRepository { args += ["--github-repository", repository] }
         return args
     }
 
@@ -210,6 +230,15 @@ struct CodeGrant: Sendable, Equatable {
         var result = "\(handle) · \(details.branch)\nRepository: \(details.repository)\nWorktrees: \(details.worktrees)"
         if let check = details.check, let image = details.image { result += "\nFixed check: \(check)\nImage: \(image)" }
         else { result += "\nNo commands or checks" }
+        if let destination = details.githubRepository {
+            let disclosure = """
+                GitHub export → \(destination)
+                The GAIA server can receive the reviewed Git commits, including file contents and history since the base, for publication to this repository. Check for sensitive data before approving a push.
+                """
+            result = disclosure + "\n\n" + result
+        } else {
+            result += "\nGitHub export off"
+        }
         return result
     }
 

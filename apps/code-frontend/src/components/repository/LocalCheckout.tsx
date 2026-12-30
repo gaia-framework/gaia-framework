@@ -1,10 +1,11 @@
-import { type ReactNode, useState, useEffect } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { watchLocalReview, type CodeClient } from '@gaia-framework/code-preview-client';
-import { FiCopy, FiFolder, FiRefreshCw } from 'react-icons/fi';
+import { FiChevronRight, FiCopy, FiFolder, FiRefreshCw } from 'react-icons/fi';
 
-export function useInspection(api: CodeClient, target?: string) {
+export function useInspection(api: CodeClient, target?: string, baseBranch?: string) {
   const [status, setStatus] = useState<{
     target: string;
+    baseBranch?: string;
     data?: Awaited<ReturnType<CodeClient['inspectLocal']>>;
     failed?: boolean;
   }>();
@@ -13,18 +14,18 @@ export function useInspection(api: CodeClient, target?: string) {
     let active = true;
     if (target)
       api
-        .inspectLocal(target)
+        .inspectLocal(target, baseBranch)
         .then((data) => {
-          if (active) setStatus({ target, data });
+          if (active) setStatus({ target, baseBranch, data });
         })
         .catch(() => {
-          if (active) setStatus({ target, failed: true });
+          if (active) setStatus({ target, baseBranch, failed: true });
         });
     return () => {
       active = false;
     };
-  }, [target, attempt, api]);
-  const result = target === status?.target ? status : undefined;
+  }, [target, baseBranch, attempt, api]);
+  const result = target === status?.target && baseBranch === status?.baseBranch ? status : undefined;
   return {
     ...result,
     refresh: () => {
@@ -78,50 +79,82 @@ export function LocalStatus({ status }: Readonly<{ status: ReturnType<typeof use
   );
 }
 
-export function WorkingFolder({ id, api, host }: Readonly<{ id: string; api: CodeClient; host: string }>) {
-  const [path, setPath] = useState(''),
-    [hint, setHint] = useState('');
+type FolderProps = Readonly<{ id: string; api: CodeClient; host: string }>;
+
+export function WorkingFolder(props: FolderProps) {
+  const [open, setOpen] = useState(false);
+  const details = useId();
   return (
-    <details
-      className="local-status"
-      onToggle={(e) => {
-        if (!e.currentTarget.open || path) return;
-        setHint('Locating worktree…');
-        api
-          .location(id)
-          .then((r) => {
-            setPath(r.directory);
-            setHint('');
-          })
-          .catch(() => setHint('Reconnect the Local Agent and try again.'));
-      }}
-    >
-      <summary>
-        <FiFolder /> Worktree on {host}
-      </summary>
-      <div className="folder-location">
-        {path && (
-          <>
-            <button
-              type="button"
-              title="Copy worktree path"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(path);
-                  setHint('Copied');
-                } catch {
-                  setHint('Select the path to copy it manually.');
-                }
-              }}
-            >
-              <FiCopy />
-            </button>
-            <code>{path}</code>
-          </>
-        )}
-        <small><output>{hint}</output></small>
-      </div>
-    </details>
+    <>
+      <button className="working-folder" type="button" aria-expanded={open} aria-controls={open ? details : undefined}
+        title={'Working folder · ' + props.host} onClick={() => setOpen(!open)}>
+        <FiFolder aria-hidden />
+        <span><span>Working </span>folder</span>
+        <FiChevronRight aria-hidden />
+      </button>
+      {open && <FolderLocation {...props} details={details} />}
+    </>
+  );
+}
+
+// Request the path only while the user is viewing it. Drop it when the disclosure closes.
+function FolderLocation({ id, api, host, details }: FolderProps & { details: string }) {
+  const location = useRef<HTMLDivElement>(null);
+  const computer = host.replace(/^Local Agent · /, '');
+  const [path, setPath] = useState('');
+  const [hint, setHint] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api.location(id)
+      .then(({ directory }) => {
+        if (active) setPath(directory);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => { active = false; };
+  }, [id, api, attempt]);
+
+  useLayoutEffect(() => {
+    const panel = location.current;
+    if (!panel) return;
+    // A wrapped path can grow once the agent replies. Only follow it if
+    // the user is still at the disclosure when the response arrives.
+    const trigger = panel.previousElementSibling;
+    const viewport = panel.closest('.scroll');
+    if (viewport && trigger && trigger.getBoundingClientRect().top >= viewport.getBoundingClientRect().bottom) return;
+    panel.scrollIntoView({ block: 'nearest' });
+  }, [path, failed]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(path);
+      setHint('Path copied.');
+    } catch {
+      setHint('Select the path to copy it manually.');
+    }
+  }
+
+  return (
+    <div ref={location} id={details} className="folder-location">
+      {path && (
+        <>
+          <code>{path}</code>
+          <button type="button" title="Copy worktree path" aria-label="Copy worktree path" onClick={() => void copy()}>
+            <FiCopy aria-hidden />
+          </button>
+        </>
+      )}
+      {failed && (
+        <>
+          <span>Reconnect the Local Agent to find this folder.</span>
+          <button type="button" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Retry</button>
+        </>
+      )}
+      <output>{path ? hint || 'Task checkout on ' + computer + '.' : !failed && 'Locating worktree…'}</output>
+    </div>
   );
 }
 
@@ -147,7 +180,7 @@ export function useWorktreeState(
   version?: number,
   lightweight?: boolean,
 ) {
-  const key = [id, revision].join(':');
+  const key = JSON.stringify([id, revision, version]);
   const [state, setState] = useState<{ key: string; value: 'current' | keyof typeof issues }>();
   useEffect(() => {
     if (!revision) return;

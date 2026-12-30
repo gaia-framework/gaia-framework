@@ -1,4 +1,6 @@
 import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
+import { githubCommandHelp } from '../../modules/code/infrastructure/repository/GithubOperations.js';
+import { relatedActions } from './workspace/RelatedRepositories.js';
 import { browserTool } from './browser/Tool.js';
 import { debugTools } from './workspace/DebugTools.js';
 import { codeDelegation } from './assistant/CodeDelegation.js';
@@ -30,6 +32,13 @@ export function repositoryTool(execute: Execute): ToolSpec {
           name: 'code_workspace',
           description:
             'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
+            'For an explicit branch name, repository_branch takes the name in revision on a new checkout. For an explicit request, repository_commit commits locally, repository_push commits and pushes without opening a PR, repository_draft commits, pushes and opens a draft. Use the single requested endpoint and a title in content. ' +
+            'For explicit multi-repository tasks with access, call repository_list, repository_start per other target, repository_status, then repository_draft for each requested draft or repository_pr for each explicitly requested non-draft PR including current (empty path and revision for current, target ID and checked revision for others). Report after handling all targets. ' +
+            'github_list takes pulls or issues in content. For a requested same-repo PR use github_checkout on a fresh clean task with the number in path. Preview first then repeat with the exact head in revision to import files onto the isolated task branch. ' +
+            'git_sync uses JSON content {operation:fetch|pull|merge|rebase}, empty path and revision. Sync the approved base into a clean unpublished checkout. Use rebase or fast-forward pull on GitHub targets to preserve linear history. Preview first. To apply set apply:true and expectedBase to the returned source. For conflicts include choices:[{id,side:target|task}] on managed or resolutions:[{path,take:base|task}] on local. Never guess conflict decisions. ' +
+            githubCommandHelp + ' ' +
+            'Other actions starting with github_ take empty path, content and revision. github_status reads hosted CI. github_review reads the linked PR. ' +
+            'Only on a direct user request to change that PR, use github_ready to mark the draft ready for review or github_merge to merge an already ready PR. Use only the action authorized this turn. A successful request executes at turn completion. Never claim success in advance. ' +
             'In an interactive main task, use progress for brief user-facing milestones in content while you continue working. Do not include internal reasoning, source code or sensitive data. ' +
             'For ask, put one nonblocking question in content. Set path to an empty string or a JSON array of up to five suggested answers. ' +
             'For 2–5 independent clarifications needed together, use askGroup once. Set content to a JSON array, e.g. [{"text":"Which region?","options":["East","West"]},{"text":"Which format?"}]. Use at most five short choices per question. Ask dependent questions separately after their prerequisites. ' +
@@ -39,7 +48,7 @@ export function repositoryTool(execute: Execute): ToolSpec {
             properties: {
               action: {
                 type: 'string',
-                enum: ['list', 'read', 'write', 'check', 'diff', 'ask', 'askGroup', 'pollAnswer', 'progress', 'report'],
+                enum: ['list', 'read', 'write', 'check', 'diff', 'workspace_command', 'github_operation', 'github_monitor', 'github_list', 'github_checkout', 'git_sync', ...relatedActions, 'github_status', 'github_review', 'github_ready', 'github_merge', 'ask', 'askGroup', 'pollAnswer', 'progress', 'report'],
               },
               path: { type: 'string' },
               content: { type: 'string' },

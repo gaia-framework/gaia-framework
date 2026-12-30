@@ -1,6 +1,5 @@
 .gc-routines,
-.gc-integrations,
-.gc-ci {
+.gc-integrations {
   --gc-bg: var(--bg, var(--gaia-dialog-surface, var(--bs-body-bg)));
   --gc-fg: var(--ink, var(--gaia-dialog-text, var(--bs-body-color)));
   --gc-edge: var(--edge, var(--gaia-dialog-border, var(--bs-border-color)));
@@ -214,18 +213,6 @@ dialog.gc-routines {
 }
 .gc-bar button:disabled {
   opacity: 0.55;
-}
-.gc-ci {
-  padding: 10px 0;
-  margin: 8px 0;
-  border-block: 1px solid var(--gc-edge);
-}
-.gc-ci .gc-bar span {
-  min-width: 0;
-  max-width: 100%;
-}
-.gc-ci output:not(:empty) {
-  margin: 8px 0;
 }
 .gc-history summary,
 .gc-integrations summary {

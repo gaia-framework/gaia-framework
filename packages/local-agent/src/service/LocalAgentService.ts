@@ -1,4 +1,5 @@
 import { startLocalAgent } from "../runtime/LocalAgentRuntime.js";
+import { FolderConnection, folderRegistrationConfig } from "../code/FolderConnection.js";
 import { DeviceEventDeliveryManager } from "../runtime/DeviceEventDeliveryManager.js";
 import { DeviceRealtimeMediaManager } from "../runtime/DeviceRealtimeMediaManager.js";
 import { randomInt, randomUUID } from "node:crypto";
@@ -18,25 +19,49 @@ const DEFAULT_INITIAL_DELAY_MS = 1_000;
 const DEFAULT_MAX_DELAY_MS = 30_000;
 const DEFAULT_JITTER_RATIO = 0.25;
 
-export async function startLocalAgentService(options: StartLocalAgentServiceOptions): Promise<LocalAgentService> {
+async function reviewRegistration(options: StartLocalAgentServiceOptions) {
+  const config = folderRegistrationConfig(options);
+  if (!config || !options.registerCodeFolders) return;
+  // Bind the first offer before session creation. Later sockets share only
+  // this consent, never a signing key or the previous socket's offer cache.
+  const scope = {};
+  const roots = options.allowedRoots?.length ? options.allowedRoots : [options.rootDir ?? process.cwd()];
+  await new FolderConnection(scope).offer(config, roots, options.permissions?.shell !== false,
+    options.allowCodeSystemAccess === true, options.allowCodeBranches === true);
+  return scope;
+}
+
+// Runtime capability snapshots may contain additional properties. Only these
+// fields can override startup options when reconnecting.
+function startupCapabilities(source: LocalAgentCapabilitySnapshot): LocalAgentCapabilitySnapshot {
+  return {
+    supportedActions: source.supportedActions,
+    actionDescriptors: source.actionDescriptors,
+    actionAvailability: source.actionAvailability,
+    supportedEvents: source.supportedEvents,
+    eventDescriptors: source.eventDescriptors,
+    components: source.components,
+  };
+}
+
+export async function startLocalAgentService(input: StartLocalAgentServiceOptions): Promise<LocalAgentService> {
+  // Session creation can send credentials before the runtime starts. Pin the
+  // endpoints, roots and permissions even if a caller reuses its options.
+  const options = input.registerCodeFolders || input.allowCodeSystemAccess || input.allowCodeBranches
+    ? { ...input, allowedRoots: input.allowedRoots?.slice(), permissions: { ...input.permissions } }
+    : input;
+  const registrationScope = await reviewRegistration(options);
   let stopped = false;
   let runtime: LocalAgentRuntime | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let currentDeviceId = options.deviceId;
-  let currentCapabilities: LocalAgentCapabilitySnapshot = {
-    supportedActions: options.supportedActions,
-    actionDescriptors: options.actionDescriptors,
-    actionAvailability: options.actionAvailability,
-    supportedEvents: options.supportedEvents,
-    eventDescriptors: options.eventDescriptors,
-    components: options.components,
-  };
+  let currentCapabilities = startupCapabilities(options);
   let capabilitySnapshotVersion = 0;
   let attempt = 0;
   let lastSessionId = options.sessionId;
 
   const reconnect = {
-    enabled: options.reconnect?.enabled === true,
+    enabled: options.reconnect?.enabled === true && !options.allowCodeSystemAccess,
     initialDelayMs: options.reconnect?.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS,
     maxDelayMs: options.reconnect?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
     jitterRatio: options.reconnect?.jitterRatio ?? DEFAULT_JITTER_RATIO,
@@ -102,6 +127,7 @@ export async function startLocalAgentService(options: StartLocalAgentServiceOpti
 
     try {
       const sessionId = await resolveSessionId(options, lastSessionId, reconnect.enabled && attempt > 0);
+      if (stopped) return;
       lastSessionId = sessionId;
       let lastDisconnectReason: LocalAgentLifecycleReason = "websocket_closed";
       let resendCapabilitiesAfterConnect = false;
@@ -109,7 +135,7 @@ export async function startLocalAgentService(options: StartLocalAgentServiceOpti
       let connectedRuntime: LocalAgentRuntime | undefined;
       connectedRuntime = await startLocalAgent({
         ...options,
-        ...currentCapabilities,
+        ...startupCapabilities(currentCapabilities),
         realtimeMedia: options.realtimeMedia && realtimeMediaManager
           ? { ...options.realtimeMedia, manager: realtimeMediaManager }
           : options.realtimeMedia,
@@ -137,8 +163,12 @@ export async function startLocalAgentService(options: StartLocalAgentServiceOpti
           }
           emitLifecycleEvent(options, event);
         },
-      });
+      }, registrationScope);
 
+      if (stopped) {
+        connectedRuntime.stop();
+        return;
+      }
       runtime = connectedRuntime;
       if (resendCapabilitiesAfterConnect && currentCapabilities.snapshotVersion) {
         connectedRuntime.refreshCapabilities(currentCapabilities);

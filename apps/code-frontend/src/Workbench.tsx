@@ -1,3 +1,7 @@
+import { displayBranch } from './components/navigation/navigationRows';
+import type { WorkspaceOptions } from './state/drafts';
+import { usePairingTarget } from './state/usePairingTarget';
+import { RelatedTasks } from './components/linked/RelatedTasks';
 import { useSpeech } from './speech/useSpeech';
 import { initialSelection, rememberSelection, repositorySelection, selectionId } from './state/selection';
 import { SpeechContext } from './speech/AnswerActions';
@@ -7,7 +11,9 @@ import { appendTurn, promptLimit, type InsertTurn } from './components/conversat
 import { SessionAccess, type AccessChoice } from './components/repository/SessionAccess';
 import { TabDraft } from './components/editor/TabDraft';
 import { RebaseDialog } from './components/review/RebaseDialog';
-import { verification, verificationDetail } from './components/review/verification';
+import { ReviewActions } from './components/review/ReviewActions';
+import { nextReviewAction } from './components/review/actions';
+import { verification, verificationDetail, workspaceStatus } from './components/review/verification';
 import { MergeDialog } from './components/review/MergeDialog';
 import { Extensions } from './components/tools/Extensions';
 import {
@@ -22,7 +28,6 @@ import {
 import { useFilePage } from './components/files/useFilePage';
 import {
   Routines,
-  Checks,
   TaskRequests,
   ModelPicker,
   ContextMeter,
@@ -32,6 +37,8 @@ import {
   reasoningLabel,
   scrollRegion,
   useScrollRegion,
+  GitHubReview,
+  TaskBranchField,
 } from '@gaia-framework/code-preview-client/react';
 import {
   worktreeIssue,
@@ -88,7 +95,6 @@ import {
   FiAlertCircle,
   FiLogOut,
   FiMoon,
-  FiPlay,
   FiPlus,
   FiRefreshCw,
   FiSearch,
@@ -141,6 +147,10 @@ function Studio({
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState<TaskFilter>('all');
   const target = selectedTarget ?? '';
+  const [options, setOptions] = useState<WorkspaceOptions>({});
+  const integrations = usePairingTarget(!id);
+  const [branch, setBranch] = useState('');
+  const branchName = !id && caps?.customBranches && branch.trim() ? branch.trim() : undefined;
   const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
@@ -288,6 +298,7 @@ function Studio({
   const transcript = useRef<HTMLElement>(null);
   const attachTranscript = useScrollRegion(transcript);
   const newestTurn = useRef<HTMLDivElement>(null);
+  const followingTurn = useRef(false);
   const pages = useTurnPages(api, selected, transcript);
   const agentTurn = findAgentTurn(id, inspected, selected);
   const turnCount = pages.total;
@@ -327,11 +338,47 @@ function Studio({
         : 0;
   });
   useLayoutEffect(() => {
-    // Polling the same turn must not pull someone away from an earlier message.
     positionTranscript();
+    followingTurn.current = true;
   }, [selected?.id, turnCount]);
+
+  useLayoutEffect(() => {
+    // A reply and its review card arrive without changing the number of turns.
+    // Bring short replies into view once. Keep the beginning of long replies
+    // visible, and leave readers in older messages where they are.
+    const viewport = transcript.current;
+    const latest = newestTurn.current;
+    if (!viewport || !latest || selected?.state !== 'review' || !followingTurn.current) return;
+    const offset = latest.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    // A short answer can fit with its review card while the prompt sits
+    // just above the viewport. Keep the final controls clear of the composer.
+    if (distance <= offset + 120) viewport.scrollTop = viewport.scrollHeight;
+    else if (offset > 12) viewport.scrollTop += offset - 12;
+  }, [selected?.state]);
+  // Keep the latest result above the composer when the pane reflows. Don't
+  // move someone reading earlier turns or opening a disclosure in the card.
+  useLayoutEffect(() => {
+    const viewport = transcript.current;
+    if (!viewport || selected?.state !== 'review') return;
+    let width = viewport.clientWidth;
+    let height = viewport.clientHeight;
+    const resize = new ResizeObserver(() => {
+      if (width === viewport.clientWidth && height === viewport.clientHeight) return;
+      width = viewport.clientWidth;
+      height = viewport.clientHeight;
+      if (followingTurn.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    resize.observe(viewport);
+    return () => resize.disconnect();
+  }, [selected?.id, selected?.state]);
+
+  const pulls = useMemo(() => [selected?.pullRequest, ...(selected?.relatedTasks ?? []).map(task => task.pullRequest)],
+    [selected?.pullRequest, selected?.relatedTasks]);
   const patches = useMemo(() => parseDiff(review), [review]);
-  const { active, ready, canSteer } = taskState(selected, caps, busy, media.files.length);
+  const readOnly = (id ? selected : options)?.accessMode === 'read';
+  const { active, ready: canReview, canSteer } = taskState(selected, caps, busy, media.files.length);
+  const ready = canReview && !readOnly;
   const scope = JSON.stringify([id, target, selected?.version]);
   const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
   const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
@@ -350,7 +397,7 @@ function Studio({
   );
   const issue = worktreeIssue(worktree);
   const inspecting = !id && caps?.targets.find((t) => t.id === target)?.local;
-  const inspection = useInspection(api, inspecting ? target : undefined);
+  const inspection = useInspection(api, inspecting ? target : undefined, options.baseBranch);
   const interactive = caps?.interactive && targetGrant?.interactive;
   useEffect(() => {
     const saveDraft = () => {
@@ -367,12 +414,13 @@ function Studio({
         delegation,
         agentEdits,
         agentWorkspace,
+        branchName,
         taskRequest: taskRequest.current,
       });
     };
     window.addEventListener('code-access-ended', saveDraft);
     return () => window.removeEventListener('code-access-ended', saveDraft);
-  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation, agentEdits, agentWorkspace]);
+  }, [drafts, caps, id, selected?.targetId, target, currentModel, reasoning.requested, prompt, buffers, media.files, delegation, agentEdits, agentWorkspace, branchName]);
   const watch = runningId(selected);
   useEffect(() => {
     if (!watch) return;
@@ -451,6 +499,7 @@ function Studio({
       guidance.current = undefined;
       setLocationHint(undefined);
       setChoice(undefined);
+      setBranch(''); setOptions({});
       setId(next);
       setSession(undefined);
       if (!followVoice) setPrompt('');
@@ -487,8 +536,9 @@ function Studio({
     setSession((prev) => {
       if (prev?.id !== s.id || prev.version < s.version) return s;
       if (prev.version === s.version &&
-          JSON.stringify(prev.browserActivity) !== JSON.stringify(s.browserActivity)) {
-        return { ...prev, browserActivity: s.browserActivity };
+          (JSON.stringify(prev.browserActivity) !== JSON.stringify(s.browserActivity) ||
+           JSON.stringify(prev.relatedTasks) !== JSON.stringify(s.relatedTasks))) {
+        return { ...prev, browserActivity: s.browserActivity, relatedTasks: s.relatedTasks };
       }
       return prev;
     });
@@ -525,6 +575,7 @@ function Studio({
         setWorkspace(saved.agentEdits ? (saved.agentWorkspace ?? 'isolated') : 'advice');
       }
       setSelectedTarget(saved.target);
+      setBranch(saved.branchName ?? '');
       if (c.models?.includes(saved.model)) {
         setModel(saved.model);
         restoreEffort(saved.model, saved.reasoningEffort);
@@ -729,13 +780,15 @@ function Studio({
         id,
         version,
         prompt,
+        githubHead: !active && selected?.state === 'review' && selected.github &&
+          selected.pushed === selected.commitSha && !selected.mergedSha && !speech.inCall ? selected.pushed : undefined,
         allowDebug: canDebug && !active && permissions.debugging === 'turn',
         delegation: id ? undefined : delegation,
         agentEdits,
         agentWorkspace,
         attachmentIds: media.files.length ? media.files.map(item => item.info.id) : undefined,
         permissions:
-          sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
+          !readOnly && sessionAccess && !active && (permissions.debugging === 'session' || permissions.autoApprove)
             ? {
                 debug: canDebug && permissions.debugging === 'session',
                 autoApprove: permissions.autoApprove && tools.length > 0,
@@ -744,6 +797,8 @@ function Studio({
         model: currentModel,
         reasoningEffort: reasoning.requested,
         target: selected?.targetId ?? target,
+        branchName,
+        ...(!id && options),
         override,
         attempt: selected?.state === 'running' ? selected.attempt : undefined,
         expectedBase: inspecting ? inspection.data?.base : undefined,
@@ -784,6 +839,7 @@ function Studio({
     edit();
     setChoice(undefined);
     if (!id) refreshOrder();
+    setBranch(''); setOptions({});
     setId(value.id);
     rememberSelection(value.id);
     history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
@@ -819,7 +875,7 @@ function Studio({
       const r = await api.action(id, { ...base, action: 'snapshot', revision: selected.interruptedBase });
       accept(r);
       inspect('Changes');
-} else if (review) {
+    } else if (review) {
       await applyReviewAction(kind, base, review.revision, path, hunk);
     }
   }
@@ -878,19 +934,21 @@ function Studio({
 
   const checkResult = verification(review?.checks ?? []);
   const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
+  const checksAvailable = ready && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
   const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
   const reviewStatus = () => {
     if (!selected) return undefined;
     if (selected.state !== 'review') return taskLabels[selected.state];
-    if (worktree === 'checking') return 'Verifying worktree…';
+    if (worktree === 'checking') return 'Checking for local changes…';
     if (issue) return issue[0];
     if (review?.truncated) return 'Review incomplete';
-    return checkResult.label;
+    return workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
   };
 
   const status = reviewStatus();
   const resolveCheckIcon = () => {
     if (active) return FiRefreshCw;
+    if (worktree === 'checking') return FiClock;
     if (verified) return FiCheckCircle;
     if (currentChecks && checkResult.kind === 'failed') return FiXCircle;
     if (currentChecks && checkResult.kind === 'missing') return FiClock;
@@ -939,16 +997,18 @@ function Studio({
   }, []);
 
   function newVoiceTask() {
-    if (id || !target) return;
+    if (id || !target || options.accessMode === 'full') return;
     return {
       targetId: target,
+      ...options,
+      branchName,
       delegation,
       agentEdits,
       agentWorkspace,
       model: currentModel,
       reasoningEffort: reasoning.requested,
       expectedBase: inspecting ? inspection.data?.base : undefined,
-      permissions: sessionAccess
+      permissions: !readOnly && sessionAccess
         ? {
             autoApprove: permissions.autoApprove && tools.length > 0,
             debug: canDebug && permissions.debugging === 'session',
@@ -1011,16 +1071,19 @@ function Studio({
 
   const publishActions = () => {
     if (!selected) return null;
-    if (selected.pullRequest) {
+    if (selected.github) {
       return (
-        <a href={selected.pullRequest} rel="noreferrer" target="_blank">
-          View draft PR
-        </a>
-      );
-    }
-    if (selected.github && selected.commitSha) {
-      return (
-        <small>Confirm GitHub publication in GAIA Assistant.</small>
+        <GitHubReview
+          session={selected}
+          api={api}
+          canCheck={caps?.ci}
+          inRepositoryList={!!(selected.parentTaskId || selected.relatedTasks?.length)}
+          disabled={readOnly || !verified || busy || !!dirty}
+          onUpdate={(value) => {
+            if (value && value.id === id) accept(value);
+            refreshNow();
+          }}
+        />
       );
     }
     return null;
@@ -1162,35 +1225,92 @@ function Studio({
     );
   };
 
+  const workingFolder = selected && local && selected.state === 'review' && interactive && (
+    <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
+  );
+
   const reviewActions = () => {
     if (!review || !selected) return null;
     const commentKey = occurrenceKeys();
+    const fileCount = review.files?.length ?? patches.length;
+    const showDiff = fileCount > 0 || !!review.diff || review.truncated;
+    const showChecks = !readOnly || !!review.checks.length || !!issue;
+    const related = !!(selected.parentTaskId || selected.relatedTasks?.length);
+    const showResult = showDiff || showChecks || ready || workingFolder || related ||
+      (selected.github && (selected.pushed || selected.commitSha || selected.pullRequest || selected.mergedSha));
     return (
       <>
-        <div className="summary">
-          <button onClick={() => inspect('Changes')}>
-            <FiFileText />
-            {review.files?.length ?? 0} changed {review.files?.length === 1 ? 'file' : 'files'}{' '}
-            {!!patches.length && !review.truncated && <Stats files={patches} />}
-            <span className="review-link">
-              <span>View diff</span>
-              <FiChevronRight aria-hidden />
-            </span>
-          </button>
-          <button className="verification" onClick={() => inspect('Checks')}>
-            {selected.state === 'review' ? <CheckIcon className={tone} aria-hidden /> : <FiClock aria-hidden />}
-            <span className="check-label">
-              <span aria-live="polite" className={tone}>
-                {selected.state === 'review' ? status : 'Saved checks'}
+        {showResult && <div className="revision-card">
+          {(showDiff || showChecks) && <div className="summary">
+            {showDiff && <button onClick={() => inspect('Changes')}>
+              <FiFileText />
+              {related ? selected.repository + ' · ' : ''}{fileCount ? fileCount + (fileCount === 1 ? ' changed file' : ' changed files') : 'Changes'}{' '}
+              {!!patches.length && !review.truncated && <Stats files={patches} />}
+              <span className="review-link">
+                <span>View diff</span>
+                <FiChevronRight aria-hidden />
               </span>
-              <small>{verificationDetail(review, currentChecks, checkResult)}</small>
-            </span>
-            <span className="review-link">
-              <span>View checks</span>
-              <FiChevronRight aria-hidden />
-            </span>
-          </button>
-        </div>
+            </button>}
+            {showChecks && <button className="verification" onClick={() => inspect('Checks')}>
+              {selected.state === 'review' ? <CheckIcon className={tone} aria-hidden /> : <FiClock aria-hidden />}
+              <span className="check-label">
+                <span aria-live="polite" className={tone}>
+                  {selected.state === 'review' ? status : 'Saved checks'}
+                </span>
+                <small>{verificationDetail(review, currentChecks, checkResult)}</small>
+              </span>
+              <span className="review-link">
+                <span>View checks</span>
+                <FiChevronRight aria-hidden />
+              </span>
+            </button>}
+          </div>}
+          <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy}
+            localStatus={local && !currentChecks ? status : undefined}>
+            {publishActions()}
+          </RelatedTasks>
+          {(ready || workingFolder) && <div className="revision-tools">
+            {workingFolder}
+            {ready && (
+              <ReviewActions
+                key={selected.id + ':' + review.revision}
+                primary={nextReviewAction(selected, review.revision, !!review.files?.length, verified)}
+                hasResults={!!review.checks.length}
+                canRestore={!!(interactive && !local && selected.checkpoints?.some((c) => c !== review.revision))}
+                dirty={!!dirty}
+                checksAvailable={checksAvailable}
+                choose={(kind) => {
+                  if (kind === 'rerun') {
+                    void perform('rerun');
+                    return;
+                  }
+                  decision.current = selected.version;
+                  setBody('');
+                  setLocationHint(undefined);
+                  setAction(kind);
+                }}
+              >
+                {caps?.rebase &&
+                  interactive &&
+                  !local &&
+                  !dirty &&
+                  selected.commitSha &&
+                  !selected.pushed &&
+                  selected.commitRevision === review.revision && (
+                    <RebaseDialog
+                      api={api}
+                      session={selected}
+                      key={selected.id}
+                      saved={(updated) => {
+                        accept(updated);
+                        edit();
+                      }}
+                    />
+                  )}
+              </ReviewActions>
+            )}
+          </div>}
+        </div>}
         {selected.comments?.map((c) => (
           <blockquote key={commentKey(JSON.stringify([c.revision, c.path, c.line, c.body]))}>
             {c.path && (
@@ -1205,68 +1325,7 @@ function Studio({
             </small>
           </blockquote>
         ))}
-        {ready && (
-          <div className="ops">
-            <button disabled={!!dirty} onClick={() => perform('rerun')}>
-              <FiPlay /> {review.checks.length ? 'Rerun checks' : 'Run checks'}
-            </button>
-            {caps?.rebase &&
-              interactive &&
-              !local &&
-              !dirty &&
-              selected.commitSha &&
-              !selected.pushed &&
-              selected.commitRevision === review.revision && (
-                <RebaseDialog
-                  api={api}
-                  session={selected}
-                  key={selected.id}
-                  saved={(updated) => {
-                    accept(updated);
-                    edit();
-                  }}
-                />
-              )}
-            {[
-              'comment',
-              ...(verified &&
-              review.files?.length &&
-              selected.commitRevision !== review.revision
-                ? ['commit']
-                : []),
-              ...(!selected.github &&
-              selected.destination &&
-              selected.commitSha &&
-              selected.pushed !== selected.commitSha &&
-              selected.commitRevision === review.revision &&
-              verified
-                ? ['push']
-                : []),
-              ...(interactive &&
-              !local &&
-              selected.checkpoints?.some((c) => c !== review.revision)
-                ? ['restore']
-                : []),
-            ].map((k) => (
-              <button
-                key={k}
-                onClick={() => {
-                  decision.current = selected.version;
-                  setBody('');
-                  setLocationHint(undefined);
-                  setAction(k);
-                }}
-              >
-                {k[0].toUpperCase() + k.slice(1)}
-              </button>
-            ))}
-          </div>
-        )}
-        {!!caps?.ci && selected.github && selected.pushed && (
-          <Checks key={selected.id + selected.pushed} api={api} session={selected} />
-        )}
-        {publishActions()}
-        {selected.commitSha && (
+        {!selected.github && selected.commitSha && (
           <p className="muted">
             {selected.pushed === selected.commitSha ? 'Pushed' : 'Committed'} ·{' '}
             {selected.commitSha.slice(0, 12)}
@@ -1294,9 +1353,8 @@ function Studio({
           selected.message &&
           selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
         {issue && <p><output>{issue[1]}</output></p>}
-        {local && selected.state === 'review' && interactive && (
-          <WorkingFolder key={selected.id} id={selected.id} host={selected.host} api={api} />
-        )}
+        {!review && workingFolder && <div className="revision-tools">{workingFolder}</div>}
+        {!review && <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy} />}
         {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
         {selected.state === 'blocked' &&
           !review &&
@@ -1648,7 +1706,14 @@ function Studio({
           </div>
         )}
 
-        {pane === 'Checks' && <CheckReports review={review} dismiss={() => inspect()} />}
+        {pane === 'Checks' && (
+          <CheckReports
+            review={review}
+            dismiss={() => inspect()}
+            current={currentChecks}
+            run={checksAvailable ? () => void perform('rerun') : undefined}
+          />
+        )}
         {(pane === 'Agents' || openTools.includes('Agents')) && (
           <AgentPanel
             key={id + ':' + agentTurn?.id}
@@ -1750,6 +1815,10 @@ function Studio({
       <section
         className="scroll"
         ref={attachTranscript}
+        onScroll={({ currentTarget }) => {
+          const gap = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop;
+          followingTurn.current = gap <= 32;
+        }}
         aria-busy={pages.loading || (openingTask && !error)}
         aria-label={id ? 'Task conversation' : 'New task instructions'}
       >
@@ -1775,6 +1844,7 @@ function Studio({
           )}
           {selected?.history && (
             <ConversationTurns
+              pulls={pulls}
               key={selected.id}
               id={selected.id}
               model={selected.model}
@@ -1888,7 +1958,7 @@ function Studio({
         {!id && (
           <div className="code-destination">
             <label>
-              Repository{' '}
+              <span>Repository</span>
               <select
                 aria-label="Repository"
                 value={target}
@@ -1896,6 +1966,7 @@ function Studio({
                 onChange={(e) => {
                   setAccess(undefined);
                   setSelectedTarget(e.target.value);
+                  setBranch(''); setOptions({});
                   setWorkspace(undefined);
                   setDelegation(undefined);
                 }}
@@ -1919,10 +1990,10 @@ function Studio({
               <output className="code-host">
                 <FiGitBranch aria-hidden="true" />
                 <span>
-                  Base <b>{destination.branch}</b>
+                  Base <b>{options.baseBranch ?? destination.branch}</b>
                 </span>
                 <span>
-                  Runs on{' '}
+                  {options.accessMode === 'full' ? 'Full access · ' : options.accessMode === 'read' ? 'Read-only · ' : ''}Runs on{' '}
                   <b
                     title={
                       destination.local
@@ -1934,6 +2005,14 @@ function Studio({
                   </b>
                 </span>
               </output>
+            )}
+            {destination && caps?.customBranches && (
+              <TaskBranchField key={destination.id} setup={{ target: destination, targets: caps.targets, options, api,
+                integrations: integrations && integrations + '/integrations/github',
+                change: next => {
+                  setOptions(next);
+                  if (next.accessMode === 'read') { setWorkspace(undefined); setDelegation(undefined); setAccess(undefined); }
+                } }} base={destination.branch} value={branch} onChange={setBranch} disabled={busy || speech.inCall} />
             )}
           </div>
         )}
@@ -1990,11 +2069,11 @@ function Studio({
           </button>
           <strong>{headerTask?.repository ?? (id ? 'Task' : 'New task')}</strong>
           <small className="crumb" title={headerTask?.branch}>
-            {headerTask?.branch?.slice(0, 13)}
+            {displayBranch(headerTask?.branch)}
           </small>
-          {local && (
-            <small className="crumb" title={selected?.host}>
-              {selected?.host}
+          {headerTask?.host && (
+            <small className="crumb" title={headerTask.host}>
+              {headerTask.accessMode === 'full' ? 'Full access · ' : headerTask.accessMode === 'read' ? 'Read-only · ' : ''}{headerTask.host}
             </small>
           )}
           <button
