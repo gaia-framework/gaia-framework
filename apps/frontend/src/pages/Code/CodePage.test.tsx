@@ -9,6 +9,7 @@ import { CodeClient, watchLocalReview, type CodeActivity, type CodeCapabilities 
 import {
   ApprovalCard,
   GitHubReview,
+  GithubRepositories,
   TaskRequests,
   ContextMeter,
   TurnActivity,
@@ -38,6 +39,57 @@ const caps: CodeCapabilities = {
   canReview: true,
   targets: [{ id: 'calendar', name: 'Calendar', branch: 'develop', host: 'Local Docker' }],
 };
+test('manage a private Docker source without sharing a credential or requiring GitHub for removal', async () => {
+  const source = { repository: 'team/plan', repositoryId: '43', branch: 'develop', private: true };
+  const copy = { ...source, targetId: 'managed-1', revision: 'a'.repeat(40), updatedAt: '2026-01-02T12:00:00Z' };
+  const actions: object[] = [];
+  const refresh = vi.fn();
+  const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/code/capabilities') return Response.json(caps);
+    if (options.method === 'POST') {
+      actions.push(JSON.parse(String(options.body)));
+      return Response.json({ ok: true });
+    }
+    const active = actions.length === 1;
+    return Response.json({
+      available: active ? [] : [source], imported: active ? [copy] : [], connected: !active,
+      limit: 10, hasMore: false, page: 1,
+    });
+  });
+  const prototype = HTMLDialogElement.prototype;
+  const previous = ['showModal', 'close'].map(key => Object.getOwnPropertyDescriptor(prototype, key));
+  Object.defineProperties(prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+  const button = (name: string) => screen.findByRole('button', { name });
+  try {
+    const { unmount } = render(<GithubRepositories api={new CodeClient({ request })} close={vi.fn()} refresh={refresh}/>);
+    await button('Import team/plan');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'team/pl' } });
+    fireEvent.click(await button('Import team/plan'));
+    expect(request.mock.calls.at(-1)?.[0]).toBe('/code/github/repositories?page=1&q=team%2Fpl');
+    expect(actions).toHaveLength(0);
+    fireEvent.click(await button('Import'));
+    expect((await button('Refresh team/plan')).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await button('Remove team/plan'));
+    fireEvent.click(await button('Cancel'));
+    expect(actions).toEqual([{ action: 'import', repository: 'team/plan', repositoryId: '43' }]);
+    fireEvent.click(await button('Remove team/plan'));
+    fireEvent.click(await button('Remove'));
+    await screen.findByText('Removed team/plan.');
+    expect(actions[1]).toEqual({ action: 'remove', targetId: copy.targetId, revision: copy.revision });
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    unmount();
+  } finally {
+    ['showModal', 'close'].forEach((key, index) => {
+      const descriptor = previous[index];
+      if (descriptor) Object.defineProperty(prototype, key, descriptor);
+      else Reflect.deleteProperty(prototype, key);
+    });
+  }
+});
+
 const row = {
   id: 'c',
   title: 'Timezone task',
@@ -862,6 +914,30 @@ test('starts a task, recovers the returned session and stops by version', async 
   fireEvent.click(await screen.findByText('Stop task'));
   await screen.findByText(/stopped ·/);
   expect(calls).toEqual(['/code/sessions', '/code/sessions/c/stop']);
+});
+
+test('starts a text-only chat and attaches the suggested repository to the same session', async () => {
+  const chat = { ...row, state: 'review', targetId: '@chat', repository: 'Chat', host: 'GAIA', branch: '',
+    history: [{ prompt: 'Plan', summary: 'Choose Calendar' }], chatOnly: true, suggestedTargetId: 'calendar' };
+  const bodies: Record<string, unknown>[] = [];
+  const api = new CodeClient({ request: async (path, init) => {
+    if (init.method === 'POST') bodies.push(JSON.parse(String(init.body)));
+    else if (path.endsWith('/sessions')) return Response.json({ sessions: bodies.length ? [chat] : [] });
+    return Response.json(chat);
+  } });
+  render(<SessionManager api={api} caps={{ ...caps, repositoryOptional: true, webOrigin: 'https://code.example' }} />);
+  fireEvent.change(screen.getByLabelText('Repository'), { target: { value: '@chat' } });
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Plan' } });
+  fireEvent.click(screen.getByText('Start task'));
+  const suggest = await screen.findByRole('button', { name: /Choose Calendar · Local Docker/ });
+  expect(bodies[0]).toMatchObject({ chatOnly: true, prompt: 'Plan' });
+  expect(bodies[0]).not.toHaveProperty('targetId');
+  expect(screen.getByRole('link', { name: 'Open in app' })).toHaveAttribute('href', 'gaia-code://session/c');
+  expect(screen.getByRole('link', { name: /Open in GAIA Code/ })).toHaveAttribute('href', 'https://code.example/?session=c');
+  fireEvent.click(suggest);
+  fireEvent.change(screen.getByLabelText('Follow-up'), { target: { value: 'Apply the plan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send follow-up' }));
+  await waitFor(() => expect(bodies[1]).toMatchObject({ targetId: 'calendar', version: 1, prompt: 'Apply the plan' }));
 });
 
 test('keeps new instructions and follow-ups separate when switching tasks', async () => {

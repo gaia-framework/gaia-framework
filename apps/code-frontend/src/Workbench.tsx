@@ -39,6 +39,7 @@ import {
   useScrollRegion,
   GitHubReview,
   TaskBranchField,
+  GithubRepositories,
 } from '@gaia-framework/code-preview-client/react';
 import {
   worktreeIssue,
@@ -77,6 +78,7 @@ import {
   type DelegationMode,
   parseDiff,
   CodeClient,
+  nativeCodeLink,
   type CodeCapabilities,
   type CodeSession,
 } from '@gaia-framework/code-preview-client';
@@ -88,8 +90,10 @@ import {
   FiClock,
   FiGitBranch,
   FiColumns,
+  FiSmartphone,
   FiFileText,
   FiGitMerge,
+  FiGithub,
   FiHelpCircle,
   FiXCircle,
   FiAlertCircle,
@@ -175,11 +179,11 @@ function Studio({
     [session, setSession] = useState<CodeSession>(),
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState<TaskFilter>('all');
-  const target = selectedTarget ?? '';
+  const [attach, setAttach] = useState<{ id: string; target: string }>();
   const [options, setOptions] = useState<WorkspaceOptions>({});
-  const integrations = usePairingTarget(!id);
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
+  const integrations = usePairingTarget(!id || repositoriesOpen);
   const [branch, setBranch] = useState('');
-  const branchName = id || !caps?.customBranches ? undefined : branch.trim() || undefined;
   const [side, setSide] = useState(innerWidth >= 1150),
     [overlay, setOverlay] = useState(innerWidth < 1150),
     [stacked, setStacked] = useState(innerWidth < 880),
@@ -271,6 +275,12 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const { selected, openingTask, listScope } = taskSelection(id, session, caps);
+  const target = selected?.chatOnly ? (attach?.id === id ? attach.target : '@chat') : selectedTarget ?? '';
+  const chatOnly = selected?.chatOnly || (!id && target === '@chat');
+  const chooseTarget = !id || !!selected?.chatOnly;
+  const branchName = chooseTarget && caps?.customBranches ? branch.trim() || undefined : undefined;
+  const suggestion = selected?.chatOnly && target === '@chat'
+    ? caps?.targets.find(item => item.id === selected.suggestedTargetId) : undefined;
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
     listScope,
@@ -280,7 +290,7 @@ function Studio({
   const headerTask = openingTask ? rows.find((task) => task.id === id) : selected;
   const conversation = useRef<HTMLElement>(null);
   const workspaceButton = useRef<HTMLButtonElement>(null);
-  const workspaceOnly = !!pane && !!selected && (stacked || full);
+  const workspaceOnly = !!pane && !!selected && !selected.chatOnly && (stacked || full);
   const conversationCovered = drawerOpen || workspaceOnly;
 
   // A native popover lives above the rest of the app. Dismiss it when a
@@ -294,7 +304,7 @@ function Studio({
 
   const [choice, setChoice] = useState<{ id: string; model: string }>();
   const { currentModel, override } = selectTurnModel(id, selected, caps, choice, model);
-  const media = useAttachments(api, caps, currentModel);
+  const media = useAttachments(api, chatOnly ? undefined : caps, currentModel);
   const [delegation, setDelegation] = useState<DelegationMode>();
   const [workspace, setWorkspace] = useState<'shared' | 'isolated' | 'advice'>();
   const resetMedia = media.reset;
@@ -409,7 +419,7 @@ function Studio({
   const { active, ready: canReview, canSteer } = taskState(selected, caps, busy, media.files.length);
   const ready = canReview && !readOnly;
   const scope = JSON.stringify([id, target, selected?.version]);
-  const destination = caps?.targets.find((t) => t.id === (selected?.targetId ?? target));
+  const destination = caps?.targets.find((t) => t.id === (chooseTarget ? target : selected?.targetId));
   const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
   const { canDebug, sessionAccess, tools, permissions, saved } = sessionPermissions(
     id, caps, selected, destination, !active && access?.scope === scope ? access.value : undefined,
@@ -425,7 +435,7 @@ function Studio({
     caps?.worktreeStatus,
   );
   const issue = worktreeIssue(worktree);
-  const inspecting = !id && caps?.targets.find((t) => t.id === target)?.local;
+  const inspecting = chooseTarget && caps?.targets.find((t) => t.id === target)?.local;
   const inspection = useInspection(api, inspecting ? target : undefined, options.baseBranch);
   const interactive = caps?.interactive && targetGrant?.interactive;
   useEffect(() => {
@@ -529,6 +539,7 @@ function Studio({
       setLocationHint(undefined);
       setChoice(undefined);
       setBranch(''); setOptions({});
+      setAttach(undefined);
       setId(next);
       setSession(undefined);
       if (!followVoice) setPrompt('');
@@ -581,7 +592,7 @@ function Studio({
       let recovered: CodeSession | undefined;
       const saved = await drafts.recover(
         c.draftScope,
-        c.targets.map((t) => t.id),
+        c.targets.map((t) => t.id).concat(c.repositoryOptional ? ['@chat'] : []),
         async (sid) => {
           try {
             recovered = await api.get(sid, options);
@@ -638,7 +649,8 @@ function Studio({
           return (c.model ?? '');
         },
       );
-      setSelectedTarget((old) => repositorySelection(old, c.targets));
+      setSelectedTarget((old) => repositorySelection(old, c.repositoryOptional
+        ? [...c.targets, { id: '@chat' }] : c.targets));
       const item = id
         ? await api.get(id, options).catch((e) => {
             if (e.status === 404 || e.status === 403) return undefined;
@@ -810,7 +822,8 @@ function Studio({
   function stageTask(version: number) {
     if (media.unsupported || !prompt.trim()) return false;
     if (id && (!selected || selected.state === 'blocked')) return false;
-    if (!id && (!target || (inspecting && !inspection.data))) return false;
+    if (chooseTarget && (!target || (inspecting && !inspection.data))) return false;
+    if (chatOnly && (active || media.files.length > 0)) return false;
 
     taskRequest.current = prepareTask(
       taskRequest.current,
@@ -827,9 +840,10 @@ function Studio({
         permissions: turnPermissions(),
         model: currentModel,
         reasoningEffort: reasoning.requested,
-        target: selected?.targetId ?? target,
+        target: chooseTarget ? target : selected?.targetId ?? '',
+        chatOnly,
         branchName,
-        ...(!id && options),
+        ...(chooseTarget && options),
         override,
         attempt: selected?.state === 'running' ? selected.attempt : undefined,
         expectedBase: inspecting ? inspection.data?.base : undefined,
@@ -871,6 +885,7 @@ function Studio({
     setChoice(undefined);
     if (!id) refreshOrder();
     setBranch(''); setOptions({});
+    setAttach(undefined);
     setId(value.id);
     rememberSelection(value.id);
     history.replaceState(null, '', '?session=' + encodeURIComponent(value.id));
@@ -1025,7 +1040,7 @@ function Studio({
   }, []);
 
   function newVoiceTask() {
-    if (id || !target || options.accessMode === 'full') return;
+    if (id || !target || chatOnly || options.accessMode === 'full') return;
     return {
       targetId: target,
       ...options,
@@ -1191,6 +1206,12 @@ function Studio({
           <button className="project" disabled={busy} onClick={() => pick('')}>
             <FiPlus /> New task
           </button>
+          {caps?.managedRepositories && (
+            <button className="project" style={{ marginTop: 0 }} disabled={busy}
+              onClick={() => setRepositoriesOpen(true)}>
+              <FiGithub /> Repositories
+            </button>
+          )}
           {caps?.projects && rows.length > 1 && (
             <button
               className="project"
@@ -1365,6 +1386,8 @@ function Studio({
 
   const currentTask = () => {
     if (!selected) return null;
+    if (selected.chatOnly)
+      return selected.state === 'failed' ? <p role="alert">{selected.message}</p> : null;
     return (
       <>
         {(!review || selected.state !== 'review') &&
@@ -1421,7 +1444,7 @@ function Studio({
           </output>
         )}
         <DraftFiles draft={media} busy={busy} />
-        {(!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
+        {!chatOnly && (!selected?.queuedPrompt || canSteer) && selected?.state === 'running' && selected.attempt && (
           <textarea
             ref={composer}
             aria-label="Follow-up"
@@ -1430,7 +1453,7 @@ function Studio({
             maxLength={promptLimit}
             disabled={busy}
             value={prompt}
-            onPaste={media.paste}
+            onPaste={chatOnly ? undefined : media.paste}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -1444,11 +1467,11 @@ function Studio({
         )}
         <div className="composer-actions">
           <span className="composer-tools">
-            {selected?.state === 'running' && !selected.queuedPrompt &&
+            {!chatOnly && selected?.state === 'running' && !selected.queuedPrompt &&
               <FilePicker draft={media} busy={busy} />}
             {stopLabel()}
             <ContextMeter usage={context} />
-            {speech.button}
+            {!chatOnly && speech.button}
           </span>
           <span className="composer-buttons">
             {canSteer && prompt.trim() && (
@@ -1464,7 +1487,7 @@ function Studio({
                 {sendingGuidance ? 'Sending…' : 'Steer'}
               </button>
             )}
-            {selected?.state === 'running' &&
+            {!chatOnly && selected?.state === 'running' &&
               selected.attempt &&
               !selected.queuedPrompt &&
               prompt.trim() && (
@@ -1502,13 +1525,13 @@ function Studio({
         <DraftFiles draft={media} busy={busy} />
         <textarea
           ref={composer}
-          onPaste={media.paste}
+          onPaste={chatOnly ? undefined : media.paste}
           className={id && prompt.includes('\n') ? 'multiline' : undefined}
           value={prompt}
           disabled={busy}
           rows={3}
           maxLength={promptLimit}
-          placeholder={id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
+          placeholder={chatOnly ? (target === '@chat' ? 'Ask a question or name a repository…' : 'What should GAIA do in this repository?') : id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
           aria-label="Task description"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
@@ -1520,8 +1543,8 @@ function Studio({
         />
         <div className="composer-actions">
           <span className="turn-settings">
-            <FilePicker draft={media} busy={busy} />
-            {!id && (
+            {!chatOnly && <FilePicker draft={media} busy={busy} />}
+            {!id && !chatOnly && (
               <DelegationPicker
                 modes={caps?.delegationModes}
                 editable={canEdit}
@@ -1537,7 +1560,7 @@ function Studio({
                 busy={busy || speech.inCall}
               />
             )}
-            {(!active || saved) && (canDebug || tools.length > 0 || saved) && (
+            {!chatOnly && (!active || saved) && (canDebug || tools.length > 0 || saved) && (
               <SessionAccess
                 busy={busy || (speech.inCall && !id)}
                 debug={canDebug}
@@ -1566,7 +1589,7 @@ function Studio({
           </span>
           <span className="composer-buttons">
             <ContextMeter usage={context} />
-            {speech.button}
+            {!chatOnly && speech.button}
             <button type="submit"
               className="primary"
               title="Send task"
@@ -1681,7 +1704,7 @@ function Studio({
   };
 
   const workspacePanel = () => {
-    if (!(pane && selected)) return null;
+    if (!(pane && selected) || selected.chatOnly) return null;
     return (
       <section className={'right' + (full ? ' focused' : '')} aria-label="Workspace" inert={drawerOpen}>
         <Tabs
@@ -1858,7 +1881,8 @@ function Studio({
             <div className="intro">
               <img src={mark} alt="" />
               <h1>What are we building?</h1>
-              <p>Choose an approved repository. Changes stay on a separate branch until you review them.</p>
+              <p>{chatOnly ? 'Start a conversation without file access. Choose a repository whenever you’re ready.' :
+                'Choose an approved repository. Changes stay on a separate branch until you review them.'}</p>
             </div>
           )}
           {caps === null && <p>Code access is unavailable.</p>}
@@ -1983,7 +2007,11 @@ function Studio({
             continue here. Tasks keep running.
           </output></small>
         )}
-        {!id && (
+        {suggestion && !active && <button type="button" className="chat-suggestion"
+          onClick={() => { setAttach({ id, target: suggestion.id }); setBranch(''); setOptions({}); }}>
+          Choose {suggestion.name} · {suggestion.host}
+        </button>}
+        {chooseTarget && !active && (
           <div className="code-destination">
             <label>
               <span>Repository</span>
@@ -1992,8 +2020,13 @@ function Studio({
                 value={target}
                 disabled={busy || speech.inCall}
                 onChange={(e) => {
+                  if (e.target.value === '@manage') {
+                    setRepositoriesOpen(true);
+                    return;
+                  }
                   setAccess(undefined);
-                  setSelectedTarget(e.target.value);
+                  if (id) setAttach({ id, target: e.target.value });
+                  else setSelectedTarget(e.target.value);
                   setBranch(''); setOptions({});
                   setWorkspace(undefined);
                   setDelegation(undefined);
@@ -2001,9 +2034,10 @@ function Studio({
               >
                 {!target && (
                   <option value="" disabled>
-                    {caps?.targets.length ? 'Choose a repository' : 'No repositories available'}
+                    {caps?.repositoryOptional ? 'Choose Chat or a repository' : 'Choose a repository'}
                   </option>
                 )}
+                {caps?.repositoryOptional && <option value="@chat" disabled={!!media.files.length}>Chat · No repository</option>}
                 {caps?.targets.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -2012,6 +2046,7 @@ function Studio({
                       : ''}
                   </option>
                 ))}
+                {caps?.managedRepositories && <option value="@manage">Manage GitHub repositories…</option>}
               </select>
             </label>
             {destination && (
@@ -2053,6 +2088,23 @@ function Studio({
   return (
     <SpeechContext.Provider value={speech.sound}>
       {speech.modal}
+      {repositoriesOpen && caps?.managedRepositories && (
+        <GithubRepositories api={api} integrations={integrations && integrations + '/integrations/github'}
+          close={() => setRepositoriesOpen(false)}
+          refresh={value => {
+            setCaps(value);
+            if (target !== '@chat' && !value.targets.some(item => item.id === target)) {
+              setBranch(''); setOptions({}); setAccess(undefined); setAttach(undefined);
+              setWorkspace(undefined);
+              setDelegation(undefined);
+              // Never redirect a draft when its repository disappears.
+              setSelectedTarget(!id && !prompt && !media.files.length && !value.targets.length && value.repositoryOptional
+                ? '@chat' : '');
+            }
+            refreshNow();
+          }}
+        />
+      )}
       {caps?.projects && linked && (
         <Suspense fallback={<output>Opening linked tasks…</output>}>
           <LinkedTasks
@@ -2105,7 +2157,7 @@ function Studio({
             </small>
           )}
           <button
-            className="icon"
+            className="icon header-refresh"
             title="Refresh"
             onClick={() => {
               setError('');
@@ -2115,7 +2167,11 @@ function Studio({
           >
             <FiRefreshCw />
           </button>
-          {selected && (
+          {selected && nativeCodeLink(selected.id) && (
+            <a className="icon" title="Open in app" aria-label="Open in app"
+              href={nativeCodeLink(selected.id)}><FiSmartphone /></a>
+          )}
+          {selected && !selected.chatOnly && (
             <button
               className="icon"
               title="Toggle review"
@@ -2133,7 +2189,7 @@ function Studio({
         {requests()}
         {caps && !openingTask && composerForm()}
       </main>
-      {pane && selected && !full && <Divider inert={drawerOpen} />}
+      {pane && selected && !selected.chatOnly && !full && <Divider inert={drawerOpen} />}
       {workspacePanel()}
       {reviewDialog()}
     </SpeechContext.Provider>

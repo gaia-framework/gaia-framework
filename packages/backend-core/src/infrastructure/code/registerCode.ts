@@ -1,3 +1,4 @@
+import { codeWebOrigin } from './workspace/ChatSession.js';
 import { workspaceOptions } from './workspace/WorkspaceAccess.js';
 import { githubActions, withGithubActions } from '../../modules/code/domain/GithubActions.js';
 import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
@@ -62,9 +63,13 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       checkPrincipal(p, user.role, active.assuranceLevel, active.clientId);
     }
     const targets = host.grants(owner);
-    requireCode(targets.length, 'Code unavailable', 403);
+    requireCode(targets.length || host.canChat(owner), 'Code unavailable', 403);
     return digest(
-      JSON.stringify([owner, user.authSessionVersion ?? 0, user.role, targets, host.models(), p]),
+      // Bind to the operator's import policy. Adding or removing the user's own
+      // snapshots must not revoke the connection that just performed the edit.
+      JSON.stringify([owner, user.authSessionVersion ?? 0, user.role,
+        targets.filter(target => !target.managedRepositoryId), host.models(), p,
+        ...(host.managedPolicy(owner) ? [host.managedPolicy(owner)] : [])]),
     );
   }
   async function authorize(token: string, kind: 'pair' | 'access') {
@@ -243,7 +248,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       if (!token) checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
       const grants = host.grants(owner);
       const allowedComputers = () => grants.flatMap(g => g.interactive ? g.browser?.computers ?? [] : []);
-      requireCode(owner && grants.length, 'Code unavailable', 403);
+      requireCode(owner && (grants.length || host.canChat(owner)), 'Code unavailable', 403);
       const path = req.path.replace(/%2d/gi, '-').replace(/%5f/gi, '_'),
         post = req.method === 'POST',
         body = req.body ?? {};
@@ -599,6 +604,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const dispatch = async () => {
         if (isSpeechRoute(path)) return speechRequest();
         if (post) await recheck();
+        if (path === '/github/repositories') {
+          return send(await host.githubRepositories(owner, post ? body : req.query, post, verifyRepositories));
+        }
         if (path === '/github/preferences') {
           requireCode(!token, 'Manage GitHub access in GAIA integrations.', 403);
           if (post) await verifyRepositories();
@@ -679,6 +687,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             extensions: token ? host.extensions(owner) : undefined,
             archive: true,
             reviewScopes: true,
+            repositoryOptional: true,
+            managedRepositories: !!host.managedPolicy(owner) || undefined,
+            webOrigin: codeWebOrigin(host.config().webOrigin),
             turnModels: true,
             worktreeStatus: true,
             sideChat: true,

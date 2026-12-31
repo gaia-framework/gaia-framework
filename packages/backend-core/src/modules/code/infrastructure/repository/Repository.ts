@@ -543,6 +543,7 @@ export class Repository {
   }
 
   async check(signal: AbortSignal): Promise<Check> {
+    requireCode(this.grant.test?.trim(), 'No workspace check is configured for this repository.', 409);
     const r = await this.runCommand(this.grant.test, signal, this.config.image, 'check');
     return { name: this.grant.test, output: r.output, status: r.exitCode === 0 ? 'passed' : 'failed' };
   }

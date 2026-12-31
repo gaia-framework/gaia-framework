@@ -7,12 +7,14 @@ import {
   ContextMeter,
   TaskRequests,
   TaskBranchField,
+  GithubRepositories,
   occurrenceKeys,
   useCodeReasoning,
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './access/AuthorizeCode';
 import { sessionBranch, Sessions } from './navigation/Sessions';
+import { nativeCodeLink } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
@@ -34,6 +36,7 @@ import {
   FiCode,
   FiExternalLink,
   FiGitBranch,
+  FiGithub,
   FiList,
   FiLock,
   FiPlay,
@@ -110,13 +113,18 @@ function SessionDetails({
   origin?: string;
   onUpdate: (value?: CodeSession) => void;
 }>) {
-  const link = codeLink(env.CODE_ORIGIN, selected.id);
+  const link = codeLink(env.CODE_ORIGIN || caps.webOrigin || '', selected.id);
+  const nativeLink = nativeCodeLink(selected.id);
   const commentKey = occurrenceKeys();
   const checkKey = occurrenceKeys();
   return (
     <>
       <div className="d-flex align-items-start flex-wrap gap-2 mb-2 code-details-heading">
         <h2 className="h5 flex-grow-1 m-0">{selected.title}</h2>
+        {nativeLink && (
+          <a className="btn btn-sm btn-outline-secondary" href={nativeLink}
+            title="Open with the installed GAIA Code app">Open in app</a>
+        )}
         {link && (
           <a
             className="btn btn-sm btn-outline-secondary"
@@ -130,13 +138,13 @@ function SessionDetails({
       </div>
       <div className="code-metadata">
         <output className="code-state" data-state={selected.state}>
-          {selected.state}
+          {selected.chatOnly && selected.state === 'review' ? 'Completed' : selected.state}
           {!selected.history?.length && ' · ' + selected.model}
         </output>
         <span>{selected.repository}</span>
-        <span className="session-location" title={selected.branch}>
+        {selected.branch && <span className="session-location" title={selected.branch}>
           <FiGitBranch aria-hidden="true" /> {sessionBranch(selected.branch)}
-        </span>
+        </span>}
         <span>{selected.host}</span>
         {selected.accessMode === 'read' && <span>Read-only</span>}
         {selected.accessMode === 'full' && <span>Full access</span>}
@@ -267,6 +275,7 @@ function TargetField({
             Choose a repository and host
           </option>
         )}
+        {caps.repositoryOptional && <option value="@chat">Chat · No repository</option>}
         {caps.targets.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name} · {item.host}
@@ -366,7 +375,8 @@ function useTaskInputs(caps: CodeCapabilities, draft?: CodeDraft, initial?: stri
     input?.model && caps.models?.includes(input.model) ? input.model : caps.model,
   );
   const [target, setTarget] = useState(
-    input ? (caps.targets.find((item) => item.id === input.targetId)?.id ?? '') : (caps.targets[0]?.id ?? ''),
+    input ? (caps.repositoryOptional && input.targetId === '@chat' && !draft ? '@chat' :
+      caps.targets.find((item) => item.id === input.targetId)?.id ?? '') : (caps.targets[0]?.id ?? ''),
   );
   return { prompt, setPrompt, model, setModel, target, setTarget };
 }
@@ -377,7 +387,7 @@ function taskAvailability(
   selection?: string,
   selected?: CodeSession,
 ) {
-  const queueable = selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
+  const queueable = !selected?.chatOnly && selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
   const canContinue = queueable || !!(selected && ['review', 'failed', 'stopped'].includes(selected.state));
   const canSend = selection ? canContinue : caps.canCreate && !!target;
   const canStop = !!selected && ['queued', 'running'].includes(selected.state);
@@ -390,7 +400,7 @@ function runningSessionId(selected?: CodeSession) {
 
 export function SessionManager({
   api,
-  caps,
+  caps: initialCapabilities,
   initial,
   origin,
   draft,
@@ -413,6 +423,9 @@ export function SessionManager({
   request?: { current: CodeRequest | null };
   onSelection?: (id?: string) => void;
 }>) {
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
+  const [updated, setUpdated] = useState<{ previous: CodeCapabilities; next: CodeCapabilities }>();
+  const caps = updated?.previous === initialCapabilities ? updated.next : initialCapabilities;
   const [tasksOpen, setTasksOpen] = useState(false);
   // Keep drafts out of persistent storage and scoped to the mounted account.
   const drafts = useRef(new Map<string | undefined, string>());
@@ -424,7 +437,6 @@ export function SessionManager({
   const [pendingDraft, setPendingDraft] = useState(draft);
   const [workspace, setWorkspace] = useState<{ accessMode?: 'workspace' | 'read' | 'full'; baseBranch?: string; additionalTargetIds?: string[] }>({});
   const [branch, setBranch] = useState('');
-  const branchName = caps.customBranches && !selection && branch.trim() ? branch.trim() : undefined;
   const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(
     caps,
     draft,
@@ -515,6 +527,9 @@ export function SessionManager({
   function select(id?: string) {
     setTasksOpen(false);
     if (id === selection) return;
+    setAttachment(undefined);
+    setBranch('');
+    setWorkspace({});
     if (prompt && !origin) drafts.current.set(selection, prompt);
     else drafts.current.delete(selection);
     latest.current = undefined;
@@ -531,6 +546,7 @@ export function SessionManager({
   }
   const selected = !connection && selection && detail?.id === selection ? detail : undefined;
   const watching = runningSessionId(selected);
+  const branchName = caps.customBranches && (!selection || selected?.chatOnly) && branch.trim() ? branch.trim() : undefined;
   useEffect(() => {
     if (!watching) return;
     const controller = new AbortController();
@@ -554,15 +570,35 @@ export function SessionManager({
   );
   const singleForm =
     !!pendingDraft || !!(origin && caps.canCreate && !list.length && !selection && !connection);
-  const { queueable, canContinue, canSend, canStop } = taskAvailability(caps, target, selection, selected);
+
+
+  const [attachment, setAttachment] = useState<{ id: string; target: string }>();
+  const allowChat = !!(caps.repositoryOptional && !origin && !pendingDraft);
+  const startTarget = allowChat && !target && !caps.targets.length ? '@chat' : target;
+  const destination = selected?.chatOnly ? (attachment?.id === selected.id ? attachment.target : '@chat') : startTarget;
+  const suggestion = selected?.chatOnly && destination === '@chat'
+    ? caps.targets.find(item => item.id === selected.suggestedTargetId) : undefined;
+
+  function chooseRepository(next: string) {
+    if (selected) setAttachment({ id: selected.id, target: next });
+    else setTarget(next);
+    setBranch('');
+    setWorkspace({});
+  }
+
+  const { queueable, canContinue, canSend, canStop } = taskAvailability(caps, destination, selection, selected);
 
   function dispatch(requestId: string, stop: boolean) {
     const text = prompt.trim();
+    if (!selected && destination === '@chat')
+      return api.create({ requestId, chatOnly: true, model, ...settings, prompt: text });
     if (!selected)
       return api.create({ requestId, targetId: target, branchName, ...workspace, model, ...settings, prompt: text, origin });
     const { id, version, attempt } = selected;
     if (stop) return api.stop(id, { requestId, version, attempt });
     const turn = { requestId, version, model: override, ...settings, prompt: text };
+    if (selected.chatOnly && destination !== '@chat')
+      return api.turn(id, { ...turn, targetId: destination, branchName, ...workspace });
     if (queueable && attempt) return api.queue(id, { ...turn, attempt });
     const githubHead = selected.state === 'review' && selected.github &&
       selected.pushed === selected.commitSha && !selected.mergedSha ? selected.pushed : undefined;
@@ -573,7 +609,7 @@ export function SessionManager({
     const key = JSON.stringify([
       selection,
       selected?.version,
-      target,
+      destination,
       branchName, workspace,
       model,
       override,
@@ -597,6 +633,7 @@ export function SessionManager({
     try {
       const value = await dispatch(requestId, stop);
       setBranch(''); setWorkspace({});
+      setAttachment(undefined);
       setChoice(undefined);
       if (pendingDraft && !selected) {
         onSubmitted?.(pendingDraft.id);
@@ -640,6 +677,11 @@ export function SessionManager({
           icon={<FiCode />}
           description="Start tasks, review changes and manage connected devices."
         >
+          {caps.managedRepositories && (
+            <Button variant="outline-secondary" disabled={busy} onClick={() => setRepositoriesOpen(true)}>
+              <FiGithub aria-hidden="true" /> Repositories
+            </Button>
+          )}
           {caps.routines && (
             <Button
               variant="outline-secondary"
@@ -658,6 +700,16 @@ export function SessionManager({
         </Alert>
       )}
       {notice && <Alert variant="warning">{notice}</Alert>}
+      {repositoriesOpen && caps.managedRepositories && (
+        <GithubRepositories api={api} integrations="/integrations/github" close={() => setRepositoriesOpen(false)}
+          refresh={next => {
+            if (destination !== '@chat' && !next.targets.some(item => item.id === destination)) {
+              setAttachment(undefined); setBranch(''); setWorkspace({}); setTarget('');
+            }
+            setUpdated({ previous: initialCapabilities, next });
+            if (selected && !selected.chatOnly && !next.targets.some(item => item.id === selected.targetId)) select(undefined);
+          }}/>
+      )}
       {caps.routines && routines && (
         <Routines
           api={api}
@@ -750,21 +802,24 @@ export function SessionManager({
               {origin && !selection && (
                 <p className="code-task-intro text-body-secondary">
                   {pendingDraft ? 'Review the instructions before starting. ' : ''}
-                  GAIA works in a separate checkout. GitHub actions depend on repository permissions.
+                  {destination === '@chat' ? 'Chat without file access. Choose a repository when you’re ready to work.' :
+                    'GAIA works in a separate checkout. GitHub actions depend on repository permissions.'}
                 </p>
               )}
-              {!selection && (
+              {(!selection || selected?.chatOnly) && (
                 <div className="code-target-fields">
-                  <TargetField caps={caps} target={target} busy={busy} setTarget={(next) => {
-                    setTarget(next);
-                    setBranch(''); setWorkspace({});
-                  }} />
-                  {target && caps.customBranches && (
+                  {suggestion && <Button size="sm" variant="outline-secondary" disabled={busy}
+                    onClick={() => chooseRepository(suggestion.id)}>
+                    Choose {suggestion.name} · {suggestion.host}
+                  </Button>}
+                  <TargetField caps={allowChat ? caps : { ...caps, repositoryOptional: false }}
+                    target={destination} busy={busy} setTarget={chooseRepository} />
+                  {destination && destination !== '@chat' && caps.customBranches && (
                     <TaskBranchField
-                      key={target}
-                      setup={{ target: caps.targets.find(entry => entry.id === target)!, targets: caps.targets,
+                      key={destination}
+                      setup={{ target: caps.targets.find(entry => entry.id === destination)!, targets: caps.targets,
                         options: workspace, change: setWorkspace, integrations: '/integrations/github' }}
-                      base={caps.targets.find((entry) => entry.id === target)?.branch ?? ''}
+                      base={caps.targets.find((entry) => entry.id === destination)?.branch ?? ''}
                       value={branch}
                       onChange={setBranch}
                       disabled={busy}

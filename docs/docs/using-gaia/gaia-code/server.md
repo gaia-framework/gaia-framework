@@ -8,7 +8,26 @@ title: Server configuration
 
 Follow [the first task walkthrough](./overview.md) for client installation. This reference covers repository grants, access, execution and recovery. Use a combined host or distribute processes with one active Code owner. Keep the service private. For checkout and review controls, see [workspace operations](./workspace.md). For paired clients, see [speech and voice](./speech.md) and [Chrome access](./chrome.md).
 
+## Enable chat and session links
+
+Accounts with Code access to a repository can start an unbound chat. To allow a user to chat before their first repository is registered, add their exact GAIA user ID to `chatUsers`. Set `webOrigin` to the public HTTPS origin of your own Code workbench. These are optional top-level fields in the existing Code configuration.
+
+```json
+{
+  "chatUsers": ["<GAIA user ID>"],
+  "webOrigin": "https://code.example.org"
+}
+```
+
+Keep the other required fields, including `targets` (an empty array is valid). Normal identity, pairing and model checks still apply. A chat grant alone cannot read files. The origin must have no credentials, path, query or fragment. It provides a web fallback for [session links](./overview.md#open-the-same-session-in-another-client). The browser pairing allowlist is configured separately.
+
+Clients should check `GET /api/v1/code/capabilities` for `repositoryOptional`. Create a text session with `POST /api/v1/code/sessions` and `{ "requestId": "start-1", "prompt": "Plan a change", "chatOnly": true }`. While `chatOnly` is true, treat `suggestedTargetId` as a hint. After the user chooses an approved repository, send a new request ID, current version, prompt and `targetId` to `POST /api/v1/code/sessions/{id}/turns`. This is a one-time attachment. Ordinary follow-ups omit the target. Use new request IDs for new operations and reuse the original one only when retrying an unchanged request.
+
 ## Enable a managed checkout
+
+For **Managed Docker**, choose [GitHub imports](#enable-github-imports) for self-service setup, a server checkout for a fixed list, or both. To provide a fixed checkout, clone the repository on the server, maintain its approved base branches and add a target with an absolute `source` and the permitted GAIA user IDs. Assign the same `repositoryGroup` to entries that should work together.
+
+The Code host makes a private, single-branch Git clone from that source for the task. It runs commands and checks in temporary Docker containers. The separate Workspace Executor service is not required for this workflow. A Local Agent folder grant does not upload a PC folder to Docker. For repositories that should stay on the PC, [register them through the agent](#approve-a-folder-of-repositories).
 
 1. Use a combined GAIA backend with normal human sign-in and a configured coding model. The host needs Git and Docker. Keep the backend under an independent OS account with access to only the approved source, private data directory and test destination. Protect that directory like the repository. It contains source, prompts, diffs, terminal command receipts and logs.
 2. Put the following JSON outside the checkout, readable by the service and writable only by a trusted administrator. Replace every example path, the user ID, model and image digest. Preload a Linux image containing Node and sh. Interactive shells also need util-linux script and sleep. Pulls are disabled during a job.
@@ -39,6 +58,35 @@ The required `model` is the default. The optional `models` array lists additiona
 Use trusted local repositories containing only data authorized for the selected model. A clone includes committed history. Local uncommitted edits are excluded. File access filters common credential names, symlinks and submodules. It cannot detect arbitrary secrets. Repository content and test output may be transmitted to the configured model. Use a test repository free of secrets. Changing a grant, model or runtime invalidates access to sessions created with the previous policy. Removing a grant blocks subsequent requests. Stop in-flight work before maintenance.
 
 The editor and command APIs require both `interactive` and a paired Code client. With `shell` off the command runner accepts a single command in a fresh copy. With both options enabled, the dedicated clients can attach to a renewable PTY and reconnect using the same credential. It runs in an isolated copy of the review snapshot. Shell writes disappear on exit. Save lasting changes in the editor. The shell has no network, no host mounts and no repository credentials. Checks also run in disposable containers. Provide dependencies in the image. The runner streams Git blobs into an isolated tmpfs and starts the command only after Git finishes successfully. Set `GAIA_CODE_CHECKOUT_MIB` on the executing backend or Local Agent to configure space for files and outputs per container (default 1,024 MiB, integer range 16 to 1,048,576). The container memory limit adds 384 MiB to that value. Budget for concurrency, file metadata, dependency caches and Docker's available memory before increasing it. Transfer time, Git command output and execution time are bounded separately. Text edits are limited to 256 KiB per file. Reviews cap at 100 paths and 60,000 diff characters.
+
+### Enable GitHub imports
+
+Add a `managedRepositories` entry to the Code configuration above for each GAIA user who can import. Use the GAIA account ID for `owner` and GitHub account or organization names for `githubOwners`. Keep the existing runtime settings. You can set `targets` to `[]` when all sources are imported.
+
+```json
+{
+  "managedRepositories": [
+    {
+      "owner": "<GAIA user ID>",
+      "repositoryGroup": "calendar",
+      "githubOwners": ["example"],
+      "limit": 25,
+      "test": "node --test",
+      "github": { "access": "read", "paired": true }
+    }
+  ]
+}
+```
+
+- Give each user exactly one policy. Use a group of 1–64 lowercase letters, digits, underscores or hyphens starting with a letter or digit. The group controls which approved targets a task can use together. Imports are private to the importing user.
+- Omitting `githubOwners` permits all owners available through the connection. An empty list permits none. The per-user limit defaults to 25 imports and can range from 1 to 128.
+- Only set `test` if the same command is appropriate for every imported repository. Preload dependencies in the configured image. Omit it to run without automatic workspace checks. [GitHub publication](#optional-github-publication) has separate permissions. The example grants no push or merge rights.
+- Allow outbound HTTPS from the Code host to GitHub for metadata and Git downloads. Protect the server directory and budget space for history, task checkouts and two copies during refresh. GitHub's reported size must be at most 1 GiB. That estimate is not a disk quota.
+- After changing the policy, pair the client again if prompted. An enabled user can start with Chat and [import a repository](./workspace.md#import-a-github-repository) without a preconfigured source. No token, Git URL or local directory is supplied by the client.
+
+The Code host stores a bare copy of branch history under its private data directory. Each task gets its own checkout. An import or refresh requires the user's current GAIA GitHub connection and checks the repository ID against GitHub. Disconnecting the integration prevents future fetches through that connection. It does **not** revoke an existing server copy. Remove imports before retiring access. Include retained task data and backups in your normal retention policy.
+
+For custom clients, check `managedRepositories` in Code capabilities. Use `GET /api/v1/code/github/repositories?q=calendar&page=1` for the imported list and a page of up to 25 available sources. Follow `hasMore`. Send `{ "action": "import", "repository": "example/calendar", "repositoryId": "123" }` to `POST /api/v1/code/github/repositories` using the selected result. For `refresh` or `remove`, send the action with the displayed `targetId` and `revision`. Reload capabilities and the catalog after success. On a conflict, check for active work and reload before asking the user to confirm again.
 
 ## Administer a local repository
 
@@ -413,6 +461,8 @@ The combined host owns the SQLite journal, file index and running jobs. Do not s
 
 Use folder access when several trusted Git checkouts live on one computer. An administrator authorizes the account and device once. The operator then reviews repositories on the computer and opts in to registration when connecting. This works with a remote GAIA server and requires no command or server edit per folder.
 
+If the server already trusts this device, go to [Review and connect on the computer](#review-and-connect-on-the-computer) for Windows and macOS instructions.
+
 ### Trust a Code device once
 
 1. Enroll a dedicated [Local Agent device](../local-agent.mdx) under the intended GAIA user. Use the durable **device ID** and that user’s **GAIA user ID**. Keep the device key on the computer. A Code client pairing, temporary session ID and display name cannot identify the device for this policy.
@@ -467,7 +517,7 @@ The **Manage GitHub in GAIA** link returns to the same account settings. This re
 
 ### Review and connect on the computer
 
-Select a dedicated parent such as `C:\src\calendar` and a private worktree directory outside it. Check repository names, branches and skipped entries before granting access. A scan stops at each Git root and skips links, hidden directories and build output. New clones need another review.
+Select a dedicated parent such as `C:\src\calendar` and a private worktree directory outside it. Check repository names, branches and skipped entries before granting access. A scan finds up to 128 repositories within five levels, stops at each Git root and skips linked worktrees, links, hidden directories and build output. Use smaller parent folders for larger collections. New clones need another review.
 
 | Platform | Approve repositories | Register with the trusted server |
 | --- | --- | --- |

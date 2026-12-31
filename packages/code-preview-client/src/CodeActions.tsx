@@ -8,6 +8,7 @@ export { WindowSplitter } from './accessibility/WindowSplitter';
 export { scrollRegion, useScrollRegion } from './accessibility/scrollRegion';
 export { Checks } from './publication/GitHubChecks';
 export { GitHubReview, PullLink, TaskBranchField } from './publication/GitHubReview';
+export { GithubRepositories } from './publication/GithubRepositories';
 export { QuestionCard } from './questions/QuestionCard';
 export { clearQuestionDrafts } from './questions/answers';
 export { ApprovalCard } from './requests/ApprovalCard';

@@ -31,7 +31,7 @@ export function repositoryTool(execute: Execute): ToolSpec {
         schema: {
           name: 'code_workspace',
           description:
-            'Inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
+            'In chat without a checkout use repository_select to suggest an approved target in path. Otherwise inspect or edit the private task checkout. list takes a path substring, read returns content and revision, write replaces or adds a text file, check runs configured tests, diff shows changes, report records final summary. ' +
             'For an explicit branch name, repository_branch takes the name in revision on a new checkout. For an explicit request, repository_commit commits locally, repository_push commits and pushes without opening a PR, repository_draft commits, pushes and opens a draft. Use the single requested endpoint and a title in content. ' +
             'For explicit multi-repository tasks with access, call repository_list, repository_start per other target, repository_status, then repository_draft for each requested draft or repository_pr for each explicitly requested non-draft PR including current (empty path and revision for current, target ID and checked revision for others). Report after handling all targets. ' +
             'github_list takes pulls or issues in content. For a requested same-repo PR use github_checkout on a fresh clean task with the number in path. Preview first then repeat with the exact head in revision to import files onto the isolated task branch. ' +
@@ -48,7 +48,7 @@ export function repositoryTool(execute: Execute): ToolSpec {
             properties: {
               action: {
                 type: 'string',
-                enum: ['list', 'read', 'write', 'check', 'diff', 'workspace_command', 'github_operation', 'github_monitor', 'github_list', 'github_checkout', 'git_sync', ...relatedActions, 'github_status', 'github_review', 'github_ready', 'github_merge', 'ask', 'askGroup', 'pollAnswer', 'progress', 'report'],
+                enum: ['repository_select', 'list', 'read', 'write', 'check', 'diff', 'workspace_command', 'github_operation', 'github_monitor', 'github_list', 'github_checkout', 'git_sync', ...relatedActions, 'github_status', 'github_review', 'github_ready', 'github_merge', 'ask', 'askGroup', 'pollAnswer', 'progress', 'report'],
               },
               path: { type: 'string' },
               content: { type: 'string' },

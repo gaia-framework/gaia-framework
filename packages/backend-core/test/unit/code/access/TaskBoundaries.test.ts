@@ -45,6 +45,44 @@ function setup() {
 }
 
 describe('Workspace access across task and tool entry points', () => {
+  it('keeps a chat unbound until the owner selects an approved repository', async () => {
+    const { host, launched, close, setTargets } = setup();
+    const prompt = 'Plan the change';
+    try {
+      const input = { requestId: 'chat', prompt, chatOnly: true };
+      for (const extra of [{ targetId: 'demo' }, { accessMode: 'full' }, { allowDebug: true }]) {
+        await assert.rejects(host.mutate('alice', undefined, 'create', { ...input, ...extra }, true), { status: 422 });
+      }
+      const chat = await host.mutate('alice', undefined, 'create', input, true);
+      assert.equal(chat.chatOnly, true);
+      const task = launched[0];
+      assert.throws(() => host.repository(task), { status: 409 });
+      assert.throws(() => host.read('bob', task.id));
+      task.state = 'review';
+      task.history.push({ prompt, summary: 'A plan' });
+      host.journal.save(task);
+      const request = { requestId: 'attach', prompt: 'Continue', version: task.version };
+      const attach = (targetId: string) => host.mutate('alice', task.id, 'turns',
+        { ...request, targetId, baseBranch: 'develop', accessMode: 'read' }, true);
+      await assert.rejects(attach('private'), { status: 404 });
+      await assert.rejects(host.mutate('alice', task.id, 'turns',
+        { ...request, targetId: 'demo', accessMode: 'full' }, false), { status: 403 });
+      const bound = await attach('widget');
+      assert.equal(bound.id, task.id);
+      assert.equal(bound.chatOnly, undefined);
+      assert.equal(bound.targetId, 'widget');
+      assert.equal(bound.accessMode, 'read');
+      assert.equal(bound.baseBranch, 'develop');
+      assert.equal(launched[1].history[0].summary, 'A plan');
+      await assert.rejects(host.mutate('alice', task.id, 'turns',
+        { requestId: 'change', prompt, version: bound.version, targetId: 'demo' }, true), { status: 409 });
+      setTargets([]);
+      await assert.rejects(host.mutate('alice', undefined, 'create', input, true), { status: 403 });
+    } finally {
+      close();
+    }
+  });
+
   it('prevents write-capable tools and implicit checks on a read-only session', async () => {
     const fixture = managedSession();
     const { host, tool, job } = fixture.groupFixture();

@@ -37,6 +37,7 @@ type Submission = WorkspaceOptions & {
   allowDebug?: boolean;
   id: string;
   prompt: string;
+  chatOnly?: boolean;
   target: string;
   model: string;
   version: number;
@@ -59,6 +60,7 @@ export function prepareTask(
   if (
     previous?.id === input.id &&
     previous.target === input.target &&
+    previous.chatOnly === input.chatOnly &&
     previous.githubHead === input.githubHead &&
     previous.branchName === input.branchName &&
     previous.baseBranch === input.baseBranch &&
@@ -107,6 +109,12 @@ function interactiveSettings(task: TaskRequest) {
 export function submitTask(api: Pick<CodeClient, 'create' | 'turn' | 'queue'>, task: TaskRequest) {
   const settings = requestSettings(task);
   const { id, requestId, version, prompt, attempt, override, expectedBase, target, model } = task;
+  if (task.chatOnly) {
+    const message = { requestId, prompt, reasoningEffort: task.reasoningEffort };
+    if (!id) return api.create({ ...message, model, chatOnly: true });
+    const attachment = target === '@chat' ? {} : { ...creationSettings(task), targetId: target, expectedBase };
+    return api.turn(id, { ...message, version, model: override, ...attachment });
+  }
   if (!id)
     return api.create({
       ...creationSettings(task),

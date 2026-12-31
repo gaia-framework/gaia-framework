@@ -1,6 +1,6 @@
 // Match the task ID accepted by the Code session routes. The empty string opens New task.
 export function selectionId(value: string | null) {
-  return value && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : '';
+  return value && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : '';
 }
 
 // Default only on first load. A revoked grant must never redirect an existing draft.

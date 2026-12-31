@@ -312,8 +312,17 @@
 .studio .decision .ops {
   justify-content: flex-end;
 }
-.studio main header .icon:nth-last-child(2) {
+.studio main > header .header-refresh {
   margin-left: auto;
+}
+.studio main > header a.icon {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.studio main > header a.icon:hover {
+  background: var(--box);
+  color: var(--ink);
 }
 .studio main header .icon + .icon {
   margin-left: 0;

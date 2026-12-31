@@ -1,9 +1,8 @@
-import { packReview } from './Grant.js';
 import { validTaskBranch, stagePatch, fileWindow, type FileWindow } from '@gaia-framework/action-executor-core/checkout';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
-import { guard, git, verify, canonical, type LocalGrant } from './Grant.js';
+import { guard, git, verify, canonical, packReview, sourceLineEndings, type LocalGrant } from './Grant.js';
 import { debugLease } from './DebugLease.js';
 import { syncCheckout } from './CheckoutSync.js';
 import { runCheck, runtimeEnv } from './Sandbox.js';
@@ -449,6 +448,8 @@ export class Checkout {
     ).trim();
     const changes = (
       await git(source, [
+        '-c',
+        `core.autocrlf=${await sourceLineEndings(source)}`,
         '--no-optional-locks',
         'status',
         '--porcelain=v1',

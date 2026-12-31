@@ -1,6 +1,8 @@
+import { nativeCodeLink } from '@gaia-framework/code-preview-client';
+
 /** Pass only the opaque session ID. The destination authenticates independently. */
 export function codeLink(origin: string, id: string) {
-  if (!origin || !/^[a-zA-Z0-9_-]+$/.test(id)) return;
+  if (!origin || !nativeCodeLink(id)) return;
   try {
     const url = new URL(origin);
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return;

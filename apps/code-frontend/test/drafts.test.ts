@@ -196,6 +196,28 @@ test('keep the reviewed local base on retry and allocate a fresh id for changed 
   }
 });
 
+test('a chat sends text only and attaches a chosen checkout on the existing session', async () => {
+  const input = { id: '', version: 1, target: '@chat', chatOnly: true, model: 'qa', prompt: 'plan' };
+  const api = {
+    turn: async (id, body) => ({ id, ...body }),
+    queue: async () => assert.fail('unexpected queue'),
+    create: async (body) => body,
+  };
+  const request = prepareTask(undefined, input, () => 'chat');
+  assert.deepEqual(await submitTask(api, request), {
+    chatOnly: true, requestId: 'chat', model: 'qa', prompt: 'plan', reasoningEffort: undefined,
+  });
+  const next = prepareTask(request, { ...input, id: 'thread', target: 'approved', baseBranch: 'develop',
+    branchName: 'feature/test', additionalTargetIds: [], accessMode: 'read' }, () => 'attach');
+  const bound = await submitTask(api, next);
+  assert.equal(bound.id, 'thread');
+  assert.equal(bound.targetId, 'approved');
+  assert.equal(bound.accessMode, 'read');
+  assert.equal(bound.baseBranch, 'develop');
+  assert.deepEqual(bound.additionalTargetIds, []);
+  assert.equal(bound.branchName, 'feature/test');
+});
+
 test('only the direct foreground turn carries the reviewed GitHub commit', async () => {
   const githubHead = 'a'.repeat(40);
   const input = { id: '123', version: 1, target: 'repo', model: 'qa', prompt: 'review', githubHead };

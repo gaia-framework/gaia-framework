@@ -13,7 +13,8 @@ import {
 
 test('only session identifiers accepted by Code routes can be restored', () => {
   assert.equal(selectionId('a-B_01'), 'a-B_01');
-  for (const invalid of [null, '', 'a/b', 'a?x', 'a#anchor', 'a'.repeat(101)]) {
+  assert.equal(selectionId('a'.repeat(128)), 'a'.repeat(128));
+  for (const invalid of [null, '', 'a/b', 'a?x', 'a#anchor', 'a'.repeat(129)]) {
     assert.equal(selectionId(invalid), '');
   }
 });

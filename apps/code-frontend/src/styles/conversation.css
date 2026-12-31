@@ -197,6 +197,17 @@
   text-overflow: ellipsis;
 }
 
+.studio .composer > .chat-suggestion {
+  max-width: 100%;
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  color: var(--ink);
+  background: var(--gaia-dialog-field);
+  border: 1px solid var(--gaia-dialog-border);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .studio .composer > .code-destination {
   container: destination / inline-size;
   justify-content: flex-start;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createHmac, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink, utimes } from 'node:fs/promises';
 import { configureCode, git, settings } from '../code/Grant.js';
 import { codeActions } from '../code/Action.js';
 import { DebugError, DebugSession } from '@gaia-framework/action-executor-core/debug';
@@ -91,8 +91,23 @@ test('signed worktree operations isolate the original, honor file revisions and 
   assert.equal((await run({ ...bad, mac: '0'.repeat(64) })).accepted, false);
   assert.equal((await run(sign('clone', [], Date.now() - 1))).accepted, false);
   assert.equal((await run(sign('clone'), [source])).accepted, false);
+  // A clean Windows checkout may have CRLF where the committed blob has LF.
+  const sample = join(source, 'sample.py');
+  const windowsText = 'count = 30\r\nprint(count)\r\n';
+  await writeFile(sample, windowsText);
+  // Match the index stat information from a CRLF checkout, then touch the file.
+  await git(source, ['-c', 'core.autocrlf=true', 'add', '--renormalize', 'sample.py']);
+  // Force Git to compare content even on filesystems with coarse timestamp resolution.
+  await utimes(sample, 1_700_000_000, 1_700_000_000);
+  await git(source, ['config', 'core.autocrlf', 'false']);
+  assert.equal((await run(sign('inspect'))).result.changed, 3);
+  await git(source, ['config', 'core.autocrlf', 'true']);
   const inspection = (await run(sign('inspect'))).result;
   assert.equal(inspection.changed, 2);
+  assert.deepEqual(inspection.paths.sort(), ['readme.md', 'unsaved.md']);
+  assert.equal(await readFile(sample, 'utf8'), windowsText);
+  await git(source, ['config', '--unset', 'core.autocrlf']);
+  await writeFile(sample, windowsText.replaceAll('\r\n', '\n'));
   Object.assign(task, { expectedBase: 'a'.repeat(40) });
   assert.equal((await run(sign('clone'))).accepted, false);
   Object.assign(task, { expectedBase: inspection.base });

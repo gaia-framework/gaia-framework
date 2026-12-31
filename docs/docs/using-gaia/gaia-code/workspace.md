@@ -8,15 +8,39 @@ title: Workspace operations
 
 Follow [GAIA Code setup](./overview.md) to pair a client and run your first task. Available tools depend on the [server configuration](./server.md), repository grant, installed runtimes and current task state.
 
+## Start without a repository
+
+1. Start a new session and choose **Chat** in the repository selector. Ask a question such as “How should the calendar handle overnight events?” This is a text conversation with no checkout, file tools, commands, GitHub actions or background checks.
+2. When ready, tell GAIA the repository name or the exact root of an approved Local Agent repository. GAIA can suggest a match from your available repositories. You can also choose the repository yourself. A path in a message never grants permission or registers a folder.
+3. Confirm the repository and **Runs on** host in the composer. Review the branch, access level and other eligible repositories where offered. Send a follow-up such as “Apply the plan in this repository and run its tests.”
+4. GAIA attaches the checkout to the same session. Earlier messages stay available. The primary repository is fixed from then on. Start another session to choose a different primary or use [additional repositories](#work-across-repositories-in-one-conversation) for related work.
+
+Chat requires a server that advertises `repositoryOptional`. An operator can also [enable chat for a user without any repository grants](./server.md#enable-chat-and-session-links). If a repository is missing, [approve it on the computer](./server.md#approve-a-folder-of-repositories) or ask the administrator to configure it on the server. A sidebar project only organizes sessions.
+
+## Import a GitHub repository
+
+Use this when the task should run on **Managed Docker**. To work from a folder on your computer instead, [grant the folder in Local Agent](./server.md#approve-a-folder-of-repositories).
+
+1. Open **GitHub repositories** from the new task or session screen. On the web, use **Repositories** in the sidebar. If the option is missing, ask the server operator to [enable GitHub imports](./server.md#enable-github-imports) for your GAIA account.
+2. Use **Manage GitHub connection** to connect or change the account in GAIA Assistant under **Settings → Integrations**. Return to Code and reload. This is the same account that Assistant uses.
+3. Find an available repository by owner or name. Check the owner, visibility and default branch, then confirm **Import**. This copies committed branch history to the GAIA server. Only import private source you are allowed to store there and share with your configured model.
+4. Select the imported repository for your task. Check **Runs on** and choose a starting branch. You can add other imports in the same approved group under workspace settings. GAIA opens a checkout for each repository when needed.
+
+The **Imported** list shows the server copies. **Refresh** downloads current branches for new tasks. It preserves existing task checkouts. Finish active work before refreshing or removing a repository. If the repository name or default branch changed, save any work you need before removing and importing it again.
+
+**Remove** takes the source out of Managed Docker and makes the associated sessions unavailable, even after a later import. Save or publish work you need first. Removal leaves GitHub and your local clones alone. It works even after you disconnect your GitHub account.
+
+**Available** uses the primary GitHub connection in Assistant. With a GitHub App, the list is limited to repositories the installation covers and the signed-in GitHub user can access. With OAuth, it follows the repositories available to the authorized account. The server can further restrict owners. Repositories already imported by this user appear under **Imported**. Revisit the GitHub connection and reload after changing the installation selection. Archived and disabled repositories are unavailable. The default branch needs at least one commit.
+
 ## Commit and publish a task branch
 
 Both [repository hosts](./overview.md#where-tasks-run) start from the approved base commit. **Completed** means the agent finished its turn. Committing or pushing the task branch leaves the base branch unchanged.
 
 ### Choose task access
 
-Every Code task starts with an approved Git repository. A sidebar project is optional and only organizes sessions. For a conversation without a checkout, start in GAIA Assistant. To work on code, open Code and select the repository. Pasting a folder path into a message does not register it.
+The primary selector lists repositories your account can use. **Other repositories** contains only other approved entries in the same configured repository group. A group can include both host types. Choose **Only this repository** to limit scope, select up to 15 additional entries, or keep all eligible repositories available. GAIA creates each additional checkout on demand. Full access applies only to the starting repository.
 
-**Runs on** follows the selected repository. For Managed Docker, choose a checkout configured on the server. For Local Agent, choose a repository on the approved computer. On the web, open **… → Workspace settings** beside the repository to choose a starting branch, access level and additional repositories. The available options depend on the host and client.
+**Runs on** follows the selected repository. For Managed Docker, choose an imported repository or a checkout configured on the server. For Local Agent, choose a repository on the approved computer. On the web, open **… → Workspace settings** beside the repository to choose a starting branch, access level and additional repositories. The available options depend on the host and client.
 
 - **Read only** for exploring code or asking questions without editing files or running commands.
 - **Workspace** for work within the approved repositories using the configured tools and checks.

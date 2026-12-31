@@ -131,6 +131,25 @@ export async function packReview(cwd: string, base: string, head: string) {
   return bytes.toString('base64');
 }
 
+// Preview the user's existing checkout with its line-ending policy. Read only this
+// setting. Never load inherited filters, hooks or config includes into status.
+export async function sourceLineEndings(cwd: string) {
+  const { PATH, SystemRoot, HOME, USERPROFILE, XDG_CONFIG_HOME, PROGRAMDATA } = process.env;
+  const { stdout } = await promisify(execFile)(
+    'git',
+    ['config', '--no-includes', '--get', '--default', 'false', '--type=bool-or-str', 'core.autocrlf'],
+    {
+      cwd,
+      env: { PATH, SystemRoot, HOME, USERPROFILE, XDG_CONFIG_HOME, PROGRAMDATA, GIT_TERMINAL_PROMPT: '0' },
+      windowsHide: true,
+      timeout: 5000,
+      maxBuffer: 1024,
+    },
+  );
+  const value = stdout.trim().toLowerCase();
+  return value === 'true' || value === 'input' ? value : 'false';
+}
+
 export async function verify(root: string) {
   guard(await canonical(root));
   guard(relative(root, (await git(root, ['rev-parse', '--show-toplevel'])).trim()) === '');

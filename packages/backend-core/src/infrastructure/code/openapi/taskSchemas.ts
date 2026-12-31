@@ -79,6 +79,8 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
         },
       },
       repository: { type: 'string' },
+      chatOnly: { type: 'boolean' },
+      suggestedTargetId: { type: 'string' },
       targetId: { type: 'string' },
       host: { type: 'string' },
       branch: { type: 'string' },
@@ -261,6 +263,7 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
   Create: {
     type: 'object',
     properties: {
+      chatOnly: { type: 'boolean', enum: [true], description: 'Text-only conversation without an attached checkout. Omit targetId and workspace settings.' },
       allowDebug: { type: 'boolean', default: false },
       expectedBase: {
         type: 'string',
@@ -282,7 +285,11 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
       agentEdits: { type: 'boolean' },
       agentWorkspace: { enum: ['shared', 'isolated'] },
     },
-    required: ['requestId', 'targetId', 'prompt'],
+    required: ['requestId', 'prompt'],
+    oneOf: [
+      { required: ['targetId'] },
+      { required: ['chatOnly'], properties: { chatOnly: { type: 'boolean', enum: [true] } } },
+    ],
     examples: [
       {
         requestId: '6c83162d-1274-4aa1-ad67-e8a7aa7cb093',
@@ -294,6 +301,12 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
   Turn: {
     type: 'object',
     properties: {
+      targetId: { type: 'string', description: 'Attach an approved repository to an idle unbound chat, once.' },
+      baseBranch: { type: 'string' },
+      branchName: { type: 'string' },
+      accessMode: { type: 'string', enum: ['read', 'workspace', 'full'] },
+      additionalTargetIds: { type: 'array', uniqueItems: true, maxItems: 15, items: { type: 'string' } },
+      expectedBase: { type: 'string' },
       githubHead: {
         type: 'string',
         pattern: '^[a-f0-9]{40}$',

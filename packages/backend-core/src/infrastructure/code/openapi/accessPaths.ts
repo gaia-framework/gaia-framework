@@ -10,6 +10,53 @@ const preferenceResponses = {
 };
 
 export const accessPaths: ZodOpenApiPathsObject = {
+  '/github/repositories': {
+    get: {
+      operationId: 'listManagedCodeRepositories',
+      summary: 'List managed sources and repositories from the current GitHub connection',
+      parameters: [
+        { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } },
+        { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 1000 } },
+      ],
+      responses: {
+        '200': { description: 'Imported sources and a page of up to 25 available repositories.',
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['connected', 'available', 'imported', 'page', 'hasMore', 'limit'],
+            examples: [{ connected: true, page: 1, limit: 25, hasMore: false, imported: [],
+              available: [{ repository: 'example/calendar', repositoryId: '123', branch: 'main', private: true }] }],
+            properties: {
+              connected: { type: 'boolean' }, page: { type: 'integer' }, limit: { type: 'integer' }, hasMore: { type: 'boolean' },
+              available: { type: 'array', items: { $ref: '#/components/schemas/GithubImportChoice' } },
+              imported: { type: 'array', items: { allOf: [
+                { $ref: '#/components/schemas/GithubImportChoice' },
+                { type: 'object', required: ['targetId', 'revision', 'updatedAt'], properties: {
+                  targetId: { type: 'string' }, revision: { type: 'string' }, updatedAt: { type: 'string', format: 'date-time' },
+                } },
+              ] } },
+            },
+          } } } },
+        '4XX': rejected,
+        default: { description: 'GitHub unavailable' },
+      },
+    },
+    post: {
+      operationId: 'manageCodeRepository',
+      summary: 'Import, refresh or remove a private Managed Docker source for the current account',
+      requestBody: { required: true, content: { 'application/json': { schema: { oneOf: [
+        { type: 'object', additionalProperties: false, required: ['action', 'repository', 'repositoryId'], properties: {
+          action: { type: 'string', enum: ['import'] }, repository: { type: 'string' }, repositoryId: { type: 'string' },
+        } },
+        { type: 'object', additionalProperties: false, required: ['action', 'targetId', 'revision'], properties: {
+          action: { type: 'string', enum: ['refresh', 'remove'] }, targetId: { type: 'string' }, revision: { type: 'string' },
+        } },
+      ], examples: [{ action: 'import', repository: 'example/calendar', repositoryId: '123' }] } } } },
+      responses: {
+        '200': { description: 'Reload capabilities and the catalog after updating.',
+          content: { 'application/json': { schema: { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } }, examples: [{ ok: true }] } } } },
+        '4XX': rejected, default: { description: 'Unable to update the source.' },
+      },
+    },
+  },
   '/github/preferences': {
     get: {
       operationId: 'getCodeGithubPreferences',

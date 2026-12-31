@@ -38,6 +38,11 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
         },
       },
       schemas: {
+        GithubImportChoice: {
+          type: 'object', required: ['repository', 'repositoryId', 'branch', 'private'],
+          properties: { repository: { type: 'string' }, repositoryId: { type: 'string' },
+            branch: { type: 'string' }, private: { type: 'boolean' } },
+        },
         GithubAccessLevel: { type: 'string', enum: ['read', 'contribute', 'maintain'] },
         GithubPreferences: {
           type: 'object', required: ['version', 'level', 'repositories'],
@@ -312,6 +317,9 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
             actions: { type: 'array', items: { type: 'string' } },
             targets: { type: 'array', items: { $ref: '#/components/schemas/Target' } },
             model: { type: 'string' },
+            repositoryOptional: { type: 'boolean' },
+            managedRepositories: { type: 'boolean' },
+            webOrigin: { type: 'string', format: 'uri' },
             turnModels: { type: 'boolean' },
             reasoningEfforts: {
               type: 'object',

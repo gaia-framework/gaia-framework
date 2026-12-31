@@ -2,6 +2,7 @@ import type { ReasoningEffort } from '../../../core/domain/models/llms/LLMSettin
 import type { CodeAttachment } from './Attachments.js';
 
 export type Grant = {
+  managedRepositoryId?: string;
   id: string;
   name: string;
   source?: string;
@@ -67,6 +68,17 @@ export type Routine = {
 };
 
 export type Config = {
+  webOrigin?: string;
+  chatUsers?: string[];
+  managedRepositories?: {
+    owner: string;
+    repositoryGroup: string;
+    githubOwners?: string[];
+    limit?: number;
+    test?: string;
+    allowFullAccess?: boolean;
+    github?: Omit<NonNullable<Grant['github']>, 'repository' | 'app' | 'account' | 'credential'>;
+  }[];
   extensions?: {
     id: string;
     targetId: string;
@@ -148,6 +160,8 @@ export function finishSteering(row: Task) {
 }
 
 export type SessionListing = {
+  chatOnly?: boolean;
+  suggestedTargetId?: string;
   permissions?: SessionPermissions;
   question?: PendingQuestion;
   compaction?: { state: 'compacting' | 'compacted' | 'failed'; at: string };
@@ -268,6 +282,8 @@ export function allowedPath(path: string) {
 export function projectSummary(row: SessionListing, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   return {
+    chatOnly: row.chatOnly,
+    suggestedTargetId: row.suggestedTargetId,
     permissions: row.permissions,
     accessMode: row.accessMode,
     baseBranch: row.baseBranch,

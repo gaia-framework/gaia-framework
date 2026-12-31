@@ -109,6 +109,7 @@ export class GithubRepositoryReader {
       const info = await api('');
       requireCode(
         (!app || info.id === Number(app.repositoryId)) &&
+          (!this.grant.managedRepositoryId || info.id === Number(this.grant.managedRepositoryId)) &&
           typeof info.full_name === 'string' &&
           info.full_name.toLowerCase() === this.repository.toLowerCase() &&
           info.archived === false &&

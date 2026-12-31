@@ -160,6 +160,9 @@ export type AgentActivity = {
 export type * from './browser/SharedBrowser';
 
 export interface CodeCapabilities {
+  repositoryOptional?: boolean;
+  managedRepositories?: boolean;
+  webOrigin?: string;
   browserSessions?: boolean;
   pairingComputers?: string[];
   mediaInputs?: Record<string, InputKind[]>;
@@ -225,6 +228,8 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  chatOnly?: boolean;
+  suggestedTargetId?: string;
   accessMode?: 'read' | 'workspace' | 'full';
   parentTaskId?: string;
   baseBranch?: string;
@@ -371,6 +376,11 @@ export interface CodeSession extends CodeSummary {
 
 export type CodeHistoryPage = Required<Pick<CodeSession, 'historyStart' | 'historyTotal' | 'history'>>;
 
+/** Navigation hint only. A paired app still has to authorize access to this session. */
+export function nativeCodeLink(id: string) {
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? 'gaia-code://session/' + id : undefined;
+}
+
 function sessionPath(id: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new TypeError('Invalid session identifier');
   return '/code/sessions/' + id;
@@ -403,9 +413,33 @@ type GithubLevel = 'read' | 'contribute' | 'maintain';
 type GithubPreferences = { level: GithubLevel; version: string; repositories: Record<string, GithubLevel>;
   choices: { name: string; repository: string; maximum: GithubLevel; host: string }[] };
 
+export type GithubImportChoice = { repository: string; repositoryId: string; branch: string; private: boolean };
+export type ManagedRepository = GithubImportChoice & { targetId: string; revision: string; updatedAt: string };
+export type GithubCatalog = {
+  connected: boolean; available: GithubImportChoice[]; imported: ManagedRepository[];
+  limit: number; page: number; hasMore: boolean;
+};
+export type ManagedAction =
+  | { action: 'import'; repository: string; repositoryId: string }
+  | { action: 'refresh' | 'remove'; targetId: string; revision: string };
+
 export class CodeClient {
   readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
   constructor(private readonly transport: Transport) {}
+
+  githubRepositories(query: string, page: number, signal?: AbortSignal) {
+    const params = new URLSearchParams({ page: String(page), q: query });
+    return this.read<GithubCatalog>('/code/github/repositories?' + params, undefined, { signal });
+  }
+
+  async manageRepository(action: ManagedAction) {
+    const response = await this.request('/code/github/repositories', action);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.ok !== true) {
+      const fallback = 'Could not update repositories. Refresh the list and try again.';
+      throw new Error(typeof data?.error === 'string' && data.error.length < 230 ? data.error : fallback);
+    }
+  }
 
   githubPreferences(update?: Omit<GithubPreferences, 'choices'>) {
     return this.read<GithubPreferences>('/code/github/preferences', update);
@@ -503,7 +537,8 @@ export class CodeClient {
       agentWorkspace?: 'shared' | 'isolated';
       attachmentIds?: string[];
       requestId: string;
-      targetId: string;
+      chatOnly?: boolean;
+      targetId?: string;
       expectedBase?: string;
       branchName?: string;
       baseBranch?: string;
@@ -530,6 +565,12 @@ export class CodeClient {
   turn(
     id: string,
     input: {
+      targetId?: string;
+      branchName?: string;
+      baseBranch?: string;
+      additionalTargetIds?: string[];
+      accessMode?: CodeSummary['accessMode'];
+      expectedBase?: string;
       githubHead?: string;
       attachmentIds?: string[];
       allowDebug?: boolean;

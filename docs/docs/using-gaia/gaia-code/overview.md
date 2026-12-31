@@ -8,7 +8,7 @@ description: Set up a coding workspace, pair a client and review a change on you
 
 # GAIA Code
 
-Start a coding task from **Code** in GAIA Assistant or connect a standalone workbench for the editor, terminal, browser and agent activity. A task has its own conversation, checkout and history. You can start an investigation on a phone, inspect the changes on a desktop and decide what to publish.
+Start a coding task from **Code** in GAIA Assistant or connect a standalone workbench for the editor, terminal, browser and agent activity. Start in Chat to plan without a repository, or choose an approved repository to work in an isolated checkout. You can start an investigation on a phone, inspect the changes on a desktop and decide what to publish.
 
 For automated reviews of GitHub pull requests, see the separate [Code Review Action](../code-review.mdx).
 
@@ -17,6 +17,8 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 | I want to… | Start here |
 | --- | --- |
 | Install a client and pair it | [Choose a client](#choose-a-client) and [run your first task](#run-your-first-task) |
+| Start a conversation without a repository | [Chat first and attach a repository later](./workspace.md#start-without-a-repository) |
+| Open the same session in another client | [Session links](#open-the-same-session-in-another-client) |
 | Approve repositories and control access | [Server configuration](./server.md) |
 | Work across several repositories | [Approve a local folder](./server.md#approve-a-folder-of-repositories), [configure a group](./server.md#allow-one-chat-to-work-across-repositories) and [coordinate tasks in chat](./workspace.md#work-across-repositories-in-one-conversation) |
 | Choose where a task runs | [Repository hosts](#where-tasks-run) |
@@ -42,6 +44,8 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 
 Start with a [working GAIA server](../../getting-started/setup.md), a signed-in user and a model that supports tools. For a first deployment use a combined backend, Git, Docker and a disposable repository with a committed test. Give the service account a private data directory outside the repository. Preload a trusted test image with the project's dependencies and pin its digest.
 
+If your server already allows GitHub imports, [choose a repository in GAIA Code](./workspace.md#import-a-github-repository) using your existing GitHub connection. You can skip the server setup steps below.
+
 Copy the [managed checkout example](./server.md#enable-a-managed-checkout) into a private JSON file outside the checkout. Replace the example paths, model, test image, branch and GAIA user ID. Apply the following settings and restart the affected services.
 
 | Service | Setting | Purpose |
@@ -51,7 +55,7 @@ Copy the [managed checkout example](./server.md#enable-a-managed-checkout) into 
 | Assistant web | `VITE_GAIA_CODE_PREVIEW=true` | Show **Code**. The existing configuration name is unchanged. |
 | Assistant web | `VITE_GAIA_CODE_ORIGIN` | Optional trusted workbench origin for task links and browser pairing. |
 
-**Open in GAIA Code** in Assistant web uses the origin configured for that deployment. For example, setting `VITE_GAIA_CODE_ORIGIN=https://code.example.org` produces links such as `https://code.example.org/?session=abc123`. Use a separate HTTPS origin, or a loopback address for local development. The link carries only the session identifier. The workbench still requires its own sign-in or pairing and checks access to the session. This web link does not automatically launch a desktop app.
+Assistant web uses `VITE_GAIA_CODE_ORIGIN` for browser pairing. See [session links](#open-the-same-session-in-another-client) for the workbench URL and native handoff.
 
 Browser settings are public. Keep credentials, grants and bridge keys out of `VITE_` variables. Use HTTPS for remote access. Keep the Code owner and its data inside the trusted network.
 
@@ -78,6 +82,14 @@ On the web, **Sign in with GAIA** also works when both apps trust each other's o
 ### 4. Review a change
 
 Start with **Find the date filtering tests. Explain the boundary cases and leave files unchanged.** Expand **Worked for** and inspect the tools used. Then ask for a specific fix and a regression test. Review pending decisions, inspect **Changes** and run the configured checks. Confirm the results match the revision under review. A passing check from an earlier revision cannot establish that a later edit works.
+
+## Open the same session in another client
+
+From a task in Assistant, open GAIA Code to continue in the installed app. On the web, use **Open in app** for the native app or **Open in GAIA Code** for the web workbench. If the browser asks to open another app, you can decline and use the web link. The GAIA Code workbench also has an **Open in app** shortcut. A link never transfers a sign-in, grants repository access or copies the checkout.
+
+- The native URI looks like `gaia-code://session/abc123`. Open it with the official app paired to the same GAIA server and account. A custom scheme does not prove which app will handle the link. The receiving app checks the session using its own connection.
+- Configure [the server’s web origin](./server.md#enable-chat-and-session-links) for web fallback. For example, `https://code.example.org/?session=abc123` opens that session in the workbench. The web client may ask you to pair first. Assistant web prefers its explicit `VITE_GAIA_CODE_ORIGIN` when set. Use HTTPS in production.
+- If no app or web destination is available, stay in Assistant. If the session is unavailable, check your server, account and current access. Do not put tokens, pairing codes or server overrides into a link.
 
 ## Architecture
 
