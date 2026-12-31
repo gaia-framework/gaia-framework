@@ -9,6 +9,15 @@ import CoreTypes from '../../../di/types.js';
 import { assertNoResolvedMediaForPersistence } from '../../../../domain/services/media/DurableMediaGuard.js';
 import type { MediaReferenceRecorder } from '../../repositories/media/KnexMediaReferenceRecorder.js';
 
+function toPersistenceRow(client: Knex, event: RunEvent): RunEvent {
+  return client.client.config.client === 'pg' ? event : { ...event, payload: JSON.stringify(event.payload) };
+}
+
+export async function insertRunEvent(trx: Knex.Transaction, event: RunEvent, media: MediaReferenceRecorder): Promise<void> {
+  await trx('run_events').insert(toPersistenceRow(trx, event));
+  await media.addReferences(trx, 'run_event', event.id, event.payload);
+}
+
 @injectable()
 export class KnexRunEventDao implements RunEventDao {
   private readonly terminalStatuses = ["completed", "failed", "cancelled"];
@@ -35,6 +44,11 @@ export class KnexRunEventDao implements RunEventDao {
     const { runId, id } = event;
     const latest = await this.getLatestSequence(runId);
     return this.knexClient.transaction(async trx => {
+      // Acquire the event's foreign-key lock before taking the allocator lock.
+      // The approval writer already holds the Run when it requests a sequence.
+      if (trx.client.config.client === 'pg')
+        await trx('runs').where({ id: runId }).forKeyShare().first('id');
+
       // The upsert locks the run's allocator through commit. A competing outbox
       // publisher must see the winner before it can reserve another sequence.
       const sequences = new KnexRunEventSequenceGenerator(trx, this.metrics);
@@ -43,7 +57,28 @@ export class KnexRunEventDao implements RunEventDao {
       if (existing) return this.fromPersistenceRow(existing as RunEvent);
 
       const stored = { ...event, sequence: await sequences.next(runId) };
-      await this.insertWithReferences(trx, stored);
+      await insertRunEvent(trx, stored, this.mediaReferenceRecorder);
+      return stored;
+    });
+  }
+
+  async appendForPendingApproval(event: Omit<RunEvent, 'sequence'>, approvalRequestId: string): Promise<RunEvent | null> {
+    assertNoResolvedMediaForPersistence(event.payload);
+    const { runId } = event;
+    return this.knexClient.transaction(async trx => {
+      // Match the decision writer's lock order. A crash must never leave a
+      // reserved sequence blocking replay of a subsequent decision.
+      const active = await trx('runs').where({ id: runId, status: 'running' })
+        .whereNull('cancelRequestedAt').forUpdate().first('id');
+      if (!active) return null;
+
+      const pending = await trx('run_approval_requests')
+        .where({ id: approvalRequestId, runId, status: 'pending' }).forUpdate().first('id');
+      if (!pending) return null;
+
+      const sequence = await new KnexRunEventSequenceGenerator(trx, this.metrics).next(runId);
+      const stored = { ...event, sequence };
+      await insertRunEvent(trx, stored, this.mediaReferenceRecorder);
       return stored;
     });
   }
@@ -53,16 +88,11 @@ export class KnexRunEventDao implements RunEventDao {
 
     // A single insert is already atomic when there are no media references to attach.
     if (this.mediaReferenceRecorder.hasReferences?.('run_event', event.payload) === false) {
-      await this.knexClient('run_events').insert(this.toPersistenceRow(event));
+      await this.knexClient('run_events').insert(toPersistenceRow(this.knexClient, event));
       return;
     }
 
-    await this.knexClient.transaction(trx => this.insertWithReferences(trx, event));
-  }
-
-  private async insertWithReferences(trx: Knex.Transaction, event: RunEvent): Promise<void> {
-    await trx('run_events').insert(this.toPersistenceRow(event));
-    await this.mediaReferenceRecorder.addReferences(trx, 'run_event', event.id, event.payload);
+    await this.knexClient.transaction(trx => insertRunEvent(trx, event, this.mediaReferenceRecorder));
   }
 
   async appendMany(events: RunEvent[]): Promise<void> {
@@ -72,7 +102,7 @@ export class KnexRunEventDao implements RunEventDao {
     events.forEach((event) => assertNoResolvedMediaForPersistence(event.payload));
 
     await this.knexClient.transaction(async trx => {
-      await trx.batchInsert('run_events', events.map(event => this.toPersistenceRow(event)), 100);
+      await trx.batchInsert('run_events', events.map(event => toPersistenceRow(trx, event)), 100);
       for (const event of events) {
         await this.mediaReferenceRecorder.addReferences(trx, 'run_event', event.id, event.payload);
       }
@@ -145,17 +175,6 @@ export class KnexRunEventDao implements RunEventDao {
     });
 
     return eventIds.length;
-  }
-
-  private toPersistenceRow(event: RunEvent): RunEvent | Omit<RunEvent, 'payload'> & { payload: string } {
-    if (this.knexClient.client.config.client === 'pg') {
-      return event;
-    }
-
-    return {
-      ...event,
-      payload: JSON.stringify(event.payload),
-    };
   }
 
   private fromPersistenceRow(row: RunEvent): RunEvent {

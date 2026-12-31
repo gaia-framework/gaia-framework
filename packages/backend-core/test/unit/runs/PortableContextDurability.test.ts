@@ -43,6 +43,7 @@ function fixture() {
   let state: RunContinuationState | null = null;
   const repository: RunContinuationRepository = {
     get: async () => state && structuredClone(state),
+    releaseTransientMedia: async () => [],
     save: async value => {
       assert.equal(value.revision, state?.revision ?? 0);
       state = structuredClone({ ...value, revision: value.revision + 1 });

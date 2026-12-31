@@ -4,6 +4,7 @@ import { Media } from "../../../../domain/models/media/Media.js";
 import CoreTypes from "../../../di/types.js";
 import {
   MediaRepository,
+  type MediaDeletionOptions,
   type MediaListQuery,
   type MediaPage,
   type MediaOrphanDeletionClaim,
@@ -81,8 +82,8 @@ export class MediaRepositoryImpl implements MediaRepository {
     return this.mediaDao.activateStagedConnectedDeviceMedia(id, userId, listed);
   }
 
-  claimDeletion(id: string, userId: string): Promise<Media | null> {
-    return this.mediaDao.claimMediaDeletion(id, userId);
+  claimDeletion(id: string, userId: string, options?: MediaDeletionOptions): Promise<Media | null> {
+    return this.mediaDao.claimMediaDeletion(id, userId, options);
   }
 
   claimOrphanDeletions(olderThan: Date, limit: number): Promise<MediaOrphanDeletionClaim[]> {

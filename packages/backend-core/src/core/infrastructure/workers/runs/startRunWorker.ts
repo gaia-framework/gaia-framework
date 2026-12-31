@@ -10,6 +10,7 @@ import { executeWithRunProcessingLease } from "../../orchestration/leases/execut
 
 interface RunJobData {
   payload: StartRunInput;
+  approvalRequestId?: string;
 }
 
 export type RunWorkerQueueRecoveryTiming = Required<Pick<WorkerOptions, "lockDuration" | "stalledInterval">>;
@@ -85,7 +86,8 @@ export function startRunWorker(
         });
       }
 
-      await executeWithRunProcessingLease({
+      const { approvalRequestId } = job.data;
+      const acquired = await executeWithRunProcessingLease({
         runId: payload.runId,
         // Concurrent deliveries in one process must not reacquire each other's lease.
         ownerId: `${workerId}:${randomUUID()}`,
@@ -97,10 +99,17 @@ export function startRunWorker(
         work: async (executionControl) => {
           await runEngine.startRun({
             ...payload,
-            executionControl,
+            executionControl: approvalRequestId ? { ...executionControl, approvalRequestId } : executionControl,
           });
         },
       });
+      // The parking worker may still own the lease. Keep this same delivery
+      // pending without blocking a worker slot or retrying a failed tool.
+      if (!acquired && approvalRequestId) {
+        const delayMs = Math.min(5_000, 250 * 2 ** Math.min(5, job.attemptsStarted - 1));
+        await job.moveToDelayed(Date.now() + delayMs, token);
+        throw new DelayedError();
+      }
     },
     {
       connection: redisClient,

@@ -367,7 +367,9 @@ describe('Canonical voice child approval authority in SQLite', () => {
     it(`records only the exact current ${status} request and revalidates before dispatch`, async () => {
       await seed(status);
       equal((await decide())?.status, status);
+      equal((await dao.getRequestById('request'))?.metadata?.voiceChildDispatchReady, false);
       await dao.assertVoiceChildApprovalAuthority({ runId: 'child', approvalRequestId: 'request', userId: 'owner', status, authority });
+      equal((await dao.getRequestById('request'))?.metadata?.voiceChildDispatchReady, true);
       equal((await dao.getCheckpointById('checkpoint'))?.toolCalls[0].approvalStatus, status);
       equal((await dao.getRequestById('request'))?.metadata?.voiceChildAuthority, undefined);
       equal(await decide(), null);
@@ -392,6 +394,7 @@ describe('Canonical voice child approval authority in SQLite', () => {
       await rejects(dao.assertVoiceChildApprovalAuthority({ runId: 'child', approvalRequestId: 'request', userId: 'owner', status, authority }),
         /Voice child approval authority changed/);
       equal((await dao.getRequestById('request'))?.status, status);
+      equal((await dao.getRequestById('request'))?.metadata?.voiceChildDispatchReady, false);
     });
   }
 });

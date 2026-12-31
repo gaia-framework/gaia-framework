@@ -38,7 +38,8 @@ export interface RunAppService {
   getRunEvents(runId: string, userId: string, after?: number): Promise<RunEvent[]>;
   resolveRunEventForDelivery(event: RunEvent): Promise<RunEvent>;
   getRunResult(runId: string, userId: string): Promise<any>;
-  releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<void>;
+  /** Returns the IDs of additional private working copies claimed for deletion. */
+  releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<string[]>;
   approveRunApproval(
     runId: string,
     approvalRequestId: string,

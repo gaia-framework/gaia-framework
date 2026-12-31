@@ -9,6 +9,8 @@ export interface DispatchRunResult {
 }
 
 export interface DispatchRunOptions {
+  /** Each decision needs its own delivery, even while the previous job is parking. */
+  approvalRequestId?: string;
   dispatchClass?: RunDispatchClass;
   queuedAt?: Date;
 }

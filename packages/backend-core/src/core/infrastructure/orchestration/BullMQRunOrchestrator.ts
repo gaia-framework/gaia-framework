@@ -20,6 +20,7 @@ import { createRedisClient } from "./bullmq/redis.js";
 
 interface RunJobData {
   payload: StartRunInput;
+  approvalRequestId?: string;
 }
 
 @injectable()
@@ -113,7 +114,11 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
     });
 
     stepStartedAt = Date.now();
-    const existingJob = await this.findExistingJob(input.runId);
+    // The job that emitted approval.required can still be active. Deduplicate
+    // retries of the same decision, never the decision against its predecessor.
+    const approvalRequestId = options?.approvalRequestId;
+    const jobId = approvalRequestId ? `${input.runId}-approval-${approvalRequestId}` : input.runId;
+    const existingJob = await this.findExistingJob(jobId);
     timings.findExistingJob = Date.now() - stepStartedAt;
     if (existingJob) {
       stepStartedAt = Date.now();
@@ -133,14 +138,14 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
     }
 
     const jobOptions: { jobId: string; priority?: number } = {
-      jobId: input.runId,
+      jobId,
       ...(target.priority !== undefined ? { priority: target.priority } : {}),
     };
 
     stepStartedAt = Date.now();
     const job = await queue.add(
       "run",
-      { payload: input },
+      { payload: input, ...(approvalRequestId && { approvalRequestId }) },
       jobOptions,
     );
     timings.queueAdd = Date.now() - stepStartedAt;
@@ -223,7 +228,7 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
     return queue;
   }
 
-  private async findExistingJob(runId: string): Promise<
+  private async findExistingJob(jobId: string): Promise<
     | {
         dispatchClass: RunDispatchClass;
         queueName: string;
@@ -234,7 +239,7 @@ export class BullMQRunOrchestrator implements RunOrchestrator {
   > {
     for (const queueConfig of this.queueConfigsByClass.values()) {
       const queue = this.getQueue(queueConfig.dispatchClass);
-      const job = await queue.getJob(runId);
+      const job = await queue.getJob(jobId);
       if (!job) {
         continue;
       }

@@ -111,6 +111,23 @@ const makeService = (
 };
 
 describe("DefaultRunApprovalService", () => {
+  it('requires the matching child decision and final realtime authorization before resumption', async () => {
+    const { service, repository } = makeService();
+    const checkpoint = { id: 'checkpoint', runId: 'run', approvalRequestId: 'request', status: 'approved' } as RunApprovalCheckpoint;
+    const request = { id: 'request', runId: 'run', userId: 'user', checkpointId: 'checkpoint', status: 'approved' };
+    for (const ready of [undefined, false, true]) {
+      repository.getRequestById.resolves({ ...request, metadata: {
+        decisionAudit: { source: 'realtime' }, voiceChildDispatchReady: ready,
+      } });
+      expect(await service.canResumeChildApproval(checkpoint, 'user')).to.equal(ready === true);
+    }
+    repository.getRequestById.resolves(request);
+    expect(await service.canResumeChildApproval(checkpoint, 'user')).to.equal(true);
+    expect(await service.canResumeChildApproval(checkpoint, 'other')).to.equal(false);
+    expect(await service.canResumeChildApproval({ ...checkpoint, id: 'other' }, 'user')).to.equal(false);
+    expect(await service.canResumeChildApproval({ ...checkpoint, status: 'rejected' }, 'user')).to.equal(false);
+  });
+
   function terminalPublicationFixture() {
     const lifecycle = { publish: sinon.stub().resolves(), publishCheckpointResults: sinon.stub().resolves(), recover: sinon.stub() };
     const { service, repository, contentMediaService } = makeService(undefined, lifecycle);

@@ -8,6 +8,8 @@ import { LoggerService } from "../../../domain/ports/services/LoggerService.js";
 import { RunOrchestrator } from "../../../domain/services/runs/RunOrchestrator.js";
 import { WinstonLoggerService } from "../../services/logging/WinstonLoggerService.js";
 import { PersistentRunRecoveryService } from "./PersistentRunRecoveryService.js";
+import { VoiceContextSuspended } from '../../../domain/errors/VoiceContextSuspended.js';
+import { RunApprovalRepositoryImpl } from '../../persistence/repositories/runs/RunApprovalRepositoryImpl.js';
 
 describe("PersistentRunRecoveryService", () => {
   afterEach(() => sinon.restore());
@@ -137,6 +139,89 @@ describe("PersistentRunRecoveryService", () => {
       sinon.assert.notCalled(runExecutionSnapshotRepository.save);
     });
   }
+
+  describe('approval handoff after API or worker restart', () => {
+    let active: sinon.SinonStub;
+    let request: sinon.SinonStub;
+    let assertCurrent: sinon.SinonStub;
+    const run = {
+      id: 'parked', userId: 'owner', conversationId: 'conversation', triggerMessageId: 'input',
+      status: 'running' as const, statusDetail: 'waiting_for_approval' as const,
+      engineType: 'native' as const, createdAt: new Date(), updatedAt: new Date(),
+    };
+    const input = {
+      runId: run.id, userId: run.userId, conversationId: run.conversationId,
+      triggerMessageId: run.triggerMessageId, model: 'fixture', instructions: '', trimmedMessageHistory: [],
+    };
+    const decision = { id: 'consent', runId: run.id, userId: run.userId, checkpointId: 'checkpoint', status: 'approved' };
+
+    beforeEach(() => {
+      const approvals = sinon.createStubInstance(RunApprovalRepositoryImpl);
+      active = approvals.getActiveCheckpointForRun;
+      request = approvals.getRequestById;
+      assertCurrent = sinon.stub().resolves();
+      service = new PersistentRunRecoveryService(configService, runExecutionSnapshotRepository,
+        runRepository, runOrchestrator, loggerService, metricsService, { assertCurrent }, undefined, approvals);
+      runExecutionSnapshotRepository.listRecoverableRuns.resolves([{ run, input }]);
+      runRepository.getById.resolves(run);
+      runOrchestrator.dispatchRun.resolves({});
+      active.resolves({ id: 'checkpoint', approvalRequestId: 'consent', status: 'approved' });
+      request.resolves(decision);
+    });
+
+    for (const status of ['approved', 'rejected']) {
+      it(`redelivers only the matching ${status} decision`, async () => {
+        active.resolves({ id: 'checkpoint', approvalRequestId: 'consent', status });
+        request.resolves({ ...decision, status });
+        expect(await service.recoverStaleRuns()).to.equal(1);
+        sinon.assert.calledOnceWithExactly(runOrchestrator.dispatchRun, input, {
+          dispatchClass: 'interactive', approvalRequestId: 'consent', queuedAt: run.updatedAt,
+        });
+      });
+    }
+
+    for (const status of ['waiting', 'context_wait', 'executing', 'consumed']) {
+      it(`keeps a ${status} checkpoint parked`, async () => {
+        active.resolves({ id: 'checkpoint', approvalRequestId: 'consent', status });
+        expect(await service.recoverStaleRuns()).to.equal(0);
+        sinon.assert.notCalled(runOrchestrator.dispatchRun);
+      });
+    }
+
+    it('leaves a fresh decision to the API and recovers it after a missed dispatch', async () => {
+      configService.getOptionalNumber.withArgs('queues.registry.runs.recovery.intervalMs').returns(5000);
+      request.resolves({ ...decision, decidedAt: new Date() });
+      expect(await service.recoverStaleRuns()).to.equal(0);
+      request.resolves({ ...decision, decidedAt: new Date(Date.now() - 6000) });
+      expect(await service.recoverStaleRuns()).to.equal(1);
+      sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+    });
+
+    it('does not bypass a voice hold or report it as a dispatch error', async () => {
+      runExecutionSnapshotRepository.listRecoverableRuns.resolves([{ run, input: {
+        ...input, voice: { sessionId: 'session', taskId: 'task', contextRevision: 1 },
+      } }]);
+      assertCurrent.rejects(new VoiceContextSuspended('task', 'hold', 'question'));
+      expect(await service.recoverStaleRuns()).to.equal(0);
+      sinon.assert.notCalled(runOrchestrator.dispatchRun);
+      sinon.assert.notCalled(loggerService.error);
+    });
+
+    it('ignores a stale decision for a different checkpoint', async () => {
+      request.resolves({ ...decision, checkpointId: 'previous' });
+      expect(await service.recoverStaleRuns()).to.equal(0);
+      sinon.assert.notCalled(runOrchestrator.dispatchRun);
+    });
+
+    it('requires the final voice child authorization before redelivery', async () => {
+      runRepository.getById.resolves({ ...run, parentRunId: 'parent' });
+      for (const ready of [undefined, false, true]) {
+        request.resolves({ ...decision, metadata: { decisionAudit: { source: 'realtime' }, voiceChildDispatchReady: ready } });
+        expect(await service.recoverStaleRuns()).to.equal(ready ? 1 : 0);
+      }
+      sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+    });
+  });
 
   for (const statusDetail of ['waiting_for_approval', 'waiting_for_recovery'] as const) {
     it(`dispatches expired ${statusDetail} Runs only to enforce their persisted deadline`, async () => {

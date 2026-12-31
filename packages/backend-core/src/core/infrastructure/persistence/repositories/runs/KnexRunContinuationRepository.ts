@@ -5,6 +5,7 @@ import type { RunContinuationState } from '../../../../domain/models/runs/RunCon
 import type { RunExecutionAuthority } from '../../../../domain/models/runs/RunExecutionSettings.js';
 import type { RunContinuationRepository } from '../../../../domain/ports/repositories/runs/RunContinuationRepository.js';
 import { RunRecoveryRequiredError } from '../../../../domain/errors/RunRecoveryRequiredError.js';
+import { contentMediaPath, WORKING_CONTEXT_SCOPE } from '../../../../domain/services/media/ContentMediaPath.js';
 import { assertRunExecutionFence } from '../../dao/knex/RunExecutionFence.js';
 import type { MediaReferenceRecorder } from '../media/KnexMediaReferenceRecorder.js';
 import CoreTypes from '../../../di/types.js';
@@ -46,6 +47,46 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
     const row = await this.db('run_continuations').where({ runId }).first();
 
     return row ? readState(row) : null;
+  }
+
+  async releaseTransientMedia(runId: string, userId: string, mediaIds: readonly string[]): Promise<string[]> {
+    if (!mediaIds.length) return [];
+
+    return this.db.transaction(async trx => {
+      const run = await trx('runs').where({ id: runId, userId }).forUpdate().first('status', 'triggerMessageId');
+      if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)) {
+        throw new RunRecoveryRequiredError();
+      }
+
+      const sources = trx('media').whereIn('id', mediaIds)
+        .where({ userId, type: 'image', origin: 'tool_output', status: 'ready' });
+      // Saving the original does not retain private recovery data. A listed
+      // image must belong to this Run before its hash can identify a copy.
+      const inputs = await referencedInputs(trx, runId, run.triggerMessageId, sources);
+      sources.where(query => query.whereNull('listedAt').orWhereIn('id', inputs));
+      const ids = await transientPins(trx, runId, userId, sources);
+
+      // Some providers encode bytes inside the encrypted context without a
+      // media pin. In that case verify the source against this Run's input.
+      if (!ids.length && !inputs.length) return [];
+      await clearWorkingContext(trx, runId);
+      if (!ids.length) return [];
+
+      await trx('media_references').where({ ownerType: 'run_continuation', ownerId: runId })
+        .whereIn('mediaId', ids).del();
+
+      // The caller releases original IDs separately after removing message
+      // references. Claim only private copies, atomically with detaching them.
+      const copies = ids.filter(id => !mediaIds.includes(id));
+      if (!copies.length) return [];
+
+      const claimed = await trx('media').whereIn('id', copies)
+        .where({ userId, status: 'ready' }).whereNull('listedAt')
+        .whereNotExists(trx('media_references').select('mediaId').where('mediaId', trx.ref('media.id')))
+        .update({ status: 'deletion_pending', updatedAt: new Date() }).returning('id');
+
+      return claimed.map(row => row.id);
+    });
   }
 
   async confirmUnchanged(authority: RunExecutionAuthority, revision: number): Promise<void> {
@@ -96,6 +137,47 @@ export class KnexRunContinuationRepository implements RunContinuationRepository 
       return next;
     });
   }
+}
+
+function referencedInputs(
+  trx: Knex.Transaction, runId: string, triggerMessageId: string, sources: Knex.QueryBuilder,
+): Promise<string[]> {
+  return trx('media_references').whereIn('mediaId', sources.clone().select('id'))
+    .where(query => query.where({ ownerType: 'message', ownerId: triggerMessageId })
+      .orWhere({ ownerType: 'run_continuation', ownerId: runId })
+      .orWhere({ ownerType: 'run_snapshot', ownerId: runId }))
+    .pluck('mediaId');
+}
+
+async function clearWorkingContext(trx: Knex.Transaction, runId: string): Promise<void> {
+  const row = await trx('run_continuations').where({ runId }).forUpdate().first();
+  if (!row) return;
+  const state = readState(row);
+  if (!state.workingContext) return;
+
+  // Retain inspection counters and leave retries at the same revision.
+  delete state.workingContext;
+  state.revision++;
+  await trx('run_continuations').where({ runId }).update({
+    revision: state.revision, state: JSON.stringify(state), updatedAt: new Date(),
+  });
+}
+
+// Provider inputs can be canonical IDs or fresh binary uploads. A matching
+// hash alone is insufficient: identical uploads can belong to other features.
+async function transientPins(trx: Knex.Transaction, runId: string, userId: string, sources: Knex.QueryBuilder): Promise<string[]> {
+  const pins = trx('media_references').select('mediaId').where({ ownerType: 'run_continuation', ownerId: runId });
+  const rows = await trx('media').select('id', 'key', 'origin')
+    .whereIn('id', pins)
+    .where({ userId, type: 'image', status: 'ready' })
+    .where(query => query.whereIn('id', sources.clone().select('id'))
+      .orWhere(copy => copy.where({ origin: 'uploaded' }).whereNull('listedAt')
+        .whereIn('contentHash', sources.clone().select('contentHash'))))
+    .orderBy('id').forUpdate();
+
+  const prefix = contentMediaPath({ runId, userId, scope: WORKING_CONTEXT_SCOPE }) + '/';
+
+  return rows.filter(row => row.origin === 'tool_output' || row.key.startsWith(prefix)).map(row => row.id);
 }
 
 function readState(row: { runId: string; revision: number; state: unknown }): RunContinuationState {

@@ -1,3 +1,4 @@
+import { WORKING_CONTEXT_SCOPE } from '../../../domain/services/media/ContentMediaPath.js';
 import { recordTelemetry } from '../../../domain/ports/metrics/recordTelemetry.js';
 import type { RunTraceContext } from '../../../domain/ports/services/runs/RunTraceContext.js';
 import type { WorkspaceRun } from '../../../../shared/domain/models/workspaces/WorkspaceRun.js';
@@ -34,7 +35,7 @@ import type { MediaPageService } from '../../../domain/ports/services/media/Medi
 @injectable()
 export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactory {
   constructor(
-    @inject(CoreTypes.RunContinuationRepository) private readonly repository: RunContinuationRepository,
+    @inject(CoreTypes.RunContinuationRepository) private readonly repository: Pick<RunContinuationRepository, 'get' | 'save' | 'confirmUnchanged'>,
     @inject(CoreTypes.RunApprovalService) private readonly approvals: RunApprovalService,
     @inject(CoreTypes.RunApprovalContinuationProtector) private readonly protector: RunApprovalContinuationProtector,
     @inject(CoreTypes.ContentMediaService) private readonly media: ContentMediaService,
@@ -453,7 +454,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     items: readonly unknown[], runId: string, userId: string, binding: RunExecutionBinding, signal: AbortSignal,
   ) {
     const stored = await this.media.storeStructuredMedia(items, {
-      userId, runId, scope: 'execution/working-context', listed: false, abortSignal: signal,
+      userId, runId, scope: WORKING_CONTEXT_SCOPE, listed: false, abortSignal: signal,
     }) as RunApprovalJsonValue[];
     const protectedInput = this.protector.protect({
       checkpointId: runId,

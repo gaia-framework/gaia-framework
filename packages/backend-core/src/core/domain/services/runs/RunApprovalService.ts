@@ -1,11 +1,15 @@
 import type { ContextScope } from '../../models/projects/ContextScope.js';
+import type {
+  PendingRunApproval, RunApprovalCheckpoint, RunApprovalCompletedToolCall, RunApprovalDecision,
+  RunApprovalDecisionAuditMetadata, RunApprovalJsonValue, RunApprovalProvider,
+  RunApprovalProviderContinuationBinding, RunApprovalRequest, RunApprovalVoiceChildAuthority,
+  RunToolCallCheckpoint, RunToolCallExecutionResult, RunToolResultDelivery,
+} from '../../models/runs/RunApproval.js';
 import type { RunExecutionSession } from './RunExecutionSession.js';
 import type { RunExecutionAuthority } from '../../models/runs/RunExecutionSettings.js';
-import { RunApprovalCheckpoint, RunApprovalCompletedToolCall, RunApprovalDecisionAuditMetadata, RunApprovalJsonValue, RunApprovalProvider, RunApprovalProviderContinuationBinding, RunApprovalRequest, PendingRunApproval, RunToolCallCheckpoint, RunToolCallExecutionResult, RunToolResultDelivery } from "../../models/runs/RunApproval.js";
 import type { ToolReference } from "../../models/tools/ToolReference.js";
 import type { Message, MessageContentInput } from '../../models/messages/Message.js';
 import type { RunToolResultListOptions, RunToolResultListPage } from '../../models/runs/RunToolResultDiscovery.js';
-import type { RunApprovalVoiceChildAuthority } from '../../models/runs/RunApproval.js';
 
 export interface ToolApprovalPolicy {
   mode: 'allow' | 'always';
@@ -94,19 +98,20 @@ export interface RunApprovalService {
   evaluateToolCall(input: ToolApprovalEvaluationInput): Promise<ToolApprovalEvaluationResult>;
   evaluateToolCallBatch(input: ToolApprovalBatchEvaluationInput): Promise<ToolApprovalEvaluationResult>;
   getPendingApprovalForRun(runId: string): Promise<PendingRunApproval | null>;
+  canResumeChildApproval?(checkpoint: RunApprovalCheckpoint, userId: string): Promise<boolean>;
   getActiveCheckpointForRun(runId: string, recoverSubagent?: true, authority?: RunExecutionAuthority): Promise<RunApprovalCheckpoint | null>;
   approve(
     runId: string,
     approvalRequestId: string,
     userId: string,
     audit?: RunApprovalDecisionAuditInput
-  ): Promise<RunApprovalRequest>;
+  ): Promise<RunApprovalDecision>;
   reject(
     runId: string,
     approvalRequestId: string,
     userId: string,
     audit?: RunApprovalDecisionAuditInput
-  ): Promise<RunApprovalRequest>;
+  ): Promise<RunApprovalDecision>;
   claimCheckpointToolCallsForExecution(checkpointId: string, providerCallIds: string[],
     authority?: RunExecutionAuthority, signal?: AbortSignal): Promise<RunToolCallCheckpoint[]>;
   recordCheckpointToolCallResults(
