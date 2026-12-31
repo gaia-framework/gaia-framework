@@ -3,8 +3,11 @@ import { watchLocalReview, type CodeClient } from '@gaia-framework/code-preview-
 import { FiChevronRight, FiCopy, FiFolder, FiRefreshCw } from 'react-icons/fi';
 
 type Inspection = Awaited<ReturnType<CodeClient['inspectLocal']>>;
+type Baseline = { target: string; baseBranch?: string; base: string };
 
 export function useInspection(api: CodeClient, target?: string, baseBranch?: string) {
+  const draft = useRef<Baseline>(undefined);
+  const applied = useRef<Baseline>(undefined);
   const [attempt, setAttempt] = useState(0);
   const recheck = useRef<() => void>(undefined);
   // A new request identity prevents an old inspection from enabling Send after switching back.
@@ -12,30 +15,37 @@ export function useInspection(api: CodeClient, target?: string, baseBranch?: str
   const [status, setStatus] = useState<{
     request: typeof request;
     data?: Inspection;
+    baseline?: string;
+    unavailable?: boolean;
     failed?: boolean;
     moved?: boolean;
     slow?: boolean;
   }>();
 
   useEffect(() => {
+    const preview = applied.current;
+    applied.current = undefined;
     if (!request.target) return;
     const id = request.target;
-    let active = true;
+    const controller = new AbortController();
     let pending = false;
-    let originalBase: string | undefined;
+    let originalBase = preview?.target === id && preview.baseBranch === request.baseBranch ? preview.base : undefined;
     let timer: number | undefined;
     async function inspect() {
       if (pending) return;
       pending = true;
       timer = window.setTimeout(() => {
-        if (active) setStatus({ request, slow: true });
+        setStatus({ request, slow: true });
       }, 700);
       try {
-        const data = await request.api.inspectLocal(id, request.baseBranch);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+        const data = await request.api.inspectLocal(id, request.baseBranch, signal);
+        if (controller.signal.aborted) return;
         originalBase ??= data.base;
-        if (active) setStatus({ request, data, moved: originalBase !== data.base });
-      } catch {
-        if (active) setStatus({ request, failed: true });
+        setStatus({ request, data, baseline: originalBase, moved: originalBase !== data.base });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setStatus({ request, failed: true, unavailable: (error as { status?: number })?.status === 422 });
       } finally {
         window.clearTimeout(timer);
         pending = false;
@@ -51,7 +61,7 @@ export function useInspection(api: CodeClient, target?: string, baseBranch?: str
     recheck.current = resume;
     document.addEventListener('visibilitychange', resume);
     return () => {
-      active = false;
+      controller.abort();
       recheck.current = undefined;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', resume);
@@ -59,6 +69,11 @@ export function useInspection(api: CodeClient, target?: string, baseBranch?: str
   }, [request]);
   const result = status?.request === request ? status : undefined;
   return {
+    draft,
+    // Only Done transfers the reviewed starting commit. Cancel drops the preview.
+    applyPreview: () => { applied.current = draft.current; },
+    baseline: result?.baseline,
+    unavailable: result?.unavailable,
     slow: result?.slow,
     failed: result?.failed,
     moved: result?.moved,
@@ -71,11 +86,22 @@ export function useInspection(api: CodeClient, target?: string, baseBranch?: str
 
 type Status = ReturnType<typeof useInspection>;
 
-export function CheckoutPreview({ api, target, baseBranch, saved }: Readonly<{
-  api: CodeClient; target: string; baseBranch?: string; saved?: Status;
+export function checkoutRenderer(api: CodeClient, target: string, savedBase: string | undefined, inspection: Status) {
+  return (baseBranch?: string) => (
+    <CheckoutPreview api={api} target={target} baseBranch={baseBranch} draft={inspection.draft}
+      saved={baseBranch === savedBase ? inspection : undefined} />
+  );
+}
+
+function CheckoutPreview({ api, target, baseBranch, saved, draft }: Readonly<{
+  api: CodeClient; target: string; baseBranch?: string; saved?: Status; draft: Status['draft'];
 }>) {
   // Inspect an unsaved branch independently so Cancel cannot change the task's expected base.
   const preview = useInspection(api, saved ? undefined : target, baseBranch);
+  useLayoutEffect(() => () => { draft.current = undefined; }, [draft, target, baseBranch]);
+  useLayoutEffect(() => {
+    if (preview.baseline) draft.current = { target, baseBranch, base: preview.baseline };
+  }, [draft, target, baseBranch, preview.baseline]);
   return <LocalStatus status={saved ?? preview} showDetails />;
 }
 
@@ -91,7 +117,9 @@ function LocalChanges({ data }: Readonly<{ data: Inspection }>) {
   );
 }
 
-export function LocalStatus({ status, showDetails }: Readonly<{ status: Status; showDetails: boolean }>) {
+type CheckoutStatus = Pick<Status, 'data' | 'failed' | 'moved' | 'refresh' | 'slow'> & { unavailable?: boolean };
+
+export function LocalStatus({ status, showDetails }: Readonly<{ status: CheckoutStatus; showDetails: boolean }>) {
   const { failed, moved, data, refresh } = status;
   const pending = !data && !failed && !moved;
   if (!showDetails && ((pending && !status.slow) || (data?.check && !data.changed))) return null;
@@ -99,7 +127,9 @@ export function LocalStatus({ status, showDetails }: Readonly<{ status: Status; 
     <section className="local-status" aria-live="polite" aria-label="Local checkout">
       <div>
         {pending && <span>Checking local repository…</span>}
-        {failed && <span>Couldn’t check the repository. Reconnect the Local Agent and retry.</span>}
+        {failed && <span>{status.unavailable
+          ? 'Starting branch unavailable. Choose another branch or refresh.'
+          : 'Couldn’t check the repository. Reconnect the Local Agent and retry.'}</span>}
         {moved && <span>Starting branch changed. Refresh before starting.</span>}
         {showDetails && data && (
           <div className="checkout-base">
@@ -110,8 +140,8 @@ export function LocalStatus({ status, showDetails }: Readonly<{ status: Status; 
         {data && data.changed > 0 && <LocalChanges data={data} />}
         {data && !data.check && <div>No automated checks are configured on this computer.</div>}
       </div>
-      {(showDetails || failed || moved) && <button type="button" title="Refresh checkout status" aria-label="Refresh checkout status"
-        disabled={pending} onClick={refresh}>
+      {(showDetails || failed || moved || status.slow) && <button type="button" title="Refresh checkout status" aria-label="Refresh checkout status"
+        disabled={pending && !status.slow} onClick={refresh}>
         <FiRefreshCw aria-hidden="true" />
       </button>}
     </section>

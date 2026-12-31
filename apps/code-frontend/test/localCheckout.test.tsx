@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { LocalStatus, type useInspection } from '../src/components/repository/LocalCheckout.tsx';
+import { LocalStatus } from '../src/components/repository/LocalCheckout.tsx';
 
 const clean = { base: '0123456789'.repeat(4), changed: 0, paths: [], check: true };
 
-function render(status: Partial<ReturnType<typeof useInspection>>, showDetails = false) {
+function render(status: Partial<ComponentProps<typeof LocalStatus>['status']>, showDetails = false) {
   const props = {
-    data: undefined, failed: undefined, moved: undefined, slow: undefined,
-    refresh() {}, recheck() {}, ...status,
+    data: undefined, failed: undefined, unavailable: undefined, moved: undefined, slow: undefined,
+    refresh() {}, ...status,
   };
   return renderToStaticMarkup(createElement(LocalStatus, { status: props, showDetails }));
 }
@@ -31,10 +31,26 @@ test('the composer flags local changes and missing checks without showing routin
   assert.match(render({ data: { ...clean, check: false } }), /No automated checks/);
 });
 
-test('fast inspections stay quiet while slow, offline and changed checkouts explain the delay', () => {
+test('refresh becomes available when an inspection stalls', () => {
   assert.equal(render({}), '');
-  assert.match(render({}, true), /disabled/);
-  assert.match(render({ slow: true }), /Checking local repository/);
+  const pending = render({}, true);
+  assert.match(pending, /Refresh checkout status/);
+  assert.match(pending, /<button[^>]*disabled/);
+  for (const showDetails of [false, true]) {
+    const stalled = render({ slow: true }, showDetails);
+    assert.match(stalled, /Checking local repository/);
+    assert.match(stalled, /Refresh checkout status/);
+    assert.doesNotMatch(stalled, /disabled/);
+  }
+});
+
+test('an unavailable starting branch calls for branch selection instead of reconnecting the agent', () => {
+  const panel = render({ failed: true, unavailable: true }, true);
+  assert.match(panel, /Starting branch unavailable/);
+  assert.doesNotMatch(panel, /Reconnect the Local Agent|Working tree clean/);
+});
+
+test('offline and moved checkouts keep an actionable warning in the composer', () => {
   for (const status of [{ failed: true }, { moved: true }]) {
     assert.match(render(status), /Refresh checkout status/);
     assert.doesNotMatch(render(status), /Working tree clean/);

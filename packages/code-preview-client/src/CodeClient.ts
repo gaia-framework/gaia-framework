@@ -542,10 +542,12 @@ export class CodeClient {
     );
   }
 
-  inspectLocal(target: string, baseBranch?: string) {
+  inspectLocal(target: string, baseBranch?: string, signal?: AbortSignal) {
     return this.read<{ base: string; changed: number; paths: string[]; check: boolean }>(
       '/code/repositories/status?target=' + encodeURIComponent(target) +
         (baseBranch ? '&baseBranch=' + encodeURIComponent(baseBranch) : ''),
+      undefined,
+      { signal },
     );
   }
 

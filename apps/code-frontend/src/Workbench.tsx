@@ -44,7 +44,7 @@ import {
 import {
   worktreeIssue,
   LocalStatus,
-  CheckoutPreview,
+  checkoutRenderer,
   useInspection,
   useWorktreeState,
   WorkingFolder,
@@ -957,6 +957,15 @@ function Studio({
     if (kind === 'restore') edit();
   }
 
+  function actionFailure(kind: string, error: unknown) {
+    if (kind === 'task' && (error as { status?: number })?.status === 409) {
+      taskRequest.current = undefined;
+      if (inspecting) inspection.recheck();
+      if (inspecting && !id && caps?.customBranches) return checkoutConflict;
+    }
+    return error instanceof Error ? error.message : 'Request failed. Check status before retrying.';
+  }
+
   async function perform(kind: string, path?: string, hunk?: string) {
     if (!canPerform(kind)) return;
     if (kind === 'open' && path) return openFile(path);
@@ -978,13 +987,7 @@ function Studio({
       operation.current = undefined;
       refreshNow();
     } catch (e) {
-      const conflict = kind === 'task' && (e as { status?: number })?.status === 409;
-      if (conflict) {
-        taskRequest.current = undefined;
-        if (inspecting) inspection.recheck();
-      }
-      if (conflict && inspecting && !id) setError(checkoutConflict);
-      else setError(e instanceof Error ? e.message : 'Request failed. Check status before retrying.');
+      setError(actionFailure(kind, e));
       refreshNow();
     } finally {
       setActionBusy(false);
@@ -2084,12 +2087,10 @@ function Studio({
             )}
             {destination && caps?.customBranches && (
               <TaskBranchField key={destination.id} setup={{ target: destination, targets: caps.targets, options, api,
-                renderCheckout: inspecting ? base => (
-                  <CheckoutPreview api={api} target={destination.id} baseBranch={base}
-                    saved={base === options.baseBranch ? inspection : undefined} />
-                ) : undefined,
+                renderCheckout: inspecting ? checkoutRenderer(api, destination.id, options.baseBranch, inspection) : undefined,
                 integrations: integrations && integrations + '/integrations/github',
                 change: next => {
+                  inspection.applyPreview();
                   setOptions(next);
                   if (next.accessMode === 'read') { setWorkspace(undefined); setDelegation(undefined); setAccess(undefined); }
                 } }} base={destination.branch} value={branch} onChange={setBranch} disabled={busy || speech.inCall} />
