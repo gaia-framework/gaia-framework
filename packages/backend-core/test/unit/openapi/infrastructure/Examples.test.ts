@@ -72,7 +72,10 @@ function examples(node: JsonObject): unknown[] {
 }
 
 function createValidator(document: JsonObject, name: string) {
-  const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: true });
+  // Compile shared components once. Each example runs only once, so avoid optimizing generated code.
+  const ajv = new Ajv2020({
+    strict: false, allErrors: true, validateFormats: true, inlineRefs: false, code: { optimize: false },
+  });
   (addFormats as unknown as FormatsPlugin)(ajv);
   // OpenAPI annotations for unencoded binary bodies and masked credentials do not constrain JSON values.
   ajv.addFormat('binary', true);
