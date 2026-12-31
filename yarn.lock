@@ -3044,7 +3044,7 @@ __metadata:
     "@elevenlabs/elevenlabs-js": "npm:2.78.0"
     "@eslint/js": "npm:^10.0.1"
     "@gaia-framework/action-executor-core": "workspace:^"
-    "@gaia-framework/config": "npm:0.3.1"
+    "@gaia-framework/config": "npm:0.3.2"
     "@gaia-framework/connected-device-protocol": "workspace:^"
     "@gaia-framework/mcp-runtime": "workspace:^"
     "@gaia-framework/voice-media-runtime": "workspace:^"
@@ -3367,14 +3367,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@gaia-framework/config@npm:0.3.1":
-  version: 0.3.1
-  resolution: "@gaia-framework/config@npm:0.3.1"
+"@gaia-framework/config@npm:0.3.2":
+  version: 0.3.2
+  resolution: "@gaia-framework/config@npm:0.3.2"
   dependencies:
     "@types/node": "npm:24.19.2"
     js-yaml: "npm:5.5.0"
     smol-toml: "npm:1.9.1"
-  checksum: 10c0/52069c994b340a5edb56d105d721cdf2237eb7435c63128227e766334c94c7213decfa6e125062009f2c41fa6f4f1dcde044b52b7406894aed1847d731c3628a
+  checksum: 10c0/195f6c11ba9aa1829b17c909f7fd43bd4513476a36beb33d90503b0769c9ba32de1583cc0be89d9b117a9cf85982269bc96002c93d2c8ce371a4baf1aa8d3e60
   languageName: node
   linkType: hard
 
