@@ -26,17 +26,22 @@ function targets(host: CodeHost, owner: string, args: ChatCall['args']) {
   requireCode(typeof search === 'string' && search.length <= 180);
   requireCode(typeof cursor === 'string' && /^\d{0,8}$/.test(cursor));
   const offset = Number(cursor);
-  const match = search.trim().toLowerCase();
-  const available = host.grants(owner).map(grant => ({
+  const terms = search.trim().toLowerCase().split(/\s+/u);
+  const grants = host.grants(owner);
+  const available = grants.map(grant => ({
     targetId: grant.id, name: grant.name, baseBranch: grant.branch,
     host: grant.local ? 'Local Agent · ' + grant.local.label : 'Managed Docker',
     githubRepository: grant.github?.repository, checksConfigured: !!grant.test,
-  })).filter(entry => [entry.name, entry.host, entry.githubRepository, entry.targetId]
-    .some(value => value?.toLowerCase().includes(match)));
+  })).filter(entry => {
+    const label = (entry.name + ' on ' + entry.host).toLowerCase();
+    const fields = [entry.name, entry.host, entry.githubRepository, entry.targetId].join(' ').toLowerCase();
+    return terms.join(' ') === label || terms.every(term => fields.includes(term));
+  });
   const next = offset + 30;
   return {
     targets: available.slice(offset, next), next: available.length > next ? String(next) : undefined,
-    setup: available.length ? undefined : {
+    retry: grants.length && !available.length ? 'No match. Search by repository or host alone, or list all approved targets.' : undefined,
+    setup: grants.length ? undefined : {
       local: 'Grant the folder and register it from the Local Agent on that computer.',
       managed: host.managedPolicy(owner)
         ? 'Import a repository in GAIA Code using your GAIA GitHub connection.'

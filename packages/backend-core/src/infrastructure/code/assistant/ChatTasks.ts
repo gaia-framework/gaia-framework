@@ -67,7 +67,7 @@ export function chatTasks(
   const functions = [
     tool('list_code_targets',
       'Discover authorized GAIA Code repositories and their hosts before delegating. Use for requested repository work or Code setup. For snippets answer directly. Use regular workspace tools for chat files and Local Agent tools for device actions. Never infer a repository from a path or assume a host is online.',
-      { search: { type: 'string', description: 'Repository or computer name, or empty for all.' }, cursor }),
+      { search: { type: 'string', description: 'Search by repository name, host or both. Use an empty string to list all approved targets.' }, cursor }),
     tool('start_code_task',
       'Start a background GAIA Code task only on explicit user request. Use an exact target from list_code_targets. Clarify ambiguous hosts. Use read for inspection, workspace for edits and tests. Start one per requested repository. For a suggestion only use prepare_code_task. No publishing. Report the returned state and let the task run in the background.',
       { targetId: { type: 'string' }, access: { type: 'string', enum: ['read', 'workspace'] }, task },

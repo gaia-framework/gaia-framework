@@ -76,6 +76,36 @@ describe('Personal chat Code dispatch', () => {
       }
     } finally { host.journal.close(); }
   });
+  it('finds a repository and host together without combining grants or suggesting setup on a miss', async () => {
+    const host = session.conversationHost();
+    const original = host.grants('alice')[0];
+    host.grants = () => [
+      { ...original, name: 'Calendar Reports', local: {
+        label: 'Studio PC', deviceId: 'device', handle: 'handle', revision: 'revision',
+      } },
+      { ...original, id: 'server', name: 'Calendar Reports' },
+      { ...original, id: 'other', name: 'Calendar Kiosk' },
+    ];
+    async function lookup(search: string) {
+      const page = await dispatchChat(host, call('list_code_targets', { search }), noop);
+      assert('targets' in page);
+      assert.equal(page.setup, undefined);
+      return page.targets.map(row => row.targetId);
+    }
+    try {
+      assert.deepEqual(await lookup('Calendar Reports on Local Agent · Studio PC'), ['demo']);
+      assert.deepEqual(await lookup('Studio PC reports'), ['demo']);
+      assert.deepEqual(await lookup('Calendar Reports Managed Docker'), ['server']);
+      assert.deepEqual(await lookup('Calendar Kiosk Studio PC'), []);
+      assert.deepEqual(await lookup('on'), []);
+      assert.deepEqual(await lookup('Calendar Reports'), ['demo', 'server']);
+      assert.deepEqual(await lookup(''), ['demo', 'server', 'other']);
+      host.grants = () => [];
+      const empty = await dispatchChat(host, call('list_code_targets'), noop);
+      assert('targets' in empty && empty.setup);
+    } finally { host.journal.close(); }
+  });
+
   it('starts a single isolated task, cannot smuggle publication or broader access, and rechecks policy', async () => {
     const host = session.conversationHost();
     const args = { task: 'Look at the test', targetId: 'demo', access: 'read', permissions: { debug: true },
