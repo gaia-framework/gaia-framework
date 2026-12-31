@@ -49,32 +49,37 @@ export class GithubImport {
     return entries;
   }
 
+  private async readPage(credential: GitHubInteractiveCredential, page: number) {
+    try {
+      return await this.page(credential, page);
+    } catch (error) {
+      if (error instanceof CodeError && error.status === 403) return undefined;
+      throw error;
+    }
+  }
+
   async list(query: string, page: number, include: (row: GithubChoice) => boolean) {
     const credential = await this.credentials.resolve({ userId: this.owner, operation: 'list' }).catch(() => undefined);
     if (!valid(credential)) return { connected: false, available: [], hasMore: false };
     const available: GithubChoice[] = [];
     const size = 25;
-    let skip = (page - 1) * size;
+    const skip = (page - 1) * size;
     const seen = new Set<string>();
+    const matches = (item: GithubChoice) =>
+      include(item) && item.repository.toLowerCase().includes(query) && !seen.has(item.repositoryId);
     for (let i = 1; i <= 100; i++) {
-      let rows;
-      try {
-        rows = await this.page(credential, i);
-      } catch (error) {
-        if (error instanceof CodeError && error.status === 403) return { connected: false, available: [], hasMore: false };
-        throw error;
-      }
+      const rows = await this.readPage(credential, i);
+      if (!rows) return { connected: false, available: [], hasMore: false };
       for (const row of rows) {
         const item = choice(row);
-        if (!item || !include(item) || !item.repository.toLowerCase().includes(query) || seen.has(item.repositoryId)) continue;
+        if (!item || !matches(item)) continue;
         seen.add(item.repositoryId);
-        if (skip > 0) skip--;
-        else if (available.length === size) return { connected: true, available, hasMore: true };
-        else available.push(item);
+        available.push(item);
       }
+      if (available.length > skip + size) return { connected: true, available: available.slice(skip, skip + size), hasMore: true };
       if (rows.length < 100) break;
     }
-    return { connected: true, available, hasMore: false };
+    return { connected: true, available: available.slice(skip), hasMore: false };
   }
 
   private async inspect(repository: string, repositoryId: string) {
@@ -84,7 +89,7 @@ export class GithubImport {
     requireCode(valid(issued), reconnect, 403);
     const data = await api(issued.token, 'repos/' + repository) as Metadata;
     const entry = choice(data);
-    requireCode(entry && entry.repositoryId === repositoryId && entry.repository.toLowerCase() === repository.toLowerCase(),
+    requireCode(entry?.repositoryId === repositoryId && entry.repository.toLowerCase() === repository.toLowerCase(),
       'Repository unavailable or changed. Reload the list.', 409);
     requireCode(typeof data.size === 'number' && data.size <= 1024 * 1024, 'Choose a repository up to 1 GiB.', 422);
     return { entry, token: issued.token };

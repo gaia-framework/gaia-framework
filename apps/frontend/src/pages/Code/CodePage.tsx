@@ -14,7 +14,7 @@ import {
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './access/AuthorizeCode';
 import { sessionBranch, Sessions } from './navigation/Sessions';
-import { nativeCodeLink } from '@gaia-framework/code-preview-client';
+import { nativeCodeLink, taskDestination } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
@@ -368,16 +368,19 @@ function SubmitTask({
   );
 }
 
+function startingTarget(caps: CodeCapabilities, input?: CodeInput, draft?: CodeDraft) {
+  if (!input) return caps.targets[0]?.id ?? '';
+  if (caps.repositoryOptional && input.targetId === '@chat' && !draft) return '@chat';
+  return caps.targets.find(item => item.id === input.targetId)?.id ?? '';
+}
+
 function useTaskInputs(caps: CodeCapabilities, draft?: CodeDraft, initial?: string, manual?: CodeInput) {
   const input = draft ?? (initial ? undefined : manual);
   const [prompt, setPrompt] = useState(input?.task ?? '');
   const [model, setModel] = useState(
     input?.model && caps.models?.includes(input.model) ? input.model : caps.model,
   );
-  const [target, setTarget] = useState(
-    input ? (caps.repositoryOptional && input.targetId === '@chat' && !draft ? '@chat' :
-      caps.targets.find((item) => item.id === input.targetId)?.id ?? '') : (caps.targets[0]?.id ?? ''),
-  );
+  const [target, setTarget] = useState(() => startingTarget(caps, input, draft));
   return { prompt, setPrompt, model, setModel, target, setTarget };
 }
 
@@ -396,6 +399,24 @@ function taskAvailability(
 
 function runningSessionId(selected?: CodeSession) {
   return selected?.state === 'running' && selected.attempt ? selected.id : undefined;
+}
+
+function sessionDestination(
+  caps: CodeCapabilities, selected: CodeSession | undefined, selection: string | undefined,
+  input: { target: string; attachment?: { id: string; target: string }; branch: string; origin?: string; draft?: CodeDraft },
+) {
+  const allowChat = caps.repositoryOptional && !input.origin && !input.draft;
+  const start = allowChat && !input.target && !caps.targets.length ? '@chat' : input.target;
+  const { target, suggestion, branchName, chooseTarget } =
+    taskDestination(caps, selected, selection, start, input.attachment, input.branch);
+  return {
+    destination: target, suggestion, branchName, chooseTarget,
+    targetCapabilities: allowChat ? caps : { ...caps, repositoryOptional: false },
+  };
+}
+
+function selectedSession(detail?: CodeSession, selection?: string) {
+  return selection && detail?.id === selection ? detail : undefined;
 }
 
 export function SessionManager({
@@ -544,9 +565,8 @@ export function SessionManager({
     setNotice('');
     operation.current = null;
   }
-  const selected = !connection && selection && detail?.id === selection ? detail : undefined;
+  const selected = selectedSession(detail, connection ? undefined : selection);
   const watching = runningSessionId(selected);
-  const branchName = caps.customBranches && (!selection || selected?.chatOnly) && branch.trim() ? branch.trim() : undefined;
   useEffect(() => {
     if (!watching) return;
     const controller = new AbortController();
@@ -573,11 +593,8 @@ export function SessionManager({
 
 
   const [attachment, setAttachment] = useState<{ id: string; target: string }>();
-  const allowChat = !!(caps.repositoryOptional && !origin && !pendingDraft);
-  const startTarget = allowChat && !target && !caps.targets.length ? '@chat' : target;
-  const destination = selected?.chatOnly ? (attachment?.id === selected.id ? attachment.target : '@chat') : startTarget;
-  const suggestion = selected?.chatOnly && destination === '@chat'
-    ? caps.targets.find(item => item.id === selected.suggestedTargetId) : undefined;
+  const { destination, suggestion, branchName, chooseTarget, targetCapabilities } =
+    sessionDestination(caps, selected, selection, { target, attachment, branch, origin, draft: pendingDraft });
 
   function chooseRepository(next: string) {
     if (selected) setAttachment({ id: selected.id, target: next });
@@ -707,7 +724,7 @@ export function SessionManager({
               setAttachment(undefined); setBranch(''); setWorkspace({}); setTarget('');
             }
             setUpdated({ previous: initialCapabilities, next });
-            if (selected && !selected.chatOnly && !next.targets.some(item => item.id === selected.targetId)) select(undefined);
+            if (selected && !selected.chatOnly && !next.targets.some(item => item.id === selected.targetId)) select();
           }}/>
       )}
       {caps.routines && routines && (
@@ -806,13 +823,13 @@ export function SessionManager({
                     'GAIA works in a separate checkout. GitHub actions depend on repository permissions.'}
                 </p>
               )}
-              {(!selection || selected?.chatOnly) && (
+              {chooseTarget && (
                 <div className="code-target-fields">
                   {suggestion && <Button size="sm" variant="outline-secondary" disabled={busy}
                     onClick={() => chooseRepository(suggestion.id)}>
                     Choose {suggestion.name} · {suggestion.host}
                   </Button>}
-                  <TargetField caps={allowChat ? caps : { ...caps, repositoryOptional: false }}
+                  <TargetField caps={targetCapabilities}
                     target={destination} busy={busy} setTarget={chooseRepository} />
                   {destination && destination !== '@chat' && caps.customBranches && (
                     <TaskBranchField

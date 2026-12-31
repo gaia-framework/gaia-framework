@@ -601,17 +601,19 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         }
       };
 
-      const dispatch = async () => {
-        if (isSpeechRoute(path)) return speechRequest();
-        if (post) await recheck();
+      const githubRoutes = async () => {
         if (path === '/github/repositories') {
           return send(await host.githubRepositories(owner, post ? body : req.query, post, verifyRepositories));
         }
-        if (path === '/github/preferences') {
-          requireCode(!token, 'Manage GitHub access in GAIA integrations.', 403);
-          if (post) await verifyRepositories();
-          return send(host.githubSettings(owner, post ? body : undefined));
-        }
+        requireCode(!token, 'Manage GitHub access in GAIA integrations.', 403);
+        if (post) await verifyRepositories();
+        return send(host.githubSettings(owner, post ? body : undefined));
+      };
+
+      const dispatch = async () => {
+        if (isSpeechRoute(path)) return speechRequest();
+        if (post) await recheck();
+        if (path === '/github/repositories' || path === '/github/preferences') return githubRoutes();
         const targets = grants.map((grant) => {
           const { id, name, branch, interactive, shell, local, agentDebug } = grant;
           return {

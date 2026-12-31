@@ -79,6 +79,7 @@ import {
   parseDiff,
   CodeClient,
   nativeCodeLink,
+  taskDestination,
   type CodeCapabilities,
   type CodeSession,
 } from '@gaia-framework/code-preview-client';
@@ -150,6 +151,11 @@ function reviewRevision(selected: CodeSession | undefined, local?: boolean) {
 function composerHead(selected: CodeSession | undefined, active: boolean, inCall: boolean) {
   if (active || inCall || selected?.state !== 'review' || !selected.github || selected.mergedSha) return undefined;
   return selected.pushed === selected.commitSha ? selected.pushed : undefined;
+}
+
+function composerPlaceholder(chatOnly: boolean, target: string, id: string) {
+  if (chatOnly) return target === '@chat' ? 'Ask a question or name a repository…' : 'What should GAIA do in this repository?';
+  return id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…';
 }
 
 function Studio({
@@ -275,12 +281,8 @@ function Studio({
   const decision = useRef<number | undefined>(undefined);
 
   const { selected, openingTask, listScope } = taskSelection(id, session, caps);
-  const target = selected?.chatOnly ? (attach?.id === id ? attach.target : '@chat') : selectedTarget ?? '';
-  const chatOnly = selected?.chatOnly || (!id && target === '@chat');
-  const chooseTarget = !id || !!selected?.chatOnly;
-  const branchName = chooseTarget && caps?.customBranches ? branch.trim() || undefined : undefined;
-  const suggestion = selected?.chatOnly && target === '@chat'
-    ? caps?.targets.find(item => item.id === selected.suggestedTargetId) : undefined;
+  const { target, chatOnly, chooseTarget, branchName, suggestion, targetGrant, destination } =
+    taskDestination(caps, selected, id, selectedTarget ?? '', attach, branch);
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
     listScope,
@@ -419,12 +421,10 @@ function Studio({
   const { active, ready: canReview, canSteer } = taskState(selected, caps, busy, media.files.length);
   const ready = canReview && !readOnly;
   const scope = JSON.stringify([id, target, selected?.version]);
-  const destination = caps?.targets.find((t) => t.id === (chooseTarget ? target : selected?.targetId));
   const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
   const { canDebug, sessionAccess, tools, permissions, saved } = sessionPermissions(
     id, caps, selected, destination, !active && access?.scope === scope ? access.value : undefined,
   );
-  const targetGrant = caps?.targets.find((t) => t.id === selected?.targetId);
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
     api,
@@ -435,7 +435,7 @@ function Studio({
     caps?.worktreeStatus,
   );
   const issue = worktreeIssue(worktree);
-  const inspecting = chooseTarget && caps?.targets.find((t) => t.id === target)?.local;
+  const inspecting = chooseTarget && destination?.local;
   const inspection = useInspection(api, inspecting ? target : undefined, options.baseBranch);
   const interactive = caps?.interactive && targetGrant?.interactive;
   useEffect(() => {
@@ -1531,7 +1531,7 @@ function Studio({
           disabled={busy}
           rows={3}
           maxLength={promptLimit}
-          placeholder={chatOnly ? (target === '@chat' ? 'Ask a question or name a repository…' : 'What should GAIA do in this repository?') : id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…'}
+          placeholder={composerPlaceholder(chatOnly, target, id)}
           aria-label="Task description"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {

@@ -413,6 +413,27 @@ type GithubLevel = 'read' | 'contribute' | 'maintain';
 type GithubPreferences = { level: GithubLevel; version: string; repositories: Record<string, GithubLevel>;
   choices: { name: string; repository: string; maximum: GithubLevel; host: string }[] };
 
+/** Keep each chat's pending attachment separate from the next new task. */
+export function taskDestination(
+  caps: CodeCapabilities | null | undefined,
+  selected: CodeSession | undefined,
+  selection: string | undefined,
+  initial: string,
+  attachment: { id: string; target: string } | undefined,
+  branch: string,
+) {
+  const attached = attachment && attachment.id === selected?.id ? attachment.target : '@chat';
+  const target = selected?.chatOnly ? attached : initial;
+  const chatOnly = selected?.chatOnly || (!selection && target === '@chat');
+  const chooseTarget = !selection || !!selected?.chatOnly;
+  const branchName = chooseTarget && caps?.customBranches ? branch.trim() || undefined : undefined;
+  const suggestion = selected?.chatOnly && target === '@chat'
+    ? caps?.targets.find(item => item.id === selected.suggestedTargetId) : undefined;
+  const targetGrant = caps?.targets.find(item => item.id === selected?.targetId);
+  const destination = chooseTarget ? caps?.targets.find(item => item.id === target) : targetGrant;
+  return { target, chatOnly, chooseTarget, branchName, suggestion, targetGrant, destination };
+}
+
 export type GithubImportChoice = { repository: string; repositoryId: string; branch: string; private: boolean };
 export type ManagedRepository = GithubImportChoice & { targetId: string; revision: string; updatedAt: string };
 export type GithubCatalog = {

@@ -29,7 +29,8 @@ dialog.gaia-repos[open] { display: flex; flex-direction: column; }
 .gaia-repos :is(button,input,a):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .gaia-repos .gr-title button { border: none; font-size: 23px; line-height: 1; color: var(--sub); }
 .gaia-repos .gr-tools { padding-top: 0; border-bottom: 1px solid var(--stroke); }
-.gaia-repos .gr-tabs { gap: 4px; margin-bottom: 12px; }
+.gaia-repos .gr-tabs { gap: 4px; border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+.gaia-repos output { display: block; }
 .gaia-repos .gr-scope { font-size: 13px; color: var(--sub); margin: 0 0 12px; }
 .gaia-repos .gr-tabs button { color: var(--sub); border-color: transparent; }
 .gaia-repos .gr-tabs [aria-pressed=true] { font-weight: 600; color: var(--text); background: var(--control); }

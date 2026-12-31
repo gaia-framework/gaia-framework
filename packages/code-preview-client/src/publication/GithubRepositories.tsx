@@ -151,7 +151,7 @@ export function GithubRepositories({ api, integrations, close, refresh }: Readon
 
   function content() {
     if (error) return <div className="gr-hint" role="alert">{error}</div>;
-    if (loading || !catalog) return <div className="gr-hint" role="status">Loading repositories…</div>;
+    if (loading || !catalog) return <output className="gr-hint">Loading repositories…</output>;
     if (imported) {
       if (!matches.length) return <div className="gr-hint">{filter ? 'No matching imports.' : 'Import a GitHub repository to use it in Managed Docker.'}</div>;
       return matches.map(item => <div key={item.targetId} className="gr-row">
@@ -193,10 +193,10 @@ export function GithubRepositories({ api, integrations, close, refresh }: Readon
       </div>
     </> : <>
       <div className="gr-tools">
-        <div className="gr-tabs" role="group" aria-label="Repository list">
+        <fieldset className="gr-tabs" aria-label="Repository list">
           <button type="button" aria-pressed={!imported} onClick={() => setTab('available')}>Available</button>
           <button type="button" aria-pressed={imported} onClick={() => setTab('imported')}>Imported{catalog && ' · ' + catalog.imported.length + ' of ' + catalog.limit}</button>
-        </div>
+        </fieldset>
         {!imported && catalog?.connected && (
           <p className="gr-scope">Only repositories allowed by your GitHub connection and this server appear here.</p>
         )}
@@ -208,7 +208,7 @@ export function GithubRepositories({ api, integrations, close, refresh }: Readon
         </div>
       </div>
       <div className="gr-list" key={tab + page} aria-label="Repositories" aria-busy={loading}>
-        {notice && <div className="gr-notice" role="status">{notice}</div>}
+        {notice && <output className="gr-notice">{notice}</output>}
         {failure && <div role="alert">{failure}</div>}
         {atLimit && !imported && <div className="gr-notice">Import limit reached. Remove a repository to add another.</div>}
         {content()}

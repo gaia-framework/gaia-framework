@@ -62,21 +62,21 @@ test('manage a private Docker source without sharing a credential or requiring G
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
     close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
   });
-  const button = (name: string) => screen.findByRole('button', { name });
+  const findRepositoryButton = (name: string) => screen.findByRole('button', { name });
   try {
     const { unmount } = render(<GithubRepositories api={new CodeClient({ request })} close={vi.fn()} refresh={refresh}/>);
-    await button('Import team/plan');
+    await findRepositoryButton('Import team/plan');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'team/pl' } });
-    fireEvent.click(await button('Import team/plan'));
+    fireEvent.click(await findRepositoryButton('Import team/plan'));
     expect(request.mock.calls.at(-1)?.[0]).toBe('/code/github/repositories?page=1&q=team%2Fpl');
     expect(actions).toHaveLength(0);
-    fireEvent.click(await button('Import'));
-    expect((await button('Refresh team/plan')).hasAttribute('disabled')).toBe(true);
-    fireEvent.click(await button('Remove team/plan'));
-    fireEvent.click(await button('Cancel'));
+    fireEvent.click(await findRepositoryButton('Import'));
+    expect((await findRepositoryButton('Refresh team/plan')).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await findRepositoryButton('Remove team/plan'));
+    fireEvent.click(await findRepositoryButton('Cancel'));
     expect(actions).toEqual([{ action: 'import', repository: 'team/plan', repositoryId: '43' }]);
-    fireEvent.click(await button('Remove team/plan'));
-    fireEvent.click(await button('Remove'));
+    fireEvent.click(await findRepositoryButton('Remove team/plan'));
+    fireEvent.click(await findRepositoryButton('Remove'));
     await screen.findByText('Removed team/plan.');
     expect(actions[1]).toEqual({ action: 'remove', targetId: copy.targetId, revision: copy.revision });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
