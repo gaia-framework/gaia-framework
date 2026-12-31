@@ -13,11 +13,14 @@ export function useRunToolNames(supportsInteractive: boolean, requestScope?: str
   const { settings } = useSettings();
   const { toolService } = useServices();
   const { scope, mode } = useInteractivePreference();
-  const requestedPolicy = scope && settings.codeChat?.scope === scope && !activeAssistantId && !currentAssistant
+  const personal = supportsInteractive && !activeAssistantId && !currentAssistant;
+  const requestedPolicy = personal && scope && settings.codeChat?.scope === scope
     ? settings.codeChat.policy : undefined;
-  const { caps } = useCodeAccess(!!requestedPolicy);
+  const requestedSuggestions = personal && !!scope && settings.codeSuggestionsFor === scope;
+  const { caps } = useCodeAccess(!!requestedPolicy || requestedSuggestions);
+  const suggestions = requestedSuggestions && caps?.chatDelegation && caps.canCreate;
   const taskTools = !!requestedPolicy && caps?.chatTasks && caps.chatTaskPolicy === requestedPolicy;
-  const eligible = supportsInteractive && !activeAssistantId && !currentAssistant && mode !== 'off';
+  const eligible = personal && mode !== 'off';
   const discovery = useMemo(() => eligible && scope ? { toolService, scope } : undefined, [eligible, scope, toolService]);
   const [verified, setVerified] = useState<typeof discovery>();
 
@@ -40,11 +43,12 @@ export function useRunToolNames(supportsInteractive: boolean, requestScope?: str
   const allow = available && (mode === 'automatic' || requested);
   const runToolNames = useMemo(() => {
     const names = resolveRunToolNames(currentAssistant, settings.enabledTools, activeAssistantId);
+    if (suggestions && names) names.push('prepare_code_task');
     if (taskTools && names && requestedPolicy) {
       for (const name of taskToolsForPolicy(requestedPolicy)) if (!names.includes(name)) names.push(name);
     }
     return allow && names ? [...names, interactiveFunction] : names;
-  }, [activeAssistantId, currentAssistant, settings.enabledTools, allow, taskTools, requestedPolicy]);
+  }, [activeAssistantId, currentAssistant, settings.enabledTools, allow, suggestions, taskTools, requestedPolicy]);
 
   return { runToolNames, onRequestScope, requested };
 }

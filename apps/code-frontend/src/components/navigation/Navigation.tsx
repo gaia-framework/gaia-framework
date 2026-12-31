@@ -2,7 +2,7 @@ import { memo, useMemo, useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
 
-import { navigationRows, needsAttention, type TaskFilter } from './navigationRows';
+import { groupRecentTasks, navigationRows, needsAttention, type TaskFilter } from './navigationRows';
 import { taskStateLabel } from '../../state/taskStatus';
 import { TaskRows } from './TaskRows';
 
@@ -108,7 +108,11 @@ export const Navigation = memo(function Navigation({
   const filtered = filter !== 'all';
   const showActive = active.length > 0 || filter === 'active';
   const showAttention = attention.length > 0 || filter === 'attention';
-  const shown = { all: matches, active, attention }[filter];
+  const shown = useMemo(() => {
+    if (filter === 'active') return active;
+    if (filter === 'attention') return attention;
+    return q ? matches : groupRecentTasks(matches, id);
+  }, [filter, active, attention, q, matches, id]);
 
   function show(t?: CodeSummary, p?: Project) {
     setError('');

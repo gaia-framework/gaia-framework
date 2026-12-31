@@ -1,4 +1,4 @@
-import { GitHubReview, occurrenceKeys } from '@gaia-framework/code-preview-client/react';
+import { GitHubReview } from '@gaia-framework/code-preview-client/react';
 import { actionHint } from '../access/codeAccessMessage';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
@@ -110,7 +110,6 @@ export function ReviewActions({
 }>) {
   const [action, setAction] = useState<ReviewAction | ''>('');
   const labels = actionLabels[action || 'comment'];
-  const commentKey = occurrenceKeys();
   const [decision, setDecision] = useState<{ id: string; version: number }>();
   const stale = !!action && (decision?.id !== session.id || decision.version !== session.version);
   const [body, setBody] = useState('');
@@ -172,17 +171,6 @@ export function ReviewActions({
     );
   return (
     <div className="my-3">
-      {session.comments?.map((comment) => (
-        <blockquote
-          className="border-start ps-3"
-          key={commentKey([comment.revision, comment.path, comment.line, comment.body].join(':'))}
-        >
-          {comment.body}
-          <small className="d-block text-body-secondary">
-            {comment.path} · {comment.revision === r.revision ? 'Current revision' : 'Earlier revision'}
-          </small>
-        </blockquote>
-      ))}
       {!current && <output className="text-body-secondary">{notice}</output>}
       <div className="d-flex gap-2 flex-wrap">
         {button('rerun', 'Rerun checks')}

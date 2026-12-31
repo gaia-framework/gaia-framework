@@ -48,15 +48,15 @@ function useTaskPreferences(user: string, caps: CodeCapabilities | null) {
   const scope = interactivePreferenceKey(user);
   const chatTasksEnabled = !!scope && !!policy && settings.codeChat?.scope === scope && settings.codeChat.policy === policy;
   const mode = chatTasksEnabled ? policy : undefined;
-  const launcherMode = chatMode(mode, !!settings.enabledTools?.prepare_code_task);
-  return { settings, setSettings, scope, policy, chatTasksEnabled, launcherMode };
+  const suggestions = !!scope && settings.codeSuggestionsFor === scope && !!caps?.chatDelegation && caps.canCreate;
+  const launcherMode = chatMode(mode, suggestions);
+  return { setSettings, scope, policy, chatTasksEnabled, suggestions, launcherMode };
 }
 
 function CodeOptions({ preferences, supported, welcome }: Readonly<{
   preferences: ReturnType<typeof useTaskPreferences>; supported: boolean; welcome: boolean;
 }>) {
-  const { settings, setSettings, scope, policy, chatTasksEnabled } = preferences;
-  const suggestions = !!settings.enabledTools?.prepare_code_task;
+  const { setSettings, scope, policy, chatTasksEnabled, suggestions } = preferences;
   return (
     <>
       <p className="code-scope">These settings apply to your personal chats.</p>
@@ -68,12 +68,10 @@ function CodeOptions({ preferences, supported, welcome }: Readonly<{
             label="Suggest coding tasks"
             aria-describedby="code-suggestion-description"
             checked={suggestions}
+            disabled={!scope}
             onChange={(event) => {
-              const checked = event.currentTarget.checked;
-              setSettings((previous) => ({
-                ...previous,
-                enabledTools: { ...previous.enabledTools, prepare_code_task: checked },
-              }));
+              const codeSuggestionsFor = event.currentTarget.checked ? scope : undefined;
+              setSettings(previous => ({ ...previous, codeSuggestionsFor }));
             }}
           />
           <p id="code-suggestion-description">GAIA can draft a task. You choose the repository and review the request before starting it.</p>

@@ -817,6 +817,19 @@ export class CodeHost {
     return readChatPolicy(config.chatTasks);
   }
 
+  private async requirePersonalChat(actor: string, conversation: string) {
+    const chat = await this.conversations.getConversation({ id: conversation, userId: actor });
+    requireCode(chat?.id === conversation && chat.userId === actor && !chat.projectId &&
+      chat.purpose !== 'subagent' && !chat.assistantId && !chat.sourceServiceUserId && !chat.sourceConversationId,
+      'Personal chat required', 403);
+  }
+
+  async authorizeDraft(actor: string, conversation: string) {
+    requireCode(this.config().chatDelegation && this.accountAuthority, 'Draft access disabled', 403);
+    await this.accountAuthority(actor);
+    await this.requirePersonalChat(actor, conversation);
+  }
+
   async chatTask(call: ChatCall) {
     return dispatchChat(this, call, async () => {
       requireCode(this.accountAuthority && call.policy && this.chatPolicy() === call.policy,
@@ -826,10 +839,7 @@ export class CodeHost {
       requireCode(run?.userId === call.actor && run.conversationId === call.conversation &&
         run.origin === 'interactive' && !run.projectId && !run.parentRunId && !run.subagentId &&
         run.status === 'running' && !run.cancelRequestedAt, 'Interactive personal chat required', 403);
-      const chat = await this.conversations.getConversation({ id: call.conversation, userId: call.actor });
-      requireCode(chat?.id === call.conversation && chat.userId === call.actor && !chat.projectId &&
-        chat.purpose !== 'subagent' && !chat.assistantId && !chat.sourceServiceUserId && !chat.sourceConversationId,
-        'Personal chat required', 403);
+      await this.requirePersonalChat(call.actor, call.conversation);
     });
   }
 
@@ -845,10 +855,7 @@ export class CodeHost {
     );
     return serveCodeWorker(
       (call) => this.executeWorkspace(call),
-      async (actor) => {
-        requireCode(this.config().chatDelegation && this.accountAuthority, 'Draft access disabled', 403);
-        await this.accountAuthority(actor);
-      },
+      (actor, conversation) => this.authorizeDraft(actor, conversation),
       this.steering,
       call => this.chatTask(call),
     );

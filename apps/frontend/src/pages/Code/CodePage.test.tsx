@@ -961,6 +961,26 @@ test('keeps new instructions and follow-ups separate when switching tasks', asyn
   expect(screen.getByText('Previous request').closest('article')).toHaveAttribute('aria-current', 'true');
 });
 
+test('shows each review note once with its line and revision, even for identical text', async () => {
+  const note = { path: 'Calendar.swift', line: 8, revision: 'latest', body: 'Check time zone' };
+  const inspection = {
+    ...row,
+    state: 'review',
+    review: { revision: 'latest', diff: '+ calendar', truncated: false, checks: [] },
+    comments: [note, { ...note, revision: 'earlier', line: 6 }],
+  };
+  const api = new CodeClient({
+    request: async (path) => Response.json(path.endsWith('/sessions') ? { sessions: [row] } : inspection),
+  });
+  render(<SessionManager api={api} caps={caps} initial={row.id} />);
+  const notes = await screen.findAllByText(note.body);
+  expect(notes).toHaveLength(2);
+  expect(notes[0].closest('blockquote')).toHaveTextContent('Calendar.swift · Line 8');
+  expect(notes[0].closest('blockquote')).toHaveTextContent('Current revision');
+  expect(notes[1].closest('blockquote')).toHaveTextContent('Calendar.swift · Line 6');
+  expect(notes[1].closest('blockquote')).toHaveTextContent('Earlier revision');
+});
+
 test('only reviewable sessions offer follow-up and uncertain requests retain their retry ID', async () => {
   const turn = vi.fn().mockResolvedValue({ ...row, version: 3 });
   turn.mockRejectedValueOnce(new Error('offline'));

@@ -7,7 +7,7 @@ import { useSettings } from '../../../hooks/useSettings';
 import type { ToolInfo } from "@gaia-framework/browser-sdk";
 import logger from '../../../utils/logger';
 import { useInteractivePreference, type InteractiveMode } from '../../../hooks/useInteractivePreference';
-import { isPresentationName, offersInteractiveAnswers, regularTools } from '../../../utils/toolPresentation';
+import { isPersonalChatTool, offersInteractiveAnswers, regularTools } from '../../../utils/toolPresentation';
 
 const descriptions: Record<InteractiveMode, string> = {
   off: 'New replies won’t use interactive controls. You can still open previous interactive answers.',
@@ -62,7 +62,7 @@ const ToolSettings: React.FC = () => {
       try {
         const catalog = await toolService.listTools();
         if (!active) return;
-        const tools = regularTools(catalog).filter(tool => tool.id !== 'gaiaCodeChat');
+        const tools = regularTools(catalog);
         setTools(tools);
         setOfferedScope(offersInteractiveAnswers(catalog) ? scope : undefined);
 
@@ -70,7 +70,7 @@ const ToolSettings: React.FC = () => {
           const currentEnabledTools = prevSettings.enabledTools || {};
           const updatedEnabledTools = { ...currentEnabledTools };
           for (const name of Object.keys(updatedEnabledTools)) {
-            if (isPresentationName(name)) delete updatedEnabledTools[name];
+            if (isPersonalChatTool(name)) delete updatedEnabledTools[name];
           }
 
           for (const tool of tools) {
@@ -188,6 +188,8 @@ const ToolSettings: React.FC = () => {
               if (scope) changeMode('off');
               setSettings(prevSettings => ({
                 ...prevSettings,
+                codeChat: scope && prevSettings.codeChat?.scope === scope ? undefined : prevSettings.codeChat,
+                codeSuggestionsFor: scope && prevSettings.codeSuggestionsFor === scope ? undefined : prevSettings.codeSuggestionsFor,
                 enabledTools: Object.fromEntries(
                   tools.flatMap(tool => tool.functions.map(func => [func.name, false]))
                 )

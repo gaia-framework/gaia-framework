@@ -91,8 +91,8 @@ try {
       messages.push(call);
       return Promise.resolve({ content: 'test' });
     },
-    (actor) => {
-      if (actor !== 'actor') throw new Error('Access revoked');
+    (actor, conversation) => {
+      if (actor !== 'actor' || conversation !== 'chat') throw new Error('Access revoked');
       return Promise.resolve();
     },
     undefined,
@@ -118,6 +118,7 @@ try {
   const requestTask = { task: 'Review a test without editing the checkout.' };
   assert.equal((await draft(requestTask, 'actor', 'chat', { userId: 'actor' })).status, 'draft');
   await assert.rejects(draft(requestTask, 'other', 'chat', { userId: 'other' }), /declined/);
+  await assert.rejects(draft(requestTask, 'actor', 'shared', { userId: 'actor' }), /declined/);
   await assert.rejects(
     draft(requestTask, 'actor', 'chat', { userId: 'actor', workflowOperationId: 'scheduled' }),
     /unavailable/,

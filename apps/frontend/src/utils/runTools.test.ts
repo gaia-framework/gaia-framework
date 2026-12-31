@@ -23,6 +23,15 @@ describe('runTools', () => {
     expect(assistantToolNames({ tools: undefined })).toEqual([]);
   });
 
+  it('ignores legacy Code draft and execution names in unscoped preferences', () => {
+    const saved = {
+      prepare_code_task: true, gaiaCodeDelegation: true, gaiaCodeChat: true, start_code_task_automatic: true,
+      ' prepare_code_task ': true, search: true,
+    };
+    expect(enabledSettingToolNames(saved)).toEqual(['search']);
+    expect(assistantToolNames({ tools: Object.keys(saved).map(name => ({ name })) })).toEqual(['search']);
+  });
+
   it('reads named assistant tools and ignores blanks', () => {
     expect(assistantToolNames({
       tools: [{ name: 'search_docs' }, { name: '  ' }, { name: null }, null],

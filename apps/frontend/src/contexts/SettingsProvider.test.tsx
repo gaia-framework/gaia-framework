@@ -17,6 +17,26 @@ function Probe() {
 describe('SettingsProvider', () => {
   beforeEach(() => localStorage.clear());
 
+  it.each(['storage', 'pageshow', 'edit'])('respects a sibling tab disabling Code access on %s', event => {
+    const codeChat = { scope: 'owner', policy: 'automatic' };
+    localStorage.setItem('userSettings', JSON.stringify({ codeChat, codeSuggestionsFor: 'owner' }));
+    render(<SettingsProvider><Probe /></SettingsProvider>);
+    const read = () => JSON.parse(screen.getByTestId('settings').textContent!);
+    expect(read()).toMatchObject({ codeChat, codeSuggestionsFor: 'owner' });
+    localStorage.setItem('userSettings', JSON.stringify({ theme: 'light' }));
+    if (event === 'storage') {
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'userSettings', storageArea: localStorage })); });
+    } else if (event === 'pageshow') {
+      act(() => { window.dispatchEvent(new Event('pageshow')); });
+    } else {
+      fireEvent.click(screen.getByText('Toggle reasoning'));
+    }
+    expect(read().codeChat).toBeUndefined();
+    expect(read().codeSuggestionsFor).toBeUndefined();
+    expect(read().theme).toBe('dark');
+    expect(localStorage.getItem('userSettings')).not.toContain('owner');
+  });
+
   it.each([true, false])('preserves a cross-tab opt-out during unrelated edits even before event delivery (%s)', delivered => {
     localStorage.setItem('userSettings', JSON.stringify({ realtimeVoice: 'marin', companionByUser: {
       owner: { enabled: true, text: 'expressive', auto: true, personalize: true },

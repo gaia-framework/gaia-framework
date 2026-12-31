@@ -124,8 +124,8 @@ export function distributedDraftTool(): ToolSpec {
   const verify = transport('/draft-access');
   return codeDelegation({
     enabled: () => process.env.GAIA_CODE_CHAT_DELEGATION === 'true',
-    async authority(actor) {
-      const result = await verify({ actor });
+    async authority(actor, conversation) {
+      const result = await verify({ actor, conversation });
       requireCode(result?.allowed === true, 'Code draft unavailable', 403);
       return actor;
     },
@@ -203,7 +203,7 @@ function validateGuidance(data: RunSteeringRequest) {
     (data.acknowledgeOnly === undefined || typeof data.acknowledgeOnly === 'boolean'));
 }
 
-export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>, steering?: RunSteering, chat?: (call: ChatCall) => Promise<unknown>) {
+export async function serveCodeWorker(execute: Execute, draft?: (actor: string, conversation: string) => Promise<void>, steering?: RunSteering, chat?: (call: ChatCall) => Promise<unknown>) {
   const options = channel('owner');
   const server = createServer(
     { ...options, requestCert: true, requestTimeout: 15000, headersTimeout: 8000 },
@@ -226,11 +226,13 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
           return;
         }
         if (req.url === '/draft-access') {
-          const data = await decode(req, 2048);
+          const data = await decode(req, 8192);
           requireCode(
-            draft && typeof data?.actor === 'string' && data.actor.length && data.actor.length <= 512,
+            draft && [data?.actor, data?.conversation].every(
+              id => typeof id === 'string' && id.length > 0 && id.length <= 512,
+            ),
           );
-          await draft(data.actor);
+          await draft(data.actor, data.conversation);
           res.end(JSON.stringify({ allowed: true }));
           return;
         }

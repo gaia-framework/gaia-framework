@@ -19,13 +19,15 @@ describe('Managed Code session — Code Handoff', function () {
 
   it('prepares only an editable chat draft and rechecks authorization', async () => {
     let enabled = true;
-    const fn = codeDelegation({
+    const tool = codeDelegation({
       enabled: () => enabled,
-      authority: async (owner) => {
-        if (owner !== 'alice') throw Error('unauthorized');
+      authority: async (owner, chat) => {
+        if (owner !== 'alice' || !['chat', 'other'].includes(chat)) throw Error('unauthorized');
         return 'granted';
       },
-    }).functions[0];
+    });
+    assert.equal(tool.requiresExplicitSelection, true);
+    const fn = tool.functions[0];
     const input = { task: '  Run tests  ' };
     const context = {
       invocation: {
@@ -46,6 +48,9 @@ describe('Managed Code session — Code Handoff', function () {
     assert.equal(fn.voiceAnswer!({}), undefined);
     await assert.rejects(run('alice'));
     await assert.rejects(run('other', 'chat'));
+    await assert.rejects(run('alice', 'shared'));
+    await assert.rejects(run('alice', 'chat', { userId: 'bob' }));
+    await assert.rejects(run('alice', 'chat', { conversation: { id: 'other' } }));
     await assert.rejects(run('alice', 'chat', { workflowOperationId: 'workflow' }));
     await assert.rejects(run('alice', 'chat', { contextScope: { projectId: 'project' } }));
     enabled = false;
