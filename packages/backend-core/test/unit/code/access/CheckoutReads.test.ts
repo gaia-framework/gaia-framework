@@ -102,6 +102,16 @@ describe('Code checkout read authorization', function () {
     restoreIdentity();
   });
 
+  it('describes the opt-in for creating a non-draft pull request', () => {
+    const doc = createCodeTasksHttpDocument('test');
+    const schema = doc.components?.schemas?.Action;
+    assert.ok(schema && 'properties' in schema);
+    const option = schema.properties?.standard;
+    assert.ok(option && 'type' in option);
+    assert.equal(option.type, 'boolean');
+    assert.equal(option.default, false);
+  });
+
   it('matches paired HTTP responses to the generated task contract', async () => {
     execFileSync('git', ['init', '--quiet', '--template=', '-b', 'main'], { cwd: session.dir });
     const doc = createCodeTasksHttpDocument('test');
@@ -127,6 +137,17 @@ describe('Code checkout read authorization', function () {
       const actual = await request(app).get(path).auth(token, { type: 'bearer' });
       assert.equal(actual.status, 200, route);
       assert.ok(validate(actual.body), route + ' ' + ajv.errorsText(validate.errors));
+      if (route === '/capabilities' || route === '/repositories') {
+        const target = actual.body.targets[0];
+        assert.equal(Object.hasOwn(target, 'autoApproveTools'), route === '/capabilities');
+        const validateTarget = ajv.compile({
+          components: doc.components,
+          allOf: [{ $ref: '#/components/schemas/Target' }],
+          unevaluatedProperties: false,
+        });
+        assert.ok(validateTarget({ ...target, githubAccess: 'contribute' }), ajv.errorsText(validateTarget.errors));
+        assert.equal(validateTarget({ ...target, githubAccess: 'invalid' }), false);
+      }
     }
   });
 

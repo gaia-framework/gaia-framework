@@ -102,6 +102,14 @@ A Local Agent lets GAIA dispatch actions to a Windows, macOS or Linux computer y
 
 Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the-agent) to enable the backend tool and start the agent with the GAIA CLI. Open **Connected Devices** in the web app to see the computer. For a headless Linux host, Raspberry Pi or Arduino, choose the runtime that matches the job. [Kali Linux setup](docs/docs/using-gaia/linux-agent.mdx#kali-linux-setup) · [Choose a device runtime](docs/docs/using-gaia/device-runtimes.mdx#choose-a-runtime)
 
+## GAIA Code
+
+Start a coding task in [GAIA Assistant](docs/docs/using-gaia/gaia-code/overview.md#delegate-from-a-personal-chat) or open the [web workbench](apps/code-frontend/README.md). Review a patch against its tests before asking GAIA to publish a branch or open a pull request.
+
+[![GAIA Code showing the overnight calendar fix, regression tests and TypeScript changes](apps/code-frontend/docs/media/gaia-code-web-cover.jpg)](apps/code-frontend/docs/media/gaia-code-web.mp4)
+
+[Watch the fix (1:58)](apps/code-frontend/docs/media/gaia-code-web.mp4) · [Choose a host and set permissions (0:40)](apps/code-frontend/docs/media/gaia-code-setup.mp4) · [Chapter guide and sample data](apps/code-frontend/docs/walkthroughs.md) · [Set up Chrome](apps/local-agent/docs/chrome.md)
+
 ## Build and operate an application
 
 | Task | Where to start |

@@ -384,6 +384,11 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
       },
       path: { type: 'string' },
       body: { type: 'string' },
+      standard: {
+        type: 'boolean',
+        default: false,
+        description: 'For the draft action, open a regular pull request immediately instead of creating a draft.',
+      },
       hunk: { type: 'string', maxLength: 200 },
       checkpoint: { type: 'string' },
       line: { type: 'integer' },

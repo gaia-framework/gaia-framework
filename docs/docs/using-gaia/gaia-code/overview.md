@@ -12,6 +12,8 @@ Start a coding task from **Code** in GAIA Assistant or connect a standalone work
 
 For automated reviews of GitHub pull requests, see the separate [Code Review Action](../code-review.mdx).
 
+See the [web walkthroughs](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/code-frontend/docs/walkthroughs.md) for an example that starts on Managed Docker, switches to a paired computer and compares the two tasks.
+
 ## Find the right guide
 
 | I want to… | Start here |
@@ -147,7 +149,15 @@ For account-backed repositories, manage [GitHub access in Assistant](./server.md
 - **Automate repeatable work.** Configure [approved routines](./server.md#approved-routines), saved checks, watchers or linked workflows. Limit each grant to reviewed repositories, users and commands.
 - **Publish deliberately.** Configure [GitHub access](./server.md#optional-github-publication) only when needed. Inspect the diff, destination and current checks before approving each step. Reconcile uncertain pushes and pull requests before retrying.
 
+## Compare independent tasks
+
+Open **Linked tasks** to compare two existing tasks, even when one runs in Managed Docker and the other runs on a Local Agent. Choose a project to narrow the list or keep **All active tasks** selected. Check the host, branch and review revision on each side before rerunning checks. Each task keeps its own checkout and conversation.
+
+Use **Prepare handoff here** on the receiving task to review and edit the instructions before sending them. Comparing two tasks does not send the other agent a message. For one request that needs changes in several repositories, select the other approved repositories in workspace settings when starting the task.
+
 ## Test in a browser
+
+To connect desktop Chrome, install [GAIA Code · Connect from chat](https://chromewebstore.google.com/detail/gdmfihlgaffpcdicfglppceflbikpmhg) or [load a development build](./chrome.md#install-a-development-build). Both require a [grant on the server and a bridge on the computer running Chrome](./chrome.md#configure-the-server-and-desktop). On mobile, pair the Code client and use the connected desktop.
 
 Use **Workspace preview** for a saved project or **Private browser** for an approved website in a clean profile. To use an existing signed-in tab, set up the [Chrome extension](./chrome.md) on the machine that runs Chrome. A paired phone can then request a tab on that desktop. Website permissions and server restrictions both apply. A **Computer** provides manual control of a separate enrolled desktop. See [browser architecture and limits](../../architecture/code-task-browser.md).
 
