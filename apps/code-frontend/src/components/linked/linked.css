@@ -106,8 +106,8 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.linked .link-grid + .link-actions {
-  margin-top: 14px;
+.linked > .link-grid ~ .link-actions {
+  margin-block-start: 14px;
 }
 .linked article .link-actions {
   margin-block: 10px;

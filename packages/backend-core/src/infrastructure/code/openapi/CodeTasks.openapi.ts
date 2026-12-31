@@ -13,7 +13,7 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
       title: 'GAIA Code task API',
       license: { name: 'MIT', identifier: 'MIT' },
       description:
-        'Optional backend router on the active Code owner. Human session requests follow GAIA authentication and CSRF requirements. Use scoped pairing for editor and shell. Confirm hosted publication only from Assistant. Check capability flags before using optional operations.',
+        'Optional backend router on the active Code owner. Human session requests follow GAIA authentication and CSRF requirements. Use scoped pairing for editor and shell. Check the task actions and repository permissions before publishing. Manage GitHub access in Assistant.',
       version,
     },
     servers: [{ url: '/api/v1/code' }],
@@ -95,6 +95,12 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
             baseBranches: { type: 'array', items: { type: 'string' } },
             accessModes: { type: 'array', items: { type: 'string', enum: ['read', 'workspace', 'full'] } },
             githubRepository: { type: 'string' }, githubAccount: { type: 'boolean' },
+            githubAccess: { $ref: '#/components/schemas/GithubAccessLevel' },
+            autoApproveTools: {
+              type: 'array',
+              description: 'Tools eligible for session approval on this target. Returned only in paired capabilities.',
+              items: { type: 'string' },
+            },
             relatedTargetIds: { type: 'array', items: { type: 'string' } },
             host: { type: 'string' },
             local: {
