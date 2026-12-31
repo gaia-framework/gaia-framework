@@ -48,6 +48,24 @@ describe('Repository-optional chat', () => {
     }
   });
 
+  it('describes only the actions available in the current checkout mode', () => {
+    const { dir, conversationHost } = managedSession();
+    const host = conversationHost();
+    type Job = Parameters<typeof host['turnInstructions']>[0];
+    const guidance = (row: Partial<Job['row']>, side = false) =>
+      host['turnInstructions']({ row, side } as Job)[0].text;
+    try {
+      assert.match(guidance({ chatOnly: true }), /No checkout/);
+      assert.doesNotMatch(guidance({ chatOnly: true }), /action write/);
+      assert.match(guidance({ accessMode: 'workspace' }), /action write.*action check/);
+      assert.match(guidance({ accessMode: 'read' }), /Read-only/);
+      assert.doesNotMatch(guidance({}, true), /action write/);
+    } finally {
+      host['journal'].close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('resolves names within the authorized list and requires an ID for duplicate names', () => {
     const target = { name: 'Calendar', id: 'a', users: ['alice'], branch: 'main', test: '' };
     const pair = [target, { ...target, id: 'b' }];

@@ -54,6 +54,75 @@ test('first-message settings opt in without listing unrelated tasks or starting 
   expect(fixture.service.list).not.toHaveBeenCalled();
 });
 
+test('keeps the task mounted while changing preferences and separates the two permissions', async () => {
+  fixture.service.list.mockResolvedValue([]);
+  render(<ChatCode origin="here" messages={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'New coding task' }));
+  const task = await screen.findByText('Manual task');
+  expect(task).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Code settings' }));
+  expect(task).not.toBeVisible();
+  const manage = screen.getByLabelText('Manage coding tasks from chat');
+  expect(manage).toHaveAccessibleDescription(/You confirm before work/);
+  fireEvent.click(screen.getByLabelText('Suggest coding tasks'));
+  expect(fixture.setSettings.mock.calls[0][0](fixture.settings)).toEqual({
+    enabledTools: { search: true, prepare_code_task: true },
+  });
+  expect(manage).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to tasks' }));
+  expect(task).toBeVisible();
+  expect(manage).not.toBeVisible();
+});
+
+test('returns to the task if settings become unavailable during a refresh', async () => {
+  fixture.service.list.mockResolvedValue([]);
+  const chat = <ChatCode origin="here" messages={[]} />;
+  const { rerender } = render(chat);
+  fireEvent.click(await screen.findByRole('button', { name: 'New coding task' }));
+  const task = await screen.findByText('Manual task');
+  fireEvent.click(screen.getByRole('button', { name: 'Code settings' }));
+  expect(task).not.toBeVisible();
+  try {
+    fixture.caps.chatDelegation = false;
+    rerender(<ChatCode origin="here" messages={[]} />);
+    expect(task).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Back to tasks' })).toBeNull();
+  } finally {
+    fixture.caps.chatDelegation = true;
+  }
+});
+
+test('leaves the drawer open when Escape dismisses a nested picker', async () => {
+  fixture.service.list.mockResolvedValue([]);
+  render(<ChatCode origin="here" messages={[]} />);
+  const launcher = await screen.findByRole('button', { name: 'New coding task' });
+  fireEvent.click(launcher);
+  const task = await screen.findByText('Manual task');
+  const picker = document.createElement('dialog');
+  picker.open = true;
+  task.append(picker);
+  fireEvent.keyDown(picker, { key: 'Escape', keyCode: 27 });
+  expect(launcher).toHaveAttribute('aria-expanded', 'true');
+  picker.remove();
+  fireEvent.keyDown(task, { key: 'Escape', keyCode: 27 });
+  expect(launcher).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('makes automatic dispatch explicit before enabling it', async () => {
+  const original = fixture.caps.chatTaskPolicy;
+  fixture.caps.chatTaskPolicy = 'automatic';
+  try {
+    render(<ChatCode origin="" messages={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Coding tasks' }));
+    const control = await screen.findByLabelText('Manage coding tasks from chat');
+    expect(control).not.toBeChecked();
+    expect(control).toHaveAccessibleDescription(/without another confirmation/);
+    expect(screen.getByText('Publishing requires separate permission.')).toBeVisible();
+  } finally {
+    fixture.caps.chatTaskPolicy = original;
+  }
+});
+
 test('keeps the manual launcher out of the way while a chat request is in progress', async () => {
   fixture.service.list.mockResolvedValue([]);
   const { rerender } = render(<ChatCode origin="here" activeRunId="pending" messages={[]} />);

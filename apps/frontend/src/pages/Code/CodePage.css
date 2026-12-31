@@ -207,6 +207,9 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   background: color-mix(in srgb, var(--shell-danger) 12%, transparent);
   color: var(--shell-danger);
 }
+.code-task-disclosure {
+  margin-inline-start: auto;
+}
 .code-chat-link {
   color: var(--shell-focus);
   flex: none;
@@ -398,6 +401,36 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
 .code-sheet .form-check-input:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--gaia-dialog-primary) 20%, transparent);
 }
+/* Give shared Code pickers the same surfaces and action colors as Assistant dialogs. */
+:is(.code-page, .code-sheet) :is(.gaia-branch-options, .code-choice, .code-choice-panel) {
+  --accent: var(--gaia-dialog-primary);
+  --edge: var(--gaia-dialog-border);
+  --hint: var(--gaia-dialog-muted);
+  --ink: var(--gaia-dialog-text);
+  --box: var(--gaia-dialog-hover);
+  --side: var(--gaia-dialog-surface);
+}
+:is(.code-page, .code-sheet) .gaia-branch-panel footer button:last-child {
+  color: var(--gaia-dialog-primary-text);
+  border-color: transparent;
+}
+:is(.code-page, .code-sheet) .gaia-branch-panel footer button:enabled:hover {
+  background: var(--gaia-dialog-hover);
+}
+:is(.code-page, .code-sheet) .gaia-branch-panel footer button:last-child:enabled:hover {
+  background: color-mix(in srgb, var(--gaia-dialog-primary) 90%, var(--gaia-dialog-primary-text));
+}
+:is(.code-page, .code-sheet) .code-choice-panel input.code-model-search {
+  background: var(--gaia-dialog-field);
+}
+:is(.code-page, .code-sheet) :is(.gaia-branch-panel, .code-choice-panel) :is(input, select, button):focus-visible {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 1px;
+}
+:is(.code-page, .code-sheet) .code-grid :is(.form-control, .form-select):disabled {
+  color: var(--gaia-dialog-muted);
+  cursor: not-allowed;
+}
 .code-page :is(.form-select, .form-control),
 .code-sheet :is(.form-select, .form-control) {
   background-color: var(--gaia-dialog-field);
@@ -530,22 +563,105 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   justify-content: center;
   margin-block: -0.35rem;
 }
-.code-settings-toggle:hover,
 .code-settings-toggle[aria-expanded='true'] {
+  order: -1;
+  margin-inline: -.5rem .375rem;
+}
+.code-settings-toggle:hover {
   background: var(--gaia-dialog-hover);
 }
 .code-settings-toggle:focus-visible {
   outline: 2px solid var(--gaia-dialog-primary);
 }
+#chat-code-settings {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.code-scope {
+  color: var(--gaia-dialog-muted);
+  font-size: .925rem;
+  margin: 0 0 1rem;
+}
 .code-suggestion-options {
-  padding: 1rem;
   border: 1px solid var(--gaia-dialog-divider);
-  border-radius: 0.75rem;
-  margin-bottom: 1.25rem;
+  border-radius: .875rem;
   background: var(--gaia-dialog-field);
 }
-.code-suggestion-options .form-check-label {
+.code-option {
+  padding: 1rem;
+}
+.code-option + .code-option {
+  border-block-start: 1px solid var(--gaia-dialog-divider);
+}
+.code-option .form-switch {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: .875rem;
+  padding: 0;
+  margin: 0;
+}
+.code-option .form-check-input {
+  flex: none;
+  width: 2.5rem;
+  height: 1.375rem;
+  margin: 0;
+  cursor: pointer;
+}
+.code-option .form-switch .form-check-input {
+  --code-thumb: var(--gaia-dialog-muted);
+  background-image: radial-gradient(circle, var(--code-thumb) 49%, transparent 54%);
+  background-size: 1.25rem 100%;
+}
+.code-option .form-switch .form-check-input:checked {
+  --code-thumb: var(--gaia-dialog-primary-text);
+}
+.code-option .form-check-input:focus-visible {
+  outline: 2px solid var(--gaia-dialog-primary);
+  outline-offset: 3px;
+}
+.code-option .form-check-label {
+  flex: 1;
+  cursor: pointer;
+  line-height: 1.4;
   font-weight: 600;
+}
+.code-option p, .code-chat-help p {
+  color: var(--gaia-dialog-muted);
+  font-size: .9rem;
+  margin: .375rem 0 0;
+  max-width: 64ch;
+}
+.code-option .code-control-policy {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  color: var(--gaia-dialog-text);
+  margin-top: .75rem;
+}
+.code-control-policy svg {
+  flex: none;
+  transform: translateY(.125em);
+}
+.code-chat-help section {
+  margin-top: 1.5rem;
+  padding-inline: .25rem;
+}
+.code-chat-help h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.code-chat-help a {
+  display: inline-flex;
+  gap: .375rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--gaia-dialog-primary);
+  font-size: .9rem;
+}
+.code-sheet .code-navigation .workspace-search input {
+  padding-inline-start: 2.6rem;
 }
 .code-task-intro {
   font-size: 0.95rem;
@@ -609,6 +725,10 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   min-width: 2.75rem;
 }
 .code-destination strong { overflow-wrap: anywhere; }
+.code-destination-host { display: none; }
+@container (max-width: 32rem) {
+  .code-destination-host { display: block; margin-bottom: .25rem; }
+}
 .code-submit {
   justify-content: flex-end;
   flex-wrap: wrap;

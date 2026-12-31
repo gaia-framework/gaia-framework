@@ -261,6 +261,20 @@ export function field(value: unknown, max = 4000) {
   return value;
 }
 
+/** A one-line label only. The worker receives the original, unabridged request. */
+export function taskTitle(prompt: unknown) {
+  const text = field(prompt).trim().replaceAll('`', '').replaceAll(/\s+/gu, ' ').trim() || 'Code task';
+  const limit = 90;
+  if (text.length <= limit) return text;
+  const prefix = text.slice(0, limit);
+  const boundary = prefix.lastIndexOf(' ');
+  if (boundary >= limit / 2) return prefix.slice(0, boundary) + '…';
+
+  // Long paths and scripts without spaces may cross the limit inside a grapheme.
+  const cutoff = new Intl.Segmenter('und').segment(text).containing(limit - 1);
+  return text.slice(0, cutoff?.index ?? 0).trimEnd() + '…';
+}
+
 export function allowedPath(path: string) {
   return (
     typeof path === 'string' &&

@@ -294,6 +294,7 @@ function TargetField({
       </Form.Select>
       {destination && (
         <output id="code-destination" className="code-destination">
+          <span className="code-destination-host">Runs on <strong>{destination.host}</strong></span>
           <FiGitBranch aria-hidden="true" /> Base branch <strong>{baseBranch ?? destination.branch}</strong>
         </output>
       )}
@@ -772,7 +773,7 @@ export function SessionManager({
               >
                 <FiRefreshCw aria-hidden="true" />
               </Button>
-              {caps.canCreate && (
+              {caps.canCreate && (!origin || selection) && (
                 <Button disabled={busy} onClick={() => select()}>
                   <FiPlus aria-hidden="true" /> New task
                 </Button>

@@ -1094,6 +1094,14 @@ test('requires a target and reuses the original chat draft identity after a tran
   expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
 });
 
+test('keeps the task list without offering a second new task action in the chat composer', async () => {
+  const api = { list: async () => [{ ...row, origin: 'chat' }] } as unknown as CodeClient;
+  render(<SessionManager api={api} caps={caps} origin="chat" />);
+  expect(await screen.findByText(row.title)).toBeInTheDocument();
+  expect(screen.getByLabelText('Task')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
+});
+
 test('keeps a manual request identity after closing the chat panel during an uncertain launch', async () => {
   const input = { task: 'Inspect tests', targetId: 'calendar', model: 'fixture' };
   const create = vi.fn().mockRejectedValue(new Error('network lost'));
