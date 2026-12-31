@@ -33,7 +33,9 @@ See the [web walkthroughs](https://github.com/gaia-framework/gaia-framework/blob
 
 ## Delegate from a personal chat
 
-You can start work in an ordinary GAIA Assistant conversation on the web, Android, iPhone or Windows. A GAIA Code app does not have to be installed or open. Your server needs [chat tools](./server.md#task-controls-in-personal-chat) and access to the repository. A Local Agent computer must also be online when the work runs.
+You can start work in an ordinary GAIA Assistant conversation on the web, Android, iPhone, iPad or Windows. A GAIA Code app does not have to be installed or open. Your server needs [chat tools](./server.md#task-controls-in-personal-chat) and access to the repository. A Local Agent computer must also be online when the work runs.
+
+In the web app, coding suggestions and task controls are separate choices for each account in that browser. Turning off either choice also updates your other open tabs. If you enabled suggestions in an earlier preview, turn them on again for your account. A suggestion only prepares instructions for your review.
 
 1. In the Assistant web app, select **Coding tasks** above the message box in a new personal chat. In an existing chat, open **New coding task** or the linked task, then **Code settings**. Turn on suggestions to review the instructions first, or enable task controls to let GAIA start work when you ask.
 2. Ask “Which repositories can you work on?” GAIA can look up your approved targets. If a project has several hosts, specify one. Try “Use GAIA Code on Managed Docker to fix the calendar week start and run the tests. Don't publish.” For a local checkout try “Use Calendar Reports on Studio PC. Review the date handling without changing files.”
