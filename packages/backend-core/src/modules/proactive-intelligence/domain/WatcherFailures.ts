@@ -28,7 +28,8 @@ function independentFailures(watcher: Watcher, history: WatcherCheck[], since: n
   if (!watcher.schedule) return;
   const current = history.filter((x) => x.watcherId === watcher.id && x.revision === watcher.revision);
   if (current.some((x) => !Number.isFinite(Date.parse(x.scheduledAt)))) return;
-  const latest = current.sort((a, b) => Date.parse(b.scheduledAt) - Date.parse(a.scheduledAt)).slice(0, 3);
+  current.sort((a, b) => Date.parse(b.scheduledAt) - Date.parse(a.scheduledAt));
+  const latest = current.slice(0, 3);
   if (new Set(latest.map((x) => x.id)).size !== 3) return;
   const spacing = 'intervalSeconds' in watcher.schedule ? watcher.schedule.intervalSeconds * 1000 : 1;
   if (!(spacing > 0)) return;

@@ -19,12 +19,12 @@ function lineIssue(steps: string[], limit: number, name: 'milestone' | 'step') {
 }
 
 type Links = { id: string; title: string }[];
-function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (value: boolean) => void }) {
+function Planner({ act, onDirty, links }: Readonly<{ links?: Links; act: Act; onDirty: (value: boolean) => void }>) {
   const [objective, setObjective] = useState('');
   const [steps, setSteps] = useState('');
   const [ongoing, setOngoing] = useState(false);
   const [target, setTarget] = useState('');
-  const [linked, link] = useState('');
+  const [linked, setLinked] = useState('');
   const dirty = !!(objective || steps || target || linked);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const zone = deviceZone();
@@ -56,14 +56,14 @@ function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (v
           setObjective('');
           setSteps('');
           setTarget('');
-          link('');
+          setLinked('');
         });
       }}
     >
       <h2>Plan next steps</h2>
       <p>Preview a one-time plan or save a longer objective. You choose when to start each assignment.</p>
       <label>
-        What would you like to accomplish?
+        {"What would you like to accomplish?"}
         <input
           value={objective}
           required
@@ -74,7 +74,7 @@ function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (v
       </label>
       <label className="briefing-check">
         <input type="checkbox" checked={ongoing} onChange={(e) => setOngoing(e.target.checked)} />
-        Track across multiple assignments
+        {"Track across multiple assignments"}
       </label>
       <label>
         Milestones {ongoing ? '' : '(optional)'}
@@ -88,8 +88,8 @@ function Planner({ act, onDirty, links }: { links?: Links; act: Act; onDirty: (v
       </label>
       {ongoing && !!(links?.length || linked) && (
         <label>
-          Link an Insights goal (optional)
-          <select value={linked} onChange={(e) => link(e.target.value)}>
+          {"Link an Insights goal (optional)"}
+          <select value={linked} onChange={(e) => setLinked(e.target.value)}>
             <option value="">No linked goal</option>
             {links?.map((g) => (
               <option value={g.id} key={g.id}>
@@ -138,13 +138,13 @@ export function Preview({
   act,
   edits,
   onChange,
-}: {
+}: Readonly<{
   context?: AdviceContext;
   plan?: ActivityPlan;
   act: Act;
   edits?: PlanEdits;
   onChange: (value?: PlanEdits) => void;
-}) {
+}>) {
   if (edits && edits.id !== plan?.id) {
     return (
       <section className="activity-card">
@@ -154,7 +154,7 @@ export function Preview({
           to a different plan.
         </p>
         <label>
-          Your edited outline
+          {"Your edited outline"}
           <textarea
             readOnly
             value={edits.title + '\n' + edits.text}
@@ -219,11 +219,11 @@ export function Preview({
           ),
       )}
       <label>
-        Plan title
+        {"Plan title"}
         <input value={title} onChange={(e) => edit(e.target.value, text)} maxLength={200} />
       </label>
       <label>
-        Steps
+        {"Steps"}
         <textarea
           rows={Math.min(12, steps.length + 2)}
           value={text}
@@ -272,12 +272,12 @@ export function Objectives({
   links,
   act,
   onDirty,
-}: {
+}: Readonly<{
   goals: OngoingObjective[];
   links?: Links;
   act: Act;
   onDirty: (value: boolean) => void;
-}) {
+}>) {
   const finished = goals.filter((goal) => goal.status === 'completed');
   const renderGoal = (goal: OngoingObjective) => (
     // A refresh can move the next milestone while a confirmation is open.
@@ -297,7 +297,7 @@ export function Objectives({
   );
 }
 
-function Objective({ goal, act }: { goal: OngoingObjective; act: Act }) {
+function Objective({ goal, act }: Readonly<{ goal: OngoingObjective; act: Act }>) {
   const [confirm, setConfirm] = useState<'advance' | 'deleteGoal' | 'finish'>();
   const run = (action: 'pause' | 'resume' | 'advance' | 'deleteGoal' | 'finish') =>
     void act({ action, goalId: goal.id }).then(() => setConfirm(undefined));

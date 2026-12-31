@@ -9,9 +9,9 @@ type SavePicker = (options: { suggestedName: string; types: Array<{ description:
   Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
 
 /** One fresh media URL at a time; intervals with recording disabled remain omitted. */
-export function VoiceRecordingCollection({ sessionId, kind, segments, active }: {
+export function VoiceRecordingCollection({ sessionId, kind, segments, active }: Readonly<{
   sessionId: string; kind: Kind; segments: VoiceRecordingSegment[]; active: boolean;
-}) {
+}>) {
   const { realtimeService } = useServices();
   const playback = useVoiceRecordingPlayback(sessionId, undefined, active);
   const download = useRef<AbortController | undefined>(undefined);
@@ -30,8 +30,8 @@ export function VoiceRecordingCollection({ sessionId, kind, segments, active }: 
       controller.signal.throwIfAborted();
       const stream = await file.createWritable();
       await realtimeService.exportRecordings(sessionId, kind, stream, controller.signal);
-    } catch (failure) {
-      if (!controller.signal.aborted && !(failure instanceof DOMException && failure.name === 'AbortError')) setError('Export failed. Retry to create a complete archive.');
+    } catch (error_) {
+      if (!controller.signal.aborted && !(error_ instanceof DOMException && error_.name === 'AbortError')) setError('Export failed. Retry to create a complete archive.');
     } finally { if (download.current === controller) { download.current = undefined; setExporting(false); } }
   };
   if (!available.length) return null;

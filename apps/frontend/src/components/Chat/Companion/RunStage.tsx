@@ -77,7 +77,7 @@ function MovingStage({ work, preferences, director, service, inline, relaxed, fa
   return <canvas ref={setCanvas} />;
 }
 
-export function RunStage(props: Props) {
+export function RunStage(props: Readonly<Props>) {
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

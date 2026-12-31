@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from '../../../../../../shared/utils/trimSlashes.js';
 import { displayReasoningText } from '../compatible/ResponsesDisplay.js';
 import { normalizeResponsesError } from '../compatible/PortableResponses.js';
 import { inject, injectable } from 'inversify';
@@ -45,7 +46,7 @@ export class MiniMaxLLMProvider extends BaseLLMProvider {
 
     const key = 'ai.llm.providers.minimax';
     this.apiKey = config.getOptionalString(key + '.apiKey')?.trim() ?? '';
-    this.baseURL = config.getString(key + '.apiUrl').replace(/\/+$/, '');
+    this.baseURL = trimTrailingSlashes(config.getString(key + '.apiUrl'));
 
     if (this.apiKey && config.getOptionalBoolean(key + '.enabled')) {
       this.catalog = new MiniMaxCatalog(this.baseURL, this.apiKey);

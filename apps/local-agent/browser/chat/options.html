@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Chrome access · GAIA Code</title>
+    <link rel="stylesheet" href="options.css" />
+    <script src="options.js" defer></script>
+  </head>
+  <body>
+    <main class="settings">
+      <header>
+        <svg
+          viewBox="0 0 256 256"
+          width="28"
+          height="28"
+          aria-hidden="true"
+          fill="none"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="10"
+        >
+          <path
+            stroke="#20c9df"
+            d="M128 20v51c0 22-13 41-30 57M128 71c0 22 13 41 30 57M91 58v18c0 22-17 36-39 36H34M165 58v18c0 22 17 36 39 36h18"
+          />
+          <path
+            stroke="#7967f2"
+            d="M128 236v-51c0-22-13-41-30-57M128 185c0-22 13-41 30-57M91 198v-18c0-22-17-36-39-36H34M165 198v-18c0-22 17-36 39-36h18"
+          />
+        </svg>
+        <span>GAIA Code</span>
+        <span class="product">Chrome extension</span>
+      </header>
+      <h1>Chrome access</h1>
+      <p>Choose how to share tabs in a paired GAIA Code task.</p>
+
+      <div class="layout">
+        <div class="controls">
+          <div class="notice">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+              <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
+            </svg>
+            <p id="disclosure">
+              <strong>Before you share</strong>
+              Your bridge sends site names, tab titles, screenshots, controls and page text (including off-screen text)
+              to GAIA Code. Your model may see this data and GAIA can save it with the run.
+              The agent can act as you on signed-in sites. Keep sensitive pages private.
+            </p>
+          </div>
+
+          <div class="panel-group">
+            <section class="panel" aria-labelledby="chat-title">
+              <div class="row">
+                <h2 id="chat-title">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+                    <path d="M20 13a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 8h8M8 12h5" />
+                  </svg>
+                  Connect from chat
+                </h2>
+                <button
+                  id="connect"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  disabled
+                  aria-labelledby="chat-title"
+                  aria-describedby="disclosure scope permissions"
+                >
+                  <span id="state" aria-hidden="true">Off</span>
+                  <span class="track" aria-hidden="true"></span>
+                </button>
+              </div>
+              <p id="scope">
+                Give GAIA control of one open tab for one turn. A tab list shares eligible titles
+                and sites with your model.
+              </p>
+              <p class="caption" id="permissions">
+                Chrome requests access to all HTTPS sites and 127.0.0.1. GAIA uses Chrome’s debugger
+                on the selected tab. Turning this off clears saved sites.
+              </p>
+              <fieldset id="policy" hidden disabled>
+                <legend>Website permissions</legend>
+                <label>
+                  <input id="ask" type="radio" name="mode" value="ask" />
+                  <span>
+                    <strong>Ask before using a new site</strong>
+                    <small>Allow once, remember a site or decline. Tab lists need separate approval.</small>
+                  </span>
+                </label>
+                <label>
+                  <input id="all" type="radio" name="mode" value="all" />
+                  <span>
+                    <strong>Allow for all sites</strong>
+                    <small>
+                      Skip prompts for eligible tabs and lists, including signed-in sites.
+                      Desktop and server rules still apply.
+                    </small>
+                  </span>
+                </label>
+                <div id="saved" hidden>
+                  <h3>Saved sites</h3>
+                  <p id="saved-info"></p>
+                  <ul id="origins"></ul>
+                </div>
+              </fieldset>
+              <output id="status"></output>
+            </section>
+
+            <section class="panel" aria-labelledby="toolbar-title">
+              <div class="row">
+                <h2 id="toolbar-title">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+                    <path d="M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM3 10h18M7 7h.1M10 7h.1" />
+                  </svg>
+                  Toolbar sharing
+                </h2>
+                <button
+                  id="toolbar"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  disabled
+                  aria-labelledby="toolbar-title"
+                  aria-describedby="disclosure toolbar-scope"
+                >
+                  <span id="toolbar-state" aria-hidden="true">Off</span>
+                  <span class="track" aria-hidden="true"></span>
+                </button>
+              </div>
+              <p id="toolbar-scope">
+                Click the extension on each tab, then connect in GAIA Code. You stay in control until
+                you choose <strong>Give control</strong>. Click again on a shared tab to stop.
+              </p>
+              <output id="toolbar-status"></output>
+            </section>
+          </div>
+        </div>
+
+        <div class="guide">
+          <section class="examples" aria-labelledby="examples">
+            <h2 id="examples">Try in chat</h2>
+            <p>Start your message with a request. <code>@chrome</code> is optional.</p>
+            <fieldset class="format" aria-label="Example format">
+              <button type="button" aria-pressed="true" id="plain">Plain English</button>
+              <button type="button" aria-pressed="false" id="shortcut">@chrome</button>
+            </fieldset>
+            <ul id="prompts"></ul>
+            <p id="example-note"></p>
+            <output id="example-status"></output>
+          </section>
+
+          <section class="bridge" aria-labelledby="bridge-title">
+            <h2 id="bridge-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+                <path d="M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1zm-3 15h22" />
+              </svg>
+              Desktop bridge
+            </h2>
+            <p>Register this extension ID with the GAIA Code bridge on the Mac or PC running Chrome.</p>
+            <div class="row identity">
+              <code id="extension-id"></code>
+              <button type="button" id="copy" aria-label="Copy ID for the extension">Copy ID</button>
+            </div>
+            <output id="copy-status"></output>
+          </section>
+        </div>
+      </div>
+      <template id="prompt">
+        <li>
+          <span></span>
+          <button type="button" title="Copy example">
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24">
+              <path d="M10 9h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h.5" />
+            </svg>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24">
+              <path d="m5 12 4 4 10-10" />
+            </svg>
+          </button>
+        </li>
+      </template>
+    </main>
+  </body>
+</html>

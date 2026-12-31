@@ -1679,26 +1679,20 @@
   border-color: #444;
 }
 
-.connected-devices-confirm-modal .modal-body {
-  background: #ffffff;
-}
-
-.connected-devices-confirm-modal.dark .modal-body {
-  background: #282828;
-}
-
 .connected-devices-confirm-modal .modal-title {
   font-size: 1rem;
   font-weight: 800;
 }
 
 .connected-devices-confirm-modal .modal-body {
+  background: #ffffff;
   color: black;
   font-size: 0.92rem;
   line-height: 1.5;
 }
 
 .connected-devices-confirm-modal.dark .modal-body {
+  background: #282828;
   color: white;
 }
 

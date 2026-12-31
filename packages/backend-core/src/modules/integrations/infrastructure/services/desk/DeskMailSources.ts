@@ -206,12 +206,17 @@ async function googlePage(http: DeskHttp, query: string) {
   return { sources, partial: rows.length > mailLimit || !!page.nextPageToken };
 }
 
+function outlookSearchFilter(search: string) {
+  if (search === 'is:unread') return '&$filter=isRead%20eq%20false';
+  if (search) return '&$search=' + encodeURIComponent(JSON.stringify(search));
+  return '';
+}
+
 async function outlookPage(http: DeskHttp, query: string) {
   const sent = /^in:sent(?:\s|$)/i.test(query);
   const path = sent ? '/mailFolders/sentitems/messages' : '/messages';
   const search = sent ? query.slice('in:sent'.length).trimStart() : query;
-  const filter = search === 'is:unread' ? '&$filter=isRead%20eq%20false'
-    : search ? '&$search=' + encodeURIComponent(JSON.stringify(search)) : '';
+  const filter = outlookSearchFilter(search);
   const page = await http.json<{ value: MicrosoftMessage[]; '@odata.nextLink'?: string }>(
     graph + path + '?$top=' + mailLimit + '&' + projection + filter,
   );

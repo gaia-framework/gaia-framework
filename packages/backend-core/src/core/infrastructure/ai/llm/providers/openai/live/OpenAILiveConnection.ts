@@ -65,7 +65,7 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
       if (!error.error)
         this.fail('live_transport_error', true);
     });
-    this.socket.socket.on('close', () => this.finish());
+    this.socket.socket.on('close', code => this.finish(code === 1006 && this.ready && !this.closing));
     this.socket.socket.on('open', () => this.start());
   }
 
@@ -196,7 +196,7 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
     this.finish();
   }
 
-  private finish(): void {
+  private finish(transportLost = false): void {
     if (this.closed)
       return;
 
@@ -207,7 +207,7 @@ export class OpenAILiveConnection implements VoiceProviderConnection {
     this.input.signal.removeEventListener('abort', this.abort);
     this.socket.socket.platformSocket.terminate();
     this.finishClose();
-    this.receive({ type: 'closed' });
+    this.receive(transportLost ? { type: 'closed', transportLost: true } : { type: 'closed' });
   }
 
   async close(): Promise<void> {

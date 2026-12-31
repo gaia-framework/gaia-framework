@@ -3,7 +3,7 @@ import { useServices } from '../../hooks/useServices';
 
 type Appointment = { label: string; title: string; startsAt: string };
 
-export function CalendarChoice({ add }: { add: (label: string) => void }) {
+export function CalendarChoice({ add }: Readonly<{ add: (label: string) => void }>) {
   const { activityService } = useServices();
   const [items, setItems] = useState<Appointment[]>();
   const [status, setStatus] = useState('');
@@ -38,7 +38,7 @@ export function CalendarChoice({ add }: { add: (label: string) => void }) {
       {status && <p role="status">{status}</p>}
       {items?.length ? (
         <label>
-          Verify this appointment before proceeding
+          {"Verify this appointment before proceeding"}
           <select
             defaultValue=""
             onChange={(e) => {

@@ -6,11 +6,11 @@ export function IdentityDialogHeader({
   title,
   onClose,
   id,
-}: {
+}: Readonly<{
   title: string;
   onClose: () => void;
   id?: string;
-}) {
+}>) {
   return (
     <Modal.Header>
       <Modal.Title id={id}>{title}</Modal.Title>

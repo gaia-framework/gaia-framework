@@ -55,7 +55,7 @@ function status(review?: VoiceTaskReview): string {
   return (review?.state?.run.statusDetail ?? review?.state?.run.status ?? 'Loading').replaceAll('_', ' ');
 }
 
-function TaskDetails({ review, visible, schedules }: { review?: VoiceTaskReview; visible: boolean; schedules: MailScheduleReview }) {
+function TaskDetails({ review, visible, schedules }: Readonly<{ review?: VoiceTaskReview; visible: boolean; schedules: MailScheduleReview }>) {
   const state = review?.state;
   const result = state?.result?.message;
   const approval = state?.snapshot.pendingApproval;
@@ -88,7 +88,7 @@ function TaskDetails({ review, visible, schedules }: { review?: VoiceTaskReview;
     }} activity={<SubagentsPanel parentRunId={state.run.id} active={isActive(review)} embedded />} />}
   </div>;
 }
-function TaskActions({ review, schedulesReady }: { review?: VoiceTaskReview; schedulesReady: boolean }) {
+function TaskActions({ review, schedulesReady }: Readonly<{ review?: VoiceTaskReview; schedulesReady: boolean }>) {
   const approval = review?.state?.snapshot.pendingApproval;
   return <>
     {review?.state && isActive(review) && <div className="voice-activity-cancel">
@@ -125,11 +125,11 @@ export interface VideoReview {
   closeVideo: () => void;
 }
 
-export function VoiceActivity({ live, onReturn, videoReview }: {
+export function VoiceActivity({ live, onReturn, videoReview }: Readonly<{
   live: Live;
   onReturn?: () => void;
   videoReview?: VideoReview;
-}) {
+}>) {
   const { theme } = useTheme();
   const titleId = useId();
   const title = useRef<HTMLDivElement>(null);

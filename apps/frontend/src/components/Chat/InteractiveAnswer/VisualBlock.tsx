@@ -6,7 +6,7 @@ import './VisualBlock.css';
 export type VisualItem = { label: string; value: string; detail: string };
 export type VisualProps = { label: string; value: string; items: VisualItem[]; search?: string };
 
-function Figure({ label, value, progress }: { label: string; value: string; progress: boolean }) {
+function Figure({ label, value, progress }: Readonly<{ label: string; value: string; progress: boolean }>) {
   const number = Number(value);
   const valid = value.trim() !== '' && Number.isFinite(number);
   const amount = valid ? formatAmount(number, progress ? '%' : '') : value;

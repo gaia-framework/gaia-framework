@@ -1,8 +1,7 @@
-import type { TeamRequirements, TeamStrategy } from '@gaia-framework/browser-sdk';
+import type { TeamRequirements, TeamStrategy, SubagentDto, TeamBoard, TeamRole, TeamTask, TeamTaskSpec } from '@gaia-framework/browser-sdk';
 import { requirementProblem, downstream, taskRequirements, Strategy, Requirements } from './TeamCoordination';
 import { useEffect, useId, useState } from 'react';
 import { Button, Form } from 'react-bootstrap';
-import type { SubagentDto, TeamBoard, TeamRole, TeamTask, TeamTaskSpec } from '@gaia-framework/browser-sdk';
 import type { BoardCommand } from '../../../services/AgentTeamsService';
 
 import { useServices } from '../../../hooks/useServices';
@@ -24,7 +23,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose }: Props) {
+export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose }: Readonly<Props>) {
   const id = useId();
   const { subagentsService, assistantService } = useServices();
   const [specialist, setSpecialist] = useState('');
@@ -156,7 +155,7 @@ export function TeamTaskEditor({ board, task, worker, messaging, submit, onClose
     {invalidDependencies && <p role="alert">Remove unavailable prerequisites or reduce the number of dependencies.</p>}
     {stale && <div role="alert" className="team-needs">
       {initialTaskRevision === task?.revision ? <>
-        The plan changed. Check the updated roles and prerequisites before saving.
+        {"The plan changed. Check the updated roles and prerequisites before saving."}
         <button type="button" className="team-open d-block" onClick={() => setRevision(board?.revision)}>Keep draft with updated plan</button>
       </> : 'Another reviewer changed this task. Reopen it to review the latest version.'}
     </div>}

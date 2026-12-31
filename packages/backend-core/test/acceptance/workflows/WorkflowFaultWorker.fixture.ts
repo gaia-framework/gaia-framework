@@ -87,7 +87,7 @@ export function system(db: Knex, mode: string, endpoint: string, suspended: bool
   );
   const services = {
     config: { getOptionalBoolean: () => suspended },
-    scopes: { resolve: async () => PERSONAL_CONTEXT_SCOPE },
+    scopes: { resolve: () => Promise.resolve(PERSONAL_CONTEXT_SCOPE) },
   };
   Object.defineProperty(access, 'services', { value: services });
   access.assertWritesEnabled.callsFake(() => WorkflowCapabilityAccess.prototype.assertWritesEnabled.call(access));

@@ -145,12 +145,12 @@ export function VideoReview({ controls, busy }: ControlProps) {
         </select>
       </label>
       {range && <div className="review-time-range">
-        <label>Start (s)
+        <label>{"Start (s)"}
           <input type="number" inputMode="decimal" min="0" step="any"
             onFocus={event => event.currentTarget.select()} value={review.start}
             onChange={event => setSelection({ ...review, start: event.target.value })} />
         </label>
-        <label>End (s)
+        <label>{"End (s)"}
           <input type="number" inputMode="decimal" min="0" step="any"
             onFocus={event => event.currentTarget.select()} max={review.video?.durationSeconds ?? 86400} value={review.end}
             onChange={event => setSelection({ ...review, end: event.target.value })} />

@@ -6,7 +6,14 @@ import { voiceConnectionObserver, type VoiceConnectionObserver, type VoiceMetric
 import { observeLatency, latencyEnabled, measureLatency } from '../../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { randomUUID } from 'node:crypto';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
-import type { VoiceModel, VoiceSessionRecord, VoiceTranscriptEntry, VoiceTranscriptFragment, VoiceTranscriptUpdate } from '../../../../domain/models/voice/VoiceSession.js';
+import type {
+  VoiceModel,
+  VoiceSessionRecord,
+  VoiceTranscriptEntry,
+  VoiceTranscriptFragment,
+  VoiceTranscriptUpdate,
+  VoiceImageReceipt,
+} from '../../../../domain/models/voice/VoiceSession.js';
 import type { VoiceContextKind, VoiceTaskAnnouncement, VoiceProvider, VoiceProviderConnection, VoiceProviderEvent, VoiceResponsesPlan } from '../../../../domain/ports/speech/VoiceProvider.js';
 import type { VoiceRecorder, VoiceRecordingService } from '../../../../domain/ports/speech/VoiceRecordingService.js';
 import type { VoiceSessionRepository } from '../../../../domain/ports/repositories/voice/VoiceSessionRepository.js';
@@ -20,7 +27,6 @@ import type { VoiceDelegationSession, PersistedVoiceInput } from '../tasks/Voice
 import type { VoiceInputService } from '../intake/VoiceInputService.js';
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import { VoiceReceiptTelemetry } from '../intake/VoiceReceiptTelemetry.js';
-import type { VoiceImageReceipt } from '../../../../domain/models/voice/VoiceSession.js';
 
 // This delay applies only to the optional recovery hint. Real handoffs proceed immediately.
 const firstHandoffCaptionQuietMs = 1_500;

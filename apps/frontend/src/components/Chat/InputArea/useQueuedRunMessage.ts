@@ -9,7 +9,7 @@ interface Options {
   eligible: boolean;
   text: string;
   service: Pick<RunChatService, 'recoverRun'>;
-  companion?: SendRunChatMessageOptions['companion'];
+  companion?: Exclude<SendRunChatMessageOptions['companion'], undefined>;
   send: (companion: SendRunChatMessageOptions['companion']) => Promise<void>;
 }
 

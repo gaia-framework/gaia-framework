@@ -75,6 +75,7 @@ describe('KnexRunDao', () => {
     await knex.schema.createTable('run_approval_requests', table => {
       table.string('id').primary();
       table.string('runId').notNullable();
+      table.string('status');
     });
     await knex.schema.createTable('run_approval_checkpoints', table => {
       table.string('id').primary();
@@ -110,6 +111,16 @@ describe('KnexRunDao', () => {
 
   afterEach(async () => {
     await knex.destroy();
+  });
+
+  it('retains a held decision on late parking but permits a still-pending prompt to park after release', async () => {
+    const run = buildRun({ status: 'running', statusDetail: 'waiting_for_voice_context' });
+    await dao.save(run);
+    await knex('run_approval_requests').insert({ id: 'gate', runId: run.id, status: 'approved' });
+    const park = () => dao.update({ ...run, statusDetail: 'waiting_for_approval' });
+    expect((await park()).statusDetail).to.equal('waiting_for_voice_context');
+    await knex('run_approval_requests').insert({ id: 'next', runId: run.id, status: 'pending' });
+    expect((await park()).statusDetail).to.equal('waiting_for_approval');
   });
 
   it('reads only the owner-bound lifecycle columns and preserves the full Run date and detail semantics', async () => {

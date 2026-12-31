@@ -93,14 +93,16 @@ async function selectBounds(
   }
   if (!input.aroundMessageId) {
     const rows: Boundary[] = await scan().orderBy(position, 'desc').limit(take);
-    return { rows: rows.reverse(), anchor: rows.length - 1 };
+    rows.reverse();
+    return { rows, anchor: rows.length - 1 };
   }
 
   const anchor = await scan().where({ id: input.aroundMessageId }).first();
   if (!anchor) unavailable();
   const left: Boundary[] = await scan().where(position, '<', anchor.pos).orderBy(position, 'desc').limit(take);
   const right: Boundary[] = await scan().where(position, '>', anchor.pos).orderBy(position, 'asc').limit(take);
-  return { rows: [...left.reverse(), anchor, ...right], anchor: left.length };
+  left.reverse();
+  return { rows: [...left, anchor, ...right], anchor: left.length };
 }
 
 export async function readMessageWindow(
@@ -108,7 +110,7 @@ export async function readMessageWindow(
   recall?: { defaultEnabled: boolean },
 ): Promise<MessagePage> {
   const binding = JSON.stringify([userId, conversationId, input.includeIntermediate === 'true']);
-  return db.transaction(async trx => {
+  return await db.transaction(async trx => {
     const chat = await trx('conversations as c').join('conversation_participants as cp', 'cp.conversationId', 'c.id')
       .where({ 'c.id': conversationId, 'c.userId': userId, 'c.purpose': 'chat',
         'cp.userId': userId, 'cp.participantType': 'user' }).first('c.id');

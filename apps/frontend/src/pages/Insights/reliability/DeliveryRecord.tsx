@@ -115,7 +115,7 @@ export default function DeliveryRecord({ item, learning, disabled, respond }: Re
           )}
           {learning && (
             <label className="alert-rating">
-              Your feedback
+              {"Your feedback"}
               <select
                 value={d.outcome ?? ''}
                 onChange={(e) =>

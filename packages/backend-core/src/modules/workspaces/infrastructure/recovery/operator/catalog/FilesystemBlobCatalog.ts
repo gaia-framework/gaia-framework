@@ -139,11 +139,11 @@ function addObject(objects: Map<string, BlobObject>, next: BlobObject): void {
 }
 
 function orderedRows(rows: BlobCatalogRows): BlobCatalogRows {
-  return {
-    media: rows.media.sort(compareRow),
-    references: rows.references.sort(compareRow),
-    webhooks: rows.webhooks.sort(compareRow)
-  };
+  const { media, references, webhooks } = rows;
+  media.sort(compareRow);
+  references.sort(compareRow);
+  webhooks.sort(compareRow);
+  return { media, references, webhooks };
 }
 
 function compareRow(a: Record<string, unknown>, b: Record<string, unknown>): number {

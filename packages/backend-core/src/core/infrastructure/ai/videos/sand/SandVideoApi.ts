@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { trimTrailingSlashes } from '../../../../../shared/utils/trimSlashes.js';
 
-const sandId = z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value => (
+const sandId = z.string().regex(/^[1-9]\d{0,18}$/).refine(value => (
   value.length < 19 || value <= '9223372036854775807'
 ));
 const created = z.object({ id: sandId });

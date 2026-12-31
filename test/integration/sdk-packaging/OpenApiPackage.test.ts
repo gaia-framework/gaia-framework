@@ -27,7 +27,7 @@ test(
       assert((await readFile(join(packed, 'build/openapi/scalar.js'))).length > 100_000);
       assert.match(await readFile(join(packed, 'build/openapi/SCALAR-LICENSE'), 'utf8'), /MIT/);
 
-      for (const name of ['openapi', 'voice-media-worker', 'worker-health', 'cold-recovery-authority', 'cold-recovery-blob']) {
+      for (const name of ['openapi', 'voice-media-worker', 'code-tasks', 'code-worker', 'worker-health', 'cold-recovery-authority', 'cold-recovery-blob']) {
         await readFile(join(packed, `build/openapi/${name}.yaml`));
         await readFile(join(packed, `build/openapi/${name}.json`));
       }

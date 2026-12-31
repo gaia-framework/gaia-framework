@@ -1,4 +1,7 @@
 import type { RunRecoveryCursor } from '../../../domain/models/runs/RunExecutionSnapshot.js';
+import type { Run } from '../../../domain/models/runs/Run.js';
+import { isApprovalDispatchReady } from '../../../domain/models/runs/RunApproval.js';
+import type { RunApprovalRepository } from '../../../domain/ports/repositories/runs/RunApprovalRepository.js';
 import { inject, injectable, optional } from "inversify";
 import type { VoiceRunGuard } from '../../../domain/ports/services/runs/VoiceRunGuard.js';
 import { VoiceContextSuspended } from '../../../domain/errors/VoiceContextSuspended.js';
@@ -31,7 +34,25 @@ export class PersistentRunRecoveryService implements RunRecoveryService {
     private readonly metricsService: MetricsService,
     @inject(CoreTypes.VoiceRunGuard) @optional() private readonly voiceGuard?: VoiceRunGuard,
     @inject(CoreTypes.SubagentRunCoordinator) @optional() private readonly subagents?: SubagentRunCoordinator,
+    @inject(CoreTypes.RunApprovalRepository) @optional() private readonly approvals?: RunApprovalRepository,
   ) {}
+
+  private async recoverableApproval(run: Run, asOf: Date): Promise<string | undefined> {
+    if (!this.approvals) return;
+    const checkpoint = await this.approvals.getActiveCheckpointForRun(run.id);
+    if (!checkpoint?.approvalRequestId || (checkpoint.status !== 'approved' && checkpoint.status !== 'rejected')) return;
+
+    const request = await this.approvals.getRequestById(checkpoint.approvalRequestId);
+    if (request?.runId !== run.id || request.userId !== run.userId
+      || request.checkpointId !== checkpoint.id || request.status !== checkpoint.status) return;
+
+    // Give the deciding API the current scan interval to publish the decision
+    // and dispatch. Only orphaned decisions need this fallback.
+    const interval = this.configService.getOptionalNumber('queues.registry.runs.recovery.intervalMs') ?? 30_000;
+    if (request.decidedAt && request.decidedAt.getTime() > asOf.getTime() - interval) return;
+
+    return isApprovalDispatchReady(request, !!run.parentRunId) ? request.id : undefined;
+  }
 
   async recoverStaleRuns(): Promise<number> {
     const batchSize =
@@ -125,16 +146,6 @@ export class PersistentRunRecoveryService implements RunRecoveryService {
       const deadlineExpired = candidate.input.execution?.durable && candidate.input.execution.deadlineAt
         && new Date(candidate.input.execution.deadlineAt).getTime() <= asOf.getTime();
 
-      if (!deadlineExpired && !latestRun.cancelRequestedAt && latestRun.status === "running"
-        && (latestRun.statusDetail === "waiting_for_approval" || latestRun.statusDetail === "waiting_for_recovery")) {
-        skippedCount += 1;
-        this.loggerService.debug("[PersistentRunRecoveryService] Skipping run parked for approval", {
-          runId: latestRun.id,
-          recoveryAgeMs,
-        });
-        continue;
-      }
-
       if (!deadlineExpired && latestRun.statusDetail === 'waiting_for_subagents' && !latestRun.cancelRequestedAt
         && !await this.subagents?.isReadyToResume(latestRun.id, latestRun.userId)) {
         skippedCount += 1;
@@ -155,16 +166,24 @@ export class PersistentRunRecoveryService implements RunRecoveryService {
       }
 
       try {
-        const dispatchClass =
-          latestRun.status === "queued" && latestRun.statusDetail === "queued_backpressure"
-            ? "interactive"
-            : "recovery";
-        const shouldClearDeferredStatusDetail =
-          latestRun.status === "queued" &&
-          latestRun.statusDetail === "queued_backpressure" &&
-          dispatchClass === "interactive";
+        let approvalRequestId: string | undefined;
+        if (!deadlineExpired && !latestRun.cancelRequestedAt && latestRun.status === 'running'
+          && (latestRun.statusDetail === 'waiting_for_approval' || latestRun.statusDetail === 'waiting_for_recovery')) {
+          if (latestRun.statusDetail === 'waiting_for_approval')
+            approvalRequestId = await this.recoverableApproval(latestRun, asOf);
+          if (!approvalRequestId) {
+            skippedCount += 1;
+            continue;
+          }
+          if (candidate.input.voice) await this.voiceGuard?.assertCurrent(latestRun.id, latestRun.userId);
+        }
+
+        // Use the same queue and identity as the API if it races this scan.
+        const shouldClearDeferredStatusDetail = latestRun.status === 'queued' && latestRun.statusDetail === 'queued_backpressure';
+        const dispatchClass = approvalRequestId || shouldClearDeferredStatusDetail ? 'interactive' : 'recovery';
         const dispatchResult = await this.runOrchestrator.dispatchRun(candidate.input, {
           dispatchClass,
+          ...(approvalRequestId && { approvalRequestId }),
           queuedAt: candidate.run.updatedAt,
         });
 
@@ -199,6 +218,10 @@ export class PersistentRunRecoveryService implements RunRecoveryService {
           priority: dispatchResult.priority ?? null,
         });
       } catch (error: any) {
+        if (error instanceof VoiceContextSuspended) {
+          skippedCount += 1;
+          continue;
+        }
         this.loggerService.error("[PersistentRunRecoveryService] Failed to re-dispatch recoverable run", {
           runId: latestRun.id,
           recoveryAgeMs,

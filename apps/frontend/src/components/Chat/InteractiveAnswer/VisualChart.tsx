@@ -38,7 +38,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   buttons[(target + buttons.length) % buttons.length].focus();
 }
 
-function Bar({ amount, min, max }: { amount: number; min: number; max: number }) {
+function Bar({ amount, min, max }: Readonly<{ amount: number; min: number; max: number }>) {
   const scale = 100 / (max - min || 1);
   const width = Math.abs(amount) * scale;
   const left = (Math.min(amount, 0) - min) * scale;
@@ -61,7 +61,7 @@ type ChartControls = {
   preview: (id?: string) => void;
 };
 
-function Legend({ kind, unit, entries, total, selected, active, select, preview }: ChartControls) {
+function Legend({ kind, unit, entries, total, selected, active, select, preview }: Readonly<ChartControls>) {
   const max = Math.max(0, ...entries.map(row => row.amount));
   const min = Math.min(0, ...entries.map(row => row.amount));
   return (

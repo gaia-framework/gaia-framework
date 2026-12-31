@@ -116,8 +116,8 @@ async function measureWarmEdits(page: Page, fixture: Fixture, clips: string[], r
   await page.evaluate('OrderMic.waitForQuiet()');
   const rows = [];
   for (const [index, edit] of warmEdits.entries()) {
-    const quantityPhrase = '(?:' + edit.word + '|' + edit.quantity + ')(?: regular)? tacos?\\b';
-    readback.expected = new RegExp('\\b' + quantityPhrase, 'i');
+    const quantityPhrase = '(?:' + edit.word + '|' + edit.quantity + String.raw`)(?: regular)? tacos?\b`;
+    readback.expected = new RegExp(String.raw`\b` + quantityPhrase, 'i');
     readback.receivedAt = 0;
     await page.evaluate('OrderMic.capturePlayback()');
     const simulateNoise = !process.env.GAIA_CART_SPEECH_WAV;
@@ -136,7 +136,7 @@ async function measureWarmEdits(page: Page, fixture: Fixture, clips: string[], r
     await waitForReadback(readback, change.at);
     const audio = await page.evaluate('OrderMic.playback()') as Parameters<typeof renderedConfirmation>[0];
     // Speech is eligible from the saved edit, including playback before the client sees the terminal Run event.
-    const spokenReceipt = quantityPhrase + (edit.plain ? '[\\s,.;–—-]+(?:with )?(?:one|1) (?:without|with no) cheese\\b' : '');
+    const spokenReceipt = quantityPhrase + (edit.plain ? String.raw`[\s,.;–—-]+(?:with )?(?:one|1) (?:without|with no) cheese\b` : '');
     const spoken = await renderedConfirmation(audio, new RegExp('^' + spokenReceipt, 'i'), change.at);
     const row = { speech: edit.speech, quantity: edit.quantity, toHandlerMs: Math.round(change.at - end),
       toVisibleMs: Math.round(visible - end), toUsefulSpeechMs: Math.round(spoken - end) };

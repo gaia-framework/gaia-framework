@@ -43,12 +43,13 @@ const eventSchema = z.discriminatedUnion('type', [
     receivedAt: z.number().finite().nonnegative()
   }),
   z.object({ type: z.literal('usage'), seconds: z.number().nonnegative(), final: z.boolean() }),
-  z.object({ type: z.literal('closed'), reason: z.literal('expired').optional() }),
+  z.object({ type: z.literal('closed'), reason: z.literal('expired').optional(), transportLost: z.literal(true).optional() }),
   z.object({
     type: z.literal('error'),
     code: z.string(),
     message: z.string(),
     fatal: z.boolean(),
+    transportLost: z.literal(true).optional(),
     recoverable: z.boolean().optional(),
     commandId: z.string().optional(),
     // Keep the failure actionable even if a newer worker reports an unfamiliar stage.

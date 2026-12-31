@@ -131,7 +131,7 @@ export default function InsightDiscussion({ item, api, close }: Readonly<Props>)
             Nothing is sent until you press Send.
           </p>
           <label>
-            Message draft
+            {"Message draft"}
             <textarea
               ref={editor}
               rows={5}

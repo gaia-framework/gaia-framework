@@ -172,8 +172,14 @@ export class WorkflowTool extends BaseTool {
           const workflow = data.procedureMemoryId ? await this.memoryActions!.activate({
             userId:c.owner,conversationId:c.conversationId,context:c.context,memoryId:data.procedureMemoryId,kind:'workflow_draft',payload,
             create:id => this.service.create(c.owner,payload,id),
-            read:async id => { try { return await this.service.get(c.owner,id); }
-              catch (error) { if (error instanceof WorkflowError && error.status === 404) return null; throw error; } },
+            read: async id => {
+              try {
+                return await this.service.get(c.owner,id);
+              } catch (error) {
+                if (error instanceof WorkflowError && error.status === 404) return null;
+                throw error;
+              }
+            },
           }) : await this.service.create(c.owner,payload);
           return this.draftReceipt(workflow);
         },

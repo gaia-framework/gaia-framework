@@ -82,7 +82,7 @@ const zBoundedNum = (minimum: number, maximum: number) => z.preprocess(v => {
 function removeTrailingSlashes(value: string): string {
   let end = value.length;
 
-  while (end > 1 && value.charCodeAt(end - 1) === 47)
+  while (end > 1 && value[end - 1] === '/')
     end -= 1;
 
   return value.slice(0, end);

@@ -15,6 +15,7 @@ export interface GitHubInteractiveCredential {
   readonly token: string;
   readonly expiresAt?: Date;
   readonly grantIdentity?: string;
+  readonly installationId?: string;
   readonly strategy: "github_app_user" | "oauth";
   readonly identity?: {
     readonly id: string;

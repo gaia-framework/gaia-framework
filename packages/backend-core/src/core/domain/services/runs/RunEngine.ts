@@ -11,6 +11,8 @@ import type { RunTraceIdentity } from '../../ports/services/runs/RunTraceContext
 import type { ResolvedRunExecutionSettings } from '../../models/runs/RunExecutionSettings.js';
 
 export interface RunExecutionControl {
+  /** Delivery fence only. The persisted checkpoint owns the decision. */
+  readonly approvalRequestId?: string;
   readonly leaseOwnerId?: string;
   readonly ownerId?: string;
   readonly abortSignal?: AbortSignal;

@@ -180,7 +180,7 @@ export class KnexCodeReviewRepository implements CodeReviewRepository {
   }
 
   private async createOrRecoverCheckRerunOnce(input: CreateOrRecoverCheckRerunInput): Promise<CodeReview> {
-    return this.knex.transaction(async trx => {
+    return await this.knex.transaction(async trx => {
       await lockReviewCreationScope(trx, input.repository.repositoryId);
       const findExistingTarget = async (): Promise<CodeReview | undefined> => {
         const byDelivery = await trx("code_review_webhook_deliveries")
@@ -256,7 +256,7 @@ export class KnexCodeReviewRepository implements CodeReviewRepository {
   }
 
   private async createOrRecoverOnce(input: CreateOrRecoverCodeReviewInput): Promise<CodeReview> {
-    return this.knex.transaction(trx => this.createOrRecoverWithinTransaction(trx, input));
+    return await this.knex.transaction(trx => this.createOrRecoverWithinTransaction(trx, input));
   }
 
   private async createOrRecoverWithinTransaction(

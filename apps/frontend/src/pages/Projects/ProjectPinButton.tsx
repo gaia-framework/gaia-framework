@@ -10,7 +10,7 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export default function ProjectPinButton({ project, onError }: Props) {
+export default function ProjectPinButton({ project, onError }: Readonly<Props>) {
   const { projectsService } = useServices();
   const { refresh } = useProjects();
   const pending = useRef(false);

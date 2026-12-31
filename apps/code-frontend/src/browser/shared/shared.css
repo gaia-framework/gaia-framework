@@ -1,0 +1,249 @@
+.studio .browser-activity-card {
+  margin-block: 6px 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 12px;
+  max-width: 100%;
+  color: var(--hint);
+}
+.browser-activity-card span {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.browser-activity-card strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.studio .shared-browser {
+  gap: 8px;
+  container-type: inline-size;
+}
+.studio .shared-browser .browser-launcher {
+  margin-block: auto;
+}
+.shared-browser .browser-launcher label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.shared-browser .browser-launcher :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.shared-browser .browser-launcher button {
+  justify-content: center;
+  white-space: normal;
+}
+.shared-browser .browser-launcher small:empty {
+  display: none;
+}
+.chrome-setup {
+  border-block: 1px solid var(--edge);
+  font-size: 13px;
+}
+.chrome-setup summary {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 550;
+  padding-inline: 4px;
+}
+.chrome-setup summary::-webkit-details-marker {
+  display: none;
+}
+.chrome-setup summary svg:last-child {
+  margin-inline-start: auto;
+}
+.chrome-setup[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.chrome-setup > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  padding: 4px 4px 16px;
+  gap: 6px;
+}
+.chrome-setup strong:not(:first-child) {
+  margin-top: 6px;
+}
+.chrome-setup .chrome-availability {
+  margin-top: 6px;
+  color: var(--ink);
+  background: var(--side);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.chrome-setup a,
+.chrome-setup summary:hover {
+  color: var(--accent);
+}
+.chrome-setup code {
+  overflow-wrap: anywhere;
+  user-select: all;
+  color: var(--ink);
+  font-size: 0.95em;
+}
+.shared-controls,
+.shared-nav,
+.shared-tabs,
+.shared-tabs > div,
+.shared-address,
+.shared-consent > div,
+.shared-controls > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.shared-controls,
+.shared-nav {
+  flex-wrap: wrap;
+}
+.shared-controls > span {
+  flex: 1 0 110px;
+  font-weight: 600;
+}
+.shared-nav > span,
+.shared-address {
+  flex: 1 1 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shared-address {
+  padding-inline-start: 8px;
+  background: var(--side);
+  border-radius: 10px;
+}
+.shared-address > input {
+  border: 0;
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+}
+.shared-address > svg {
+  flex: none;
+}
+.studio .shared-nav button,
+.studio .shared-controls button {
+  padding: 7px;
+  min-width: 32px;
+}
+.shared-tabs {
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.shared-tabs > div {
+  flex-shrink: 0;
+  gap: 0;
+}
+.shared-tabs button {
+  display: block;
+  max-width: min(270px, 68cqi);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shared-tabs [aria-pressed='true'] {
+  background: var(--side);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.studio .shared-stop {
+  color: var(--red);
+}
+.shared-stop svg {
+  fill: currentColor;
+}
+.studio .shared-local {
+  font-size: 13px;
+  color: var(--hint);
+  align-self: center;
+}
+.shared-consent {
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.shared-consent > div {
+  justify-content: end;
+  flex-wrap: wrap;
+}
+.shared-consent ul {
+  margin: 0;
+  padding-inline-start: 20px;
+  max-height: 9em;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.shared-history {
+  color: var(--hint);
+  font-size: 13px;
+  max-height: 160px;
+  overflow: auto;
+}
+.shared-history summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--ink);
+  width: 100%;
+}
+.shared-history summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-inline-start: 4px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.shared-history[open] summary::before {
+  transform: rotate(135deg);
+}
+.shared-history summary span {
+  color: var(--hint);
+}
+.shared-history p {
+  margin-block: 0 8px;
+  line-height: 1.4;
+}
+.shared-history[open] summary {
+  position: sticky;
+  top: 0;
+  background: var(--side);
+}
+.shared-history time {
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+}
+@container (max-width: 360px) {
+  .shared-controls > span {
+    flex-basis: 100%;
+  }
+  .shared-nav > .shared-address {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .studio .shared-browser button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

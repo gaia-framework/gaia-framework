@@ -60,6 +60,9 @@ const makeToolInvocationService = () => ({
 });
 
 describe("OpenAIResponsesApiService", () => {
+
+  afterEach(flushLatencyDiagnostics);
+
   it('keeps segment analysis inside the chat output allowance', async () => {
     const sandbox = sinon.createSandbox();
 
@@ -411,8 +414,6 @@ describe("OpenAIResponsesApiService", () => {
       sandbox.restore();
     }
   });
-
-  afterEach(flushLatencyDiagnostics);
 
   for (const debugEnabled of [true, false]) {
     it(`observes only the final submitted request shape with debug logging ${debugEnabled ? 'enabled' : 'disabled'}`, async () => {

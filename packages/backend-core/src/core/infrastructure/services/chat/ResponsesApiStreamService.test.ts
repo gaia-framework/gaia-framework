@@ -1261,6 +1261,7 @@ describe("ResponsesApiStreamService", () => {
 
     expect(reasoningDeltaEvent?.contentItemId).to.equal("gaia_reasoning_1");
     expect(reasoningDoneEvent?.contentItemId).to.equal("gaia_reasoning_1");
+    expect(reasoningDoneEvent?.summarySource).to.equal("responses");
     expect(finalEvent?.message.content).to.deep.equal([
       { type: "reasoning_text", contentItemId: "gaia_reasoning_1", text: "Need a lookup." },
       { type: "text", contentItemId: "gaia_text_1", text: "The answer is 42." },

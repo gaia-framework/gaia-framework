@@ -170,7 +170,7 @@ async function readComputerInventory(service: ComputersService, ownerId: string,
   }
 }
 
-function ComputerMenuLabel({ name, detail }: { name: string; detail?: string }) {
+function ComputerMenuLabel({ name, detail }: Readonly<{ name: string; detail?: string }>) {
   return <span className="chat-computer-menu__label">
     <span className="chat-computer-menu__name" title={name}>{name}</span>
     {detail && <span className="chat-computer-menu__detail">{detail}</span>}

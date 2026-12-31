@@ -200,7 +200,7 @@ describe("OpenAI Responses native final candidate policy", () => {
             contextHash: 'hash', sourceHash: 'source', schemaHash: 'schema', receiptAnswersRequest: true }
         } });
 
-        expect(result.failure).to.equal(undefined);
+        expect(result.failure).to.be.undefined;
         expect(f.submitted).to.have.length(needsFollowup ? 1 : 0);
         sinon.assert.calledOnce(f.evaluateApproval);
         sinon.assert.calledOnce(f.executor.execute);

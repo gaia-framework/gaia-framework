@@ -19,10 +19,10 @@ async function waitFor(id: string, status: string) {
     const { execution } = await request<{ execution: WorkflowExecution }>('workflow-executions/' + id);
     if (execution.status === status) return execution;
     if (['failed', 'needs_attention', 'cancelled'].includes(execution.status))
-      throw Error('Unexpected execution state ' + execution.status + ' ' + execution.reason);
+      throw new Error('Unexpected execution state ' + execution.status + ' ' + execution.reason);
     await delay(400);
   }
-  throw Error('Timed out waiting for ' + status);
+  throw new Error('Timed out waiting for ' + status);
 }
 
 async function reachWorkerMilestone(sent: string, expected: string) {

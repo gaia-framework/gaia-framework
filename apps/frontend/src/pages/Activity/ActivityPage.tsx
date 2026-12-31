@@ -58,7 +58,7 @@ function destination(
       return '/activity/' + id;
   }
 }
-function ActivityList({ feed, section, more }: { feed: Feed; section: ActivitySection; more: () => void }) {
+function ActivityList({ feed, section, more }: Readonly<{ feed: Feed; section: ActivitySection; more: () => void }>) {
   return (
     <>
       <p className="activity-muted" role="status">
@@ -120,7 +120,7 @@ function ActivityList({ feed, section, more }: { feed: Feed; section: ActivitySe
   );
 }
 
-function Workspace({ owner, id }: { owner?: string; id?: string }) {
+function Workspace({ owner, id }: Readonly<{ owner?: string; id?: string }>) {
   const { activityService: api } = useServices();
   const { theme } = useTheme();
   const [params, setParams] = useSearchParams();
@@ -291,7 +291,7 @@ function Workspace({ owner, id }: { owner?: string; id?: string }) {
             }}
           >
             <label>
-              One-time code from another device
+              {"One-time code from another device"}
               <input required autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
             </label>
             <button type="submit">Open assignment</button>

@@ -46,7 +46,7 @@ function fieldContent(key: string, content: unknown): string {
   return time ?? (typeof content === 'string' ? content : JSON.stringify(content, null, 2));
 }
 
-function EventFields({ value }: { value: Record<string, unknown> }) {
+function EventFields({ value }: Readonly<{ value: Record<string, unknown> }>) {
   return (
     <dl className="calendar-approval-fields">
       {Object.entries(value).filter(([, content]) => content !== undefined).map(([key, content]) => (
@@ -59,7 +59,7 @@ function EventFields({ value }: { value: Record<string, unknown> }) {
   );
 }
 
-export default function CalendarMutationPreview({ value, toolName }: { value: unknown; toolName?: string }) {
+export default function CalendarMutationPreview({ value, toolName }: Readonly<{ value: unknown; toolName?: string }>) {
   if (!isCompleteCalendarPreview(value, toolName)) {
     return <p role="alert">The calendar preview is unavailable. Reject this request and prepare the event again.</p>;
   }

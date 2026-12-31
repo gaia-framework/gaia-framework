@@ -13,71 +13,6 @@ describe('KnexConversationDao', () => {
   let dirtyConversationIds: string[];
   let deletedMediaReferenceOwners: Array<{ ownerType: MediaReferenceOwnerType; ownerIds: string[] }>;
 
-  it('persists delegation-only updates, preserves omission and honors owner isolation', async () => {
-    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: true })).delegation)
-      .to.deep.equal({ enabled: true });
-    expect((await dao.updateConversation('conversation-1', 'Renamed', undefined, undefined, 'user-1')).delegation)
-      .to.deep.equal({ enabled: true });
-    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: false })).delegation)
-      .to.deep.equal({ enabled: false });
-    let rejected = false;
-
-    try { await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'other-owner', { enabled: true }); }
-    catch { rejected = true; }
-
-    expect(rejected).to.equal(true);
-    expect((await dao.getConversationById('conversation-1')).delegation).to.deep.equal({ enabled: false });
-  });
-
-  it('clears delegation to SQL null, normalizes readback and preserves ownership', async () => {
-    await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: true });
-
-    try {
-      await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'other-owner', null);
-      expect.fail('Another owner must not clear the override');
-    } catch {
-      expect((await dao.getConversationById('conversation-1')).delegation).to.deep.equal({ enabled: true });
-    }
-
-    const cleared = await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', null);
-
-    expect(cleared.delegation).to.be.undefined;
-    expect((await knexClient('conversations').where({ id: 'conversation-1' }).first()).delegation).to.be.null;
-    expect((await dao.getConversationById('conversation-1')).delegation).to.be.undefined;
-    expect((await dao.updateConversation('conversation-1', 'Renamed', undefined, undefined, 'user-1')).delegation)
-      .to.be.undefined;
-    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: false })).delegation)
-      .to.deep.equal({ enabled: false });
-  });
-
-  it('omits child Conversations from the chat list and leaves their main-list activity untouched', async () => {
-    await knexClient('conversations').where({ id: 'conversation-1' }).update({ purpose: 'subagent', lastActivityAt: 100 });
-    await knexClient('conversation_participants').insert({ conversationId: 'conversation-1', userId: 'user-1', participantType: 'user', role: 'owner', joinedAt: new Date() });
-
-    expect(await dao.getConversationsByUserId('user-1')).to.deep.equal([]);
-    await dao.updateConversationActivity('conversation-1', new Date(1000), 'assistant_message');
-
-    expect((await knexClient('conversations').where({ id: 'conversation-1' }).first()).lastActivityAt).to.equal(100);
-    expect((await dao.getConversationById('conversation-1')).purpose).to.equal('subagent');
-  });
-
-  for (const source of BOT_EXTERNAL_IDENTITY_PROVIDERS) {
-    it(`rejects new ${source} chats assigned to a private project`, async () => {
-      await knexClient.schema.createTable('projects', table => {
-        table.string('id').primary();
-        table.string('userId');
-      });
-      await knexClient('projects').insert({ id: 'project', userId: 'user-1' });
-
-      await assert.rejects(dao.saveConversation({
-        id: 'bot-chat', userId: 'user-1', title: 'Bot', model: 'fixture',
-        source, projectId: 'project',
-      }), /private conversations only/);
-
-      expect(await knexClient('conversations').where({ id: 'bot-chat' })).to.have.length(0);
-    });
-  }
-
   beforeEach(async () => {
     knexClient = knex({
       client: 'better-sqlite3',
@@ -169,6 +104,71 @@ describe('KnexConversationDao', () => {
     await knexClient.schema.dropTableIfExists('instructions');
     await knexClient.destroy();
   });
+
+  it('persists delegation-only updates, preserves omission and honors owner isolation', async () => {
+    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: true })).delegation)
+      .to.deep.equal({ enabled: true });
+    expect((await dao.updateConversation('conversation-1', 'Renamed', undefined, undefined, 'user-1')).delegation)
+      .to.deep.equal({ enabled: true });
+    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: false })).delegation)
+      .to.deep.equal({ enabled: false });
+    let rejected = false;
+
+    try { await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'other-owner', { enabled: true }); }
+    catch { rejected = true; }
+
+    expect(rejected).to.equal(true);
+    expect((await dao.getConversationById('conversation-1')).delegation).to.deep.equal({ enabled: false });
+  });
+
+  it('clears delegation to SQL null, normalizes readback and preserves ownership', async () => {
+    await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: true });
+
+    try {
+      await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'other-owner', null);
+      expect.fail('Another owner must not clear the override');
+    } catch {
+      expect((await dao.getConversationById('conversation-1')).delegation).to.deep.equal({ enabled: true });
+    }
+
+    const cleared = await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', null);
+
+    expect(cleared.delegation).to.be.undefined;
+    expect((await knexClient('conversations').where({ id: 'conversation-1' }).first()).delegation).to.be.null;
+    expect((await dao.getConversationById('conversation-1')).delegation).to.be.undefined;
+    expect((await dao.updateConversation('conversation-1', 'Renamed', undefined, undefined, 'user-1')).delegation)
+      .to.be.undefined;
+    expect((await dao.updateConversation('conversation-1', undefined, undefined, undefined, 'user-1', { enabled: false })).delegation)
+      .to.deep.equal({ enabled: false });
+  });
+
+  it('omits child Conversations from the chat list and leaves their main-list activity untouched', async () => {
+    await knexClient('conversations').where({ id: 'conversation-1' }).update({ purpose: 'subagent', lastActivityAt: 100 });
+    await knexClient('conversation_participants').insert({ conversationId: 'conversation-1', userId: 'user-1', participantType: 'user', role: 'owner', joinedAt: new Date() });
+
+    expect(await dao.getConversationsByUserId('user-1')).to.deep.equal([]);
+    await dao.updateConversationActivity('conversation-1', new Date(1000), 'assistant_message');
+
+    expect((await knexClient('conversations').where({ id: 'conversation-1' }).first()).lastActivityAt).to.equal(100);
+    expect((await dao.getConversationById('conversation-1')).purpose).to.equal('subagent');
+  });
+
+  for (const source of BOT_EXTERNAL_IDENTITY_PROVIDERS) {
+    it(`rejects new ${source} chats assigned to a private project`, async () => {
+      await knexClient.schema.createTable('projects', table => {
+        table.string('id').primary();
+        table.string('userId');
+      });
+      await knexClient('projects').insert({ id: 'project', userId: 'user-1' });
+
+      await assert.rejects(dao.saveConversation({
+        id: 'bot-chat', userId: 'user-1', title: 'Bot', model: 'fixture',
+        source, projectId: 'project',
+      }), /private conversations only/);
+
+      expect(await knexClient('conversations').where({ id: 'bot-chat' })).to.have.length(0);
+    });
+  }
 
   it('preserves the scoped tool list and a subsequently restricted selection on SQLite', async () => {
     const saved = await dao.saveConversation({

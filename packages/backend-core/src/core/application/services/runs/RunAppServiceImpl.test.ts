@@ -130,7 +130,7 @@ describe("RunAppServiceImpl", () => {
       getProvider: sandbox.stub(),
       getLlmProviderForModel: sandbox.stub().resolves({}),
     } as unknown as sinon.SinonStubbedInstance<LLMProviderRegistry>;
-    continuations = { get: sandbox.stub(), save: sandbox.stub() } as unknown as sinon.SinonStubbedInstance<RunContinuationRepository>;
+    continuations = { get: sandbox.stub(), save: sandbox.stub(), releaseTransientMedia: sandbox.stub().resolves([]) } as unknown as sinon.SinonStubbedInstance<RunContinuationRepository>;
     executionApprovals = {
       getActiveCheckpointForRun: sandbox.stub().resolves(null),
       getOwnedToolResultForDelivery: sandbox.stub().resolves(null),
@@ -1419,6 +1419,44 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runOrchestrator.dispatchRun);
   });
 
+  it('reconciles a lost steering receipt only for its completed, durable Code run', async () => {
+    const run = { id: 'run-1', userId: 'user-1', conversationId: 'conversation-1', status: 'completed' };
+    const input = {
+      runId: run.id, userId: run.userId, conversationId: run.conversationId,
+      tools: [{ name: 'gaiaCodeRepository' }], execution: { durable: true },
+    };
+    const read = () => service.getRunSteeringSequence(run.id, run.userId, run.conversationId);
+
+    for (const mismatch of [
+      { id: 'other' }, { userId: 'other' }, { conversationId: 'other' },
+      { status: 'running' }, { status: 'cancelled' }, { status: 'failed' }, { cancelRequestedAt: new Date() },
+    ]) {
+      runRepository.getById.resolves({ ...run, ...mismatch } as never);
+      expect(await read()).to.be.null;
+    }
+    sinon.assert.notCalled(runExecutionSnapshotRepository.getByRunId);
+
+    runRepository.getById.resolves(run as never);
+    for (const mismatch of [
+      { runId: 'other' }, { userId: 'other' }, { conversationId: 'other' },
+      { tools: [] }, { execution: { durable: false } },
+    ]) {
+      runExecutionSnapshotRepository.getByRunId.resolves({ runId: run.id, input: { ...input, ...mismatch } } as never);
+      expect(await read()).to.be.null;
+    }
+    sinon.assert.notCalled(continuations.get);
+
+    runExecutionSnapshotRepository.getByRunId.resolves({ runId: run.id, input } as never);
+    const state = {
+      version: 1 as const, runId: run.id, revision: 1, rounds: 2, compactions: 0, steeringSequence: 2,
+    };
+    continuations.get.resolves(state);
+    expect(await read()).to.be.null;
+    continuations.get.resolves({ ...state, workingContext: ['protected'] });
+    expect(await read()).to.equal(2);
+    expect(await service.getRunExecutionStatus(run.id, run.userId)).to.not.have.property('steeringSequence');
+  });
+
   it('includes the active checkpoint round when a Run is waiting for approval', async () => {
     runRepository.getById.resolves({ userId: 'user-1' } as never);
     continuations.get.resolves({ version: 1, revision: 1, runId: 'run-1', rounds: 2, compactions: 0 });
@@ -1917,6 +1955,27 @@ describe("RunAppServiceImpl", () => {
     sinon.assert.notCalled(runExecutionSnapshotRepository.save);
   });
 
+  for (const statusDetail of ['waiting_for_approval', 'waiting_for_voice_context']) {
+    it(`retains the approval ID on voice release while ${statusDetail}`, async () => {
+      const input = {
+        runId: 'run-1', userId: 'user-1', conversationId: 'conversation', triggerMessageId: 'trigger',
+        model: 'fixture', instructions: '', trimmedMessageHistory: [],
+        voice: { sessionId: 'session', taskId: 'task', contextRevision: 1 },
+      };
+      runRepository.getById.resolves({ id: input.runId, userId: input.userId, status: 'running', statusDetail } as never);
+      runExecutionSnapshotRepository.getByRunId.resolves({ input } as never);
+      executionApprovals.getActiveCheckpointForRun.resolves({ status: 'approved', approvalRequestId: 'gate' } as never);
+      await service.resumeVoiceTask(input.runId, input.userId);
+      sinon.assert.calledOnceWithExactly(runOrchestrator.dispatchRun, input, {
+        dispatchClass: 'interactive', approvalRequestId: 'gate',
+      });
+      executionApprovals.getActiveCheckpointForRun.resolves({ status: 'waiting', approvalRequestId: 'next' } as never);
+      await service.resumeVoiceTask(input.runId, input.userId);
+      if (statusDetail === 'waiting_for_approval') sinon.assert.calledOnce(runOrchestrator.dispatchRun);
+      else sinon.assert.calledWithExactly(runOrchestrator.dispatchRun, input, { dispatchClass: 'interactive' });
+    });
+  }
+
   it("continues persisted event numbering when clarification arrives after restart", async () => {
     runRepository.getById.resolves({
       id: 'run-1',
@@ -1958,7 +2017,13 @@ describe("RunAppServiceImpl", () => {
     });
     messageRepository.updateContent.resolves({} as never);
 
-    await service.releaseTransientInputMedia("run-1", "user-1", ["transient-media"]);
+    continuations.releaseTransientMedia.resolves(["working-copy"]);
+
+    const copies = await service.releaseTransientInputMedia("run-1", "user-1", ["transient-media"]);
+
+    expect(copies).to.deep.equal(["working-copy"]);
+    sinon.assert.callOrder(continuations.releaseTransientMedia, runExecutionSnapshotRepository.deleteByRunId, messageRepository.updateContent);
+    sinon.assert.calledOnceWithExactly(continuations.releaseTransientMedia, "run-1", "user-1", ["transient-media"]);
 
     sinon.assert.calledOnceWithExactly(runExecutionSnapshotRepository.deleteByRunId, "run-1");
     sinon.assert.calledOnceWithExactly(messageRepository.updateContent, "trigger-1", [
@@ -1966,6 +2031,40 @@ describe("RunAppServiceImpl", () => {
       { type: "image", mediaId: "retained-media" },
       { type: "text", text: "[Ephemeral realtime analysis frame removed after processing.]" },
     ]);
+  });
+
+  it("keeps the original pinned until the working copies are claimed", async () => {
+    runRepository.getById.resolves({
+      id: "run-1", userId: "owner", triggerMessageId: "trigger", conversationId: "conversation-1",
+      status: "completed", engineType: "native", createdAt: new Date(), updatedAt: new Date(),
+    });
+    continuations.releaseTransientMedia.onFirstCall().rejects(new Error("storage unavailable"));
+
+    const release = () => service.releaseTransientInputMedia("run-1", "owner", ["frame"]);
+    await expect(release()).to.be.rejectedWith("storage unavailable");
+    sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+    sinon.assert.notCalled(messageRepository.updateContent);
+
+    expect(await release()).to.deep.equal([]);
+    sinon.assert.calledTwice(continuations.releaseTransientMedia);
+    sinon.assert.calledOnceWithExactly(runExecutionSnapshotRepository.deleteByRunId, "run-1");
+  });
+
+  it("retries continuation cleanup after redaction and checks run ownership before touching media", async () => {
+    runRepository.getById.resolves({
+      id: "run-1", userId: "owner", triggerMessageId: "trigger", conversationId: "conversation-1",
+      status: "cancelled", engineType: "native", createdAt: new Date(), updatedAt: new Date(),
+    });
+    await expect(service.releaseTransientInputMedia("run-1", "other", ["frame"])).to.be.rejectedWith("Run not found");
+    sinon.assert.notCalled(continuations.releaseTransientMedia);
+    sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+
+    messageRepository.getMessage.resolves({ id: "trigger", conversationId: "conversation-1", role: "user",
+      content: [{ type: "text", text: "Already redacted" }] });
+    await service.releaseTransientInputMedia("run-1", "owner", ["frame"]);
+
+    sinon.assert.notCalled(messageRepository.updateContent);
+    sinon.assert.calledOnceWithExactly(continuations.releaseTransientMedia, "run-1", "owner", ["frame"]);
   });
 
   it("does not release transient media while a run is active", async () => {
@@ -1984,6 +2083,7 @@ describe("RunAppServiceImpl", () => {
       .to.be.rejectedWith("Run input media cannot be released while execution is active");
 
     sinon.assert.notCalled(runExecutionSnapshotRepository.deleteByRunId);
+    sinon.assert.notCalled(continuations.releaseTransientMedia);
   });
 
   afterEach(() => {
@@ -3389,8 +3489,30 @@ describe("RunAppServiceImpl", () => {
       sinon.assert.callOrder(runEventRepository.append, lifecycle.publish, runOrchestrator.dispatchRun);
       sinon.assert.calledOnceWithExactly(runOrchestrator.dispatchRun, snapshot.input, {
         dispatchClass: "interactive",
+        approvalRequestId: "approval-1",
       });
     });
+
+  it('publishes the committed approval event without allocating or appending a second one', async () => {
+    const run = { id: 'run-1', userId: 'owner', status: 'running', statusDetail: 'waiting_for_approval' } as Run;
+    const decisionEvent = {
+      id: 'stored', runId: run.id, sequence: 8, type: 'approval.approved',
+      payload: { approvalRequestId: 'request' }, createdAt: new Date(),
+    };
+    runRepository.getById.resolves(run);
+    runRepository.update.resolves(run);
+    runExecutionSnapshotRepository.getByRunId.resolves({ input: { runId: run.id } } as never);
+    runEventRepository.list.resolves([]);
+    Object.assign(executionApprovals, { approve: sandbox.stub().resolves({
+      id: 'request', runId: run.id, gatedToolCalls: [], decisionEvent,
+    }) });
+    await service.approveRunApproval(run.id, 'request', run.userId);
+    sinon.assert.notCalled(runEventSequenceGenerator.next);
+    sinon.assert.notCalled(runEventRepository.append);
+    sinon.assert.calledOnceWithExactly(runEventBus.publish, decisionEvent);
+    sinon.assert.calledOnceWithExactly(runRecoveryProjectionService.applyEvent, run, decisionEvent);
+    sinon.assert.callOrder(runEventBus.publish, runOrchestrator.dispatchRun);
+  });
 
   for (const fresh of [false, true]) {
     it(`expands only implicit tools for a delegated Run with no tool selection (fresh=${fresh})`, async () => {

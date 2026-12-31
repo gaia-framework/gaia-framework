@@ -58,10 +58,10 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
   const [editing, setEditing] = useState<Editing>();
   const [item, setItem] = useState<DeskItem>();
   const [busy, setBusy] = useState(true);
-  const [reload, refresh] = useState(0);
-  const [error, report] = useState('');
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState('');
   const [loadingAccounts, setLoadingAccounts] = useState(2);
-  const [unavailable, warn] = useState<string[]>([]);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const lockedGeneration = useRef<number | null>(null);
   const generation = useRef(0);
   const root = useRef<HTMLElement>(null);
@@ -74,9 +74,9 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
     setTracking(undefined);
     setItem(undefined);
     setEditing(undefined);
-    report('');
+    setError('');
     setAccounts([]);
-    warn([]);
+    setUnavailable([]);
     setLoadingAccounts(2);
 
     // Private reviews never wait for a mailbox. Append successful providers so a
@@ -94,7 +94,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
         }));
         setAccounts(previous => [...previous, ...rows]);
       } catch {
-        if (current === generation.current) warn(previous => [...previous, name]);
+        if (current === generation.current) setUnavailable(previous => [...previous, name]);
       } finally {
         if (current === generation.current) setLoadingAccounts(count => count - 1);
       }
@@ -113,7 +113,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
       if (current !== generation.current) return;
       setItems([]);
       setContacts([]);
-      report('Could not refresh your desk. Check your connection and try again.');
+      setError('Could not refresh your desk. Check your connection and try again.');
     }).finally(() => {
       if (current === generation.current) setBusy(false);
     });
@@ -141,7 +141,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
     const recheck = () => {
       if (document.visibilityState !== 'visible' || lockedGeneration.current === generation.current) return;
       setItem(undefined);
-      refresh(count => count + 1);
+      setReload(count => count + 1);
     };
     document.addEventListener('visibilitychange', recheck);
 
@@ -152,7 +152,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
     setEditing(undefined);
     setItem(undefined);
     void navigate(deskHome(item));
-    refresh(count => count + 1);
+    setReload(count => count + 1);
   }
 
   async function perform(work: () => Promise<DeskItem>) {
@@ -160,7 +160,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
     if (lockedGeneration.current === current) return;
     lockedGeneration.current = current;
     setBusy(true);
-    report('');
+    setError('');
     try {
       // Check before sending private content. The server checks the same owner at write time.
       if (editing && (!await verifyOwner() || current !== generation.current)) return;
@@ -179,7 +179,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
       // A lost decision response can mean the provider already completed the action.
       // Only a new read may enable the decision again. Preserve unsaved form edits.
       if (!editing) setItem(undefined);
-      report(failureMessage(error));
+      setError(failureMessage(error));
     } finally {
       if (lockedGeneration.current === current) lockedGeneration.current = null;
       if (current === generation.current) setBusy(false);
@@ -216,7 +216,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch {
-      if (current === generation.current) report('Could not verify the download. Check the connection and reopen the document.');
+      if (current === generation.current) setError('Could not verify the download. Check the connection and reopen the document.');
     }
   }
 
@@ -225,7 +225,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
       <WorkspacePageHeader title="Desk" icon={<FiInbox />}
         description="Review what GAIA prepared, track replies and manage contacts and files.">
         <Link to="/integrations">Integrations</Link>
-        {!editing && !tracking && <button disabled={busy} onClick={() => refresh(count => count + 1)}>
+        {!editing && !tracking && <button disabled={busy} onClick={() => setReload(count => count + 1)}>
           <FiRefreshCw aria-hidden /> {id ? 'Reload item' : 'Refresh'}
         </button>}
         {id && !item && <button onClick={home} disabled={busy}>All items</button>}
@@ -238,11 +238,11 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
       </p>}
       {editing && <DeskForm accountsReady={accountsReady} value={editing.input} accounts={accounts} contacts={contacts} items={items}
         pending={busy} cancel={() => {
-          report('');
+          setError('');
           setEditing(undefined);
           if (editing.id) {
             setItem(undefined);
-            refresh(count => count + 1);
+            setReload(count => count + 1);
           }
         }}
         submit={input => void perform(() => desk.prepareDesk({
@@ -255,7 +255,7 @@ function DeskWorkspace({ owner, hidden, verifyOwner }: Readonly<{
           ? 'Verifying access…' : 'Check access to the selected account and contacts in Integrations, then reload this item.'}
         canCopyToCloud={accounts.some(account => permitted(account, 'document'))}
         edit={mode => {
-          report('');
+          setError('');
           if (mode === 'edit') setEditing({ input: item.input, id: item.id, revision: item.revision });
           else if (item.status === 'pending' && (mode === 'send' || mode === 'draft'))
             setEditing({ input: { ...item.input, kind: mode }, id: item.id, revision: item.revision });

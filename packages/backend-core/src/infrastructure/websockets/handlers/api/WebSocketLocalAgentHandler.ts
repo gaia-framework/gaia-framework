@@ -19,6 +19,7 @@ import {
   decodeControlMessage,
   encodeControlMessage,
 } from "@gaia-framework/connected-device-protocol";
+import { folderRegistry } from "../../../code/workspace/FolderRegistry.js";
 import { randomUUID } from "node:crypto";
 import { RealtimeMediaControlBridge } from "../../../../shared/application/services/media/RealtimeMediaControlBridge.js";
 import { SharedTypes } from "../../../../shared/di/types.js";
@@ -38,6 +39,17 @@ export class WebSocketLocalAgentHandler extends EmitterMessageHandler<WebSocketH
     super();
 
     this.handlers = [this.responseHandler];
+  }
+
+  private canRegisterFolders(socket: WebSocketHandlerContext["socket"]) {
+    const registry = folderRegistry(this.localAgentToolService);
+    if (!registry || !this.localAgentToolService.isCurrentCodeSocket(socket)) return false;
+    try {
+      return !!registry.device(socket.userId, socket.deviceId);
+    } catch {
+      this.loggerService.warn("Code folder registration is temporarily unavailable.");
+      return false;
+    }
   }
 
   canHandle(context: WebSocketHandlerContext): boolean {
@@ -90,6 +102,23 @@ export class WebSocketLocalAgentHandler extends EmitterMessageHandler<WebSocketH
       if (result) this.sendArtifactControl(context, message.payload.transferId as string, result);
       return;
     }
+    if (context.message.data?.type === "local_agent_code_folders") {
+      const { socket } = context;
+      let sessionKey: string | undefined;
+      try {
+        await socket.assertAuthorized?.();
+        if (this.localAgentToolService.isCurrentCodeSocket(socket)) {
+          sessionKey = folderRegistry(this.localAgentToolService)?.register(
+            socket, context.message.data.payload?.repositories,
+          );
+        }
+      } catch {
+        this.loggerService.warn("Local Agent folder registration declined.");
+      }
+      socket.send(JSON.stringify({ type: "local_agent_code_folders_result", payload: { sessionKey } }));
+      return;
+    }
+
     if (context.message.data?.type === "local_agent_hello") {
       if (!context.socket.sessionId) {
         this.loggerService.error("Local agent hello received without a sessionId");
@@ -118,6 +147,7 @@ export class WebSocketLocalAgentHandler extends EmitterMessageHandler<WebSocketH
         this.localAgentToolService.updateSessionHello(context.socket.sessionId, payload, result.device.id);
         context.socket.deviceId = result.device.id;
         context.socket.connectedDeviceConnectionId = result.connection.id;
+        const allowFolders = this.canRegisterFolders(context.socket);
         this.loggerService.info(`Local agent hello accepted: sessionId=${context.socket.sessionId}, userId=${context.socket.userId}, deviceId=${result.device.id}`);
         context.socket.send(JSON.stringify({
           type: "local_agent_device_registered",
@@ -126,7 +156,8 @@ export class WebSocketLocalAgentHandler extends EmitterMessageHandler<WebSocketH
             protocol: {
               version: 1,
               eventAcknowledgments: true,
-              features: ["device_event_ack", "command_deduplication", "artifact_transfer_v1", "realtime_media_v1"],
+              features: ["device_event_ack", "command_deduplication", "artifact_transfer_v1", "realtime_media_v1",
+                ...(allowFolders ? ["code_folder_registration_v1"] : [])],
               artifactChunkBytes: this.artifactIngress.capabilities().maximumChunkBytes,
             },
           },

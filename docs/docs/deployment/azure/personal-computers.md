@@ -178,6 +178,17 @@ Use one owner to select **My Computer**. Confirm selection incurs no allocation.
 
 For API clients, resolve the personal Computer through the owner-authenticated Computers API, submit `computerId` on the Run, then observe the same Run during preparation. The CLI offers `gaia computers personal`, `list`, `get`, `workspaces`, `start`, `drain` and `stop`. Reuse the original operation ID when retrying a power request. [Computer lifecycle and retries](../../architecture/computers-management.md)
 
+## Use an Azure desktop in GAIA Code
+
+Both an enrolled Azure VM and an on-demand Azure Computer can provide a **running private GUI workspace**. GAIA Code lets the paired owner take control of that workspace. For an operator-enrolled VM, the operator manages Azure power. For a GAIA-managed profile, Assistant requests allocation, wake and shutdown.
+
+1. Enable a GUI profile. In the file specified by `GAIA_CODE_CONFIG`, set `interactive: true` on the permitted repository target and add the GAIA Computer ID to that same target's `browser.computers` list. A replacement Computer needs its own approval.
+2. In Assistant, start a desktop task on that Computer and leave its parent Run active. Wait for the workspace to be running. Selecting a Computer alone does not start a VM.
+3. Pair GAIA Code from the same Assistant account and select the running Computer for desktop access. Open the Code task's browser destinations and choose that desktop.
+4. Check a click, keyboard input and scrolling. Close the desktop view and confirm the original Run regains control. After finishing the Run, verify that the desktop disappears from the destination list.
+
+If the Computer is missing during pairing, check the owner, the repository's interactive setting and its Computer list. If pairing succeeded but the desktop is missing, check the active Run, desktop grant and whether another person already controls the view. If you paired without desktop access, pair again and select the Computer. See [paired Computer access](../../architecture/code-task-browser.md#paired-computer).
+
 ## Stop, recover and account for retained resources
 
 A deallocated Computer keeps its DATA disk. To protect files against losing that disk or its resource group, include it in your [self-hosted workspace backups](../self-hosted-backup.md#back-up-computer-workspaces).

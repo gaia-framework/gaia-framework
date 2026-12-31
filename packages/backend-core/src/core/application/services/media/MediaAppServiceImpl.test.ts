@@ -152,7 +152,7 @@ describe("MediaAppServiceImpl", () => {
     expect(storage.getObject.called).to.equal(false);
     const result = await service.inspectVideoReferenceClip("media-1","user-1",wav.length);
     expect(result.duration).to.equal(3);
-    expect(result.video).to.equal(undefined);
+    expect(result.video).to.be.undefined;
   });
 
   it('delivers original WAV samples through owned storage and rechecks deletion before returning', async () => {
@@ -327,6 +327,15 @@ describe("MediaAppServiceImpl", () => {
 
     expect(result.listedAt).to.be.null;
     sinon.assert.notCalled(storage.deleteObject);
+  });
+
+  it("skips a saved frame during cleanup and still reports missing media on explicit deletion", async () => {
+    repository.claimDeletion.resolves(null);
+    await service.deleteMedia("media-1", "user-1", { unlistedOnly: true });
+    sinon.assert.calledOnceWithExactly(repository.claimDeletion, "media-1", "user-1", { unlistedOnly: true });
+    await expect(service.deleteMedia("media-1", "user-1")).to.be.rejectedWith("Media was not found.");
+    sinon.assert.notCalled(storage.deleteObject);
+    sinon.assert.notCalled(repository.completeDeletion);
   });
 
   it("rejects permanent deletion while durable references exist", async () => {

@@ -15,7 +15,7 @@ function isReadView(url: URL, source: Source) {
       && /^[a-f\d]{1,64}$/i.test(source.messageId) && url.hash === '#all/' + source.messageId;
 
   if (url.hash) return false;
-  if (/^\/mail\/deeplink\/read\/[A-Za-z0-9_+%=-]+\/?$/i.test(url.pathname)) return !url.search;
+  if (/^\/mail\/deeplink\/read\/[a-z0-9_+%=-]+\/?$/i.test(url.pathname)) return !url.search;
 
   return url.pathname === '/owa/' && url.searchParams.size === 2 && !!url.searchParams.get('ItemID')
     && url.searchParams.get('viewmodel') === 'ReadMessageItem';

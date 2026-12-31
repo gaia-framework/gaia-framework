@@ -24,7 +24,7 @@ it('keeps a pointer stroke intact if Space is pressed before the pointer is rele
   const canvas: { getContext(id: '2d'): Pick<CanvasRenderingContext2D, keyof typeof drawing> | null } = HTMLCanvasElement.prototype;
   vi.spyOn(canvas, 'getContext').mockReturnValue(drawing);
   render(<ImageMaskEditor sourceUrl="/source.png" onApply={vi.fn()} onCancel={vi.fn()} />);
-  const image = screen.getByAltText('Original image');
+  const image = screen.getByAltText('Original before masking');
   Object.defineProperties(image, { naturalWidth: { value: 64 }, naturalHeight: { value: 64 } });
   fireEvent.load(image);
   await waitFor(() => expect(screen.queryByText('Loading image…')).not.toBeInTheDocument());

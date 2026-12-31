@@ -317,7 +317,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       it('waits for the sealed caption, excludes assistant speech, and only publishes once', async () => {
         const {entry} = await caption('I prefer');
         await caption('Assistant guess.', 'assistant');
-        expect(await store.lease(time)).to.equal(null);
+        expect(await store.lease(time)).to.be.null;
         entry.revision++; entry.text = 'I prefer printed charts.';
         await db('voice_entry_projections').where({id:entry.id}).update({entry:JSON.stringify(entry)});
         await db('messages').where({id:entry.messageId}).update({content:JSON.stringify([{type:'text',text:entry.text},{type:'audio',mediaId:'clip'}])});
@@ -356,7 +356,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         await store.captureRealtimeSpeech(permit!,{...transcript,sessionId:'unrelated'});
         expect(await db('memory_sources').select()).to.be.empty;
         await db('conversations').where({id:'chat'}).update({fresh:true});
-        expect(await store.openRealtimeSpeech('owner','chat')).to.equal(undefined);
+        expect(await store.openRealtimeSpeech('owner','chat')).to.be.undefined;
         await db('conversations').where({id:'chat'}).update({fresh:false});
         await store.captureRealtimeSpeech(permit!,transcript);
         expect(await db('memory_sources').select()).to.be.empty;
@@ -548,12 +548,12 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       expect(await store.chatDefault('other')).to.equal(false);
       await turn(statement);
       const lease = await store.lease(time);
-      expect(lease).to.not.equal(null);
+      expect(lease).to.not.be.null;
       await db('conversations').where({ id: 'chat' }).update({ fresh: true });
       expect(await store.finish(lease!, [], time)).to.equal(false);
       await turn(statement);
       expect(await db('memory_sources').pluck('messageId')).to.have.length(1);
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
       expect(await store.runReceipts('owner', personal, 'printer')).to.be.empty;
     });
     it('pages equal-time owner history without missing or repeating rows', async () => {
@@ -577,7 +577,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         after = { time: last.recordedAt!, id: last.id };
       }
       expect(new Set(found).size).to.equal(5);
-      expect(found.length).to.equal(5);
+      expect(found).to.have.lengthOf(5);
     });
     it('reports terminal Run receipts for eligible, matching owner turns only', async () => {
       await store.setLearning('owner', true);
@@ -626,7 +626,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       expect(await next.list('other', personal)).to.be.empty;
       expect(await next.list('owner', { version: 1, mode: 'project-only', projectId: 'alien' })).to.be.empty;
       await db.transaction((tx) => recordAuthorizedMemoryTurn(tx, 'owner', runId, messageId, null));
-      expect(await next.lease(time)).to.equal(null);
+      expect(await next.lease(time)).to.be.null;
       expect(await next.forget('owner', rows[0].id)).to.equal(true);
       expect(await next.list('owner', personal)).to.have.length(4);
       await db('messages').where({ id: messageId }).delete();
@@ -646,7 +646,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       });
       expect(await store.list('owner', personal)).to.be.empty;
       await turn(statement);
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
     });
     it('downgrades without making superseded rows visible to legacy reads', async () => {
       const dao = new KnexMemoryDao(db);
@@ -978,7 +978,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         new AbortController().signal,
       );
       const item = (await store.list('owner', personal, 'semantic'))[0];
-      expect(await store.manage('other', item.id, { content: 'Incorrect authority' })).to.equal(null);
+      expect(await store.manage('other', item.id, { content: 'Incorrect authority' })).to.be.null;
       const revised = await store.manage(
         'owner',
         item.id,
@@ -1339,7 +1339,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         denied = true;
       }
       expect(denied).to.equal(true);
-      expect(await store.manage('owner', proc.id, { pinned: true }, personal)).to.equal(null);
+      expect(await store.manage('owner', proc.id, { pinned: true }, personal)).to.be.null;
       await db('messages').where({ id: initial.messageId }).delete();
       expect(await store.list('owner', personal, 'procedural')).to.be.empty;
     });
@@ -1347,7 +1347,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
       await store.setLearning('owner', true);
       const { messageId } = await turn(statement);
       const old = (await store.lease(time))!;
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
       time += 130000;
       const replacement = (await store.lease(time))!;
       expect(await store.finish(old, [], time)).to.equal(false);
@@ -1355,19 +1355,19 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         .where({ id: messageId })
         .update({ content: JSON.stringify([{ type: 'text', text: 'Corrected.' }]) });
       expect(await store.finish(replacement, [], time)).to.equal(false);
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
     });
     it('excludes disabled, synthetic and sensitive turns and cancels pending work on pause', async () => {
       await turn(statement);
       await store.setLearning('owner', true);
       await turn(statement, 'schedule');
       await turn('password: very-secret-test-only');
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
       await turn(statement);
       const e = (await store.lease(time))!;
       await store.setLearning('owner', false);
       expect(await store.finish(e, [], time)).to.equal(false);
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
     });
     it('retries provider failure after simulated time and rejects unsupported claims', async () => {
       await store.setLearning('owner', true);
@@ -1390,7 +1390,7 @@ for (const dialect of ['sqlite', ...(process.env.GAIA_MEMORY_TEST_PG ? ['pg'] : 
         () => time,
       );
       expect((await worker.runCycle(new AbortController().signal)).failed).to.equal(1);
-      expect(await store.lease(time)).to.equal(null);
+      expect(await store.lease(time)).to.be.null;
       time += 301000;
       await worker.runCycle(new AbortController().signal);
       expect(await store.list('owner', personal)).to.have.length(5);

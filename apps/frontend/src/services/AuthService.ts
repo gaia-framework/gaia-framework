@@ -7,6 +7,9 @@ import {
   getPasskeyLoginErrorMessage,
   persistCurrentRouteAsPostLoginRedirect,
   persistPostLoginRedirect,
+  type GaiaAuthOptions,
+  type CompleteCliOAuthAuthorizationRequest,
+  type CompleteCliOAuthAuthorizationResponse,
 } from '@gaia-framework/browser-sdk';
 export const ApiClientError = SharedApiClientError;
 export { completePasskeyStepUpFlow, consumePostLoginRedirect, createApiClientError, getPasskeyLoginErrorMessage, persistCurrentRouteAsPostLoginRedirect, persistPostLoginRedirect };
@@ -43,11 +46,6 @@ export type {
   TotpStatusResponse,
   TurnstileChallengeDetails,
   AuthorizationSessionSummary,
-} from '@gaia-framework/browser-sdk';
-import type { GaiaAuthOptions } from '@gaia-framework/browser-sdk';
-import type {
-  CompleteCliOAuthAuthorizationRequest,
-  CompleteCliOAuthAuthorizationResponse,
 } from '@gaia-framework/browser-sdk';
 import { config } from '../config/config';
 

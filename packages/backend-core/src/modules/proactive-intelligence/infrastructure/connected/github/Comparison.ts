@@ -69,8 +69,7 @@ export async function comparePassing(
     if (matches.length > 1) return;
     const check = matches[0];
     if (
-      !check ||
-      check.status !== 'completed' ||
+      check?.status !== 'completed' ||
       check.conclusion !== 'success' ||
       !check.completed_at ||
       Date.parse(check.completed_at) > failure.at

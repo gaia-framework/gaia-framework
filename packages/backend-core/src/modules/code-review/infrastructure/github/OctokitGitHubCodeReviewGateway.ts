@@ -1011,7 +1011,7 @@ function resolveDisplayedPublicationFindingCounts(
 }
 
 function escapeTableCell(value: string): string {
-  return value.replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ").trim();
+  return value.replaceAll("|", String.raw`\|`).replaceAll(/\r?\n/g, " ").trim();
 }
 
 function resolveCheckConclusion(

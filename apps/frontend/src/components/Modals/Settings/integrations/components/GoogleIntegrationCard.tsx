@@ -32,12 +32,12 @@ export default function GoogleIntegrationCard({
   replaceCallbackUrl,
   onManage,
   onAvailability,
-}: {
+}: Readonly<{
   authorizationAvailable?: boolean;
   replaceCallbackUrl?: (url: URL) => void;
   onManage?: () => void;
   onAvailability?: (provider: string, visible: boolean) => void;
-}) {
+}>) {
   const { integrationsService } = useServices();
   const actions = useGoogleIntegrations(integrationsService, undefined, authorizationAvailable, replaceCallbackUrl);
 

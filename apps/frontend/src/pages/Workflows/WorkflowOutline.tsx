@@ -9,7 +9,7 @@ interface Props {
   setSelected: (id: string) => void;
 }
 
-export function WorkflowOutline({ graph: projected, fullGraph, selected, setSelected }: Props) {
+export function WorkflowOutline({ graph: projected, fullGraph, selected, setSelected }: Readonly<Props>) {
   const [search, setSearch] = useState('');
   const searchId = useId();
   const list = useRef<HTMLOListElement>(null);

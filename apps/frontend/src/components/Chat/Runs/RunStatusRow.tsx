@@ -59,9 +59,9 @@ export function InspectRunButton({ runId }: Readonly<{ runId: string }>) {
   </>;
 }
 
-export function RunStatusRow({ run, pending, showInspect = !run.resultMessageId }: {
+export function RunStatusRow({ run, pending, showInspect = !run.resultMessageId }: Readonly<{
   run: RunDto; pending?: PendingConversationRun; showInspect?: boolean;
-}) {
+}>) {
   const [now, setNow] = useState(Date.now);
   const active = !terminal(run) && Number.isFinite(timestamp(run.createdAt));
 

@@ -1,0 +1,271 @@
+import { type GithubPublication, githubRepository } from '../../../modules/code/infrastructure/repository/GithubPublication.js';
+import { pushGithub } from '../../../modules/code/infrastructure/repository/GithubPush.js';
+import { taskBranch } from '../../../modules/code/infrastructure/repository/TaskBranch.js';
+import { fileWindow, type FileWindow, type FilePage } from '@gaia-framework/action-executor-core/checkout';
+import { DebugError, remoteBrowserFailure } from '@gaia-framework/action-executor-core/debug';
+import { folderRegistry } from './FolderRegistry.js';
+import { createHmac, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import {
+  CodeError,
+  requireCode,
+  type Grant,
+  type Task,
+  type Review,
+  type Check,
+} from '../../../modules/code/domain/Session.js';
+import type { LocalAgentToolService } from '../../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js';
+
+type Binding = Pick<
+  Task,
+  'id' | 'owner' | 'accessMode' | 'systemLease' | 'branch' | 'branchName' | 'baseBranch' | 'base' | 'expectedBase' | 'commitSha' | 'review' | 'lastTurn'
+>;
+
+function workspacePermission(op: string) {
+  if (['systemCommand', 'check', 'debug'].includes(op)) return 'shell';
+  if (['sync', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op)) return 'write';
+  return 'read';
+}
+
+export class LocalChannel<T extends Binding = Binding> {
+  constructor(
+    protected task: T,
+    private readonly local: NonNullable<Grant['local']>,
+    private readonly service: LocalAgentToolService,
+    private readonly authorize: () => void,
+  ) {}
+
+  protected async send<T>(
+    op: string,
+    args: unknown[] = [],
+    signal?: AbortSignal,
+    checkpoint?: string,
+    syncReview?: string,
+  ): Promise<T> {
+    const { deviceId, handle, revision, keyFile } = this.local,
+      t = this.task;
+    const nonce = randomUUID();
+    const body = JSON.stringify({
+      registeredFolder: this.local.registeredFolder,
+      handle,
+      revision,
+      op,
+      args,
+      task: {
+        id: t.id,
+        owner: t.owner,
+        accessMode: t.accessMode,
+        systemLease: t.systemLease,
+        branch: t.branchName ?? t.branch,
+        branchName: t.branchName,
+        baseBranch: t.baseBranch ?? (op === 'clone' && t.branchName ? t.branch : undefined),
+        base: t.base,
+        expectedBase: t.expectedBase,
+        commitSha: t.commitSha,
+        review: syncReview ?? t.review?.revision,
+        start: t.lastTurn?.start,
+        end: t.lastTurn?.end,
+        checkpoint,
+      },
+      nonce,
+      expires: Date.now() + 60000,
+    });
+    this.authorize();
+    try {
+      const binding = this.local.registeredFolder
+        ? folderRegistry(this.service)?.binding(t.owner, this.local)
+        : undefined;
+      const key = this.local.registeredFolder ? binding?.key : await readFile(keyFile!);
+      requireCode(key?.length === 32);
+      const mac = createHmac('sha256', key).update(body).digest('hex');
+      const timeout = ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
+      const response = await this.service.invoke<{ accepted: boolean; result: T; browserFailure?: unknown }>(
+        t.owner,
+        {
+          action: 'local_agent_code_workspace',
+          payload: { body, mac },
+          requiredPermission: workspacePermission(op),
+          ...(binding ? { sessionId: binding.sessionId } : { deviceId }),
+          // Signed requests must still be accepted within one minute. Materializing
+          // and checking a large worktree can take longer after admission.
+          timeoutMs: ['check', 'commit'].includes(op) ? 420000 : timeout,
+          signal,
+          idempotencyKey: nonce,
+        },
+      );
+      this.authorize();
+      if (op === 'debug' && response?.accepted === false) {
+        const failure = remoteBrowserFailure(response.browserFailure);
+        if (failure) throw failure;
+      }
+      requireCode(
+        response?.accepted === true,
+        'Local Agent declined the operation. Check the grant and working tree.',
+        409,
+      );
+      return response.result;
+    } catch (err) {
+      if (err instanceof CodeError || err instanceof DebugError) throw err;
+      throw new CodeError(503, 'Local Agent unavailable. Reconnect it and verify the checkout.');
+    }
+  }
+
+  branches() {
+    return this.send<{ branches: string[]; truncated: boolean }>('branches');
+  }
+
+  inspect() {
+    return this.send<{ base: string; changed: number; paths: string[]; check: boolean }>('inspect');
+  }
+}
+
+export class LocalRepository extends LocalChannel<Task> {
+  private observed?: string;
+
+  constructor(task: Task, local: NonNullable<Grant['local']>, service: LocalAgentToolService,
+              authorize: () => void,
+              private readonly publication?: { grant: Grant; publisher: () => GithubPublication }) {
+    super(task, local, service, authorize);
+  }
+
+  debug(key: string, input: Record<string, unknown>) {
+    return this.send('debug', [key, input]);
+  }
+
+  location() {
+    return this.send<{ directory: string }>('location');
+  }
+
+  async nameBranch(branch: string) {
+    requireCode(await this.send('nameBranch', [branch]) === branch, 'Branch name not confirmed.', 409);
+  }
+
+  async clone(signal?: AbortSignal) {
+    const branch = taskBranch(this.task, this.task.branch);
+    const github = this.publication && githubRepository(this.publication.grant);
+    const data = await this.send<{ base: string; branch: string; systemLease?: string; exportAllowed?: boolean }>(
+      'clone', github ? [github] : [], signal,
+    );
+    requireCode(data.branch === branch && /^[a-f0-9]{40,64}$/.test(data.base));
+    if (this.task.accessMode === 'full') {
+      requireCode(data.systemLease && /^[a-f0-9-]{36}$/.test(data.systemLease), 'Approve full access on the computer.', 403);
+      this.task.systemLease = data.systemLease;
+    }
+    this.task.base = data.base;
+    this.task.branch = data.branch;
+    if (this.publication && data.exportAllowed === true) {
+      const { grant } = this.publication;
+      this.task.github = true;
+      this.task.destination = 'github.com/' + github + ' / ' + data.branch + ' → ' + grant.branch;
+    }
+  }
+
+  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>) {
+    const task = this.task;
+    requireCode(!task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
+    const current = await this.tree();
+    if (task.commitSha) requireCode(task.commitRevision === current, 'Commit workspace edits first.', 409);
+    await verify();
+    const result = await this.send<{ status: string; base: string; source: string; head: string; revision: string; conflicts: string[] }>(
+      'sync', [{ operation, expectedBase: input.expectedBase, apply: input.apply === true, resolutions: input.resolutions }],
+      undefined, undefined, current);
+    if (result.status === 'applied') {
+      requireCode(input.apply === true && result.base === input.expectedBase &&
+        [result.base, result.head, result.revision].every(id => /^[a-f0-9]{40,64}$/.test(id)), 'Invalid synchronization result.', 409);
+      task.base = result.base;
+      task.commitSha = result.head === result.base ? undefined : result.head;
+      task.commitRevision = task.commitSha ? result.revision : undefined;
+      task.lastTurn = undefined;
+    }
+    return result;
+  }
+
+  async systemCommand(command: string, signal: AbortSignal) {
+    requireCode(this.task.accessMode === 'full' && this.task.systemLease, 'Full access unavailable.', 403);
+    return this.send<{ output: string; exitCode: number }>('systemCommand', [command], signal);
+  }
+
+  async page(input: FileWindow) {
+    const result = await this.send<FilePage | Parameters<typeof fileWindow>[0]>('entries', [input]);
+    return Array.isArray(result) ? fileWindow(result, input) : result;
+  }
+
+  entries() {
+    return this.send<{ path: string; mode: string; hash: string }[]>('entries');
+  }
+
+  file(path: string, signal?: AbortSignal) {
+    return this.send<{ path: string; content: string; revision: string }>('file', [path], signal);
+  }
+
+  edit(path: string, content: string, revision: string, remove = false) {
+    return this.send<void>('edit', [path, content, revision, remove]);
+  }
+
+  async tree() {
+    this.observed = await this.send<string>('tree');
+    return this.observed;
+  }
+
+  async check(signal: AbortSignal) {
+    return this.send<Check>('check', [this.observed ?? (await this.tree())], signal);
+  }
+
+  async review(checks: Check[] = []) {
+    const result = await this.send<Review>('review');
+    if (checks.length)
+      requireCode(result.revision === this.observed, 'Files changed during checks. Run again.', 409);
+    return { ...result, checks };
+  }
+
+  async scoped(scope: string) {
+    requireCode(this.task.review, 'Review unavailable', 409);
+    if (scope === 'branch') return this.task.review;
+    requireCode(['committed', 'uncommitted', 'unstaged', 'staged', 'last'].includes(scope));
+    return this.send<Review>(scope);
+  }
+
+  async stage(path: string, remove: boolean, selection?: string) {
+    this.task.staged =
+      selection === undefined
+        ? await this.send<string>('stage', [path, remove])
+        : await this.send<string>('stageHunk', [path, remove, selection]);
+  }
+
+  async previewRestore(checkpoint: string) {
+    requireCode(this.task.checkpoints.includes(checkpoint));
+    return this.send<Review>('preview', [], undefined, checkpoint);
+  }
+
+  async verifyRetainedReview() {
+    await this.send<boolean>('verify');
+    if (this.task.pendingPublication || this.task.interruptedGithubHead) {
+      requireCode(this.publication, 'Verify GitHub access before continuing', 409);
+      await this.publication.publisher().reconcile();
+    }
+  }
+
+  async commit(message: string) {
+    const sha = await this.send<string>('commit', [message]);
+    requireCode(/^[a-f0-9]{40,64}$/.test(sha));
+    this.task.commitSha = sha;
+    this.task.commitRevision = this.task.review!.revision;
+    this.task.staged = undefined;
+  }
+
+  execute(): Promise<never> {
+    return Promise.reject(new CodeError(403, 'Use the approved local check.'));
+  }
+
+  async push(confirm?: () => Promise<void>) {
+    requireCode(this.publication && this.task.github, 'Local publication is disabled.', 403);
+    const { grant, publisher } = this.publication;
+    const pack = await this.send<string>('publicationPack', [githubRepository(grant)]);
+    requireCode(typeof pack === 'string' && pack.length <= 5592408, 'Invalid local export', 409);
+    await pushGithub(this.task, publisher(), { baseBranch: grant.branch, pack }, confirm);
+  }
+
+  restore(): Promise<never> {
+    return Promise.reject(new CodeError(403, 'Restore is unavailable on local worktrees.'));
+  }
+}

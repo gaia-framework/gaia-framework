@@ -13,7 +13,7 @@ import { RunDirection } from './RunDirection';
 import { ReviewCompanionRun, RunConsent, RunDock } from './RunDock';
 import { RunPanel } from './RunPanel';
 
-export function RunCompanionShell({ children }: { children: ReactNode }) {
+export function RunCompanionShell({ children }: Readonly<{ children: ReactNode }>) {
   const userId = useContext(AuthContext)?.currentUser?.id;
   const settings = useContext(SettingsContext)?.settings;
   const pending = useContext(RunActivityContext)?.pendingRuns;

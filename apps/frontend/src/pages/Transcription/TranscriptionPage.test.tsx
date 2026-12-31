@@ -104,7 +104,7 @@ describe('transcription page controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
     await screen.findByText('[0.00–1.00s] Speaker A: Hello');
     expect(screen.queryByText('HeHello')).not.toBeInTheDocument();
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
   it('shows a conservative input hint and stops the meter when capture stops', () => {
     mocks.liveStatus = 'Listening'; mocks.liveActive = true; mocks.elapsed = 6;
@@ -240,7 +240,7 @@ describe('transcription page controls', () => {
     expect(screen.queryByLabelText('Include word timestamps')).not.toBeInTheDocument();
     expect(screen.queryByText('Times are in seconds from the start of the recording.')).not.toBeInTheDocument();
     expect(mocks.transcribe).toHaveBeenCalledWith(file, expect.objectContaining({ model: 'openai/gpt-transcribe', keywords: ['robot', 'books'], languages: ['en', 'fr'] }));
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
   it('consumes streamed partials and replaces them with the final result', async () => {
     mocks.streamTranscription.mockImplementation(async function* () {

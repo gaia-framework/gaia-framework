@@ -1,0 +1,10 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputName>GaiaLocalAgent-preview-x64</OutputName>
+    <AgentDirectory>$(MSBuildThisFileDirectory)..\..\dist\sea</AgentDirectory>
+    <TrayDirectory>$(MSBuildThisFileDirectory)..\..\tray\windows\bin\Release\net10.0-windows\win-x64\publish</TrayDirectory>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.2.0</ProductVersion>
+    <DefineConstants>AgentDirectory=$(AgentDirectory);TrayDirectory=$(TrayDirectory);ProductVersion=$(ProductVersion)</DefineConstants>
+  </PropertyGroup>
+</Project>

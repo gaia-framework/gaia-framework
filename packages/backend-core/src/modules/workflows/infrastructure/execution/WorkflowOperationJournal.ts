@@ -122,7 +122,7 @@ export class WorkflowOperationJournal {
 
   async claim(row: OperationRow): Promise<boolean> {
     if (row.status !== 'approved' && row.status !== 'ready') return false;
-    return this.db.transaction(async (trx) => {
+    return await this.db.transaction(async (trx) => {
       if (!(await this.lockActiveExecution(trx, row))) return false;
       return (
         (await trx<OperationRow>('workflow_effect_operations')

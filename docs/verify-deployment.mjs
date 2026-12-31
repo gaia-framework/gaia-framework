@@ -12,6 +12,11 @@ async function get(path) {
 const pages = [
   ['/docs/category/getting-started', 'Getting Started'],
   ['/docs/intro/', 'GAIA Framework'],
+  ['/docs/using-gaia/gaia-code/', 'GAIA Code'],
+  ['/docs/using-gaia/gaia-code-chrome/', 'Connect Chrome'],
+  ['/docs/using-gaia/gaia-code-server/', 'Configure a GAIA Code server'],
+  ['/docs/using-gaia/gaia-code-workspace/', 'Workspace operations'],
+  ['/docs/using-gaia/gaia-code-speech/', 'GAIA Code speech and voice delegation'],
   ['/api-reference/', 'GAIA HTTP API reference'],
 ];
 await Promise.all(pages.map(async ([path, expected]) => {
@@ -31,6 +36,8 @@ if (process.env.GITHUB_SHA) assert.equal(manifest.revision, process.env.GITHUB_S
 const services = [
   'openapi',
   'voice-media-worker',
+  'code-tasks',
+  'code-worker',
   'worker-health',
   'cold-recovery-authority',
   'cold-recovery-blob',

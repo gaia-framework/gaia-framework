@@ -185,6 +185,54 @@ describeRedis("BullMQ workers with actual Redis", function () {
     sinon.assert.calledWith(metrics.setGauge, "run_worker_processes", 0);
   });
 
+  it("retains one decision while the job requesting approval still holds the Run lease", async () => {
+    const interactive = createQueue<{ payload: StartRunInput; approvalRequestId?: string }>("interactive");
+    const recovery = createQueue<{ payload: StartRunInput }>("recovery");
+    const orchestrator = new BullMQRunOrchestrator(config, logger, metrics,
+      new ConfigDrivenRunSchedulingPolicy(config), { interactive, recovery });
+    const input: StartRunInput = {
+      runId: randomUUID(), userId: "owner", conversationId: "conversation", triggerMessageId: "message",
+      model: "simulated", instructions: "", trimmedMessageHistory: [],
+    };
+    const decision = { approvalRequestId: randomUUID(), dispatchClass: 'interactive' as const };
+    const observer = observe(interactive);
+    await observer.waitUntilReady();
+    let release!: () => void;
+    const parking = new Promise<void>(resolve => { release = resolve; });
+    let started!: () => void;
+    const parked = new Promise<void>(resolve => { started = resolve; });
+    const startRun = sandbox.stub().resolves();
+    startRun.onFirstCall().callsFake(() => { started(); return parking; });
+    const worker = startRunWorker({ startRun, cancelRun: sandbox.stub() },
+      new InMemoryRunProcessingLeaseService(config, logger), connect(), logger, metrics,
+      "approval-worker", "interactive", interactive.name, `bull:{${namespace}}`, 2, () => true);
+    workers.push(worker);
+
+    try {
+      await orchestrator.dispatchRun(input);
+      await parked;
+      const resume = await orchestrator.dispatchRun(input, decision);
+      const job = await interactive.getJob(`${input.runId}-approval-${decision.approvalRequestId}`);
+      if (!job) throw new Error('Missing decision delivery');
+      const deadline = Date.now() + 5_000;
+      let state = await job.getState();
+      while (state !== 'delayed' && Date.now() < deadline) {
+        await delay(20);
+        state = await job.getState();
+      }
+      expect(state).to.equal('delayed');
+      expect((await orchestrator.dispatchRun(input, decision)).executionId).to.equal(resume.executionId);
+      sinon.assert.calledOnce(startRun);
+      release();
+      await job.waitUntilFinished(observer, 5_000);
+      sinon.assert.calledTwice(startRun);
+      expect(startRun.secondCall.args[0].executionControl.approvalRequestId).to.equal(decision.approvalRequestId);
+      expect(await interactive.getFailedCount()).to.equal(0);
+    } finally {
+      release();
+    }
+  });
+
   it("preserves pause/resume, retry/backoff and retained failure state", async () => {
     const queue = createQueue<{ shouldFail: boolean }>("retry");
     const observer = observe(queue);

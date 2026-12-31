@@ -39,7 +39,7 @@ export async function commandExists(command: string, platform = process.platform
 }
 
 export function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 export function windowsPowerShellCommand(script: string): string {

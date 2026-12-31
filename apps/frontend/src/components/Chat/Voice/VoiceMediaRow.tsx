@@ -38,7 +38,7 @@ export function VoiceAudioButtons({ live, ready, compact }: Pick<Props, 'compact
   </>;
 }
 
-export function VoiceMediaRow({ live, ready, compact, children }: Props) {
+export function VoiceMediaRow({ live, ready, compact, children }: Readonly<Props>) {
   return <div className="voice-call-inline-controls voice-call-media-controls">
     <VoiceAudioButtons live={live} ready={ready} compact={compact} />
     {live.sessionId && <VoiceCompanion key={live.sessionId} ready={ready} decide={live.decideCompanion} presence={live.presence} />}

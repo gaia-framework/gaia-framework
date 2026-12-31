@@ -21,6 +21,8 @@ export interface MessageEvent extends BaseEvent {
 
 export interface ReasoningTextDoneEvent extends BaseEvent {
   contentItemId?: string;
+  /** Only set when the adapter received a completed Responses summary. */
+  summarySource?: "responses";
   text: string;
 }
 

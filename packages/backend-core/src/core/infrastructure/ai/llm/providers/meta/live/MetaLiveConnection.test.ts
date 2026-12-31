@@ -196,6 +196,54 @@ describe('Muse Realtime Voice worker', () => {
     assert.deepEqual(events.filter(event => event.type === 'archive_audio').map(e => e.pcm[0]), [1, 3, 3]);
   });
 
+  for (const failure of ['server_error', 'stream failure', 'lost socket']) {
+    it('reports one transport loss for an idle Muse ' + failure, () => {
+      const { socket, events, ready } = setup();
+      ready();
+      if (failure === 'server_error') socket.event('error', { error: { type: failure } });
+      socket.emit('close', failure === 'lost socket' ? 1006 : 1011, Buffer.from('Cosmos Frontend stream failed'));
+
+      const errors = events.filter(event => event.type === 'error');
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].transportLost, true);
+      assert.equal(events.filter(event => event.type === 'closed').length, 1);
+      assert.equal(clock.countTimers(), 0);
+    });
+  }
+
+  for (const state of ['startup', 'hosted', 'speech', 'delegation', 'response', 'playback']) {
+    it('does not replace a Muse call during ' + state, () => {
+      const { socket, events, ready } = setup(state === 'hosted');
+      if (state !== 'startup') ready();
+      if (state === 'speech') socket.event('input_audio_buffer.speech_started', { item_id: 'user' });
+      if (state === 'delegation') socket.event('conversation.delegation.created', { delegation_id: 'task' });
+      if (state === 'response' || state === 'playback') socket.event('response.created');
+      if (state === 'playback') {
+        socket.event('response.output_audio.delta', { delta: Buffer.alloc(1920, 1).toString('base64') });
+        socket.event('response.done', { response: { status: 'completed' } });
+      }
+
+      socket.event('error', { error: { type: 'server_error' } });
+      const failure = events.find(event => event.type === 'error');
+      assert.ok(failure?.fatal);
+      assert.equal(failure.transportLost, undefined);
+    });
+  }
+
+  it('keeps policy, quota and unknown failures terminal even between turns', () => {
+    for (const reason of ['rate_limit_error', 'invalid_request_error', 'other', 1008, 1011]) {
+      const { socket, events, ready } = setup();
+      ready();
+      if (typeof reason === 'number') socket.emit('close', reason, Buffer.from('private'));
+      else socket.event('error', { error: { type: reason } });
+
+      const failure = events.find(event => event.type === 'error');
+      assert.ok(failure?.fatal);
+      assert.equal(failure.transportLost, undefined);
+      assert.ok(!JSON.stringify(events).includes('private'));
+    }
+  });
+
   it('does not accept an unrequested mode and redacts provider errors', () => {
     const { events, ready, session } = setup();
     session.delegation.type = 'RESPONSES';

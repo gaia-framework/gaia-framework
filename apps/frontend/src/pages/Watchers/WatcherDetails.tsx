@@ -43,7 +43,7 @@ export default function WatcherDetails({ watcher, checkId, onShowRecent, onClose
   );
 }
 
-function WatcherFacts({ watcher }: { watcher: Watcher }) {
+function WatcherFacts({ watcher }: Readonly<{ watcher: Watcher }>) {
   return (
     <dl className="watcher-facts">
       <dt>Source</dt><dd>{describeSource(watcher)}</dd>
@@ -67,11 +67,11 @@ function WatcherFacts({ watcher }: { watcher: Watcher }) {
   );
 }
 
-function WatcherChecks({ watcher, checkId, onShowRecent }: {
+function WatcherChecks({ watcher, checkId, onShowRecent }: Readonly<{
   watcher: Watcher;
   checkId: string | null;
   onShowRecent: () => void;
-}) {
+}>) {
   const { watchersService } = useServices();
   const read = useCallback(async (signal: AbortSignal) => {
     if (checkId) return [await loadWatcherCheck(watchersService, watcher.id, checkId, signal)];

@@ -3,6 +3,7 @@ import { DEFAULT_AUDIO_UPLOAD_BYTES, videoUploadLimit } from '../../../domain/mo
 import { createHash } from "node:crypto";
 import { inject, injectable, optional } from "inversify";
 import type { ConfigService } from "@gaia-framework/config";
+import { contentMediaPath, safeMediaSegment } from "../../../domain/services/media/ContentMediaPath.js";
 import { ContentMediaStorageError } from "../../../domain/errors/ContentMediaStorageError.js";
 import { InvalidMediaFormatError } from "../../../domain/errors/InvalidMediaFormatError.js";
 import type { Media, MediaOrigin, MediaType } from "../../../domain/models/media/Media.js";
@@ -43,6 +44,12 @@ type StructuredTransformResult = JsonObject | typeof OMIT_STRUCTURED_VALUE | und
 interface ParsedDataUrl {
   mimeType: string;
   base64: string;
+}
+
+function base64Padding(value: string) {
+  if (value.endsWith("==")) return 2;
+  if (value.endsWith("=")) return 1;
+  return 0;
 }
 
 @injectable()
@@ -202,7 +209,7 @@ export class DefaultContentMediaService implements ContentMediaService {
           ? await this.mediaRepository.findById(mediaId)
           : await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-        if (!media || media.status !== "ready" || media.type !== candidate.type) {
+        if (media?.status !== "ready" || media.type !== candidate.type) {
           return OMIT_STRUCTURED_VALUE;
         }
 
@@ -366,11 +373,11 @@ export class DefaultContentMediaService implements ContentMediaService {
       ...item,
       displayArguments: await this.storeDisplayMedia(item.displayArguments, {
         ...context,
-        scope: `${context.scope}/tool-${this.safeSegment(item.toolInvocationId)}/arguments`,
+        scope: `${context.scope}/tool-${safeMediaSegment(item.toolInvocationId)}/arguments`,
       }),
       displayResult: await this.storeDisplayMedia(item.displayResult, {
         ...context,
-        scope: `${context.scope}/tool-${this.safeSegment(item.toolInvocationId)}/result`,
+        scope: `${context.scope}/tool-${safeMediaSegment(item.toolInvocationId)}/result`,
       }),
     };
   }
@@ -402,7 +409,7 @@ export class DefaultContentMediaService implements ContentMediaService {
         buffer,
         contentHash,
         extension: format.extension,
-        path: this.buildPath(context),
+        path: contentMediaPath(context),
         fileName: `${index}-${contentHash}`,
         contentDisposition: type === "document"
           ? `attachment; filename="gaia-document.${format.extension}"`
@@ -453,7 +460,7 @@ export class DefaultContentMediaService implements ContentMediaService {
 
         const media = mediaById.get(item.mediaId);
 
-        if (!media || media.status !== "ready" || media.type !== item.type) {
+        if (media?.status !== "ready" || media.type !== item.type) {
           throw new ContentMediaStorageError("Stored media is unavailable");
         }
         if (purpose === 'model_input' && media.type === 'image' && (media.mimeType === 'image/gif' || media.metadata?.kind === 'image_edit_mask'))
@@ -553,7 +560,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   private async requireOwnedMedia(mediaId: string, userId: string, type: MediaType): Promise<Media> {
     const media = await this.mediaRepository.findByIdForUser(mediaId, userId);
 
-    if (!media || media.status !== "ready" || media.type !== type) {
+    if (media?.status !== "ready" || media.type !== type) {
       throw new ContentMediaStorageError("Media is unavailable or not owned by the current user");
     }
 
@@ -610,21 +617,6 @@ export class DefaultContentMediaService implements ContentMediaService {
       return context.listed;
 
     return this.resolveOrigin(context) !== "tool_output" && this.resolveOrigin(context) !== "realtime_audio";
-  }
-
-  private buildPath(context: ContentMediaContext): string {
-    const segments = ["users", this.safeSegment(context.userId)];
-
-    if (context.conversationId)
-      segments.push("conversations", this.safeSegment(context.conversationId));
-    if (context.runId)
-      segments.push("runs", this.safeSegment(context.runId));
-    if (context.messageId)
-      segments.push("messages", this.safeSegment(context.messageId));
-
-    segments.push(this.safeSegment(context.scope));
-
-    return segments.join("/");
   }
 
   private async readBinaryMedia(
@@ -709,7 +701,7 @@ export class DefaultContentMediaService implements ContentMediaService {
   }
 
   private decodeBase64(value: string): Buffer {
-    const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+    const padding = base64Padding(value);
 
     // A repeated four-character capture can exhaust V8's regexp stack on
     // valid multi-megabyte images. Validate the alphabet and padding separately.
@@ -772,10 +764,6 @@ export class DefaultContentMediaService implements ContentMediaService {
 
   private stablePathIndex(path: string): number {
     return Number.parseInt(createHash("sha256").update(path).digest("hex").slice(0, 8), 16);
-  }
-
-  private safeSegment(value: string): string {
-    return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 160) || "unknown";
   }
 
   private defaultMimeType(type: MediaType): string {

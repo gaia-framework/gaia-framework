@@ -150,8 +150,8 @@ async function phase(recording: boolean): Promise<PhaseMeasurements> {
         },
         async recordings() {
             return [...metadata.values()];
-        }, async wasDeleted() {
-            return false;
+        }, wasDeleted() {
+            return Promise.resolve(false);
         } });
     const media = fixturePort<ContentMediaService>({ async storeBinaryMedia(input) {
             const bytes = Buffer.from(input.data);

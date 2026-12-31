@@ -24,11 +24,7 @@ import 'prismjs/components/prism-jsdoc'
 
 import type { ComponentPropsWithoutRef } from 'react';
 
-interface CodeBlockProps extends ComponentPropsWithoutRef<'code'> {
-  node?: any;
-}
-
-const CodeBlock: React.FC<CodeBlockProps> = ({ className, children }) => {
+const CodeBlock: React.FC<ComponentPropsWithoutRef<'code'>> = ({ className, children }) => {
   const isInline = !className;
   const match = /language-(\w+)/.exec(className || '');
   const language = match ? match[1] : '';

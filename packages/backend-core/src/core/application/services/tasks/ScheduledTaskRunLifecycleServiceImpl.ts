@@ -30,7 +30,7 @@ export class ScheduledTaskRunLifecycleServiceImpl implements ScheduledTaskRunLif
 
   async handleRunCompleted(runId: string, resultMessageId: string): Promise<void> {
     const run = await this.runRepository.getById(runId);
-    if (!run || run.origin !== "schedule" || !run.taskDefinitionId || !run.taskExecutionId) {
+    if (run?.origin !== "schedule" || !run.taskDefinitionId || !run.taskExecutionId) {
       return;
     }
 
@@ -130,7 +130,7 @@ export class ScheduledTaskRunLifecycleServiceImpl implements ScheduledTaskRunLif
     errorMessage: string,
   ): Promise<void> {
     const run = await this.runRepository.getById(runId);
-    if (!run || run.origin !== "schedule" || !run.taskDefinitionId || !run.taskExecutionId) {
+    if (run?.origin !== "schedule" || !run.taskDefinitionId || !run.taskExecutionId) {
       return;
     }
 

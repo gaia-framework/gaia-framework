@@ -1,6 +1,7 @@
 import type { ChatContentItem } from '../types';
 import type { ToolInfo } from '@gaia-framework/browser-sdk';
 import { collectToolResultMedia } from './toolResultMedia';
+import { isCodeChatTool } from './codeChatTools';
 
 export function isDeskPreparation(name?: string) {
   return name === 'prepare_desk_item' || name === 'prepare_desk_mail' || name === 'prepare_desk_action';
@@ -33,10 +34,14 @@ export function isPresentationName(name: string): boolean {
   return trimmed === interactiveFunction || trimmed === interactiveTool;
 }
 
-/** Presentation is a per-chat preference, never a bulk tool selection. */
+export function isPersonalChatTool(name: string) {
+  return isPresentationName(name) || isCodeChatTool(name.trim());
+}
+
+/** These preferences belong to personal chat, outside bulk tool selections. */
 export function regularTools(tools: readonly ToolInfo[]): ToolInfo[] {
-  return tools.filter(tool => !isPresentationName(tool.id))
-    .map(tool => ({ ...tool, functions: tool.functions.filter(fn => !isPresentationName(fn.name)) }))
+  return tools.filter(tool => !isPersonalChatTool(tool.id))
+    .map(tool => ({ ...tool, functions: tool.functions.filter(fn => !isPersonalChatTool(fn.name)) }))
     .filter(tool => tool.functions.length > 0);
 }
 
@@ -75,6 +80,7 @@ export function retainToolContent(item: ChatContentItem, showDetails = true): bo
     item.type !== 'tool_invocation' ||
     isWorkspaceStart(item) ||
     isDeskPreparation(item.functionName) ||
+    item.functionName === 'prepare_code_task' ||
     isInteractiveAnswer(item) ||
     item.functionName === 'generate_image' ||
     item.functionName === 'edit_image' ||

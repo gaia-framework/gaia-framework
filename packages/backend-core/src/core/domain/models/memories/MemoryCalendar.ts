@@ -18,11 +18,11 @@ const month =
   months.map((m) => m.slice(0, 3) + "(?:" + m.slice(3) + ")?").join("|") +
   ")";
 const date =
-  "(?:\\d{4}-\\d{2}-\\d{2}|" +
+  String.raw`(?:\d{4}-\d{2}-\d{2}|` +
   month +
-  "\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+" +
+  String.raw`\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+` +
   month +
-  "\\s+\\d{4})";
+  String.raw`\s+\d{4})`;
 export function calendarDay(s: string): string | undefined {
   let iso = s;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
@@ -53,20 +53,20 @@ export interface CalendarEvidence {
   wording: string;
 }
 const range = new RegExp(
-  "\\b(?:from|between)\\s+(" +
+  String.raw`\b(?:from|between)\s+(` +
     date +
-    ")\\s+(until|through|to|and)\\s+(" +
+    String.raw`)\s+(until|through|to|and)\s+(` +
     date +
-    ")\\b",
+    String.raw`)\b`,
   "i",
 );
 const single = new RegExp(
-  "\\b(on|since|as of|effective(?: from)?|starting(?: on)?)\\s+(" +
+  String.raw`\b(on|since|as of|effective(?: from)?|starting(?: on)?)\s+(` +
     date +
-    ")\\b",
+    String.raw`)\b`,
   "i",
 );
-const dateTokens = new RegExp("\\b" + date + "\\b", "gi");
+const dateTokens = new RegExp(String.raw`\b` + date + String.raw`\b`, "gi");
 export function calendarEvidence(
   quote: string,
   observedAt: number,

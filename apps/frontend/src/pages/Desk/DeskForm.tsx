@@ -239,15 +239,15 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
   value: DeskInput; items: DeskItem[]; accounts: Account[]; contacts: DeskEntry[]; pending: boolean; accountsReady?: boolean;
   submit: (value: DeskInput) => void; cancel: () => void;
 }>) {
-  const [input, set] = useState(value);
+  const [input, setInput] = useState(value);
   const [extras, setExtras] = useState(value.otherEmails?.join(', ') ?? '');
   const [directory, setDirectory] = useState('');
   const addressBook = accounts.find((account, index) => String(index) === directory && account.permissions.includes('contacts.read'));
   const linked = input.kind === 'contact' && !!input.recipientSources?.length;
   const cloudCopy = !!value.sourceDocumentId && value.provider !== 'local';
   const addresses = contacts.flatMap(addressChoices).filter(entry => !addressRestriction(entry));
-  const [selected, select] = useState<Selections>({});
-  const patch = (fields: Partial<DeskInput>) => set(current => ({ ...current, ...fields }));
+  const [selected, setSelected] = useState<Selections>({});
+  const patch = (fields: Partial<DeskInput>) => setInput(current => ({ ...current, ...fields }));
   const [recipients, setRecipients] = useState({
     to: value.to?.join(', ') ?? '', cc: value.cc?.join(', ') ?? '', bcc: value.bcc?.join(', ') ?? '',
   });
@@ -297,7 +297,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
     setRecipients({ ...recipients, [field]: list.join(', ') });
   };
   function selectSource(entry: DeskEntry) {
-    select(previous => ({ ...previous, [entry.id]: { title: entry.title, mailState: entry.mailState } }));
+    setSelected(previous => ({ ...previous, [entry.id]: { title: entry.title, mailState: entry.mailState } }));
     if (sourceKind) {
       const ids = input.ids ?? [];
       patch({ ids: ids.includes(entry.id) ? ids.filter(id => id !== entry.id) : [...ids, entry.id] });
@@ -345,8 +345,8 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       const remaining = splitAddresses(recipients.to).filter(email => !providerAddresses.has(addressKey(email)));
       setRecipients({ to: remaining.join(', '), cc: '', bcc: '' });
     }
-    select({});
-    set({
+    setSelected({});
+    setInput({
       kind, title: input.title, provider: next?.provider ?? 'local', providerAccountId: next?.id,
       body: input.body, email: input.email, phone: input.phone,
       sourceDocumentId: input.sourceDocumentId,
@@ -370,7 +370,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       : 'Saving a draft won’t send an email.'}</p>}
     {mail && <LinkedRecipients selection={selection} contacts={contacts} />}
     <fieldset disabled={pending}>
-      <label>Account
+      <label>{"Account"}
         <select title={account?.label} disabled={linked || (kind === 'contact' && !!value.resourceId) || !!input.replySubject}
           value={account ? accounts.indexOf(account) : missingAccount ? -2 : -1} onChange={e => chooseAccount(e.target.value)}>
           {missingAccount && <option value={-2} disabled>Choose an account</option>}
@@ -387,7 +387,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
       {createFile && account?.provider === 'microsoft' && !needsFolder && !input.destinationId && <p>
         OneDrive will use the GAIA app folder. {canPickFolder(account) && 'Choose a private destination below if that folder is shared.'}
       </p>}
-      {kind === 'organize' && <label>Action
+      {kind === 'organize' && <label>{"Action"}
         <select required value={input.action ?? ''} onChange={e => patch({ action: e.target.value as DeskInput['action'], destinationId: undefined })}>
           <option value="" disabled>Choose an action</option>
           <option value="read">Mark as read</option><option value="unread">Mark as unread</option>
@@ -401,7 +401,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           ? 'Update a contact (optional)' : 'Select source'}
           account={account} source={kind === 'contact' ? 'contacts' : file || kind === 'compare' ? 'files' : 'mail'}
           restriction={sourceRestriction}
-          onResults={kind === 'organize' ? entries => select(previous => refreshSelections(previous, input.ids ?? [], entries)) : undefined}
+          onResults={kind === 'organize' ? entries => setSelected(previous => refreshSelections(previous, input.ids ?? [], entries)) : undefined}
           select={selectSource} filter={sourceFilter} selected={input.ids ?? (input.resourceId ? [input.resourceId] : [])} />}
       {kind === 'compare' && provider === 'local' && <div className="desk-results">
         <p>Select two private documents. Only their saved text will be compared.</p>
@@ -446,7 +446,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           <details className="desk-source">
             <summary>Link a nickname to an address book</summary>
             <p>GAIA checks that address again before using it. The nickname stays private.</p>
-            <label>Address book
+            <label>{"Address book"}
               <select title={addressBook?.label} value={directory} onChange={event => setDirectory(event.target.value)}>
                 <option value="">Choose an account</option>
                 {accounts.map((row, index) => row.permissions.includes('contacts.read') &&
@@ -480,7 +480,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
         {provider === 'local' && <label>{linked ? 'Nickname' : 'Nickname (optional)'}<input required={linked} value={input.alias ?? ''} onChange={e => patch({ alias: e.target.value || undefined })} /></label>}
       </>}
       {mail && <>
-        {!outlookReply && addresses.length > 0 && <label>Choose a saved contact
+        {!outlookReply && addresses.length > 0 && <label>{"Choose a saved contact"}
           <select value="" onChange={e => addRecipient(addresses[Number(e.target.value)])}>
             <option value="" disabled>Add a recipient</option>
             {addresses.map((c, index) => c.email && <option key={JSON.stringify([c.id, c.email])} value={index}>{c.title} · {c.email}</option>)}
@@ -493,7 +493,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           <EmailField limit={25} readOnly={outlookReply} required={field === 'to' && kind === 'send'}
             value={recipients[field]} onChange={e => setRecipients({ ...recipients, [field]: e.target.value })} />
         </label>)}
-        <label>Attachment
+        <label>{"Attachment"}
           <select value={input.attachmentId ?? ''} onChange={e => patch({ attachmentId: e.target.value || undefined })}>
             <option value="">No attachment</option>
             {missingAttachment && <option value={input.attachmentId} disabled>Attachment unavailable · remove or replace it</option>}
@@ -503,7 +503,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
           </select>
         </label>
       </>}
-      {kind === 'document' && <label>File format
+      {kind === 'document' && <label>{"File format"}
         <select disabled={cloudCopy} value={input.format ?? 'text'} onChange={e => patch({ format: e.target.value as DeskInput['format'] })}>
           <option value="text">Plain text</option><option value="markdown">Markdown</option>
           <option value="docx">Word document</option>
@@ -528,7 +528,7 @@ export default function DeskForm({ value, items, accounts, contacts, pending, su
         <SearchPicker key={'target' + account.provider + account.id} label="Destination" account={account}
           source={kind === 'organize' ? 'destinations' : 'files'} filter={entry => ['folder', 'label'].includes(entry.kind ?? '')}
           selected={input.destinationId ? [input.destinationId] : []}
-          select={entry => { patch({ destinationId: entry.id }); select({ ...selected, [entry.id]: { title: entry.title } }); }} />}
+          select={entry => { patch({ destinationId: entry.id }); setSelected({ ...selected, [entry.id]: { title: entry.title } }); }} />}
       {input.destinationId && <div className="desk-selection">
         <span>Destination · {selected[input.destinationId]?.title ?? input.destinationId}</span>
         <button type="button" onClick={() => patch({ destinationId: undefined })}>Clear destination</button>

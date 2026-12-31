@@ -60,14 +60,14 @@ export default function InsightSettings({
   const [baseline] = useState(() =>
     initial.revision || !zoneKey(deviceZone()) ? initial : { ...initial, timeZone: deviceZone() },
   );
-  const [draft, set] = useState(baseline);
+  const [draft, setDraft] = useState(baseline);
   const changed = JSON.stringify(draft) !== JSON.stringify(baseline);
   const conflict = changed && baseline.revision !== initial.revision;
   const sourceCount = automaticSources(draft.sources, sources).length;
   const disabling = baseline.enabled && !draft.enabled;
   const zoneError = !zoneKey(draft.timeZone) && (!initial.enabled || draft.timeZone !== initial.timeZone);
   function discard() {
-    set(baseline);
+    setDraft(baseline);
     onEdit();
   }
   const patch = (input: Partial<InsightPreferences>) => {
@@ -79,7 +79,7 @@ export default function InsightSettings({
     if (!next.personalize || !next.sources.includes('identity')) next.reflectOnFeedback = false;
     if (next.reliability) next.reliability = constrained(next, next.reliability);
     onEdit(JSON.stringify(next) === JSON.stringify(baseline) ? undefined : baseline.revision);
-    set(next);
+    setDraft(next);
   };
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -340,7 +340,7 @@ export default function InsightSettings({
             />
             <div className="insight-choices insight-schedule">
               <label>
-                Alert level
+                {"Alert level"}
                 <select
                   disabled={!status.available}
                   value={draft.level}
@@ -353,7 +353,7 @@ export default function InsightSettings({
                 </select>
               </label>
               <label>
-                Daily limit
+                {"Daily limit"}
                 <input
                   type="number"
                   min="0"
@@ -377,7 +377,7 @@ export default function InsightSettings({
                 />
               </label>
               <label>
-                Quiet from
+                {"Quiet from"}
                 <input
                   type="time"
                   required
@@ -387,7 +387,7 @@ export default function InsightSettings({
                 />
               </label>
               <label>
-                Quiet until
+                {"Quiet until"}
                 <input
                   type="time"
                   required
@@ -454,7 +454,7 @@ function ModelLimit({
   return (
     <div className="insight-model-limit">
       <label>
-        Daily model requests
+        {"Daily model requests"}
         <input
           type="number"
           min="0"

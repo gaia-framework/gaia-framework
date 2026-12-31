@@ -12,6 +12,14 @@ import { SimilarEmbedding } from "../../../../../domain/models/embeddings/Simila
 import { EmbeddingFailure } from "../../../../../domain/models/embeddings/EmbeddingFailure.js";
 import { KnowledgeImportIdSchema, KnowledgeImportQuerySchema } from "../../requests/embeddings/KnowledgeImportRequestSchemas.js";
 
+function embeddingFailureStatus(error: EmbeddingFailure) {
+  if (error.code === "embedding_rejected" || error.code === "embedding_configuration_error") return 400;
+  if (error.code === "embedding_rate_limited") return 429;
+  if (error.code === "embedding_timeout") return 504;
+  if (error.code === "embedding_cancelled") return 408;
+  return 503;
+}
+
 @injectable()
 export class EmbeddingsController {
   constructor(
@@ -146,11 +154,7 @@ export class EmbeddingsController {
       res.status(500).json({ error: "Embedding operation failed.", code: "embedding_failed" });
       return;
     }
-    const status = error.code === "embedding_rejected" || error.code === "embedding_configuration_error" ? 400
-      : error.code === "embedding_rate_limited" ? 429
-      : error.code === "embedding_timeout" ? 504
-      : error.code === "embedding_cancelled" ? 408
-      : 503;
+    const status = embeddingFailureStatus(error);
     res.status(status).json({ error: error.message, code: error.code, retryable: error.retryable });
   }
 }

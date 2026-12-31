@@ -27,12 +27,12 @@ export class FoundryLocalLLMProvider extends BaseLLMProvider {
 
 
   constructor(
-    @inject(CoreTypes.LoggerService) private loggerService: LoggerService,
-    @inject(CoreTypes.FoundryLocalService) private foundryLocalService: FoundryLocalService,
-    @inject(CoreTypes.ChatCompletionService) private chatCompletionService: ChatCompletionService,
-    @inject(CoreTypes.ChatMessageTransformer) private messageTransformer: DefaultChatMessageTransformer,
-    @inject(CoreTypes.ChatCompletionMessageMapper) private messageMapper: ChatCompletionMessageMapper,
-    @inject(CoreTypes.ConfigService) private configService: ConfigService
+    @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
+    @inject(CoreTypes.FoundryLocalService) private readonly foundryLocalService: FoundryLocalService,
+    @inject(CoreTypes.ChatCompletionService) private readonly chatCompletionService: ChatCompletionService,
+    @inject(CoreTypes.ChatMessageTransformer) private readonly messageTransformer: DefaultChatMessageTransformer,
+    @inject(CoreTypes.ChatCompletionMessageMapper) private readonly messageMapper: ChatCompletionMessageMapper,
+    @inject(CoreTypes.ConfigService) private readonly configService: ConfigService
   ) {
     super();
   }

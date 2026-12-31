@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Chrome request · GAIA Code</title>
+    <link rel="stylesheet" href="options.css" />
+    <script src="approval.js" defer></script>
+  </head>
+  <body>
+    <main class="approval">
+      <header>
+        <svg
+          viewBox="0 0 24 24"
+          width="22"
+          height="22"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5" />
+        </svg>
+        GAIA Code
+      </header>
+      <h1 id="heading">Checking request…</h1>
+      <div id="page" hidden>
+        <bdi id="origin" dir="ltr"></bdi>
+        <bdi id="title" dir="auto"></bdi>
+      </div>
+      <output id="explanation"></output>
+      <fieldset id="choices" aria-labelledby="heading" hidden>
+        <button type="button" data-decision="once">Allow once</button>
+        <button type="button" data-decision="site">Allow for this site</button>
+        <button type="button" data-decision="all" aria-describedby="scope-note">Allow for all sites</button>
+        <button type="button" data-decision="deny">Decline</button>
+      </fieldset>
+      <p id="scope-note" hidden>
+        Allowing all sites includes future tab lists. Manage saved permissions in extension options.
+      </p>
+      <button id="dismiss" type="button" hidden>Close</button>
+    </main>
+  </body>
+</html>

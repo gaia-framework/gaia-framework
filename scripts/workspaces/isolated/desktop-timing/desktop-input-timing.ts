@@ -1073,7 +1073,7 @@ await runDesktopTiming(browser, trace, async (page, markClaimed) => {
       const selected = await page.$eval('[aria-label="Desktop frame rate"]', (el) =>
         Number((el as HTMLSelectElement).value),
       );
-      if (selected !== rate || !measuredRates || measuredRates.size !== 1 || !measuredRates.has(rate))
+      if (selected !== rate || measuredRates?.size !== 1 || !measuredRates.has(rate))
         throw new Error(
           `Frame rate changed during a ${rate} fps measurement: ${[...(measuredRates ?? [])].join(', ')}.`,
         );

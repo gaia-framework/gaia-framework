@@ -111,8 +111,12 @@ export function visibleWork(records: Map<string, Work>, pending: Map<string, Pen
     if (current) chat = work;
     else items.push(work);
   }
-  const priority = (work: Work) => work.phase === 'approval' ? 0
-    : work.phase === 'waiting_for_budget' || work.phase === 'waiting_for_recovery' ? 1 : work.ended ? 2 : 3;
+  const priority = (work: Work) => {
+    if (work.phase === 'approval') return 0;
+    if (work.phase === 'waiting_for_budget' || work.phase === 'waiting_for_recovery') return 1;
+    if (work.ended) return 2;
+    return 3;
+  };
   items.sort((a, b) => priority(a) - priority(b) || b.started - a.started);
   return { chat, items, nextAt };
 }

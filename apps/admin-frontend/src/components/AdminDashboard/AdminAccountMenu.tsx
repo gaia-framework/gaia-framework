@@ -13,7 +13,7 @@ interface Props {
   onLogout: () => void;
 }
 
-export default function AdminAccountMenu({ onOpenAccount, onOpenSecurity, onLogout }: Props) {
+export default function AdminAccountMenu({ onOpenAccount, onOpenSecurity, onLogout }: Readonly<Props>) {
   const { currentUser } = useAuth();
   const account = getAdminAccountIdentity(currentUser);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);

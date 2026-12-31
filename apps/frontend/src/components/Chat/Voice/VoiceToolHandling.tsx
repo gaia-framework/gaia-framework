@@ -11,7 +11,7 @@ interface Props {
   onChange: (mode: VoiceDelegationMode | undefined) => void;
 }
 
-export function VoiceToolHandling({ value, inherited, disabled, onChange }: Props) {
+export function VoiceToolHandling({ value, inherited, disabled, onChange }: Readonly<Props>) {
   const id = useId();
 
   return <details>

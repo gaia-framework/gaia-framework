@@ -15,7 +15,7 @@ function sourceDate(timestamp?: string): Date | undefined {
   return Number.isFinite(date.getTime()) && date.getTime() !== 0 ? date : undefined;
 }
 
-function SourcePreview({ source, origin, answer }: { source: Source; origin: string; answer: string }) {
+function SourcePreview({ source, origin, answer }: Readonly<{ source: Source; origin: string; answer: string }>) {
   const { messageService } = useServices();
   const { conversationId, messageId } = source;
   const [excerpt, setExcerpt] = useState<string>();
@@ -76,7 +76,7 @@ function SourcePreview({ source, origin, answer }: { source: Source; origin: str
   </div>;
 }
 
-export function ConversationSources({ message, origin }: { message: ChatMessage; origin?: string }) {
+export function ConversationSources({ message, origin }: Readonly<{ message: ChatMessage; origin?: string }>) {
   const numbers = useContext(ConversationContext)?.titleNumbers;
   const [selected, setSelected] = useState<string>();
   const [expanded, setExpanded] = useState(false);

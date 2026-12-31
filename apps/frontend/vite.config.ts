@@ -23,7 +23,17 @@ function hotReloadSettings(env: Record<string, string>) {
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      name: "assistant-code-boundary",
+      apply: "build",
+      // Inspect every resolved module, including dependencies of lazy routes.
+      moduleParsed({ id }) {
+        const path = id.replaceAll("\\", "/");
+        if (/\/(?:apps\/code-frontend|node_modules\/(?:@monaco-editor|monaco-editor|@codemirror|codemirror|@xterm|xterm|node-pty|@vscode|dockview(?:-react)?|v86))(?:\/|$)/.test(path)) {
+          this.error("Keep developer workspace dependencies in the standalone GAIA Code app. Found " + id);
+        }
+      },
+    }],
     // Vite watches workspace sources in development. Release builds consume the published package entry points.
     ...(command === 'serve' && mode !== 'test' ? {
       resolve: { alias: [

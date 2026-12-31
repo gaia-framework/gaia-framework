@@ -43,7 +43,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PUBLISH_DOCS: &publish_docs ${{ github.event_name == 'push' && !github.event.deleted && vars.DOCS_PUBLISH_BRANCH != '' && github.ref_name == vars.DOCS_PUBLISH_BRANCH }}
+  PUBLISH_DOCS: &publish_docs ${{ github.event_name == 'push' && !github.event.repository.fork && !github.event.deleted && vars.DOCS_PUBLISH_BRANCH != '' && github.ref_name == vars.DOCS_PUBLISH_BRANCH }}
 
 jobs:
   build:
@@ -72,6 +72,8 @@ jobs:
               - '.github/workflows/docs.yml'
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -126,6 +128,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -156,6 +160,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore reference generated from this revision
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

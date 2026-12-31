@@ -59,12 +59,12 @@ describe("ModelAppServiceImpl", () => {
     );
   });
 
-  it("returns the configured default model", () => {
-    expect(service.getDefaultModel()).to.equal("openai/gpt-5.6-terra");
-  });
-
   afterEach(() => {
     sandbox.restore();
+  });
+
+  it("returns the configured default model", () => {
+    expect(service.getDefaultModel()).to.equal("openai/gpt-5.6-terra");
   });
 
   describe("getModels", () => {

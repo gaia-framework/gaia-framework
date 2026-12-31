@@ -5,11 +5,11 @@ export function IdentityWorkerStatus({
   worker,
   refresh,
   busy,
-}: {
+}: Readonly<{
   worker: AdaptiveIdentitySettings['worker'];
   refresh: () => void;
   busy: boolean;
-}) {
+}>) {
   const age = worker?.oldestPendingAgeMs;
   return (
     <details className="mb-3">

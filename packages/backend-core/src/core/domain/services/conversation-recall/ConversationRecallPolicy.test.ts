@@ -67,9 +67,9 @@ describe("ConversationRecallPolicy", () => {
       { conversationId: "trip", messages: [message, start] },
     ], "Juniper Lodge")[0];
     expect(find(next).following).to.deep.equal({ messageId: "b", text: next.text });
-    expect(find({ ...next, sequence: 6 }).following).to.equal(undefined);
-    expect(find({ ...next, role: "assistant" }).following).to.equal(undefined);
-    expect(find({ ...next, text: "Where?" }).following).to.equal(undefined);
+    expect(find({ ...next, sequence: 6 }).following).to.be.undefined;
+    expect(find({ ...next, role: "assistant" }).following).to.be.undefined;
+    expect(find({ ...next, text: "Where?" }).following).to.be.undefined;
   });
 
   it("anchors an unqueried recent topic to the decision when the answer echoes it", () => {

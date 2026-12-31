@@ -55,7 +55,7 @@ describe('WSAdapter delegated session authority', () => {
       const verify = sinon.stub<[], Promise<void>>().resolves();
       const socket: SocketWrapper = { ...createSocket(verify), route: 'runner', runId: 'workspace', workspacePrivateGui: true };
       Reflect.get(adapter, 'bindAuthenticatedSocket').call(adapter, ws, socket, Promise.resolve(), close,
-        undefined, { seal, drain: async () => {}, handle, observe: async () => {} });
+        { gui: { seal, drain: async () => {}, handle, observe: async () => {} } });
       const received: string[] = [];
       adapter.onMessage(async msg => { received.push((msg as { id: string }).id); });
       const current = sinon.stub<[boolean], boolean>().returns(true);

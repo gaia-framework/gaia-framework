@@ -13,7 +13,7 @@ import CoreTypes from '../../../infrastructure/di/types.js';
 // client-provided layouts, labels or free-form text as the source of authority.
 const section = z.object({ kind: z.string(), items: z.array(z.unknown()).max(16) });
 const node = section.extend({
-  id: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/)
+  id: z.string().regex(/^[A-Za-z]\w{0,39}$/)
     .refine(id => id !== 'root' && id !== 'prototype' && !Object.hasOwn(Object.prototype, id)),
   value: z.string().max(700),
 });

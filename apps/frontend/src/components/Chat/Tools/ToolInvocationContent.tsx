@@ -1,3 +1,4 @@
+import { codeToolLabel } from '../../../utils/codeChatTools';
 import { AnswerHistory } from '../InteractiveAnswer/AnswerHistory';
 import { useContext, useRef, useState } from 'react';
 import Collapse from '@mui/material/Collapse';
@@ -113,7 +114,7 @@ const ToolInvocationContent: React.FC<ToolInvocationContentProps> = ({ item, app
     <div className="tool-invocation-block">
       {showDetails && <div className={`tool-invocation tool-invocation-${item.status ?? 'started'}`}>
         <BuildCircleOutlinedIcon fontSize="small" />
-        <span className="tool-invocation-name">{item.functionName ?? item.toolId ?? 'Tool'}</span>
+        <span className="tool-invocation-name">{codeToolLabel(item.functionName) ?? item.functionName ?? item.toolId ?? 'Tool'}</span>
         <span className="tool-invocation-status">{getStatusLabel(item.status)}</span>
         {showDetailsToggle && (
           <button

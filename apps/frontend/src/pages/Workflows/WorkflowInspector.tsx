@@ -25,12 +25,12 @@ function ArgumentFields({
   schema,
   nodes,
   change,
-}: {
+}: Readonly<{
   value: Record<string, WorkflowExpression>;
   schema?: Record<string, unknown>;
   nodes: WorkflowNode[];
   change: (next: Record<string, WorkflowExpression>) => void;
-}) {
+}>) {
   const propertyMap = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
   function addField(key: string) {
     const field = propertyMap[key];
@@ -120,7 +120,7 @@ export function WorkflowInspector({
   models,
   change,
   remove,
-}: {
+}: Readonly<{
   parent: Pick<Workflow, 'id' | 'projectId'>;
   graph: WorkflowDefinition;
   node: WorkflowNode;
@@ -131,7 +131,7 @@ export function WorkflowInspector({
   models: string[];
   change: (next: WorkflowDefinition) => void;
   remove: () => void;
-}) {
+}>) {
   const defaults = useMemo(() => makeNode(savedNode.kind), [savedNode.kind]);
   const hydrated = { ...defaults, ...savedNode } as WorkflowNode;
   const node =
@@ -240,7 +240,9 @@ interface StepFields {
   devices: ConnectedDevice[];
 }
 
-function ChildWorkflowFields({ node, others, update }: Pick<StepFields, 'node' | 'others' | 'update'>) {
+type EditableStepFields = Readonly<Pick<StepFields, 'node' | 'others' | 'update'>>;
+
+function ChildWorkflowFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {(node.kind === 'subworkflow' || node.kind === 'forEach') && (
@@ -342,7 +344,7 @@ function ChildWorkflowFields({ node, others, update }: Pick<StepFields, 'node' |
   );
 }
 
-function ValueFields({ node, others, update }: Pick<StepFields, 'node' | 'others' | 'update'>) {
+function ValueFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {node.kind === 'notification' && (
@@ -398,7 +400,7 @@ function ValueFields({ node, others, update }: Pick<StepFields, 'node' | 'others
   );
 }
 
-function ConditionFields({ node, others, update }: Pick<StepFields, 'node' | 'others' | 'update'>) {
+function ConditionFields({ node, others, update }: EditableStepFields) {
   return (
     <>
       {node.kind === 'condition' && (
@@ -455,7 +457,7 @@ function ConditionFields({ node, others, update }: Pick<StepFields, 'node' | 'ot
   );
 }
 
-function ToolFields({ node, caps, update }: Pick<StepFields, 'node' | 'caps' | 'update'>) {
+function ToolFields({ node, caps, update }: Readonly<Pick<StepFields, 'node' | 'caps' | 'update'>>) {
   return (
     <>
       {node.kind === 'tool' && (
@@ -546,7 +548,7 @@ function AgentFields({
   );
 }
 
-function DeviceFields({ node, devices, update }: Pick<StepFields, 'node' | 'devices' | 'update'>) {
+function DeviceFields({ node, devices, update }: Readonly<Pick<StepFields, 'node' | 'devices' | 'update'>>) {
   const actions = node.kind === 'device' ? (devices.find((d) => d.id === node.deviceId)?.supportedActions ?? []) : [];
   return (
     <>
@@ -591,7 +593,7 @@ function DeviceFields({ node, devices, update }: Pick<StepFields, 'node' | 'devi
   );
 }
 
-function RetryFields({ node, update }: Pick<StepFields, 'node' | 'update'>) {
+function RetryFields({ node, update }: Readonly<Pick<StepFields, 'node' | 'update'>>) {
   return (
     <>
       {['agent', 'device', 'tool', 'notification'].includes(node.kind) && (
@@ -661,14 +663,14 @@ function BoundResourceFields({
   update,
   resources,
   setResources,
-}: {
+}: Readonly<{
   node: WorkflowNode;
   devices: ConnectedDevice[];
   update: (value: WorkflowNode) => void;
   accountSource?: WorkflowCapabilities['functions'][number]['accountSource'];
   resources: WorkflowResourceBindings;
   setResources: (value: WorkflowResourceBindings) => void;
-}) {
+}>) {
   if (node.kind !== 'device' && node.kind !== 'tool') return null;
   const kind = node.kind === 'device' ? 'device' : 'account';
   const field = node.kind === 'device' ? node.deviceId : node.accountSlot;

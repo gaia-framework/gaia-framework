@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { ZodError } from 'zod';
 import { assertCompleteCalendarEvent, calendarTimeIsAmbiguous, mutationChanges, validateEventRange } from './CalendarPolicy.js';
 
 describe('Calendar mutation changes', () => {
@@ -23,7 +24,7 @@ describe('Calendar mutation changes', () => {
   });
 
   it('rejects SMTPUTF8 addresses supplied in attendee changes', () => {
-    expect(() => mutationChanges('update', { attendees: [{ email: '𠮷田@example.jp' }] })).to.throw();
+    expect(() => mutationChanges('update', { attendees: [{ email: '𠮷田@example.jp' }] })).to.throw(ZodError);
   });
 
   it('allows intentional field clearing and preserves cancellation without changes', () => {

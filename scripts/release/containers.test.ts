@@ -83,9 +83,9 @@ test('release entry points protect registry credentials and dispatch only the st
     }
 });
 
-test('one Bake plan covers exactly 12 release images and uses the local base build', () => {
+test('one Bake plan covers exactly 13 release images and uses the local base build', () => {
     const entries = groups.flatMap(group => Object.entries(bakePlan(group, beta).target));
-    assert.equal(entries.length, 12);
+    assert.equal(entries.length, 13);
     assert.deepEqual(new Set(entries.map(([key]) => key)), new Set(names));
     assert.deepEqual(bakePlan('backend', beta).target.backend.contexts, { 'gaia-ci-base': 'target:base' });
     for (const [key, target] of entries) {
@@ -94,7 +94,7 @@ test('one Bake plan covers exactly 12 release images and uses the local base bui
     assert.equal(bakePlan('jupyter-runtime', beta).target['jupyter-runtime'].context, 'runtimes/jupyter');
 });
 
-test('platforms use separate caches, tested digests and run-bound receipts for all twelve images', () => {
+test('platforms use separate caches, tested digests and run-bound receipts for all thirteen images', () => {
     const builds = [
         { architecture: 'amd64', digest: digestFor('1') },
         { architecture: 'arm64', digest: digestFor('2') },
@@ -109,7 +109,7 @@ test('platforms use separate caches, tested digests and run-bound receipts for a
             scopes.add(target['cache-from'][0]);
         }
     }
-    assert.equal(scopes.size, 24);
+    assert.equal(scopes.size, 26);
     assert.throws(() => bakePlan('backend', { ...beta, architecture: 'unknown' }));
 
     const evidence = builds.flatMap(({ architecture, digest }) => names.flatMap(name => {
@@ -131,7 +131,7 @@ test('platforms use separate caches, tested digests and run-bound receipts for a
     assert.throws(() => assembleRelease(beta, inputs, evidence.slice(0, -1), stage), /Missing arm64/);
     assert.deepEqual(staged, []);
     const { receipt, runtimes } = assembleRelease(beta, inputs, evidence, stage);
-    assert.equal(staged.length, 12);
+    assert.equal(staged.length, 13);
     assert.deepEqual(Object.keys(receipt.digests), names);
     assert.equal(runtimes.length, 5);
     for (const runtime of runtimes) {
@@ -180,6 +180,8 @@ test('workspace inventory reports the exact source versions used as image inputs
     const inventory = workspaceInventory();
     for (const [image, input, path] of [
         ['backend', '@gaia-framework/backend-core', 'packages/backend-core/package.json'],
+        ['code-frontend', '@gaia-framework/code-preview-client', 'packages/code-preview-client/package.json'],
+        ['code-frontend', '@gaia-framework/core-sdk', 'packages/core-sdk/package.json'],
         ['frontend', '@gaia-framework/browser-sdk', 'packages/browser-sdk/package.json'],
         ['workspace', '@gaia-framework/action-executor-core', 'packages/action-executor-core/package.json'],
     ]) {
@@ -195,13 +197,13 @@ test('beta is immutable and stable advances latest only after both registries ha
     const final = digestFor('d');
     stage(beta, candidate);
     stage(stable, final);
-    assert.equal(publishContainers(beta, receipts(beta, candidate), mirror, registry).images.length, 12);
+    assert.equal(publishContainers(beta, receipts(beta, candidate), mirror, registry).images.length, 13);
     assert(!writes.some(ref => ref.endsWith(':latest')));
     writes.length = 0;
     publishContainers(stable, receipts(stable, final), mirror, registry);
-    assert.equal(writes.length, 72);
-    assert(writes.slice(0, 48).every(ref => !ref.endsWith(':latest')));
-    assert(writes.slice(48).every(ref => ref.endsWith(':latest')));
+    assert.equal(writes.length, 78);
+    assert(writes.slice(0, 52).every(ref => !ref.endsWith(':latest')));
+    assert(writes.slice(52).every(ref => ref.endsWith(':latest')));
     writes.length = 0;
     publishContainers(stable, receipts(stable, final), mirror, registry);
     assert.equal(writes.length, 0);

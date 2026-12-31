@@ -1,4 +1,5 @@
-import type { WorkspaceRun } from '../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
+import { hasWorkspaceExecutionExpired, type WorkspaceRun } from '../../../../../shared/domain/models/workspaces/WorkspaceRun.js';
+import { sameWorkspaceGuiWaitAuthority } from '../../../../../shared/application/services/workspaces/desktop/WorkspaceGuiWaitAuthority.js';
 import type { WorkspaceMachineOperationService } from './WorkspaceMachineOperationService.js';
 import type { Computer } from '../../../../../shared/domain/models/workspaces/Computer.js';
 import type { WorkspaceExecutionProfiles } from '../../../domain/ports/providers/WorkspaceExecutionProfiles.js';
@@ -10,6 +11,8 @@ import type { WorkspaceExecutionProfile } from '../../../../../shared/domain/mod
 import { MachineRouteUnavailableError } from '../../../../../shared/domain/errors/MachineRouteUnavailableError.js';
 import { MachineComputerReadinessPendingError, type MachineComputerReadinessRepository } from '../../../domain/ports/repositories/machines/MachineComputerReadinessRepository.js';
 import { FIRST_CAPACITY_OBSERVATION_GRACE_MS } from '../../../domain/ports/repositories/machines/MachineConnectionRepository.js';
+
+const runningRouteWaitMs = 2_500;
 
 /** Fresh observations select an enrolled location; they do not reserve capacity or attest hardware. */
 export class MachineComputerConnectionResolver {
@@ -23,12 +26,46 @@ export class MachineComputerConnectionResolver {
 
   async hasRunningEnsure(computer: Computer, run: WorkspaceRun,
     spec: Parameters<WorkspaceMachineOperationService['hasRunningMachineEnsure']>[2],
-    operations: Pick<WorkspaceMachineOperationService, 'hasRunningMachineEnsure'>): Promise<boolean> {
+    operations: Pick<WorkspaceMachineOperationService, 'hasRunningMachineEnsure' | 'readGuiWaitIdentity'>): Promise<boolean> {
     const profile = this.profile(computer);
-    const observation = await this.identify(computer, profile, await this.connections.findFresh(computer, 45_000));
-    // This repository locks and checks the connection before and after reading the ensure.
-    // Its boolean result cannot be used as dispatch authority.
-    return operations.hasRunningMachineEnsure(run, observation, spec);
+    const first = await this.connections.findFresh(computer, 45_000);
+    try {
+      const observation = await this.identify(computer, profile, first);
+      return await operations.hasRunningMachineEnsure(run, observation, spec);
+    } catch (error) {
+      if (!(error instanceof MachineRouteUnavailableError) || !spec.gui || !run.gui || !run.durable
+        || run.status !== 'running' || hasWorkspaceExecutionExpired(run)) throw error;
+
+      // The agent reconnects before its management grant expires. The runner can
+      // still be working. Wait only for a fresh observation of the same allocation.
+      const deadline = performance.now() + runningRouteWaitMs;
+      const readIdentity = () => operations.readGuiWaitIdentity(run, computer, profile.machine!.architecture, spec);
+      const pinned = await readIdentity();
+      if (!pinned || (first && (first.machineId !== pinned.machineId || first.credentialEpoch !== pinned.credentialEpoch))) {
+        return false;
+      }
+      const next = await this.waitForObservation(computer, deadline);
+      if (!next) throw error;
+      if (next.machineId !== pinned.machineId || next.credentialEpoch !== pinned.credentialEpoch) return false;
+
+      const renewed = await this.identify(computer, profile, next);
+      const current = await readIdentity();
+      if (!current || !sameWorkspaceGuiWaitAuthority({ run, machine: pinned }, { run, machine: current })
+        || hasWorkspaceExecutionExpired(run)) return false;
+      // Only the original, transactionally fenced check may grant access. Never
+      // retry the command, a GUI input, or a negative authorization result.
+      return operations.hasRunningMachineEnsure(run, renewed, spec);
+    }
+  }
+
+  private async waitForObservation(computer: Computer, deadline: number) {
+    for (let delay = 100; performance.now() + delay < deadline; delay = Math.min(400, delay * 2)) {
+      await new Promise<void>(resolve => setTimeout(resolve, delay));
+      if (performance.now() >= deadline) break;
+      const connection = await this.connections.findFresh(computer, 45_000);
+      if (connection && performance.now() < deadline) return connection;
+    }
+    return null;
   }
 
   async resolveManagement(computer: Computer) {

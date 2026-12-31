@@ -8,10 +8,10 @@ import './Projects.css';
 export default function MoveConversationDialog({
   conversation,
   onClose,
-}: {
+}: Readonly<{
   conversation: Conversation;
   onClose: () => void;
-}) {
+}>) {
   const { projects, move, loading, error: loadError } = useProjects();
   const { theme } = useTheme();
   const [projectId, setProjectId] = useState(conversation.projectId ?? '');
@@ -28,10 +28,10 @@ export default function MoveConversationDialog({
     try {
       await move(conversation.id, projectId || null);
       onClose();
-    } catch (failure) {
+    } catch (error_) {
       setError(
-        failure instanceof Error
-          ? failure.message
+        error_ instanceof Error
+          ? error_.message
           : 'Unable to move this chat.',
       );
     } finally {

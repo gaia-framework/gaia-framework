@@ -11,17 +11,17 @@ export function Assistance({
   options,
   act,
   onEdit,
-}: {
+}: Readonly<{
   options: Options;
   act: Act;
   onEdit: (base?: string) => void;
-}) {
-  const [prefs, change] = useState(options);
+}>) {
+  const [prefs, setPrefs] = useState(options);
   const [base] = useState(JSON.stringify(options));
   const stale = JSON.stringify(options) !== base;
   const dirty = JSON.stringify(prefs) !== base;
   const set = (next: Options) => {
-    change(next);
+    setPrefs(next);
     onEdit(JSON.stringify(next) === base ? undefined : base);
   };
   const { limit, maxReplans, suggestPlans, autoReplan, suggestRoutines } = prefs;
@@ -35,7 +35,7 @@ export function Assistance({
           checked={suggestPlans}
           onChange={(e) => set({ ...prefs, suggestPlans: e.target.checked })}
         />
-        Suggest checks for named releases, packages and pull requests
+        {"Suggest checks for named releases, packages and pull requests"}
       </label>
       <label className="briefing-check">
         <input
@@ -43,7 +43,7 @@ export function Assistance({
           checked={suggestRoutines}
           onChange={(e) => set({ ...prefs, suggestRoutines: e.target.checked })}
         />
-        Suggest routines when outcome learning is on
+        {"Suggest routines when outcome learning is on"}
       </label>
       {limit > 0 && (
         <>
@@ -53,11 +53,11 @@ export function Assistance({
               checked={autoReplan}
               onChange={(e) => set({ ...prefs, autoReplan: e.target.checked, maxReplans: maxReplans || 1 })}
             />
-            Suggest a new plan when work stalls
+            {"Suggest a new plan when work stalls"}
           </label>
           {autoReplan && (
             <label>
-              Suggestions per problem
+              {"Suggestions per problem"}
               <select
                 value={maxReplans}
                 onChange={(e) => set({ ...prefs, maxReplans: Number(e.target.value) })}
@@ -89,7 +89,7 @@ export function Assistance({
         {(dirty || stale) && (
           <button
             onClick={() => {
-              change(options);
+              setPrefs(options);
               onEdit();
             }}
           >
@@ -101,7 +101,7 @@ export function Assistance({
   );
 }
 
-export function Results({ state, act }: { state: ActivityContinuity; act: Act }) {
+export function Results({ state, act }: Readonly<{ state: ActivityContinuity; act: Act }>) {
   const counts = state.reliability;
   return (
     <>
@@ -150,7 +150,7 @@ export function Results({ state, act }: { state: ActivityContinuity; act: Act })
   );
 }
 
-function RecentRuns({ routine }: { routine: Routine }) {
+function RecentRuns({ routine }: Readonly<{ routine: Routine }>) {
   if (!routine.executions?.length) return null;
   return (
     <details className="routine-runs">
@@ -168,7 +168,7 @@ function RecentRuns({ routine }: { routine: Routine }) {
   );
 }
 
-function PreviousDefaults({ snapshot }: { snapshot: NonNullable<Routine['history']>[number] }) {
+function PreviousDefaults({ snapshot }: Readonly<{ snapshot: NonNullable<Routine['history']>[number] }>) {
   const saved = snapshot.parameters?.filter((p) => p.value);
   return (
     <details className="routine-previous">
@@ -209,11 +209,11 @@ export function RoutineEditor({
   routine: r,
   act,
   onEdit,
-}: {
+}: Readonly<{
   routine: Routine;
   act: Act;
   onEdit: (id: string, dirty: boolean) => void;
-}) {
+}>) {
   const initial = Object.fromEntries((r.parameters ?? []).map((p) => [p.key, p.value ?? '']));
   const saved = { inputs: initial, enabled: r.enabled !== false, title: r.title };
   const [fields, setFields] = useState(saved);
@@ -321,12 +321,12 @@ export function RoutineEditor({
       <details>
         <summary>Manage versions</summary>
         <label>
-          Routine name
+          {"Routine name"}
           <input value={title} maxLength={200} onChange={(e) => update({ title: e.target.value })} />
         </label>
         <label className="briefing-check">
           <input type="checkbox" checked={enabled} onChange={(e) => update({ enabled: e.target.checked })} />
-          Allow previews
+          {"Allow previews"}
         </label>
         <button
           disabled={!dirty || stale || invalid || !title.trim()}

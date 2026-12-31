@@ -35,11 +35,15 @@ const HistoryTimeRangeFields = {
 
 const isOrderedHistoryRange = (range: { from?: Date; to?: Date }) => !range.from || !range.to || range.from < range.to;
 
+// Preserve legacy truthiness for other query values while honoring the SDK's literal "false".
+const DeviceBooleanQuery = z.preprocess((value) => value === 'false' ? false : value, z.coerce.boolean());
+
 export const ListEventsQuerySchema = ListAuditQuerySchema.extend({
   deviceId: z.string().min(1).optional(),
   eventType: z.string().min(1).max(160).optional(),
   severity: z.enum(['info', 'warn', 'error']).optional(),
-  hasMedia: z.coerce.boolean().optional(),
+  // An empty media filter historically returned the full history.
+  hasMedia: z.preprocess((value) => value === '' ? undefined : value, DeviceBooleanQuery.optional()),
   ...HistoryTimeRangeFields,
 }).refine(isOrderedHistoryRange, { message: 'from must be earlier than to', path: ['to'] });
 
@@ -63,7 +67,7 @@ export const ListDeviceCommandsQuerySchema = ListCommandsQueryObject.omit({ devi
 export const ListEventRulesQuerySchema = ListAuditQuerySchema.extend({
   deviceId: z.string().min(1).optional(),
   eventType: z.string().min(1).max(160).optional(),
-  enabled: z.coerce.boolean().optional(),
+  enabled: DeviceBooleanQuery.optional(),
 });
 
 export const ListEnrollmentsQuerySchema = ListAuditQuerySchema.extend({

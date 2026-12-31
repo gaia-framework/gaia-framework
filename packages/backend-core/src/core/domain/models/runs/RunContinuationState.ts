@@ -10,6 +10,8 @@ export interface RunContinuationState {
   contextCountingSkips?: number;
   /** Last retrieval batch already materialized in the saved working context. */
   appliedMediaReads?: string[];
+  /** Highest contiguous instruction sequence included in the protected working input. */
+  steeringSequence?: number;
   contextRecoveryBoundary?: string;
   binding?: RunExecutionBinding;
   externalProviderBinding?: RunExecutionBinding;

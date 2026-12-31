@@ -377,7 +377,7 @@ describe('Video tool selection and canonical persistence', () => {
     sinon.assert.calledOnce(test.miniMax.generateVideo);
     const input = test.miniMax.generateVideo.firstCall.args[0];
     expect(input.model).to.equal(model);
-    expect(input.input_reference).to.equal(undefined);
+    expect(input.input_reference).to.be.undefined;
     expect(input.references).to.deep.equal([
       { mediaId: 'selected-frame', role: 'firstFrame', bytes: Buffer.from([1, 2]), mimeType: 'image/png' },
     ]);

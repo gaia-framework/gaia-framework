@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 import CoreTypes from "../di/types.js";
 import { LoggerService } from "../../domain/ports/services/LoggerService.js";
 import { RunEngine, StartRunInput } from "../../domain/services/runs/RunEngine.js";
-import { DispatchRunOptions } from "../../domain/services/runs/RunOrchestrator.js";
-import {
-  DispatchRunResult,
-  RunOrchestrator,
-} from "../../domain/services/runs/RunOrchestrator.js";
+import type { DispatchRunOptions, DispatchRunResult, RunOrchestrator } from "../../domain/services/runs/RunOrchestrator.js";
 import { RunProcessingLeaseService } from "../../domain/services/runs/RunProcessingLeaseService.js";
 import { executeWithRunProcessingLease } from "./leases/executeWithRunProcessingLease.js";
 import { classifyAIExecutionFailure } from "../../domain/errors/AIExecutionFailure.js";
@@ -15,6 +11,8 @@ import { classifyAIExecutionFailure } from "../../domain/errors/AIExecutionFailu
 @injectable()
 export class InMemoryRunOrchestrator implements RunOrchestrator {
   private readonly ownerId = `in-memory-orchestrator:${randomUUID()}`;
+  private readonly handoffs = new Map<string, Promise<void>>();
+  private readonly decisions = new Map<string, Promise<void>>();
 
   constructor(
     @inject(CoreTypes.RunEngine)
@@ -39,17 +37,22 @@ export class InMemoryRunOrchestrator implements RunOrchestrator {
     });
 
     const executionStartedAt = Date.now();
-    void executeWithRunProcessingLease({
+    const approvalRequestId = options?.approvalRequestId;
+    const handoff = this.reserveHandoff(input.runId, approvalRequestId);
+    if (!handoff) return {};
+
+    const execute = () => executeWithRunProcessingLease({
       runId: input.runId,
       ownerId: `${this.ownerId}:${randomUUID()}`,
       loggerService: this.loggerService,
       runProcessingLeaseService: this.runProcessingLeaseService,
       source: "InMemoryRunOrchestrator",
       work: async (executionControl) => {
+        handoff.acquired(executionControl.abortSignal);
         const startRunStartedAt = Date.now();
         await this.runEngine.startRun({
           ...input,
-          executionControl,
+          executionControl: approvalRequestId ? { ...executionControl, approvalRequestId } : executionControl,
         });
         this.loggerService.info("[InMemoryRunOrchestrator] startRun timing", {
           runId: input.runId,
@@ -58,7 +61,9 @@ export class InMemoryRunOrchestrator implements RunOrchestrator {
           durationMs: Date.now() - startRunStartedAt,
         });
       },
-    }).then((leaseAcquired) => {
+    });
+
+    void (handoff.previous ? handoff.previous.then(execute) : execute()).then((leaseAcquired) => {
       this.loggerService.info("[InMemoryRunOrchestrator] background execution timing", {
         runId: input.runId,
         conversationId: input.conversationId,
@@ -73,7 +78,7 @@ export class InMemoryRunOrchestrator implements RunOrchestrator {
         code: failure.code,
         category: failure.category,
       });
-    });
+    }).finally(handoff.finish);
 
     timings.scheduleBackgroundExecution = Date.now() - startedAt;
 
@@ -86,5 +91,35 @@ export class InMemoryRunOrchestrator implements RunOrchestrator {
     });
 
     return {};
+  }
+
+  private reserveHandoff(runId: string, approvalRequestId?: string) {
+    const key = approvalRequestId && `${runId}:${approvalRequestId}`;
+    if (key && this.decisions.has(key)) return;
+
+    const previous = key ? this.handoffs.get(runId) : undefined;
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const finish = () => {
+      if (this.handoffs.get(runId) === ready) this.handoffs.delete(runId);
+      if (key && this.decisions.get(key) === ready) this.decisions.delete(key);
+      release();
+    };
+
+    // Chain distinct decisions and coalesce repeats while waiting or executing.
+    if (key) {
+      this.decisions.set(key, ready);
+      this.handoffs.set(runId, ready);
+    }
+
+    const acquired = (signal?: AbortSignal) => {
+      // A competing ordinary delivery must acquire the lease before taking this slot.
+      if (!key) this.handoffs.set(runId, ready);
+      // A lost owner can be stuck in non-abortable work. Wake the successor so
+      // it can try for its own lease, even if the predecessor never returns.
+      signal?.addEventListener("abort", finish, { once: true });
+    };
+
+    return { previous, acquired, finish };
   }
 }

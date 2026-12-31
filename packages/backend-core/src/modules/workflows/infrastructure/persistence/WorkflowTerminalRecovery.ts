@@ -64,7 +64,7 @@ async function recoverOutput(trx: Knex.Transaction, run: ExecutionRow, step: Ste
 }
 
 export async function repairTerminal(db: Knex, receipt: WorkflowTerminalReceipt) {
-  return db.transaction(async (trx) => {
+  return await db.transaction(async (trx) => {
     const id = receipt.executionId;
     const locked = await trx('workflow_executions')
       .where({ id, version: receipt.version, runtimeKind: 'temporal', runtimeHold: false })

@@ -1,8 +1,17 @@
 import type { Transport } from '../transport/Transport';
 import type { RequestOptions } from '../types';
 import type { GetRealtimeProvidersResponse } from '../models/realtime';
-import type { VoiceCatalog, VoiceModel, VoiceRecordingSegment, VoiceSessionRecovery, VoiceSessionPage, VoiceEntryReplay } from '../voice/VoiceModels';
-import type { VoiceRequestAnswer, VoiceRequestDecision, VoiceRequestReceipt } from '../voice/VoiceModels';
+import type {
+  VoiceCatalog,
+  VoiceModel,
+  VoiceRecordingSegment,
+  VoiceSessionRecovery,
+  VoiceSessionPage,
+  VoiceEntryReplay,
+  VoiceRequestAnswer,
+  VoiceRequestDecision,
+  VoiceRequestReceipt,
+} from '../voice/VoiceModels';
 import type { VoiceCompanionDirection, VoiceCompanionDirectionRequest } from '../voice/VoiceCompanion';
 import { createApiClientError } from './AuthClient';
 

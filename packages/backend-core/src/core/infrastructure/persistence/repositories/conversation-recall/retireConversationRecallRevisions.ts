@@ -43,7 +43,7 @@ function candidates(db: Knex, cursor?: string): PromiseLike<Candidate[]> {
 }
 
 async function retireBatch(db: Knex, conversationId: string, revision: Revision, limit: number): Promise<number> {
-  return db.transaction(async tx => {
+  return await db.transaction(async tx => {
     // Publication takes this same row lock. Recheck all three pointers after discovery.
     const query = tx("conversation_recall_index_state").where({ conversationId })
       .where("desiredRevision", ">", revision)

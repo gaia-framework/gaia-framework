@@ -18,12 +18,14 @@ import { workflowsHttpContract, workflowExecutionsHttpContract, workflowCapabili
 import { workspacesHttpContract } from '../../../modules/workspaces/infrastructure/api/openapi/WorkspacesRouter.openapi.js';
 import { computersHttpContract } from '../../../modules/workspaces/infrastructure/api/computers/openapi/ComputersRouter.openapi.js';
 import { machineAdministrationHttpContract } from '../../../modules/workspaces/infrastructure/api/machines/openapi/MachineAdministrationRouter.openapi.js';
+import { codeHttpContract } from '../../code/openapi/registerCode.openapi.js';
 
 /** Pure HTTP metadata only; importing this catalog never creates controllers or runtime services. */
 export const moduleHttpContracts: readonly HttpApiContract[] = [
   adminHttpContract,
   authHttpContract,
   oauthHttpContract,
+  codeHttpContract,
   codeReviewHttpContract,
   codeReviewWebhookHttpContract,
   executionRunHttpContract,

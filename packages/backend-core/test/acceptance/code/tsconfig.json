@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.test.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "rootDir": "../../../../.."
+  },
+  "include": [
+    "identity/browser-mfa.ts",
+    "identity/tls-mfa.ts",
+    "workspace/Browser.test.ts",
+    "workspace/managed-browser.ts",
+    "../../../src/**/*.d.ts"
+  ],
+  "exclude": []
+}

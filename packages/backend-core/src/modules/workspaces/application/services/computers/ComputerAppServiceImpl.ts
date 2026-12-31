@@ -1,3 +1,4 @@
+import { compareOrdinalStrings } from '@gaia-framework/workspace-machine-protocol/ordinal';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inject, injectable } from 'inversify';
@@ -65,7 +66,7 @@ export class ComputerAppServiceImpl implements ComputerAppService {
     await this.bindLegacy(userId);
     const page = await this.repository.listOwned(userId, options);
     const profiles = this.profiles.list().filter(profile => profile.enabled);
-    const executionProfiles = profiles.filter(profile => !profile.hosted).map(profile => profile.id).sort();
+    const executionProfiles = profiles.filter(profile => !profile.hosted).map(profile => profile.id).sort(compareOrdinalStrings);
     const workspacePools = profiles.flatMap(profile => profile.kubernetes
       ? [{ id: profile.id, resources: this.poolResources(profile.kubernetes) }] : []);
     const hosted = profiles.filter(item => item.hosted);

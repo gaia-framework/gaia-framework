@@ -1,3 +1,4 @@
+import { isCodeChatTool } from '../../../utils/codeChatTools';
 import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
@@ -55,6 +56,7 @@ interface InputAreaProps {
   onMessageAccepted?: () => void;
   onVoiceCallRequest?: () => void;
   voiceCallActive?: boolean;
+  aboveInput?: React.ReactNode;
   desktopActions?: React.ReactNode;
 }
 
@@ -67,16 +69,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions, onMessageAccepted }) => {
-  const {
-    activeConversationId,
-    addConversation,
-    setActiveConversation,
-    conversations,
-    currentConversation,
-    updateConversation,
-    markConversationActivity,
-  } = useConversation();
+function useChatComputer(activeConversationId: ReturnType<typeof useConversation>['activeConversationId']) {
   const { currentUser, authResolved, isLoggedIn } = useAuth();
   const computerOwner = authResolved && isLoggedIn ? currentUser?.id : undefined;
   const selectionScope = JSON.stringify([computerOwner, activeConversationId]);
@@ -97,7 +90,96 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     window.history.replaceState(window.history.state, '', url);
     setResume(undefined);
   };
-  const { activeAssistantId, assistants, currentAssistant, resetActiveAssistant } = useAssistant();
+  const selectComputer = (id: string) => {
+    clearResume();
+    const url = new URL(window.location.href);
+    selectionRevision.current++;
+    if (id && !activeConversationId) url.searchParams.set('computerId', id);
+    else url.searchParams.delete('computerId');
+    window.history.replaceState(window.history.state, '', url);
+    setSelection({ scope: selectionScope, id });
+  };
+  return { computerId, computerOwner, selectionRevision, selectionScope, selectComputer, resume, clearResume };
+}
+
+type ComposerOptions = {
+  conversation: ReturnType<typeof useConversation>;
+  assistant: ReturnType<typeof useAssistant>;
+  draft: ReturnType<typeof useComposerDraft>['draft'];
+  voiceInput: ReturnType<typeof useVoiceComposerInput>;
+  switchingChats: boolean;
+  computerOwner?: string;
+  messages: ReturnType<typeof useMessages>['messages'];
+} & Pick<ReturnType<typeof useModels>, 'modelCatalog' | 'selectedModel'>;
+
+function useComposerModel({ conversation, assistant, modelCatalog = [], selectedModel, draft, voiceInput,
+  switchingChats, computerOwner, messages }: ComposerOptions) {
+  const { currentConversation, activeConversationId, conversations } = conversation;
+  const { activeAssistantId, currentAssistant } = assistant;
+  const { files: selectedFiles, images: imageReferences } = draft;
+  const inputConversation = currentConversation?.id === activeConversationId
+    ? currentConversation : conversations.find(convo => convo.id === activeConversationId);
+  // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
+  const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
+  const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
+  const { runToolNames, onRequestScope, requested } = useRunToolNames(
+    inputModel?.supportsTools === true && !inputConversation?.assistantId && !voiceInput.active && !switchingChats,
+    draft.interactiveRequestScope,
+  );
+  const scopedTools = inputConversation?.projectId || inputConversation?.assistantId || voiceInput.active
+    ? runToolNames?.filter(name => !isCodeChatTool(name)) : runToolNames;
+  const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
+  const chatTools = !activeAssistantId && !currentAssistant
+    ? personalChatTools(scopedTools, inputModel?.supportsTools, nativeImagesOnly) : runToolNames;
+  const reasoning = useModelReasoningEffort(
+    inputModel,
+    inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
+  );
+
+  const attachments = useComposerMedia({ activeConversationId, messages, inputModel, selectedFiles,
+    imageCount: imageReferences.length, voice: voiceInput.active, computerOwner });
+  const typedPlaceholder = currentAssistant ? 'Message ' + currentAssistant.name : 'Type your message';
+  const placeholder = voiceInput.active ? 'Message or share an image in this call' : typedPlaceholder;
+  const canUseFast = !voiceInput.active && inputModel?.supportsFastMode;
+  return { inputConversation, selectedInputModel, inputModel, runToolNames, onRequestScope, requested,
+    chatTools, reasoning, canUseFast, placeholder, ...attachments };
+}
+
+function useComposerMedia({ activeConversationId, messages, inputModel, selectedFiles, imageCount, voice, computerOwner }: {
+  activeConversationId: ComposerOptions['conversation']['activeConversationId'];
+  messages: ComposerOptions['messages'];
+  inputModel: NonNullable<ComposerOptions['modelCatalog']>[number] | undefined;
+  selectedFiles: ComposerOptions['draft']['files'];
+  imageCount: number;
+  voice: boolean;
+  computerOwner?: string;
+}) {
+  const attachmentLabel = voice ? 'Attach images' : 'Attach images, audio or MP4 videos';
+  const accept = voice ? 'image/jpeg,image/png,image/webp' : chatAttachmentTypes;
+  const mediaModel = voice ? undefined : inputModel;
+  const limits = mediaModel?.inputLimits;
+  const historyVideo = !!activeConversationId && !!messages?.get(activeConversationId)?.some(message =>
+    message.role === 'user' && message.content.some(item => item.type === 'video'));
+  const review = useVideoReview(mediaModel, selectedFiles, historyVideo, computerOwner);
+  const audio = useAudioReview(selectedFiles, mediaModel);
+  const attachmentIssue = chatAttachmentIssue(selectedFiles, mediaModel,
+    voice, imageCount) ?? review.issue ?? audio.issue;
+  return { attachmentLabel, accept, limits, review, audio, attachmentIssue };
+}
+
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, aboveInput, desktopActions, onMessageAccepted }) => {
+  const conversation = useConversation();
+  const {
+    activeConversationId,
+    addConversation,
+    setActiveConversation,
+    updateConversation,
+    markConversationActivity,
+  } = conversation;
+  const { computerId, computerOwner, selectionRevision, selectionScope, selectComputer, resume, clearResume } =
+    useChatComputer(activeConversationId);
+  const assistant = useAssistant();
+  const { activeAssistantId, assistants, currentAssistant, resetActiveAssistant } = assistant;
   const draftConversationId = routeConversationId === undefined ? activeConversationId : routeConversationId;
   const switchingChats = draftConversationId !== activeConversationId;
   const key = draftConversationId ? `chat:${draftConversationId}` : `new:${activeAssistantId ?? ''}`;
@@ -174,24 +256,12 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   const isWaitingForResponse = isConversationWaiting(activeConversationId);
   const activePendingRun = activeConversationId ? pendingRuns.get(activeConversationId) : undefined;
   const isActiveRunCancelling = activePendingRun?.statusDetail === 'cancelling';
-  const inputConversation = currentConversation?.id === activeConversationId
-    ? currentConversation : conversations.find(convo => convo.id === activeConversationId);
-  // Leave an unhydrated existing chat on its server-side model. The global preference applies to new chats.
-  const selectedInputModel = currentAssistant?.model ?? inputConversation?.model ?? (activeConversationId ? undefined : selectedModel);
-  const inputModel = modelCatalog.find(model => model.id === selectedInputModel);
-  const { runToolNames, onRequestScope, requested } = useRunToolNames(
-    inputModel?.supportsTools === true && !inputConversation?.assistantId && !voiceInput.active && !switchingChats,
-    draft.interactiveRequestScope,
-  );
-  // Personal tool preferences apply only when the selected native image model can call tools.
-  const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
-  const chatTools = !activeAssistantId && !currentAssistant
-    ? personalChatTools(runToolNames, inputModel?.supportsTools, nativeImagesOnly)
-    : runToolNames;
-  const attachmentLabel = voiceInput.active ? 'Attach images' : 'Attach images, audio or MP4 videos';
+  const { inputConversation, selectedInputModel, inputModel, runToolNames, onRequestScope, requested,
+    chatTools, attachmentLabel, reasoning, limits, review, audio, attachmentIssue, canUseFast, placeholder, accept } =
+    useComposerModel({ conversation, assistant, modelCatalog, selectedModel, draft, voiceInput, switchingChats,
+      computerOwner, messages });
   const attachmentIssueId = useId();
   const mediaTray = useRef<HTMLDivElement>(null);
-  const limits = voiceInput.active ? undefined : inputModel?.inputLimits;
   const selectImageReference = useCallback((image: SelectedImageReference) => {
     const { images, files } = entry.get();
     if (!images.some(item => item.mediaId === image.mediaId)) {
@@ -205,27 +275,15 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   }, [entry, limits, voiceInput.active]);
   const { append, handleAttachment, removeFile, handlePaste } = useFileAttachments(entry, limits);
   const capacity = attachmentCapacity(limits, imageReferences.length);
-  const historyVideo = !!activeConversationId && !!messages?.get(activeConversationId)?.some(message =>
-    message.role === 'user' && message.content.some(item => item.type === 'video'));
-  const review = useVideoReview(voiceInput.active ? undefined : inputModel, selectedFiles, historyVideo, computerOwner);
-  const audio = useAudioReview(selectedFiles, voiceInput.active ? undefined : inputModel);
   const [uploading, setUploading] = useState(0);
   const [percent, setPercent] = useState<number>();
   const [fastOwner, setFastOwner] = useState<string>();
   const fastKey = JSON.stringify([computerOwner, selectedInputModel]);
-  const canUseFast = !voiceInput.active && inputModel?.supportsFastMode;
   const fastMode = canUseFast && fastOwner === fastKey;
-  const attachmentIssue = chatAttachmentIssue(selectedFiles, voiceInput.active ? undefined : inputModel,
-    voiceInput.active, imageReferences.length) ?? review.issue ?? audio.issue;
   const editingEnabled = allowsResolvedTool(runToolNames, 'edit_image');
   const selectionUpload = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => selectionUpload.current?.abort(),
     [entry, imageService, computerOwner, selectedInputModel, editingEnabled, voiceInput.active]);
-  const reasoning = useModelReasoningEffort(
-    inputModel,
-    inputConversation?.model === selectedInputModel ? inputConversation?.settings?.reasoningEffort : undefined,
-  );
-
   // Snapshot permission on Send or Queue, before file uploads and chat setup.
   const companionConsent = React.useContext(RunConsent);
 
@@ -660,9 +718,11 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
     }
   };
 
+  const voiceTitle = voiceCallActive ? 'Return to active call' : 'Start voice call';
   return (
     <div className="input-wrapper">
       <ImageEditSelectionReceiver onSelect={selectImageReference} />
+      {aboveInput}
       <div className="input-container">
         <AssistantDraftChip assistant={currentAssistant} hasConversation={Boolean(activeConversationId)}
           onClear={resetActiveAssistant} />
@@ -727,7 +787,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
             onPaste={handlePaste}
             rows={1}
             disabled={voiceInput.busy}
-            placeholder={voiceInput.active ? 'Message or share an image in this call' : currentAssistant ? `Message ${currentAssistant.name}` : 'Type your message'}
+            placeholder={placeholder}
           />
         </div>
 
@@ -735,7 +795,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
           <input
             ref={fileInputRef}
             type="file"
-            accept={voiceInput.active ? 'image/jpeg,image/png,image/webp' : chatAttachmentTypes}
+            accept={accept}
             disabled={voiceInput.busy}
             multiple
             onChange={event => {
@@ -751,15 +811,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
               key={key} append={append}
               disabled={draft.submitting || switchingChats || selectedFiles.length + draft.reading >= capacity} />
           )}
-          <ComputerSelector key={selectionScope} conversationId={activeConversationId || undefined} value={computerId} ownerId={computerOwner} observation={selectedComputer} onChange={id => {
-            clearResume();
-            const url = new URL(window.location.href);
-            selectionRevision.current++;
-            if (id && !activeConversationId) url.searchParams.set('computerId', id);
-            else url.searchParams.delete('computerId');
-            window.history.replaceState(window.history.state, '', url);
-            setSelection({ scope: selectionScope, id });
-          }} />
+          <ComputerSelector key={selectionScope} conversationId={activeConversationId || undefined} value={computerId} ownerId={computerOwner} observation={selectedComputer} onChange={selectComputer} />
           {desktopActions}
           <a className="icon-button" href={import.meta.env.BASE_URL + "desk"} target="_blank" rel="noopener noreferrer"
             title="Desk" aria-label="Open Desk in a new tab"><InboxOutlined fontSize="small" /></a>
@@ -767,8 +819,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
           <button
             className="icon-button"
             onClick={onVoiceCallRequest}
-            title={voiceCallActive ? 'Return to active call' : 'Start voice call'}
-            aria-label={voiceCallActive ? 'Return to active call' : 'Start voice call'}
+            title={voiceTitle}
+            aria-label={voiceTitle}
           >
             <HeadsetMicIcon />
           </button>

@@ -1,5 +1,6 @@
 import { Media } from "../../../domain/models/media/Media.js";
 import type {
+  MediaDeletionOptions,
   MediaListQuery,
   MediaPage,
   MediaOrphanDeletionClaim,
@@ -48,7 +49,7 @@ export interface MediaDao {
   ): Promise<Media>;
   setMediaListed(id: string, userId: string, listed: boolean): Promise<Media | null>;
   activateStagedConnectedDeviceMedia(id: string, userId: string, listed?: boolean): Promise<Media | null>;
-  claimMediaDeletion(id: string, userId: string): Promise<Media | null>;
+  claimMediaDeletion(id: string, userId: string, options?: MediaDeletionOptions): Promise<Media | null>;
   claimOrphanMediaDeletions(olderThan: Date, limit: number): Promise<MediaOrphanDeletionClaim[]>;
   getDeletionPendingMedia(limit: number): Promise<Media[]>;
   completeMediaDeletion(id: string): Promise<void>;

@@ -2,7 +2,7 @@ import type { ReportCallback } from 'web-vitals';
 import logger from './utils/logger';
 
 const reportWebVitals = (onPerfEntry?: ReportCallback) => {
-  if (onPerfEntry && onPerfEntry instanceof Function) {
+  if (typeof onPerfEntry === 'function') {
     return import('web-vitals').then(({ onCLS, onFCP, onLCP, onTTFB }) => {
       onCLS(onPerfEntry);
       onFCP(onPerfEntry);

@@ -485,7 +485,7 @@ export class WSAdapter implements WebSocketAdapter {
               }
             }
           }
-          this.bindAuthenticatedSocket(ws, customSocket, ready, closeSocket, undefined, gui, publishers);
+          this.bindAuthenticatedSocket(ws, customSocket, ready, closeSocket, { gui, publishers });
         } catch { gui?.seal(); closeSocket(1008, 'GUI runner context is unavailable'); }
 
         return;
@@ -585,6 +585,7 @@ export class WSAdapter implements WebSocketAdapter {
 
         this.loggerService.info(`WebSocket connection established with ID: ${connectionId} for user ID: ${userId}`);
 
+        let localBearer: string | undefined;
         const customSocket: SocketWrapper = {
           connectionId,
           conversationId,
@@ -599,7 +600,7 @@ export class WSAdapter implements WebSocketAdapter {
           close: (code, reason) => closeSocket(code, reason),
           assertAuthorized: authorization ? () => authorization.assertAuthorized() : async () => {
             const current = route === 'local-agent'
-              ? await this.authenticateLocalAgentWebSocket(req, accessToken, sessionId)
+              ? await this.authenticateLocalAgentWebSocket(req, accessToken, sessionId, localBearer)
               : await this.authenticateWebSocketUser(req);
 
             if (current.userId !== userId) {
@@ -613,7 +614,15 @@ export class WSAdapter implements WebSocketAdapter {
           customSocket,
           Promise.resolve(callback(customSocket)),
           closeSocket,
-          authorization,
+          {
+            authorization,
+            renewLocalAgent: route === 'local-agent' ? async token => {
+              await customSocket.assertAuthorized!();
+              const next = await this.authenticateLocalAgentWebSocket(req, undefined, sessionId, token);
+              if (next.userId !== userId) throw new Error('Local agent authority changed');
+              localBearer = token;
+            } : undefined,
+          },
         );
       } catch (error: any) {
         if (route === 'realtime' || route === 'realtime/translations') {
@@ -750,10 +759,14 @@ export class WSAdapter implements WebSocketAdapter {
     socket: SocketWrapper,
     connectionReady: Promise<void>,
     closeSocket: (code?: number, reason?: string) => void,
-    authorization?: WebSocketConnectionAuthorization,
-    gui?: WorkspaceGuiSocketAuthorization,
-    publishers?: ReadonlyMap<number, DesktopVideoPublisher>,
+    options: {
+      authorization?: WebSocketConnectionAuthorization;
+      gui?: WorkspaceGuiSocketAuthorization;
+      publishers?: ReadonlyMap<number, DesktopVideoPublisher>;
+      renewLocalAgent?: (token: string) => Promise<void>;
+    } = {},
   ): void {
+    const { authorization, gui, publishers, renewLocalAgent } = options;
     let messageQueue = Promise.resolve();
     let expectedPair: WorkspaceWheelReplyPair | undefined;
     let precedingWheel: WorkspaceWheelReplyPair | undefined;
@@ -969,6 +982,18 @@ export class WSAdapter implements WebSocketAdapter {
             return;
 
           try {
+            // Connection credentials are consumed here, never routed to tools or message listeners.
+            if (type === 'local_agent_auth_renew') {
+              const renewCredentials = async () => {
+                if (!renewLocalAgent || isBinary || bytes > 8192 || !normalized || typeof normalized !== 'object'
+                  || !('token' in normalized) || typeof normalized.token !== 'string' || !normalized.token)
+                  throw new Error('Invalid renewal');
+                await renewLocalAgent(normalized.token);
+                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'local_agent_auth_renewed' }));
+              };
+              await renewCredentials();
+              return;
+            }
             if (renewal && authorization) {
               await this.renewFrameAuthorization(normalized, authorization, ws, socket, armAuthorizationDeadline);
 
@@ -1180,8 +1205,9 @@ export class WSAdapter implements WebSocketAdapter {
     req: IncomingMessage,
     accessToken: string | undefined,
     sessionId: string | undefined,
+    replacement?: string,
   ): Promise<Extract<WebSocketAuthResult, { kind: 'local_agent' }>> {
-    const header = req.headers['authorization'];
+    const header = replacement ? 'Bearer ' + replacement : req.headers['authorization'];
     const cookieHeader = req.headers['cookie'];
 
     if (!header && !accessToken && !cookieHeader) {

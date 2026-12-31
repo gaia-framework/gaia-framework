@@ -44,6 +44,7 @@ export const gaiaRouterMounts: Readonly<Record<string, string>> = {
   WorkflowExecutionsRouter: '/workflow-executions',
   WorkflowCapabilitiesRouter: '/workflow-capabilities',
   ToolOperationsRouter: '/tool-operations',
+  registerCode: '/code',
   CodeReviewRouter: '/code-reviews',
   WebhookRouter: '/webhooks',
   CodeReviewWebhookRouter: '/code-reviews/webhooks',

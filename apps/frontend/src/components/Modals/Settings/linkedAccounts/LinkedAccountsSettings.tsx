@@ -11,10 +11,17 @@ import { config } from '../../../../config/config';
 import { createPasskey, isPasskeySupported, verifyWithPasskey } from '../../../../lib/auth/passkeys';
 import { ensureMsalInitialized, msalClient, presentMicrosoftAuthenticationError, resolveMicrosoftAuthority } from '../../../../lib/auth/msalClient';
 import logger from '../../../../utils/logger';
-import { completePasskeyStepUpFlow, persistCurrentRouteAsPostLoginRedirect } from '../../../../services/AuthService';
+import {
+  completePasskeyStepUpFlow,
+  persistCurrentRouteAsPostLoginRedirect,
+  ApiClientError,
+  type StartTotpEnrollmentResponse,
+  type TotpStatusResponse,
+  type AuthCapabilities,
+  type GoogleAuthChallengeResponse,
+  type IdentityLinkTokenResponse,
+} from '../../../../services/AuthService';
 import type { CurrentUser, UserAuthenticatorSummary, UserIdentitySummary } from '../../../../services/UserService';
-import { ApiClientError } from '../../../../services/AuthService';
-import type { StartTotpEnrollmentResponse, TotpStatusResponse } from '../../../../services/AuthService';
 import '../integrations/styles/provider-card.css';
 import './LinkedAccountsSettings.css';
 import AddEmailSignInMethodModal from './AddEmailSignInMethodModal';
@@ -29,11 +36,6 @@ import {
 } from '../../../../constants/identityLinkResult';
 import { AuthorizationSessionsSection } from './AuthorizationSessionsSection';
 import { GoogleIdentityButton } from '@gaia-framework/auth-ui';
-import type {
-  AuthCapabilities,
-  GoogleAuthChallengeResponse,
-  IdentityLinkTokenResponse,
-} from '../../../../services/AuthService';
 
 const POST_LOGIN_REDIRECT_STORAGE_KEY = 'gaia.post_login_redirect';
 const MSENTRA_LINK_TOKEN_STORAGE_KEY = 'gaia.identity_link.msentra';

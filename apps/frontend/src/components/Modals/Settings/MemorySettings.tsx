@@ -18,7 +18,7 @@ const MAX_MEMORY_LENGTH = 4096;
 
 const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function SavedDate({ label, value }: { label: string; value?: Date }) {
+function SavedDate({ label, value }: Readonly<{ label: string; value?: Date }>) {
   const date = value && new Date(value);
   if (!date || !Number.isFinite(date.getTime())) return null;
 

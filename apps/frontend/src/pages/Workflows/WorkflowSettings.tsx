@@ -14,7 +14,7 @@ export default function WorkflowSettings({
   act,
   setRecord,
   restore,
-}: {
+}: Readonly<{
   record: Workflow;
   graph: WorkflowDefinition;
   dirty: boolean;
@@ -22,7 +22,7 @@ export default function WorkflowSettings({
   act: WorkflowAction;
   setRecord: (workflow: Workflow) => void;
   restore: (graph: WorkflowDefinition) => void;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const id = record.id;
   const [editName, setEditName] = useState(record.name);

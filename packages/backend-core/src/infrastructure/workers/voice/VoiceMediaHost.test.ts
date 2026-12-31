@@ -271,7 +271,7 @@ describe('Voice media direct channels', () => {
         const [known, unknown] = events.filter(event => event.type === 'error');
         expect(known.diagnostic).to.deep.equal({ stage: 'interaction_stream', httpStatus: 429 });
         expect(unknown.code).to.equal('unknown_stage');
-        expect(unknown.diagnostic).to.equal(undefined);
+        expect(unknown.diagnostic).to.be.undefined;
 
       connection['audio'].emit('error', new Error('sensitive socket error'));
       connection['control'].emit('error', new Error('sensitive socket error'));

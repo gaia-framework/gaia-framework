@@ -1,6 +1,6 @@
 import type { DeskItem } from '@gaia-framework/core-sdk';
 
-const suffix = / · ([1-9][0-9]{0,6}) bytes · SHA-256 ([a-f0-9]{64})$/;
+const suffix = / · ([1-9]\d{0,6}) bytes · SHA-256 ([a-f0-9]{64})$/;
 
 export function documentEvidence(item: DeskItem) {
   if (!item.input.attachmentId && item.input.kind !== 'document') return;
@@ -8,7 +8,7 @@ export function documentEvidence(item: DeskItem) {
   const line = item.details[index];
   if (!line) return;
   const parts = suffix.exec(line);
-  if (!parts || !parts.index || Number(parts[1]) > 1_000_000) return;
+  if (!parts?.index || Number(parts[1]) > 1_000_000) return;
 
   return { line, name: line.slice(0, parts.index), bytes: Number(parts[1]), hash: parts[2] };
 }

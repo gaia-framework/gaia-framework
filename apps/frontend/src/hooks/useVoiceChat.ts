@@ -1,3 +1,4 @@
+import { isCodeChatTool } from '../utils/codeChatTools';
 import { hasViewableWebSources } from '../utils/messageWebSources';
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
 import { RealtimePlayback } from '../lib/audio/RealtimePlayback';
@@ -821,7 +822,7 @@ export function useVoiceChat({
     }
 
     if (settings.realtimeUseSelectedTools) {
-      payload.tools = enabledSettingToolNames(settings.enabledTools).map(name => ({ name }));
+      payload.tools = enabledSettingToolNames(settings.enabledTools).filter(name => !isCodeChatTool(name)).map(name => ({ name }));
     }
 
     const voice = sessionVoice?.trim() || settings.realtimeVoice?.trim();

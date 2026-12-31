@@ -3,6 +3,7 @@ import sinon from "sinon";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { RunApprovalCheckpoint, RunToolCallCheckpoint } from "../../../../../domain/models/runs/RunApproval.js";
 import { AnthropicApprovalCoordinator } from "./AnthropicApprovalCoordinator.js";
+import { prepareClaudeRequest } from './AnthropicThinkingPolicy.js';
 import type { RunExecutionSession } from '../../../../../domain/services/runs/RunExecutionSession.js';
 import { ToolRoundBudget } from '../../../../../domain/services/runs/ToolRoundBudget.js';
 
@@ -115,6 +116,49 @@ describe("AnthropicApprovalCoordinator", () => {
       model: "anthropic/claude-sonnet-5",
     });
     expect(JSON.stringify(evaluateToolCallBatch.firstCall.args[0].continuationDelta)).to.contain("provider-signature");
+  });
+
+  it('replays an approved screenshot as image content without executing the stored action twice', async () => {
+    const input = { op: 'screenshot', x: 0, y: 0, value: '' };
+    const data = '/9j/AA==';
+    const output = [{ type: 'input_image', image_url: 'data:image/jpeg;base64,' + data, detail: 'high' }];
+    const approved = checkpoint([{
+      ...toolCall('capture', true),
+      toolName: 'code_browser',
+      toolArguments: input,
+      approvalStatus: 'approved',
+      executionStatus: 'succeeded',
+      output,
+    }]);
+    const service = {
+      hashToolArguments: sinon.stub().returns('hash-capture'),
+      markCheckpointExecuting: sinon.stub().resolves({ ...approved, status: 'executing' }),
+      markCheckpointConsumed: sinon.stub().resolves(approved),
+    };
+    const execute = sinon.stub();
+    const message = {
+      role: 'assistant',
+      content: [{ type: 'tool_use', id: 'capture', name: 'code_browser', input }],
+    };
+    const coordinator = new AnthropicApprovalCoordinator(
+      service as never,
+      { unprotect: sinon.stub().returns([{ kind: 'anthropic_assistant_message', message }]) } as never,
+      { execute } as never,
+      'direct',
+      'anthropic/claude-sonnet-5',
+      'anthropic',
+    );
+
+    const { messages } = await coordinator.resume(approved, { runId: 'run-1', userId: 'user-1' });
+    const [request] = prepareClaudeRequest({ model: 'claude-sonnet-5', messages: [...messages] });
+    expect(request.messages[1].content).to.deep.equal([{
+      type: 'tool_result',
+      tool_use_id: 'capture',
+      content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }],
+    }]);
+    expect(approved.toolCalls[0].output).to.deep.equal(output);
+    sinon.assert.notCalled(execute);
+    sinon.assert.calledOnce(service.markCheckpointConsumed);
   });
 
   it("resumes in provider order and represents rejection without executing it", async () => {

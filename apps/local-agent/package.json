@@ -7,9 +7,14 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
+    "browser:build": "node browser/native/prepare.ts --toolbar dist/browser/extension",
+    "browser:check": "tsc -p browser/tsconfig.json && node --test \"browser/test/*/*.test.ts\"",
+    "scripts:check": "tsc -p scripts/tsconfig.json",
+    "test:linux": "node installers/linux/test/qualify-linux.ts",
+    "test:tray-restart": "node tray/windows/test/restart-smoke.ts",
     "sea:build": "node scripts/build-sea.ts",
     "start": "node dist/index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "yarn scripts:check && yarn browser:check"
   },
   "engines": {
     "node": ">=24"
@@ -19,9 +24,12 @@
     "@gaia-framework/local-agent": "workspace:*"
   },
   "devDependencies": {
+    "@types/chrome": "^0.0.278",
     "@types/node": "24.19.2",
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "ws": "8.23.4"
   }
 }

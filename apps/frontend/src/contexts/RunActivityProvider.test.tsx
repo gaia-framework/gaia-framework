@@ -35,6 +35,19 @@ const TestProbe = () => {
 };
 
 describe('RunActivityProvider', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    findLatestActiveRun.mockResolvedValue(null);
+    window.sessionStorage.clear();
+    hiddenState = false;
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hiddenState,
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
   it('conditionally clears only the matching approval and never erases a later approval or another conversation', () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <ServicesContext.Provider value={{ runChatService: {} } as any}>
@@ -86,19 +99,6 @@ describe('RunActivityProvider', () => {
   const associateRunWithMessages = vi.fn();
   const markRunAssistantMessageIncomplete = vi.fn();
   let hiddenState = false;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    findLatestActiveRun.mockResolvedValue(null);
-    window.sessionStorage.clear();
-    hiddenState = false;
-    Object.defineProperty(document, 'hidden', {
-      configurable: true,
-      get: () => hiddenState,
-    });
-  });
-
-  afterEach(() => vi.useRealTimers());
 
   it.each(['previous', 'next'])('restores a distinct canonical result even when the %s snapshot matches older history content and sources', async partialMessageId => {
     const content = [{ type: 'text', text: 'Repeated saved answer' }];

@@ -61,7 +61,7 @@ describe("NotificationAppServiceImpl", () => {
     await send();
     expect(push.called).to.equal(false);
     expect(report.calledOnceWithExactly("suppressed")).to.equal(true);
-    expect(pending()).to.equal(null);
+    expect(pending()).to.be.null;
   });
 
   it("allows overlapping Insights workers to hand off the same push just once", async () => {
@@ -70,7 +70,7 @@ describe("NotificationAppServiceImpl", () => {
     await Promise.all([send(allowed), send(allowed)]);
     expect(allowed.callCount).to.equal(2);
     expect(push.callCount).to.equal(1);
-    expect(pending()).to.equal(null);
+    expect(pending()).to.be.null;
   });
 
   it("keeps the push retryable if the preflight check fails before handoff", async () => {
@@ -124,7 +124,7 @@ describe("NotificationAppServiceImpl", () => {
     await service.createNotificationOnce(notification.id, notification);
     expect(dispatch.getCalls().map(call => call.args[0].id)).to.deep.equal([notification.id, notification.id]);
     expect(push.callCount).to.equal(2);
-    expect(pending).to.equal(null);
+    expect(pending).to.be.null;
   });
 
   it("does not block markNotificationRead on notification event dispatch", async () => {

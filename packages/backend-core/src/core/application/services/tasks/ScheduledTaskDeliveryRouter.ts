@@ -234,12 +234,12 @@ export class ScheduledTaskDeliveryRouter {
 
   private escapeHtml(value: string): string {
     return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;")
-      .replace(/\n/g, "<br/>");
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll("\"", "&quot;")
+      .replaceAll("'", "&#39;")
+      .replaceAll("\n", "<br/>");
   }
 
   private async markAttempt(

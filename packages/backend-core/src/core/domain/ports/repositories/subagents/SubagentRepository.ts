@@ -1,8 +1,18 @@
 import type { ContentItem } from '../../../models/messages/Message.js';
 import type { RunExecutionAuthority } from '../../../models/runs/RunExecutionSettings.js';
-import type { RecoverableSubagentFinalization, SubagentCompletion, SubagentFinalization } from '../../../models/subagents/Subagent.js';
-import type { SubagentWaitDelivery, SubagentWaitRequest, SubagentWaitSelection } from '../../../models/subagents/Subagent.js';
-import type { Subagent, SubagentAdmission, SubagentConfiguration, SubagentLimits, SubagentWait } from '../../../models/subagents/Subagent.js';
+import type {
+  RecoverableSubagentFinalization,
+  SubagentCompletion,
+  SubagentFinalization,
+  SubagentWaitDelivery,
+  SubagentWaitRequest,
+  SubagentWaitSelection,
+  Subagent,
+  SubagentAdmission,
+  SubagentConfiguration,
+  SubagentLimits,
+  SubagentWait,
+} from '../../../models/subagents/Subagent.js';
 import type { SubagentScheduling } from '../../../models/subagents/SubagentScheduling.js';
 
 export interface AdmitSubagentInput {

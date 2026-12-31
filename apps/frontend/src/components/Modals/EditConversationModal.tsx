@@ -1,9 +1,8 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import { TeamSettings } from '../Chat/Subagents/TeamSettings';
 import { WorkUpdatesField, type WorkUpdates } from './WorkUpdates';
 import React, { useState, useEffect, useRef } from 'react';
 import { Alert, Button, Modal, Form } from 'react-bootstrap';
-import type { UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import './EditConversationModal.css';
 import ModelPicker from '../ModelPicker/ModelPicker';
 import { IdentityPageLink } from './Settings/IdentityPageLink';

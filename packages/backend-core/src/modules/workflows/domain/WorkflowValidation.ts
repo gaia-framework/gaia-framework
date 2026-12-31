@@ -25,7 +25,15 @@ const recursiveExpression: z.ZodType<WorkflowExpression> = z.lazy(() =>
         args: z.array(recursiveExpression).min(1).max(16),
       })
       .refine(
-        (e) => (e.op === 'not' ? e.args.length === 1 : ['eq', 'lt', 'gt'].includes(e.op) ? e.args.length === 2 : true),
+        (e) => {
+          if (e.op === 'not') {
+            return e.args.length === 1;
+          }
+          if (['eq', 'lt', 'gt'].includes(e.op)) {
+            return e.args.length === 2;
+          }
+          return true;
+        },
         'Wrong operator arity',
       ),
   ]),

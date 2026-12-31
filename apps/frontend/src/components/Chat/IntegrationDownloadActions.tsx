@@ -1,7 +1,7 @@
 import type { IntegrationDownloadAction } from '../../utils/downloadIntegrationFile';
 import { IntegrationDownloadLink } from './IntegrationDownloadLink';
 
-export function IntegrationDownloadActions({ actions }: { actions: IntegrationDownloadAction[] }) {
+export function IntegrationDownloadActions({ actions }: Readonly<{ actions: IntegrationDownloadAction[] }>) {
   if (!actions.length) return null;
 
   return (

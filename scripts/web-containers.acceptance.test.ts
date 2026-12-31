@@ -90,6 +90,7 @@ async function verifyContainer(image: string, kind: string, mode: 'default' | 'r
     '--env', 'VITE_API_BASE_URL=https://api.validation.invalid', '--env', 'VITE_API_BASE_PATH=/api/v1',
     '--env', 'VITE_GAIA_AUTH_PASSKEY_ENABLED=true', '--env', 'VITE_GAIA_AUTH_TOTP_ENABLED=true',
     '--env', 'VITE_GAIA_AUTH_ENTRA_SSO_LOGOUT_ENABLED=true',
+    '--env', 'VITE_GAIA_CODE_PREVIEW=true', '--env', 'VITE_GAIA_CODE_ORIGIN=https://code.validation.invalid',
     '--env', 'VITE_GAIA_ENVIRONMENT=container-test', imageId);
   const binding = await docker('port', name, `${port}/tcp`);
   assert.match(binding, /^127\.0\.0\.1:\d+$/);
@@ -162,6 +163,10 @@ async function verifyWebApp(base: string, kind: string, html: string, index: Res
   assert.match(browserConfig, /https:\/\/api\.validation\.invalid/);
   assert.match(browserConfig, /VITE_GAIA_AUTH_PASSKEY_ENABLED:\s*"true"/);
   assert.match(browserConfig, /VITE_GAIA_AUTH_TOTP_ENABLED:\s*"true"/);
+  if (kind === 'frontend') {
+    assert.match(browserConfig, /VITE_GAIA_CODE_PREVIEW:\s*"true"/);
+    assert.match(browserConfig, /VITE_GAIA_CODE_ORIGIN:\s*"https:\/\/code\.validation\.invalid"/);
+  }
   assert.match(browserConfig, /VITE_GAIA_AUTH_ENTRA_SSO_LOGOUT_ENABLED:\s*"true"/);
   const headers = { authorization: 'Bearer fixture-only', cookie: 'fixture=only' };
   const api = await response(`${base}/api/v1/container-test?keep=query`, { headers });
@@ -184,6 +189,12 @@ async function verifyWebApp(base: string, kind: string, html: string, index: Res
 }
 
 async function verifyFrontendRoutes(base: string, env: Response, index: Response, assets: string[]): Promise<void> {
+  const pairing = await response(`${base}/code?pair=window`);
+  assert.equal(pairing.headers.get('cross-origin-opener-policy'), 'unsafe-none');
+  for (const path of ['/code', '/code?pair=window&extra=1', '/other?pair=window']) {
+    const regular = await response(base + path);
+    assert.equal(regular.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
+  }
   for (const path of ['apple-app-site-association', 'assetlinks.json', 'oauth-authorization-server', 'jwks.json']) {
     const discovery = await response(`${base}/.well-known/${path}`);
     assert.equal((await discovery.json()).url, `/.well-known/${path}`);

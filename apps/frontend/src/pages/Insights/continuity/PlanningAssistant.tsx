@@ -120,7 +120,7 @@ interface ResultProps {
   goalTitle?: string;
 }
 
-function Result({ result, zone, goalTitle }: ResultProps) {
+function Result({ result, zone, goalTitle }: Readonly<ResultProps>) {
   const displayZone = zoneKey(zone) ? zone : 'UTC';
   const at = new Date(result.asOf).toLocaleTimeString(undefined, {
     timeZone: displayZone,
@@ -200,7 +200,7 @@ function Result({ result, zone, goalTitle }: ResultProps) {
   );
 }
 
-export function PlanningAssistant({ data, scope, zone }: Props) {
+export function PlanningAssistant({ data, scope, zone }: Readonly<Props>) {
   const { insightsService: api } = useServices();
   const goals = data.goals.filter((goal) => goal.state === 'active' && goal.steps.some((step) => !step.done));
   const [compare, setCompare] = useState(false);

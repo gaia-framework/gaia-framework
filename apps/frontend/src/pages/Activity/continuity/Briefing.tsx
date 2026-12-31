@@ -45,14 +45,14 @@ function Library({
   save,
   onEdit,
   editing,
-}: {
+}: Readonly<{
   context?: AdviceContext;
   editing: Map<string, number>;
   onEdit: (id: string, dirty: boolean) => void;
   state: ActivityContinuity;
   act: Act;
   save: (id: string, title: string) => void;
-}) {
+}>) {
   return (
     <section className="activity-card">
       <h2>Routines</h2>
@@ -136,7 +136,7 @@ interface Props {
   destination: (r: ActivityContinuity['items'][number] & ActivityDestination) => string;
 }
 
-export default function Briefing({ assignment, scope, update, destination, onDirtyChange }: Props) {
+export default function Briefing({ assignment, scope, update, destination, onDirtyChange }: Readonly<Props>) {
   const { activityService: api } = useServices();
   const [state, setState] = useState<ActivityContinuity>();
   const [busy, setBusy] = useState(false);
@@ -293,7 +293,7 @@ export default function Briefing({ assignment, scope, update, destination, onDir
           }}
         >
           <label>
-            Routine name
+            {"Routine name"}
             <input
               ref={routineName}
               maxLength={200}

@@ -27,7 +27,7 @@ function localMinute(value: string, zone: string) {
 
 type Props = { label: string; value: string; change: (value: string) => void };
 
-export function RoutineTime({ label, value, change }: Props) {
+export function RoutineTime({ label, value, change }: Readonly<Props>) {
   const zone = deviceZone();
   const local = localMinute(value, zone);
   // Retain exact seconds and offsets, even for stored times in a repeated hour.

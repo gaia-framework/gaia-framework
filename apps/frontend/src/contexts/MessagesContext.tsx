@@ -3,7 +3,7 @@ import type { ChatMessage, Image, RunFailureNotice } from '../types';
 
 interface CompleteAssistantMessageOptions {
   runId?: string;
-  conversationSources?: ChatMessage['conversationSources'];
+  conversationSources?: Exclude<ChatMessage['conversationSources'], undefined>;
   webSources?: Exclude<ChatMessage['webSources'], undefined>;
   voice?: Exclude<ChatMessage['voice'], undefined>;
   messageId?: string;
@@ -23,7 +23,7 @@ interface CompleteAssistantMessageOptions {
 
 interface StreamingAssistantMessageOptions {
   messageId?: string;
-  voice?: ChatMessage['voice'];
+  voice?: Exclude<ChatMessage['voice'], undefined>;
   renderKey?: string;
   contentType?: 'text' | 'intermediate_text';
   contentItemId?: string;
@@ -56,7 +56,7 @@ interface AddUserMessageOptions {
 interface RegisterRealtimeMessageItemOptions {
   sequence?: number;
   messageId?: string;
-  voice?: ChatMessage['voice'];
+  voice?: Exclude<ChatMessage['voice'], undefined>;
   sessionId?: string;
   entryId?: string;
   entryIndex?: number;

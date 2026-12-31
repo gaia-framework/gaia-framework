@@ -1,7 +1,13 @@
 import { topicReference } from '../../../../domain/services/conversation-recall/ConversationSearchGuidance.js';
 import { readMessageTimes, recordedMessageTime } from '../../dao/knex/MessageTimes.js';
 import { checkConversationChoice, readOriginalStatements, readConversationSources, recordConversationSources } from '../../dao/knex/ConversationSources.js';
-import type { OriginalEvidence, OriginalEvidenceLookup, RecallObservation, RecallOrigin } from '../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
+import type {
+  OriginalEvidence,
+  OriginalEvidenceLookup,
+  RecallObservation,
+  RecallOrigin,
+  ConversationRecallCanonicalRepository,
+} from '../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js';
 import { restrictToJournal } from '../identity/IdentityRecallCandidates.js';
 import { PERSONAL_CONTEXT_SCOPE } from '../../../../domain/models/projects/ContextScope.js';
 import type { ContextScope } from '../../../../domain/models/projects/ContextScope.js';
@@ -23,7 +29,6 @@ import type {
   ConversationRecapSourcePage,
 } from "../../../../domain/models/conversation-recall/ConversationRecap.js";
 import { ConversationRecallValidationError } from "../../../../domain/models/conversation-recall/ConversationRecall.js";
-import type { ConversationRecallCanonicalRepository } from "../../../../domain/ports/repositories/conversations/ConversationRecallCanonicalRepository.js";
 import {
   containsSensitiveConversationRecallText,
   extractConversationRecallText,
@@ -705,7 +710,10 @@ export class KnexConversationRecallCanonicalRepository implements ConversationRe
     const previous = text.charCodeAt(offset - 1);
     const current = text.charCodeAt(offset);
     const split = previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff;
-    return split ? offset + (direction === "forward" ? 1 : -1) : offset;
+    if (split) {
+      return offset + (direction === "forward" ? 1 : -1);
+    }
+    return offset;
   }
 
   private assertCursorScope(captured: ContextScope | undefined, current: ContextScope): void {

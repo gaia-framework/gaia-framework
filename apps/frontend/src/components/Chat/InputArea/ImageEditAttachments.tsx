@@ -50,7 +50,7 @@ function useEditingAvailability(check: boolean) {
   return { availability, capabilities, layerTool: check && layerTool, retry: () => setAttempt(current => current + 1) };
 }
 
-function EditingStatus({ model, enabled, availability, retry }: { model?: LLMInfo; enabled: boolean; availability: Availability; retry: () => void }) {
+function EditingStatus({ model, enabled, availability, retry }: Readonly<{ model?: LLMInfo; enabled: boolean; availability: Availability; retry: () => void }>) {
   const native = model?.supportsConversationalImageEditing === true;
   const check = !native && model?.supportsTools === true;
   if (native) return <><strong>Edit directly with {model.displayName}</strong><span>Describe your changes. No editing tool needed.</span></>;
@@ -82,7 +82,7 @@ interface Props {
   onPaintedAreaChange?: (sourceId: string, area?: PaintedArea) => void;
 }
 
-export default function ImageEditAttachments(props: Props) {
+export default function ImageEditAttachments(props: Readonly<Props>) {
   return <AttachmentPanel key={props.model?.id} {...props} />;
 }
 
@@ -110,7 +110,7 @@ function SelectionHighlight({ mask }: { mask: Blob }) {
 }
 
 function AttachmentPanel({ images, additionalFiles = [], model, editingEnabled, layeringEnabled,
-  onRemove, onPaintedAreaChange, busy, allowPainting = true }: Props) {
+  onRemove, onPaintedAreaChange, busy, allowPainting = true }: Readonly<Props>) {
   const check = !model?.supportsConversationalImageEditing && model?.supportsTools === true;
   const { availability, capabilities, layerTool, retry } = useEditingAvailability(check);
   const editors = check && editingEnabled && allowPainting && availability === 'available'

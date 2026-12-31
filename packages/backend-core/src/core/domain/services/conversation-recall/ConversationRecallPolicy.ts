@@ -712,7 +712,10 @@ function normalizeUtf16Boundary(text: string, offset: number, direction: "forwar
   const previous = text.charCodeAt(bounded - 1);
   const current = text.charCodeAt(bounded);
   const splitsSurrogatePair = previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff;
-  return splitsSurrogatePair ? bounded + (direction === "forward" ? 1 : -1) : bounded;
+  if (splitsSurrogatePair) {
+    return bounded + (direction === "forward" ? 1 : -1);
+  }
+  return bounded;
 }
 
 function addRanks<TChunk extends { readonly id: string }>(

@@ -51,7 +51,7 @@ function describeStep(step: Delegation['steps'][number]) {
   return step.label;
 }
 
-function StepSummary({ step, current }: { step: Delegation['steps'][number]; current: boolean }) {
+function StepSummary({ step, current }: Readonly<{ step: Delegation['steps'][number]; current: boolean }>) {
   const scheduled = ['wait', 'remind'].includes(step.kind);
   return (
     <>
@@ -104,7 +104,7 @@ function StepSummary({ step, current }: { step: Delegation['steps'][number]; cur
   );
 }
 
-function Share({ id }: { id: string }) {
+function Share({ id }: Readonly<{ id: string }>) {
   const { activityService: api } = useServices();
   const [ticket, setTicket] = useState<{ code: string; expiresAt: string }>();
   const [error, setError] = useState(false);
@@ -157,13 +157,13 @@ export default function Assignment({
   context,
   update,
   refresh,
-}: {
+}: Readonly<{
   data: Delegation;
   caps: DelegationCapabilities;
   context: boolean;
   update: (a: Delegation) => void;
   refresh: () => void;
-}) {
+}>) {
   const { activityService: api } = useServices();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -79,7 +79,8 @@ export class KnexDeskRepository implements DeskRepository {
       cursor = rows[rows.length - 1].id;
     }
 
-    return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(entry => entry.item);
+    entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return entries.map(entry => entry.item);
   }
 
   async interrupted(userId: string, item: DeskItem, keys: string[]): Promise<DeskRecoveryState> {

@@ -1,6 +1,5 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, Conversation, ConversationActivityType, UpdateConversationParams } from '@gaia-framework/browser-sdk';
 import React from 'react';
-import type { Conversation, ConversationActivityType, UpdateConversationParams } from "@gaia-framework/browser-sdk";
 
 interface ConversationContextValue {
   conversations: Conversation[];

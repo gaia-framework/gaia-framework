@@ -10,10 +10,10 @@ type GitHubSource = Extract<WorkflowBindingInput['source'], { kind: 'github_webh
 export function WorkflowGitHubTrigger({
   source,
   change,
-}: {
+}: Readonly<{
   source: GitHubSource;
   change: (value: GitHubSource) => void;
-}) {
+}>) {
   const { integrationsService } = useServices();
   const [repositories, setRepositories] = useState<{ id: string; fullName: string }[]>([]);
   const [error, setError] = useState('');

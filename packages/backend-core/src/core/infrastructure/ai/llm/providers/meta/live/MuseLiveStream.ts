@@ -34,6 +34,10 @@ export class MuseLiveStream {
     return this.userEnd ?? this.inputMs;
   }
 
+  get betweenTurns(): boolean {
+    return !this.turns.size && !this.response && !this.replies.length && !this.output.length;
+  }
+
   mute(muted: boolean): void {
     this.muted = muted;
     if (muted) this.input = Buffer.alloc(0);

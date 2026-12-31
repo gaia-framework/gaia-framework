@@ -70,7 +70,7 @@ async function probe(path: string, signal: AbortSignal) {
 
   const { streams = [] }: { streams?: Stream[] } = JSON.parse(stdout);
   const video = streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
-  if (!video || !video.width || !video.height || video.width * video.height > 8192 * 4320) throw invalidClip();
+  if (!video?.width || !video.height || video.width * video.height > 8192 * 4320) throw invalidClip();
 
   const frames = Number(video.nb_read_packets);
   const duration = Number(video.duration);

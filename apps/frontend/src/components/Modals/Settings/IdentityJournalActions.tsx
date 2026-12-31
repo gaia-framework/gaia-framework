@@ -25,7 +25,7 @@ export function IdentityJournalActions({
   toggleRetired,
   share,
   forget,
-}: Props) {
+}: Readonly<Props>) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
   const select = (action: () => void) => {

@@ -114,6 +114,15 @@ function HookHarness({
 }
 
 describe('useVoiceChat', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    voiceSettings.showToolInvocations = true;
+    waitForPlaybackCompletionMock.mockResolvedValue('completed');
+    connectMock.mockImplementation(() => {
+      capturedWebSocketProps.current?.onOpen();
+    });
+  });
+
   it.each(['conversation.entry.completed', 'conversation.message.persisted'].flatMap(type => [
     [type, false], [type, undefined],
   ] as const))('settles realtime tool rows on %s with showToolInvocations=%s', async (type, showTools) => {
@@ -205,15 +214,6 @@ describe('useVoiceChat', () => {
     expect(stopRecordingMock).not.toHaveBeenCalled();
     expect(closeMock).not.toHaveBeenCalled();
   });
-  beforeEach(() => {
-    vi.clearAllMocks();
-    voiceSettings.showToolInvocations = true;
-    waitForPlaybackCompletionMock.mockResolvedValue('completed');
-    connectMock.mockImplementation(() => {
-      capturedWebSocketProps.current?.onOpen();
-    });
-  });
-
   it('sends realtime.configure from settings before recording starts', async () => {
     render(<HookHarness />);
 

@@ -35,7 +35,7 @@ export default function ProviderDetails({
   integration, providerInfo, accounts, discoveryAccounts, actionLoading,
   onConnect, onInstallApp, onEnableGithubDiscovery, onListInstallations,
   onSetPrimary, onRequestDisconnect,
-}: Props) {
+}: Readonly<Props>) {
   const { provider, enabled, supportsOAuthFlow, supportsAppInstallFlow, supportsAppOAuthFlow } = integration;
   const github = provider === 'github';
   const canAuthorize = !!(enabled && (supportsAppOAuthFlow ?? supportsAppInstallFlow));
@@ -70,7 +70,7 @@ export default function ProviderDetails({
         <div className="integration-section-heading">
           <div>
             <h2 id="connected-accounts-title">
-              Connected accounts
+              {"Connected accounts"}
               <span className="integration-count">{accounts.length}</span>
             </h2>
             <p className="integration-hint">{accountHint(accounts, integration, canList && canLink)}</p>

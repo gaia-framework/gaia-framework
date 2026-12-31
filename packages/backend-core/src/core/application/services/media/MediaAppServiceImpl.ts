@@ -1,21 +1,24 @@
 import { inspectChatAudio } from './ChatAudio.js';
-import { DEFAULT_AUDIO_DURATION, DEFAULT_AUDIO_UPLOAD_BYTES } from '../../../domain/models/media/VideoUpload.js';
+import {
+  DEFAULT_AUDIO_DURATION,
+  DEFAULT_AUDIO_UPLOAD_BYTES,
+  videoUploadLimit,
+} from '../../../domain/models/media/VideoUpload.js';
 import { createReadStream } from 'node:fs';
 import { fileTypeFromFile } from 'file-type';
 import type { ConfigService } from '@gaia-framework/config';
-import { videoUploadLimit } from '../../../domain/models/media/VideoUpload.js';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { createHash } from "node:crypto";
-import { open, stat } from "node:fs/promises";
 import { inject, injectable, optional } from "inversify";
 import type { Media } from "../../../domain/models/media/Media.js";
 import type { MediaContentItem } from "../../../domain/models/messages/Message.js";
 import {
   MediaInUseError,
+  type MediaDeletionOptions,
   type MediaRepository,
 } from "../../../domain/ports/repositories/media/MediaRepository.js";
 import type { ObjectStorageService } from "../../../domain/ports/services/storage/ObjectStorageService.js";
@@ -366,10 +369,11 @@ export class MediaAppServiceImpl implements MediaAppService {
     return this.toDto(media);
   }
 
-  async deleteMedia(id: string, userId: string): Promise<void> {
+  async deleteMedia(id: string, userId: string, options?: MediaDeletionOptions): Promise<void> {
     try {
-      const media = await this.mediaRepository.claimDeletion(id, userId);
+      const media = await this.mediaRepository.claimDeletion(id, userId, options);
 
+      if (!media && options?.unlistedOnly) return;
       if (!media)
         throw this.notFound();
 
@@ -650,7 +654,7 @@ export class MediaAppServiceImpl implements MediaAppService {
   private async requireOwnedMedia(id: string, userId: string): Promise<Media> {
     const media = await this.mediaRepository.findByIdForUser(id, userId);
 
-    if (!media || media.status !== "ready")
+    if (media?.status !== "ready")
       throw this.notFound();
 
     return media;

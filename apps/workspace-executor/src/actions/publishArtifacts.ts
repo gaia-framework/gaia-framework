@@ -38,7 +38,7 @@ export async function publishArtifacts(payload: unknown, context: ActionContext)
 async function publishOne(request: PublishArtifactRequest, context: ActionContext): Promise<unknown> {
   const root = await realpath(path.resolve(context.env.rootDir));
   const artifactsRoot = await realpath(path.join(root, 'artifacts'));
-  const normalized = request.path.replace(/\\/g, '/');
+  const normalized = request.path.replaceAll('\\', '/');
   if (!normalized.startsWith('artifacts/') || path.posix.normalize(normalized) !== normalized) {
     throw new Error('Artifact paths must be relative to artifacts/');
   }

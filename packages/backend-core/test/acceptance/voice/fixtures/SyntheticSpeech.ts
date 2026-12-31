@@ -7,7 +7,7 @@ export const wavePcm = readMonoVoiceWav;
 /** Local synthesis only; caller owns the output path and subsequent provider opt-in. */
 export async function generateFixture(path: string, twoSpeakers = false, text = 'Hello. This is a synthetic transcription test. The blue robot has seven green books.'): Promise<void> {
     assert(process.platform === 'win32', 'Supply a generated 24 kHz mono PCM16 WAV on other platforms');
-    const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const powershell = join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const command = [
         "$ErrorActionPreference = 'Stop'",
         'Add-Type -AssemblyName System.Speech',

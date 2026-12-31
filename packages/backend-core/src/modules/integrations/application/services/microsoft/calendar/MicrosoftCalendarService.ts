@@ -122,7 +122,7 @@ export class MicrosoftCalendarService implements CalendarIntegrationService {
         if (args.query !== undefined)
           query.set(
             '$filter',
-            `contains(subject,'${z.string().max(500).parse(args.query).replace(/'/g, "''")}')`,
+            `contains(subject,'${z.string().max(500).parse(args.query).replaceAll("'", "''")}')`,
           );
 
         const path = collectionPage(collection, query, args);

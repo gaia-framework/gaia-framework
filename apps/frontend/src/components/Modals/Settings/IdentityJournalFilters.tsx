@@ -69,10 +69,10 @@ export function useJournalFilter(
 export function IdentityJournalFilters({
   value,
   update,
-}: {
+}: Readonly<{
   value: JournalFilters;
   update: (value: JournalFilters) => void;
-}) {
+}>) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="identity-journal-filters mb-3">

@@ -13,12 +13,10 @@ import {
   throwIfVideoAborted,
   type VideoGenerationOptions,
   type VideoGenerationContext,
+  type VideoReference,
+  type ResolvedVideoReference,
 } from '../../../domain/models/videos/VideoGenerationRequest.js';
 import { wanVideoModels } from '../../../domain/models/videos/WanVideoModels.js';
-import type {
-  VideoReference,
-  ResolvedVideoReference,
-} from '../../../domain/models/videos/VideoGenerationRequest.js';
 import { readFluxVideoReference } from './readFluxVideoReference.js';
 import { readMetaVideoReferences } from './readMetaVideoReferences.js';
 import { META_VIDEO_MODEL } from '../../../domain/models/videos/MetaVideoModels.js';

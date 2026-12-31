@@ -151,7 +151,7 @@ export class KnexVoiceTaskDispatchRepository implements VoiceTaskDispatchReposit
 
       const row = await trx('voice_delegations').where({ id: lease.delegation.id }).first();
 
-      if (!row || row.status !== 'claimed')
+      if (row?.status !== 'claimed')
         return undefined;
 
       const record = {

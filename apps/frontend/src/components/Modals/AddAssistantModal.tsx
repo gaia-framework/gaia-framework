@@ -1,4 +1,4 @@
-import type { DelegationSettings } from '@gaia-framework/browser-sdk';
+import type { DelegationSettings, Assistant, ToolInfo } from '@gaia-framework/browser-sdk';
 import { TeamSettings } from '../Chat/Subagents/TeamSettings';
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Button, Modal, Form, Spinner } from 'react-bootstrap';
@@ -10,7 +10,6 @@ import { toast } from 'react-toastify';
 import { useServices } from '../../hooks/useServices';
 import useModels from '../../hooks/useModels';
 import logger from '../../utils/logger';
-import type { Assistant, ToolInfo } from '@gaia-framework/browser-sdk';
 import { assistantToolNames, hasExplicitToolAllowlist } from '../../utils/runTools';
 import { regularTools } from '../../utils/toolPresentation';
 import { filterToolsByQuery } from './Settings/ToolSettings';

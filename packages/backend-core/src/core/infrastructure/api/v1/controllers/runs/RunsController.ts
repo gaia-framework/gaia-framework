@@ -40,6 +40,12 @@ type FlushableResponse = Response & {
   flushHeaders?: () => void;
 };
 
+function requestedEventCursor(parsedAfterQuery: number | undefined, parsedLastEventId: number | undefined) {
+  if (Number.isFinite(parsedAfterQuery)) return parsedAfterQuery;
+  if (Number.isFinite(parsedLastEventId)) return parsedLastEventId;
+  return undefined;
+}
+
 @injectable()
 export class RunsController {
   constructor(
@@ -388,11 +394,7 @@ export class RunsController {
     const parsedLastEventId =
       lastEventIdRaw !== undefined ? Number(lastEventIdRaw) : undefined;
 
-    const requestedAfter = Number.isFinite(parsedAfterQuery)
-      ? parsedAfterQuery
-      : Number.isFinite(parsedLastEventId)
-        ? parsedLastEventId
-        : undefined;
+    const requestedAfter = requestedEventCursor(parsedAfterQuery, parsedLastEventId);
     // Event IDs are positive integers. Preserve finite cursor acceptance without
     // treating fractional or negative input as a missing event during replay.
     const after = Math.max(0, Math.floor(requestedAfter ?? 0));

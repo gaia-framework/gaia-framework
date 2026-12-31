@@ -53,11 +53,18 @@ function readSettings(): Settings {
   };
 }
 
-// A sibling tab may change consent during a call. Keep the rest of this
+// A sibling tab may change companion or Code consent. Keep the rest of this
 // tab's presentation, including its voice and model selection, undisturbed.
-function syncCompanion(local: Settings, saved: Settings): Settings {
-  const { companionByUser, voiceCompanionAutoFor, voiceCompanionPersonalizeFor, voiceCompanionStill, voiceCompanionStyle } = saved;
-  return { ...local, companionByUser, voiceCompanionAutoFor, voiceCompanionPersonalizeFor, voiceCompanionStill, voiceCompanionStyle };
+function syncSharedPreferences(local: Settings, saved: Settings, previous?: Settings): Settings {
+  const result = { ...local };
+  const shared = [
+    'companionByUser', 'voiceCompanionAutoFor', 'voiceCompanionPersonalizeFor', 'voiceCompanionStill',
+    'voiceCompanionStyle', 'codeChat', 'codeSuggestionsFor',
+  ] as const;
+  for (const key of shared) {
+    if (!previous || local[key] === previous[key]) Object.assign(result, { [key]: saved[key] });
+  }
+  return result;
 }
 
 export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ children }) => {
@@ -67,9 +74,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ chi
   // storage event hasn't arrived yet. Never persist a stale render on effect.
   const setSettings = useCallback<React.Dispatch<React.SetStateAction<Settings>>>(change => {
     const saved = readSettings();
-    const current = syncCompanion(local.current, saved);
-    const next = typeof change === 'function' ? change(current)
-      : change.companionByUser === local.current.companionByUser ? syncCompanion(change, saved) : change;
+    const current = syncSharedPreferences(local.current, saved);
+    const next = typeof change === 'function' ? change(current) : syncSharedPreferences(change, saved, local.current);
     // Only persist this edit. A tab with a different active voice must not
     // overwrite the other tab's saved selection on a companion change.
     const edited = new Set([...Object.keys(current), ...Object.keys(next)] as (keyof Settings)[]);
@@ -83,7 +89,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode; }> = ({ chi
 
   useEffect(() => {
     const refresh = () => {
-      local.current = syncCompanion(local.current, readSettings());
+      local.current = syncSharedPreferences(local.current, readSettings());
       update(local.current);
     };
     const storage = (event: StorageEvent) => {

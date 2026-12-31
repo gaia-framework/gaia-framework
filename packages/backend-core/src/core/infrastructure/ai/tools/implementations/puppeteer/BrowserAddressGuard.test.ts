@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { ZodError } from 'zod';
 import { BackendConfigSchema } from '../../../../../../config/schema.js';
 import { createBrowserAddressGuard } from './BrowserAddressGuard.js';
 
@@ -13,7 +14,7 @@ describe('Puppeteer network restrictions', () => {
     const ranges = ['192.0.2.0/24', '2001:db8:1234::/48'];
     expect(parse(ranges).tools?.puppeteer).to.deep.equal({ blockedCidrs: ranges, requireSandbox: true });
     for (const invalid of ['example.org', '192.0.2.0/33', '2001:db8::/129']) {
-      expect(() => parse([invalid])).to.throw();
+      expect(() => parse([invalid])).to.throw(ZodError);
     }
   });
 

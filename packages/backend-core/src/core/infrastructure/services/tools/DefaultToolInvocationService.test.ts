@@ -27,11 +27,11 @@ describe("DefaultToolInvocationService", () => {
     const item = { type: 'tool_invocation' as const, toolInvocationId: 'inv', toolId: 'cart',
       functionName: 'edit', status: 'completed' as const, displayResult: { value } };
     expect(service.readVoiceReceipt(item)).to.deep.equal(value);
-    expect(service.readVoiceReceipt({ ...item, status: 'failed' })).to.equal(undefined);
-    expect(service.readVoiceReceipt({ ...item, displayResult: { value: { ...value, revision: -1 } } })).to.equal(undefined);
-    expect(service.readVoiceReceipt({ ...item, displayResult: { value, redactions: [{ path: '$', reason: 'policy' }] } })).to.equal(undefined);
+    expect(service.readVoiceReceipt({ ...item, status: 'failed' })).to.be.undefined;
+    expect(service.readVoiceReceipt({ ...item, displayResult: { value: { ...value, revision: -1 } } })).to.be.undefined;
+    expect(service.readVoiceReceipt({ ...item, displayResult: { value, redactions: [{ path: '$', reason: 'policy' }] } })).to.be.undefined;
     enabled.returns(false);
-    expect(service.readVoiceReceipt(item)).to.equal(undefined);
+    expect(service.readVoiceReceipt(item)).to.be.undefined;
   });
 
   it("stores optional tool display media before persistence", async () => {

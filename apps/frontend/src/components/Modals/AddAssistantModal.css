@@ -269,12 +269,7 @@
   color: #555;
 }
 
-.assistant-modal.dark {
-  --tool-card-bg: var(--creation-subtle);
-  --tool-text-color: var(--creation-text);
-  --tool-divider-color: var(--creation-border);
-}
-
+.assistant-modal.dark,
 .assistant-modal.light {
   --tool-card-bg: var(--creation-subtle);
   --tool-text-color: var(--creation-text);

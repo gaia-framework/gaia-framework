@@ -413,7 +413,7 @@ const UsersSection: React.FC<Props> = ({ users, userSearch, onSearchChange, onUs
       headerName: 'Recovery Type',
       flex: 1.1,
       minWidth: 180,
-      valueGetter: (_, row) => String(row.recoveryType).replace(/_/g, ' '),
+      valueGetter: (_, row) => String(row.recoveryType).replaceAll("_", ' '),
     },
     {
       field: 'availableAt',

@@ -6,21 +6,18 @@ import type { ConfigService } from "@gaia-framework/config";
 import type { ConversationHistoryQueryAppService } from "../../../../../application/services/conversation-recall/ConversationHistoryQueryAppService.js";
 import type { ConversationRecapAppService } from "../../../../../application/services/conversation-recall/ConversationRecapAppService.js";
 import type { ConversationRecallSearchAppService } from "../../../../../application/services/conversation-recall/ConversationRecallSearchAppService.js";
-import type { ConversationRecallSearchOutput } from "../../../../../domain/models/conversation-recall/ConversationRecall.js";
-import { ConversationRecallValidationError } from "../../../../../domain/models/conversation-recall/ConversationRecall.js";
+import { ConversationRecallValidationError, type ConversationRecallSearchOutput, type ConversationRecallActiveContext, type ConversationRecallDateRange } from "../../../../../domain/models/conversation-recall/ConversationRecall.js";
 import { ConversationRecapValidationError } from "../../../../../domain/models/conversation-recall/ConversationRecap.js";
 import type { MetricsService } from "../../../../../domain/ports/metrics/MetricsService.js";
 import type { LoggerService } from "../../../../../domain/ports/services/LoggerService.js";
-import type { ConversationRecallTokenCounter } from "../../../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
 import CoreTypes from "../../../../di/types.js";
 import type { ToolExecutionContext } from "../../../../../domain/models/tools/ToolExecutionContext.js";
-import type { ConversationRecallActiveContext } from "../../../../../domain/models/conversation-recall/ConversationRecall.js";
-import type { ConversationRecallDateRange } from "../../../../../domain/models/conversation-recall/ConversationRecall.js";
 import {
   type ObservedConversation,
   selectConversationEvidence,
   normalizeConversationRecallDateRange,
   parseConversationRecallInstant,
+  type ConversationRecallTokenCounter,
 } from "../../../../../domain/services/conversation-recall/ConversationRecallPolicy.js";
 
 import {
@@ -37,6 +34,13 @@ import {
   requiredIdentifier,
   sameTopicTitle,
 } from "../../../../../domain/services/conversation-recall/ConversationSearchGuidance.js";
+
+function activeContextState(activeContext?: ConversationRecallActiveContext) {
+  if (!activeContext) return "absent";
+  if (activeContext.workingContextMessageIds === undefined) return "unknown";
+  if (activeContext.workingContextMessageIds.length === 0) return "known_empty";
+  return "known";
+}
 
 @injectable()
 export class ConversationRecallToolService {
@@ -214,13 +218,7 @@ export class ConversationRecallToolService {
   }
 
   private recordActiveContextMetrics(activeContext?: ConversationRecallActiveContext): void {
-    const state = !activeContext
-      ? "absent"
-      : activeContext.workingContextMessageIds === undefined
-        ? "unknown"
-        : activeContext.workingContextMessageIds.length === 0
-          ? "known_empty"
-          : "known";
+    const state = activeContextState(activeContext);
     this.metrics.incrementCounter(`gaia.conversation_recall.search.active_context.${state}`);
     this.metrics.recordHistogram(
       "gaia.conversation_recall.search.represented_message_count",

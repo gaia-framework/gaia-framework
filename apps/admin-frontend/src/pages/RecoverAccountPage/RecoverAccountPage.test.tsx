@@ -24,5 +24,6 @@ describe('Recovery form accessible names', () => {
     });
     render(<MemoryRouter initialEntries={['/recover-account?mode=access&token=preview-only']}><RecoverAccountPage /></MemoryRouter>);
     expect(await screen.findByLabelText('New password')).toHaveAccessibleName('New password');
+    expect(screen.getByText('Recovery type:').parentElement).toHaveTextContent('Recovery type: lost all factors');
   });
 });

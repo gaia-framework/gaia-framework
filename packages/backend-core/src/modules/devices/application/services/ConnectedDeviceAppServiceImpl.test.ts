@@ -1579,7 +1579,7 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(watcher.rule.cooldownSeconds).to.equal(300);
     expect(watcher.rule.failureBackoffSeconds).to.equal(60);
     expect(watcher.rule.hourlyAttemptLimit).to.equal(12);
-    expect(watcher.rule.effects[0].delaySeconds).to.equal(undefined);
+    expect(watcher.rule.effects[0].delaySeconds).to.be.undefined;
     expect(watcher.attemptCount).to.equal(0);
     expect(watcher.triggerCount).to.equal(0);
   });
@@ -1757,8 +1757,8 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(updated?.triggerCount).to.equal(1);
     expect(updated?.lastAttemptedAt).to.be.instanceOf(Date);
     expect(updated?.lastTriggeredAt?.getTime()).to.equal(event.receivedAt.getTime());
-    expect(updated?.lastError).to.equal(null);
-    expect(updated?.lastErrorAt).to.equal(null);
+    expect(updated?.lastError).to.be.null;
+    expect(updated?.lastErrorAt).to.be.null;
   });
 
   it("runs ordered notify and device-action effects as one successful watcher attempt", async () => {
@@ -2641,12 +2641,12 @@ describe("ConnectedDeviceAppServiceImpl", () => {
 
     await service.deleteDevice("user-1", result.device.id);
 
-    expect(await repository.findDeviceById("user-1", result.device.id)).to.equal(null);
+    expect(await repository.findDeviceById("user-1", result.device.id)).to.be.null;
     expect([...repository.credentials.values()].filter(credential => credential.deviceId === result.device.id)).to.have.length(0);
     expect([...repository.events.values()].filter(event => event.deviceId === result.device.id)).to.have.length(0);
-    expect((await repository.findConnectionBySessionId("session-1"))?.deviceId).to.equal(undefined);
-    expect(repository.enrollments.get("enrollment-1")?.deviceId).to.equal(undefined);
-    expect(repository.audits.get("audit-1")?.deviceId).to.equal(undefined);
+    expect((await repository.findConnectionBySessionId("session-1"))?.deviceId).to.be.undefined;
+    expect(repository.enrollments.get("enrollment-1")?.deviceId).to.be.undefined;
+    expect(repository.audits.get("audit-1")?.deviceId).to.be.undefined;
   });
 
   it("disables targeted rules on revoke and deletes them when a revoked device is forgotten", async () => {
@@ -2686,11 +2686,11 @@ describe("ConnectedDeviceAppServiceImpl", () => {
       result.device.id,
       "Connected device was revoked",
     )).to.equal(true);
-    expect(await repository.findEventWatcherById("user-1", rule.id)).to.not.equal(null);
+    expect(await repository.findEventWatcherById("user-1", rule.id)).to.not.be.null;
 
     await service.deleteDevice("user-1", result.device.id);
 
-    expect(await repository.findEventWatcherById("user-1", rule.id)).to.equal(null);
+    expect(await repository.findEventWatcherById("user-1", rule.id)).to.be.null;
     expect(eventWatcherService.disableRulesForDevice.calledOnce).to.equal(true);
   });
 
@@ -2795,7 +2795,7 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(stored.deviceId).to.equal(result.device.id);
     expect(stored.status).to.equal("success");
     expect(stored.targetSummary).to.equal("shell command");
-    expect((stored as any).payload).to.equal(undefined);
+    expect((stored as any).payload).to.be.undefined;
   });
 
   it("updates liveness from local-agent heartbeat", async () => {
@@ -3766,8 +3766,8 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     });
 
     expect(second.device.supportedActions).to.deep.equal(["custom_ping"]);
-    expect(second.device.actionDescriptors).to.equal(undefined);
-    expect(second.connection.actionDescriptors).to.equal(undefined);
+    expect(second.device.actionDescriptors).to.be.undefined;
+    expect(second.connection.actionDescriptors).to.be.undefined;
   });
 
   it("derives device health from latest connection and recent events", async () => {

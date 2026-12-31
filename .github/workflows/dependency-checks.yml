@@ -5,6 +5,9 @@ on:
     branches: [develop, main]
     paths:
       - 'apps/frontend/package.json'
+      - 'apps/code-frontend/package.json'
+      - 'apps/code-frontend/Dockerfile'
+      - 'packages/code-preview-client/package.json'
       - 'apps/admin-frontend/package.json'
       - 'docker-compose.yml'
       - 'infra/compose/distributed/*.yml'
@@ -37,7 +40,9 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            frontend: ['apps/frontend/package.json']
+            frontend: ['apps/frontend/package.json', 'packages/code-preview-client/package.json']
+            code: ['apps/code-frontend/package.json', 'packages/code-preview-client/package.json']
+            code_image: ['apps/code-frontend/Dockerfile']
             admin: ['apps/admin-frontend/package.json']
             compose:
               - 'docker-compose.yml'
@@ -56,14 +61,14 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js for web or Compose checks
-        if: steps.files.outputs.compose == 'true' || steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        if: steps.files.outputs.compose == 'true' || steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true' || steps.files.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'
           package-manager-cache: false
 
       - name: Install locked dependencies
-        if: &web_changed steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true'
+        if: &web_changed steps.files.outputs.frontend == 'true' || steps.files.outputs.admin == 'true' || steps.files.outputs.code == 'true'
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
           PUPPETEER_SKIP_DOWNLOAD: 'true'
@@ -80,6 +85,17 @@ jobs:
         run: |
           yarn workspace @gaia-framework/frontend build
           yarn workspace @gaia-framework/frontend test --run --maxWorkers=2
+
+      - name: Build and test the Code frontend
+        if: steps.files.outputs.code == 'true'
+        run: |
+          yarn workspace @gaia-framework/code-frontend build
+          yarn workspace @gaia-framework/code-frontend test
+          node --import tsx --test "packages/code-preview-client/test/*.test.ts"
+
+      - name: Build the Code image with the proposed base images
+        if: steps.files.outputs.code_image == 'true'
+        run: docker build --file apps/code-frontend/Dockerfile --tag gaia-code-frontend:check .
 
       - name: Build and test the admin frontend
         if: steps.files.outputs.admin == 'true'

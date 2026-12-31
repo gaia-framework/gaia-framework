@@ -309,7 +309,7 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
     <Modal.Body>
       {error && <Alert variant="warning" role="alert" dismissible onClose={() => setError('')}>{error}</Alert>}
       {!scene && <div className="layer-start" inert={confirmClose}>
-        <img src={source.signedUrl} alt="Source image" />
+        <img src={source.signedUrl} alt="Source for layer editing" />
         {layerDocumentId
           ? <Button disabled={Boolean(busy)} onClick={() => void prepare({ layerDocumentId })}>
             {busy ? 'Opening…' : 'Open prepared layers'}
@@ -336,7 +336,7 @@ export default function LayerEditor({ source, models, layerDocumentId, onClose }
             </div>
           </div>
           <div className="layer-stage">
-            {showSource ? <img src={source.signedUrl} alt="Original image" className="layer-original" /> : preview && <button
+            {showSource ? <img src={source.signedUrl} alt="Original before layer edits" className="layer-original" /> : preview && <button
               type="button" className="layer-surface" aria-label="Select or move a layer"
               style={{ aspectRatio: scene.width / scene.height, width: 'min(100cqw, ' + (100 * scene.width / scene.height) + 'cqh)' }}
               onClick={event => { if (event.detail === 0) focusChoice(); }}

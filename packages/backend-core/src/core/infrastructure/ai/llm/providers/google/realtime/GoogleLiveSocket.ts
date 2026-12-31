@@ -8,6 +8,12 @@ import type { ClientEvent } from './types.js';
 
 const vertexAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
 
+export class VertexLiveAuthorizationError extends Error {
+  constructor() {
+    super('Vertex Live authentication failed.');
+  }
+}
+
 export function googleLiveModel(model: string, connection?: GoogleGenAiConnection): string {
   return connection?.kind === 'vertex'
     ? `projects/${connection.project}/locations/${connection.location}/publishers/google/models/${model}`
@@ -36,7 +42,7 @@ export function openGoogleLiveSocket(config: ConfigService, provider: 'google' |
 
         headers.forEach((value, name) => request.setHeader(name, value));
         request.end();
-      }).catch(() => request.destroy(new Error('Vertex Live authentication failed.')));
+      }).catch(() => request.destroy(new VertexLiveAuthorizationError()));
     },
   });
 }

@@ -21,7 +21,7 @@ export class KnexVoiceMediaLease {
     if (!input.channelId)
       return false;
 
-    return this.db.transaction(async trx => {
+    return await this.db.transaction(async trx => {
       let query = trx('voice_sessions').where({
         sessionId: input.sessionId,
         userId: input.userId,

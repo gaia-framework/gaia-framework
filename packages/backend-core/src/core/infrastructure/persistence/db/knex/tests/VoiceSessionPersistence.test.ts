@@ -1136,14 +1136,14 @@ for (const dialect of ['sqlite', ...(postgresPort ? ['postgres'] : [])])
       const dispatch = new KnexVoiceTaskDispatchRepository(db);
       const lease = (await dispatch.claim(record(), request.id, 'owner', 100))!;
 
-      expect(await dispatch.withdrawChangedCaption({ ...lease, token: 'stale' })).to.equal(undefined);
+      expect(await dispatch.withdrawChangedCaption({ ...lease, token: 'stale' })).to.be.undefined;
       const reopened = await dispatch.withdrawChangedCaption(lease);
       assert(reopened);
       expect(reopened).to.include({ status: 'awaiting_context', changedCaptionMessageId: 'input', runAdmitted: false });
-      expect(reopened.firstToolProposal).to.equal(undefined);
-      expect(reopened.acceptedInput).to.equal(undefined);
-      expect(await dispatch.claim(record(), request.id, 'worker', 200)).to.equal(undefined);
-      expect(await dispatch.complete(lease, 'dispatched')).to.equal(undefined);
+      expect(reopened.firstToolProposal).to.be.undefined;
+      expect(reopened.acceptedInput).to.be.undefined;
+      expect(await dispatch.claim(record(), request.id, 'worker', 200)).to.be.undefined;
+      expect(await dispatch.complete(lease, 'dispatched')).to.be.undefined;
 
       await repository.updateDelegation(record(), { ...reopened, status: 'claimed', acceptedInput: 'Look up Boston' });
       const next = await dispatch.claim(record(), request.id, 'new', 300);

@@ -1,4 +1,4 @@
-import type { PushStatusReporter } from './PushDeliveryService.js';
+import type { PushStatusReporter, PushDeliveryService } from './PushDeliveryService.js';
 import { inject, injectable, multiInject, optional } from 'inversify';
 import type { LoggerService } from '../../../../../core/domain/ports/services/LoggerService.js';
 import CoreTypes from '../../../../../core/infrastructure/di/types.js';
@@ -6,7 +6,6 @@ import type { Notification } from '../../../domain/models/Notification.js';
 import type { NotificationPushEndpointRepository } from '../../../domain/ports/repositories/NotificationPushEndpointRepository.js';
 import type { PushDeliveryProvider } from '../../../domain/ports/services/PushDeliveryProvider.js';
 import NotificationTypes from '../../../infrastructure/di/types.js';
-import type { PushDeliveryService } from './PushDeliveryService.js';
 import type { NotificationPreferenceAppService } from '../preferences/NotificationPreferenceAppService.js';
 import { resolveNotificationPreferenceCategory } from '../../../domain/models/NotificationPreference.js';
 import type { UserSessionPresenceService, UserSessionPresenceSnapshot } from '../../../../../core/domain/ports/services/realtime/UserSessionPresenceService.js';

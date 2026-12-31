@@ -333,7 +333,7 @@ export class UserServiceImpl implements UserService {
     }
 
     const user = await this.userRepository.findByUserId(identity.userId);
-    if (!user || user.status !== 'active') {
+    if (user?.status !== 'active') {
       this.loggerService.info('[UserService] External identity lookup blocked', {
         provider,
         outcome: 'not_linked',
@@ -989,7 +989,7 @@ export class UserServiceImpl implements UserService {
       metadata: { recoveryType: input.recoveryType },
     });
 
-    if (!user || !user.email || user.status !== 'active') {
+    if (!user?.email || user.status !== 'active') {
       return;
     }
 
@@ -1112,7 +1112,7 @@ export class UserServiceImpl implements UserService {
     }
 
     const user = await this.userRepository.findByUserId(request.userId);
-    if (!user || user.status !== 'active') {
+    if (user?.status !== 'active') {
       await this.recordAccountAccessRecoveryFailureAndMaybeNotify(request, 'user_not_found', ip, userAgent);
       throw new Error('User not found');
     }
@@ -1294,7 +1294,7 @@ export class UserServiceImpl implements UserService {
     const normalizedEmail = this.normalizeEmail(email);
     const user = await this.userRepository.findByEmail(normalizedEmail);
 
-    if (!user || user.status !== 'pending_deletion' || !user.email || !user.deletionScheduledForAt) {
+    if (user?.status !== 'pending_deletion' || !user.email || !user.deletionScheduledForAt) {
       this.loggerService.info('Ignoring recovery email resend because no account is eligible');
       return;
     }

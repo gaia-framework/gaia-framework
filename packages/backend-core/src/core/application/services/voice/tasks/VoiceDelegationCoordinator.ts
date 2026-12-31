@@ -13,7 +13,7 @@ import { inject, injectable, optional } from 'inversify';
 import { randomUUID } from 'node:crypto';
 import CoreTypes from '../../../../infrastructure/di/types.js';
 import type { VoiceSessionRepository } from '../../../../domain/ports/repositories/voice/VoiceSessionRepository.js';
-import type { VoiceDelegationRecord } from '../../../../domain/models/voice/VoiceSession.js';
+import type { VoiceDelegationRecord, VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { MessageRepository } from '../../../../domain/ports/repositories/conversations/MessageRepository.js';
 import type { RunAppService } from '../../runs/RunAppService.js';
 import type { VoiceTaskDispatchService } from './VoiceTaskDispatchService.js';
@@ -24,14 +24,12 @@ import { VoiceTaskIntentResolver, type VoiceTaskIntent } from '../review/VoiceTa
 import type { LoggerService } from '../../../../domain/ports/services/LoggerService.js';
 import { classifyAIExecutionFailure } from '../../../../domain/errors/AIExecutionFailure.js';
 import { VoiceStateConflictError } from '../../../../domain/errors/VoiceStateConflictError.js';
-import type { VoiceSessionRecord } from '../../../../domain/models/voice/VoiceSession.js';
 import type { Message } from '../../../../domain/models/messages/Message.js';
 import { VoiceTaskTransitionService } from './VoiceTaskTransitionService.js';
 import { admissionEntries, captureAdmissionEvidence, nextReviewSpan, spanIsCurrent, userEvidenceFingerprint } from '../review/VoiceReviewInput.js';
-import { publicRequest, requestModelContext } from '../session/VoiceRequestContext.js';
+import { pendingRequestRecords, publicRequest, requestModelContext } from '../session/VoiceRequestContext.js';
 import type { VoiceRequestCommand } from '../../../../domain/models/voice/VoiceRequestContext.js';
 import { VoiceInputService } from '../intake/VoiceInputService.js';
-import { pendingRequestRecords } from '../session/VoiceRequestContext.js';
 
 const INPUT_SETTLE_MS = 400;
 const STREAM_QUIET_MS = 1_000;

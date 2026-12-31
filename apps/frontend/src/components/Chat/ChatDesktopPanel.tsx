@@ -18,7 +18,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function ChatDesktopPanel({ id, workspaceId, expectedParentRunId, expectedGeneration, client, suspended, onClose }: Props) {
+export function ChatDesktopPanel({ id, workspaceId, expectedParentRunId, expectedGeneration, client, suspended, onClose }: Readonly<Props>) {
   const title = useId();
   const { theme } = useTheme();
   const [width, setWidth] = useState(55);

@@ -13,7 +13,7 @@ interface Props {
   confirm: () => void;
 }
 
-export function IdentityRemovalDialog({ target, name, destination, busy, load, cancel, confirm }: Props) {
+export function IdentityRemovalDialog({ target, name, destination, busy, load, cancel, confirm }: Readonly<Props>) {
   const id = target === 'all' ? undefined : target.id;
   const [impact, setImpact] = useState<IdentityRemovalImpact>();
   const [failed, setFailed] = useState(false);

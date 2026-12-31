@@ -13,9 +13,9 @@ import '../../pages/Projects/Projects.css';
 
 export default function ProjectsSection({
   onNavigate,
-}: {
+}: Readonly<{
   onNavigate: () => void;
-}) {
+}>) {
   const { projects, loading, error, refresh } = useProjects();
   const { conversations, activeConversationId } = useConversation();
   const [open, setOpen] = useState(true);
@@ -130,13 +130,13 @@ function ProjectSidebarItem({
   activeConversationId,
   pathname,
   onNavigate,
-}: {
+}: Readonly<{
   project: Project;
   chats: Conversation[];
   activeConversationId: string | null;
   pathname: string;
   onNavigate: () => void;
-}) {
+}>) {
   const current = pathname === `/projects/${project.id}`;
   const containsActiveChat = chats.some(
     (chat) => chat.id === activeConversationId,

@@ -21,7 +21,13 @@ import type { SubagentCompletion } from '../../models/subagents/Subagent.js';
 import { isOperationCancelledError } from '../../errors/OperationCancelledError.js';
 import type { SubagentRunCoordinator } from '../../ports/services/runs/SubagentRunCoordinator.js';
 import { VOICE_ADMISSION_PROVIDER, type RunApprovalCheckpoint } from '../../models/runs/RunApproval.js';
-import { readSubagentCompletion, readSubagentJoinObservation, subagentJoinInputBoundary, SUBAGENT_COMPLETION_PROVIDER } from './SubagentJoinContinuation.js';
+import {
+  readSubagentCompletion,
+  readSubagentJoinObservation,
+  subagentJoinInputBoundary,
+  SUBAGENT_COMPLETION_PROVIDER,
+  teamDecisionNotice,
+} from './SubagentJoinContinuation.js';
 import type { VoiceRunGuard } from '../../ports/services/runs/VoiceRunGuard.js';
 import { mergeToolInvocationContent } from '../../models/tools/ToolInvocationStatusPolicy.js';
 import { toToolInvocationContentItem } from '../../models/tools/ToolInvocation.js';
@@ -199,22 +205,6 @@ export class NativeRunEngine implements RunEngine {
 
     if (run.statusDetail === 'waiting_for_budget') return;
 
-    let legacyCheckpointRequired = false;
-
-    if (!input.execution?.durable && !input.voice && !input.subagentCoordination && !input.subagentBudget
-      && run.statusDetail !== 'waiting_for_recovery') {
-      const checkpoint = await this.readExecutionCheckpoint(input);
-
-      if (!checkpoint && !await this.hasLegacyInitialAdmissionProof(run)) {
-        await this.restoreRunEventSequence(run.id);
-        await this.parkForRecovery(run, new RunRecoveryRequiredError(), authority);
-
-        return;
-      }
-
-      legacyCheckpointRequired = !!checkpoint;
-    }
-
     if (input.execution?.durable && ((input.execution.version !== undefined && input.execution.version !== 1)
       || (input.execution.deadlineAt !== undefined && !Number.isFinite(Date.parse(input.execution.deadlineAt))))) {
       await this.parkForRecovery(run, new RunRecoveryRequiredError(), authority);
@@ -233,6 +223,24 @@ export class NativeRunEngine implements RunEngine {
       return;
     }
 
+    if (!await this.canStartApprovalDelivery(input, run, authority)) return;
+
+    let legacyCheckpointRequired = false;
+
+    if (!input.execution?.durable && !input.voice && !input.subagentCoordination && !input.subagentBudget
+      && run.statusDetail !== 'waiting_for_recovery') {
+      const checkpoint = await this.readExecutionCheckpoint(input);
+
+      if (!checkpoint && !await this.hasLegacyInitialAdmissionProof(run)) {
+        await this.restoreRunEventSequence(run.id);
+        await this.parkForRecovery(run, new RunRecoveryRequiredError(), authority);
+
+        return;
+      }
+
+      legacyCheckpointRequired = !!checkpoint;
+    }
+
     if (run.statusDetail === 'waiting_for_subagents'
       && !await this.subagents?.isReadyToResume(run.id, run.userId, 'execution'))
       return;
@@ -241,7 +249,7 @@ export class NativeRunEngine implements RunEngine {
       await this.restoreRunEventSequence(run.id);
 
     if (run.statusDetail === 'waiting_for_subagents'
-      && await this.parkPendingApprovalAfterSubagentWait(run, authority))
+      && await this.parkPendingApproval(run, authority))
       return;
 
     this.loggerService.info("[NativeRunEngine] Starting run", {
@@ -469,7 +477,12 @@ export class NativeRunEngine implements RunEngine {
         refreshed = await restoreMemoryRange(this.memory,input.memoryContextRange,refreshed,input.userId,input.contextScope,
           !!executionRequest.approvalResumeCheckpoint || executionRequest.hasDurableContinuation);
       }
-      const instructions = joinObservation ? `${refreshed}\n\n${joinObservation}` : refreshed;
+      let instructions = refreshed;
+      if (executionRequest.teamDecision) {
+        instructions = [refreshed, joinObservation, teamDecisionNotice].filter(Boolean).join('\n\n');
+      } else if (joinObservation) {
+        instructions += '\n\n' + joinObservation;
+      }
 
       if (recoveringVoiceRun)
         await this.assertVoiceRunCanRestart(input, !!executionRequest.approvalResumeCheckpoint);
@@ -596,11 +609,6 @@ export class NativeRunEngine implements RunEngine {
           await this.appendAndPublish(intermediateRunEvent, latestKnownRun);
         }
 
-        // A proposal may become a continuation. Allocate its public sequence only after sealing.
-        const runEvent: RunEvent = proposed
-          ? { id: uuidv4(), runId: run.id, type: eventType, payload: event, sequence: 0, createdAt: new Date() }
-          : await this.createSequencedExecutionEvent(run.id, event);
-
         if (eventType === "approval.required") {
           latestKnownRun.status = "running";
           latestKnownRun.statusDetail = "waiting_for_approval";
@@ -618,8 +626,10 @@ export class NativeRunEngine implements RunEngine {
             return;
           }
 
-          await this.storeRunEventMedia(runEvent, latestKnownRun);
-          await this.appendAndPublish(runEvent, latestKnownRun);
+          // A recovery read can expose the request before the provider yields
+          // this event. Keep the resume context but don't ask a second time.
+          const requestId = 'approvalRequestId' in event ? event.approvalRequestId : undefined;
+          if (!await this.publishPendingApproval(latestKnownRun, requestId, event)) return;
 
           if (!latestKnownRun.subagentId) {
             await this.toolApprovalNotificationService.notifyApprovalRequired({
@@ -635,6 +645,7 @@ export class NativeRunEngine implements RunEngine {
                 }))
                 : [],
             });
+            if (typeof requestId === 'string') await this.reconcileApprovalNotification(latestKnownRun, requestId);
           }
 
           this.loggerService.info("[NativeRunEngine] Run parked waiting for tool approval", {
@@ -646,6 +657,11 @@ export class NativeRunEngine implements RunEngine {
           // The Run is still active. Its next event may be cancellation instead of approval resumption.
           return;
         }
+
+        // A proposal may become a continuation. Allocate its public sequence only after sealing.
+        const runEvent: RunEvent = proposed
+          ? { id: uuidv4(), runId: run.id, type: eventType, payload: event, sequence: 0, createdAt: new Date() }
+          : await this.createSequencedExecutionEvent(run.id, event);
 
         if (eventType === "message.tool_invocation.updated" && "toolInvocation" in event && event.toolInvocation) {
           assistantContentPrefix = this.upsertToolInvocationContentItem(assistantContentPrefix, event.toolInvocation as ContentItem);
@@ -1910,7 +1926,99 @@ export class NativeRunEngine implements RunEngine {
     }
   }
 
-  private async parkPendingApprovalAfterSubagentWait(run: Run, authority?: RunExecutionAuthority): Promise<boolean> {
+  private async canStartApprovalDelivery(input: StartRunInput, run: Run, authority?: RunExecutionAuthority): Promise<boolean> {
+    const requestId = input.executionControl?.approvalRequestId;
+    const voiceWait = run.statusDetail === 'waiting_for_voice_context';
+    if (requestId && run.statusDetail && run.statusDetail !== 'waiting_for_approval' && !(input.voice && voiceWait))
+      return false;
+
+    // A stalled delivery of the original job has no approval ID. A worker can
+    // also die between saving the request and recording the wait on the Run.
+    if (!requestId && run.status !== 'running' && !run.parentRunId && !input.voice) return true;
+    const checkpoint = await this.runApprovalService?.getActiveCheckpointForRun(run.id);
+    const decided = checkpoint?.status === 'approved' || checkpoint?.status === 'rejected';
+    if (requestId && (!decided || checkpoint.approvalRequestId !== requestId)) return false;
+    if (run.statusDetail === 'waiting_for_approval' && !decided) return false;
+    if (!checkpoint?.approvalRequestId) return true;
+
+    if (checkpoint.status === 'waiting' || checkpoint.toolCalls?.some(call => call.approvalStatus === 'pending'))
+      return this.handlePendingRedelivery(run, authority);
+    if (run.parentRunId && this.runApprovalService?.canResumeChildApproval
+      && !await this.runApprovalService.canResumeChildApproval(checkpoint, run.userId)) return false;
+    if (!decided) return true;
+
+    if (!run.subagentId) await this.reconcileApprovalNotification(run, checkpoint.approvalRequestId);
+    return !input.voice || voiceWait || this.canResumeVoiceDecision(run, authority);
+  }
+
+  private async handlePendingRedelivery(run: Run, authority?: RunExecutionAuthority): Promise<boolean> {
+    // These waits already check for pending consent after their own guard.
+    if (run.statusDetail === 'waiting_for_voice_context' || run.statusDetail === 'waiting_for_subagents') return true;
+    if (!run.statusDetail) await this.parkPendingApproval(run, authority);
+    return false;
+  }
+
+  private async canResumeVoiceDecision(run: Run, authority?: RunExecutionAuthority): Promise<boolean> {
+    try {
+      await this.voiceGuard?.assertCurrent(run.id, run.userId);
+      return true;
+    } catch (error) {
+      if (!(error instanceof VoiceContextSuspended)) throw error;
+      if (!run.statusDetail || run.statusDetail === 'waiting_for_approval')
+        await this.updateExecutionRun({ ...run, statusDetail: 'waiting_for_voice_context', updatedAt: new Date() }, authority);
+      return false;
+    }
+  }
+
+  private async readApprovalDecision(runId: string, requestId: string): Promise<'approved' | 'rejected' | undefined> {
+    const checkpoint = await this.runApprovalService?.getActiveCheckpointForRun(runId);
+    if (checkpoint?.approvalRequestId !== requestId) return undefined;
+    if (checkpoint.status === 'approved' || checkpoint.status === 'rejected') return checkpoint.status;
+    return undefined;
+  }
+
+  private async publishPendingApproval(
+    run: Run, requestId: string | undefined, payload: { event?: string; type?: string },
+  ): Promise<boolean> {
+    const draft = { id: uuidv4(), runId: run.id, type: 'approval.required', payload, createdAt: new Date() };
+    await this.storeRunEventMedia(draft, run);
+    const publishStartedAt = Date.now();
+    await this.flushDurableAppends(run.id);
+    const appendStartedAt = Date.now();
+    const stored = await this.appendPendingApproval(draft, requestId);
+    if (!stored) return false;
+    await this.publishAppendedEvent(stored, run, publishStartedAt, appendStartedAt);
+    return true;
+  }
+
+  private async appendPendingApproval(draft: Omit<RunEvent, 'sequence'>, requestId?: string): Promise<RunEvent | null> {
+    if (requestId && this.runEventRepository.appendForPendingApproval)
+      return this.runEventRepository.appendForPendingApproval(draft, requestId);
+
+    // Older event stores cannot check consent in the append transaction.
+    if (requestId && await this.readApprovalDecision(draft.runId, requestId)) return null;
+    const event = { ...draft, sequence: await this.runEventSequenceGenerator.next(draft.runId) };
+    await this.runEventRepository.append(event);
+    return event;
+  }
+
+  private async reconcileApprovalNotification(run: Run, requestId: string): Promise<void> {
+    // A cancellation or a decision held for voice context can resolve the
+    // notification before it exists, without starting a successor right away.
+    try {
+      const current = await this.runRepository.getById(run.id);
+      const decision = current?.cancelRequestedAt || current?.status === 'cancelled'
+        ? 'cancelled' : await this.readApprovalDecision(run.id, requestId);
+      if (decision) await this.toolApprovalNotificationService.resolveApprovalNotification({
+        userId: run.userId, approvalRequestId: requestId, decision,
+      });
+    } catch (error) {
+      // Notification cleanup must not turn a persisted approval wait into a failed Run.
+      this.loggerService.warn('[NativeRunEngine] Could not reconcile approval notification', { runId: run.id, error });
+    }
+  }
+
+  private async parkPendingApproval(run: Run, authority?: RunExecutionAuthority): Promise<boolean> {
     const pending = await this.runApprovalService?.getPendingApprovalForRun(run.id);
 
     if (pending?.status !== 'pending')
@@ -1924,10 +2032,9 @@ export class NativeRunEngine implements RunEngine {
     }
 
     if (waiting.status === 'running') {
-      await this.appendAndPublish({
-        id: uuidv4(), runId: run.id, sequence: await this.runEventSequenceGenerator.next(run.id),
-        type: 'approval.required', payload: { event: 'approval.required', type: 'approval.required', ...pending }, createdAt: new Date(),
-      }, waiting);
+      await this.publishPendingApproval(waiting, pending.approvalRequestId, {
+        event: 'approval.required', type: 'approval.required', ...pending,
+      });
     }
 
     return true;
@@ -2024,9 +2131,23 @@ export class NativeRunEngine implements RunEngine {
     await this.reconcileWorkspaceActions(input, signal);
     await this.assertNoUncertainActions(input);
 
+    const coding = input.tools?.some((tool) => tool.name === 'gaiaCodeRepository');
     return this.executionSessions.create({
       authority: { runId: input.runId, ownerId: input.executionControl.ownerId },
       userId: input.userId, settings: input.execution, signal,
+      ...(coding && input.conversationId ? { steeringConversation: input.conversationId } : {}),
+      onContextUsage: coding || input.subagentBudget ? async (usage) => {
+        const payload = { event: 'run.context.usage', usage };
+        await this.appendAndPublish(await this.createSequencedExecutionEvent(input.runId, payload));
+      } : undefined,
+      onCompaction: coding || input.subagentBudget
+        ? async (state) => {
+            const event = await this.createSequencedExecutionEvent(input.runId, {
+              event: 'run.context.' + state,
+            });
+            await this.appendAndPublish(event);
+          }
+        : undefined,
     });
   }
 
@@ -2082,7 +2203,10 @@ export class NativeRunEngine implements RunEngine {
     assistantContentPrefix: ContentItem[],
     sealed?: SubagentCompletion,
   ): Promise<Pick<LLMExecutionRequest, "messages" | "approvalResumeCheckpoint" | "assistantContentPrefix"> & {
-    subagentJoinObservation?: string; hasDurableContinuation: boolean; inputBoundary?: RunExecutionInputBoundary;
+    subagentJoinObservation?: string;
+    teamDecision?: boolean;
+    hasDurableContinuation: boolean;
+    inputBoundary?: RunExecutionInputBoundary;
   }> {
     if (sealed) return { messages: [], approvalResumeCheckpoint: null, assistantContentPrefix, hasDurableContinuation: true };
     const messages = await Promise.all(input.trimmedMessageHistory.map(async (message) => ({
@@ -2129,6 +2253,7 @@ export class NativeRunEngine implements RunEngine {
         messages,
         approvalResumeCheckpoint: null,
         assistantContentPrefix,
+        teamDecision: !!input.agentTeam && completionJoin.childRunIds.length === 0,
         hasDurableContinuation: true,
         inputBoundary
       };
@@ -2154,6 +2279,7 @@ export class NativeRunEngine implements RunEngine {
       approvalResumeCheckpoint,
       assistantContentPrefix,
       subagentJoinObservation,
+      teamDecision: !!input.agentTeam && join?.childRunIds.length === 0,
       inputBoundary,
       hasDurableContinuation: !!approvalResumeCheckpoint,
     };
@@ -2236,11 +2362,13 @@ export class NativeRunEngine implements RunEngine {
     await this.appendAndPublish(event, run);
   }
 
-  private async storeRunEventMedia(event: RunEvent, run: Run): Promise<void> {
+  private async storeRunEventMedia(event: Omit<RunEvent, 'sequence'> & { sequence?: number }, run: Run): Promise<void> {
     if (!event.payload || typeof event.payload !== "object")
       return;
 
     const payload = event.payload as Record<string, any>;
+    // Approval media must be prepared before the transaction allocates its sequence.
+    const eventScope = `events/${event.sequence ?? event.id}`;
 
     if (payload.message?.content && Array.isArray(payload.message.content)) {
       payload.message = {
@@ -2252,7 +2380,7 @@ export class NativeRunEngine implements RunEngine {
           messageId: payload.message.id,
           scope: event.type === "message.completed"
             ? `messages/${payload.message.id ?? "assistant"}`
-            : `events/${event.sequence}/message`,
+            : `${eventScope}/message`,
         }),
       };
     }
@@ -2266,7 +2394,7 @@ export class NativeRunEngine implements RunEngine {
             userId: run.userId,
             conversationId: run.conversationId,
             runId: run.id,
-            scope: `events/${event.sequence}/tool-arguments`,
+            scope: `${eventScope}/tool-arguments`,
             required: false,
           },
         ),
@@ -2276,7 +2404,7 @@ export class NativeRunEngine implements RunEngine {
             userId: run.userId,
             conversationId: run.conversationId,
             runId: run.id,
-            scope: `events/${event.sequence}/tool-result`,
+            scope: `${eventScope}/tool-result`,
             required: false,
           },
         ),
@@ -2287,7 +2415,7 @@ export class NativeRunEngine implements RunEngine {
       userId: run.userId,
       conversationId: run.conversationId,
       runId: run.id,
-      scope: `events/${event.sequence}/structured`,
+      scope: `${eventScope}/structured`,
       required: false,
     });
   }
@@ -2641,7 +2769,12 @@ export class NativeRunEngine implements RunEngine {
     const appendStartedAt = Date.now();
 
     await this.runEventRepository.append(event);
+    await this.publishAppendedEvent(event, run, publishStartedAt, appendStartedAt);
+  }
 
+  private async publishAppendedEvent(
+    event: RunEvent, run: Run | undefined, publishStartedAt: number, appendStartedAt: number,
+  ): Promise<void> {
     const appendCompletedAt = Date.now();
 
     this.runEventTimingTracker.recordAppendCompleted(

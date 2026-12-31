@@ -1,13 +1,13 @@
 {
   "name": "@gaia-framework/backend-core",
-  "version": "7.17.0",
+  "version": "7.18.0",
   "description": "GAIA backend framework for AI runs, tools, devices and application services",
   "main": "build/src/index.js",
   "types": "build/src/index.d.ts",
   "type": "module",
   "scripts": {
     "test": "yarn test:unit && yarn test:integration",
-    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit && tsc -p test/acceptance/realtime/browser/tsconfig.json",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit && tsc -p test/acceptance/realtime/browser/tsconfig.json && tsc -p test/acceptance/code/tsconfig.json",
     "test:storage-integration": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --timeout 15000 \"test/integration/storage/*.test.ts\"",
     "test:provider-acceptance": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config \"test/acceptance/providers/*.acceptance.ts\"",
     "test:voice-provider-acceptance": "node --expose-gc --import tsx ../../node_modules/mocha/bin/mocha.js --no-config \"test/acceptance/voice/*.acceptance.ts\"",
@@ -60,7 +60,7 @@
     "build:compile": "yarn clean && tsc && node scripts/bundleElevenLabsSdk.ts && node build/src/infrastructure/api/openapi/generate.js",
     "openapi:generate": "node --import tsx src/infrastructure/api/openapi/generate.ts",
     "openapi:test": "node --import tsx ../../node_modules/mocha/bin/mocha.js --no-config --timeout 30000 \"test/unit/openapi/**/*.test.ts\" \"test/integration/openapi/*.test.ts\"",
-    "openapi:lint": "redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml",
+    "openapi:lint": "redocly lint --config .redocly.yaml build/openapi/openapi.yaml build/openapi/voice-media-worker.yaml build/openapi/code-tasks.yaml build/openapi/code-worker.yaml build/openapi/worker-health.yaml build/openapi/cold-recovery-authority.yaml build/openapi/cold-recovery-blob.yaml",
     "recovery:operator": "node build/src/modules/workspaces/infrastructure/recovery/operator/RunRecoveryDeployment.js"
   },
   "bin": {
@@ -139,7 +139,8 @@
     "@cerebras/cerebras_cloud_sdk": "^1.92.0",
     "@deepgram/sdk": "^5.14.0",
     "@elevenlabs/elevenlabs-js": "2.78.0",
-    "@gaia-framework/config": "0.3.1",
+    "@gaia-framework/action-executor-core": "workspace:^",
+    "@gaia-framework/config": "0.3.2",
     "@gaia-framework/connected-device-protocol": "workspace:^",
     "@gaia-framework/mcp-runtime": "workspace:^",
     "@gaia-framework/workspace-machine-protocol": "workspace:^",

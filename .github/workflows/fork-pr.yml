@@ -2,7 +2,7 @@ name: Fork PR checks
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, 'release/**', 'hotfix/**']
 
 permissions:
   contents: read

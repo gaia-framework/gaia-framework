@@ -179,6 +179,184 @@ describe("NativeRunEngine", () => {
     return approvals;
   }
 
+  for (const statusDetail of [undefined, 'waiting_for_approval'] as const) {
+    it(`does not resume a pending prompt on original job redelivery (${statusDetail ?? 'before parking'})`, async () => {
+      const { run, input } = legacyOrdinaryFixture();
+      run.statusDetail = statusDetail;
+      const approvals = restoreLegacyCheckpoint(run.id);
+      approvals.getActiveCheckpointForRun.resolves({ status: 'waiting', approvalRequestId: 'gate' } as never);
+      approvals.getPendingApprovalForRun.resolves({ approvalRequestId: 'gate', status: 'pending' } as never);
+      runEventSequenceGenerator.next.resolves(1);
+
+      await engine.startRun({ ...input, executionControl: {
+        ownerId: 'retry', shouldContinue: () => true, getStopReason: () => null,
+      } });
+      expect(run.statusDetail).to.equal('waiting_for_approval');
+      expect(runEventBus.publish.callCount).to.equal(statusDetail ? 0 : 1);
+      sinon.assert.notCalled(chatService.executeEvents);
+    });
+  }
+
+  for (const status of ['approved', 'rejected', 'context_wait'] as const) {
+    it(`requires child authority on original and tagged deliveries after ${status}`, async () => {
+      const { run, input } = legacyOrdinaryFixture();
+      run.parentRunId = 'parent';
+      run.subagentId = 'child';
+      const approvals = restoreLegacyCheckpoint(run.id);
+      const checkpoint = { ...await approvals.getActiveCheckpointForRun(run.id), status, approvalRequestId: 'gate' } as RunApprovalCheckpoint;
+      approvals.getActiveCheckpointForRun.resolves(checkpoint);
+      approvals.canResumeChildApproval.resolves(false);
+      const executionControl = { ownerId: 'retry', shouldContinue: () => true, getStopReason: () => null };
+      await engine.startRun({ ...input, executionControl });
+      run.status = 'queued';
+      await engine.startRun({ ...input, executionControl });
+      run.status = 'running';
+      run.statusDetail = 'waiting_for_approval';
+      await engine.startRun({ ...input, executionControl: { ...executionControl, approvalRequestId: 'gate' } });
+      sinon.assert.calledWithExactly(approvals.canResumeChildApproval, checkpoint, run.userId);
+      sinon.assert.notCalled(runRepository.update);
+      sinon.assert.notCalled(chatService.executeEvents);
+      approvals.canResumeChildApproval.resolves(true);
+      if (status === 'context_wait') run.statusDetail = 'waiting_for_voice_context';
+      chatService.executeEvents.returns((async function*() {
+        yield { event: 'message.completed', message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] } } as LLMExecutionEvent;
+      })());
+      await engine.startRun({ ...input, executionControl });
+      sinon.assert.calledOnce(chatService.executeEvents);
+    });
+  }
+
+  for (const status of ['approved', 'rejected'] as const) {
+    it(`keeps a ${status} voice decision held across redelivery until context is ready`, async () => {
+      const { run, input } = legacyOrdinaryFixture();
+      const approvals = restoreLegacyCheckpoint(run.id);
+      approvals.getActiveCheckpointForRun.resolves({
+        ...await approvals.getActiveCheckpointForRun(run.id), status, approvalRequestId: 'gate',
+      } as RunApprovalCheckpoint);
+      const assertCurrent = sinon.stub().rejects(new VoiceContextSuspended('task', 'hold', 'question'));
+      Object.assign(engine, { voiceGuard: { assertCurrent } });
+      input.voice = { sessionId: 'session', taskId: 'task', contextRevision: 1 };
+      const executionControl = { ownerId: 'retry', shouldContinue: () => true, getStopReason: () => null };
+      await engine.startRun({ ...input, executionControl });
+      expect(run.statusDetail).to.equal('waiting_for_voice_context');
+      const release = { ...input, executionControl: { ...executionControl, approvalRequestId: 'gate' } };
+      await engine.startRun(release);
+      sinon.assert.notCalled(chatService.executeEvents);
+      assertCurrent.resolves();
+      chatService.executeEvents.returns((async function*() {
+        yield { event: 'message.completed', message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] } } as LLMExecutionEvent;
+      })());
+      await engine.startRun(release);
+      sinon.assert.calledOnce(chatService.executeEvents);
+    });
+  }
+
+  for (const [status, approvalRequestId] of [
+    ['waiting', 'current'], ['approved', 'next'], ['rejected', 'next'], ['executing', 'current'], ['consumed', 'current'],
+  ] as const) {
+    it(`ignores stale approval delivery for a ${status} checkpoint (${approvalRequestId})`, async () => {
+      const { run, input } = legacyOrdinaryFixture();
+      run.statusDetail = 'waiting_for_approval';
+      const approvals = restoreLegacyCheckpoint(run.id);
+      approvals.getActiveCheckpointForRun.resolves({ status, approvalRequestId, runId: run.id } as never);
+
+      await engine.startRun({ ...input, executionControl: {
+        ownerId: 'worker', approvalRequestId: 'current', shouldContinue: () => true, getStopReason: () => null,
+      } });
+
+      sinon.assert.notCalled(runRepository.update);
+      sinon.assert.notCalled(chatService.executeEvents);
+      expect(run.statusDetail).to.equal('waiting_for_approval');
+    });
+  }
+
+  for (const status of ['approved', 'rejected'] as const) {
+    it(`does not reopen an already ${status} request when the provider parks late`, async () => {
+      const { run, input } = legacyOrdinaryFixture('queued');
+      const approvals = sinon.createStubInstance(DefaultRunApprovalService);
+      Object.assign(engine, { runApprovalService: approvals });
+      approvals.getActiveCheckpointForRun.resolves(null);
+      chatService.executeEvents.returns((async function* () {
+        approvals.getActiveCheckpointForRun.resolves({
+          runId: run.id, id: 'checkpoint', approvalRequestId: 'early', status,
+        } as never);
+        yield { event: 'approval.required', type: 'approval.required', approvalRequestId: 'early', checkpointId: 'checkpoint' };
+      })() as ReturnType<typeof chatService.executeEvents>);
+      await engine.startRun(input);
+      expect(run.statusDetail).to.equal('waiting_for_approval');
+      sinon.assert.notCalled(toolApprovalNotificationService.notifyApprovalRequired);
+      expect(runEventBus.publish.getCalls().map(call => call.args[0].type)).not.to.include('approval.required');
+    });
+  }
+
+  it('does not publish an obsolete approval request when a decision wins the atomic append', async () => {
+    const { run, input } = legacyOrdinaryFixture('queued');
+    const append = sinon.stub<[Omit<RunEvent, 'sequence'>, string], Promise<RunEvent | null>>().resolves(null);
+    runEventRepository.appendForPendingApproval = append;
+    chatService.executeEvents.returns((async function* () {
+      yield { event: 'approval.required', type: 'approval.required', approvalRequestId: 'early', checkpointId: 'checkpoint' };
+    })() as ReturnType<typeof chatService.executeEvents>);
+    await engine.startRun(input);
+    sinon.assert.calledOnceWithExactly(append, sinon.match({ runId: run.id, type: 'approval.required' }), 'early');
+    expect(append.firstCall.args[0]).not.to.have.property('sequence');
+    sinon.assert.notCalled(toolApprovalNotificationService.notifyApprovalRequired);
+    expect(runEventBus.publish.getCalls().map(call => call.args[0].type)).not.to.include('approval.required');
+  });
+
+  it('archives a notification even when the decision arrives during creation and resumption is held', async () => {
+    const { run, input } = legacyOrdinaryFixture('queued');
+    const approvals = sinon.createStubInstance(DefaultRunApprovalService);
+    Object.assign(engine, { runApprovalService: approvals });
+    approvals.getActiveCheckpointForRun.resolves(null);
+    const append = sinon.stub<[Omit<RunEvent, 'sequence'>, string], Promise<RunEvent | null>>()
+      .callsFake(async draft => ({ ...draft, sequence: 42 }));
+    runEventRepository.appendForPendingApproval = append;
+    toolApprovalNotificationService.notifyApprovalRequired.callsFake(async () => {
+      approvals.getActiveCheckpointForRun.resolves({ approvalRequestId: 'early', status: 'rejected' } as never);
+    });
+    chatService.executeEvents.returns((async function* () {
+      yield { event: 'approval.required', type: 'approval.required', approvalRequestId: 'early', checkpointId: 'checkpoint' };
+    })() as ReturnType<typeof chatService.executeEvents>);
+    await engine.startRun(input);
+    const required = runEventBus.publish.getCalls().find(call => call.args[0].type === 'approval.required');
+    expect(required?.args[0].sequence).to.equal(42);
+    sinon.assert.calledOnce(append);
+    expect(runEventRepository.append.getCalls().map(call => call.args[0].type)).not.to.include('approval.required');
+    sinon.assert.calledWith(runRecoveryProjectionService.applyEvent, run, required!.args[0]);
+    sinon.assert.calledOnceWithExactly(toolApprovalNotificationService.resolveApprovalNotification, {
+      userId: run.userId, approvalRequestId: 'early', decision: 'rejected',
+    });
+  });
+
+  it('keeps a Run parked if a notification reconciliation read fails', async () => {
+    const { run, input } = legacyOrdinaryFixture('queued');
+    toolApprovalNotificationService.notifyApprovalRequired.callsFake(async () => {
+      runRepository.getById.rejects(new Error('Transient read failure'));
+    });
+    chatService.executeEvents.returns((async function* () {
+      yield { event: 'approval.required', type: 'approval.required', approvalRequestId: 'early', checkpointId: 'checkpoint' };
+    })() as ReturnType<typeof chatService.executeEvents>);
+    await engine.startRun(input);
+    sinon.assert.calledOnce(toolApprovalNotificationService.notifyApprovalRequired);
+    expect(run.status).to.equal('running');
+    expect(run.statusDetail).to.equal('waiting_for_approval');
+    expect(runEventBus.publish.getCalls().map(call => call.args[0].type)).not.to.include('run.failed');
+  });
+
+  it('archives an approval notification created concurrently with cancellation', async () => {
+    const { run, input } = legacyOrdinaryFixture('queued');
+    toolApprovalNotificationService.notifyApprovalRequired.callsFake(async () => {
+      run.cancelRequestedAt = new Date();
+    });
+    chatService.executeEvents.returns((async function* () {
+      yield { event: 'approval.required', type: 'approval.required', approvalRequestId: 'early', checkpointId: 'checkpoint' };
+    })() as ReturnType<typeof chatService.executeEvents>);
+    await engine.startRun(input);
+    sinon.assert.calledOnceWithExactly(toolApprovalNotificationService.resolveApprovalNotification, {
+      userId: run.userId, approvalRequestId: 'early', decision: 'cancelled',
+    });
+  });
+
   for (const recordedTool of [false, true]) {
     it(`parks an interrupted ordinary legacy Run without a checkpoint ${recordedTool ? 'after a completed tool' : 'even without recorded tool progress'}`, async () => {
       const { run, input } = legacyOrdinaryFixture();
@@ -2017,6 +2195,36 @@ describe("NativeRunEngine", () => {
     coordinator.notifyWaitRegistered.resolves();
     Object.assign(engine, { runApprovalService: approvals, subagents: coordinator });
     return { ...fixture, approvals, coordinator };
+  }
+
+  for (const provider of ['openai_responses', SUBAGENT_COMPLETION_PROVIDER]) {
+    it(`requires an explicit board review when resuming a rejected team answer via ${provider}`, async () => {
+      const { input, approvals, coordinator, createSession } = teamFixture();
+      const continuation = provider === SUBAGENT_COMPLETION_PROVIDER
+        ? encodeSubagentCompletion({ role: 'assistant', content: [{ type: 'text', text: 'Proposed answer' }] })
+        : [{ role: 'assistant', content: 'Prior provider turn' }];
+      approvals.getActiveCheckpointForRun.resolves({
+        id: 'review',
+        kind: 'subagent_join',
+        provider,
+        toolCalls: [],
+        continuationDelta: encodeSubagentJoinObservation({ continuation, observation: 'Review A', childRunIds: [] }),
+      } as never);
+      createSession.resolves({
+        authority: { runId: input.runId, ownerId: 'worker' },
+        toolRoundBudget: new ToolRoundBudget(null),
+        setInputBoundary: sinon.stub(),
+      });
+      coordinator.beginParentFinalization.resolves({ kind: 'sealed' });
+      coordinator.getJoinObservation.resolves('Prior assignment');
+
+      await engine.startRun(input);
+
+      const request = chatService.executeEvents.firstCall.args[0];
+      expect(request.instructions).to.include('team_read').and.include('team_decide');
+      expect(JSON.stringify([request.messages, request.instructions])).to.include('Review A');
+      sinon.assert.calledOnceWithExactly(coordinator.acknowledgeJoinResults, input.runId, input.userId, []);
+    });
   }
 
   it('records a decision-only continuation with no child or invented tool result and leaves the parent active', async () => {

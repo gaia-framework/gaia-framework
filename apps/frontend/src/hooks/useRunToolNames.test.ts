@@ -2,9 +2,13 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRunToolNames } from './useRunToolNames';
 import { interactivePreferenceKey } from './useInteractivePreference';
+import type { Settings } from '../types';
 
 const tools = { listTools: vi.fn() };
-const settings = { enabledTools: { search: true, present_ui: true, interactiveAnswers: true } };
+const settings: Pick<Settings, 'enabledTools' | 'codeChat' | 'codeSuggestionsFor'> = {
+  enabledTools: { search: true, present_ui: true, interactiveAnswers: true, prepare_code_task: true },
+};
+const access = vi.fn();
 const catalog = [{ provider: 'gaia-framework', id: 'interactiveAnswers', functions: [{ name: 'present_ui' }] }];
 const auth = { currentUser: { id: 'owner' }, isLoggedIn: true, authResolved: true };
 const scope = interactivePreferenceKey('owner')!;
@@ -14,13 +18,61 @@ vi.mock('./useSettings', () => ({ useSettings: () => ({ settings }) }));
 vi.mock('./useAuth', () => ({ useAuth: () => auth }));
 vi.mock('./useServices', () => ({ useServices: () => ({ toolService: tools }) }));
 vi.mock('./useAssistant', () => ({ useAssistant: () => ({ currentAssistant: assistant }) }));
+vi.mock('../pages/Code/access/useCodeCapabilities', () => ({ useCodeAccess: (enabled: boolean) => access(enabled) }));
 
 describe('Interactive answer availability', () => {
   beforeEach(() => {
     tools.listTools.mockReset();
+    access.mockReset().mockReturnValue({ caps: null });
+    delete settings.codeChat;
+    delete settings.codeSuggestionsFor;
     localStorage.clear();
     auth.currentUser.id = 'owner';
     assistant = undefined;
+  });
+
+  it('scopes draft suggestions to this user and server, independently of task controls', () => {
+    const caps = { chatDelegation: true, canCreate: true, chatTasks: true, chatTaskPolicy: 'confirm' };
+    access.mockReturnValue({ caps });
+    const view = renderHook((enabled: boolean) => useRunToolNames(enabled).runToolNames, { initialProps: true });
+    expect(access).toHaveBeenLastCalledWith(false);
+    expect(view.result.current).toEqual(['search']);
+    settings.codeSuggestionsFor = scope;
+    view.rerender(true);
+    expect(access).toHaveBeenLastCalledWith(true);
+    expect(view.result.current).toEqual(['search', 'prepare_code_task']);
+    auth.currentUser.id = 'other';
+    view.rerender(true);
+    expect(view.result.current).toEqual(['search']);
+    auth.currentUser.id = 'owner';
+    view.rerender(false);
+    expect(view.result.current).toEqual(['search']);
+    access.mockReturnValue({ caps: { ...caps, chatDelegation: false } });
+    view.rerender(true);
+    expect(view.result.current).toEqual(['search']);
+    access.mockReturnValue({ caps: { ...caps, canCreate: false } });
+    view.rerender(true);
+    expect(view.result.current).toEqual(['search']);
+  });
+
+  it('preserves a scoped control opt-in and requires a new opt-in after a policy change', () => {
+    const caps = { chatDelegation: true, canCreate: true, chatTasks: true, chatTaskPolicy: 'confirm' };
+    settings.codeChat = { scope, policy: 'confirm' };
+    access.mockReturnValue({ caps });
+    const view = renderHook(() => useRunToolNames(true).runToolNames);
+    expect(view.result.current).toContain('start_code_task');
+    expect(view.result.current).not.toContain('prepare_code_task');
+    settings.codeSuggestionsFor = scope;
+    view.rerender();
+    expect(view.result.current).toContain('prepare_code_task');
+    expect(view.result.current).toContain('start_code_task');
+    access.mockReturnValue({ caps: { ...caps, chatTaskPolicy: 'automatic' } });
+    view.rerender();
+    expect(view.result.current).toEqual(['search', 'prepare_code_task']);
+    assistant = { tools: [{ name: 'docs' }] };
+    view.rerender();
+    expect(view.result.current).toEqual(['docs']);
+    expect(access).toHaveBeenLastCalledWith(false);
   });
 
   it('does no extra work until enabled, then checks the exact registration', async () => {

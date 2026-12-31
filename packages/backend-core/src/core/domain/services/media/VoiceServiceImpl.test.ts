@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { TextToSpeechProvider } from '../../ports/speech/TextToSpeechProvider.js';
@@ -41,6 +42,25 @@ describe('VoiceServiceImpl', () => {
   });
 
   describe('listVoices', () => {
+    it('queries only requested providers and keeps unscoped Assistant discovery unchanged', async () => {
+      textToSpeechService1.id = 'azure';
+      textToSpeechService2.id = 'openai';
+      textToSpeechService1.listVoices.resolves({ name: 'azure', voices: [] });
+      textToSpeechService2.listVoices.resolves({ name: 'openai', voices: [] });
+
+      const scoped = await voiceService.listVoices('user1', ['openai']);
+      expect(scoped.platforms.map(platform => platform.name)).to.deep.equal(['openai']);
+      sinon.assert.notCalled(textToSpeechService1.listVoices);
+
+      const none = await voiceService.listVoices('user1', []);
+      expect(none.platforms).to.deep.equal([]);
+
+      const ordinary = await voiceService.listVoices('user1');
+      expect(ordinary.platforms).to.have.length(2);
+      sinon.assert.calledOnce(textToSpeechService1.listVoices);
+      sinon.assert.calledTwice(textToSpeechService2.listVoices);
+    });
+
     it('keeps healthy providers visible when another provider is unavailable', async () => {
       textToSpeechService1.id = 'azure';
       textToSpeechService1.listVoices.rejects(new Error('credential unavailable'));
@@ -120,6 +140,25 @@ describe('VoiceServiceImpl', () => {
       ]);
       expect(other.platforms[0].voices).to.deep.equal([systemVoice]);
       expect(catalog.voices).to.deep.equal([systemVoice]);
+    });
+
+    it('skips account discovery without an owned ElevenLabs voice and propagates ownership errors', async () => {
+      const list = sinon.stub();
+      const service = new VoiceServiceImpl(
+        [{ id: 'elevenlabs', listVoices: list, synthesizeSpeech: sinon.stub() }],
+        speechProviderFactoryStub,
+        voiceRepositoryStub,
+      );
+      voiceRepositoryStub.getVoicesByUser.resolves([{
+        id: 'other', userId: 'other', provider: 'elevenlabs', externalVoiceId: 'sample',
+        name: 'Personal', createdAt: new Date(),
+      }]);
+      expect(await service.listVoices('owner')).to.deep.equal({
+        platforms: [{ name: 'elevenlabs', voices: [] }],
+      });
+      voiceRepositoryStub.getVoicesByUser.rejects(new Error('ownership unavailable'));
+      await assert.rejects(service.listVoices('owner'), /ownership unavailable/);
+      sinon.assert.notCalled(list);
     });
 
     it('should filter ElevenLabs voices by user and merge metadata', async () => {

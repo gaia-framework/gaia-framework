@@ -27,6 +27,7 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
   id: string;
 
   private readonly client: ElevenLabsClientLoader;
+  private listing?: Promise<VoicePlatform>;
 
   constructor(
     @inject(CoreTypes.LoggerService) private readonly loggerService: LoggerService,
@@ -41,7 +42,8 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
   }
 
   getModels(): readonly TextToSpeechModelInfo[] {
-    return this.configService.getOptionalString('ai.speech.providers.elevenlabs.apiKey')?.trim() ? ELEVENLABS_TEXT_TO_SPEECH_MODELS : [];
+    const key = this.configService.getOptionalString('ai.speech.providers.elevenlabs.apiKey');
+    return key?.trim() ? ELEVENLABS_TEXT_TO_SPEECH_MODELS : [];
   }
 
   public async synthesizeSpeech(
@@ -100,6 +102,15 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
     // and remote discovery when this provider cannot serve speech.
     if (!this.getModels().length) return { name: this.id, voices: [] };
 
+    // Share concurrent catalog reads. VoiceService applies ownership per
+    // request. Never retain the result after a voice is added or removed.
+    this.listing ??= this.discoverVoices().finally(() => {
+      this.listing = undefined;
+    });
+    return this.listing;
+  }
+
+  private async discoverVoices(): Promise<VoicePlatform> {
     try {
       const voices: GetVoicesV2Response = await this.getVoices();
       const voicesList: SpeechVoice[] = voices.voices.map((voice: Voice) => {
@@ -112,18 +123,19 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
       });
 
       return { name: this.id, voices: voicesList };
-    } catch {
-      this.loggerService.error('Error listing ElevenLabs voices.');
+    } catch (error) {
+      const status = (error as { statusCode?: unknown } | null)?.statusCode;
+      const category = typeof status === 'number' ? 'HTTP ' + status : 'network or provider error';
+      this.loggerService.error(`Error listing ElevenLabs voices (${category}).`);
       return { name: this.id, voices: [] };
     }
   }
 
   async getVoices() {
     const client = await this.client.getClient();
-    const result = await client.voices.search(
-      { pageSize: 100 },
-      { maxRetries: 0, timeoutInSeconds: 10 },
-    );
+    // A transient failure can retry this read once. Synthesis still uses zero retries.
+    const options = { maxRetries: 1, timeoutInSeconds: 10 };
+    const result = await client.voices.search({ pageSize: 100 }, options);
     let page = result;
     const seenTokens = new Set<string>();
 
@@ -133,10 +145,7 @@ export class ElevenLabsTextToSpeechProvider implements TextToSpeechProvider {
       }
 
       seenTokens.add(page.nextPageToken);
-      page = await client.voices.search(
-        { pageSize: 100, nextPageToken: page.nextPageToken },
-        { maxRetries: 0, timeoutInSeconds: 10 },
-      );
+      page = await client.voices.search({ pageSize: 100, nextPageToken: page.nextPageToken }, options);
       result.voices.push(...page.voices);
     }
 

@@ -33,19 +33,19 @@ export function AudioReview({ controls, busy }: Props) {
   if (!current.file && seconds <= segment) return null;
   return (
     <fieldset className="video-review" aria-label="Audio analysis" disabled={busy}>
-      {current.file && <label>Audio review
+      {current.file && <label>{"Audio review"}
         <select value={current.range ? 'range' : 'all'} onChange={event => set({ ...current, range: event.target.value === 'range' })}>
           <option value="all">Full recording</option>
           <option value="range">Time range</option>
         </select>
       </label>}
       {current.range && <div className="review-time-range">
-        <label>Start (s)
+        <label>{"Start (s)"}
           <input aria-label="Audio start (s)" type="number" inputMode="decimal" min="0" step="any"
             onFocus={event => event.currentTarget.select()} value={current.start}
             onChange={event => set({ ...current, start: event.target.value })} />
         </label>
-        <label>End (s)
+        <label>{"End (s)"}
           <input aria-label="Audio end (s)" type="number" inputMode="decimal" min="0" step="any"
             onFocus={event => event.currentTarget.select()} max={current.file?.durationSeconds} value={current.end}
             onChange={event => set({ ...current, end: event.target.value })} />

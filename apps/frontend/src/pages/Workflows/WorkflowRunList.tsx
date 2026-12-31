@@ -21,10 +21,10 @@ const statuses: WorkflowExecution['status'][] = [
 export default function WorkflowRunList({
   workflowId,
   parentExecutionId,
-}: {
+}: Readonly<{
   workflowId?: string;
   parentExecutionId?: string;
-}) {
+}>) {
   const { workflowsService: api } = useServices();
   const [status, setStatus] = useState<WorkflowExecution['status'] | ''>('');
   const [since, setSince] = useState('');

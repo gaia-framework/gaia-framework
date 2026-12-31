@@ -24,7 +24,7 @@ export function patchTarget(label: string): PatchTarget | undefined {
         gate.version
           .replace('-', '.')
           .split('.')
-          .some((part) => !part || /^0[0-9]+$/.test(part))
+          .some((part) => !part || /^0\d+$/.test(part))
       )
         return;
       names.add(gate.name);

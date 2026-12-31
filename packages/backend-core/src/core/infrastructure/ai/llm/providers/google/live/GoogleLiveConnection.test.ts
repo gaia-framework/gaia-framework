@@ -578,7 +578,18 @@ describe('Google Live Interactions', () => {
     const failure = events.find(event => event.type === 'error');
     assert.equal(failure?.recoverable, true);
     assert.equal(failure?.diagnostic?.stage, 'interaction_stream');
+    assert.equal(failure?.transportLost, true);
     assert.doesNotMatch(JSON.stringify([events, observe.args]), /sensitive|temporary/);
+  });
+
+  it('distinguishes exhausted credits from an interrupted transport without leaking provider text', () => {
+    const { socket, events } = setup();
+    socket.event('error', { error: { message: 'Your prepayment credits are depleted. Private link.' } });
+    const failure = events.find(event => event.type === 'error');
+    assert.equal(failure?.code, 'google_live_credits');
+    assert.equal(failure?.recoverable, false);
+    assert.equal(failure?.transportLost, undefined);
+    assert.doesNotMatch(JSON.stringify(events), /Private link/);
   });
 
   it('drops a transient wait notice during reconnection but still delivers the real Live 1 result', () => {

@@ -91,7 +91,7 @@ const findPromotableLocalAssistantIndex = (
 
 interface RealtimeTimelineOptions {
   messageId?: string;
-  voice?: ChatMessage['voice'];
+  voice?: Exclude<ChatMessage['voice'], undefined>;
   sessionId?: string;
   turnId?: string;
   entryId?: string;
@@ -449,11 +449,11 @@ const getContentItemIdentity = (item: MessageContentItem) => {
   }
 
   if (item.type === 'tool_invocation') {
-    return item.toolInvocationId
-      ? `tool_invocation:${item.toolInvocationId}`
-      : item.contentItemId
-        ? `tool_invocation_content:${item.contentItemId}`
-        : undefined;
+    if (item.toolInvocationId) {
+      return `tool_invocation:${item.toolInvocationId}`;
+    }
+
+    return item.contentItemId ? `tool_invocation_content:${item.contentItemId}` : undefined;
   }
 
   return undefined;
@@ -826,23 +826,6 @@ const canMergeLiveAssistantContinuation = (
   );
 };
 
-const findMergeableAssistantTextIndex = (
-  messages: ChatMessage[],
-  metadata: RealtimeTimelineOptions,
-) => {
-  if (!metadata.sessionId || !metadata.turnId) {
-    return -1;
-  }
-
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (canMergeLiveAssistantContinuation(messages[index], metadata)) {
-      return index;
-    }
-  }
-
-  return -1;
-};
-
 const findAssistantContentItemOwnerIndex = (
   messages: ChatMessage[],
   contentItem: MessageContentItem,
@@ -859,21 +842,23 @@ const findAssistantContentItemOwnerIndex = (
   ));
 };
 
-const findMergeableAssistantContentItemIndex = (
+const findStreamingAssistantIndex = (
   messages: ChatMessage[],
   metadata: RealtimeTimelineOptions,
+  contentItem?: MessageContentItem,
 ) => {
-  if (!metadata.sessionId || !metadata.turnId) {
-    return -1;
+  if (!hasRealtimeMetadata(metadata)) return findLastStreamingAssistantIndex(messages);
+
+  const exact = findExactRealtimeMessageIndex(messages, metadata, 'assistant');
+  if (exact !== -1) return exact;
+
+  if (contentItem) {
+    const owner = findAssistantContentItemOwnerIndex(messages, contentItem);
+    if (owner !== -1) return owner;
   }
 
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (canMergeLiveAssistantContinuation(messages[index], metadata)) {
-      return index;
-    }
-  }
-
-  return -1;
+  if (!metadata.sessionId || !metadata.turnId) return -1;
+  return findLastMessageIndex(messages, message => canMergeLiveAssistantContinuation(message, metadata));
 };
 
 const isTransientIntermediateOnlyAssistantMessage = (
@@ -1182,7 +1167,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const completeStreamingAssistantMessage = (
     botResponse: ChatMessage['content'],
     activeConversationId: string,
-    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; conversationSources?: ChatMessage['conversationSources']; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
+    options?: { messageId?: string; runId?: string; webSources?: ChatMessage['webSources']; conversationSources?: Exclude<ChatMessage['conversationSources'], undefined>; contentType?: 'text' | 'intermediate_text'; contentItemId?: string; isIncomplete?: boolean } & RealtimeTimelineOptions
   ) => {
     setMessages(prevMessages => {
       const updatedMessages = new Map(prevMessages);
@@ -1372,7 +1357,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
   //   });
   // };
 
-  const addStreamingAssistantMessage = (activeConversationId: string, options?: { renderKey?: string; messageId?: string; voice?: ChatMessage['voice'] }) => {
+  const addStreamingAssistantMessage = (activeConversationId: string, options?: { renderKey?: string; messageId?: string; voice?: Exclude<ChatMessage['voice'], undefined> }) => {
     setMessages(prevMessages => {
       const updatedMessages = new Map(prevMessages);
       const messagesForConvo = [...(updatedMessages.get(activeConversationId) || [])];
@@ -1434,16 +1419,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
       const messagesForConvo = [...(updatedMessages.get(activeConversationId) || [])];
       const contentType = getContentType(options);
       const metadata = getRealtimeMetadata(options);
-      const exactRealtimeIdx = findExactRealtimeMessageIndex(messagesForConvo, metadata, 'assistant');
-      const mergeableRealtimeIdx = exactRealtimeIdx === -1 && hasRealtimeMetadata(metadata)
-        ? findMergeableAssistantTextIndex(messagesForConvo, metadata)
-        : -1;
-      const realtimeIdx = exactRealtimeIdx !== -1 ? exactRealtimeIdx : mergeableRealtimeIdx;
-      const idx = realtimeIdx !== -1
-        ? realtimeIdx
-        : hasRealtimeMetadata(metadata)
-          ? -1
-          : findLastStreamingAssistantIndex(messagesForConvo);
+      const idx = findStreamingAssistantIndex(messagesForConvo, metadata);
 
       if (idx !== -1) {
         messagesForConvo[idx] = {
@@ -1499,26 +1475,7 @@ export const MessagesProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
 
       const metadata = getRealtimeMetadata(options);
-      const exactRealtimeIdx = findExactRealtimeMessageIndex(messagesForConvo, metadata, 'assistant');
-      const streamingIdx = hasRealtimeMetadata(metadata) ? -1 : findLastStreamingAssistantIndex(messagesForConvo);
-      const contentOwnerIdx = exactRealtimeIdx === -1 && streamingIdx === -1 && hasRealtimeMetadata(metadata)
-        ? findAssistantContentItemOwnerIndex(messagesForConvo, settledContentItem)
-        : -1;
-      const mergeableRealtimeIdx = exactRealtimeIdx === -1 && contentOwnerIdx === -1 && hasRealtimeMetadata(metadata)
-        ? findMergeableAssistantContentItemIndex(messagesForConvo, metadata)
-        : -1;
-      const realtimeIdx = exactRealtimeIdx !== -1
-        ? exactRealtimeIdx
-        : streamingIdx !== -1
-          ? streamingIdx
-          : contentOwnerIdx !== -1
-            ? contentOwnerIdx
-            : mergeableRealtimeIdx;
-      const idx = realtimeIdx !== -1
-        ? realtimeIdx
-        : hasRealtimeMetadata(metadata)
-          ? -1
-          : findLastStreamingAssistantIndex(messagesForConvo);
+      const idx = findStreamingAssistantIndex(messagesForConvo, metadata, settledContentItem);
 
       if (idx !== -1) {
         messagesForConvo[idx] = {

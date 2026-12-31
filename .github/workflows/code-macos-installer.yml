@@ -1,0 +1,54 @@
+name: Code macOS Installer rehearsal
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, develop, 'feature/**']
+    paths: &affected
+      - .github/workflows/code-macos-installer.yml
+      - apps/local-agent/browser/**
+      - apps/local-agent/installers/macos/**
+      - apps/local-agent/package.json
+      - apps/local-agent/scripts/**
+      - apps/local-agent/src/**
+      - apps/local-agent/tray/macos/**
+      - apps/local-agent/tsconfig.json
+      - packages/action-executor-core/**
+      - packages/connected-device-protocol/**
+      - packages/device-runtime-core/**
+      - packages/local-agent/**
+      - .yarn/**
+      - .yarnrc.yml
+      - package.json
+      - tsconfig.json
+      - yarn.lock
+  pull_request:
+    branches: [develop, main, 'release/**', 'hotfix/**']
+    paths: *affected
+
+permissions:
+  contents: read
+
+jobs:
+  transactions:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - name: Check temporary volume cleanup
+        run: bash apps/local-agent/installers/macos/test/test-volume.sh
+      - name: Build the local agent from this revision
+        env:
+          YARN_ENABLE_SCRIPTS: "false"
+        run: |
+          corepack enable
+          yarn install --immutable --mode=skip-build
+          yarn build:local-agent
+          yarn workspace @gaia-framework/local-agent-app sea:build
+      - name: Install, upgrade, restore and remove the test packages
+        run: bash apps/local-agent/installers/macos/test/test-transactions.sh

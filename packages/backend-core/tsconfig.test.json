@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
+    "lib": ["ES2024"],
     "composite": false,
     "declaration": false,
     "declarationMap": false,
@@ -16,6 +17,10 @@
   ],
   "exclude": [
     "test/acceptance/realtime/browser",
+    "test/acceptance/code/identity/browser-mfa.ts",
+    "test/acceptance/code/identity/tls-mfa.ts",
+    "test/acceptance/code/workspace/Browser.test.ts",
+    "test/acceptance/code/workspace/managed-browser.ts",
     "node_modules",
     "build",
     "coverage"

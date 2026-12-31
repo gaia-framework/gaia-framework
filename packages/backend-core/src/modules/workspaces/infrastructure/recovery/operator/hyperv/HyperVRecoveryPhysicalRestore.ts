@@ -31,7 +31,7 @@ import {
 } from '../bundle/RecoveryPrivateFiles.js';
 import { parseBackendConfigurationObservationRecord } from '../../../../../../config/config.js';
 const COMMAND =
-  'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\\ProgramData\\GAIA\\Recovery\\Write-HyperVRecoveryImport.ps1 -Cold';
+  String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NonInteractive -File C:\ProgramData\GAIA\Recovery\Write-HyperVRecoveryImport.ps1 -Cold`;
 const COLD_FRAME_LIMIT = 1048576,
   COLD_CONTROL_LIMIT = 131072,
   COLD_CONTROL_TOTAL = 1048576,
@@ -655,7 +655,7 @@ export function parseCurrentSourceNative(
     configurationId = deploymentText(row.configurationId),
     pipeName = deploymentText(row.pipeName);
   requireRecovery(
-    pipeName === '\\\\.\\pipe\\gaia-cold-' + selected.instruction.operationId + '-Q',
+    pipeName === String.raw`\\.\pipe\gaia-cold-` + selected.instruction.operationId + '-Q',
     'Exact original Q COM pipe required'
   );
   const g = deploymentRecord(row.geometry, ['version', 'stagedInputFiles', 'observationDisks', 'engineDisks']),

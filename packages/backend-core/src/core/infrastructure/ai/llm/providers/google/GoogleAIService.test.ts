@@ -23,9 +23,9 @@ describe("GoogleAIService", () => {
     sinon.assert.notCalled(generate);
     await service.getModelResponse([], model, { settings: { maxTokens: 65536, temperature: 0.7, topP: 0.9 }, toolExecutionContext });
     const config = generate.firstCall.args[0].config;
-    expect(config.maxOutputTokens).to.equal(undefined);
-    expect(config.temperature).to.equal(undefined);
-    expect(config.topP).to.equal(undefined);
+    expect(config.maxOutputTokens).to.be.undefined;
+    expect(config.temperature).to.be.undefined;
+    expect(config.topP).to.be.undefined;
   });
 
   it('uses the same default output budget as the context adapter for direct calls', async () => {

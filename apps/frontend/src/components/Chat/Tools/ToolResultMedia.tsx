@@ -36,7 +36,7 @@ const formatFileSize = (size?: number) => {
 };
 
 /** Keep a mounted preview on its current bytes when a later event refreshes delivery metadata. */
-function ToolImagePreview({ url, label, recover }: { url: string; label: string; recover: () => Promise<string | null> }) {
+function ToolImagePreview({ url, label, recover }: Readonly<{ url: string; label: string; recover: () => Promise<string | null> }>) {
   const [previewUrl, setPreviewUrl] = useState(url);
   const recoveryAttempted = useRef(false);
   const onError = () => {

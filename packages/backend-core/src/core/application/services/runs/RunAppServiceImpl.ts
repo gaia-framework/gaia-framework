@@ -19,7 +19,7 @@ import { isSubagentTool, coordinationTools, TEAM_WORKSPACE_TOOLS, TEAM_PEER_TOOL
 import type { ToolSelectionCatalog } from '../../../domain/ports/services/tools/ToolSelectionCatalog.js';
 import { failedClarificationAnswer } from '../voice/session/VoiceClarificationAnswer.js';
 import { storedRunRecoveryExplanation } from '../../../domain/errors/RunRecoveryExplanation.js';
-import type { RunToolCallExecutionResult, RunApprovalCheckpoint, PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
+import { approvalDecisionEvent, type RunToolCallExecutionResult, type RunApprovalCheckpoint, type PendingRunApproval } from '../../../domain/models/runs/RunApproval.js';
 import { measureLatency, observeLatency } from '../../../../shared/utils/diagnostics/LatencyDiagnostics.js';
 import { inject, injectable, optional } from "inversify";
 import { decideFirstVoiceTool, voicePlanningContextHash } from '../voice/runs/VoiceFirstToolDecision.js';
@@ -78,6 +78,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import { codeTaskGuidance } from '../../../domain/services/runs/CodeTaskGuidance.js';
 import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
@@ -959,6 +960,25 @@ export class RunAppServiceImpl implements RunAppService {
     return this.withSafeStoredFailure(run);
   }
 
+  async getRunSteeringSequence(runId: string, userId: string, conversationId: string): Promise<number | null> {
+    const run = await this.runRepository.getById(runId);
+    if (run?.id !== runId || run.userId !== userId || run.conversationId !== conversationId ||
+        run.status !== 'completed' || run.cancelRequestedAt) return null;
+
+    // A prepared request alone does not confirm delivery on a failed or stopped
+    // attempt. Only the Code owner can reconcile a lost receipt after completion.
+    const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
+    const input = snapshot?.input;
+    if (snapshot?.runId !== runId || !input?.execution?.durable || input.userId !== userId ||
+        input.runId !== runId || input.conversationId !== conversationId ||
+        !input.tools?.some(tool => tool.name === 'gaiaCodeRepository')) return null;
+
+    const continuation = await this.continuations?.get(runId);
+    if (continuation?.runId !== runId || !continuation.workingContext?.length) return null;
+
+    return continuation.steeringSequence ?? 0;
+  }
+
   async getRunExecutionStatus(runId: string, userId: string): Promise<RunExecutionStatusDto | null> {
     const run = await this.runRepository.getById(runId);
 
@@ -1161,7 +1181,7 @@ export class RunAppServiceImpl implements RunAppService {
     return true;
   }
 
-  async releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<void> {
+  async releaseTransientInputMedia(runId: string, userId: string, mediaIds: string[]): Promise<string[]> {
     const run = await this.runRepository.getById(runId);
 
     if (run?.userId !== userId) {
@@ -1174,11 +1194,19 @@ export class RunAppServiceImpl implements RunAppService {
       });
     }
 
-    const transientIds = new Set(mediaIds);
+    if (!mediaIds.length) return [];
 
+    // Claim working copies while the original is still pinned. If cleanup
+    // stops here, storage maintenance can finish the claim even after a retry.
+    const copies = await this.continuations?.releaseTransientMedia(runId, userId, mediaIds) ?? [];
     await this.runExecutionSnapshotRepository.deleteByRunId(runId);
+    await this.redactTransientInput(run.triggerMessageId, new Set(mediaIds));
 
-    const trigger = await this.messageRepository.getMessage(run.triggerMessageId);
+    return copies;
+  }
+
+  private async redactTransientInput(messageId: string, transientIds: ReadonlySet<string>): Promise<void> {
+    const trigger = await this.messageRepository.getMessage(messageId);
 
     if (!trigger)
       return;
@@ -1354,7 +1382,8 @@ export class RunAppServiceImpl implements RunAppService {
   async resumeVoiceTask(runId: string, userId: string): Promise<void> {
     const run = await this.runRepository.getById(runId);
 
-    if (!run || run.userId !== userId || run.status !== 'running' || run.statusDetail !== 'waiting_for_voice_context')
+    if (run?.status !== 'running' || run.userId !== userId
+      || (run.statusDetail !== 'waiting_for_voice_context' && run.statusDetail !== 'waiting_for_approval'))
       return;
 
     const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
@@ -1373,10 +1402,16 @@ export class RunAppServiceImpl implements RunAppService {
       throw error;
     }
 
-    if (!await this.runApprovalService?.getActiveCheckpointForRun(runId))
+    const checkpoint = await this.runApprovalService?.getActiveCheckpointForRun(runId);
+    const decided = checkpoint?.status === 'approved' || checkpoint?.status === 'rejected';
+    if (run.statusDetail === 'waiting_for_approval' && !(decided && checkpoint.approvalRequestId)) return;
+    if (!checkpoint)
       throw new Error('Voice continuation is unavailable');
 
-    await this.runOrchestrator.dispatchRun(snapshot.input, { dispatchClass: 'interactive' });
+    await this.runOrchestrator.dispatchRun(snapshot.input, {
+      dispatchClass: 'interactive',
+      ...(decided && checkpoint.approvalRequestId && { approvalRequestId: checkpoint.approvalRequestId }),
+    });
   }
 
   async notifyVoiceTaskInput(runId: string, userId: string): Promise<void> {
@@ -1738,6 +1773,9 @@ export class RunAppServiceImpl implements RunAppService {
           .filter(tool => !isSubagentTool(tool.name)), ...coordinationTools(!!agentTeam).map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
+      if (personalChat && !conversation.projectId && tools?.some(tool => ['start_code_task', 'start_code_task_automatic', 'gaiaCodeChat'].includes(tool.name))) {
+        instructions += '\n' + codeTaskGuidance;
+      }
       const delegationTools = delegationEnabled
         ? [...(this.toolCatalog?.resolveFunctions?.((tools ?? []).map(tool => tool.name))
           ?? new Set((tools ?? []).map(tool => tool.name)))].map(name => ({ name }))
@@ -1988,7 +2026,10 @@ export class RunAppServiceImpl implements RunAppService {
     });
 
     await this.runEventRepository.append(event);
+    await this.publishPersistedEvent(event, run);
+  }
 
+  private async publishPersistedEvent(event: RunEvent, run?: Run): Promise<void> {
     void this.runLiveEventBuffer.acknowledgePersisted(event.runId, event.sequence).catch((error: any) => {
       this.loggerService.warn("[RunAppService] Failed to acknowledge persisted live run event buffer entry", {
         runId: event.runId,
@@ -2087,20 +2128,12 @@ export class RunAppServiceImpl implements RunAppService {
         || !['queued', 'running'].includes(persistedRun.status)))
         throw new AppError(409, 'The child task is no longer accepting a voice decision.', { code: 'voice_task_superseded' });
 
-      const event: RunEvent = {
-        id: uuidv4(),
-        runId,
-        sequence: await this.runEventSequenceGenerator.next(runId),
-        type: decision === "approved" ? "approval.approved" : "approval.rejected",
-        payload: {
-          approvalRequestId: request.id,
-          checkpointId: request.checkpointId,
-          gatedToolCalls: request.gatedToolCalls,
-        },
-        createdAt: new Date(),
-      };
-
-      await step('publishDecision', () => this.appendAndPublish(event, run));
+      await step('publishDecision', async () => {
+        if (request.decisionEvent) return this.publishPersistedEvent(request.decisionEvent, run);
+        // Custom stores can still implement the original request-only contract.
+        const sequence = await this.runEventSequenceGenerator.next(runId);
+        await this.appendAndPublish(approvalDecisionEvent(request, decision, uuidv4(), sequence), run);
+      });
       await step(
         'publishInvocations',
         async () => this.invocationLifecycle?.publish(runId, request.gatedToolCalls.map(call => call.providerCallId), decision)
@@ -2135,6 +2168,7 @@ export class RunAppServiceImpl implements RunAppService {
 
       await this.runOrchestrator.dispatchRun(snapshot.input, {
         dispatchClass: "interactive",
+        approvalRequestId: request.id,
       });
 
     });

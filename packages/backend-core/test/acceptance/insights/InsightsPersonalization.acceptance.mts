@@ -5,6 +5,7 @@ import { defaultPolicy } from '../../../src/modules/proactive-intelligence/domai
 // in six independent histories. Feedback depends on what that history actually delivered.
 import assert from 'node:assert/strict';
 import knex from 'knex';
+import type { FeedbackContext } from '../../../src/modules/proactive-intelligence/application/FeedbackReflection.js';
 import { InsightWorker } from '../../../src/modules/proactive-intelligence/application/InsightWorker.js';
 import { hash, respond } from '../../../src/modules/proactive-intelligence/application/Selection.js';
 import type { Sources } from '../../../src/modules/proactive-intelligence/application/Ports.js';
@@ -136,13 +137,13 @@ repo.sync = async (...args) => {
 };
 
 const sources: Sources = {
-  catalog: async () => [],
-  valid: async () => true,
-  destinations: async () => [personal],
+  catalog: () => Promise.resolve([]),
+  valid: () => Promise.resolve(true),
+  destinations: () => Promise.resolve([personal]),
   collect: async (owner) => current(histories.find((h) => h.userId === owner.userId)!),
-  busy: async () => busy(),
-  voiceAllowed: async () => false,
-  channels: async () => ({ toast: true, push: false }),
+  busy: () => Promise.resolve(busy()),
+  voiceAllowed: () => Promise.resolve(false),
+  channels: () => Promise.resolve({ toast: true, push: false }),
   notify: async (userId, _id, itemId) => {
     assert(itemId && !sent.has(userId));
     sent.set(userId, itemId);
@@ -198,7 +199,7 @@ async function review(history: History) {
     // unwanted interruption. Only an explicit learning opt-in outlives an expired item.
     const action = selected && !useful && tick % 3 !== 1 ? 'fewer' : 'read';
     const next = respond(row, { action, revision: row.revision }, clock() + 60_000);
-    const context =
+    const context: FeedbackContext | undefined =
       mode === 'persistent' || mode === 'outcomes'
         ? { account: await repo.account(userId), candidate: item, action }
         : undefined;

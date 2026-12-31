@@ -78,7 +78,7 @@ const DEFAULT_CODE_REVIEW_POLICY: CodeReviewRepositorySettings["policy"] = {
   ],
 };
 
-export default function CodeReviewSection({ users }: CodeReviewSectionProps) {
+export default function CodeReviewSection({ users }: Readonly<CodeReviewSectionProps>) {
   const { codeReviewService } = useServices();
   const [installations, setInstallations] = useState<CodeReviewInstallation[]>([]);
   const [repositories, setRepositories] = useState<CodeReviewRepositorySettings[]>([]);

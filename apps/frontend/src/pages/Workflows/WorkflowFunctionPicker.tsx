@@ -8,11 +8,11 @@ export function WorkflowFunctionPicker({
   functions,
   value,
   change,
-}: {
+}: Readonly<{
   functions: Descriptor[];
   value: string;
   change: (id: string) => void;
-}) {
+}>) {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(40);
   const candidates = useMemo(() => {
