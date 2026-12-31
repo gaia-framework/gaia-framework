@@ -17,6 +17,7 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 | I want to… | Start here |
 | --- | --- |
 | Install a client and pair it | [Choose a client](#choose-a-client) and [run your first task](#run-your-first-task) |
+| Ask Assistant to work on a repository | [Delegate from a personal chat](#delegate-from-a-personal-chat) |
 | Start a conversation without a repository | [Chat first and attach a repository later](./workspace.md#start-without-a-repository) |
 | Open the same session in another client | [Session links](#open-the-same-session-in-another-client) |
 | Approve repositories and control access | [Server configuration](./server.md) |
@@ -27,6 +28,19 @@ For automated reviews of GitHub pull requests, see the separate [Code Review Act
 | Inspect a checkout, run checks or debug a task | [Workspace operations](./workspace.md) |
 | Delegate work by voice | [Voice calls and speech](./speech.md) |
 | Connect an existing browser tab | [Connect Chrome](./chrome.md) |
+
+## Delegate from a personal chat
+
+You can start work in an ordinary GAIA Assistant conversation on the web, Android, iPhone or Windows. A GAIA Code app does not have to be installed or open. Your server needs [chat tools](./server.md#task-controls-in-personal-chat) and access to the repository. A Local Agent computer must also be online when the work runs.
+
+1. In the Assistant web app, select **Coding tasks** above the message box in a new personal chat. In an existing chat, open **New coding task** or the linked task, then **Code settings**. Turn on suggestions to review the instructions first, or enable task controls to let GAIA start work when you ask.
+2. Ask “Which repositories can you work on?” GAIA can look up your approved targets. If a project has several hosts, specify one. Try “Use GAIA Code on Managed Docker to fix the calendar week start and run the tests. Don't publish.” For a local checkout try “Use Calendar Reports on Studio PC. Review the date handling without changing files.”
+3. Review the approval if prompted. The task runs separately. You can leave the chat, then reopen it to see the current state. Select the task to inspect its activity, answer a question or open the same session in GAIA Code.
+4. Ask “What changed?” or “Did the tests pass?” for the saved result. Ask for another change to reuse the checkout, or ask GAIA to stop the active attempt. Stopping does not roll back edits. If several tasks are linked, name the repository.
+
+A request to explain a snippet stays in chat. An attached file or a scratch calculation can use ordinary workspace tools. A desktop action uses the relevant device tools. Ask explicitly for GAIA Code when you want a durable repository checkout with a diff and checks.
+
+If a repository is missing, use **Manage GitHub connection** to return to the same GitHub account in Assistant. Select the repositories in GitHub, return to GAIA Code and import the ones you want on Managed Docker. For local work, approve the folder and register it from the computer’s Local Agent. A connected account alone does not grant permission to run a task or publish it.
 
 ## Choose a client
 

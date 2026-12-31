@@ -93,6 +93,7 @@ export type Config = {
   routines?: Routine[];
   statusTools?: boolean;
   chatDelegation?: boolean;
+  chatTasks?: 'confirm' | 'automatic';
   directory: string;
   image: string;
   model: string;

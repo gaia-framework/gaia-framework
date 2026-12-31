@@ -78,6 +78,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import { codeTaskGuidance } from '../../../domain/services/runs/CodeTaskGuidance.js';
 import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
@@ -1757,6 +1758,9 @@ export class RunAppServiceImpl implements RunAppService {
           .filter(tool => !isSubagentTool(tool.name)), ...coordinationTools(!!agentTeam).map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
+      if (personalChat && !conversation.projectId && tools?.some(tool => ['start_code_task', 'start_code_task_automatic', 'gaiaCodeChat'].includes(tool.name))) {
+        instructions += '\n' + codeTaskGuidance;
+      }
       const delegationTools = delegationEnabled
         ? [...(this.toolCatalog?.resolveFunctions?.((tools ?? []).map(tool => tool.name))
           ?? new Set((tools ?? []).map(tool => tool.name)))].map(name => ({ name }))

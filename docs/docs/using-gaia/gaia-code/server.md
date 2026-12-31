@@ -102,7 +102,7 @@ Grant creates an interactive target with a shell and no push destination. It che
 
 ## Try the workflow
 
-In Assistant open **Code** or **Delegate a coding task** in a saved chat. Select the repository and submit a task. Only the submitted prompt goes into the separate coding conversation. The model can list files, read, edit, review and run the configured check. Human-only actions use a separate API. Close the panel to continue chatting. Reopen it to inspect progress. One queued follow-up can start automatically after the current turn reaches review. Stopping cancels the active attempt and drops the queued follow-up. After a backend crash, uncertain jobs are blocked for inspection.
+In Assistant open **Code** or **New coding task** in a saved chat. Select the repository and submit a task. Only the submitted prompt goes into the separate coding conversation. The model can list files, read, edit, review and run the configured check. Human-only actions use a separate API. Close the panel to continue chatting. Reopen it to inspect progress. One queued follow-up can start automatically after the current turn reaches review. Stopping cancels the active attempt and drops the queued follow-up. After a backend crash, uncertain jobs are blocked for inspection.
 
 ### Recovering a retained checkout
 
@@ -959,12 +959,48 @@ The manual merge dialog requires the exact typed branch. Chat merges require a d
 
 To offer suggestions, set `"chatDelegation": true` at the top level of the private JSON file selected by `GAIA_CODE_CONFIG` and restart the backend. Omitting the field disables the tool. Build the Assistant with `VITE_GAIA_CODE_PREVIEW=true`. Keep the personal Assistant tool policy and the coding profile separate.
 
-1. Open **Delegate a coding task** in a personal chat. Use **Code settings** in the panel header to enable **Suggest coding tasks in personal chats**. The model must support tools and the effective tool policy must allow `prepare_code_task`.
+1. Open **New coding task** in a personal chat. Use **Code settings** in the panel header to enable **Suggest coding tasks in personal chats**. The model must support tools and the effective tool policy must allow `prepare_code_task`.
 2. Ask for repository work. The model can propose instructions in the conversation. Review them for sensitive information. The suggestion alone creates no checkout and grants no permissions.
 3. Choose **Review coding task**, select the approved repository, branch and host from the available targets, select a model and edit the instructions. **Start task** submits those instructions to a separate coding run. The rest of the personal conversation stays in Assistant.
 4. Close the panel to return to the conversation. Reopening it in the same mounted chat preserves edits to a pending proposal or an unsent new task. Closing and reopening a manual task after an uncertain launch reuses the same submission ID for unchanged inputs. A reload can recover the original proposal from the transcript. Check the linked task before retrying an interrupted submission. Reusing the same proposal ID with different inputs can cause a conflict.
 
 On desktop, drag the panel edge or focus it with Tab and use the arrow keys. Shift increases the step. Double-click or press Enter to reset. Browser local storage holds the width. Session storage holds only the last selected task ID for this account and chat. It is matched against a fresh permission-filtered list before reuse.
+
+## Task controls in personal chat
+
+Enable the [personal chat workflow](./overview.md#delegate-from-a-personal-chat) in the private Code configuration. Restart after changing the policy.
+
+```json
+{
+  "chatDelegation": true,
+  "chatTasks": "confirm"
+}
+```
+
+| Operator policy | User experience |
+| --- | --- |
+| Omit both fields | Manual work on approved repositories. |
+| Enable only `chatDelegation` | An opted-in user can review an editable suggestion before dispatch. |
+| Add `chatTasks` set to `confirm` | Users can opt into discovery and control. Starting, continuing and stopping require approval of the exact arguments. |
+| Change `chatTasks` to `automatic` | An opted-in user can ask for work directly. Other deployment approval rules still apply. Use only where that level of delegation is appropriate. |
+
+The table below uses the confirmation policy names. In automatic mode the three tools that start, continue or stop work have an `_automatic` suffix. Clients must select the names for the current policy. Changing the policy requires a fresh opt-in. An older selection cannot silently start unconfirmed work.
+
+Keep the suggestion and execution settings independent. A tool-capable model and an interactive, signed-in personal run are required. Project-only chats, custom assistants, child runs and unattended workflows cannot invoke the task controls. Chat runs lack a client-bound sign-in proof. Configurations requiring a specific sign-in client or stronger than baseline assurance leave these controls off. Use the authenticated Code page there.
+
+In distributed mode, configure `GAIA_CODE_CHAT_DELEGATION=true` as described above. Set `GAIA_CODE_CHAT_TASKS` to the same policy on the Code owner, ordinary APIs and Runs workers. Restart them together. The authenticated worker channel carries the request to the checkout owner, which checks the active run, account and conversation again.
+
+| Tool | Scope |
+| --- | --- |
+| `list_code_targets` | Search approved repository names, GitHub names and hosts. An approved grant does not establish that a computer is online. |
+| `start_code_task` | Create an isolated checkout for one target. Choose `read` for inspection or `workspace` for edits and configured checks. |
+| `list_code_tasks` | List authorized tasks from the current conversation. |
+| `get_code_task_status` | Read the current state. The separately configured status tools retain their existing owner-wide, exact-ID checks for automation. |
+| `get_code_task_results` | Get the latest saved result, changed-file count, revision and workspace check outcome from this conversation. Missing checks remain unknown. |
+| `continue_code_task` | Reuse the linked checkout at the reviewed session version. |
+| `stop_code_task` | Cancel the specified attempt, including pending follow-up work. An old stop cannot cancel a later turn. |
+
+For several repositories, request a separate task per target. An Assistant tool call carries the task instructions, without the rest of the chat. It cannot enable full access, add repositories or authorize GitHub publication. Open the task in Code to use separately approved operations. Session history and results are kept in the Code journal. Assistant refreshes the linked task when you return, even if a completion notification did not arrive. A saved result describes the reviewed workspace revision, not the current status of a remote CI workflow.
 
 ## Next steps
 

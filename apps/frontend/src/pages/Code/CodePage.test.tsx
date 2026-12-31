@@ -912,7 +912,7 @@ test('starts a task, recovers the returned session and stops by version', async 
   fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Fix zone' } });
   fireEvent.click(screen.getByText('Start task'));
   fireEvent.click(await screen.findByText('Stop task'));
-  await screen.findByText(/stopped ·/);
+  await screen.findByText(/Stopped ·/);
   expect(calls).toEqual(['/code/sessions', '/code/sessions/c/stop']);
 });
 
@@ -1048,7 +1048,7 @@ test('reconnect restores an authorized task using reads only', async () => {
   await screen.findByText(/Retrying automatically/);
   offline = false;
   fireEvent(window, new Event('online'));
-  await screen.findByText(/stopped ·/);
+  await screen.findByText(/Stopped ·/);
   expect(screen.queryByText(/Retrying automatically/)).toBeNull();
   mounted.unmount();
 });
@@ -1263,6 +1263,7 @@ test('filters long branch lists and keeps the starting branch separate from the 
   expect(trigger).toHaveFocus();
   expect(screen.getByLabelText('Task branch')).toHaveValue('');
   fireEvent.click(screen.getByText('Done'));
+  expect(screen.getByText('Base branch')).toHaveTextContent('release/week-230');
   fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check calendar' } });
   fireEvent.click(screen.getByText('Start task'));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({

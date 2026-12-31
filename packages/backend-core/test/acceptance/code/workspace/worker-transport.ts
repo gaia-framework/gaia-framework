@@ -8,8 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:https';
 import assert from 'node:assert/strict';
+import { CodeError } from '../../../../build/src/modules/code/domain/Session.js';
 import {
   codeWorkerTool,
+  distributedChatTools,
   codeWorkerDebugTool,
   distributedDraftTool,
   serveCodeWorker,
@@ -91,9 +93,25 @@ try {
     },
     (actor) => {
       if (actor !== 'actor') throw new Error('Access revoked');
-    return Promise.resolve();
+      return Promise.resolve();
+    },
+    undefined,
+    async call => {
+      if (call.actor === 'unknown') throw Error('No receipt');
+      if (call.args.cursor === 'expired') throw new CodeError(409, 'Stale cursor');
+      return { tasks: [] };
     },
   );
+
+  process.env.GAIA_CODE_CHAT_TASKS = 'confirm';
+  const list = distributedChatTools()[1].functions.find(fn => fn.schema.name === 'list_code_tasks')!;
+  const invoke = (actor: string, cursor: string) => list.handler({ cursor }, actor, 'chat', {
+    userId: actor, runId: 'test', invocation: { providerToolCallId: 'one',
+      toolInvocationId: 'stable', functionName: list.schema.name },
+  });
+  assert.deepEqual(await invoke('actor', ''), { tasks: [] });
+  assert.equal((await invoke('actor', 'expired')).status, 'rejected');
+  await assert.rejects(invoke('unknown', ''), /declined/);
 
   process.env.GAIA_CODE_CHAT_DELEGATION = 'true';
   const draft = distributedDraftTool().functions[0].handler;

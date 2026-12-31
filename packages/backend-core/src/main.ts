@@ -124,7 +124,7 @@ export type { ClonedVoiceResult } from './core/domain/models/voices/ClonedVoiceR
 
 // Re-export Express types so external consumers do not need to add express as a direct dependency, if no custom routers are needed.
 export type { Request, Response, NextFunction, RequestHandler, Router } from "express";
-export { codeWorkerTool, codeWorkerBrowserTool, codeWorkerDebugTool, distributedDraftTool } from './infrastructure/code/CodeWorker.js';
+export { codeWorkerTool, codeWorkerBrowserTool, codeWorkerDebugTool, distributedChatTools, distributedDraftTool } from './infrastructure/code/CodeWorker.js';
 
 /** Add an explicitly configured single-owner Code installation to a GAIA builder. */
 export async function enableCodeSessions(

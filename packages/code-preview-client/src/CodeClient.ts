@@ -173,6 +173,8 @@ export interface CodeCapabilities {
   routines?: boolean;
   workflows?: boolean;
   chatDelegation?: boolean;
+  chatTasks?: boolean;
+  chatTaskPolicy?: 'confirm' | 'automatic';
   statusTools?: boolean;
   statusAlerts?: boolean;
   statusWorkflows?: boolean;

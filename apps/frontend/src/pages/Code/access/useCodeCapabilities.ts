@@ -9,7 +9,7 @@ export function useCodeCapabilities() {
   return useCodeAccess().caps;
 }
 
-export function useCodeAccess() {
+export function useCodeAccess(enabled = true) {
   const [attempt, setAttempt] = useState(0);
   const userId = useContext(AuthContext)?.currentUser?.id;
   const service = useContext(ServicesContext)?.codeService;
@@ -22,7 +22,7 @@ export function useCodeAccess() {
     message?: string;
   }>();
   useEffect(() => {
-    if (!userId || !env.CODE_PREVIEW || !service) return;
+    if (!enabled || !userId || !env.CODE_PREVIEW || !service) return;
     const controller = new AbortController();
     let timer: number;
     let backoff = 3000;
@@ -58,15 +58,17 @@ export function useCodeAccess() {
       }
     }
     window.addEventListener('online', load);
+    window.addEventListener('focus', load);
     void load();
     return () => {
       controller.abort();
       clearTimeout(timer);
       window.removeEventListener('online', load);
+      window.removeEventListener('focus', load);
     };
-  }, [service, userId, attempt]);
+  }, [service, userId, attempt, enabled]);
   const current =
-    userId &&
+    enabled && userId &&
     service &&
     userId === binding?.userId &&
     service === binding.service &&

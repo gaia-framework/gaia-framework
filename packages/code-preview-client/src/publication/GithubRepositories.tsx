@@ -68,6 +68,11 @@ function useCatalog(api: CodeClient) {
     }, query ? 300 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, query, page, revision]);
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
   function reload(nextQuery = query, nextPage = page) {
     setLoading(true);
     setError('');

@@ -1,3 +1,4 @@
+import { isCodeChatTool } from '../../../utils/codeChatTools';
 import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import { hasViewableWebSources } from '../../../utils/messageWebSources';
 import { hostedModelRouteLabel } from '../../../utils/hostedModelRoute';
@@ -55,6 +56,7 @@ interface InputAreaProps {
   onMessageAccepted?: () => void;
   onVoiceCallRequest?: () => void;
   voiceCallActive?: boolean;
+  aboveInput?: React.ReactNode;
   desktopActions?: React.ReactNode;
 }
 
@@ -67,7 +69,7 @@ const computerStatusMessages = {
   unavailable: 'The selected Computer is unavailable. Choose another Computer to send a new message.',
 };
 
-const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, desktopActions, onMessageAccepted }) => {
+const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActive, routeConversationId, aboveInput, desktopActions, onMessageAccepted }) => {
   const {
     activeConversationId,
     addConversation,
@@ -186,7 +188,8 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   // Personal tool preferences apply only when the selected native image model can call tools.
   const nativeImagesOnly = inputModel?.supportsConversationalImageEditing && inputModel.supportsTools === false;
   const chatTools = !activeAssistantId && !currentAssistant
-    ? personalChatTools(runToolNames, inputModel?.supportsTools, nativeImagesOnly)
+    ? personalChatTools(inputConversation?.projectId || inputConversation?.assistantId || voiceInput.active
+      ? runToolNames?.filter(name => !isCodeChatTool(name)) : runToolNames, inputModel?.supportsTools, nativeImagesOnly)
     : runToolNames;
   const attachmentLabel = voiceInput.active ? 'Attach images' : 'Attach images, audio or MP4 videos';
   const attachmentIssueId = useId();
@@ -663,6 +666,7 @@ const InputArea: React.FC<InputAreaProps> = ({ onVoiceCallRequest, voiceCallActi
   return (
     <div className="input-wrapper">
       <ImageEditSelectionReceiver onSelect={selectImageReference} />
+      {aboveInput}
       <div className="input-container">
         <AssistantDraftChip assistant={currentAssistant} hasConversation={Boolean(activeConversationId)}
           onClear={resetActiveAssistant} />

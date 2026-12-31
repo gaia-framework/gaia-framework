@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Form } from 'react-bootstrap';
 import { FiChevronRight, FiSearch, FiStar } from 'react-icons/fi';
+import { taskState } from './taskState';
 import type { CodeSummary, Organization } from '@gaia-framework/code-preview-client';
 
 type Props = {
@@ -20,11 +21,6 @@ function sessionGroup(row: CodeSummary, item?: Organization['items'][number]) {
 
 export function sessionBranch(branch: string) {
   return /^gaia\/[\da-f-]{36}$/i.test(branch) ? branch.slice(0, 13) : branch;
-}
-
-function sessionLabel(row: CodeSummary) {
-  if (row.approval) return 'Approval';
-  return row.question ? 'Question' : row.state;
 }
 
 export function Sessions({ list, org, selection, busy, select }: Readonly<Props>) {
@@ -92,7 +88,7 @@ export function Sessions({ list, org, selection, busy, select }: Readonly<Props>
                           ? project(row.id)
                           : undefined,
                         row.repository,
-                        sessionLabel(row),
+                        taskState(row),
                       ]
                         .filter(Boolean)
                         .join(' · ')}

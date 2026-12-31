@@ -138,16 +138,22 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   margin-block: 0.6rem 1rem;
 }
 .code-shortcut {
-  width: min(100%, 52rem);
-  margin-inline: auto;
-  padding-inline: 1rem;
+  container-type: inline-size;
+  width: 100%;
+  max-width: var(--composer-width);
+}
+.code-shortcut > div:not(.code-chat-card) > button {
+  border: 1px solid var(--shell-border);
+  border-radius: 2rem;
+  padding: .375rem .75rem;
+  margin-block-end: .5rem;
 }
 .code-shortcut button {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   max-width: 100%;
-  color: var(--bs-secondary-color);
+  color: var(--shell-muted);
 }
 .code-shortcut span {
   overflow: hidden;
@@ -156,8 +162,68 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   max-width: 26ch;
 }
 .code-shortcut button:hover {
-  background: var(--bs-secondary-bg);
-  color: var(--bs-body-color);
+  background: var(--shell-hover);
+  color: var(--shell-text);
+}
+.code-chat-welcome {
+  display: flex;
+  justify-content: center;
+}
+.code-chat-card {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .25rem .5rem;
+  padding: .25rem .65rem .25rem .25rem;
+  border: 1px solid var(--shell-border);
+  border-radius: .875rem;
+  background: var(--shell-surface);
+  font-size: .875rem;
+}
+.code-chat-card > button {
+  min-width: 0;
+  flex: 1;
+  flex-wrap: nowrap;
+}
+.code-chat-card svg, .code-chat-card .code-chat-state, .code-chat-card .code-chat-count {
+  flex-shrink: 0;
+}
+.code-chat-project {
+  font-weight: 600;
+  color: var(--shell-text);
+}
+.code-chat-state {
+  padding: .125rem .5rem;
+  background: var(--shell-active);
+  border-radius: 1rem;
+  font-size: .8125rem;
+  color: var(--shell-text);
+}
+.code-chat-state[data-state="running"] {
+  background: color-mix(in srgb, var(--shell-focus) 14%, transparent);
+  color: var(--shell-focus);
+}
+.code-chat-state:is([data-state="failed"], [data-state="blocked"]) {
+  background: color-mix(in srgb, var(--shell-danger) 12%, transparent);
+  color: var(--shell-danger);
+}
+.code-chat-link {
+  color: var(--shell-focus);
+  flex: none;
+  padding: .375rem .25rem;
+  text-decoration: none;
+}
+.code-chat-link:hover {
+  text-decoration: underline;
+}
+@container (max-width: 37rem) {
+  .code-chat-card .code-chat-host { display: none; }
+  .code-shortcut .code-chat-card > button { flex-wrap: nowrap; gap: .35rem; }
+  .code-chat-card { font-size: .8rem; }
+}
+@container (max-width: 24rem) {
+  .code-chat-card { display: grid; gap: 0; }
+  .code-chat-link { padding: .25rem .5rem; }
 }
 .code-page .workspace-page-body,
 .code-sheet {
@@ -239,7 +305,32 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   padding-inline: 0.55rem;
   min-height: 2.25rem;
 }
+.code-open-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.code-open-links:empty { display: none; }
+.code-check-result {
+  padding-block: .6rem;
+  border-bottom: 1px solid var(--shell-border);
+  overflow-wrap: anywhere;
+}
+.code-check-result summary {
+  font-size: .9rem;
+  font-weight: 500;
+}
+.code-check-result pre {
+  max-height: 18rem;
+  overflow: auto;
+  margin: .5rem 0 0;
+  padding: .75rem;
+  border-radius: .5rem;
+  background: var(--shell-hover);
+}
 .code-grid .code-details-heading h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1 1 18rem;
   line-height: 1.35;
 }
@@ -503,11 +594,21 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
     gap: .6rem;
   }
 }
-.code-draft .code-target-fields:has(.gaia-branch-options) {
+.code-grid .code-target-fields:has(.gaia-branch-options) {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: .5rem;
 }
-.code-target-fields > .gaia-branch-options { margin-top: 1.9rem; }
+.code-target-fields > .btn { grid-column: 1 / -1; }
+.code-target-fields > .gaia-branch-options {
+  margin-top: 1.9rem;
+  max-width: min(10rem, 30vw);
+}
+.code-target-fields > .gaia-branch-options > button {
+  border-color: var(--shell-border);
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+.code-destination strong { overflow-wrap: anywhere; }
 .code-submit {
   justify-content: flex-end;
   flex-wrap: wrap;

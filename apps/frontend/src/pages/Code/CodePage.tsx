@@ -13,6 +13,7 @@ import {
   ModelPicker,
 } from '@gaia-framework/code-preview-client/react';
 import { AuthorizeCode } from './access/AuthorizeCode';
+import { taskState } from './navigation/taskState';
 import { sessionBranch, Sessions } from './navigation/Sessions';
 import { nativeCodeLink, taskDestination } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
@@ -121,6 +122,7 @@ function SessionDetails({
     <>
       <div className="d-flex align-items-start flex-wrap gap-2 mb-2 code-details-heading">
         <h2 className="h5 flex-grow-1 m-0">{selected.title}</h2>
+        <div className="code-open-links">
         {nativeLink && (
           <a className="btn btn-sm btn-outline-secondary" href={nativeLink}
             title="Open with the installed GAIA Code app">Open in app</a>
@@ -135,10 +137,11 @@ function SessionDetails({
             Open in GAIA Code <FiExternalLink aria-hidden="true" />
           </a>
         )}
+        </div>
       </div>
       <div className="code-metadata">
         <output className="code-state" data-state={selected.state}>
-          {selected.chatOnly && selected.state === 'review' ? 'Completed' : selected.state}
+          {taskState(selected)}
           {!selected.history?.length && ' · ' + selected.model}
         </output>
         <span>{selected.repository}</span>
@@ -209,7 +212,7 @@ function SessionDetails({
             </blockquote>
           ))}
           {selected.review.checks.map((check) => (
-            <details key={checkKey(check.name)}>
+            <details className="code-check-result" key={checkKey(check.name)}>
               <summary>
                 {check.name} · {check.status}
               </summary>
@@ -246,11 +249,13 @@ function useTurnOptions(caps: CodeCapabilities, selected?: CodeSession, selectio
 
 function TargetField({
   caps,
+  baseBranch,
   target,
   busy,
   setTarget,
 }: Readonly<{
   caps: CodeCapabilities;
+  baseBranch?: string;
   target: string;
   busy: boolean;
   setTarget: (id: string) => void;
@@ -289,7 +294,7 @@ function TargetField({
       </Form.Select>
       {destination && (
         <output id="code-destination" className="code-destination">
-          <FiGitBranch aria-hidden="true" /> Base branch <strong>{destination.branch}</strong>
+          <FiGitBranch aria-hidden="true" /> Base branch <strong>{baseBranch ?? destination.branch}</strong>
         </output>
       )}
     </div>
@@ -456,7 +461,7 @@ export function SessionManager({
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
   const [pendingDraft, setPendingDraft] = useState(draft);
-  const [workspace, setWorkspace] = useState<{ accessMode?: 'workspace' | 'read' | 'full'; baseBranch?: string; additionalTargetIds?: string[] }>({});
+  const [workspace, setWorkspace] = useState<{ accessMode?: 'workspace' | 'read' | 'full'; baseBranch?: string; additionalTargetIds?: string[] }>(origin ? { additionalTargetIds: [] } : {});
   const [branch, setBranch] = useState('');
   const { prompt, setPrompt, model, setModel, target, setTarget } = useTaskInputs(
     caps,
@@ -550,7 +555,7 @@ export function SessionManager({
     if (id === selection) return;
     setAttachment(undefined);
     setBranch('');
-    setWorkspace({});
+    setWorkspace(origin ? { additionalTargetIds: [] } : {});
     if (prompt && !origin) drafts.current.set(selection, prompt);
     else drafts.current.delete(selection);
     latest.current = undefined;
@@ -600,7 +605,7 @@ export function SessionManager({
     if (selected) setAttachment({ id: selected.id, target: next });
     else setTarget(next);
     setBranch('');
-    setWorkspace({});
+    setWorkspace(origin ? { additionalTargetIds: [] } : {});
   }
 
   const { queueable, canContinue, canSend, canStop } = taskAvailability(caps, destination, selection, selected);
@@ -649,7 +654,7 @@ export function SessionManager({
     setNotice('');
     try {
       const value = await dispatch(requestId, stop);
-      setBranch(''); setWorkspace({});
+      setBranch(''); setWorkspace(origin ? { additionalTargetIds: [] } : {});
       setAttachment(undefined);
       setChoice(undefined);
       if (pendingDraft && !selected) {
@@ -721,7 +726,7 @@ export function SessionManager({
         <GithubRepositories api={api} integrations="/integrations/github" close={() => setRepositoriesOpen(false)}
           refresh={next => {
             if (destination !== '@chat' && !next.targets.some(item => item.id === destination)) {
-              setAttachment(undefined); setBranch(''); setWorkspace({}); setTarget('');
+              setAttachment(undefined); setBranch(''); setWorkspace(origin ? { additionalTargetIds: [] } : {}); setTarget('');
             }
             setUpdated({ previous: initialCapabilities, next });
             if (selected && !selected.chatOnly && !next.targets.some(item => item.id === selected.targetId)) select();
@@ -829,7 +834,7 @@ export function SessionManager({
                     onClick={() => chooseRepository(suggestion.id)}>
                     Choose {suggestion.name} · {suggestion.host}
                   </Button>}
-                  <TargetField caps={targetCapabilities}
+                  <TargetField caps={targetCapabilities} baseBranch={workspace.baseBranch}
                     target={destination} busy={busy} setTarget={chooseRepository} />
                   {destination && destination !== '@chat' && caps.customBranches && (
                     <TaskBranchField
@@ -844,13 +849,8 @@ export function SessionManager({
                   )}
                 </div>
               )}
-              {!selection && (workspace.baseBranch || workspace.accessMode === 'read') && (
-                <div className="code-metadata">
-                  {workspace.baseBranch && <span className="session-location" title={workspace.baseBranch}>
-                    <FiGitBranch aria-hidden="true" /> {workspace.baseBranch}
-                  </span>}
-                  {workspace.accessMode === 'read' && <span>Read-only</span>}
-                </div>
+              {!selection && workspace.accessMode === 'read' && (
+                <div className="code-metadata">Read-only</div>
               )}
               <div className="code-composer">
                 <TaskInput

@@ -1552,10 +1552,12 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
           </div>
         </div>
 
-        {codeEnvironment.CODE_PREVIEW && activeConversationId && !sourceId && !historyBlocked && (
-          <React.Suspense fallback={null}><ChatCode key={activeConversationId} origin={activeConversationId} messages={activeMessages}/></React.Suspense>
-        )}
         <InputArea routeConversationId={conversationId ?? null} onMessageAccepted={followAcceptedMessage}
+          aboveInput={codeEnvironment.CODE_PREVIEW && (activeConversationId || showWelcome) && !sourceId && !current?.projectId && !current?.assistantId && !historyBlocked && (
+            <React.Suspense fallback={null}>
+              <ChatCode key={activeConversationId ?? 'new'} origin={activeConversationId ?? ''} messages={activeMessages} activeRunId={activePendingRun?.runId} />
+            </React.Suspense>
+          )}
           onVoiceCallRequest={voice?.requestCall} voiceCallActive={voice?.active}
           desktopActions={activeConversationId && <ChatWorkspaceDesktop key={activeConversationId} conversationId={activeConversationId}
             messages={activeMessages} runs={conversationRuns} mount={desktopMount} />} />

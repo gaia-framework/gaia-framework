@@ -1,3 +1,5 @@
+import { dispatchChat } from './assistant/ChatDispatch.js';
+import { readChatPolicy, type ChatCall } from './assistant/ChatTasks.js';
 import { ChatControl } from './browser/chat/ChatControl.js';
 import { chromeSelector } from './browser/chat/ChatTabs.js';
 import { isChromeRequest } from './browser/chat/ChromeRequest.js';
@@ -797,12 +799,37 @@ export class CodeHost {
     return messages;
   };
 
+  chatPolicy() {
+    const config = this.config();
+    const policy = CodeHost.policy(config);
+    // A background run carries the owner identity, not a client-bound sign-in.
+    if (!config.chatDelegation || policy.clients.length || policy.minimumAssurance !== 'baseline') return;
+    return readChatPolicy(config.chatTasks);
+  }
+
+  async chatTask(call: ChatCall) {
+    return dispatchChat(this, call, async () => {
+      requireCode(this.accountAuthority && call.policy && this.chatPolicy() === call.policy,
+        'Personal chat tasks unavailable', 403);
+      await this.accountAuthority(call.actor);
+      const run = await this.runs.getRun(call.runId, call.actor);
+      requireCode(run?.userId === call.actor && run.conversationId === call.conversation &&
+        run.origin === 'interactive' && !run.projectId && !run.parentRunId && !run.subagentId &&
+        run.status === 'running' && !run.cancelRequestedAt, 'Interactive personal chat required', 403);
+      const chat = await this.conversations.getConversation({ id: call.conversation, userId: call.actor });
+      requireCode(chat?.id === call.conversation && chat.userId === call.actor && !chat.projectId &&
+        chat.purpose !== 'subagent' && !chat.assistantId && !chat.sourceServiceUserId && !chat.sourceConversationId,
+        'Personal chat required', 403);
+    });
+  }
+
   async listenForWorkers() {
     const config = this.config();
     requireCode(
       config.coordinatorCluster &&
         !config.statusTools &&
-        !!config.chatDelegation === (process.env.GAIA_CODE_CHAT_DELEGATION === 'true'),
+        !!config.chatDelegation === (process.env.GAIA_CODE_CHAT_DELEGATION === 'true') &&
+        this.chatPolicy() === readChatPolicy(process.env.GAIA_CODE_CHAT_TASKS),
       'Configure distributed Code coordination and matching draft policy. Disable status tools.',
       503,
     );
@@ -813,6 +840,7 @@ export class CodeHost {
         await this.accountAuthority(actor);
       },
       this.steering,
+      call => this.chatTask(call),
     );
   }
 
@@ -985,6 +1013,9 @@ export class CodeHost {
     try {
       await this.validateWorkspaceCall(job, call, attempt);
       if (row.chatOnly) return this.chatCall(job, args);
+      if (action === 'repository_select' || (action === 'repository_list' && row.origin && !job.repositories)) {
+        return { current: row.repository, next: 'A checkout is already attached. Use list or read directly on this repository.' };
+      }
       switch (action) {
         case 'browser':
           return await this.runBrowserCall(job, args, conversation, attempt);
@@ -2092,8 +2123,9 @@ export class CodeHost {
       'call repository_list first, then repository_select with the returned ID in path. For an explicit local root path use it exactly. ' +
       'Selection is a suggestion only. Ask the user to confirm before work. Never claim to have read or changed files.' }];
     return [
-      ...(row.history.length > 1 ? [{ type: 'text' as const, text:
-        'A repository is attached for this turn. Use the current workspace for repository operations.' }] : []),
+      { type: 'text' as const, text:
+        'A repository is attached for this turn. Use the current workspace for repository operations. ' +
+        'Read files directly with read or list. Do not call repository_select.' },
       ...(row.accessMode === 'read' ? [{ type: 'text' as const, text: 'Read-only session. Inspect files and report. Do not edit, run commands, publish, or use the browser.' }] : []),
       ...(row.accessMode === 'full' && job.repositories ? [{ type: 'text' as const, text:
         'Full access. workspace_command runs a shell command in content with other fields empty. ' +
@@ -2544,14 +2576,22 @@ export class CodeHost {
   private async notifyOwner(row: Task) {
     this.authorize(row);
     const ready = row.state === 'review' && savedChecks(row) !== 'failed';
+    const notification = {
+      title: 'Code task needs attention',
+      preview: 'Open Code to inspect the last attempt.',
+    };
+    if (ready && row.accessMode === 'read') {
+      notification.title = 'Code inspection complete';
+      notification.preview = 'Open Code to read the result.';
+    } else if (ready) {
+      notification.title = 'Code review ready';
+      notification.preview = 'Open Code to review the latest changes and checks.';
+    }
     const service = getActiveContainer().get<NotificationAppService>(SharedTypes.NotificationAppService);
     await service.createNotification({
       userId: row.owner,
       type: ready ? 'code.review' : 'code.attention',
-      title: ready ? 'Code review ready' : 'Code task needs attention',
-      preview: ready
-        ? 'Open Code to review the latest changes and checks.'
-        : 'Open Code to inspect the last attempt.',
+      ...notification,
       action: { type: 'open_url', label: 'Open Code', href: '/code?session=' + encodeURIComponent(row.id) },
     });
   }

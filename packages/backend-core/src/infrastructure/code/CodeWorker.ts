@@ -3,11 +3,12 @@ import { githubCommandHelp } from '../../modules/code/infrastructure/repository/
 import { relatedActions } from './workspace/RelatedRepositories.js';
 import { browserTool } from './browser/Tool.js';
 import { debugTools } from './workspace/DebugTools.js';
+import { chatTasks, readChatPolicy, type ChatCall } from './assistant/ChatTasks.js';
 import { codeDelegation } from './assistant/CodeDelegation.js';
 import { createServer, request } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
-import { requireCode } from '../../modules/code/domain/Session.js';
+import { CodeError, requireCode } from '../../modules/code/domain/Session.js';
 import type { ToolSpec } from '../../core/infrastructure/ai/tools/base/ToolSpec.js';
 import type { RunSteering, RunSteeringMessage, RunSteeringRequest } from '../../core/domain/services/runs/RunSteering.js';
 
@@ -114,6 +115,11 @@ export function codeWorkerTool(): ToolSpec {
   return repositoryTool(post);
 }
 
+export function distributedChatTools(): ToolSpec[] {
+  const policy = readChatPolicy(process.env.GAIA_CODE_CHAT_TASKS);
+  return policy ? [distributedDraftTool(), chatTasks(policy, transport('/chat-task'))] : [distributedDraftTool()];
+}
+
 export function distributedDraftTool(): ToolSpec {
   const verify = transport('/draft-access');
   return codeDelegation({
@@ -136,7 +142,7 @@ export function codeWorkerSteering(): RunSteering {
   };
 }
 
-type WorkerPath = '/workspace' | '/draft-access' | '/guidance';
+type WorkerPath = '/chat-task' | '/workspace' | '/draft-access' | '/guidance';
 
 function transport(path: WorkerPath) {
   const options = channel('worker');
@@ -153,7 +159,10 @@ function transport(path: WorkerPath) {
         (response) => {
           if (response.statusCode !== 200) {
             response.resume();
-            reject(new Error('Code owner declined the call. Check task state before retrying.'));
+            const status = response.statusCode ?? 500;
+            reject(path === '/chat-task' && status >= 400 && status < 500
+              ? new CodeError(status, 'Chat task declined')
+              : new Error('Code owner declined the call. Check task state before retrying.'));
             return;
           }
           void decode(response, 4 * 1024 * 1024).then(resolve, reject);
@@ -165,6 +174,7 @@ function transport(path: WorkerPath) {
 }
 
 function transportTimeout(path: WorkerPath, call: object) {
+  if (path === '/chat-task') return 180_000;
   if (path !== '/workspace') return 10_000;
   const { args } = call as Partial<WorkspaceCall>;
   if (args?.action !== 'check') return 180_000;
@@ -172,7 +182,7 @@ function transportTimeout(path: WorkerPath, call: object) {
   return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;
 }
 
-export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>, steering?: RunSteering) {
+export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>, steering?: RunSteering, chat?: (call: ChatCall) => Promise<unknown>) {
   const options = channel('owner');
   const server = createServer(
     { ...options, requestCert: true, requestTimeout: 15000, headersTimeout: 8000 },
@@ -189,6 +199,12 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
               (data.acknowledgeOnly === undefined || typeof data.acknowledgeOnly === 'boolean'),
           );
           res.end(JSON.stringify({ messages: await steering(data) }));
+          return;
+        }
+        if (req.method === 'POST' && req.url === '/chat-task') {
+          requireCode(chat, 'Chat tasks unavailable', 403);
+          const call: ChatCall = await decode(req, 32768);
+          res.end(JSON.stringify(await chat(call)));
           return;
         }
         if (req.method === 'POST' && req.url === '/draft-access') {
@@ -215,7 +231,13 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
         );
         const result = await execute(call);
         res.end(JSON.stringify(result));
-      } catch {
+      } catch (error) {
+        if (req.url === '/chat-task') {
+          // Only known denials are safe to report as completed observations.
+          const denied = error instanceof CodeError && error.status >= 400 && error.status < 500;
+          res.writeHead(denied ? error.status : 500).end('{}');
+          return;
+        }
         res.writeHead(403).end('{}');
       }
     },

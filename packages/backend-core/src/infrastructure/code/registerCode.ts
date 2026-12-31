@@ -2,6 +2,7 @@ import { codeWebOrigin } from './workspace/ChatSession.js';
 import { workspaceOptions } from './workspace/WorkspaceAccess.js';
 import { githubActions, withGithubActions } from '../../modules/code/domain/GithubActions.js';
 import { DebugError, adapters } from '@gaia-framework/action-executor-core/debug';
+import { chatTasks } from './assistant/ChatTasks.js';
 import { codeDelegation } from './assistant/CodeDelegation.js';
 import type { ConfigService } from '@gaia-framework/config';
 import {
@@ -160,6 +161,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       }),
     );
   const registeredStatusTools = host.config().statusTools === true;
+  const chatPolicy = host.chatPolicy();
+  if (chatPolicy) builder.addTool(chatTasks(
+    chatPolicy, call => host.chatTask(call), !registeredStatusTools, () => host.chatPolicy() === chatPolicy,
+  ));
   if (registeredStatusTools)
     builder.addTool(
       codeObservation({
@@ -670,6 +675,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             renameSessions: true,
             draftScope: res.locals.draftScope,
             chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
+            chatTasks: !!(!token && chatPolicy && host.chatPolicy() === chatPolicy),
+            chatTaskPolicy: !token && chatPolicy === host.chatPolicy() ? chatPolicy : undefined,
             statusTools,
             statusAlerts: statusTools && config?.getOptionalBoolean('watchers.enabled') !== false,
             statusWorkflows: statusTools && config?.getOptionalBoolean('workflows.enabled') !== false,

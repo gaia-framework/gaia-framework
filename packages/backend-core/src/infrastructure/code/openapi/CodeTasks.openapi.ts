@@ -270,6 +270,8 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
             enabled: { type: 'boolean' },
             routines: { type: 'boolean' },
             chatDelegation: { type: 'boolean' },
+            chatTasks: { type: 'boolean' },
+            chatTaskPolicy: { type: 'string', enum: ['confirm', 'automatic'] },
             statusTools: { type: 'boolean' },
             statusAlerts: { type: 'boolean' },
             statusWorkflows: { type: 'boolean' },

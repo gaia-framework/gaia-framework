@@ -14,8 +14,8 @@ async function start() {
       process.env.GAIA_DEPLOYMENT_MODE === 'distributed' &&
       process.env.GAIA_CODE_CHAT_DELEGATION === 'true'
     ) {
-      const { distributedDraftTool } = await import('@gaia-framework/backend-core');
-      options.tools.push(distributedDraftTool());
+      const { distributedChatTools } = await import('@gaia-framework/backend-core');
+      options.tools.push(...distributedChatTools());
     }
     return startGaiaBackend(options);
   }
