@@ -422,8 +422,8 @@ export function taskDestination(
   attachment: { id: string; target: string } | undefined,
   branch: string,
 ) {
-  const attached = attachment && attachment.id === selected?.id ? attachment.target : '@chat';
-  const target = selected?.chatOnly ? attached : initial;
+  const attached = attachment?.id === selected?.id ? attachment?.target : undefined;
+  const target = selected?.chatOnly ? attached ?? '@chat' : initial;
   const chatOnly = selected?.chatOnly || (!selection && target === '@chat');
   const chooseTarget = !selection || !!selected?.chatOnly;
   const branchName = chooseTarget && caps?.customBranches ? branch.trim() || undefined : undefined;
