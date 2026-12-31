@@ -1,5 +1,22 @@
 # @gaia-framework/device-runtime-core
 
+## 1.3.4-rc.0
+
+### Patch Changes
+
+- Updated dependencies [7c5e87f]
+- Updated dependencies [54c69ad]
+- Updated dependencies [935587d]
+- Updated dependencies [3799a27]
+- Updated dependencies [9f36281]
+- Updated dependencies [4cbba3d]
+- Updated dependencies [fe888d9]
+- Updated dependencies [03f884d]
+- Updated dependencies [e61c7bb]
+- Updated dependencies [c3127ad]
+  - @gaia-framework/action-executor-core@1.3.0-rc.0
+  - @gaia-framework/local-agent@1.6.0-rc.0
+
 ## 1.3.3
 
 ### Patch Changes

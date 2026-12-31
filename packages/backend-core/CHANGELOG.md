@@ -1,5 +1,118 @@
 # @gaia-framework/backend-core
 
+## 7.18.0-rc.0
+
+### Minor Changes
+
+- 7c5e87f: Keep built-in Local Agent permissions consistent when targeting a device, including read-only repository discovery. Add opt-in managed GAIA Code sessions for combined and distributed backends. Installation requires explicit repository grants, a private journal and a pinned Docker runtime. Existing deployments remain disabled by default.
+  
+  Add a Code-only Local Agent mode for approved Git worktrees, fixed offline checks and review across paired clients.
+  
+  Support approved checks, reviews and maintenance with bounded Assistant schedules. Add commit-specific GitHub checks and an optional read-only task status tool for Watchers and Workflows. Revalidate access during runs and before publication.
+  Renew scoped Local Agent socket credentials in place, recheck paired Code access against the current account and grants, and guard publication against concurrent remote updates. Support optional PostgreSQL admission for a single active Code host with a retained volume.
+  
+  Bind Code access to active GAIA sign-ins, enforce deployment approval policies and support encrypted PostgreSQL recovery checkpoints. Add local desktop agent packaging and signed update verification.
+  
+  Stream encrypted recovery checkpoints and Docker checkouts for larger repositories. Add paged path search and direct file access for approved Local Agent worktrees.
+  
+  Add optional isolated debug adapters, per-turn debugging consent and browser evidence. Enable signed Local Agent debugging only for opted-in worktrees. Add distributed Code worker transport, reviewed branch rebases and merge previews.
+  
+  Support separate program and breakpoint files for project debugging. Require verified Chromium sandboxing and allow optional read-only JSON routes scoped to a specific revision and HTML entry.
+  
+  Add optional saved Code check groups and tightly scoped, read-only browser debugger service routes. Include a Windows release signing preflight for the Local Agent.
+  
+  Add paired Code workflows with reviewed dependencies, bounded parallel launches, cancellation and recovery from task receipts.
+  
+  Preserve the selected file contents when a single side renames a file during branch replay. Browse repository files for debugger entry points and project breakpoints.
+  
+  Omit street address and postal code from the Windows Public Trust profile template and check the signed certificate before replacing a release file.
+  
+  Keep optimized .NET debugging usable when the adapter declines locals, block stale indirect workflow dependencies and verify signed Windows installer payloads. Allow separate Local Agent build directories for installer rehearsals.
+- 54c69ad: Connect approved folders from the Local Agent tray to a trusted server without running a command for each folder. Coordinate independent managed and local checkouts in one Code conversation. Name task branches in chat or in branch settings. Enable commit, push or draft publication per repository for checked changes.
+  
+  Allow repository owners to opt into GitHub publication from paired clients and approved local worktrees. Ask about hosted CI or a linked draft in the task conversation. Administrators can separately allow the coding agent to mark a draft ready or merge a ready PR from a direct follow-up. Both actions verify the reviewed commit, PR identity and checks.
+  
+  Select session access, additional repositories and approved starting branches. Enable system commands only for explicitly approved, paired sessions. Reuse the owner's GAIA GitHub integration and limit access per repository. Inspect and import PRs, synchronize the approved branch, review comments and use permissioned workflow and release tools from chat. Monitor checks across restarts.
+- fe888d9: Start a GAIA Code conversation without a checkout, then attach an approved repository on a later turn while keeping the same history. Advertise the deployment’s optional web destination for session links. A suggested repository does not grant access.
+- a3c6348: Support turn-scoped connections to existing Chrome tabs from paired GAIA Code clients. Add explicit tab discovery and improve reconnects while an earlier desktop share is closing.
+  
+  Document signed desktop bridge polling and its error responses in the backend OpenAPI reference.
+- 538e2c0: Keep Chrome requests alive while the desktop user chooses a website permission. Reject expired decisions and stop waiting when the task ends.
+- 66fc5ea: Keep the newest 40 GAIA Code turns in the session snapshot and load earlier turns and call transcripts on demand. Older turns retain their original positions for tool details, review and read aloud. Upgrade the Code clients alongside the backend so users can browse archived turns.
+  
+  Let the coding agent group two to five independent questions. Save spoken drafts across calls, submit a complete set of answers or skips in one request, and deliver late replies in one follow-up. Existing single questions and tool approvals remain separate. Return typed call transcripts while keeping older recordings readable.
+- cfbc8ca: Generate separate Code task and private worker OpenAPI documents with the backend package. Include the Code documents in the API reference, release checksums and compatibility checks.
+- d634098: GAIA Code now accepts images, audio and video on supported models and stores them with the task through the configured media service. A server can also enable assignment-only subagents and teams. The lead retains control of the workspace and its approval policy. Agent activity includes the context budget of each worker when available.
+  
+  Improve voice recovery between utterances during long Code calls.
+- 935587d: Support optional nonblocking questions, session renaming and durable context compaction updates for GAIA Code. Keep browser previews responsive across device sizes and recover uncertain input without replaying a gesture.
+- 54c69ad: Record each answered or skipped GAIA Code question in the run timeline. Clients can display replies between the actions that preceded and followed them, including grouped questions submitted together.
+- 7f17ce9: Allow operators to offer per-session approval for specific Code tools. Keep mandatory decisions and publishing separate, recheck the grant on queued work and let the paired user revoke access.
+- b5bd633: Add opt-in read aloud, voice calls, task-scoped transcript and recording playback, and voice delegation to the existing GAIA Code runner. Voice requests use paired access, repository grants and the same tool approval checks as typed tasks.
+  
+  Fix an issue where the regular Assistant could accept a typed question during a GPT Live 1.2 WebSocket call without speaking the reviewed answer.
+  
+  Recover incomplete spoken answers to grouped questions with an explicit read-back, and prevent Google Duplex calls from falling behind when the client schedules audio playback. Update voice media workers before the API gateway to accept the optional playback setting.
+  
+  Restore missing spaces between Google and Vertex voice caption fragments when the complete read-back matches the Code task update. This lets clients show the saved audio alongside its matching update.
+  
+  Keep a separated comma or colon after “Code answer” out of a spoken draft while preserving punctuation within the answer.
+  
+  Require read-back on GPT Live 1.1 for OpenAI Code calls. Discard contradictory unconfirmed choices and allow a separate confirmed reply when a pause splits an answer.
+  
+  Keep Code calls connected after individual recognition failures, bind delayed answers to the original question and read Azure confirmation prompts separately from chat history. Give callers more time after “Code answer” and confirm delayed replies without slowing down other Vertex turns.
+  
+  Flush pending microphone audio when a delegated Google or Vertex call goes quiet on mute. Ask for clarification if the provider transcribes only “Code”.
+  
+  Select an offered answer by number during a Code call. Read the choice back and require explicit confirmation before saving a draft.
+  
+  Explain when xAI rejects a Code voice call because of credits or a spending limit without exposing provider account details.
+  
+  Reconnect an idle Code voice call after a Muse stream failure without replaying previous speech or commands.
+- 3799a27: Add an optional task browser for paired GAIA Code clients. Users can inspect a saved project, visit approved sites, share selected Chrome tabs or manually control a paired Computer. Eligible destinations support explicit handoff to the coding agent, visual observations and manual takeover. Browser input checks the current controller and page version before acting.
+- 9f36281: Include public progress, provider summaries, elapsed time and verified usage in GAIA Code turn details. Accept decoded clarification choices and preserve completed compactions on their original turns.
+  
+  Support on-demand edit patches and check output, context budget snapshots and bounded renewal of active Code pairings.
+  
+  Use the Assistant durable run policy by default, retry transient observation failures and honor model-specific reasoning effort on Code turns and queued follow-ups.
+  
+  Surface pending workspace and debugger tool approvals to the task owner. Bind each decision to the live run and current policy, and retain delivered final answers when a model omits the report tool.
+- e42ba42: Let GAIA Code users steer an active turn by text or confirmed voice instructions. Clients can verify delivery after reconnecting and keep queued follow-ups separate.
+  
+  Recover quiet voice calls after temporary connection failures, improve recognition of short spoken choices and retry interrupted Azure input counts.
+- 2be385e: GAIA Code supports parallel edits in shared task workspaces and separate Git worktrees, with approval checks and per-agent message history. Empty file searches give the lead a next step. Reapplying a completed worker edit requires reading the current file first.
+- fe888d9: Let authorized GAIA Code users import and refresh private Managed Docker sources through their existing GitHub connection. Removing an import revokes its Code target without changing the upstream repository.
+- 408e3db: Let people discover approved repositories and start, inspect, continue and stop GAIA Code tasks in personal Assistant chats. Operators can require exact confirmation or enable automatic dispatch. Keep existing draft-only configurations unchanged. Show clearer task titles and coding task settings, preserve unsent instructions while changing preferences, and give the agent the right tool guidance for chat, read-only review and editable checkouts.
+
+### Patch Changes
+
+- d80ef87: Resume tool approvals and rejections that arrive while the previous worker is still finishing. Recover saved decisions after a restart and clear late approval notifications.
+- 1e34380: Keep the latest explicit screenshot of a versioned workspace preview available for review until the next prompt. Exclude connected Chrome and private sites from workspace evidence, and clarify when a shared page cannot scroll further.
+- 4459ff1: Document each GAIA Code target's GitHub access level, the tools eligible for session approval and the option to open a regular pull request instead of a draft.
+- 6f82c84: Show the paired Computer's display name and distinguish multiple active desktops. Tell paired Code clients when call history is disabled.
+- e5be506: Bind Code cancellation to the selected turn, interrupt pending observations and checkout requests, and safely acknowledge repeated stop requests. Older clients can still stop a job using its exact session version.
+- 305b996: Recognize direct Chrome requests in plain English from paired GAIA Code clients. Match named tabs locally and keep simple tab lists read-only.
+- 03f884d: Require an explicit choice to enable coding suggestions and verify that the draft belongs to the signed-in user's personal chat. Update the Code owner and Runs workers together.
+- adff066: Keep GAIA Code responsive during parallel work. Reuse compact session summaries while checking current access on each refresh, avoid rebuilding static agent team schemas, and pace Windows process launches so task updates and cancellations can run between them.
+- 935587d: Return a specific reason when a GAIA Code operation requires stronger or more recent authentication. Keep access denials for role, client and repository grants separate.
+  
+  Read individual managed files by their literal Git paths and check size before loading content. Stop outstanding file reads when the client disconnects and recheck access before returning a preview.
+- 9a793b4: Report when a GAIA Code worker cannot open an isolated browser because all slots are occupied. The worker can tell the lead that no action ran and request a fresh read when capacity returns.
+- 4cbba3d: Allow Code model discovery to retry after a timeout. Resolve workspace tools outside the checkout and isolate temporary files for desktop grants and sandbox checks.
+- 233416a: Use @gaia-framework/config 0.3.2 for configuration loading, environment overrides and typed reads. Existing configuration files continue to work.
+- a039dc1: Keep running desktop sessions responsive during brief machine management reconnects by rechecking the original assignment and fresh authorization without replaying commands or input.
+- d96c4e8: Honor `enabled=false` when listing connected-device rules and `hasMedia=false` when listing device or fleet events. Events without a payload, with empty media lists or with unrelated text mentioning media fields are included in the no-media results. Omit the filter to retrieve both groups.
+- 8c8dbde: Release private copies of temporary camera frames after realtime vision analysis finishes. Keep frames saved to the library during analysis, retained evidence and media used by other records intact.
+- Updated dependencies [7c5e87f]
+- Updated dependencies [54c69ad]
+- Updated dependencies [935587d]
+- Updated dependencies [3799a27]
+- Updated dependencies [9f36281]
+- Updated dependencies [4cbba3d]
+- Updated dependencies [e61c7bb]
+- Updated dependencies [c3127ad]
+  - @gaia-framework/action-executor-core@1.3.0-rc.0
+
 ## 7.17.0
 
 ### Minor Changes
