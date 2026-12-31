@@ -1,5 +1,35 @@
 # @gaia-framework/cli
 
+## 1.1.19
+
+### Patch Changes
+
+- e61c7bb: Use ws 8.23.4 for WebSocket connections in the executor, CLI and Local Agent.
+- Updated dependencies [7c5e87f]
+- Updated dependencies [54c69ad]
+- Updated dependencies [935587d]
+- Updated dependencies [9f36281]
+- Updated dependencies [4cbba3d]
+- Updated dependencies [fe888d9]
+- Updated dependencies [03f884d]
+- Updated dependencies [e61c7bb]
+  - @gaia-framework/local-agent@1.6.0
+
+## 1.1.19-rc.0
+
+### Patch Changes
+
+- e61c7bb: Use ws 8.23.4 for WebSocket connections in the executor, CLI and Local Agent.
+- Updated dependencies [7c5e87f]
+- Updated dependencies [54c69ad]
+- Updated dependencies [935587d]
+- Updated dependencies [9f36281]
+- Updated dependencies [4cbba3d]
+- Updated dependencies [fe888d9]
+- Updated dependencies [03f884d]
+- Updated dependencies [e61c7bb]
+  - @gaia-framework/local-agent@1.6.0-rc.0
+
 ## 1.1.18
 
 ### Patch Changes
