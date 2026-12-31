@@ -58,6 +58,14 @@ async function finishOwnedWorkspaces(): Promise<void> {
   assert(finished.every(item => item.status === 'fulfilled'), 'Failed to finish a task-owned workspace');
 }
 
+function updateInvocation(content: MessageContentInput[], invocation: ToolInvocationContentItem): void {
+  const index = content.findIndex(item => item.type === 'tool_invocation'
+    && item.toolInvocationId === invocation.toolInvocationId);
+
+  if (index >= 0) content[index] = invocation;
+  else content.push(invocation);
+}
+
 function clearFixtureEnvironment(template: string) {
   // This standalone check owns its environment, database, auth keys and blob store.
   clearDockerAcceptanceEnvironment(process.env);
@@ -140,14 +148,6 @@ async function runAcceptance(image: string) {
     steps: WorkspaceStep[];
     index: number;
     activeWorkspace: string | null;
-  }
-
-  function updateInvocation(content: MessageContentInput[], invocation: ToolInvocationContentItem): void {
-    const index = content.findIndex(item => item.type === 'tool_invocation'
-      && item.toolInvocationId === invocation.toolInvocationId);
-
-    if (index >= 0) content[index] = invocation;
-    else content.push(invocation);
   }
 
   function recordOutcome(step: WorkspaceStep, outcome: ProviderToolCallOutcome, activeWorkspace?: string): string | undefined {
