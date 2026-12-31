@@ -281,7 +281,7 @@ services:
 
   livekit:
     profiles: ["realtime-media"]
-    image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     network_mode: host
     command: ["--config", "/etc/livekit/livekit.yaml"]
     volumes:
@@ -292,7 +292,7 @@ services:
 
   livekit-ingress:
     profiles: ["realtime-media"]
-    image: livekit/ingress:v1.6.0@sha256:8417446ede56ed378a83fc97bcdc335a328d62b5fb5b1061377f56741b3c276e
+    image: livekit/ingress:v1.7.0@sha256:7ba04f453e83b6a7b3fbf8db27e1f97791d275ebe58cef03bbe5d56d693bac3f
     network_mode: host
     environment:
       INGRESS_CONFIG_FILE: /etc/livekit/ingress.yaml
@@ -306,7 +306,7 @@ services:
 
   livekit-egress:
     profiles: ["realtime-media"]
-    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
+    image: livekit/egress:v1.16.0@sha256:3d8094b76705887c544ebbfa322524570e4a20a9aec1d44373c8d2147bee1985
     network_mode: host
     cap_add: ["SYS_ADMIN"]
     environment:
