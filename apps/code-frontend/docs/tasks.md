@@ -20,7 +20,9 @@ Name the other approved targets or an approved local Git root in the main conver
 
 Choose an approved repository. **Runs on** shows its host. With **Managed Docker**, GAIA manages a separate checkout and runs commands in the configured container. **Local Agent** shows the name of the approved computer that hosts the checkout. The repository grant determines which host is available. You can review the same task from a different device.
 
-Open **…** next to the repository to set an optional **Task branch**. Leave it blank for `gaia/<session ID>`, or ask for a name like `feature/calendar` in the first message. The **Base** identifies where the task starts. Follow-ups keep the task branch. For a Local Agent, review the host’s base commit before approving the new worktree. See [branch naming and manual publishing](../../../docs/docs/using-gaia/gaia-code/workspace.md#commit-and-publish-a-task-branch).
+Open **…** next to the repository to set an optional **Task branch**. Leave it blank for `gaia/<session ID>`, or ask for a name like `feature/calendar` in the first message. The **Base** identifies where the task starts. Follow-ups keep the task branch. See [branch naming and manual publishing](../../../docs/docs/using-gaia/gaia-code/workspace.md#commit-and-publish-a-task-branch).
+
+With a **Local Agent**, GAIA checks the starting branch automatically. In **… → Workspace settings**, **New worktree** shows the commit the task will start from and the state of the original folder. Use **Refresh checkout status** to check again. Uncommitted changes stay in the original folder. The composer flags these changes, missing checks or a connection problem. If the starting branch moves, refresh and review the new revision before sending.
 
 ### Scope a task
 

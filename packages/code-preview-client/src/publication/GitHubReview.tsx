@@ -27,6 +27,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
 }>) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDialogElement>(null);
+  const settingsLabel = setup ? 'Workspace settings' : 'Branch settings';
   const [draft, setDraft] = useState<string>();
   const [options, setOptions] = useState<Options>({});
   const [confirmation, setConfirmation] = useState('');
@@ -73,7 +74,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
   return (
     <div className="gaia-branch-options">
       <button ref={trigger} type="button" disabled={disabled} aria-haspopup="dialog"
-        title={value || 'Branch settings'} aria-label={value ? 'Branch settings, ' + value : 'Branch settings'}
+        title={value || settingsLabel} aria-label={value ? settingsLabel + ', ' + value : settingsLabel}
         onClick={() => { setConfirmation(''); setOptions(setup?.options ?? {}); setDraft(value); }}>
         {value && <span>{value}</span>}
         <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
@@ -81,10 +82,10 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
         </svg>
       </button>
       {editing && (
-        <dialog ref={panel} aria-label="Branch settings" className="gaia-branch-panel"
+        <dialog ref={panel} aria-label={settingsLabel} className="gaia-branch-panel"
           onCancel={close}>
           <div>
-            <strong>{setup ? 'Workspace settings' : 'Branch settings'}</strong>
+            <strong>{settingsLabel}</strong>
             {setup ? <StartingBranch choices={choices} current={options.baseBranch ?? base}
               select={name => setOptions({ ...options, baseBranch: name === base ? undefined : name })} /> :
               <small>Start from <b>{base}</b> in a separate checkout.</small>}
@@ -105,6 +106,7 @@ export function TaskBranchField({ value, base, onChange, disabled, setup }: Read
               {(error || conflict) && <small role="alert">{error || "That branch already exists. Choose a new name."}</small>}
             </label>
             <small>A new branch opens in a separate checkout. Leave blank to name it automatically or in chat.</small>
+            {setup?.renderCheckout?.(options.baseBranch)}
             {setup && <WorkspaceSettings setup={setup} value={options} update={setOptions} confirm={setConfirmation} confirmation={confirmation} />}
             <footer>
               <button type="button" onClick={close}>Cancel</button>

@@ -136,6 +136,8 @@ Choose a repository and check **Runs on** and the base branch before sending a t
 
 For example, **Local Agent · Studio PC** identifies the computer hosting the worktree, even when you send the task from an iPhone. The Local Agent can also run its approved check in Docker.
 
+On the web, open **… → Workspace settings** next to the repository to see the Local Agent’s starting commit, check the original folder for changes or refresh its status. GAIA checks the repository automatically and shows warnings next to your prompt.
+
 On either host, leave **Task branch** blank for `gaia/<session ID>` or enter a new name such as `feature/calendar`. A commit stays on the task host. To work across projects, [choose additional repositories](./workspace.md#work-across-repositories-in-one-conversation) and describe each change in the same message. Each checkout retains its own permissions, checks and pull request.
 
 For account-backed repositories, manage [GitHub access in Assistant](./server.md#use-the-owners-github-connection). Ask in chat to publish only the changes you want, or [review each operation manually](./workspace.md#commit-and-publish-a-task-branch). Direct merge requires additional permission and a separate decision.

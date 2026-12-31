@@ -1,80 +1,119 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { watchLocalReview, type CodeClient } from '@gaia-framework/code-preview-client';
 import { FiChevronRight, FiCopy, FiFolder, FiRefreshCw } from 'react-icons/fi';
 
+type Inspection = Awaited<ReturnType<CodeClient['inspectLocal']>>;
+
 export function useInspection(api: CodeClient, target?: string, baseBranch?: string) {
-  const [status, setStatus] = useState<{
-    target: string;
-    baseBranch?: string;
-    data?: Awaited<ReturnType<CodeClient['inspectLocal']>>;
-    failed?: boolean;
-  }>();
   const [attempt, setAttempt] = useState(0);
+  const recheck = useRef<() => void>(undefined);
+  // A new request identity prevents an old inspection from enabling Send after switching back.
+  const request = useMemo(() => ({ api, target, baseBranch, attempt }), [api, target, baseBranch, attempt]);
+  const [status, setStatus] = useState<{
+    request: typeof request;
+    data?: Inspection;
+    failed?: boolean;
+    moved?: boolean;
+    slow?: boolean;
+  }>();
+
   useEffect(() => {
+    if (!request.target) return;
+    const id = request.target;
     let active = true;
-    if (target)
-      api
-        .inspectLocal(target, baseBranch)
-        .then((data) => {
-          if (active) setStatus({ target, baseBranch, data });
-        })
-        .catch(() => {
-          if (active) setStatus({ target, baseBranch, failed: true });
-        });
+    let pending = false;
+    let originalBase: string | undefined;
+    let timer: number | undefined;
+    async function inspect() {
+      if (pending) return;
+      pending = true;
+      timer = window.setTimeout(() => {
+        if (active) setStatus({ request, slow: true });
+      }, 700);
+      try {
+        const data = await request.api.inspectLocal(id, request.baseBranch);
+        originalBase ??= data.base;
+        if (active) setStatus({ request, data, moved: originalBase !== data.base });
+      } catch {
+        if (active) setStatus({ request, failed: true });
+      } finally {
+        window.clearTimeout(timer);
+        pending = false;
+      }
+    }
+    function resume() {
+      if (!document.hidden && !pending) {
+        setStatus(undefined);
+        void inspect();
+      }
+    }
+    void inspect();
+    recheck.current = resume;
+    document.addEventListener('visibilitychange', resume);
     return () => {
       active = false;
+      recheck.current = undefined;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
     };
-  }, [target, baseBranch, attempt, api]);
-  const result = target === status?.target && baseBranch === status?.baseBranch ? status : undefined;
+  }, [request]);
+  const result = status?.request === request ? status : undefined;
   return {
-    ...result,
-    refresh: () => {
-      setAttempt((v) => v + 1);
-    },
+    slow: result?.slow,
+    failed: result?.failed,
+    moved: result?.moved,
+    data: result?.moved ? undefined : result?.data,
+    // A server conflict should compare against the original commit, not accept a new one.
+    recheck: () => recheck.current?.(),
+    refresh: () => setAttempt(v => v + 1),
   };
 }
 
-export function LocalStatus({ status }: Readonly<{ status: ReturnType<typeof useInspection> }>) {
-  const { failed, data, refresh } = status;
-  const checkoutHint = (): ReactNode => {
-    if (failed) {
-      return (
-        'Reconnect the Local Agent and refresh to start.'
-      );
-    }
-    if (!data) {
-      return (
-        'Checking local repository…'
-      );
-    }
-    return (
-      <>
-        <strong>New worktree · {data.base.slice(0, 8)}</strong>
-        {!data.check && <p>No automated checks are enabled on this PC.</p>}
-        {data.changed > 0 ? (
-          <details>
-            <summary>
-              {data.changed} local {data.changed === 1 ? 'change stays' : 'changes stay'} in the original
-              folder
-            </summary>
-            {data.paths.map((p) => (
-              <code key={p}>{p}</code>
-            ))}
-            {data.changed > data.paths.length && <small>Some paths omitted</small>}
-          </details>
-        ) : (
-          <small>Working tree clean</small>
-        )}
-      </>
-    );
-  };
+type Status = ReturnType<typeof useInspection>;
 
+export function CheckoutPreview({ api, target, baseBranch, saved }: Readonly<{
+  api: CodeClient; target: string; baseBranch?: string; saved?: Status;
+}>) {
+  // Inspect an unsaved branch independently so Cancel cannot change the task's expected base.
+  const preview = useInspection(api, saved ? undefined : target, baseBranch);
+  return <LocalStatus status={saved ?? preview} showDetails />;
+}
+
+function LocalChanges({ data }: Readonly<{ data: Inspection }>) {
   return (
-    <section className="local-status" aria-live="polite">
-      <button type="button" title="Refresh checkout status" onClick={refresh}>
-        <FiRefreshCw />
-      </button>
-      {checkoutHint()}
+    <details>
+      <summary>
+        {data.changed} local {data.changed === 1 ? 'change stays' : 'changes stay'} in the original folder
+      </summary>
+      {data.paths.map(path => <code key={path}>{path}</code>)}
+      {data.changed > data.paths.length && <small>Some paths omitted</small>}
+    </details>
+  );
+}
+
+export function LocalStatus({ status, showDetails }: Readonly<{ status: Status; showDetails: boolean }>) {
+  const { failed, moved, data, refresh } = status;
+  const pending = !data && !failed && !moved;
+  if (!showDetails && ((pending && !status.slow) || (data?.check && !data.changed))) return null;
+  return (
+    <section className="local-status" aria-live="polite" aria-label="Local checkout">
+      <div>
+        {pending && <span>Checking local repository…</span>}
+        {failed && <span>Couldn’t check the repository. Reconnect the Local Agent and retry.</span>}
+        {moved && <span>Starting branch changed. Refresh before starting.</span>}
+        {showDetails && data && (
+          <div className="checkout-base">
+            New worktree <code title={data.base}>{data.base.slice(0, 8)}</code>
+          </div>
+        )}
+        {showDetails && data?.changed === 0 && <div>Working tree clean</div>}
+        {data && data.changed > 0 && <LocalChanges data={data} />}
+        {data && !data.check && <div>No automated checks are configured on this computer.</div>}
+      </div>
+      {(showDetails || failed || moved) && <button type="button" title="Refresh checkout status" aria-label="Refresh checkout status"
+        disabled={pending} onClick={refresh}>
+        <FiRefreshCw aria-hidden="true" />
+      </button>}
     </section>
   );
 }

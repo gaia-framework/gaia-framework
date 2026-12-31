@@ -44,6 +44,7 @@ import {
 import {
   worktreeIssue,
   LocalStatus,
+  CheckoutPreview,
   useInspection,
   useWorktreeState,
   WorkingFolder,
@@ -123,6 +124,7 @@ const LinkedTasks = lazy(() => import('./components/linked/LinkedTasks'));
 const mark = new URL('./gaia.svg', import.meta.url).href;
 const requestId = () => crypto.randomUUID();
 const guidanceWarning = 'Guidance unconfirmed. Check the conversation before retrying.';
+const checkoutConflict = 'Couldn’t start the task. Check the branch in Workspace settings and try again.';
 
 function accessPrefix(mode?: string) {
   if (mode === 'full') return 'Full access · ';
@@ -437,6 +439,12 @@ function Studio({
   const issue = worktreeIssue(worktree);
   const inspecting = chooseTarget && destination?.local;
   const inspection = useInspection(api, inspecting ? target : undefined, options.baseBranch);
+  useEffect(() => {
+    // A specific checkout warning replaces the generic conflict notice.
+    if (inspection.moved || inspection.failed || !inspecting) {
+      setError(old => old === checkoutConflict ? '' : old);
+    }
+  }, [inspection.moved, inspection.failed, inspecting]);
   const interactive = caps?.interactive && targetGrant?.interactive;
   useEffect(() => {
     const saveDraft = () => {
@@ -970,8 +978,13 @@ function Studio({
       operation.current = undefined;
       refreshNow();
     } catch (e) {
-      if (kind === 'task' && (e as { status?: number })?.status === 409) taskRequest.current = undefined;
-      setError(e instanceof Error ? e.message : 'Request failed. Check status before retrying.');
+      const conflict = kind === 'task' && (e as { status?: number })?.status === 409;
+      if (conflict) {
+        taskRequest.current = undefined;
+        if (inspecting) inspection.recheck();
+      }
+      if (conflict && inspecting && !id) setError(checkoutConflict);
+      else setError(e instanceof Error ? e.message : 'Request failed. Check status before retrying.');
       refreshNow();
     } finally {
       setActionBusy(false);
@@ -2071,6 +2084,10 @@ function Studio({
             )}
             {destination && caps?.customBranches && (
               <TaskBranchField key={destination.id} setup={{ target: destination, targets: caps.targets, options, api,
+                renderCheckout: inspecting ? base => (
+                  <CheckoutPreview api={api} target={destination.id} baseBranch={base}
+                    saved={base === options.baseBranch ? inspection : undefined} />
+                ) : undefined,
                 integrations: integrations && integrations + '/integrations/github',
                 change: next => {
                   setOptions(next);
@@ -2079,7 +2096,7 @@ function Studio({
             )}
           </div>
         )}
-        {inspecting && <LocalStatus status={inspection} />}
+        {inspecting && <LocalStatus status={inspection} showDetails={!caps?.customBranches} />}
         {active ? activeComposer() : idleComposer()}
       </form>
     );

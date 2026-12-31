@@ -3375,6 +3375,7 @@ __metadata:
     remark-parse: "npm:^11.0.0"
     remark-rehype: "npm:^11.1.2"
     tslib: "npm:2.8.1"
+    tsx: "npm:4.23.15"
     typescript: "npm:5.9.3"
     typescript-eslint: "npm:^8.74.0"
     unified: "npm:^11.0.5"
