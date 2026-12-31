@@ -10,7 +10,7 @@ These silent recordings use the web workbench with GPT-6.3 Astra selected. The s
 | 0:17 | Describe the bug and answer the agent's question about local time. |
 | 0:40 | Review the TypeScript diff and tests across six time zones. |
 | 0:50 | Commit, push, open a draft and check the GitHub result before requesting review. |
-| 1:12 | Switch to a paired Local Agent and choose its branch. |
+| 1:12 | Switch to a paired Local Agent and open **Workspace settings** to review the worktree and name the branch. |
 | 1:23 | Inspect the working folder and publish the leap-day test in a second draft. |
 | 1:50 | Compare the two checkouts in **Linked tasks**. |
 
@@ -23,6 +23,6 @@ Use **Linked tasks** when two existing tasks need a side-by-side review. Each ke
 | 0:00 | Find and import a private repository through the existing GitHub connection. |
 | 0:14 | Choose which other repositories the task can use. |
 | 0:25 | Switch from Managed Docker to an approved computer. |
-| 0:29 | Prepare a read-only task with access limited to the selected repository. |
+| 0:29 | Check the starting revision in **Workspace settings** and limit a read-only task to the selected repository. |
 
 [Start the web client](../README.md#run-locally) · [Approve a repository](../../../docs/docs/using-gaia/gaia-code/overview.md#1-approve-a-repository) · [Connect desktop Chrome](../../local-agent/docs/chrome.md)

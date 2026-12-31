@@ -433,30 +433,64 @@
   }
 }
 .studio .local-status {
-  margin: 8px 0;
-  padding: 8px 4px;
-  border-block: 1px solid var(--edge);
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
   color: var(--hint);
+  font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.studio .local-status button {
-  float: right;
+.studio .composer > .local-status {
+  padding: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--edge);
+}
+.studio .gaia-branch-panel .local-status {
+  padding-block: 10px;
+  border-block: 1px solid var(--edge);
+}
+.studio .local-status > div {
+  min-width: 0;
+}
+.studio .local-status .checkout-base {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.studio .local-status .checkout-base code {
+  color: var(--hint);
+  font-weight: 400;
+}
+.studio .local-status > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
 }
 .studio .local-status summary {
   cursor: pointer;
+  color: var(--ink);
 }
 .studio .local-status code {
-  display: block;
   font-size: 12px;
   user-select: all;
 }
-.studio .local-status small {
-  margin-inline-start: 8px;
-}
 .studio .local-status details {
-  max-height: 16vh;
+  max-height: 16dvh;
   overflow: auto;
+}
+.studio .local-status details code {
+  display: block;
+  white-space: pre-wrap;
 }
 
 .studio .debug-controls,
