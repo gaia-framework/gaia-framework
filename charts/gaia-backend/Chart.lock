@@ -1,9 +1,9 @@
 dependencies:
 - name: postgresql
   repository: https://charts.bitnami.com/bitnami
-  version: 18.12.31
+  version: 18.12.34
 - name: gaia-voice-media
   repository: file://../gaia-voice-media
   version: 0.2.0
-digest: sha256:2cb60bfb274c2af862e2aa5883b4b83ed61e22e567d1f8898ad77b3594a0d43d
-generated: "2026-12-04T08:10:37.388494864Z"
+digest: sha256:377fec18993180e3918b51e3c3606601dc1abe7bdaf33f87914b9d4cafd237d0
+generated: "2026-12-31T18:14:57.386701761Z"
