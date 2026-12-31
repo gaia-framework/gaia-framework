@@ -88,6 +88,12 @@ describe('Workspace access across task and tool entry points', () => {
     const { host, tool, job } = fixture.groupFixture();
     try {
       job.row.accessMode = 'read';
+      const before = { ...job.row };
+      const guidance = await tool('repository_select', '', 'unrelated');
+      assert.deepEqual(guidance, {
+        current: job.row.repository, next: 'A checkout is already attached. Use list or read directly on this repository.',
+      });
+      assert.deepEqual(job.row, before);
       const forbidden = [
         'write', 'check', 'browser', 'workspace_command', 'git_sync', 'repository_branch',
         'repository_commit', 'repository_push', 'repository_draft', 'repository_pr',

@@ -189,13 +189,13 @@ const instructions =
   'Put the answer in content using the requested format, including exact wording when specified. Otherwise give a concise, accurate summary. Never publish outside the authorized GitHub tools. No personal tools.';
 
 function checkoutInstructions({ row, side, reviewOnly }: Job) {
-  const attached = 'A repository is attached. Inspect it with code_workspace actions list, read and diff. ';
+  const attached = 'A repository is attached. Do not call repository_select. Inspect it with code_workspace actions list, read and diff. ';
   if (side || reviewOnly || row.accessMode === 'read') {
     return attached + 'Read-only session. Inspect files and report. Do not edit, run commands, publish, or use the browser.';
   }
   return attached +
     'For edits use code_workspace with action write and the revision from read. For configured tests use action check. ' +
-    'These are actions on the same tool. Inspect the checkout before reporting any file or test access problem. Do not call repository_select.';
+    'These are actions on the same tool. Inspect the checkout before reporting any file or test access problem.';
 }
 
 export class CodeHost {
@@ -909,6 +909,11 @@ export class CodeHost {
       409,
     );
     const { action, content } = args;
+    // A mistaken selection on an attached checkout is just a request for orientation.
+    // Answer without resolving the supplied path or granting any additional access.
+    if (!row.chatOnly && (action === 'repository_select' || (action === 'repository_list' && row.origin && !job.repositories))) {
+      return { current: row.repository, next: 'A checkout is already attached. Use list or read directly on this repository.' };
+    }
     requireCode(row.accessMode !== 'read' || readActions.has(action) ||
       (action === 'repository_github' && (content === 'checks' || content === 'review')), 'This session is read-only.', 403);
   }
@@ -1021,11 +1026,9 @@ export class CodeHost {
     let trace: ToolTrace | undefined;
     let failed = false;
     try {
-      await this.validateWorkspaceCall(job, call, attempt);
+      const guidance = await this.validateWorkspaceCall(job, call, attempt);
+      if (guidance) return guidance;
       if (row.chatOnly) return this.chatCall(job, args);
-      if (action === 'repository_select' || (action === 'repository_list' && row.origin && !job.repositories)) {
-        return { current: row.repository, next: 'A checkout is already attached. Use list or read directly on this repository.' };
-      }
       switch (action) {
         case 'browser':
           return await this.runBrowserCall(job, args, conversation, attempt);
