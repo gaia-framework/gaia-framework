@@ -1,5 +1,11 @@
 # @gaia-framework/backend-core
 
+## 7.18.0-rc.1
+
+### Patch Changes
+
+- 95a2eb2: Group the route-specific WebSocket authorization and renewal options and simplify the voice task resume guard. Preserve session ownership checks and the behavior of the workspace acceptance fixture.
+
 ## 7.18.0-rc.0
 
 ### Minor Changes
