@@ -653,7 +653,12 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             : []),
           ...new Set(grants.flatMap(g => g.publish ? ['push'] : githubActions(g, !!token))),
         ];
+        const availableChatPolicy = () => {
+          if (token || !chatPolicy || host.chatPolicy() !== chatPolicy) return undefined;
+          return chatPolicy;
+        };
         const sendCapabilities = async () => {
+          const taskPolicy = availableChatPolicy();
           const models = host.models();
           const statusTools = !token && registeredStatusTools && host.config().statusTools === true;
           const config = statusTools
@@ -675,8 +680,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             renameSessions: true,
             draftScope: res.locals.draftScope,
             chatDelegation: !token && chatDelegation && host.config().chatDelegation === true,
-            chatTasks: !!(!token && chatPolicy && host.chatPolicy() === chatPolicy),
-            chatTaskPolicy: !token && chatPolicy === host.chatPolicy() ? chatPolicy : undefined,
+            chatTasks: !!taskPolicy,
+            chatTaskPolicy: taskPolicy,
             statusTools,
             statusAlerts: statusTools && config?.getOptionalBoolean('watchers.enabled') !== false,
             statusWorkflows: statusTools && config?.getOptionalBoolean('workflows.enabled') !== false,

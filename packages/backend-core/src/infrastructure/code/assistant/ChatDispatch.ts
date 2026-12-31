@@ -4,6 +4,13 @@ import type { CodeHost } from '../CodeHost.js';
 import { isChromeRequest } from '../browser/chat/ChromeRequest.js';
 import { validateChatCall, type ChatCall } from './ChatTasks.js';
 
+function taskOperation(name: string) {
+  if (name === 'start_code_task') return 'create';
+  if (name === 'stop_code_task') return 'stop';
+  requireCode(name === 'continue_code_task', 'Unknown chat operation');
+  return 'turns';
+}
+
 function summary(row: Task) {
   return {
     sessionId: row.id, repository: row.repository, host: row.host, branch: row.branchName ?? row.branch,
@@ -66,9 +73,9 @@ export async function dispatchChat(host: CodeHost, call: ChatCall, verify: () =>
   }
   return host.write(async () => {
     await verify();
-    const create = name === 'start_code_task';
-    const stop = name === 'stop_code_task';
-    requireCode(create || stop || name === 'continue_code_task', 'Unknown chat operation');
+    const operation = taskOperation(name);
+    const create = operation === 'create';
+    const stop = operation === 'stop';
     const id = create ? undefined : field(args.sessionId, 64);
     if (id) {
       const row = linked(id);
@@ -92,7 +99,6 @@ export async function dispatchChat(host: CodeHost, call: ChatCall, verify: () =>
         body.version = args.version;
       }
     }
-    const operation = create ? 'create' : stop ? 'stop' : 'turns';
     const result = await host.mutate(actor, id, operation, body, false, undefined, { revalidate: verify });
     return summary(linked(result.id));
   });

@@ -36,23 +36,106 @@ function shortcutLabel(draft?: CodeDraft, row?: CodeSummary, count = 0): ReactNo
     <>
       <span className="code-chat-project">{row.repository}</span>
       <span className="code-chat-host">{row.host}</span>
-      <span role="status" className="code-chat-state" data-state={row.state}>{taskState(row)}</span>
+      <output className="code-chat-state" data-state={row.state}>{taskState(row)}</output>
       {count > 1 && <span className="code-chat-count" title="More tasks in this chat">+{count - 1}</span>}
     </>
   );
+}
+
+function useTaskPreferences(user: string, policy: 'automatic' | 'confirm' | undefined) {
+  const { settings, setSettings } = useSettings();
+  const scope = interactivePreferenceKey(user);
+  const chatTasksEnabled = !!scope && !!policy && settings.codeChat?.scope === scope && settings.codeChat.policy === policy;
+  return { settings, setSettings, scope, policy, chatTasksEnabled };
+}
+
+function CodeOptions({ preferences, showOptions, supported }: Readonly<{
+  preferences: ReturnType<typeof useTaskPreferences>; showOptions: boolean; supported: boolean;
+}>) {
+  const { settings, setSettings, scope, policy, chatTasksEnabled } = preferences;
+  return (
+    <div className="code-suggestion-options" id="chat-code-settings" hidden={!showOptions}>
+      <Form.Check
+        type="switch"
+        id="suggest-code-tasks"
+        label="Suggest coding tasks in personal chats"
+        checked={!!settings.enabledTools?.prepare_code_task}
+        onChange={(event) => {
+          const checked = event.currentTarget.checked;
+          setSettings((previous) => ({
+            ...previous,
+            enabledTools: { ...previous.enabledTools, prepare_code_task: checked },
+          }));
+        }}
+      />
+      <small className="text-body-secondary">
+        Review a proposed task and choose a repository before you start.
+      </small>
+      {supported && scope && policy && <>
+        <Form.Check
+          type="switch"
+          className="mt-3"
+          id="control-code-tasks"
+          label="Manage coding tasks from chat"
+          checked={chatTasksEnabled}
+          onChange={event => {
+            const codeChat = event.currentTarget.checked ? { scope, policy } : undefined;
+            setSettings(previous => ({ ...previous, codeChat }));
+          }}
+        />
+        <small className="text-body-secondary">
+          GAIA can find approved repositories, check results and start, continue or stop tasks.
+          {' '}{policy === 'automatic'
+            ? 'Requests run without another confirmation.'
+            : 'You confirm before work starts, continues or stops.'} Publishing requires separate permission.
+        </small>
+      </>}
+      <div className="mt-2"><a href="/integrations/github" target="_blank" rel="noreferrer">Manage GitHub connection <FiExternalLink /></a></div>
+    </div>
+  );
+}
+
+function ChatLauncher({ origin, draft, row, count, link, open, enabled, onOpen }: Readonly<{
+  origin: string; draft?: CodeDraft; row?: CodeSummary; count: number;
+  link?: string | null; open: boolean; enabled: boolean; onOpen: () => void;
+}>) {
+  return (
+    <div className={row && !draft ? 'code-chat-card' : undefined}>
+      <button
+        type="button"
+        title={draft ? 'Review coding task' : row?.title}
+        className="btn btn-sm"
+        onClick={onOpen}
+        aria-expanded={open}
+      >
+        <FiCode />{' '}
+        {origin ? shortcutLabel(draft, row, count) : 'Coding tasks'}
+        {!origin && enabled && <span className="code-chat-state">On</span>}
+      </button>
+      {row && !draft && link && (
+        <a className="code-chat-link" href={link} target="_blank" rel="noopener noreferrer">
+          Open in GAIA Code <FiExternalLink aria-hidden="true" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+function panelHeading(origin: string, reviewing: boolean, showTasks: boolean) {
+  if (!origin) return 'Coding tasks in personal chats';
+  if (reviewing) return 'Review coding task';
+  return showTasks ? 'Coding tasks' : 'New coding task';
 }
 
 function ChatPanel({ origin, messages, user, activeRunId }: Props & { user: string }) {
   const preference = useMemo(() => panelSelection(user, origin), [user, origin]);
   const { theme } = useTheme();
   const caps = useCodeCapabilities();
-  const { settings, setSettings } = useSettings();
   const { codeService } = useServices();
   const [row, setRow] = useState<CodeSummary>();
   const [count, setCount] = useState(0);
-  const scope = interactivePreferenceKey(user);
-  const policy = caps?.chatTaskPolicy;
-  const chatTasksEnabled = !!scope && !!policy && settings.codeChat?.scope === scope && settings.codeChat.policy === policy;
+  const preferences = useTaskPreferences(user, caps?.chatTaskPolicy);
+  const { chatTasksEnabled } = preferences;
   const link = row && codeLink(env.CODE_ORIGIN || caps?.webOrigin || '', row.id);
   const messageCount = messages.length;
   // A tool can start a checkout without adding another chat message.
@@ -113,31 +196,15 @@ function ChatPanel({ origin, messages, user, activeRunId }: Props & { user: stri
   }, [codeService, origin, caps, open, suggestionId, messageCount, preference, dispatching]);
   if (!caps || !codeService || (!origin && !caps.chatDelegation)) return null;
   if (origin && activeRunId && !open && !row && !draft) return null;
-  const panelTitle = (row && !manual) || submitted ? 'Coding tasks' : 'New coding task';
+  const panelTitle = panelHeading(origin, !!review && submitted !== review.id, !!(row && !manual) || !!submitted);
   return (
     <div className={origin ? 'code-shortcut' : 'code-shortcut code-chat-welcome'}>
-      <div className={row && !draft ? 'code-chat-card' : undefined}>
-        <button
-          type="button"
-          title={draft ? 'Review coding task' : row?.title}
-          className="btn btn-sm"
-          onClick={() => {
-            setReview((prior) => (prior && prior.id === draft?.id ? prior : draft));
-            setShowOptions(!origin);
-            setOpen(true);
-          }}
-          aria-expanded={open}
-        >
-          <FiCode />{' '}
-          {origin ? shortcutLabel(draft, row, count) : 'Coding tasks'}
-          {!origin && chatTasksEnabled && <span className="code-chat-state">On</span>}
-        </button>
-        {row && !draft && link && (
-          <a className="code-chat-link" href={link} target="_blank" rel="noopener noreferrer">
-            Open in GAIA Code <FiExternalLink aria-hidden="true" />
-          </a>
-        )}
-      </div>
+      <ChatLauncher origin={origin} draft={draft} row={row} count={count} link={link}
+        open={open} enabled={chatTasksEnabled} onOpen={() => {
+          setReview((prior) => (prior && prior.id === draft?.id ? prior : draft));
+          setShowOptions(!origin);
+          setOpen(true);
+        }} />
       <Offcanvas
         data-bs-theme={theme}
         placement="end"
@@ -150,7 +217,7 @@ function ChatPanel({ origin, messages, user, activeRunId }: Props & { user: stri
         <Offcanvas.Header closeButton>
           <Offcanvas.Title id="chat-code-title">
             <FiCode aria-hidden="true" />
-            {!origin ? 'Coding tasks in personal chats' : review && submitted !== review.id ? 'Review coding task' : panelTitle}
+            {panelTitle}
           </Offcanvas.Title>
           {origin && caps.chatDelegation && (
             <button
@@ -168,44 +235,7 @@ function ChatPanel({ origin, messages, user, activeRunId }: Props & { user: stri
         </Offcanvas.Header>
         <Offcanvas.Body>
           {caps.chatDelegation && (
-            <div className="code-suggestion-options" id="chat-code-settings" hidden={!showOptions}>
-              <Form.Check
-                type="switch"
-                id="suggest-code-tasks"
-                label="Suggest coding tasks in personal chats"
-                checked={!!settings.enabledTools?.prepare_code_task}
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setSettings((previous) => ({
-                    ...previous,
-                    enabledTools: { ...previous.enabledTools, prepare_code_task: checked },
-                  }));
-                }}
-              />
-              <small className="text-body-secondary">
-                Review a proposed task and choose a repository before you start.
-              </small>
-              {caps.chatTasks && scope && policy && <>
-                <Form.Check
-                  type="switch"
-                  className="mt-3"
-                  id="control-code-tasks"
-                  label="Manage coding tasks from chat"
-                  checked={chatTasksEnabled}
-                  onChange={event => {
-                    const codeChat = event.currentTarget.checked ? { scope, policy } : undefined;
-                    setSettings(previous => ({ ...previous, codeChat }));
-                  }}
-                />
-                <small className="text-body-secondary">
-                  GAIA can find approved repositories, check results and start, continue or stop tasks.
-                  {' '}{caps.chatTaskPolicy === 'automatic'
-                    ? 'Requests run without another confirmation.'
-                    : 'You confirm before work starts, continues or stops.'} Publishing requires separate permission.
-                </small>
-              </>}
-              <div className="mt-2"><a href="/integrations/github" target="_blank" rel="noreferrer">Manage GitHub connection <FiExternalLink /></a></div>
-            </div>
+            <CodeOptions preferences={preferences} showOptions={showOptions} supported={!!caps.chatTasks} />
           )}
           {!origin && (
             <p className="text-body-secondary">

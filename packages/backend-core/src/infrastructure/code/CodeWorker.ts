@@ -182,6 +182,27 @@ function transportTimeout(path: WorkerPath, call: object) {
   return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;
 }
 
+function validateWorkspaceCall(call: WorkspaceCall) {
+  requireCode(
+    call &&
+      [call.actor, call.conversation, call.runId].every(
+        (v) => typeof v === 'string' && v.length > 0 && v.length <= 512,
+      ) &&
+      call.args &&
+      [call.args.action, call.args.path, call.args.content, call.args.revision].every(
+        (v) => typeof v === 'string',
+      ),
+    'Invalid call',
+  );
+}
+
+function validateGuidance(data: RunSteeringRequest) {
+  requireCode(data &&
+    [data.actor, data.conversation, data.runId].every((id) => typeof id === 'string' && id.length > 0 && id.length <= 512) &&
+    Number.isSafeInteger(data.after) && data.after >= 0 &&
+    (data.acknowledgeOnly === undefined || typeof data.acknowledgeOnly === 'boolean'));
+}
+
 export async function serveCodeWorker(execute: Execute, draft?: (actor: string) => Promise<void>, steering?: RunSteering, chat?: (call: ChatCall) => Promise<unknown>) {
   const options = channel('owner');
   const server = createServer(
@@ -190,24 +211,21 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/json');
       try {
-        if (req.method === 'POST' && req.url === '/guidance') {
+        requireCode(req.method === 'POST', 'Invalid call');
+        if (req.url === '/guidance') {
           const data: RunSteeringRequest = await decode(req, 8192);
-          requireCode(
-            steering && data &&
-              [data.actor, data.conversation, data.runId].every((id) => typeof id === 'string' && id.length > 0 && id.length <= 512) &&
-              Number.isSafeInteger(data.after) && data.after >= 0 &&
-              (data.acknowledgeOnly === undefined || typeof data.acknowledgeOnly === 'boolean'),
-          );
+          requireCode(steering);
+          validateGuidance(data);
           res.end(JSON.stringify({ messages: await steering(data) }));
           return;
         }
-        if (req.method === 'POST' && req.url === '/chat-task') {
+        if (req.url === '/chat-task') {
           requireCode(chat, 'Chat tasks unavailable', 403);
           const call: ChatCall = await decode(req, 32768);
           res.end(JSON.stringify(await chat(call)));
           return;
         }
-        if (req.method === 'POST' && req.url === '/draft-access') {
+        if (req.url === '/draft-access') {
           const data = await decode(req, 2048);
           requireCode(
             draft && typeof data?.actor === 'string' && data.actor.length && data.actor.length <= 512,
@@ -216,19 +234,9 @@ export async function serveCodeWorker(execute: Execute, draft?: (actor: string) 
           res.end(JSON.stringify({ allowed: true }));
           return;
         }
-        requireCode(req.method === 'POST' && req.url === '/workspace', 'Invalid call');
+        requireCode(req.url === '/workspace', 'Invalid call');
         const call: WorkspaceCall = await decode(req, 2 * 1024 * 1024);
-        requireCode(
-          call &&
-            [call.actor, call.conversation, call.runId].every(
-              (v) => typeof v === 'string' && v.length > 0 && v.length <= 512,
-            ) &&
-            call.args &&
-            [call.args.action, call.args.path, call.args.content, call.args.revision].every(
-              (v) => typeof v === 'string',
-            ),
-          'Invalid call',
-        );
+        validateWorkspaceCall(call);
         const result = await execute(call);
         res.end(JSON.stringify(result));
       } catch (error) {

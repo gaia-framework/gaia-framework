@@ -96,10 +96,10 @@ try {
       return Promise.resolve();
     },
     undefined,
-    async call => {
-      if (call.actor === 'unknown') throw Error('No receipt');
-      if (call.args.cursor === 'expired') throw new CodeError(409, 'Stale cursor');
-      return { tasks: [] };
+    call => {
+      if (call.actor === 'unknown') return Promise.reject(new Error('No receipt'));
+      if (call.args.cursor === 'expired') return Promise.reject(new CodeError(409, 'Stale cursor'));
+      return Promise.resolve({ tasks: [] });
     },
   );
 

@@ -23,6 +23,49 @@ export function createCodeWorkerHttpDocument(version: string): ReturnType<typeof
     ],
     security: [{ workerCertificate: [] }],
     paths: {
+      '/chat-task': {
+        post: {
+          operationId: 'dispatchPersonalCodeTask',
+          summary: 'Run a conversation-scoped Code tool on the active owner',
+          description: 'The trusted run worker forwards one tool invocation. The owner checks the current actor, policy and repository grants. The request body is limited to 32768 bytes.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name', 'actor', 'conversation', 'runId', 'requestId', 'policy', 'args'],
+                  properties: {
+                    name: { type: 'string', description: 'Registered Code tool name for this policy.' },
+                    actor: { type: 'string', minLength: 1, maxLength: 512 },
+                    conversation: { type: 'string', minLength: 1, maxLength: 100 },
+                    runId: { type: 'string', minLength: 1, maxLength: 512 },
+                    requestId: { type: 'string', pattern: '^chat-[a-f0-9]{64}$' },
+                    policy: { type: 'string', enum: ['confirm', 'automatic'] },
+                    args: { type: 'object', additionalProperties: true },
+                  },
+                  examples: [{
+                    name: 'list_code_tasks', actor: 'account', conversation: 'personal', runId: 'run',
+                    requestId: 'chat-' + 'a'.repeat(64), policy: 'confirm', args: { cursor: '' },
+                  }],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Tool result scoped to this account and conversation.',
+              content: {
+                'application/json': {
+                  schema: { type: 'object', additionalProperties: true, examples: [{ tasks: [] }] },
+                },
+              },
+            },
+            '4XX': { description: 'Request rejected by the owner.' },
+            '500': { description: 'Result unknown. Inspect the task before retrying.' },
+          },
+        },
+      },
       '/draft-access': {
         post: {
           operationId: 'checkCodeDraftAccess',

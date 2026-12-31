@@ -25,8 +25,10 @@ describe('Personal chat Code tools', () => {
     assert.equal(readChatPolicy(undefined), undefined);
     assert.throws(() => readChatPolicy(true));
     for (const fn of spec.functions) {
-      assert.deepEqual(fn.schema.parameters.required, Object.keys(fn.schema.parameters.properties));
-      assert.equal(fn.schema.parameters.additionalProperties, false);
+      const { parameters } = fn.schema;
+      assert(parameters);
+      assert.deepEqual(parameters.required, Object.keys(parameters.properties));
+      assert.equal(parameters.additionalProperties, false);
     }
   });
   it('keys retries to a server invocation and rejects project and workflow contexts but allows the coordinating parent', async () => {
@@ -48,6 +50,9 @@ describe('Personal chat Code tools', () => {
     assert.equal(calls[0]!.requestId, calls[1]!.requestId);
   });
 
+});
+
+describe('Personal chat Code dispatch', () => {
   let session: ReturnType<typeof managedSession>;
   beforeEach(() => { session = managedSession(); });
   afterEach(() => rmSync(session.dir, { recursive: true, force: true }));
@@ -60,10 +65,12 @@ describe('Personal chat Code tools', () => {
       assert.equal(list.targets[0]?.host, 'Managed Docker');
       assert(!JSON.stringify(list).includes('source'));
       const scoped = await dispatchChat(host, call('list_code_tasks', { cursor: '' }), noop);
-      assert('tasks' in scoped && scoped.tasks.length === 1);
+      assert('tasks' in scoped);
+      assert.equal(scoped.tasks?.length, 1);
       const other = { ...call('list_code_tasks'), conversation: 'other' };
       const empty = await dispatchChat(host, other, noop);
-      assert('tasks' in empty && !empty.tasks.length);
+      assert('tasks' in empty);
+      assert.deepEqual(empty.tasks, []);
       for (const name of ['get_code_task_results', 'get_code_task_status', 'stop_code_task', 'continue_code_task']) {
         await assert.rejects(dispatchChat(host, { ...other, name, args: { sessionId: 'sample' } }, noop));
       }

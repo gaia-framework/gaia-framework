@@ -55,9 +55,7 @@ export function chatTasks(
           // A rejected tool request is a completed observation. Only uncertain
           // failures should enter durable recovery and block the next turn.
           if (!(error instanceof CodeError) || error.status >= 500) throw error;
-          return { status: 'rejected', reason: error.status === 409 ? 'Task changed. Check its current state.'
-            : error.status === 400 || error.status === 422 ? 'Check the required arguments and access mode.'
-              : 'Unavailable for this chat. Check repository access in GAIA Code.' };
+          return { status: 'rejected', reason: rejectionReason(error.status) };
         }
       },
       resultDisplay: (result) => {
@@ -99,8 +97,14 @@ export function readChatPolicy(value: unknown): ChatPolicy | undefined {
   return value;
 }
 
+function rejectionReason(status: number) {
+  if (status === 409) return 'Task changed. Check its current state.';
+  if (status === 400 || status === 422) return 'Check the required arguments and access mode.';
+  return 'Unavailable for this chat. Check repository access in GAIA Code.';
+}
+
 export function validateChatCall(call: ChatCall) {
-  requireCode(call && call.args && typeof call.args === 'object' && !Array.isArray(call.args));
+  requireCode(call?.args && typeof call.args === 'object' && !Array.isArray(call.args));
   field(call.actor, 512);
   field(call.runId, 512);
   field(call.conversation, 100);
