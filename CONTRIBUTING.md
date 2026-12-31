@@ -64,6 +64,12 @@ Fork contributors follow the same steps and need no npm credentials. Open the PR
 See the [package and platform release guide](docs/docs/deployment/versioning.md#npm-package-releases)
 for examples, RC testing, and the maintainer workflow.
 
+On a fork, CI uses a validation version even if the fork has only a feature branch.
+For an upstream pull request, **Fork PR checks** runs the normal build, tests and lint
+with a read-only token. The upstream checkout supplies the base branch for the package
+plan. GitHub may ask a maintainer to approve a first run. Never add registry credentials,
+signing material or deployment secrets to a fork to make those checks pass.
+
 ### HTTP API changes
 
 If you add, change or remove an HTTP endpoint, update its OpenAPI contract beside the router and run:

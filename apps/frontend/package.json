@@ -12,6 +12,7 @@
     "@emotion/styled": "^11.14.1",
     "@gaia-framework/auth-ui": "workspace:^",
     "@gaia-framework/browser-sdk": "workspace:^",
+    "@gaia-framework/code-preview-client": "workspace:^",
     "@livekit/components-react": "2.9.24",
     "@livekit/components-styles": "1.2.0",
     "@marsidev/react-turnstile": "^1.6.2",

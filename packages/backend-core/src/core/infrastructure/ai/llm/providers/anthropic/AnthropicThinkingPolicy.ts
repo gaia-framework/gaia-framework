@@ -3,6 +3,7 @@ import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecuti
 import type { LLMInfo } from "../../../../../domain/models/llms/LLMInfo.js";
 import { type modelRequestOptions, providerOutputTokens } from "../../execution/ModelRequestPolicy.js";
 import type Anthropic from "@anthropic-ai/sdk";
+import { withBrowserScreenshots } from './AnthropicBrowserScreenshots.js';
 import type { ReasoningEffort } from '../../../../../domain/models/llms/LLMSettings.js';
 import {
   getAnthropicReasoningEfforts,
@@ -32,7 +33,10 @@ export function prepareClaudeRequest<T extends Anthropic.Messages.MessageStreamP
     message.role === 'assistant' && Array.isArray(message.content)
       && message.content.some(block => block.type === 'thinking' || block.type === 'redacted_thinking'));
 
-  if (!hasThinking) return [body, options] as const;
+  const messages = withBrowserScreenshots(body.messages);
+  const request = messages === body.messages ? body : { ...body, messages: [...messages] };
+
+  if (!hasThinking) return [request, options] as const;
 
   const thinking = {
     ...(body.thinking?.type === 'adaptive' ? body.thinking : { type: 'adaptive' as const }),
@@ -40,7 +44,7 @@ export function prepareClaudeRequest<T extends Anthropic.Messages.MessageStreamP
   } as const;
 
   return [
-    { ...body, thinking },
+    { ...request, thinking },
     { ...options, headers: { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' } },
   ] as const;
 }

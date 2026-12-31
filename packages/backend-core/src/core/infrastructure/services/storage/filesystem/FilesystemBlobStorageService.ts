@@ -173,7 +173,7 @@ export class FilesystemBlobStorageService implements
     return createReadStream(target, { signal });
   }
 
-  async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; abortSignal?: AbortSignal }): Promise<Buffer> {
+  async downloadBlob(blobName: string, bucketName?: string, options?: { maxBytes: number; offset?: number; abortSignal?: AbortSignal }): Promise<Buffer> {
     const target = this.resolveObjectPath(bucketName ?? this.bucket, blobName);
     try {
       await this.assertSafeExistingPath(target, false);
@@ -181,7 +181,10 @@ export class FilesystemBlobStorageService implements
         options.abortSignal?.throwIfAborted();
         const chunks: Buffer[] = [];
         let size = 0;
-        const stream = createReadStream(target, { signal: options.abortSignal });
+        const stream = createReadStream(target, {
+          signal: options.abortSignal,
+          ...(options.offset !== undefined && { start: options.offset, end: options.offset + options.maxBytes - 1 }),
+        });
         for await (const chunk of stream) {
           size += (chunk as Buffer).length;
           if (size > options.maxBytes) throw new Error('Stored media exceeds the requested byte limit');

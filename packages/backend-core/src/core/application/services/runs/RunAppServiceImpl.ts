@@ -78,6 +78,7 @@ import { projectConversationHistory } from '../../../domain/services/chat/Conver
 import { isImageEditingToolName } from '../../../domain/services/media/ImageReferencePolicy.js';
 import type { ImageEditingAppService } from '../media/ImageEditingAppService.js';
 import { ImageEditingError, type ImageEditSelection } from '../../../domain/models/images/ImageEditing.js';
+import { codeTaskGuidance } from '../../../domain/services/runs/CodeTaskGuidance.js';
 import { freshChatGuidance, isMemoryToolReference, onRequestGuidance } from '../../../domain/services/memory/FreshChatPolicy.js';
 import type { ContextScope } from '../../../domain/models/projects/ContextScope.js';
 import { supportsPaintedImageEditing } from '../../../domain/services/runs/RunToolApprovalProviderCapability.js';
@@ -959,6 +960,25 @@ export class RunAppServiceImpl implements RunAppService {
     return this.withSafeStoredFailure(run);
   }
 
+  async getRunSteeringSequence(runId: string, userId: string, conversationId: string): Promise<number | null> {
+    const run = await this.runRepository.getById(runId);
+    if (run?.id !== runId || run.userId !== userId || run.conversationId !== conversationId ||
+        run.status !== 'completed' || run.cancelRequestedAt) return null;
+
+    // A prepared request alone does not confirm delivery on a failed or stopped
+    // attempt. Only the Code owner can reconcile a lost receipt after completion.
+    const snapshot = await this.runExecutionSnapshotRepository.getByRunId(runId);
+    const input = snapshot?.input;
+    if (snapshot?.runId !== runId || !input?.execution?.durable || input.userId !== userId ||
+        input.runId !== runId || input.conversationId !== conversationId ||
+        !input.tools?.some(tool => tool.name === 'gaiaCodeRepository')) return null;
+
+    const continuation = await this.continuations?.get(runId);
+    if (continuation?.runId !== runId || !continuation.workingContext?.length) return null;
+
+    return continuation.steeringSequence ?? 0;
+  }
+
   async getRunExecutionStatus(runId: string, userId: string): Promise<RunExecutionStatusDto | null> {
     const run = await this.runRepository.getById(runId);
 
@@ -1753,6 +1773,9 @@ export class RunAppServiceImpl implements RunAppService {
           .filter(tool => !isSubagentTool(tool.name)), ...coordinationTools(!!agentTeam).map(name => ({ name }))]
         : selectedTools?.filter(tool => !isSubagentTool(tool.name));
 
+      if (personalChat && !conversation.projectId && tools?.some(tool => ['start_code_task', 'start_code_task_automatic', 'gaiaCodeChat'].includes(tool.name))) {
+        instructions += '\n' + codeTaskGuidance;
+      }
       const delegationTools = delegationEnabled
         ? [...(this.toolCatalog?.resolveFunctions?.((tools ?? []).map(tool => tool.name))
           ?? new Set((tools ?? []).map(tool => tool.name)))].map(name => ({ name }))

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>org.gaiaframework.LocalAgent</string>
+    <key>BundleProgram</key><string>Contents/MacOS/LocalAgent</string>
+    <key>ProgramArguments</key>
+    <array><string>LocalAgent</string><string>--managed</string></array>
+    <key>MachServices</key>
+    <dict><key>org.gaiaframework.LocalAgent.status</key><true/></dict>
+    <key>RunAtLoad</key><true/>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict>
+</plist>

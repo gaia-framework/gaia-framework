@@ -1,9 +1,38 @@
 import { expect } from "chai";
 import sinon from "sinon";
 import { encodeArtifactChunkFrame } from "@gaia-framework/connected-device-protocol";
+import { FolderRegistry } from "../../../code/workspace/FolderRegistry.js";
+import type { LocalAgentToolService } from "../../../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js";
 import { WebSocketLocalAgentHandler } from "./WebSocketLocalAgentHandler.js";
 
 describe("WebSocketLocalAgentHandler", () => {
+  it("keeps ordinary agents online when Code is unavailable", async () => {
+    const policy = sinon.stub().throws(new Error("offline"));
+    const service = {
+      getSessionById: () => ({ deviceId: "desktop" }), updateSessionHello: sinon.stub(),
+      isCurrentCodeSocket: sinon.stub().onFirstCall().returns(false).onSecondCall().returns(true),
+    } as unknown as LocalAgentToolService;
+    new FolderRegistry(policy).attach(service, new AbortController().signal);
+    const send = sinon.stub();
+    const close = sinon.stub();
+    const handler = new WebSocketLocalAgentHandler(
+      {} as any, { info: sinon.stub(), warn: sinon.stub(), error: sinon.stub() } as any, service,
+      { registerLocalAgentConnection: async () => ({ device: { id: "desktop" }, connection: { id: "one" } }) } as any,
+      { capabilities: () => ({ maximumChunkBytes: 4096 }) } as any,
+    );
+    for (const calls of [0, 1]) {
+      await handler.handle({
+        message: { data: { type: "local_agent_hello", payload: {} } },
+        socket: { userId: "alice", sessionId: "current", route: "local-agent", send, close },
+      } as any);
+      expect(policy.callCount).to.equal(calls);
+      expect(close.called).to.equal(false);
+      const result = JSON.parse(send.lastCall.args[0]);
+      expect(result.type).to.equal("local_agent_device_registered");
+      expect(result.payload.protocol.features).not.to.include("code_folder_registration_v1");
+    }
+  });
+
   it("accepts a device-bound hello when the payload omits device id", async () => {
     const responseHandler = {
       canHandle: sinon.stub().returns(true),

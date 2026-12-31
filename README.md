@@ -106,6 +106,7 @@ Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the
 
 | Task | Where to start |
 | --- | --- |
+| Develop the GAIA Code workbench | [Web client](apps/code-frontend/README.md), [task browser](docs/docs/architecture/code-task-browser.md), [Chrome setup from the Store or source](apps/local-agent/docs/chrome.md) |
 | Call the API from a client | [Browser SDK](packages/browser-sdk/README.md), [Node SDK](packages/node-sdk/README.md), [shared SDK contracts](packages/core-sdk/README.md), [HTTP endpoints and schemas](https://docs.gaiaframework.com/api-reference/) |
 | Extend the backend | [Backend package](packages/backend-core/README.md), [architecture and module boundaries](docs/docs/architecture/backend-architecture.md), [configuration reference](https://docs.gaiaframework.com/docs/core-concepts/configuration-reference/) |
 | Manage access | [First owner](docs/docs/deployment/owner-bootstrap.md), [sign-in configuration](docs/docs/deployment/authentication-setup.md), [Admin dashboard](docs/docs/using-gaia/clients/admin-dashboard.md) |
@@ -121,6 +122,7 @@ Follow the [Local Agent setup](docs/docs/using-gaia/local-agent.mdx#starting-the
 | [Android](https://github.com/gaia-framework/gaia-android), [iOS](https://github.com/gaia-framework/gaia-ios) and [Windows](https://github.com/gaia-framework/gaia-windows) | Connect a native client to your server. |
 | [Bots](https://github.com/gaia-framework/gaia-bots) | Connect messaging platforms to GAIA. |
 | [Device runtimes](https://github.com/gaia-framework/gaia-device-runtimes) | Connect hardware such as Raspberry Pi peripherals and Arduino boards. |
+| [GAIA Code](docs/docs/using-gaia/gaia-code/overview.md) · [Web](apps/code-frontend/README.md), [Android](https://github.com/gaia-framework/gaia-code-android), [Apple](https://github.com/gaia-framework/gaia-code-apple) and [Windows](https://github.com/gaia-framework/gaia-code-windows) | Delegate coding tasks on approved repositories, inspect changes and run checks before publishing. |
 | [Code Review Action](https://github.com/gaia-framework/gaia-code-review-action) | Request a GAIA review on a GitHub pull request. |
 | [Example app](https://github.com/gaia-framework/gaia-example-app) | Build and deploy a backend with application-owned configuration and tools. |
 | [Infrastructure](https://github.com/gaia-framework/gaia-infrastructure) | Provision and operate deployment infrastructure with reusable examples. |

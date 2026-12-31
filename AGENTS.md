@@ -5,6 +5,7 @@ This repository is the GAIA Framework monorepo. Agents working here must preserv
 ## Source of Truth
 
 - Follow the backend architecture in `docs/docs/architecture/backend-architecture.md` whenever touching backend or shared framework code.
+- For GAIA Code installation, pairing or repository access problems, use the [setup-gaia-code skill](.agents/skills/setup-gaia-code/SKILL.md).
 - Prefer existing local patterns over new styles. Search nearby files before adding a new abstraction, dependency, folder, or naming convention.
 - Keep changes focused. Do not refactor unrelated areas, move ownership boundaries, or alter public APIs unless the task requires it.
 - Treat generated/build output (`build/`, `dist/`, coverage, logs, local data) as derived unless the task explicitly targets it.
@@ -34,6 +35,8 @@ The root workspace uses Yarn workspaces for `apps/*` and `packages/*`.
 
 - `apps/backend` (`@gaia-framework/backend`): runtime backend application and process entrypoints. It depends on `@gaia-framework/backend-core` and starts API and worker processes.
 - `apps/frontend` (`@gaia-framework/frontend`): main React/Vite user-facing frontend. It consumes `@gaia-framework/browser-sdk` and shared auth UI.
+- `apps/code-frontend` (`@gaia-framework/code-frontend`): GAIA Code web client. Follow the [workbench development guide](apps/code-frontend/docs/development.md) for task UI and client validation.
+- `apps/local-agent` (`@gaia-framework/local-agent-app`): standalone desktop host, tray, installers and [Chrome integration](apps/local-agent/docs/chrome.md). Keep reusable runtime behavior in `packages/local-agent`.
 - `apps/admin-frontend` (`@gaia-framework/admin-frontend`): React/Vite admin interface. It uses the same browser SDK/auth UI family and admin-specific UI such as data grids.
 - `apps/workspace-executor` (`@gaia-framework/workspace-executor`): workspace execution service. It depends on `@gaia-framework/action-executor-core` and exposes execution behavior over Express/WebSocket primitives.
 

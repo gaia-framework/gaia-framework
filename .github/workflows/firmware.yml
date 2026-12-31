@@ -3,7 +3,7 @@ name: Firmware
 on:
   workflow_dispatch:
   push:
-    branches: [main, develop, feature/*]
+    branches: [main, develop, 'feature/**']
     paths:
       - 'firmware/**'
       - 'packages/device-runtime-cli/templates/**'
@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0

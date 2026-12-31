@@ -52,12 +52,15 @@ async function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 1_
   }
 }
 
-async function createFakeBackend() {
+async function createFakeBackend(renew = false) {
+  let verification = 0;
   const server = http.createServer((req, res) => {
     if (req.method === "POST" && req.url === "/api/v1/sessions/local-agent/verify") {
       assert.equal(req.headers.authorization, "Bearer user-token");
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ access_token: "scoped-local-agent-token" }));
+      res.end(JSON.stringify(renew ? {
+        access_token: "scoped-" + ++verification, expires_in: 1, socket_renewal: true,
+      } : { access_token: "scoped-local-agent-token" }));
       return;
     }
 
@@ -456,6 +459,43 @@ test("fails visibly when the backend omits acknowledged-event support", async ()
     runtime.stop();
   } finally {
     await backend.close();
+  }
+});
+
+test("capability refresh preserves Code-only action scope", async t => {
+  const backend = await createFakeBackend();
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "gaia-code-refresh-"));
+  t.after(async () => {
+    await backend.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  const messages: Array<{ type: string; payload: { supportedActions: string[] } }> = [];
+  backend.wss.on("connection", socket => {
+    socket.on("message", message => messages.push(JSON.parse(message.toString())));
+  });
+
+  const runtime = await startLocalAgent({
+    sessionId: "session-code-only",
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    backendWsUrl: `ws://127.0.0.1:${backend.port}/local-agent`,
+    apiAccessKey: "user-token",
+    rootDir,
+    codeConfig: path.join(rootDir, "code.json"),
+    logger: { info() { }, warn() { }, error() { } },
+  });
+  try {
+    await waitUntil(() => messages.some(message => message.type === "local_agent_hello"));
+    assert.equal(runtime.refreshCapabilities({
+      snapshotVersion: 1,
+      correlationId: "cap.code-only.1",
+      supportedActions: ["local_agent_read_file"],
+    }), true);
+    const update = () => messages.find(message => message.type === "local_agent_capability_update");
+    await waitUntil(() => Boolean(update()));
+    assert.deepEqual(update()?.payload.supportedActions, ["local_agent_code_workspace"]);
+  } finally {
+    runtime.stop();
   }
 });
 
@@ -922,4 +962,36 @@ test("emits backend-unreachable lifecycle event when verification cannot reach b
   assert.equal(lifecycleEvents.some(event =>
     event.state === "error" && event.reason === "backend_unreachable"
   ), true);
+});
+test("renews two scoped credentials without re-registering or exposing the device key", async () => {
+  const backend = await createFakeBackend(true);
+  let connections = 0;
+  const received: string[] = [];
+  const rotated = new Promise<void>((resolve) => {
+    backend.wss.on("connection", (socket) => {
+      connections++;
+      socket.on("message", data => {
+        const message = JSON.parse(data.toString());
+        if (message.type !== "local_agent_auth_renew") return;
+        received.push(message.token);
+        socket.send(JSON.stringify({ type: "local_agent_auth_renewed" }));
+        if (received.length === 2) resolve();
+      });
+    });
+  });
+  const runtime = await startLocalAgent({
+    sessionId: "test-rotation",
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    backendWsUrl: `ws://127.0.0.1:${backend.port}/local-agent`,
+    deviceKey: "user-token",
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  try {
+    await withTimeout(rotated, "second in-place renewal", 6_000);
+    assert.equal(connections, 1);
+    assert.deepEqual(received, ["scoped-2", "scoped-3"]);
+  } finally {
+    runtime.stop();
+    await backend.close();
+  }
 });

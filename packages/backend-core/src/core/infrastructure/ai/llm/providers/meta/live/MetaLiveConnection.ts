@@ -139,10 +139,13 @@ export class MetaLiveConnection implements VoiceProviderConnection {
       }
     });
     socket.on('error', () => this.fail('connection', true));
-    socket.once('close', code => {
-      if (code === 1000 && this.clock) this.finish();
-      else if (code === 1008 && this.clock && this.elapsed() >= 3_590_000) this.finish('expired');
-      else this.fail('disconnected', code !== 1008);
+    socket.once('close', (code, reason) => {
+      if (this.closed) return;
+      if (code === 1000 && this.clock) return this.finish();
+      if (code === 1008 && this.clock && this.elapsed() >= 3_590_000) return this.finish('expired');
+
+      const streamFailed = code === 1011 && reason?.toString() === 'Cosmos Frontend stream failed';
+      this.fail('disconnected', code !== 1008, (code === 1006 || streamFailed) && this.betweenTurns());
     });
   }
 
@@ -165,11 +168,19 @@ export class MetaLiveConnection implements VoiceProviderConnection {
     });
   }
 
+  betweenTurns(): boolean {
+    return !this.responses && !this.callerTurn && !this.pending.size && !this.deferred.size && this.stream.betweenTurns;
+  }
+
   private onEvent(type: string, message: Fields): void {
     if (type === 'error') {
       const error = message.error as Fields | undefined;
-      const transient = error?.type === 'rate_limit_error' || error?.type === 'server_error';
-      return this.fail(transient ? 'unavailable' : 'rejected', transient);
+      // Muse can report a server failure immediately before closing with 1011.
+      // Only flag a broken transport between turns. The caller still decides
+      // whether the call is quiet and authorized to open a replacement.
+      const serverError = error?.type === 'server_error';
+      const transient = error?.type === 'rate_limit_error' || serverError;
+      return this.fail(transient ? 'unavailable' : 'rejected', transient, serverError && this.betweenTurns());
     }
     if (type === 'session.created') return this.ready(message.session);
     if (!this.clock) return this.fail('session');
@@ -279,10 +290,11 @@ export class MetaLiveConnection implements VoiceProviderConnection {
     if (speak) this.send('response.create');
   }
 
-  private fail(reason: string, recoverable = false): void {
+  private fail(reason: string, recoverable = false, transportLost = false): void {
     if (this.closed) return;
     this.receive({
       type: 'error', code: 'meta_live_' + reason, message: 'Muse Realtime Voice could not continue this call.',
+      ...(transportLost && this.clock && { transportLost: true as const }),
       diagnostic: { stage: this.clock ? 'muse_stream' : 'muse_handshake' }, fatal: true, recoverable: recoverable && !!this.clock,
     });
     this.finish();

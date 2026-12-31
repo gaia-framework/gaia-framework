@@ -1,3 +1,4 @@
+import { isCodeChatTool } from './codeChatTools';
 import { interactiveFunction, isPresentationName } from './toolPresentation';
 
 export interface RunToolReference {
@@ -19,7 +20,8 @@ export function enabledSettingToolNames(
   return Object.entries(enabledTools ?? {})
     // Older previews saved presentation in the shared Settings object. Only
     // scoped, verified preferences may add it to personal chat now.
-    .filter(([name, enabled]) => enabled && !isPresentationName(name))
+    .filter(([name, enabled]) => enabled && !isPresentationName(name) &&
+      (name === 'prepare_code_task' || !isCodeChatTool(name)))
     .map(([name]) => name);
 }
 
@@ -35,7 +37,7 @@ export function assistantToolNames(assistant?: RunToolAssistant | null): string[
 
   return tools
     .map(tool => tool?.name?.trim())
-    .filter((name): name is string => !!name && !isPresentationName(name));
+    .filter((name): name is string => !!name && !isPresentationName(name) && !isCodeChatTool(name));
 }
 
 export function resolveRunToolNames(

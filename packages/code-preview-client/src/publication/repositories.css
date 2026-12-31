@@ -1,0 +1,67 @@
+dialog.gaia-repos {
+  --panel: var(--side, var(--bs-body-bg, Canvas));
+  --text: var(--ink, var(--bs-body-color, CanvasText));
+  --sub: var(--hint, var(--bs-secondary-color, GrayText));
+  --stroke: var(--edge, var(--bs-border-color, ButtonBorder));
+  --control: var(--box, var(--bs-tertiary-bg, ButtonFace));
+  --link: var(--accent, var(--bs-link-color, LinkText));
+  margin: auto; width: min(590px, calc(100vw - 24px)); max-width: none;
+  max-height: calc(100dvh - 32px); padding: 0; overflow: auto;
+  border-radius: 18px; border: 1px solid var(--stroke);
+  color: var(--text); background: var(--panel);
+  box-shadow: 0 18px 65px #0003; font: inherit; font-size: 14px; line-height: 1.5;
+}
+dialog.gaia-repos[open] { display: flex; flex-direction: column; }
+.gaia-repos::backdrop { background: rgb(0 0 0 / 45%); }
+.gaia-repos :is(.gr-title,.gr-foot,.gr-buttons,.gr-pages,.gr-tabs,.gr-row,.gr-search,.gr-meta,.gr-branch) {
+  display: flex; align-items: center; gap: 10px;
+}
+.gaia-repos :is(.gr-title,.gr-foot,.gr-row) { justify-content: space-between; }
+.gaia-repos :is(.gr-title,.gr-detail,.gr-tools,.gr-foot,.gr-pages) { padding: 16px 22px; flex-shrink: 0; }
+.gaia-repos .gr-title h2 { color: inherit; font-size: 21px; font-weight: 620; letter-spacing: -.02em; margin: 1px 0; }
+.gaia-repos :is(.gr-caption,.gr-meta,time,.gr-foot span) { font-size: 13px; color: var(--sub); }
+.gaia-repos button, .gaia-repos input {
+  font: inherit; color: inherit; background: transparent;
+  border: 1px solid var(--stroke); border-radius: 9px; min-height: 36px; padding: 6px 12px; cursor: pointer;
+}
+.gaia-repos button:enabled:hover:where(:not(.gr-primary,.gr-danger)) { color: var(--text); background: var(--control); }
+.gaia-repos button:disabled { cursor: default; opacity: .55; }
+.gaia-repos :is(button,input,a):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.gaia-repos .gr-title button { border: none; font-size: 23px; line-height: 1; color: var(--sub); }
+.gaia-repos .gr-tools { padding-top: 0; border-bottom: 1px solid var(--stroke); }
+.gaia-repos .gr-tabs { gap: 4px; border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+.gaia-repos output { display: block; }
+.gaia-repos .gr-scope { font-size: 13px; color: var(--sub); margin: 0 0 12px; }
+.gaia-repos .gr-tabs button { color: var(--sub); border-color: transparent; }
+.gaia-repos .gr-tabs [aria-pressed=true] { font-weight: 600; color: var(--text); background: var(--control); }
+dialog.gaia-repos .gr-search input[type=search] { flex: 1; min-width: 0; cursor: text; color: var(--text); background: var(--control); }
+.gaia-repos input::placeholder { color: var(--sub); }
+.gaia-repos .gr-list { overflow-y: auto; overscroll-behavior: contain; min-height: 132px; max-height: min(42dvh, 430px); }
+.gaia-repos .gr-row { padding: 15px 22px; }
+.gaia-repos .gr-row + .gr-row { border-top: 1px solid var(--stroke); }
+.gaia-repos .gr-copy { min-width: 0; overflow-wrap: anywhere; }
+.gaia-repos .gr-name { font-weight: 600; font-size: 15px; }
+.gaia-repos .gr-meta { flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; }
+.gaia-repos .gr-branch { gap: 4px; min-width: 0; }
+.gaia-repos .gr-branch svg { flex-shrink: 0; }
+.gaia-repos .gr-buttons { flex-wrap: wrap; gap: 6px; }
+.gaia-repos .gr-pages { padding-block: 9px; justify-content: center; }
+.gaia-repos .gr-hint { text-align: center; color: var(--sub); padding: 38px 26px; }
+.gaia-repos .gr-notice,.gaia-repos [role=alert] { padding: 10px 22px; background: var(--control); overflow-wrap: anywhere; }
+.gaia-repos [role=alert] { color: var(--red,var(--bs-danger-text-emphasis,CanvasText)); }
+.gaia-repos .gr-foot { border-top: 1px solid var(--stroke); }
+.gaia-repos .gr-foot a { color: var(--link); text-underline-offset: 3px; }
+.gaia-repos .gr-confirm { justify-content: flex-end; }
+.gaia-repos .gr-detail { padding-top: 0; }
+.gaia-repos .gr-detail p { margin: 15px 0 0; color: var(--sub); }
+.gaia-repos .gr-detail .gr-copy { border-radius: 11px; background: var(--control); padding: 14px; }
+.gaia-repos button.gr-primary { color: var(--bg,var(--bs-body-bg,Canvas)); background: var(--link); }
+.gaia-repos button.gr-danger { background: #b32630; color: white; }
+.gaia-repos button:is(.gr-danger,.gr-primary):enabled:hover { filter: brightness(1.12); }
+@media(max-width: 500px) {
+  .gaia-repos :is(.gr-foot,.gr-title,.gr-tools,.gr-row,.gr-detail) { padding-inline: 15px; }
+  .gaia-repos .gr-row:has(.gr-buttons) { align-items: start; flex-direction: column; }
+  .gaia-repos .gr-tabs { flex-wrap: wrap; }
+  .gaia-repos button { min-height: 44px; padding-inline: 10px; }
+  .gaia-repos input { min-height: 42px; font-size: 16px; }
+}

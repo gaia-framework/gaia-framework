@@ -11,5 +11,5 @@
     "experimentalDecorators": true,
     "noEmit": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../installers/linux/test/*.ts", "../tray/windows/test/*.ts"]
 }

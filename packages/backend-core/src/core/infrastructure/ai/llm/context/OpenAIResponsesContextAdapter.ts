@@ -44,7 +44,10 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     private readonly telemetryModel = model,
   ) { }
 
+  countAccuracy: 'measured' | 'estimated' = 'estimated';
+
   async countTokens(items: readonly ResponseInputItem[], signal?: AbortSignal): Promise<number> {
+    let measured: number | undefined;
     const request: ResponsesTokenCountRequest = {
       ...this.countOptions,
       model: this.model,
@@ -61,6 +64,7 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
       const result = await this.client.responses.inputTokens.count(
         request as InputTokenCountParams, { signal: abortSignal, maxRetries: 0 },
       );
+      if (overhead === 0) measured = result.input_tokens;
       return result.input_tokens + overhead;
     };
 
@@ -71,6 +75,7 @@ export class OpenAIResponsesContextAdapter implements RunContextAdapter<Response
     const review = this.hostedVideo && requiresHostedReview(request.tools)
       && items.some(item => 'role' in item && item.role === 'user' && Array.isArray(item.content)
         && item.content.some(part => part.type === 'input_video_reference'));
+    this.countAccuracy = !review && measured === count ? 'measured' : 'estimated';
     return review ? count + HOSTED_REVIEW_TOKENS : count;
   }
 

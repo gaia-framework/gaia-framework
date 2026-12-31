@@ -1,0 +1,499 @@
+.gaia-branch-options {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+.gaia-branch-options > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  min-height: 34px;
+  max-width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+.gaia-branch-options > button:is(:hover, :focus-visible, :has(span)) {
+  background: var(--box, var(--bs-tertiary-bg));
+  border-color: var(--edge, var(--bs-border-color));
+}
+.gaia-branch-options > button span {
+  max-width: 15ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+dialog.gaia-branch-panel {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(390px, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--edge, var(--bs-border-color));
+  border-radius: 16px;
+  background: var(--side, var(--gaia-dialog-surface, var(--bs-body-bg)));
+  color: var(--ink, var(--gaia-dialog-text, var(--bs-body-color)));
+  box-shadow: 0 12px 36px #0003;
+  font-size: 14px;
+}
+.gaia-branch-panel::backdrop { background: transparent; }
+.gaia-branch-panel > div {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.gaia-branch-panel :is(small,output) { color: var(--hint, var(--bs-secondary-color)); }
+dialog.gaia-branch-panel > div { grid-template-columns:minmax(0,1fr); gap:12px; padding:18px; }
+dialog.gaia-branch-panel > div > strong { font-size:16px; font-weight:600; }
+dialog.gaia-branch-panel label {
+  min-width:0; max-width:100%; display:grid; grid-template-columns:minmax(0,1fr); gap:6px;
+  color:inherit; font-size:14px; align-items:center;
+}
+dialog.gaia-branch-panel label:is(.gaia-access-level,.gaia-task-branch) {
+  display:grid; grid-template-columns: 82px minmax(0,1fr); gap:8px;
+}
+dialog.gaia-branch-panel label .gaia-branch-error,
+dialog.gaia-branch-panel label [role=alert] { grid-column:1/-1; }
+dialog.gaia-branch-panel .gaia-target-option { display:grid; grid-template-columns:auto minmax(0,1fr); }
+dialog.gaia-branch-panel > div > details > summary {
+  display:flex; width:100%; align-items:center; flex-wrap:wrap; gap:4px 8px; cursor:pointer; color:inherit;
+}
+dialog.gaia-branch-panel details summary::after {
+  content:''; width:6px; height:6px; border-inline-end:1.5px solid; border-bottom:1.5px solid;
+  margin:0 5px 3px; transform:rotate(45deg); color:var(--hint,var(--bs-secondary-color));
+}
+dialog.gaia-branch-panel details[open] summary::after { transform:rotate(225deg); margin-block:3px 0; }
+dialog.gaia-branch-panel :is(small,output) { display:block; font-size:13px; line-height:1.45; }
+dialog.gaia-branch-panel small[role=alert] { color: var(--red,var(--bs-danger)); }
+dialog.gaia-branch-panel details { min-width:0; }
+dialog.gaia-branch-panel > div > details > summary span:last-child { margin-inline-start:auto; text-align:end; color:var(--hint,var(--bs-secondary-color)); }
+dialog.gaia-branch-panel details[open] { max-height:36dvh; overflow-y:auto; }
+dialog.gaia-branch-panel .gaia-branch-destination { padding-top:10px; border-top:1px solid var(--edge,var(--bs-border-color)); }
+dialog.gaia-branch-panel .gaia-branch-chooser { min-width:0; }
+dialog.gaia-branch-panel .gaia-branch-chooser > .code-choice {
+  display:grid; grid-template-columns:auto minmax(0,1fr) 16px;
+  gap:10px; width:100%; min-height:38px; align-items:center; text-align:start;
+  font:inherit; padding:6px 9px; border-radius:8px; color:inherit;
+}
+.gaia-branch-chooser > .code-choice b {
+  text-align:end; font-weight:500; color:var(--choice-accent); min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.gaia-branch-chooser > .code-choice[aria-expanded=true] svg { transform:rotate(180deg); }
+dialog.gaia-branch-panel .gaia-branch-chooser .code-choice-panel {
+  box-sizing:border-box; width:var(--dropdown-width, min(352px, 100vw - 24px));
+  max-height:var(--dropdown-room, 65dvh); overflow:hidden;
+  padding:10px; border-radius:12px; box-shadow:0 10px 36px #0003;
+}
+dialog.gaia-branch-panel .gaia-branch-chooser .code-choice-panel:popover-open {
+  display:flex; flex-direction:column; gap:8px;
+}
+.gaia-branch-chooser .code-choice-panel > input { flex-shrink:0; outline-offset:1px; }
+.gaia-branch-chooser .code-choice-panel > :is(small,output) { padding:2px 4px; }
+dialog.gaia-branch-panel .gaia-branch-list {
+  --branch-row:38px;
+  display:flex; flex-direction:column; gap:2px; overflow:auto; min-height:0;
+  max-height:calc(6 * var(--branch-row) + 10px);
+  margin:0; scrollbar-width:thin; overscroll-behavior:contain;
+}
+dialog.gaia-branch-panel .gaia-branch-list button {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:6px 10px; flex-shrink:0; min-height:var(--branch-row); border-radius:7px;
+  line-height:1.45; text-align:start;
+}
+dialog.gaia-branch-panel .gaia-branch-list button[data-highlighted=true] {
+  background:var(--choice-tint); border-color:color-mix(in srgb,var(--choice-accent) 36%,transparent);
+}
+dialog.gaia-branch-panel .gaia-branch-list button[aria-selected=true] { color:var(--choice-accent); }
+dialog.gaia-branch-panel .gaia-branch-list span { text-align:start; min-width:0; overflow-wrap:anywhere; }
+dialog.gaia-branch-panel :is(input,select) { box-sizing:border-box; min-width:0; font:inherit; }
+dialog.gaia-branch-panel footer { border-top: 1px solid var(--edge,var(--bs-border-color)); padding-top:12px; }
+@media (pointer:coarse) {
+  dialog.gaia-branch-panel .gaia-branch-list { --branch-row:44px; }
+  dialog.gaia-branch-panel .gaia-branch-chooser button { min-height:44px; }
+  dialog.gaia-branch-panel :is(input,select) { font-size:16px; }
+}
+.gaia-branch-panel :is(select, input:not([type=checkbox])) {
+  width:100%; min-height:36px; border-radius:8px; padding-block:6px; padding-inline-start:10px; color:inherit;
+}
+.gaia-branch-panel input:not([type=checkbox]) { padding-inline-end:10px; }
+.gaia-branch-panel summary { cursor:pointer; padding:6px 0; }
+.gaia-branch-panel label.gaia-target-option { grid-template-columns:auto 1fr; gap:10px; padding:6px 0; align-items:center; }
+.gaia-branch-panel .gaia-target-option small { display:block; }
+.gaia-branch-panel a { color:var(--accent, var(--bs-link-color)); }
+.gaia-branch-panel footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.gaia-branch-panel footer button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--edge, var(--bs-border-color));
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+.gaia-branch-panel footer button:last-child {
+  color: var(--bg, var(--bs-white));
+  background: var(--accent, var(--bs-primary));
+}
+.gaia-branch-panel button:disabled { opacity: .5; }
+@media (pointer: coarse) {
+  .gaia-branch-options button { min-width: 44px; min-height: 44px; }
+  .gaia-branch-panel .gaia-task-branch input { font-size: 16px; }
+}
+
+.gaia-task-branch, .gaia-publish-buttons, .gaia-publication-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.gaia-task-branch input, .gaia-publish-dialog input {
+  border: 1px solid var(--edge, var(--bs-border-color, currentColor));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border-radius: .5rem;
+  padding: .4rem .65rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.gaia-task-branch {
+  min-width: 0;
+  flex: 1 1 15rem;
+}
+
+.gaia-task-branch [role="alert"] {
+  flex-basis: 100%;
+  color: var(--danger, var(--bs-danger-text-emphasis, inherit));
+}
+
+.gaia-task-branch input {
+  width: 20ch;
+  flex: 1 1 15ch;
+}
+
+.gaia-github-review, .gaia-hosted-checks, .gaia-publish-dialog {
+  --publish-line: var(--edge, var(--gaia-dialog-border, var(--bs-border-color)));
+  --publish-hover: var(--box, var(--gaia-dialog-field, var(--bs-tertiary-bg)));
+  --publish-muted: var(--hint, var(--bs-secondary-color));
+  --publish-accent: var(--accent, var(--bs-link-color));
+  color: var(--ink, var(--gaia-dialog-text, var(--bs-body-color)));
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.gaia-github-review, .gaia-hosted-checks {
+  margin-block: 14px;
+  border: 1px solid var(--publish-line);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.gaia-github-review {
+  container-type: inline-size;
+  padding: 0;
+}
+
+.gaia-publication-controls {
+  padding: 10px 15px;
+}
+
+.gaia-pull-details > summary {
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 15px;
+  cursor: pointer;
+  list-style: none;
+  outline-offset: -3px;
+}
+
+.gaia-pull-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gaia-pull-details > summary:hover {
+  background: var(--publish-hover);
+}
+
+.gaia-pull-toggle {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--publish-muted);
+}
+
+.gaia-pull-details[open] > summary .gaia-pull-toggle svg {
+  transform: rotate(90deg);
+}
+
+.gaia-pull-details > .gaia-publication-controls {
+  border-block-start: 1px solid var(--publish-line);
+}
+
+.gaia-publication-state .gaia-publication-meta {
+  display: block;
+}
+
+.gaia-pull-details > summary .gaia-publication-state {
+  gap: 8px;
+  font-weight: 400;
+}
+
+@container (max-width: 335px) {
+  .gaia-publication-row > button.gaia-publish-next {
+    flex-basis: 100%;
+    min-height: 40px;
+  }
+}
+
+.gaia-github-review .gaia-hosted-checks {
+  margin: 10px 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--publish-line);
+  border-radius: 0;
+  padding: 10px 0 0;
+}
+
+.gaia-publication-row {
+  justify-content: space-between;
+}
+
+.gaia-publication-row > div {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.gaia-publication-state, .gaia-pull-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.gaia-publication-state > svg {
+  flex-shrink: 0;
+}
+
+.gaia-publication-meta {
+  color: var(--publish-muted);
+  font-weight: 400;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gaia-hosted-checks output {
+  display: block;
+  padding: 0;
+}
+
+.gaia-pull-link {
+  display: inline-flex;
+  color: var(--publish-accent, var(--accent, var(--bs-link-color)));
+  text-decoration: none;
+  gap: 3px;
+}
+
+.gaia-pull-link:hover {
+  text-decoration: underline;
+}
+
+.gaia-hosted-checks [data-result="passed"] {
+  color: var(--green, var(--bs-success-text-emphasis));
+}
+
+.gaia-hosted-checks [data-result="failed"] {
+  color: var(--red, var(--bs-danger-text-emphasis));
+}
+
+.gaia-hosted-checks details[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.gaia-hosted-checks summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding-block: 6px;
+  font-size: 13px;
+}
+
+.gaia-hosted-checks summary::-webkit-details-marker {
+  display: none;
+}
+
+.gaia-hosted-checks details > div {
+  padding-block: 5px;
+  border-block-start: 1px solid var(--publish-line);
+}
+
+.gaia-publication-row > button, .gaia-publish-buttons button {
+  border: 1px solid var(--publish-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  white-space: normal;
+  justify-content: center;
+}
+
+.gaia-publication-row > button:enabled:hover, .gaia-publish-buttons button:enabled:hover {
+  background: var(--publish-hover);
+}
+
+.gaia-publish-dialog .gaia-publish-buttons button:last-child:enabled {
+  background: var(--ink, var(--bs-primary));
+  color: var(--bg, var(--bs-white));
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.gaia-publish-dialog .gaia-publish-buttons button:last-child:enabled:hover {
+  opacity: .88;
+}
+
+.gaia-publication-row > button:disabled, .gaia-publish-buttons button:disabled {
+  opacity: .55;
+}
+
+.gaia-publication-row > .gaia-publish-next:enabled {
+  background: color-mix(in srgb, var(--publish-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--publish-accent) 55%, var(--publish-line));
+}
+
+.gaia-publication-row > .gaia-publish-next:enabled:hover {
+  background: color-mix(in srgb, var(--publish-accent) 24%, transparent);
+}
+
+dialog.gaia-publish-dialog {
+  background: var(--side, var(--gaia-dialog-surface, var(--bs-body-bg, Canvas)));
+  box-shadow: 0 18px 60px #0004;
+  border: 1px solid var(--publish-line);
+  padding: clamp(16px, 4vw, 24px);
+  width: min(31rem, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  border-radius: 16px;
+  overscroll-behavior: contain;
+}
+
+.gaia-publish-dialog::backdrop {
+  background: rgb(0 0 0 / 42%);
+}
+
+.gaia-publish-dialog h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.gaia-publish-dialog p {
+  margin: 8px 0 16px;
+}
+
+.gaia-publish-target {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
+  border-radius: 10px;
+  background: var(--publish-hover);
+  padding: 12px 14px;
+}
+
+.gaia-publish-target dt {
+  color: var(--publish-muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.gaia-publish-target dd {
+  margin: 0;
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+
+.gaia-publish-target code {
+  color: inherit;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.gaia-publish-dialog label, .gaia-publish-dialog input {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.gaia-publish-dialog input { margin-top: 6px; }
+
+dialog.gaia-branch-panel :is(.gaia-branch-chooser > .code-choice, select, input:not([type=checkbox])),
+dialog.gaia-publish-dialog input {
+  background-color: var(--gaia-dialog-field, var(--bs-tertiary-bg));
+  border: 1px solid var(--gaia-dialog-border, var(--bs-border-color));
+}
+
+dialog.gaia-branch-panel input::placeholder,
+dialog.gaia-publish-dialog input::placeholder {
+  color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));
+  opacity: 1;
+}
+
+dialog.gaia-branch-panel select option {
+  color: var(--ink, var(--gaia-dialog-text, var(--bs-body-color)));
+  background: var(--gaia-dialog-field, var(--bs-tertiary-bg));
+}
+
+dialog.gaia-branch-panel :is(.gaia-branch-chooser > .code-choice, select, input:not([type=checkbox])):hover {
+  border-color: var(--hint, var(--gaia-dialog-muted, var(--bs-secondary-color)));
+}
+
+.gaia-publish-dialog strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.gaia-publish-buttons {
+  margin-top: 20px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 480px) {
+  .gaia-publish-target {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .gaia-publish-target dt:not(:first-child) {
+    margin-top: 6px;
+  }
+}
+
+@media (pointer: coarse) {
+  .gaia-publication-row > button, .gaia-publish-buttons button, .gaia-publish-dialog input {
+    min-height: 44px;
+  }
+}

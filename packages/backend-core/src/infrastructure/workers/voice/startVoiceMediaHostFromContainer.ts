@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { VoiceMediaPeerFactory } from '../../../core/domain/ports/speech/VoiceMediaPeer.js';
 import type { VoiceProviderConnection, VoiceProviderEvent, VoiceProviderStart } from '../../../core/domain/ports/speech/VoiceProvider.js';
 import type { VoiceSessionRepository } from '../../../core/domain/ports/repositories/voice/VoiceSessionRepository.js';
+import type { VoiceSessionRecord } from '../../../core/domain/models/voice/VoiceSession.js';
 import type { LoggerService } from '../../../core/domain/ports/services/LoggerService.js';
 import { GoogleLiveConnection } from '../../../core/infrastructure/ai/llm/providers/google/live/GoogleLiveConnection.js';
 import { MetaLiveConnection } from '../../../core/infrastructure/ai/llm/providers/meta/live/MetaLiveConnection.js';
@@ -50,6 +51,21 @@ export type VoiceWorkerProviderFactory = (
   peer: VoiceMediaPeerFactory,
   receive: (event: VoiceProviderEvent) => void
 ) => VoiceProviderConnection;
+
+/** Only the server-admitted session can disable worker capture. Legacy sessions retain their defaults. */
+export function workerRecordingPolicy(
+  scope: VoiceSessionRecord['assistantRecordingScope'],
+  model: string,
+  storageEnabled: boolean,
+  fullCallEnabled: boolean,
+) {
+  const saveAssistant = storageEnabled && model !== FAMILIAR_LIVE_MODEL && scope !== 'off';
+  return {
+    saveAssistant,
+    sessionAudio: saveAssistant && scope === 'session',
+    fullCallAllowed: saveAssistant && fullCallEnabled,
+  };
+}
 
 /** Borrows application services; only media sessions and recovery belong to this handle. */
 export async function startVoiceMediaHostFromContainer(
@@ -204,9 +220,9 @@ export async function startVoiceMediaHostFromContainer(
       record.mediaGeneration = admission.mediaGeneration;
 
       const recordingState = new VoiceRecordingState();
-      const recordsSpeech = admission.model !== FAMILIAR_LIVE_MODEL;
-      const saveAssistant = storageEnabled && recordsSpeech;
-      const sessionAudio = saveAssistant && record.assistantRecordingScope === 'session';
+      const { saveAssistant, sessionAudio, fullCallAllowed } = workerRecordingPolicy(
+        record.assistantRecordingScope, admission.model, storageEnabled, recordingOptions.fullCallAllowed,
+      );
       // An untimed session uses only the primary output track. The microphone is
       // admitted exclusively to the independently enabled stereo recording.
       const fullCall = new VoiceRecordingWriter(
@@ -214,7 +230,7 @@ export async function startVoiceMediaHostFromContainer(
         {
           ...recordingOptions,
           assistantEnabled: sessionAudio,
-          fullCallAllowed: recordsSpeech && recordingOptions.fullCallAllowed
+          fullCallAllowed
         },
         media,
         sessions,

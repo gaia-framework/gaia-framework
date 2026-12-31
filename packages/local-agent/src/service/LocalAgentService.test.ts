@@ -4,9 +4,10 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { WebSocketServer } from "ws";
 import { startLocalAgentService, LocalAgentServiceInternals } from "./LocalAgentService.js";
+import { startLocalAgent } from "../runtime/LocalAgentRuntime.js";
 import type { LocalAgentLifecycleEvent } from "../runtime/types.js";
 import {
   canonicalizeRealtimeMediaStart,
@@ -64,6 +65,215 @@ async function createReconnectBackend(options?: { verifyStatus?: number }) {
     },
   };
 }
+
+test("folder registration checks transport before session creation or credential lookup", async () => {
+  const calls: string[] = [];
+  const defaults = {
+    registerCodeFolders: true,
+    codeConfig: "code.json",
+    backendApiUrl: "https://server.example/api/v1",
+    createSession: async () => {
+      calls.push("session");
+      throw new Error("Unexpected session creation");
+    },
+    getApiAccessKey: async () => {
+      calls.push("key");
+      throw new Error("Unexpected credential lookup");
+    },
+  };
+  for (const invalid of [
+    { backendApiUrl: "http://server.example/api/v1" },
+    { backendApiUrl: "wss://server.example" },
+    { backendApiUrl: "bad address" },
+    { backendWsUrl: "ws://server.example/local-agent" },
+    { backendWsUrl: "wss://user@server.example" },
+    { codeConfig: undefined },
+  ]) {
+    const options = { ...defaults, ...invalid };
+    await assert.rejects(startLocalAgentService(options), /TLS or loopback/);
+    await assert.rejects(startLocalAgentService({ ...options, sessionId: "existing" }), /TLS or loopback/);
+    await assert.rejects(startLocalAgent({ ...options, sessionId: "direct" }), /TLS or loopback/);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("folder registration rejects both MQTT selectors at service and runtime entry", async () => {
+  const transport = {
+    kind: "mqtt" as const,
+    async connect(): Promise<never> { throw new Error("Unexpected MQTT connection"); },
+  };
+  for (const selector of [{ transport: "mqtt" as const }, { runtimeTransport: transport }]) {
+    const options = {
+      ...selector,
+      registerCodeFolders: true,
+      codeConfig: "code.json",
+      backendApiUrl: "https://server.example/api/v1",
+      sessionId: "existing",
+    };
+    await assert.rejects(startLocalAgentService(options), /MQTT is unsupported/);
+    await assert.rejects(startLocalAgent(options), /MQTT is unsupported/);
+  }
+});
+
+function registrationOffers(wss: WebSocketServer) {
+  const offers: { repositories: { githubRepository?: string; full?: boolean }[] }[] = [];
+  wss.on("connection", socket => {
+    socket.on("message", frame => {
+      const message = JSON.parse(frame.toString());
+      if (message.type === "local_agent_hello") {
+        socket.send(JSON.stringify({
+          type: "local_agent_device_registered",
+          payload: { deviceId: "test", protocol: { features: ["code_folder_registration_v1"] } },
+        }));
+      } else if (message.type === "local_agent_code_folders") {
+        offers.push(message.payload);
+      }
+    });
+  });
+
+  return offers;
+}
+
+test("an approved loopback connection registers folder revocation after creating a session", async t => {
+  const rootDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "gaia-folder-service-")));
+  t.after(() => fs.rm(rootDir, { recursive: true, force: true, maxRetries: 3 }));
+  const codeConfig = path.join(rootDir, "grants.json");
+  await fs.writeFile(codeConfig, JSON.stringify({ grants: {} }), { mode: 0o600 });
+  const backend = await createReconnectBackend();
+  t.after(() => backend.close());
+  const offers = registrationOffers(backend.wss);
+  const service = await startLocalAgentService({
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    registerCodeFolders: true,
+    rootDir,
+    codeConfig,
+    createSession: async () => ({ sessionId: "loopback-session" }),
+    apiAccessKey: "loopback-credential",
+    logger: { info() { }, warn() { }, error() { } },
+  });
+  try {
+    await waitUntil(() => offers.length > 0, 3000);
+    assert.equal(backend.verifyCount, 1);
+    assert.deepEqual(offers, [{ repositories: [] }]);
+  } finally {
+    service.stop();
+  }
+});
+
+async function repositoryService(t: TestContext, options: { full?: boolean; replaceBeforeConnect?: boolean } = {}) {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "gaia-registered-repo-")));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const repository = path.join(root, "calendar");
+  const worktrees = path.join(root, "worktrees");
+  await Promise.all([fs.mkdir(repository), fs.mkdir(worktrees)]);
+  const codeConfig = path.join(root, "grants.json");
+  const write = async (githubRepository?: string) => {
+    const grant = { repository, worktrees, branch: "develop", check: "node --test", revision: "first", githubRepository };
+    const grants = githubRepository ? { calendar: grant } : {};
+    await fs.writeFile(codeConfig, JSON.stringify({ grants }), { mode: 0o600 });
+  };
+  await write("example/calendar");
+  const backend = await createReconnectBackend();
+  const offers = registrationOffers(backend.wss);
+  const events: LocalAgentLifecycleEvent[] = [];
+  const allowedRoots = [repository, worktrees];
+  const permissions = { shell: true, gui: false };
+  const service = await startLocalAgentService({
+    backendApiUrl: `http://127.0.0.1:${backend.port}/api/v1`,
+    codeConfig, allowedRoots, permissions,
+    registerCodeFolders: true,
+    allowCodeSystemAccess: options.full,
+    reconnect: { enabled: true, initialDelayMs: 5, maxDelayMs: 5, jitterRatio: 0 },
+    createSession: async () => {
+      if (options.replaceBeforeConnect) await write("example/changed");
+      return { sessionId: `local-${backend.verifyCount}` };
+    },
+    apiAccessKey: "loopback-credential",
+    logger: { info() { }, warn() { }, error() { } },
+    onLifecycleEvent(event) { events.push(event); },
+  });
+  t.after(async () => {
+    service.stop();
+    await backend.close();
+  });
+  return {
+    service, allowedRoots, permissions, events, offers, write,
+    disconnect: () => backend.wss.clients.forEach(socket => socket.terminate()),
+  };
+}
+
+async function registeredRepository(t: TestContext, full = false) {
+  const fixture = await repositoryService(t, { full });
+  await waitUntil(() => fixture.offers.length === 1, 3000);
+  assert.equal(fixture.offers[0].repositories[0].githubRepository, "example/calendar");
+  return fixture;
+}
+
+test("service rejects destination replacement during initial session creation", async t => {
+  const fixture = await repositoryService(t, { replaceBeforeConnect: true });
+  await waitUntil(() => fixture.events.some(event => event.reason === "invalid_configuration"), 3000);
+  assert.deepEqual(fixture.offers, []);
+  assert.equal(fixture.events.some(event => event.state === "retry_waiting"), false);
+});
+
+test("service retries the same registration but cannot switch GitHub destinations", async t => {
+  const fixture = await registeredRepository(t);
+  fixture.allowedRoots.splice(0);
+  fixture.permissions.shell = false;
+  fixture.disconnect();
+  await waitUntil(() => fixture.offers.length === 2, 3000);
+  assert.deepEqual(fixture.offers[1], fixture.offers[0]);
+
+  await fixture.write("example/other");
+  fixture.disconnect();
+  await waitUntil(() => fixture.events.some(event => event.reason === "invalid_configuration"), 3000);
+  assert.equal(fixture.offers.length, 2);
+  assert.equal(fixture.events.filter(event => event.state === "retry_waiting").length, 2);
+});
+
+test("a capability refresh cannot override Code permissions on reconnect", async t => {
+  const fixture = await registeredRepository(t);
+  const snapshot = { supportedEvents: [], allowCodeSystemAccess: true, registerCodeFolders: false };
+  fixture.service.refreshCapabilities(snapshot);
+  fixture.disconnect();
+  await waitUntil(() => fixture.offers.length === 2, 3000);
+  assert.deepEqual(fixture.offers[1], fixture.offers[0]);
+});
+
+test("reconnecting accepts revocation and cannot silently renew a revoked grant", async t => {
+  const fixture = await registeredRepository(t);
+  await fixture.write();
+  fixture.disconnect();
+  await waitUntil(() => fixture.offers.length === 2, 3000);
+  assert.deepEqual(fixture.offers[1], { repositories: [] });
+  await fixture.write("example/calendar");
+  fixture.disconnect();
+  await waitUntil(() => fixture.events.some(event => event.reason === "invalid_configuration"), 3000);
+  assert.equal(fixture.offers.length, 2);
+});
+
+test("full access requires a new connection even if the caller requests retries", async t => {
+  const fixture = await registeredRepository(t, true);
+  assert.equal(fixture.offers[0].repositories[0].full, true);
+  fixture.disconnect();
+  await waitUntil(() => fixture.events.some(event => event.state === "disconnected"), 3000);
+  assert.equal(fixture.events.some(event => event.state === "retry_waiting"), false);
+});
+
+test("stopping during session creation prevents a late connection", async () => {
+  const events: LocalAgentLifecycleEvent[] = [];
+  const service = await startLocalAgentService({
+    backendApiUrl: "http://127.0.0.1:1/api/v1",
+    createSession: async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      return { sessionId: "late" };
+    },
+    onLifecycleEvent(event) { events.push(event); },
+  });
+  service.stop();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(events.some(event => event.state === "verifying_session"), false);
+});
 
 test("service reconnect creates a fresh session and reuses registered device id", async () => {
   const backend = await createReconnectBackend();

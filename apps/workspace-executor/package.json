@@ -8,7 +8,9 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "yarn clean && tsc",
     "start": "node dist/index.js",
-    "test": "yarn build && node --test \"dist/**/*.test.js\""
+    "test": "yarn build && node --test \"dist/**/*.test.js\" && yarn test:debug",
+    "check:debug": "tsc --noEmit -p docker/debug/tsconfig.json",
+    "test:debug": "yarn check:debug && node --import tsx --test \"docker/debug/**/*.test.ts\""
   },
   "engines": {
     "node": ">=24"
@@ -21,7 +23,11 @@
     "@types/express": "^5.0.6",
     "@types/node": "24.19.2",
     "@types/ws": "^8.18.2",
-    "typescript": "5.9.3"
+    "devtools-protocol": "0.0.1696802",
+    "esbuild": "0.28.2",
+    "source-map-js": "^1.2.2",
+    "typescript": "5.9.3",
+    "vite": "^8.3.4"
   },
   "dependencies": {
     "@gaia-framework/action-executor-core": "workspace:*",

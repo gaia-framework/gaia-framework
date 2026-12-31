@@ -57,7 +57,7 @@ jobs:
           BASE_BRANCH: ${{ github.base_ref }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          if [[ "$BASE_BRANCH" == main && "$RELEASE_BRANCH" =~ ^(release|hotfix)/ ]]; then
+          if [[ "$SAME_REPO" == true && "$BASE_BRANCH" == main && "$RELEASE_BRANCH" =~ ^(release|hotfix)/ ]]; then
             bash scripts/release/check-stable.sh
           elif [[ "$SAME_REPO" == true && "$BASE_BRANCH" == develop &&
                   "$RELEASE_BRANCH" == "automation/sync-main-to-develop-${RELEASE_HEAD_SHA:0:12}" ]] &&
@@ -68,13 +68,15 @@ jobs:
           fi
 
       - name: Install GitVersion for release PRs to main
-        if: github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+        if: &release_pr >-
+          github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id &&
+          github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
         uses: gittools/actions/gitversion/setup@220647997b450f3e9364b6cf6a357197f17d924b # v4.7.2
         with:
           versionSpec: 6.8.0
 
       - name: Verify the proposed platform version at the reviewed commit
-        if: github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
+        if: *release_pr
         env:
           RELEASE_BRANCH: ${{ github.head_ref }}
           RELEASE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}

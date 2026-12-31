@@ -266,6 +266,46 @@ describe('Legacy provider physical request policy', () => {
     });
   }
 
+  function cloudflareToolRun() {
+    const f = fixture();
+    const chat = sandbox.createStubInstance(ChatCompletionService);
+    chat.getToolDefinitions.returns(schemas);
+    chat.getChatCompletion.callsFake((request, history, model, selected, settings, signal) =>
+      request(history, model, selected, settings, signal));
+    const provider = new CloudflareLLMProvider(new CloudflareService(f.logger, f.config), new DefaultChatMessageTransformer(),
+      new BasicChatMessageMapper(), f.logger, f.config, chat);
+    const options = {
+      model: 'cloudflare/@cf/openai/gpt-oss-20b', instructions: 'Keep the existing instructions.',
+      messages: [], userId: 'owner', runId: 'run', tools: [{ name: 'code_workspace' }], abortSignal: f.cancellation.signal,
+    };
+    return { ...f, provider, options };
+  }
+
+  it('requests visible text after reporting only for Cloudflare GPT-OSS Code runs', async () => {
+    const { provider, options, bodies } = cloudflareToolRun();
+    const original = options.instructions;
+    await provider.getResponse(options);
+    await provider.getResponse({ ...options, tools });
+    await provider.getResponse({ ...options, model: 'cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast' });
+    const [code, ordinary, otherModel] = bodies.map(body => (body.messages as { content: string }[])[0].content);
+    assert.ok(code.startsWith(original));
+    assert.match(code, /nonempty final assistant message/);
+    assert.equal(options.instructions, original);
+    assert.equal(ordinary, original);
+    assert.equal(otherModel, original);
+  });
+
+  it('still rejects a Cloudflare stop with only reasoning or whitespace instead of final text', async () => {
+    const { provider, options, fetch } = cloudflareToolRun();
+    for (const content of [null, '  ']) {
+      fetch.resolves(Response.json({
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content, reasoning: 'private' } }],
+      }));
+      await assert.rejects(provider.getResponse(options), { code: 'llm_response_incomplete' });
+    }
+    sinon.assert.calledTwice(fetch);
+  });
+
   it('omits xAI tool choice when the request has no tool schemas', async () => {
     const f = fixture();
     f.processor.toTools.returns([]);

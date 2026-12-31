@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import type Anthropic from '@anthropic-ai/sdk';
 import { ConfigService } from '@gaia-framework/config';
 import { AnthropicService } from './AnthropicService.js';
+import { anthropicToolResultProjector } from '../../context/codecs/RunToolResultCodecs.js';
 import { anthropicModelInfo } from './AnthropicConfig.js';
 import { ToolProcessor } from '../../../tools/processing/ToolProcessor.js';
 import type { LoggerService } from '../../../../../domain/ports/services/LoggerService.js';
@@ -127,6 +128,47 @@ describe('AnthropicService explicit effort', () => {
       expect(stream.firstCall.args[0].thinking).to.deep.equal({ type: 'adaptive' });
     });
   }
+
+  it('counts and sends a retained Code screenshot as one native tool image without changing history', async () => {
+    const { service, stream, client } = fixture();
+    const model = anthropicModelInfo.find(entry => entry.providerModel === 'claude-opus-5-6')!;
+    const count = sandbox.stub(client.messages, 'countTokens').resolves({ input_tokens: 900 } as never);
+    const data = '/9j/' + 'ABCD'.repeat(12_000) + '/9k=';
+    const value = [{ type: 'input_image', image_url: 'data:image/jpeg;base64,' + data, detail: 'high' }];
+    const assistant: Anthropic.Messages.MessageParam = {
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: '', signature: 'signed' },
+        { type: 'tool_use', name: 'code_browser', id: 'capture', input: { op: 'screenshot' } },
+      ],
+    };
+    const original: Anthropic.Messages.MessageParam[] = [
+      assistant,
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'capture', content: 'preview' }] },
+    ];
+    const projection = anthropicToolResultProjector(original, [{
+      reference: { runId: 'run', checkpointId: 'checkpoint', providerCallId: 'capture' },
+      toolName: 'code_browser',
+      value,
+    }]);
+    const history = projection.apply(new Map([['capture', value]]));
+    const stored = structuredClone(history);
+
+    assert.equal(await service.countTokens(history, model), 900);
+    await service.createToolMessage(history, model);
+    service.createToolMessageStream(history, model);
+
+    const expected = [assistant, { role: 'user', content: [{
+      type: 'tool_result',
+      tool_use_id: 'capture',
+      content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }],
+    }] }];
+
+    assert.deepEqual(count.firstCall.args[0].messages, expected);
+    assert.deepEqual(stream.firstCall.args[0].messages, expected);
+    assert.deepEqual(stream.secondCall.args[0].messages, expected);
+    assert.deepEqual(history, stored);
+  });
 
   it('preserves signed blocks and applies the same 5.6 replay controls to token counts and generation', async () => {
     const { service, stream, client } = fixture();

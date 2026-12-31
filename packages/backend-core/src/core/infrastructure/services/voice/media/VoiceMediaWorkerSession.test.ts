@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import WebSocket from 'ws';
-import { MediaAdmissionSchema, VoiceMediaWorkerSession, type MediaAdmission } from './VoiceMediaWorkerSession.js';
+import {
+  MediaAdmissionSchema,
+  VoiceMediaWorkerSession,
+  type MediaAdmission,
+} from './VoiceMediaWorkerSession.js';
 
 describe('Voice media lease observations', () => {
   const sandbox = sinon.createSandbox();
@@ -9,9 +13,19 @@ describe('Voice media lease observations', () => {
   afterEach(() => sandbox.restore());
 
   const admission: MediaAdmission = {
-    version: 1, type: 'start', sessionId: 'session', userId: 'owner', ownerId: 'worker',
-    generation: 1, mediaGeneration: 1, epoch: 1, transport: 'websocket',
-    model: 'gpt-live-1.1', voice: 'marin', history: [], instructions: 'private'
+    version: 1,
+    type: 'start',
+    sessionId: 'session',
+    userId: 'owner',
+    ownerId: 'worker',
+    generation: 1,
+    mediaGeneration: 1,
+    epoch: 1,
+    transport: 'websocket',
+    model: 'gpt-live-1.1',
+    voice: 'marin',
+    history: [],
+    instructions: 'private',
   };
 
   it('admits Muse with either delegation mode and rejects unknown voice models', () => {
@@ -28,6 +42,39 @@ describe('Voice media lease observations', () => {
     assert.equal(MediaAdmissionSchema.safeParse({ ...muse, model: 'muse-unknown' }).success, false);
   });
 
+  it('passes Code playback pacing to the provider only when requested by the gateway', async () => {
+    const duplex = {
+      ...admission,
+      sessionId: 'ef4dbba3-4427-4866-aa7d-e7d465da2328',
+      model: 'gemini-live-duplex-1',
+      voice: 'Fola',
+    };
+
+    for (const flag of [undefined, true]) {
+      const start = MediaAdmissionSchema.parse({ ...duplex, clientPacedAudio: flag });
+      const worker = new VoiceMediaWorkerSession(
+        start,
+        sandbox.createStubInstance(WebSocket),
+        sandbox.createStubInstance(WebSocket),
+        sandbox.stub(),
+        sandbox.stub(),
+      );
+      try {
+        await worker.start((input) => {
+          assert.equal(input.clientPacedAudio, flag);
+          return {
+            close: sandbox.stub().resolves(),
+            appendContext: sandbox.stub(),
+            appendAudio: sandbox.stub(),
+            setMicrophoneMuted: sandbox.stub(),
+          };
+        });
+      } finally {
+        await worker.close();
+      }
+    }
+  });
+
   it('sheds intermediate captions under pressure while still delivering clears and final words', async () => {
     const control = sandbox.createStubInstance(WebSocket);
     const audio = sandbox.createStubInstance(WebSocket);
@@ -38,7 +85,14 @@ describe('Voice media lease observations', () => {
     });
     const worker = new VoiceMediaWorkerSession(admission, control, audio, sandbox.stub(), sandbox.stub());
     const draft = { type: 'caption_preview', speaker: 'user', text: 'One', id: 'draft' } as const;
-    const final = { type: 'transcript', speaker: 'user', text: 'One more.', id: 'final', startMs: 0, endMs: 650 } as const;
+    const final = {
+      type: 'transcript',
+      speaker: 'user',
+      text: 'One more.',
+      id: 'final',
+      startMs: 0,
+      endMs: 650,
+    } as const;
 
     try {
       await worker.start((_, receive) => {
@@ -49,14 +103,17 @@ describe('Voice media lease observations', () => {
         receive(final);
 
         return {
-          close: sandbox.stub().resolves(), appendContext: sandbox.stub(),
-          appendAudio: sandbox.stub(), setMicrophoneMuted: sandbox.stub(),
+          close: sandbox.stub().resolves(),
+          appendContext: sandbox.stub(),
+          appendAudio: sandbox.stub(),
+          setMicrophoneMuted: sandbox.stub(),
         };
       });
 
-      assert.deepEqual(control.send.args.map(([data]) => JSON.parse(String(data)).event), [
-        draft, { ...draft, text: '' }, final,
-      ]);
+      assert.deepEqual(
+        control.send.args.map(([data]) => JSON.parse(String(data)).event),
+        [draft, { ...draft, text: '' }, final],
+      );
     } finally {
       await worker.close();
     }
@@ -66,11 +123,21 @@ describe('Voice media lease observations', () => {
     it('ignores a late lease ' + outcome + ' after a normal hang-up', async () => {
       const clock = sandbox.useFakeTimers();
       const observe = sandbox.stub();
-      const authorize = sandbox.stub().callsFake(() => new Promise<boolean>((resolve, reject) => {
-        setTimeout(() => outcome === 'error' ? reject(new Error('late')) : resolve(false), 500);
-      }));
-      const worker = new VoiceMediaWorkerSession(admission, sandbox.createStubInstance(WebSocket),
-        sandbox.createStubInstance(WebSocket), authorize, sandbox.stub(), undefined, observe);
+      const authorize = sandbox.stub().callsFake(
+        () =>
+          new Promise<boolean>((resolve, reject) => {
+            setTimeout(() => (outcome === 'error' ? reject(new Error('late')) : resolve(false)), 500);
+          }),
+      );
+      const worker = new VoiceMediaWorkerSession(
+        admission,
+        sandbox.createStubInstance(WebSocket),
+        sandbox.createStubInstance(WebSocket),
+        authorize,
+        sandbox.stub(),
+        undefined,
+        observe,
+      );
       await clock.tickAsync(4001);
       sinon.assert.calledOnce(authorize);
       await worker.close();
@@ -89,10 +156,17 @@ describe('Voice media lease observations', () => {
       const retired = sandbox.stub();
       const observe = sandbox.stub();
 
-      if (outcome === 'error')
-        authorize.rejects(new Error('private'));
+      if (outcome === 'error') authorize.rejects(new Error('private'));
 
-      const worker = new VoiceMediaWorkerSession(admission, control, audio, authorize, retired, undefined, observe);
+      const worker = new VoiceMediaWorkerSession(
+        admission,
+        control,
+        audio,
+        authorize,
+        retired,
+        undefined,
+        observe,
+      );
       await clock.tickAsync(3999);
       sinon.assert.notCalled(retired);
       await clock.tickAsync(1);

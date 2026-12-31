@@ -67,6 +67,7 @@ export class GitHubInteractiveCredentialProviderImpl implements GitHubInteractiv
           token: userCredential.accessToken!,
           expiresAt: userCredential.expiresAt,
           strategy: "github_app_user" as const,
+          ...(request.operation === "list" ? { installationId: primary.providerAccountId } : {}),
           ...(request.includeIdentity
             ? { identity: await this.resolveIdentity(userCredential) }
             : {}),

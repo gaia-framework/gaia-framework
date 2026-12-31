@@ -22,11 +22,14 @@ import type { RunApprovalCheckpoint, RunApprovalJsonValue, RunApprovalProviderCo
 import { ToolRoundBudget } from '../../../domain/services/runs/ToolRoundBudget.js';
 import { RunRecoveryRequiredError } from '../../../domain/errors/RunRecoveryRequiredError.js';
 import { RunContextManager, type PreparedRunContext } from './RunContextManager.js';
+import type { RunContextAdapter } from '../../../domain/ports/ai/llm/RunContextAdapter.js';
 import { RunToolResultBudget } from './RunToolResultBudget.js';
 import type { RetainedRunToolResult } from '../../../domain/services/runs/RunToolResultContext.js';
 import CoreTypes from '../../../infrastructure/di/types.js';
 import type { RunMediaArchiveRepository } from '../../../domain/ports/repositories/runs/RunMediaArchiveRepository.js';
 import { RunMediaContext } from './RunMediaContext.js';
+import { RunSteeringSource } from '../../../domain/services/runs/RunSteering.js';
+import { RunSteeringInput } from './RunSteeringInput.js';
 import type { MediaPageService } from '../../../domain/ports/services/media/MediaPageService.js';
 
 @injectable()
@@ -42,20 +45,61 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
     @inject(CoreTypes.LoggerService) @optional() private readonly logger?: LoggerService,
     @inject(SharedTypes.WorkspaceRunAppService) @optional() private readonly workspaces?: WorkspaceRunAppService,
     @inject(CoreTypes.RunTraceContext) @optional() private readonly traces?: RunTraceContext,
+    @inject(RunSteeringSource) @optional() private readonly steeringSource?: RunSteeringSource,
   ) { }
 
-  async create({ authority, userId, settings, signal }: Parameters<RunExecutionSessionFactory['create']>[0]) {
+  async create({
+    authority, userId, settings, signal, onCompaction, onContextUsage, steeringConversation,
+  }: Parameters<RunExecutionSessionFactory['create']>[0]) {
     if (settings.version !== undefined && settings.version !== 1) throw new RunRecoveryRequiredError();
 
     const readCurrent = () => Promise.all([this.repository.get(authority.runId), this.approvals.getActiveCheckpointForRun(authority.runId)]);
     const [previous, checkpoint] = await readCurrent();
     signal.throwIfAborted();
+    const steering = steeringConversation && this.steeringSource
+      ? new RunSteeringInput(this.steeringSource, {
+        actor: userId, conversation: steeringConversation, runId: authority.runId,
+      }, signal)
+      : undefined;
     const refusedStarts = await this.requireAdmittedWorkspaceStarts(checkpoint, authority.runId, userId);
     const time = <T>(stage: string, operation: () => Promise<T>) =>
       measureLatency(this.logger, 'run.worker.context.' + stage, { runId: authority.runId }, operation);
     const toolRoundBudget = new ToolRoundBudget(settings.maxToolCallRounds,
       Math.max(previous?.rounds ?? 0, checkpoint?.consumedRounds ?? 0));
-    const manager = new RunContextManager();
+    // Progress is observational. Never retry a provider request because delivery failed.
+    let compacting = false;
+    const notify = async (state: 'compacting' | 'compacted' | 'skipped') => {
+      compacting = state === 'compacting';
+      try {
+        await onCompaction?.(state);
+      } catch {
+        this.logger?.warn('Context progress unavailable', { runId: authority.runId });
+      }
+    };
+    const reportBudget = async <T>(prepared: PreparedRunContext<T>, adapter?: RunContextAdapter<T>) => {
+      if (!onContextUsage) return;
+      try {
+        const configured = settings.context?.contextWindowTokens;
+        const limit = adapter?.contextWindowTokens;
+        const windowTokens = configured === undefined ? limit : Math.min(configured, limit ?? configured);
+        const inputTokens = prepared.inputTokens;
+        if (!adapter || !windowTokens || prepared.countingSkipped || inputTokens === undefined) {
+          await onContextUsage(null);
+          return;
+        }
+        const reservedOutputTokens = adapter.reservedOutputTokens;
+        await onContextUsage({
+          inputTokens,
+          windowTokens,
+          reservedOutputTokens,
+          usableTokens: windowTokens - reservedOutputTokens,
+          accuracy: adapter.countAccuracy ?? 'estimated',
+        });
+      } catch {
+        this.logger?.warn('Context measurement unavailable', { runId: authority.runId });
+      }
+    };
+    const manager = new RunContextManager(onCompaction ? () => notify('compacting') : undefined);
     const resultBudget = new RunToolResultBudget();
     const retainedResults = new Map<string, RetainedRunToolResult>();
     const mediaContext = this.mediaArchive && settings.context?.mode === 'auto'
@@ -113,30 +157,42 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         assertMatchingBinding(state?.externalProviderBinding, binding);
         externalProviderBinding = binding;
 
-        if (resuming) {
-          if (checkpoint?.durableExecution && !state?.binding) throw new RunRecoveryRequiredError();
-          return messages;
-        }
-
-        // Native adapters restore their own encrypted input at the model boundary.
-        if (state?.workingContext && !state.canonicalProviderInput) return messages;
+        const reuseMessages = () => {
+          if (resuming) {
+            if (checkpoint?.durableExecution && !state?.binding) throw new RunRecoveryRequiredError();
+            return true;
+          }
+          // Native adapters restore their own encrypted input at the model boundary.
+          return state?.workingContext && !state.canonicalProviderInput;
+        };
+        if (reuseMessages()) return messages;
         const sameBoundary = state?.checkpointId === checkpoint?.id
           && state?.inputBoundary?.checkpointId === inputBoundary?.checkpointId
           && state?.inputBoundary?.fingerprint === inputBoundary?.fingerprint;
         if (state?.inputBoundary && !inputBoundary && !checkpoint) throw new RunRecoveryRequiredError();
-        if (state?.canonicalProviderInput && state.workingContext && sameBoundary) {
-          const restored = await this.restoreContext<T>(state.workingContext, authority.runId, userId, binding);
-          preparedInput = restored;
-          return restored;
+        const restore = state?.canonicalProviderInput && sameBoundary && state.workingContext;
+        if (restore) {
+          messages = await this.restoreContext<T>(restore, authority.runId, userId, binding);
+        }
+        const steer = steering
+          ? await steering.read<T>(binding.provider, state?.steeringSequence ?? 0, active)
+          : undefined;
+        if (restore && !steer) {
+          preparedInput = messages;
+          return messages;
         }
 
+        if (steer) messages = [...messages, steer.message];
         const saved = await this.protectContext(messages, authority.runId, userId, binding, signal);
+        if (steer) signal.throwIfAborted();
         await this.repository.save({
           ...state, version: 1, runId: authority.runId, revision: state?.revision ?? 0,
           rounds: toolRoundBudget.consumed, compactions: state?.compactions ?? 0,
           binding, externalProviderBinding: binding, canonicalProviderInput: true, workingContext: saved.protectedInput,
           inputBoundary, checkpointId: checkpoint?.id,
+          ...(steer && { steeringSequence: steer.sequence }),
         }, authority, saved.stored);
+        if (steer) await steer.acknowledge();
         preparedInput = messages;
         return messages;
       },
@@ -164,7 +220,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           throw new RunRecoveryRequiredError();
         }
       },
-      prepareRequest: async <T>(binding: RunExecutionBinding, input: readonly T[], adapter?: import('../../../domain/ports/ai/llm/RunContextAdapter.js').RunContextAdapter<T>) => {
+      prepareRequest: async <T>(binding: RunExecutionBinding, input: readonly T[], adapter?: RunContextAdapter<T>) => {
         // Local providers and SQLite can complete whole rounds in microtasks. Let lease
         // heartbeats and cancellation run before starting another model request.
         await yieldToEventLoop(undefined, { signal });
@@ -183,24 +239,40 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         if (!state.canonicalProviderInput) assertMatchingBinding(state.binding, binding);
 
         let candidate = input;
+        const shouldRestore = () => {
+          const sameBoundary = canonicalBoundary
+            ? state.inputBoundary?.checkpointId === canonicalBoundary.checkpointId
+            && state.inputBoundary.fingerprint === canonicalBoundary.fingerprint
+            : !state.inputBoundary && state.checkpointId === active?.id;
+
+          if (firstRequest && state.inputBoundary && !canonicalBoundary && !active) throw new RunRecoveryRequiredError();
+          return firstRequest && !state.canonicalProviderInput && sameBoundary;
+        };
         const canonicalBoundary = firstRequest ? inputBoundary : undefined;
-        const sameBoundary = canonicalBoundary
-          ? state.inputBoundary?.checkpointId === canonicalBoundary.checkpointId
-          && state.inputBoundary.fingerprint === canonicalBoundary.fingerprint
-          : !state.inputBoundary && state.checkpointId === active?.id;
-
-        if (firstRequest && state.inputBoundary && !canonicalBoundary && !active) throw new RunRecoveryRequiredError();
-
-        if (firstRequest && state.workingContext && !state.canonicalProviderInput && sameBoundary) {
+        if (shouldRestore() && state.workingContext) {
           candidate = await this.restoreContext<T>(state.workingContext, authority.runId, userId, binding);
         }
+
+        // Built-ins have a known wire format. External adapters must encode opaque
+        // native inputs themselves after their canonical prepareExternalTurn.
+        const readSteering = async () => {
+          return steering && (!binding.provider.startsWith('external:') || adapter?.steeringUserMessage)
+            ? await steering.read<T>(binding.provider, state.steeringSequence ?? 0, active,
+              adapter?.steeringUserMessage?.bind(adapter))
+            : undefined;
+        };
+        const steer = await readSteering();
+        // Never commit a new delivery cursor in the pre-compaction recovery
+        // snapshot. A retry must read the same batch if preparation fails.
+        const needsInitial = (!state.workingContext && !state.binding) || state.canonicalProviderInput;
+        if (steer && !needsInitial) candidate = [...candidate, steer.message];
 
         const projected = await resultBudget.prepare(candidate, [...retainedResults.values()],
           settings.context ?? { mode: 'disabled' }, adapter, signal);
         candidate = projected.items;
 
         let initialItems: RunApprovalJsonValue[] | undefined;
-        if ((!state.workingContext && !state.binding) || state.canonicalProviderInput) {
+        const persistInitial = async () => {
           // Even the first compaction can fail transiently. Preserve its exact input
           // before contacting the provider so an authorized resume has a checkpoint.
           const initial = await this.protectContext(candidate, authority.runId, userId, binding, signal);
@@ -218,7 +290,9 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             rounds: toolRoundBudget.consumed,
           }, authority, initial.stored));
           if (this.repository.confirmUnchanged) initialItems = structuredClone(initial.stored);
-        }
+          if (steer) candidate = [...candidate, steer.message];
+        };
+        if (needsInitial) await persistInitial();
 
         const mediaPrepared = mediaContext && adapter ? await mediaContext.prepare(candidate, adapter, {
           protect: template => this.protector.protect({
@@ -233,7 +307,8 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
         candidate = mediaPrepared?.items ?? candidate;
 
         // Reopening or retiring media changes the request after tool-result budgeting.
-        const measuredInputTokens = projected.inputTokens !== undefined && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
+        const measuredInputTokens = projected.inputTokens !== undefined && !(steer && needsInitial)
+          && (!mediaPrepared || isDeepStrictEqual(candidate, projected.items))
           ? projected.inputTokens : undefined;
         const context = settings.context ?? { mode: 'disabled' as const };
         const startedAt = performance.now();
@@ -245,6 +320,7 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
 
         const next = {
           ...state,
+          ...(steer && { steeringSequence: steer.sequence }),
           binding,
           externalProviderBinding: externalProviderBinding ?? state.externalProviderBinding,
           checkpointId: active?.id,
@@ -254,15 +330,22 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
           contextCountingSkips: (state.contextCountingSkips ?? 0) + Number(prepared.countingSkipped !== undefined),
           appliedMediaReads: mediaPrepared?.appliedReads ?? state.appliedMediaReads,
         };
-        if (initialItems && this.repository.confirmUnchanged && isDeepStrictEqual(next, state)
-          && isDeepStrictEqual(prepared.items, initialItems)) {
-          await time('confirmUnchanged', () => this.repository.confirmUnchanged!(authority, state.revision));
-        } else {
-          await time('savePrepared', async () => {
-            const { stored, protectedInput } = await this.protectContext(prepared.items, authority.runId, userId, binding, signal);
-            return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
-          });
-        }
+        const persistPrepared = async () => {
+          if (initialItems && this.repository.confirmUnchanged && isDeepStrictEqual(next, state)
+            && isDeepStrictEqual(prepared.items, initialItems)) {
+            await time('confirmUnchanged', () => this.repository.confirmUnchanged!(authority, state.revision));
+          } else {
+            await time('savePrepared', async () => {
+              const { stored, protectedInput } = await this.protectContext(prepared.items, authority.runId, userId, binding, signal);
+              if (steer) signal.throwIfAborted();
+              return this.repository.save({ ...next, workingContext: protectedInput }, authority, stored);
+            });
+          }
+          if (steer) await steer.acknowledge();
+          if (compacting || prepared.compacted) await notify(prepared.compacted ? 'compacted' : 'skipped');
+        };
+        await persistPrepared();
+        await reportBudget(prepared, adapter);
         recordTelemetry(() => this.recordContextMetrics(binding.provider, prepared, toolRoundBudget.consumed - state.rounds, elapsed));
 
         firstRequest = false;
@@ -293,6 +376,8 @@ export class RunExecutionSessionFactoryImpl implements RunExecutionSessionFactor
             compactions: latest.compactions + Number(reduced.compacted),
             contextCountingSkips: (latest.contextCountingSkips ?? 0) + Number(reduced.countingSkipped !== undefined),
           }, authority, saved.stored);
+          if (compacting || reduced.compacted) await notify(reduced.compacted ? 'compacted' : 'skipped');
+          await reportBudget(reduced, adapter);
           recordTelemetry(() => this.recordContextMetrics(binding.provider, reduced, 0, recoveryElapsed));
           preparedInput = reduced.items;
 

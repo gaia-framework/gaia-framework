@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import { SubagentAppService } from './SubagentAppService.js';
 import { SubagentActivityReader } from './SubagentActivityReader.js';
+import { subagentSummary } from './SubagentPreview.js';
 import { SubagentProgressService } from './SubagentProgressService.js';
 import { KnexSubagentRepository } from '../../../infrastructure/persistence/repositories/subagents/KnexSubagentRepository.js';
 import { RunRepositoryImpl } from '../../../infrastructure/persistence/repositories/runs/RunRepositoryImpl.js';
@@ -109,7 +110,7 @@ describe('Retained worker presentation', () => {
       assert.equal(view.rootRunId, 'origin-parent');
       assert.equal(view.currentRunId, 'active-child');
       assert.equal(view.latestRunId, 'queued-child');
-      assert.equal(view.latestUpdate, f.report.message.slice(0, 240));
+      assert.equal(view.latestUpdate, f.report.message.slice(0, 237) + '...');
       assert.equal(view.lastActivityAt, reportAt);
     }
 
@@ -128,6 +129,21 @@ describe('Retained worker presentation', () => {
     assert.equal(worker.parentRunId, 'origin-parent');
   });
 
+  it('separates a short heading from its explanation when flattening a specialist update', () => {
+    assert.equal(subagentSummary('39\n\n12 + 27 = 39'), '39 · 12 + 27 = 39');
+    assert.equal(subagentSummary('Total:\r\n39'), 'Total: 39');
+  });
+
+  it('marks shortened assignment previews without splitting an emoji', async () => {
+    const f = fixture();
+    const active = f.admission('active-child', 2, currentConfiguration, 'running');
+    active.content = [{ type: 'text', text: 'a'.repeat(236) + '📷 review' }];
+    f.workers.getAdmission.resolves(active);
+
+    const detail = await f.service.get('owner', 'worker');
+    assert.equal(detail.task, 'a'.repeat(236) + '...');
+  });
+
   it('publishes current assignment metadata and the latest report to the active parent event stream', async () => {
     const f = fixture();
 
@@ -138,7 +154,7 @@ describe('Retained worker presentation', () => {
     assert.equal(event.payload.subagent.model, currentConfiguration.model);
     assert.equal(event.payload.subagent.instructions, currentConfiguration.instructions);
     assert.equal(event.payload.subagent.parentRunId, 'origin-parent');
-    assert.equal(event.payload.subagent.latestUpdate, f.report.message.slice(0, 240));
+    assert.equal(event.payload.subagent.latestUpdate, f.report.message.slice(0, 237) + '...');
     assert.equal('reports' in event.payload.subagent, false);
     sinon.assert.calledOnceWithExactly(f.bus.publish, event);
   });

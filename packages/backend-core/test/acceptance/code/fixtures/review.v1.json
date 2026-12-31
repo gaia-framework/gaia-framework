@@ -1,0 +1,24 @@
+{
+  "id": "d742c84a-08d8-4a9d-b47a-677346936a65",
+  "title": "Fix the timezone test",
+  "repository": "Calendar",
+  "branch": "develop",
+  "host": "Local Docker",
+  "state": "review",
+  "model": "openai/gpt-6-luna",
+  "version": 4,
+  "updatedAt": "2026-12-23T19:04:03.810Z",
+  "review": {
+    "base": "70aa91f057a55ce03d3ac89f9a9e1d7f1dae74c3",
+    "revision": "8d1fa762cf9ddc3782d739352cd209d9ed999650f1deea716d6aaf03577f7474",
+    "diff": "diff --git a/calendar.js b/calendar.js\nindex 609111f..ba321a9 100644\n--- a/calendar.js\n+++ b/calendar.js\n@@ -1 +1 @@\n-exports.day = iso => iso.slice(0, 10);\n+exports.day = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));",
+    "truncated": false,
+    "checks": [
+      {
+        "name": "New York calendar days",
+        "status": "passed",
+        "output": "✔ New York calendar days across daylight saving (11.154818ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 63.739089\nCHECK=passed"
+      }
+    ]
+  }
+}

@@ -4,6 +4,8 @@ import { interactiveFunction, offersInteractiveAnswers } from '../utils/toolPres
 import { useServices } from './useServices';
 import { useAssistant } from './useAssistant';
 import { useInteractivePreference } from './useInteractivePreference';
+import { useCodeAccess } from '../pages/Code/access/useCodeCapabilities';
+import { taskToolsForPolicy } from '../utils/codeChatTools';
 import { useSettings } from './useSettings';
 
 export function useRunToolNames(supportsInteractive: boolean, requestScope?: string) {
@@ -11,6 +13,10 @@ export function useRunToolNames(supportsInteractive: boolean, requestScope?: str
   const { settings } = useSettings();
   const { toolService } = useServices();
   const { scope, mode } = useInteractivePreference();
+  const requestedPolicy = scope && settings.codeChat?.scope === scope && !activeAssistantId && !currentAssistant
+    ? settings.codeChat.policy : undefined;
+  const { caps } = useCodeAccess(!!requestedPolicy);
+  const taskTools = !!requestedPolicy && caps?.chatTasks && caps.chatTaskPolicy === requestedPolicy;
   const eligible = supportsInteractive && !activeAssistantId && !currentAssistant && mode !== 'off';
   const discovery = useMemo(() => eligible && scope ? { toolService, scope } : undefined, [eligible, scope, toolService]);
   const [verified, setVerified] = useState<typeof discovery>();
@@ -34,8 +40,11 @@ export function useRunToolNames(supportsInteractive: boolean, requestScope?: str
   const allow = available && (mode === 'automatic' || requested);
   const runToolNames = useMemo(() => {
     const names = resolveRunToolNames(currentAssistant, settings.enabledTools, activeAssistantId);
+    if (taskTools && names && requestedPolicy) {
+      for (const name of taskToolsForPolicy(requestedPolicy)) if (!names.includes(name)) names.push(name);
+    }
     return allow && names ? [...names, interactiveFunction] : names;
-  }, [activeAssistantId, currentAssistant, settings.enabledTools, allow]);
+  }, [activeAssistantId, currentAssistant, settings.enabledTools, allow, taskTools, requestedPolicy]);
 
   return { runToolNames, onRequestScope, requested };
 }

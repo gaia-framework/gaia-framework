@@ -63,8 +63,16 @@ export class SubagentTool extends BaseTool {
           description: 'Required short single-line name, 1–80 characters. Retained across assignments.'
         },
         task: { type: 'string' },
-        assistantId: { type: 'string' },
-      }, ['name', 'task'], async (args, context) => this.service.spawn(context.userId, context.runId!, SpawnSubagentRequestSchema.parse(args), this.key(context))),
+        assistantId: { type: 'string', description: 'Optional saved Assistant UUID. Omit when assigning an independent worker.' },
+      }, ['name', 'task'], async (args, context) => {
+        // Some function-call adapters materialize an absent optional string
+        // as "" or null. Keep nonempty values subject to normal UUID validation.
+        if (args && typeof args === 'object' && 'assistantId' in args &&
+          (args.assistantId === '' || args.assistantId === null)) {
+          args = { ...args, assistantId: undefined };
+        }
+        return this.service.spawn(context.userId, context.runId!, SpawnSubagentRequestSchema.parse(args), this.key(context));
+      }),
       this.function('subagent_message', `Queue a follow-up assignment for a worker. It runs after prior work for that worker, not after other workers. ${this.prompts.parentCoordination}`, {
         subagentId: { type: 'string' }, task: { type: 'string' },
       }, ['subagentId', 'task'], async (args, context) => {

@@ -103,6 +103,7 @@ updates:
       - /docker
       - /apps/backend
       - /apps/frontend
+      - /apps/code-frontend
       - /apps/admin-frontend
       - /apps/workspace-executor/docker
       - /apps/workspace-executor/docker/gui

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "GAIA Code · Share this tab",
+  "version": "0.3.0",
+  "minimum_chrome_version": "116",
+  "description": "Share selected tabs from one site with GAIA Code, even in the background. Click again on a shared tab to stop.",
+  "permissions": [
+    "activeTab",
+    "tabCapture",
+    "tabGroups",
+    "offscreen",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "share.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Share this tab with GAIA Code"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      }
+    }
+  }
+}

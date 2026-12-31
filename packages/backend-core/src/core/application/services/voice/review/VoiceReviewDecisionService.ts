@@ -818,9 +818,13 @@ export class VoiceReviewDecisionService {
 
     await measureLatency(this.logger, 'dependency.repository.updateDelegation', {}, () => this.repository.updateDelegation(session.identity, record));
 
-    // A managed WebRTC call can acknowledge commentary without speaking it.
-    // Read back only the reviewed answer, never the caller's original text.
-    const readBack = preparedMemoryReply || session.identity.clientTransport === 'webrtc';
+    // WebRTC and GPT Live 1.2 over WebSocket can accept commentary
+    // without speaking it. Use the verified readback for the reviewed
+    // answer only. The caller's original text stays in context.
+    const readBack = preparedMemoryReply
+      || session.identity.clientTransport === 'webrtc'
+      || saved.modelId === 'openai:gpt-live-1.2';
+
     session.context(readBack ? 'reply' : 'commentary', reply, null, record.delivery.commandId);
 
     return true;

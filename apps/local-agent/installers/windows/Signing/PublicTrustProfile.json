@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "accountName": {
+      "type": "string"
+    },
+    "profileName": {
+      "type": "string"
+    },
+    "identityValidationId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.CodeSigning/codeSigningAccounts/certificateProfiles",
+      "apiVersion": "2025-10-13",
+      "name": "[format('{0}/{1}', parameters('accountName'), parameters('profileName'))]",
+      "properties": {
+        "profileType": "PublicTrust",
+        "identityValidationId": "[parameters('identityValidationId')]",
+        "includeStreetAddress": false,
+        "includePostalCode": false
+      }
+    }
+  ]
+}

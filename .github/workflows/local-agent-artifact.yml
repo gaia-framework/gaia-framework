@@ -11,8 +11,9 @@ on:
     branches:
       - main
       - develop
+      - 'feature/**'
     # GitHub applies these paths to branch pushes. Tag builds stay eligible.
-    paths:
+    paths: &affected
       - 'apps/local-agent/**'
       - 'packages/action-executor-core/**'
       - 'packages/connected-device-protocol/**'
@@ -26,12 +27,15 @@ on:
       - 'package.json'
       - 'tsconfig.json'
       - 'yarn.lock'
+  pull_request:
+    branches: [develop, main, 'release/**', 'hotfix/**']
+    paths: *affected
 
 jobs:
   build-local-agent-win-x64:
     if: >-
       !github.event.deleted &&
-      (github.ref_type == 'branch' ||
+      (github.event_name == 'pull_request' || github.ref_type == 'branch' ||
        (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
         github.repository == 'gaia-framework/gaia-framework' && !github.event.repository.fork &&
         vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'))
@@ -88,7 +92,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME
-          if (-not $version -or $version -eq "main" -or $version -eq "develop") {
+          if ($env:GITHUB_REF_TYPE -ne "tag") {
             $version = $env:GITHUB_SHA
           }
           $version = $version -replace '[\\/:*?"<>|]', '-'

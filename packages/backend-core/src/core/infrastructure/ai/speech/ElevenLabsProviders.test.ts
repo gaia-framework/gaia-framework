@@ -109,6 +109,20 @@ describe('ElevenLabs speech requests after deferred SDK loading', () => {
     sinon.assert.calledOnce(search);
   });
 
+  it('shares concurrent discovery, releases failures and limits retries to voice reads', async () => {
+    const { config, logger, search } = fixture();
+    const provider = new ElevenLabsTextToSpeechProvider(logger, config);
+    search.onFirstCall().rejects(Object.assign(new Error('private response'), { statusCode: 503 }));
+    search.onSecondCall().resolves({ voices: [{ voiceId: 'sample', name: 'Sample' }] });
+    const requests = await Promise.all([provider.listVoices(), provider.listVoices()]);
+    sinon.assert.calledOnce(search);
+    assert.equal(search.firstCall.args[1].maxRetries, 1);
+    assert.ok(requests.every((list) => list.voices.length === 0));
+    sinon.assert.calledOnceWithExactly(logger.error, 'Error listing ElevenLabs voices (HTTP 503).');
+    assert.equal((await provider.listVoices()).voices[0].id, 'sample');
+    sinon.assert.calledTwice(search);
+  });
+
   it('preserves TTS subscription checks, conversion arguments, signal and zero retries', async () => {
     const { config, logger, subscription, synthesis, load } = fixture();
     const provider = new ElevenLabsTextToSpeechProvider(logger, config);

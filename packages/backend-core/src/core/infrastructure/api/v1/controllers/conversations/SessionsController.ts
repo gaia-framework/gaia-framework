@@ -87,7 +87,8 @@ export class SessionsController {
       res.json({
         type: "bearer",
         access_token: token.token,
-        expires_in: 600
+        expires_in: 600,
+        socket_renewal: true
       });
       this.loggerService.info('Local agent session verification accepted');
     } catch (error: any) {

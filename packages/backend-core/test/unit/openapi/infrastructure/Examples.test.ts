@@ -1,3 +1,5 @@
+import { createCodeWorkerHttpDocument } from '../../../../src/infrastructure/code/openapi/CodeWorker.openapi.js';
+import { createCodeTasksHttpDocument } from '../../../../src/infrastructure/code/openapi/CodeTasks.openapi.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +25,8 @@ import { createColdRecoveryBlobHttpDocument } from '../../../../src/modules/work
 type JsonObject = Record<string, unknown>;
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const documents = [
+  { name: 'code-worker', create: () => createCodeWorkerHttpDocument('test') },
+  { name: 'code-tasks', create: () => createCodeTasksHttpDocument('test') },
   { name: 'openapi', create: () => createGaiaOpenApiDocument() },
   { name: 'browser-startup', create: () => createBrowserStartupHttpDocument() },
   { name: 'cold-recovery-authority', create: () => createColdRecoveryIssuerHttpDocument() },

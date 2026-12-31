@@ -1,3 +1,4 @@
+import {env as codeEnvironment} from '../../config/env';
 import { hasViewableWebSources } from '../../utils/messageWebSources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -42,6 +43,7 @@ import { applyAcknowledgedToolApproval, getApprovalToolInvocationIds, mergeToolI
 
 const inflightConversationMessageLoads = new Map<string, Promise<ChatMessage[]>>();
 const CHAT_MESSAGE_DEBUG_PREFIX = '[ChatMessages]';
+const ChatCode = React.lazy(() => import('../Code/conversation/ChatCode'));
 const CHAT_MESSAGE_DEBUG_ENABLED = import.meta.env.VITE_DEBUG_CHAT_MESSAGES === 'true';
 const CHAT_MESSAGE_DEBUG_MESSAGE_LIMIT = 12;
 
@@ -1551,6 +1553,11 @@ const Chat: React.FC<{ search?: string; onExitSource?: () => void }> = ({ search
         </div>
 
         <InputArea routeConversationId={conversationId ?? null} onMessageAccepted={followAcceptedMessage}
+          aboveInput={codeEnvironment.CODE_PREVIEW && (activeConversationId || showWelcome) && !sourceId && !current?.projectId && !current?.assistantId && !historyBlocked && (
+            <React.Suspense fallback={null}>
+              <ChatCode key={activeConversationId ?? 'new'} origin={activeConversationId ?? ''} messages={activeMessages} activeRunId={activePendingRun?.runId} />
+            </React.Suspense>
+          )}
           onVoiceCallRequest={voice?.requestCall} voiceCallActive={voice?.active}
           desktopActions={activeConversationId && <ChatWorkspaceDesktop key={activeConversationId} conversationId={activeConversationId}
             messages={activeMessages} runs={conversationRuns} mount={desktopMount} />} />

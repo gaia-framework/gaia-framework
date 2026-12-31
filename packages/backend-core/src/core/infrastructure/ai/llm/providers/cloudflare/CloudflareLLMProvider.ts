@@ -17,6 +17,17 @@ import { LoggerService } from "../../../../../../index.js";
 import { ConfigService } from "@gaia-framework/config";
 import { createAIExecutionFailure } from "../../../../../domain/errors/AIExecutionFailure.js";
 
+function codeReplyOptions(options: LLMResponseOptions): LLMResponseOptions {
+  if (options.model !== 'cloudflare/@cf/openai/gpt-oss-20b' ||
+      !options.tools?.some(tool => tool.name === 'code_workspace')) return options;
+
+  // Workers AI can return only reasoning after a successful report. Ask for
+  // visible text up front so an empty completion still fails validation.
+  const instruction = 'After the report tool succeeds, send a nonempty final assistant message with the exact reported answer. ' +
+    'If the user has given newer instructions, follow those before finishing.';
+  return { ...options, instructions: [options.instructions, instruction].filter(Boolean).join('\n\n') };
+}
+
 @injectable()
 export class CloudflareLLMProvider extends BaseLLMProvider {
   readonly id: string = 'cloudflare';
@@ -49,7 +60,7 @@ export class CloudflareLLMProvider extends BaseLLMProvider {
       const modelInfo = (await this.getModels()).find(info => info.id === model);
       if (modelInfo?.supportsTools && options.runId && (options.tools?.length || options.approvalResumeCheckpoint)) {
         const account = encodeURIComponent(this.configService.getString('ai.llm.providers.cloudflare.accountId'));
-        return executeCompatibleToolChat(options, modelInfo, mappedMessages, this.chat,
+        return executeCompatibleToolChat(codeReplyOptions(options), modelInfo, mappedMessages, this.chat,
           'https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/v1/chat/completions',
           this.configService.getString('ai.llm.providers.cloudflare.aiToken'));
       }

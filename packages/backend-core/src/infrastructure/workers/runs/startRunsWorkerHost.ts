@@ -15,6 +15,7 @@ import { initializeRunWorkerRuntime } from "../../bootstrap/bootstrapGaiaBackend
 import { WorkerHostHandle } from "../../../shared/runtime/workers/WorkerHostHandle.js";
 import { getBullmqWorkerRuntimeOptions } from "../../../shared/runtime/workers/getBullmqWorkerRuntimeOptions.js";
 import { getActiveContainer } from "../../runtime/runtimeContext.js";
+import { RunSteeringSource } from "../../../core/domain/services/runs/RunSteering.js";
 import type { RedisClientManager } from '../../../shared/cache/redis/RedisClientManager.js';
 
 export async function startRunsWorkerHost(options?: {
@@ -37,6 +38,10 @@ export async function startRunsWorkerHost(options?: {
 
     return null;
   }
+
+  const unregisterSteering = process.env.GAIA_CODE_WORKER_PORT && process.env.GAIA_DEPLOYMENT_MODE === 'distributed'
+    ? container.get(RunSteeringSource).register((await import('../../code/CodeWorker.js')).codeWorkerSteering())
+    : undefined;
 
   const redisClient = createRedisClient(
     runtimeOptions.redisUrl,
@@ -130,6 +135,7 @@ export async function startRunsWorkerHost(options?: {
       }
 
       await Promise.all(workerInstances.map((worker) => worker?.close?.()));
+      unregisterSteering?.();
     },
   };
 }

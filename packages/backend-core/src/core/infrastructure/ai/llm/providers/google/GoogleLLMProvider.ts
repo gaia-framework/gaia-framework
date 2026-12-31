@@ -363,6 +363,7 @@ export class GoogleLLMProvider extends BaseLLMProvider {
       googleContextCodec,
       {
         mediaRetrievalAvailable: this.googleService.canRetrieveContextMedia(options.model, tools),
+        countAccuracy: 'measured',
         countTokens: (items, signal) => this.googleService.countTokens(items, options.model, signal, { instructions, tools }),
         maxSummaryOutputTokens: contextSummaryOutputCap(profile.info.maxOutputTokens, maxTokens, context),
         countSummaryTokens: (history, signal) => this.googleService.countTokens(summaryInput(history), options.model, signal, {

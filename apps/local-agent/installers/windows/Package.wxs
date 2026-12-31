@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="GAIA Local Agent Preview" Manufacturer="GAIA Framework" Version="$(var.ProductVersion)"
+           UpgradeCode="0A1FC476-7F8B-42B8-92EF-B30A6B041699" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A later version of GAIA Local Agent Preview is installed." />
+    <Launch Condition="Installed OR NOT RollbackDisabled" Message="Windows Installer rollback must be enabled for this preview."/>
+    <CustomAction Id="CheckAgent" FileRef="TrayExe" ExeCommand="--health-test $(var.ProductVersion)" Execute="deferred" Impersonate="yes" Return="check"/>
+    <CustomAction Id="RemoveTrayLogin" FileRef="TrayExe" ExeCommand="--remove-login" Execute="deferred" Impersonate="yes" Return="ignore"/>
+    <InstallExecuteSequence>
+      <Custom Action="RemoveTrayLogin" Before="RemoveFiles" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'/>
+      <Custom Action="CheckAgent" After="InstallFiles" Condition="NOT REMOVE AND NOT Installed"/>
+    </InstallExecuteSequence>
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+
+        <Directory Id="INSTALLFOLDER" Name="GAIA Local Agent Preview">
+          <Component Id="Agent" Guid="C50E3C13-D4B3-4C89-BD3F-5475F081886F">
+            <File Id="AgentExe" Source="$(var.AgentDirectory)\gaia-local-agent.exe"/>
+            <File Id="TrayExe" Source="$(var.TrayDirectory)\Gaia.Agent.Tray.exe"/>
+            <RegistryValue Root="HKCU" Key="Software\GAIA\LocalAgentPreview" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes"/>
+
+            <RemoveFolder Id="RemoveInstall" On="uninstall"/>
+          </Component>
+        </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Shortcut" Guid="1003F0E1-D13C-45F2-90E7-0E4064512D53">
+        <Shortcut Id="StartTray" Name="GAIA Local Agent Preview" Target="[INSTALLFOLDER]Gaia.Agent.Tray.exe" WorkingDirectory="INSTALLFOLDER"/>
+        <RegistryValue Root="HKCU" Key="Software\GAIA\LocalAgentPreview" Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </StandardDirectory>
+    <Feature Id="LocalAgent" Title="GAIA Local Agent">
+      <ComponentRef Id="Agent"/>
+      <ComponentRef Id="Shortcut"/>
+    </Feature>
+  </Package>
+</Wix>

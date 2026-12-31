@@ -2197,6 +2197,36 @@ describe("NativeRunEngine", () => {
     return { ...fixture, approvals, coordinator };
   }
 
+  for (const provider of ['openai_responses', SUBAGENT_COMPLETION_PROVIDER]) {
+    it(`requires an explicit board review when resuming a rejected team answer via ${provider}`, async () => {
+      const { input, approvals, coordinator, createSession } = teamFixture();
+      const continuation = provider === SUBAGENT_COMPLETION_PROVIDER
+        ? encodeSubagentCompletion({ role: 'assistant', content: [{ type: 'text', text: 'Proposed answer' }] })
+        : [{ role: 'assistant', content: 'Prior provider turn' }];
+      approvals.getActiveCheckpointForRun.resolves({
+        id: 'review',
+        kind: 'subagent_join',
+        provider,
+        toolCalls: [],
+        continuationDelta: encodeSubagentJoinObservation({ continuation, observation: 'Review A', childRunIds: [] }),
+      } as never);
+      createSession.resolves({
+        authority: { runId: input.runId, ownerId: 'worker' },
+        toolRoundBudget: new ToolRoundBudget(null),
+        setInputBoundary: sinon.stub(),
+      });
+      coordinator.beginParentFinalization.resolves({ kind: 'sealed' });
+      coordinator.getJoinObservation.resolves('Prior assignment');
+
+      await engine.startRun(input);
+
+      const request = chatService.executeEvents.firstCall.args[0];
+      expect(request.instructions).to.include('team_read').and.include('team_decide');
+      expect(JSON.stringify([request.messages, request.instructions])).to.include('Review A');
+      sinon.assert.calledOnceWithExactly(coordinator.acknowledgeJoinResults, input.runId, input.userId, []);
+    });
+  }
+
   it('records a decision-only continuation with no child or invented tool result and leaves the parent active', async () => {
     const { run, input, approvals, coordinator } = teamFixture();
     const authority = { runId: run.id, ownerId: 'worker' };

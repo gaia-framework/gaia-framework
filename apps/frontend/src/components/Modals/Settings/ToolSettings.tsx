@@ -62,7 +62,7 @@ const ToolSettings: React.FC = () => {
       try {
         const catalog = await toolService.listTools();
         if (!active) return;
-        const tools = regularTools(catalog);
+        const tools = regularTools(catalog).filter(tool => tool.id !== 'gaiaCodeChat');
         setTools(tools);
         setOfferedScope(offersInteractiveAnswers(catalog) ? scope : undefined);
 

@@ -6,6 +6,12 @@ coordination. It is distinct from the isolated, backend-provisioned Workspace Ex
 
 ## Public entrypoints
 
+For GAIA Code hosts, `configureCode` manages an individual repository.
+`configureCodeFolder` previews eligible checkouts by default. Show the
+preview, pass its `previewHash` as `expectedPreview` with `apply: true`
+after approval and set `revoke: true` for a folder-specific removal.
+See the [folder grant guide](../../apps/local-agent/docs/code-folders.md).
+
 | Export | Purpose |
 | --- | --- |
 | Package root | Runtime startup/session verification, action registration, device events, command journals, artifact delivery, MQTT/WebSocket transports and media coordination. |

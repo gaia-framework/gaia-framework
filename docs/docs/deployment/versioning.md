@@ -54,7 +54,7 @@ same digests under `docker.io/gaiaframework`.
 
 | Group | Image names |
 | --- | --- |
-| Platform | `base`, `backend`, `voice-media`, `frontend`, `admin-frontend`, `gaia-workspace-executor`, `gaia-workspace-executor-gui` |
+| Platform | `base`, `backend`, `voice-media`, `frontend`, `code-frontend`, `admin-frontend`, `gaia-workspace-executor`, `gaia-workspace-executor-gui` |
 | Execution runtimes | `node-runtime`, `python-runtime`, `ubuntu-runtime`, `jupyter-runtime`, `dotnet-runtime` |
 
 Each release builds `linux/amd64` and `linux/arm64` on native runners.
@@ -83,7 +83,9 @@ Forks and ordinary CI build without either registry's publishing credentials.
 1. Set the repository variable `DOCKERHUB_USERNAME` to the login that can
    push to `docker.io/gaiaframework`. Add the corresponding write token as
    the Actions secret `DOCKERHUB_TOKEN`.
-2. Set up the Docker Hub repositories with public pull access. GHCR uses
+2. Set up the Docker Hub repositories with public pull access. Before the
+   first release of a new image such as `gaiaframework/code-frontend`,
+   confirm that the publishing account can push to its repository. GHCR uses
    the publishing job's `GITHUB_TOKEN` with `packages: write`. Verify each
    package is linked to the Framework repository and make it public when
    ready for anonymous pulls.
@@ -99,7 +101,7 @@ gh workflow run release.yml --repo gaia-framework/gaia-framework --ref main -f c
 ```
 
 The workflow checks that the tag resolves to the dispatch commit and that the
-GitHub Release is published and stable. It builds and tests the twelve images,
+GitHub Release is published and stable. It builds and tests the thirteen images,
 publishes their version and source tags, verifies both registries, advances
 `latest`, and attaches `containers.json` to the release. This dispatch only
 publishes container images. A private source repository requires the manual
