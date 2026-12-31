@@ -1382,7 +1382,7 @@ export class RunAppServiceImpl implements RunAppService {
   async resumeVoiceTask(runId: string, userId: string): Promise<void> {
     const run = await this.runRepository.getById(runId);
 
-    if (!run || run.userId !== userId || run.status !== 'running'
+    if (run?.status !== 'running' || run.userId !== userId
       || (run.statusDetail !== 'waiting_for_voice_context' && run.statusDetail !== 'waiting_for_approval'))
       return;
 

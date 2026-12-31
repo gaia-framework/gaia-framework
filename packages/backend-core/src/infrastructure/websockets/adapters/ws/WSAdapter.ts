@@ -485,7 +485,7 @@ export class WSAdapter implements WebSocketAdapter {
               }
             }
           }
-          this.bindAuthenticatedSocket(ws, customSocket, ready, closeSocket, undefined, gui, publishers);
+          this.bindAuthenticatedSocket(ws, customSocket, ready, closeSocket, { gui, publishers });
         } catch { gui?.seal(); closeSocket(1008, 'GUI runner context is unavailable'); }
 
         return;
@@ -614,15 +614,15 @@ export class WSAdapter implements WebSocketAdapter {
           customSocket,
           Promise.resolve(callback(customSocket)),
           closeSocket,
-          authorization,
-          undefined,
-          undefined,
-          route === 'local-agent' ? async token => {
-            await customSocket.assertAuthorized!();
-            const next = await this.authenticateLocalAgentWebSocket(req, undefined, sessionId, token);
-            if (next.userId !== userId) throw new Error('Local agent authority changed');
-            localBearer = token;
-          } : undefined,
+          {
+            authorization,
+            renewLocalAgent: route === 'local-agent' ? async token => {
+              await customSocket.assertAuthorized!();
+              const next = await this.authenticateLocalAgentWebSocket(req, undefined, sessionId, token);
+              if (next.userId !== userId) throw new Error('Local agent authority changed');
+              localBearer = token;
+            } : undefined,
+          },
         );
       } catch (error: any) {
         if (route === 'realtime' || route === 'realtime/translations') {
@@ -759,11 +759,14 @@ export class WSAdapter implements WebSocketAdapter {
     socket: SocketWrapper,
     connectionReady: Promise<void>,
     closeSocket: (code?: number, reason?: string) => void,
-    authorization?: WebSocketConnectionAuthorization,
-    gui?: WorkspaceGuiSocketAuthorization,
-    publishers?: ReadonlyMap<number, DesktopVideoPublisher>,
-    renewLocalAgent?: (token: string) => Promise<void>,
+    options: {
+      authorization?: WebSocketConnectionAuthorization;
+      gui?: WorkspaceGuiSocketAuthorization;
+      publishers?: ReadonlyMap<number, DesktopVideoPublisher>;
+      renewLocalAgent?: (token: string) => Promise<void>;
+    } = {},
   ): void {
+    const { authorization, gui, publishers, renewLocalAgent } = options;
     let messageQueue = Promise.resolve();
     let expectedPair: WorkspaceWheelReplyPair | undefined;
     let precedingWheel: WorkspaceWheelReplyPair | undefined;
