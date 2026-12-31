@@ -882,10 +882,11 @@ To enable personal chat drafts, set `chatDelegation: true` in the owner's
 private configuration and `GAIA_CODE_CHAT_DELEGATION=true` on the owner,
 ordinary API processes and all Runs workers. Configure worker mTLS identity
 and the worker port on those ordinary APIs as well. Restart together.
-Each user must still enable suggestions in chat. Only the authenticated
-actor ID goes to the owner for a draft access check. The user reviews the
-instructions and selects a repository before work starts. Status observation
-tools currently need a combined process.
+Each user must enable suggestions in a personal chat. In the web app this
+choice is scoped to the signed-in account. The worker sends the authenticated
+user ID and conversation ID to the owner to verify access. The draft text
+stays in Assistant. The user reviews the instructions and selects a repository
+before work starts. Status observation tools currently need a combined process.
 
 One machine can host every process. Multiple machines are useful for separating
 queue processing from API traffic. Put workers on a private network with access

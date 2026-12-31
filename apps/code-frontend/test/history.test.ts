@@ -2,7 +2,7 @@ import { emptyChanges, taskStateLabel, taskLabels } from '../src/state/taskStatu
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { repositorySelection, selectionId } from '../src/state/selection.ts';
-import { navigationRows } from '../src/components/navigation/navigationRows.ts';
+import { groupRecentTasks, navigationRows } from '../src/components/navigation/navigationRows.ts';
 import { refreshTaskIndex, updateTaskIndex } from '../src/components/navigation/taskIndex.ts';
 import {
   endOf,
@@ -67,6 +67,30 @@ test('project search and pinning include deep matches while keeping archives ver
   const single = navigationRows(index, organization, 'gaia/0', true);
   assert.deepEqual(single.matches, [rows[0]]);
   assert.equal(single.references.size, 0);
+});
+
+test('delegated tasks only group under a visible parent in unfiltered Recents', () => {
+  const root = {
+    id: 'parent', title: 'Release notes', repository: 'App', branch: 'main', host: 'Managed',
+    state: 'review' as const, model: 'test', version: 2, updatedAt: '2026-01-01T00:00:00Z',
+  };
+  const child = { ...root, id: 'child', parentTaskId: root.id, repository: 'Widget', state: 'running' as const };
+  const blocked = { ...child, id: 'blocked', state: 'blocked' as const };
+  const failed = { ...child, id: 'failed', state: 'failed' as const };
+  const rows = [child, root, blocked, failed];
+  const organization = {
+    version: 1, projects: [{ id: 'docs', name: 'Publishing', pinned: false }],
+    items: [{ sessionId: child.id, projectId: 'docs', pinned: true }],
+  };
+  const full = navigationRows(rows, organization, '', true);
+  assert.deepEqual(groupRecentTasks(full.matches, root.id), [root, blocked, failed]);
+  assert.deepEqual(groupRecentTasks(full.matches, child.id), rows);
+  assert.deepEqual(full.active, [child]);
+  assert.deepEqual(full.pinned, [child]);
+  assert.deepEqual(full.folders.get('docs'), [child]);
+  assert.deepEqual(navigationRows(rows, organization, '#child', true).matches, [child]);
+  const archived = { ...organization, items: [{ sessionId: root.id, pinned: false, archivedVersion: 2 }] };
+  assert.deepEqual(groupRecentTasks(navigationRows(rows, archived, '', true).matches, ''), [child, blocked, failed]);
 });
 
 test('active and attention filters respect search, pinning and the current archive version', () => {

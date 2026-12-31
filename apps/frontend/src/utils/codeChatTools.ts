@@ -25,7 +25,7 @@ export function codeToolLabel(name?: string) {
 }
 
 export function isCodeChatTool(name: string) {
-  return name === 'prepare_code_task' || name === 'gaiaCodeChat' ||
+  return name === 'prepare_code_task' || name === 'gaiaCodeDelegation' || name === 'gaiaCodeChat' ||
     (name !== 'get_code_task_status' && labels.has(name)) ||
     (name.endsWith('_automatic') && mutations.has(name.slice(0, -10)));
 }

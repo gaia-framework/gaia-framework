@@ -114,6 +114,7 @@ export interface Settings {
   ttsModelsByProvider?: Record<string, string>;
   enabledTools?: { [toolName: string]: boolean };
   codeChat?: { scope: string; policy: 'confirm' | 'automatic' };
+  codeSuggestionsFor?: string;
   streamingEnabled?: boolean;
   showIntermediateMessages?: boolean;
   showReasoningText?: boolean;

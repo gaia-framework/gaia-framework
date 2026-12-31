@@ -157,7 +157,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     builder.addTool(
       codeDelegation({
         enabled: () => host.config().chatDelegation === true,
-        authority,
+        authority: (actor, conversation) => host.authorizeDraft(actor, conversation),
       }),
     );
   const registeredStatusTools = host.config().statusTools === true;

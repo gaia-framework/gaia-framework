@@ -4,18 +4,23 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { interactivePreferenceKey } from '../../../hooks/useInteractivePreference';
 import { config } from '../../../config/config';
 import ToolSettings from './ToolSettings';
+import type { Settings } from '../../../types';
 
 const toolService = { listTools: vi.fn() };
 const search = { id: 'search', description: 'Search', provider: 'gaia-framework', functions: [{ name: 'search_docs' }] };
 const preview = { ...search, id: 'interactiveAnswers', functions: [{ name: 'present_ui' }] };
 const auth = { currentUser: { id: 'alice' }, isLoggedIn: true, authResolved: true };
+type Preferences = Pick<Settings, 'enabledTools' | 'codeChat' | 'codeSuggestionsFor'>;
+let initial: Preferences;
+let current: Preferences;
 
 vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => auth }));
 vi.mock('../../../hooks/useTheme', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('../../../hooks/useServices', () => ({ useServices: () => ({ toolService }) }));
 vi.mock('../../../hooks/useSettings', () => ({
   useSettings() {
-    const [settings, setSettings] = useState({ enabledTools: { present_ui: true } });
+    const [settings, setSettings] = useState(initial);
+    current = settings;
     return { settings, setSettings };
   },
 }));
@@ -24,7 +29,30 @@ beforeEach(() => {
   localStorage.clear();
   auth.currentUser.id = 'alice';
   auth.authResolved = true;
+  initial = { enabledTools: { present_ui: true } };
   toolService.listTools.mockReset().mockResolvedValue([search, preview]);
+});
+
+it.each(['alice', 'bob'])('limits bulk changes to ordinary tools and revokes only this account’s Code preferences (%s)', async owner => {
+  const scope = interactivePreferenceKey(owner)!;
+  initial = { codeChat: { scope, policy: 'automatic' }, codeSuggestionsFor: scope, enabledTools: { prepare_code_task: true } };
+  toolService.listTools.mockResolvedValueOnce([
+    search,
+    { ...search, id: 'gaiaCodeDelegation', functions: [{ name: 'prepare_code_task' }] },
+    { ...search, id: 'gaiaCodeChat', functions: [{ name: 'start_code_task_automatic' }] },
+    { ...search, id: 'gaiaCodeStatus', functions: [{ name: 'get_code_task_status' }] },
+  ]);
+  render(<ToolSettings />);
+  await screen.findByText('search_docs');
+  expect(screen.queryByText('prepare_code_task')).toBeNull();
+  expect(screen.queryByText('start_code_task_automatic')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Enable All' }));
+  expect(current.enabledTools).toEqual({ search_docs: true, get_code_task_status: true });
+  expect(current.codeChat).toEqual(initial.codeChat);
+  expect(current.codeSuggestionsFor).toBe(scope);
+  fireEvent.click(screen.getByRole('button', { name: 'Disable All' }));
+  expect(current.codeChat).toEqual(owner === 'alice' ? undefined : initial.codeChat);
+  expect(current.codeSuggestionsFor).toBe(owner === 'alice' ? undefined : scope);
 });
 
 it('keeps the three modes separate from legacy settings and enabling all regular tools', async () => {

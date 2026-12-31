@@ -52,8 +52,8 @@ export function AuthorizeCode({ api }: Readonly<{ api: CodeClient }>) {
           Continue only if you opened <strong className="text-break">{origin}</strong> yourself.
         </p>
         <p>
-          This tab can access approved repositories for up to one hour, including editing and commands where
-          enabled. You can disconnect it under Paired sessions.
+          This tab can access approved repositories, including edits and commands where enabled. Your server
+          sets the time limit and may renew access while you work. Disconnect this tab under Paired sessions.
         </p>
         {status === 'error' && (
           <Alert variant="warning">

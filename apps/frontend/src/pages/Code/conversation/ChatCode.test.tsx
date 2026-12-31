@@ -65,8 +65,11 @@ test('keeps the task mounted while changing preferences and separates the two pe
   const manage = screen.getByLabelText('Manage coding tasks from chat');
   expect(manage).toHaveAccessibleDescription(/You confirm before work/);
   fireEvent.click(screen.getByLabelText('Suggest coding tasks'));
-  expect(fixture.setSettings.mock.calls[0][0](fixture.settings)).toEqual({
-    enabledTools: { search: true, prepare_code_task: true },
+  const codeChat = { scope: 'another scope', policy: 'confirm' };
+  expect(fixture.setSettings.mock.calls[0][0]({ ...fixture.settings, codeChat })).toEqual({
+    enabledTools: { search: true },
+    codeSuggestionsFor: expect.stringContaining('owner'),
+    codeChat,
   });
   expect(manage).not.toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Back to tasks' }));

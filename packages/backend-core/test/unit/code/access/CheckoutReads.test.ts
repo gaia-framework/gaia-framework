@@ -105,9 +105,9 @@ describe('Code checkout read authorization', function () {
   it('describes the opt-in for creating a non-draft pull request', () => {
     const doc = createCodeTasksHttpDocument('test');
     const schema = doc.components?.schemas?.Action;
-    assert.ok(schema && 'properties' in schema);
+    assert.ok(schema && typeof schema === 'object' && 'properties' in schema);
     const option = schema.properties?.standard;
-    assert.ok(option && 'type' in option);
+    assert.ok(option && typeof option === 'object' && 'type' in option);
     assert.equal(option.type, 'boolean');
     assert.equal(option.default, false);
   });
@@ -138,7 +138,9 @@ describe('Code checkout read authorization', function () {
       assert.equal(actual.status, 200, route);
       assert.ok(validate(actual.body), route + ' ' + ajv.errorsText(validate.errors));
       if (route === '/capabilities' || route === '/repositories') {
-        const target = actual.body.targets[0];
+        const body = actual.body;
+        assert.ok(body && typeof body === 'object' && 'targets' in body && Array.isArray(body.targets));
+        const target = body.targets[0];
         assert.equal(Object.hasOwn(target, 'autoApproveTools'), route === '/capabilities');
         const validateTarget = ajv.compile({
           components: doc.components,

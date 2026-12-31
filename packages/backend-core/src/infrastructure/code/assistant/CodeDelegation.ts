@@ -5,7 +5,7 @@ import { digest } from '../../../modules/code/infrastructure/persistence/Journal
 
 type Source = {
   enabled(): boolean;
-  authority(owner: string): Promise<string>;
+  authority(owner: string, conversation: string): Promise<unknown>;
 };
 
 const confirmation =
@@ -23,6 +23,7 @@ export function codeDelegation(source: Source): ToolSpec {
   }
   return {
     id: 'gaiaCodeDelegation',
+    requiresExplicitSelection: true,
     description: 'Prepare a repository task for the user to review in GAIA Assistant.',
     isEnabled: enabled,
     functions: [
@@ -47,6 +48,8 @@ export function codeDelegation(source: Source): ToolSpec {
           requireCode(
             enabled() &&
               !!conversation &&
+              context?.userId === owner &&
+              (!context.conversation || context.conversation.id === conversation) &&
               !context?.workflowOperationId &&
               !context?.subagentCoordination &&
               !context?.contextScope?.projectId &&
@@ -55,7 +58,7 @@ export function codeDelegation(source: Source): ToolSpec {
             403,
           );
           const task = field(args.task, 1500).trim();
-          await source.authority(owner);
+          await source.authority(owner, conversation);
           requireCode(enabled(), 'Chat delegation unavailable', 403);
           const id = digest(
             JSON.stringify([owner, conversation, context?.invocation?.toolInvocationId ?? randomUUID()]),

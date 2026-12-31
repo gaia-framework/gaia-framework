@@ -7,6 +7,13 @@ export function needsAttention(row: CodeSummary) {
   return !!(row.approval || row.question || row.state === 'blocked');
 }
 
+// Group only in unfiltered Recents. An archived parent cannot reveal its active children there.
+export function groupRecentTasks(rows: CodeSummary[], selected: string) {
+  const parents = new Set(rows.filter(row => !row.parentTaskId).map(row => row.id));
+  return rows.filter(row => !row.parentTaskId || !parents.has(row.parentTaskId) ||
+    row.id === selected || needsAttention(row) || row.state === 'failed');
+}
+
 // On narrow sidebars the rest of a long task title can be elided.
 function titleGroup(row: CodeSummary) {
   return JSON.stringify([row.repository, row.title.trimStart().slice(0, 16).toLowerCase()]);
