@@ -83,6 +83,7 @@ codesign() {
         case "$previous" in
             -s) signer="$argument" ;;
             --pagesize) page="$argument" ;;
+            *) : ;;
         esac
         previous="$argument"
     done

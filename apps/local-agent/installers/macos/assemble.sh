@@ -1,5 +1,18 @@
 #!/bin/bash
-# Source this helper only from an installer build or an authorized signing job.
+# Compare only validated inputs. Different macOS releases reserve different
+# signature padding. Give both disposable copies the same local layout before
+# stripping signatures, then compare every byte. Reserve status 1 for cmp.
+compare_agent_executables() {
+    local original="$1" candidate="$2" scratch="$3" copy
+    cp -X "$original" "$scratch/before" || return 2
+    cp -X "$candidate" "$scratch/after" || return 2
+    for copy in "$scratch/before" "$scratch/after"; do
+        codesign -f -s - --pagesize 4096 --options runtime "$copy" || return 2
+        codesign --remove-signature "$copy" || return 2
+    done
+    cmp "$scratch/before" "$scratch/after"
+}
+
 # Both paths sign the helper before sealing the enclosing app.
 assemble_agent_package() (
     set -euo pipefail

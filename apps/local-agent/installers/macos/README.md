@@ -107,14 +107,16 @@ only the installer, and submits it to Apple for notarization. It uploads the
 stapled packages to a temporary unpublished draft. The hosted jobs independently
 verify the installer and app identities, team, hardened runtime, entitlements,
 architecture, package metadata, payload, stapled ticket and Gatekeeper result.
-They compare both executables after removing signatures from temporary copies.
 Neither signing nor verification launches the downloaded code.
 
 The build and release Macs can use different macOS versions. Both ad hoc and
 Developer ID signing use `codesign --pagesize 4096` for the helper and app.
 Relying on the host default can change the size of the Mach-O `__LINKEDIT`
-segment in a large executable even after its signature is removed. Pinning
-the page size keeps the byte-for-byte comparison reliable across both Macs.
+segment in a large executable even after its signature is removed. macOS
+versions can also reserve different amounts of space for signatures. After
+checking the original signatures and entitlements, the verifier gives temporary
+copies identical ad hoc signing settings on the same Mac. It removes those
+signatures and compares every remaining byte of each executable.
 
 To exercise the same packaging and comparison locally without credentials, use
 the ad hoc package from the earlier rehearsal. Use `x64` for an Intel package.
