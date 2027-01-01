@@ -16,7 +16,9 @@ RUN apk add --no-cache git
 ARG VERSION
 RUN --network=none --mount=type=bind,target=/build sh /build/release-installed.sh apk "$VERSION"
 
+# File export only. There is no entry point or application process.
 FROM scratch
+USER 65532:65532
 COPY --from=deb /out/ /
 COPY --from=rpm /out/ /
 COPY --from=apk /out/ /

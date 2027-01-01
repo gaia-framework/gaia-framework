@@ -134,7 +134,7 @@ export async function publish(stage: string, platform: string, root: string, env
   }
   const items = inventory(tag.slice(1), platform);
   const assets = releaseAssets(gh, tag, sha);
-  const names = [...items.values()].flat().sort();
+  const names = [...items.values()].flat().sort((left, right) => left.localeCompare(right, 'en'));
   const receipt = `gaia-local-agent-${tag}-${platform}-SHA256SUMS.txt`;
   const folder = join(root, 'downloads');
   if (stage === 'prepare') await prepare(root, items, assets, gh, tag, sha);
@@ -155,5 +155,5 @@ export async function publish(stage: string, platform: string, root: string, env
 
 if (import.meta.main) {
   await publish(process.argv[2], process.argv[3], process.cwd(), process.env,
-    (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+    (...args) => execFileSync('/usr/bin/gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
 }

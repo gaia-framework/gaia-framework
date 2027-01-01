@@ -77,7 +77,8 @@ prepare_signing() {
 }
 
 verify_identity() {
-    codesign -dvvv "$1" 2> "$work/signature"
+    local target="$1"
+    codesign -dvvv "$target" 2> "$work/signature"
     grep -Fxq "TeamIdentifier=$GAIA_TEAM_ID" "$work/signature"
     grep -Fxq "Authority=$GAIA_APP_IDENTITY" "$work/signature"
     grep -q '^Timestamp=' "$work/signature"

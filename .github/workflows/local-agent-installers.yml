@@ -69,6 +69,7 @@ jobs:
           package-manager-cache: false
       - name: Test release safeguards without signing credentials
         run: |
+          /usr/bin/gh --version
           node --test scripts/release/local-agent/*.test.ts
           bash apps/local-agent/installers/macos/test/test-release.sh
 

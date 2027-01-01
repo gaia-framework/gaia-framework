@@ -72,7 +72,7 @@ for (const platform of ['windows', 'macos', 'linux'] as const) {
     assert.equal(assets.size, 0);
     await run('upload');
     await run('upload');
-    const names = Object.values(files).flat().sort();
+    const names = Object.values(files).flat().sort((left, right) => left.localeCompare(right, 'en'));
     const receipt = `gaia-local-agent-v1.20.0-${platform}-SHA256SUMS.txt`;
     assert.deepEqual([...assets.keys()], [...names, receipt]);
     assert.equal(assets.get(receipt)?.toString(), names.map(name => hash(assets.get(name)!) + '  ' + name + '\n').join(''));
