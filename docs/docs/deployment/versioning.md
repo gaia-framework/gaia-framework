@@ -45,6 +45,87 @@ When setting up a new repository, create the SDK and app labels listed in
 under **Issues > Labels**. GitHub stores label definitions in repository settings, separately
 from the Git files. The release workflow already enables GitHub's automatic release notes.
 
+### Local Agent installers
+
+After creating a stable Framework release, **Release** dispatches
+[Local Agent installers](https://github.com/gaia-framework/gaia-framework/actions/workflows/local-agent-installers.yml)
+at the exact tag and merge SHA. The workflow verifies the tag on GitHub,
+its ancestry on `main` and the published release before signing and again
+before attaching files. Pull requests and the default manual run only
+rehearse packaging. They have no signing or publication permissions.
+
+**Set up the Framework repository once**
+
+1. Protect stable release tags and create the `windows-signing` and
+   `macos-signing` environments before the first release. Restrict deployments
+   to release tags (`v*.*.*`), require trusted reviewers and limit bypass.
+2. Follow [Windows signing setup](https://github.com/gaia-framework/gaia-framework/blob/main/apps/local-agent/installers/windows/README.md#framework-release-downloads)
+   to configure the eight Azure variables. Federate the profile signer
+   to the exact Framework environment subject. With name-based OIDC subjects
+   this is `repo:gaia-framework/gaia-framework:environment:windows-signing`.
+   Check the actual subject if immutable IDs or customized claims are enabled.
+3. Follow [macOS signing setup](https://github.com/gaia-framework/gaia-framework/blob/main/apps/local-agent/installers/macos/README.md#automated-packaging)
+   to configure the two variables and five secrets. Use matching Developer
+   ID Application and Installer identities and a team notarization API key.
+   Each Mac job creates a temporary keychain, notarizes and staples the PKG,
+   verifies the package, then deletes the keychain.
+4. Run **Local Agent installers** with `publish` unchecked to test all five
+   runners. To test locally, run `node --test scripts/release/local-agent/*.test.ts`
+   with Node 24 and `bash apps/local-agent/installers/macos/test/test-release.sh`.
+   These tests never request a signature.
+
+**Verify each stable release**
+
+Open the installer run linked from **Release**. Review the tag and merge
+commit before approving the Windows and Mac jobs. Linux publishes independently
+of those approvals. The parent follows the dispatched run for up to two hours.
+If the parent times out, check the linked run before retrying.
+
+| Platform | Expected assets in addition to its checksum list |
+| --- | --- |
+| Windows | x64 MSI and standalone ZIP with timestamped Authenticode signatures on the MSI, tray and agent |
+| macOS | Notarized arm64 and x64 PKGs |
+| Linux | DEB, RPM and Alpine APK on each of x86-64 and ARM64 |
+
+Each publishing job attests the packages and its checksum list, uploads
+missing files, downloads them again and verifies each SHA-256. The list
+`gaia-local-agent-vX.Y.Z-PLATFORM-SHA256SUMS.txt` appears last for that platform.
+Check all ten downloads and three lists with the appropriate filename,
+stable tag and full source SHA.
+
+```sh
+gh attestation verify FILE --repo gaia-framework/gaia-framework \
+  --signer-workflow gaia-framework/gaia-framework/.github/workflows/local-agent-installers.yml \
+  --source-ref refs/tags/vX.Y.Z --source-digest FULL_SHA --deny-self-hosted-runners
+```
+
+The [Linux installation guide](https://github.com/gaia-framework/gaia-framework/blob/main/apps/local-agent/installers/linux/README.md#verified-release-downloads)
+explains verification for local package files. The workflow publishes GitHub
+assets only. Repository signing keys and desktop update feeds are separate.
+
+**Recover a failed publication**
+
+Rerun failed jobs first. If the five-day signing inputs expired, rerun the
+whole installer workflow at its original stable tag. For a manual dispatch,
+substitute the published tag and original 40-character merge SHA.
+
+```sh
+gh workflow run local-agent-installers.yml --repo gaia-framework/gaia-framework \
+  --ref vX.Y.Z -f publish=true -f revision=FULL_SHA
+```
+
+Retries preserve verified downloads. If a rebuilt package differs because
+of timestamps, the job requires matching provenance for the original
+file, tag, workflow and commit before reusing it. Investigate missing
+provenance, incomplete uploads or checksum conflicts before proceeding.
+The workflow never overwrites a release asset.
+
+Publishing is on by default in the official repository. Setting the
+repository variable `PUBLISH_LOCAL_AGENT_INSTALLERS=false` disables the new
+publication path. Only in that mode can `PUBLISH_WINDOWS_LOCAL_AGENT=true`
+enable the older ZIP-only workflow using `WINDOWS_CODESIGN_CERT_BASE64`
+and `WINDOWS_CODESIGN_CERT_PASSWORD`.
+
 ### Published images
 
 The [container image guide](./container-images.md) covers image selection, runtime settings and how to pin a deployment.

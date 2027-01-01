@@ -66,6 +66,12 @@ if [[ $# -eq 4 ]]; then
     [[ "$GAIA_APP_IDENTITY" == "Developer ID Application:"* && "$GAIA_INSTALLER_IDENTITY" == "Developer ID Installer:"* ]] || exit 64
     sign=(--timestamp -s "$GAIA_APP_IDENTITY")
     pkg=(--sign "$GAIA_INSTALLER_IDENTITY" --timestamp)
+    notary=(--keychain-profile "$GAIA_NOTARY_PROFILE")
+    if [[ -n "${GAIA_SIGNING_KEYCHAIN:-}" ]]; then
+        sign+=(--keychain "$GAIA_SIGNING_KEYCHAIN")
+        pkg+=(--keychain "$GAIA_SIGNING_KEYCHAIN")
+        notary+=(--keychain "$GAIA_SIGNING_KEYCHAIN")
+    fi
 fi
 codesign -f "${sign[@]}" --options runtime --entitlements "$root/resources/Runtime.entitlements" "$contents/Helpers/gaia-local-agent"
 codesign -f "${sign[@]}" --options runtime "$app"
@@ -78,7 +84,7 @@ pkgbuild --root "$tmp/payload" --component-plist "$tmp/components.plist" --ident
     --version "$version" --install-location /Applications --ownership recommended \
     ${pkg[@]+"${pkg[@]}"} "$tmp/Agent.pkg"
 if [[ $# -eq 4 ]]; then
-    xcrun notarytool submit "$tmp/Agent.pkg" --keychain-profile "$GAIA_NOTARY_PROFILE" \
+    xcrun notarytool submit "$tmp/Agent.pkg" "${notary[@]}" \
         --wait --output-format plist > "$tmp/notary.plist"
     if [[ "$(plutil -extract status raw -o - "$tmp/notary.plist")" != Accepted ]]; then
         echo 'Apple did not accept the Local Agent installer for notarization.' >&2

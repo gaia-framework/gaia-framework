@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('Payload', 'Installer')][string] $Stage,
     [Parameter(Mandatory)][string] $Directory,
     [Parameter(Mandatory)][string] $ApprovedManifest,
+    [string] $Wix = "$HOME\.nuget\packages\wixtoolset.sdk\5.0.2\tools\net472\x64\wix.exe",
     [switch] $Manual,
     [switch] $Sign
 )
@@ -70,5 +71,5 @@ foreach ($item in $batch) {
     & "$PSScriptRoot/Invoke-ArtifactSigning.ps1" @options -File $item.File -ExpectedSha256 $item.SHA256 -Sign:$Sign
 }
 if ($Sign -and $Stage -eq 'Installer') {
-    & "$PSScriptRoot/Test-SignedInstaller.ps1" -Package $batch.File -Product $Product -Publisher $options.Publisher
+    & "$PSScriptRoot/Test-SignedInstaller.ps1" -Package $batch.File -Product $Product -Publisher $options.Publisher -Wix $Wix
 }
