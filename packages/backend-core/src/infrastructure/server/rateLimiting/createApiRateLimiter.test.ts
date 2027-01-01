@@ -54,7 +54,7 @@ describe('Global API accounting for Code calls', () => {
   });
 
   it('credits only accepted Git ranges and charges failed or unmarked responses', async () => {
-    const { api, store } = fixture();
+    const { api, store, warn } = fixture();
     try {
       await api.get('/pack').expect(206).expect('X-RateLimit-Remaining', '999');
       await api.put('/pack').expect(204).expect('X-RateLimit-Remaining', '999');
@@ -62,6 +62,7 @@ describe('Global API accounting for Code calls', () => {
       await api.get('/interrupted').expect(503).expect('X-RateLimit-Remaining', '998');
       await api.post('/unpaired').expect(403).expect('X-RateLimit-Remaining', '997');
       await api.get('/pack').expect(206).expect('X-RateLimit-Remaining', '996');
+      assert.equal(warn.callCount, 0);
     } finally {
       store.shutdown();
     }
