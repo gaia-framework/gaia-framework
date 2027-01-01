@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink, utimes } from 'node:fs/promises';
 import { configureCode, git, settings } from '../code/Grant.js';
 import { codeActions } from '../code/Action.js';
+import { Checkout } from '../code/Checkout.js';
+import { InterruptedRange } from '../code/GitStream.js';
 import { DebugError, DebugSession } from '@gaia-framework/action-executor-core/debug';
 
 test('signed worktree operations isolate the original, honor file revisions and revoke access', async (t) => {
@@ -62,13 +64,14 @@ test('signed worktree operations isolate the original, honor file revisions and 
   const action = 'local_agent_code_workspace';
   assert.deepEqual(core.listActions(), [action]);
   const task = { owner: 'qa', id: randomUUID(), branch: 'develop' };
-  function sign(op: string, args: unknown[] = [], expires = Date.now() + 30000) {
+  function sign(op: string, args: unknown[] = [], expires = Date.now() + 30000, chunkedReply?: boolean) {
     const body = JSON.stringify({
       handle: 'example',
       revision,
       op,
       args,
       task,
+      chunkedReply,
       nonce: randomUUID(),
       expires,
     });
@@ -117,6 +120,34 @@ test('signed worktree operations isolate the original, honor file revisions and 
   const checkout = join(dest, task.id);
   const initial = (await run(sign('tree'))).result;
   assert.equal(initial, (await git(checkout, ['rev-parse', 'HEAD^{tree}'])).trim());
+  // A multi-packet response must preserve the original bytes even if an IDE
+  // changes the file between requests. Only the first call runs the review.
+  await writeFile(join(checkout, 'readme.md'), 'Calendar 📅 résumé 東京\n'.repeat(1000));
+  const legacy = (await run(sign('review'))).result;
+  assert.ok(Buffer.byteLength(legacy.diff) > 21000);
+  const request = sign('review', [], undefined, true);
+  const first = await run(request);
+  assert.ok(first.chunk.count >= 3 && first.chunk.index === 0);
+  assert.equal(Object.hasOwn(first, 'result'), false);
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) < 16384);
+  assert.deepEqual(await run(request), { accepted: false });
+  const { nonce } = JSON.parse(request.body);
+  const continuation = (index: number) => sign('readChunk', ['review', nonce, index]);
+  await writeFile(join(checkout, 'readme.md'), 'original\n');
+  assert.deepEqual(await run(continuation(2)), { accepted: false });
+  assert.deepEqual(await run(sign('readChunk', ['file', nonce, 1])), { accepted: false });
+  const bytes = [Buffer.from(first.chunk.data, 'base64')];
+  for (let index = 1; index < first.chunk.count; index++) {
+    const packet = continuation(index);
+    const next = await run(packet);
+    assert.ok(Buffer.byteLength(JSON.stringify(next)) < 16384);
+    assert.equal(next.result.index, index);
+    assert.equal(next.result.count, first.chunk.count);
+    bytes.push(Buffer.from(next.result.data, 'base64'));
+    assert.deepEqual(await run(packet), { accepted: false });
+  }
+  assert.equal(Buffer.concat(bytes).toString(), JSON.stringify(legacy));
+  assert.deepEqual(await run(continuation(1)), { accepted: false });
   const reference = join(root, 'reference-index');
   await writeFile(join(checkout, special), 'two\n');
   await git(checkout, ['add', '--all'], reference);
@@ -137,13 +168,29 @@ test('signed worktree operations isolate the original, honor file revisions and 
   } finally {
     await rm(lock);
   }
+  const interrupted = t.mock.method(Checkout.prototype, 'dispatch', async () => { throw new InterruptedRange(); });
+  try {
+    assert.deepEqual(await run(sign('syncGithubStream')), { accepted: false, transferInterrupted: true });
+    assert.deepEqual(await run(sign('syncGithub')), { accepted: false });
+  } finally {
+    interrupted.mock.restore();
+  }
+  assert.deepEqual(await run(sign('syncGithubStream')), { accepted: false });
   const read = sign('file', ['readme.md']);
   const f = (await run(read)).result;
   assert.equal(f.content, 'original\n');
   core = codeActions(config, { read: true, write: true, shell: false });
   assert.equal((await run(read)).accepted, false);
-  for (const name of ['unsaved.md', '../project/readme.md', '.git/config', '.env'])
-    assert.equal((await run(sign('file', [name]))).accepted, false);
+  for (const data of [Buffer.from([0]), Buffer.alloc(256 * 1024 + 1, 'a')]) {
+    const path = join(checkout, 'large.md');
+    await writeFile(path, data);
+    assert.deepEqual(await run(sign('file', ['large.md'])), { accepted: false, fileNotText: true });
+    await rm(path);
+  }
+  for (const name of ['unsaved.md', 'missing/guide.md'])
+    assert.deepEqual(await run(sign('file', [name])), { accepted: false, fileUnavailable: true });
+  for (const name of ['../project/readme.md', '.git/config', '.env'])
+    assert.deepEqual(await run(sign('file', [name])), { accepted: false });
   assert.equal((await run(sign('edit', ['ignored.md', 'not allowed', 'new', false]))).accepted, false);
   await assert.rejects(readFile(join(checkout, 'ignored.md')), { code: 'ENOENT' });
   const create = await run(sign('edit', ['guide.md', 'new file', 'new', false]));

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CodeCapabilities, CodeSummary } from '../CodeClient';
 
 type Target = CodeCapabilities['targets'][number];
@@ -8,6 +9,7 @@ export type Setup = {
   target: Target;
   targets: Target[];
   integrations?: string;
+  renderCheckout?: (baseBranch?: string) => ReactNode;
   change: (next: Options) => void;
 };
 const labels = { read: 'Read-only', workspace: 'Workspace', full: 'Full access' };

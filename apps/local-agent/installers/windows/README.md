@@ -1,6 +1,23 @@
 # Windows Local Agent Preview
 
-This developer build packages the existing Windows Node SEA and a self-contained .NET 10 desktop tray as a separate per-user x64 MSI. It leaves the Assistant-owned helper and the current signed ZIP release flow unchanged. Local builds are unsigned by default. Use only a local build you control. This MSI has no publishing or automatic installation step.
+The per-user x64 MSI packages the Windows Node single executable (SEA) with a self-contained .NET 10 desktop tray. The Assistant-owned helper is independent. The installer retains the **GAIA Local Agent Preview** product name and upgrade identity. Installation is always a separate user action.
+
+## Framework release downloads
+
+On an installer-enabled stable [Framework release](https://github.com/gaia-framework/gaia-framework/releases), download `gaia-local-agent-vX.Y.Z-win-x64.msi` for the tray or `gaia-local-agent-vX.Y.Z-win-x64.zip` for the standalone executable. Both use the Framework tag version. Verify the release checksum and Windows publisher of the MSI or extracted executable before use.
+
+The [Windows release script](../../../../scripts/release/local-agent/Windows.ps1) builds the tray, verifies the MSI payload and upgrade health check, and runs the tray's loopback tests. To rehearse this on x64 Windows with PowerShell 7.4 or newer, the .NET 10 SDK and Node 24, first build the SEA as described in the [Local Agent README](../../README.md). From the Framework root, run the following with fresh destinations.
+
+```powershell
+./scripts/release/local-agent/Test-Windows.ps1
+./scripts/release/local-agent/Windows.ps1 -Version 1.20.0 -OutputDirectory "$env:TEMP/gaia-agent-test"
+```
+
+These local outputs are unsigned. Use only a build you control. During release, CI transfers the two tested executables to a separate Windows signing job. A digest binds their names and hashes to the version and Git revision. The signing job verifies that digest, signs both executables, packages the MSI from the tagged WiX definition, signs the MSI and verifies all three signatures and timestamps. The ZIP contains the same signed SEA as the MSI. The signer never launches the supplied executables.
+
+Configure the Framework repository's protected `windows-signing` environment for stable tags and the federated Azure identity described below. Supply `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_PUBLISHER` and `AZURE_SIGNING_RESOURCE_GROUP` as environment variables for Actions. Make sure the regional endpoint matches the approved account. The script locates the Windows SDK SignTool and checks the SHA-256 digests of the downloaded WiX and Microsoft signing tools. Missing signing access or unexpected signatures stop publication. No personal certificate or Azure client secret is needed.
+
+The release downloads support manual installation. An administrator distributing signed update manifests must configure the separate [independent update process](#signing-and-independent-updates).
 
 ## Installer layout
 
@@ -100,7 +117,9 @@ Optional administrator policy under `HKLM\SOFTWARE\Policies\GAIA\LocalAgent` use
 
 Finish work, disconnect and revoke the device and grants through GAIA if no longer wanted. Exit the tray and uninstall **GAIA Local Agent Preview** in Installed apps. Removal clears only the tray's own matching startup entry and installed components. It does not revoke server access, delete grant files, modify repositories or remove either client. Shared or remote sessions remain accessible through a client. Never distribute the unsigned developer build.
 
-## Optional public signing
+## Public signing
+
+Public signing is required for Framework release downloads and optional for private rehearsals.
 
 The release operator needs an approved Azure Artifact Signing public trust
 certificate profile and the Certificate Profile Signer role on that profile.

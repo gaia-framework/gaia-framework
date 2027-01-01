@@ -214,7 +214,12 @@ export function buildExpressApp(loggerService: LoggerService, openapi?: GaiaBack
   );
   app.use(createApiJsonParser(apiBasePath));
   app.use(express.urlencoded({ limit: '25mb', extended: true }));
-  app.use(bodyParser.raw({ type: 'application/octet-stream', limit: '25mb' }));
+  const rawBody = bodyParser.raw({ type: 'application/octet-stream', limit: '25mb' });
+  // The Code owner authenticates the exact range and checks its length before reading any pack data.
+  app.use((req, res, next) => {
+    if (req.method === 'PUT' && req.path.startsWith(apiBasePath + '/code/git-transfer/')) return next();
+    return rawBody(req, res, next);
+  });
   app.use(requestLogger);
   app.use(metricsMiddleware.middleware);
   app.use(requestDurationMiddleware.middleware);

@@ -1269,7 +1269,7 @@ test('filters long branch lists and keeps the starting branch separate from the 
   const baseBranches = ['develop', ...Array.from({ length: 240 }, (_, i) => 'release/week-' + i)];
   const target = { ...caps.targets[0], baseBranches };
   render(<SessionManager api={api} caps={{ ...caps, targets: [target], customBranches: true }} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Branch settings' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Workspace settings' }));
   // jsdom does not perform the native dialog and popover opening actions.
   screen.getByRole('dialog', { hidden: true }).setAttribute('open', '');
   const trigger = screen.getByRole('button', { name: 'Starting branch, develop' });
@@ -1304,7 +1304,7 @@ test('sends a task branch only when explicitly selected and prevents using the b
   const create = vi.fn().mockResolvedValue(row);
   api.create = create;
   render(<SessionManager api={api} caps={{ ...caps, customBranches: true }} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Branch settings' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Workspace settings' }));
   const branch = await screen.findByLabelText('Task branch');
   fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check calendar' } });
   fireEvent.change(branch, { target: { value: 'DEVELOP' } });

@@ -195,6 +195,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     'terminal', 'shell', 'browser', 'rebase', 'events',
   ]);
   const router = express.Router();
+  router.get('/git-transfer/:id', host.transfers.handle);
+  router.put('/git-transfer/:id', host.transfers.handle);
   router.use(express.json({ limit: '512kb' }));
   const computers = new Computers(host.lifetimeSignal);
   const desktop = new DesktopShares(() => host.config().targets, host.lifetimeSignal);

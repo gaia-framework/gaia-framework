@@ -1,3 +1,4 @@
+import { socketResponseCancellation } from './socketResponseCancellation.js';
 import { consumeFreshGuiActivityClaim, guiActivityRoutingHash, isBoundGuiActivity, GUI_CONTROL_NOT_ADMITTED, isWorkspaceGuiControlBeforeSend, WorkspaceGuiControlNotAdmittedError } from '../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MachineChannelConnectionFenceSchema, type MachineChannelConnectionFence } from '@gaia-framework/workspace-machine-protocol';
@@ -184,7 +185,7 @@ export class LocalSocketInvocationRouter implements RoutedSocketInvocationRouter
       remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw new Error('invocation_deadline_exceeded');
     }
-    const { failedSend, responseSignal } = createInvocationResponseCancellation(request);
+    const { failedSend, responseSignal } = socketResponseCancellation(request, socket);
     const response = this.coordinator.waitFor<T>(
       invocationId,
       remainingMs,
@@ -372,12 +373,4 @@ export class LocalSocketInvocationRouter implements RoutedSocketInvocationRouter
 function sameRoute(one: MachineRouteAddress, two: MachineRouteAddress) {
   return one.connection.machineId === two.connection.machineId && one.connection.connectionId === two.connection.connectionId
     && one.connection.generation === two.connection.generation && one.ownerInstanceId === two.ownerInstanceId && one.routeRegistrationId === two.routeRegistrationId;
-}
-
-
-
-function createInvocationResponseCancellation(request: RoutedSocketInvocationRequest) {
-  const failedSend = request.workspaceExpectation ? new AbortController() : undefined;
-  const responseSignal = failedSend ? AbortSignal.any([failedSend.signal, ...(request.abortSignal ? [request.abortSignal] : [])]) : request.abortSignal;
-  return { failedSend, responseSignal };
 }

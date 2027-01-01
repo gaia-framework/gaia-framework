@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ManagedRepositories, importPolicy } from '../../../../src/infrastructure/code/workspace/ManagedRepositories.js';
 import { GithubImport } from '../../../../src/modules/code/infrastructure/repository/GithubImport.js';
+import { command } from '../../../../src/modules/code/infrastructure/repository/RepositoryCommand.js';
 import type { Config } from '../../../../src/modules/code/domain/Session.js';
 
 const policy = { owner: 'alice', githubOwners: ['example'], repositoryGroup: 'calendar', limit: 1 };
@@ -113,6 +114,57 @@ describe('Managed Docker repository imports', () => {
       globalThis.fetch = async () => Response.json({ id: 99, full_name: item.repository,
         default_branch: 'main', private: true, size: 2 });
       await assert.rejects(github.download(config.directory, 'unused', item.repository, '12'), { status: 409 });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('imports large sources and refreshes via a private, self-contained snapshot', async function () {
+    this.timeout(30000);
+    const original = globalThis.fetch;
+    const remote = join(config.directory, 'remote');
+    const git = async (dir: string, ...args: string[]) => (await command('git', args, dir)).toString().trim();
+    const destinations: string[] = [];
+    const token = 'fixture-secret';
+    const localClone: typeof command = async (program, args, cwd, input, signal, index, options) => {
+      assert.ok(options?.githubAuth);
+      assert.equal(args.at(-2), 'https://github.com/' + item.repository + '.git');
+      assert.equal(args.includes('--reference-if-able'), destinations.length > 0);
+      if (destinations.length) {
+        assert.equal(args[args.indexOf('--reference-if-able') + 1], destinations[0]);
+        assert.ok(args.includes('--dissociate'));
+      }
+      const dest = args.at(-1)!;
+      destinations.push(dest);
+      return command(program, [...args.slice(0, -3), '--no-local', '--', remote, dest], cwd, input, signal, index);
+    };
+    const github = new GithubImport({ resolve: async () => ({ token, strategy: 'oauth' }) }, 'alice');
+    const service = {
+      ...importer,
+      download: (dir: string, dest: string, name: string, id: string, previous?: string) =>
+        github.download(dir, dest, name, id, previous, localClone),
+    };
+    try {
+      const metadata = { id: 12, full_name: item.repository, default_branch: 'main', private: true };
+      globalThis.fetch = async () => Response.json({ ...metadata, size: 24 * 1024 * 1024 });
+      await git(config.directory, 'init', '-q', '-b', 'main', 'remote');
+      writeFileSync(join(remote, 'data'), 'original');
+      await git(remote, 'add', 'data');
+      await git(remote, 'commit', '-qm', 'initial');
+      await store.update(config, policy, add, service, verify, idle);
+      const [{ targetId, revision }] = (await store.list(policy, {}, service)).imported;
+      await git(remote, 'branch', 'develop');
+      writeFileSync(join(remote, 'data'), 'updated');
+      await git(remote, 'commit', '-qam', 'updated');
+      globalThis.fetch = async () => Response.json(metadata);
+      await store.update(config, policy, { action: 'refresh', targetId, revision }, service, verify, idle);
+      const [old, current] = destinations;
+      assert.ok(!existsSync(old));
+      assert.ok(!existsSync(join(current, 'objects', 'info', 'alternates')));
+      assert.ok(!readFileSync(join(current, 'config'), 'utf8').includes(token));
+      assert.equal(await git(current, 'show', 'main:data'), 'updated');
+      assert.equal(await git(current, 'show', 'develop:data'), 'original');
+      await git(current, 'fsck', '--strict');
     } finally {
       globalThis.fetch = original;
     }

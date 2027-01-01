@@ -6,7 +6,7 @@ import { command } from './RepositoryCommand.js';
 export type GithubChoice = { repository: string; repositoryId: string; branch: string; private: boolean };
 type Metadata = {
   id?: number; full_name?: string; default_branch?: string; private?: boolean;
-  archived?: boolean; disabled?: boolean; size?: number;
+  archived?: boolean; disabled?: boolean;
 };
 const reconnect = 'Check repository access or reconnect GitHub in GAIA integrations.';
 const unavailable = 'Cannot reach GitHub. Try again later.';
@@ -91,18 +91,20 @@ export class GithubImport {
     const entry = choice(data);
     requireCode(entry?.repositoryId === repositoryId && entry.repository.toLowerCase() === repository.toLowerCase(),
       'Repository unavailable or changed. Reload the list.', 409);
-    requireCode(typeof data.size === 'number' && data.size <= 1024 * 1024, 'Choose a repository up to 1 GiB.', 422);
     return { entry, token: issued.token };
   }
 
-  async download(directory: string, destination: string, repository: string, repositoryId: string) {
+  async download(directory: string, destination: string, repository: string, repositoryId: string,
+    previous?: string, run: typeof command = command) {
     requireCode(validGithubDestination(repository) && /^[1-9]\d*$/.test(repositoryId), 'Choose a GitHub repository.', 422);
     const { entry, token } = await this.inspect(repository, repositoryId);
     const githubAuth = 'Basic ' + Buffer.from('x-access-token:' + token).toString('base64');
     const options = ['-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper=', '-c', 'http.followRedirects=false',
       '-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true'];
-    // The new bare source has no working tree, submodule checkouts or stored authorization.
-    await command('git', [...options, 'clone', '--bare', '--no-tags', '--template=', '--',
+    // Only the server's previous private snapshot for this repository can
+    // supply objects. Dissociate before the atomic swap deletes that snapshot.
+    const reference = previous ? ['--reference-if-able', previous, '--dissociate'] : [];
+    await run('git', [...options, 'clone', '--bare', '--no-tags', '--no-recurse-submodules', '--template=', ...reference, '--',
       'https://github.com/' + entry.repository + '.git', destination], directory, '', undefined, undefined, { githubAuth })
       .catch(() => { throw new CodeError(502, 'GitHub clone failed. Check repository access and server storage.'); });
     const ref = 'refs/heads/' + entry.branch;

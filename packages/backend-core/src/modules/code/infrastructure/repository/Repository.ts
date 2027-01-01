@@ -1,7 +1,8 @@
 import { browserPolicy, browserResources } from '@gaia-framework/action-executor-core/debug';
 import { pushGithub } from './GithubPush.js';
 import { taskBranch } from './TaskBranch.js';
-import { replayBranch } from './BranchRebase.js';
+import { replayBranch, type ReplayTask } from './BranchRebase.js';
+import { GithubSyncError } from './GithubSync.js';
 import { previewMerge, sourceTip, unresolved } from './FileMerge.js';
 import type { GitHubInteractiveCredentialProvider } from '../../../../shared/integrations/github/GitHubInteractiveCredentialProvider.js';
 import type { GitHubInstallationTokenProvider } from '../../../../shared/integrations/github/GitHubInstallationTokenProvider.js';
@@ -12,11 +13,11 @@ import {
   fileWindow,
   type FileWindow,
 } from '@gaia-framework/action-executor-core/checkout';
-import { GithubPublication, githubRepository } from './GithubPublication.js';
+import { GithubPublication, githubRepository, type GithubRepositoryReader } from './GithubPublication.js';
 import { command, runtimeEnv } from './RepositoryCommand.js';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { realpath, rm } from 'node:fs/promises';
+import { link, realpath, rm, unlink } from 'node:fs/promises';
 import {
   allowedPath,
   requireCode,
@@ -30,6 +31,27 @@ import {
 export { command, runtimeEnv } from './RepositoryCommand.js';
 
 const limit = 256 * 1024;
+
+// Git stages a new pack in its source object store, then links or renames
+// it into place. A bind mount can block both even with matching device IDs.
+// Probe with the disposable bare source's HEAD, never any task file.
+async function canInstallPack(directory: string, packs: string) {
+  const probe = join(packs, '.gaia-' + randomUUID());
+  try {
+    await link(join(directory, 'HEAD'), probe);
+  } catch {
+    return false;
+  }
+  await unlink(probe);
+  return true;
+}
+
+/** Resolved by the Code host. Never populate this from tool arguments. */
+export type GithubSyncTarget = {
+  head: string;
+  reader: GithubRepositoryReader;
+  signal: AbortSignal;
+};
 
 export class Repository {
   readonly root: string;
@@ -146,28 +168,92 @@ export class Repository {
   private readonly mergeGit = (args: string[], cwd: string) =>
     command('git', ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args], cwd);
 
-  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>) {
+  private async fetchGithub({ head, reader, signal }: GithubSyncTarget) {
+    requireCode(this.grant.github?.paired && this.task.github && /^[0-9a-f]{40}$/.test(head),
+      'GitHub synchronization unavailable.', 403);
+    const base = this.task.base;
+    requireCode(base && /^[0-9a-f]{40}$/.test(base), 'Invalid task base.', 409);
+    signal.throwIfAborted();
+    if (head === base) return;
+    // Reuse verified commit objects on a follow-up preview or apply. No
+    // credential, tracking ref or GitHub URL enters the task repository.
+    const type = await this.git(['--no-replace-objects', 'cat-file', '-t', head], undefined, signal).catch(() => '');
+    if (type.trim() === 'commit') return;
+    signal.throwIfAborted();
+    await reader.withSyncSource(head, async ({ directory }) => {
+      const options = ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null'];
+      const common = await command('git', [...options, 'merge-base', base, head], directory, '', signal)
+        .then(result => result.toString().trim()).catch(() => '');
+      signal.throwIfAborted();
+      if (common !== base) throw new GithubSyncError('history-diverged');
+      // The authenticated source has already verified the incoming objects.
+      // Have Git install just the reachable range as a self-contained pack
+      // and index, reusing compressed objects without a second upload-pack.
+      const packs = join(this.root, 'objects', 'pack');
+      if (!await canInstallPack(directory, packs)) {
+        // Across filesystems, let Git stream and verify the same pinned
+        // commit locally. No additional GitHub request or credential.
+        await this.git([...options, '-c', 'fetch.fsckObjects=true', '-c', 'fetch.unpackLimit=1',
+          'fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', '--no-auto-maintenance',
+          '--', directory, head], undefined, signal);
+        return;
+      }
+      const prefix = join(packs, 'pack');
+      const hash = await command('git', [...options, 'pack-objects', '--revs', '--window=0', '--threads=1', prefix],
+        directory, head + '\n^' + base + '\n', signal, undefined, { githubSync: 'pack' });
+      requireCode(/^[0-9a-f]{40}$/.test(hash.toString().trim()), 'Invalid GitHub pack.', 409);
+    }, signal, { directory: this.root, base });
+  }
+
+  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>,
+    github?: GithubSyncTarget) {
     const task = this.task;
     const head = task.commitSha ?? task.base;
     requireCode(head && !task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
-    const revision = await this.tree();
-    requireCode((await this.git(['rev-parse', head + '^{tree}'])).trim() === revision,
+    requireCode(task.base && task.branch === taskBranch(task, this.grant.branch), 'Checkout changed', 409);
+    const [revision, refs] = await Promise.all([this.tree(github?.signal), this.git(
+      ['--no-replace-objects', 'rev-parse', 'refs/heads/' + task.branch, head + '^{tree}', task.base + '^{commit}'],
+      undefined, github?.signal)]);
+    const [actual, committed, base] = refs.trim().split(/\r?\n/);
+    requireCode(actual === head && base === task.base, 'Checkout changed', 409);
+    requireCode(committed === revision,
       'Commit workspace edits before synchronizing.', 409);
-    const snapshot: Task = { ...task, commitSha: head, commitRevision: revision, state: 'review',
-      review: await this.review(), checkpoints: [...task.checkpoints] };
+    if (github) {
+      await this.fetchGithub(github);
+      const state = { base: task.base, head, revision, source: github.head, conflicts: [] };
+      if (github.head === task.base) return { ...state, status: 'current' };
+      if (operation === 'pull' && head !== task.base) {
+        return { ...state, status: 'diverged', ready: false };
+      }
+    }
+    // Replay needs the verified tree identity, never a rendered diff. The
+    // original commit remains reachable from the pre-rebase ref on apply.
+    const snapshot: ReplayTask = { ...task, commitSha: head, commitRevision: revision, state: 'review',
+      review: { revision }, checkpoints: [...task.checkpoints] };
     const apply = input.apply === true && operation !== 'fetch';
-    const result = await replayBranch(this.root, this.grant, snapshot, apply ? {
+    // A follow-up preview needs prior decisions to reach conflicts in later commits.
+    // Only the verification callback below authorizes updating the task branch.
+    const continuing = apply || input.expectedBase !== undefined || input.choices !== undefined;
+    const result = await replayBranch(this.root, this.grant, snapshot, continuing ? {
       target: input.expectedBase, head, base: task.base, version: task.version, revision, choices: input.choices,
-    } : undefined, apply ? verify : undefined, operation);
+    } : undefined, apply ? verify : undefined, operation, github?.head);
+    return this.finishSync(snapshot, result, apply);
+  }
+
+  private finishSync(snapshot: ReplayTask, result: Awaited<ReturnType<typeof replayBranch>>, apply: boolean) {
+    const task = this.task;
+    const response = { ...result, source: result.target };
     if (apply) {
       task.base = snapshot.base;
       task.commitSha = snapshot.commitSha === snapshot.base ? undefined : snapshot.commitSha;
       task.commitRevision = task.commitSha ? snapshot.commitRevision : undefined;
       task.lastTurn = undefined;
       task.checkpoints = snapshot.checkpoints;
+      // The replay plan describes the pre-sync checkout. Report the actual refs
+      // and tree even when a fast-forward leaves no separate task commit.
+      return { ...response, status: 'applied', base: snapshot.base, head: snapshot.commitSha,
+        revision: snapshot.commitRevision };
     }
-    const response = { ...result, source: result.target };
-    if (apply) return { ...response, status: 'applied' };
     if (result.conflicts.length) return { ...response, status: 'conflict' };
     return { ...response, status: result.target === task.base ? 'current' : 'preview' };
   }
@@ -221,8 +307,8 @@ export class Repository {
     await this.git(['update-index', '--add', '--cacheinfo', file?.mode ?? '100644', hash, path]);
   }
 
-  async tree() {
-    return (await this.git(['write-tree'])).trim();
+  async tree(signal?: AbortSignal) {
+    return (await this.git(['write-tree'], undefined, signal)).trim();
   }
 
   async review(checks: Check[] = []): Promise<Review> {
@@ -427,30 +513,32 @@ export class Repository {
     }
   }
 
-  async push(confirm?: () => Promise<void>) {
+  async push(confirm?: () => Promise<void>, signal?: AbortSignal) {
     const dest = this.grant.publish;
     const t = this.task;
     requireCode(t.commitSha && t.pushed !== t.commitSha && t.branch === taskBranch(t, this.grant.branch));
     requireCode(
-      (await this.git(['rev-parse', t.commitSha + '^{tree}'])).trim() === (await this.tree()),
+      (await this.git(['rev-parse', t.commitSha + '^{tree}'], undefined, signal)).trim() === (await this.tree(signal)),
       'Commit this revision first',
       409,
     );
     // Only a fast-forward of our previous publication (or creation of an absent branch).
-    if (t.pushed) await this.git(['merge-base', '--is-ancestor', t.pushed, t.commitSha]);
+    if (t.pushed) await this.git(['merge-base', '--is-ancestor', t.pushed, t.commitSha], undefined, signal);
     const ref = 'refs/heads/' + t.branch;
     const lease = '--force-with-lease=' + ref + ':' + (t.pushed ?? '');
     if (this.grant.github) {
       const publisher = new GithubPublication(this.grant, t, fetch, this.tokens);
-      await pushGithub(t, publisher, this.root, confirm);
+      await pushGithub(t, publisher, this.root, confirm, signal);
       return;
     }
     requireCode(dest && isAbsolute(dest));
     const remote = await realpath(dest);
     requireCode(
-      (await command('git', ['rev-parse', '--is-bare-repository'], remote)).toString().trim() === 'true',
+      (await command('git', ['rev-parse', '--is-bare-repository'], remote, '', signal)).toString().trim() === 'true',
     );
+    signal?.throwIfAborted();
     await confirm?.();
+    signal?.throwIfAborted();
     await this.git(['push', '--porcelain', lease, '--', remote, t.commitSha + ':' + ref]);
     const published = await command('git', ['rev-parse', '--verify', ref], remote);
     if (published.toString().trim() !== t.commitSha) throw new Error('Unconfirmed branch update');

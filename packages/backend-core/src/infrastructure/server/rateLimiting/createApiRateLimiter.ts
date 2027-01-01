@@ -13,7 +13,7 @@ export function createApiRateLimiter(factory: RateLimitStoreFactory, logger: Pic
       try {
         await decrement(key);
       } catch {
-        logger.warn('[RateLimit] Could not credit a completed voice frame');
+        logger.warn('[RateLimit] Could not credit a completed device transfer');
       }
     };
   }
@@ -26,7 +26,8 @@ export function createApiRateLimiter(factory: RateLimitStoreFactory, logger: Pic
     // Multiple paired devices can share a network. Retain the IP charge
     // until a paired call accepts the frame against its own budget.
     skipSuccessfulRequests: true,
-    requestWasSuccessful: (_req, res) => res.statusCode === 200 && res.locals.acceptedCodeAudioFrame === true,
+    requestWasSuccessful: (_req, res) => (res.statusCode === 200 && res.locals.acceptedCodeAudioFrame === true) ||
+      ((res.statusCode === 206 || res.statusCode === 204) && res.locals.acceptedGitRange === true),
     message: 'Too many requests from this IP, please try again after some time.',
     headers: true,
     handler: (_req, res, _, options) => {

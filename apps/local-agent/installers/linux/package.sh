@@ -27,7 +27,8 @@ if command -v dpkg-deb >/dev/null; then
 Package: $name
 Version: $version
 Architecture: $arch
-Maintainer: GAIA Framework <maintainers@example.invalid>
+Maintainer: GAIA Framework <contact@gaiaframework.com>
+Homepage: https://github.com/gaia-framework/gaia-framework
 Depends: git, libc6, libstdc++6, libgcc-s1
 Description: GAIA Local Agent for authorized local worktrees
 EOF

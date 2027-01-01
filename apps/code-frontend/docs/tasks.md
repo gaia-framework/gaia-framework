@@ -20,7 +20,9 @@ Name the other approved targets or an approved local Git root in the main conver
 
 Choose an approved repository. **Runs on** shows its host. With **Managed Docker**, GAIA manages a separate checkout and runs commands in the configured container. **Local Agent** shows the name of the approved computer that hosts the checkout. The repository grant determines which host is available. You can review the same task from a different device.
 
-Open **…** next to the repository to set an optional **Task branch**. Leave it blank for `gaia/<session ID>`, or ask for a name like `feature/calendar` in the first message. The **Base** identifies where the task starts. Follow-ups keep the task branch. For a Local Agent, review the host’s base commit before approving the new worktree. See [branch naming and manual publishing](../../../docs/docs/using-gaia/gaia-code/workspace.md#commit-and-publish-a-task-branch).
+Open **…** next to the repository to set an optional **Task branch**. Leave it blank for `gaia/<session ID>`, or ask for a name like `feature/calendar` in the first message. The **Base** identifies where the task starts. Follow-ups keep the task branch. See [branch naming and manual publishing](../../../docs/docs/using-gaia/gaia-code/workspace.md#commit-and-publish-a-task-branch).
+
+With a **Local Agent**, GAIA checks the starting branch automatically. In **… → Workspace settings**, **New worktree** shows the commit the task will start from and the state of the original folder. Use **Refresh checkout status** to check again. Uncommitted changes stay in the original folder. The composer flags these changes, missing checks or a connection problem. If the starting branch moves, refresh and review the new revision before sending.
 
 ### Scope a task
 
@@ -30,7 +32,9 @@ Leave the approved group available or choose **Only this repository**, then add 
 
 **Manage GitHub connection** opens **Integrations → GitHub** in GAIA Assistant. The link uses the configured Assistant origin. If it is missing, open the integration in Assistant directly. Save a default and any per-repository override there for [account-backed targets](../../../docs/docs/using-gaia/gaia-code/server.md#use-the-owners-github-connection). The workbench never needs your GitHub token.
 
-For an unpublished checkout, ask for a [preview of approved base updates](../../../docs/docs/using-gaia/gaia-code/server.md#synchronize-an-unpublished-checkout). Pull is fast-forward only. Use rebase for diverged commits that need GitHub publication. A separate clean paired task can [inspect open issues and import an eligible PR](../../../docs/docs/using-gaia/gaia-code/server.md#inspect-issues-and-import-a-pull-request). Imported text changes stay on the task branch.
+In a clean, unpublished paired checkout, ask GAIA to [pull directly from GitHub](../../../docs/docs/using-gaia/gaia-code/workspace.md#bring-in-base-changes-or-review-an-existing-pr) and rerun checks. Managed Docker and Local Agent can update the task while leaving the host branch untouched. The selected repository needs GitHub read access. Pull requires a fast-forward. If your task has its own commits, ask for a rebase preview. See [permissions and limits](../../../docs/docs/using-gaia/gaia-code/server.md#synchronize-an-unpublished-checkout).
+
+A separate clean paired task can [inspect open issues and import an eligible PR](../../../docs/docs/using-gaia/gaia-code/server.md#inspect-issues-and-import-a-pull-request). Imported text changes stay on the task branch.
 
 ## Follow a question
 

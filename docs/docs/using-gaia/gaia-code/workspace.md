@@ -80,9 +80,15 @@ Check each result before treating the work as finished. A task can still be runn
 
 ### Bring in base changes or review an existing PR
 
-On a clean, unpublished paired task, ask “Preview updates from the approved base.” Fetch checks the configured source branch. If it’s a local clone, update that branch on the computer first. Pull requires a fast-forward. For diverging commits that will go to GitHub, ask for a rebase preview and decide conflicts explicitly. A divergent merge stays local. Rerun checks after applying changes. See [synchronization limits](./server.md#synchronize-an-unpublished-checkout).
+In a paired task on **Managed Docker** or **Local Agent**, ask “Pull the latest changes from GitHub into this task and rerun the tests. Ask me before resolving conflicts.”
 
-A merged PR on the starting branch is fine. If your task and its base have both advanced, ask GAIA to preview a rebase before you publish. Neither host can push a task history that includes a new merge commit. This restriction is separate from merging a reviewed PR on GitHub.
+GAIA reads the selected starting branch directly from the connected GitHub repository. You can leave the original clone and the server import as they are. Only the task checkout advances. The update does not push changes or merge a PR.
+
+- Use a writable task with GitHub read access. Commit any task edits first. The task must have no staged files, push, linked PR or pending publication.
+- A pull fast-forwards the checkout. If you already have task commits, ask “Preview a rebase onto the latest GitHub changes and keep my commits.” Review any conflicts before applying. If the branch moves, GAIA needs a new preview.
+- Local Agent needs an online computer with the same GitHub repository approved. Update both the server and Local Agent to stream large changes. Leave enough free space for temporary Git data on both machines. See [how synchronization works](./server.md#synchronize-an-unpublished-checkout).
+
+**Refresh checkout** in a new Local Agent session inspects the original clone’s starting commit and local changes. **GitHub repositories → Imported → Refresh** updates a Managed Docker import for future tasks. Neither is required to pull from GitHub into the current task. For a comparison without updating anything, ask “Does the starting branch on this host match GitHub?”
 
 Ask “List the open issues” or “Show open PRs.” For a same-repository PR, start a clean paired task on its exact base and ask to preview the import. After checking the head and file list, request the import. GAIA copies supported text changes into the task checkout without modifying the original PR. See [import limits](./server.md#inspect-issues-and-import-a-pull-request).
 

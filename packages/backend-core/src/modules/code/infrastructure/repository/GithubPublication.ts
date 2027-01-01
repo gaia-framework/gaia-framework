@@ -5,6 +5,7 @@ import { requireCode, type Grant, type Task } from '../../domain/Session.js';
 import { executeOperation, operationPermissions, parseOperation } from './GithubOperations.js';
 import { taskBranch } from './TaskBranch.js';
 import { GithubPullRequest, type GitHubApi } from './GithubPullRequest.js';
+import { GithubSyncError, withGithubSyncSource, type GithubSyncSource } from './GithubSync.js';
 
 type Permissions = Readonly<Record<string, 'read' | 'write'>>;
 
@@ -105,6 +106,7 @@ export class GithubRepositoryReader {
     requireCode(token && /^[A-Za-z0-9._~+/-]+=*$/.test(token), 'Missing publication credential', 403);
     const authorization = token;
     const api: GitHubApi = (path, body, method) => this.api(authorization, path, body, method);
+    let repositoryId: string | undefined;
     if (app || this.grant.github!.account) {
       const info = await api('');
       requireCode(
@@ -117,8 +119,9 @@ export class GithubRepositoryReader {
         'GitHub repository unavailable or changed',
         409,
       );
+      repositoryId = String(info.id);
     }
-    return { api, authorization };
+    return { api, authorization, repositoryId };
   }
 
   private async api(token: string, path: string, body?: object, method?: 'PUT' | 'PATCH') {
@@ -140,6 +143,57 @@ export class GithubRepositoryReader {
     }
     if (response.status === 204 || response.status === 202 && response.headers.get('content-length') === '0') return {};
     return response.json() as Promise<Record<string, unknown>>;
+  }
+
+  protected async branchHead(api: GitHubApi, branch: string) {
+    // A tag and a branch can have the same short name. Resolve only a full head ref.
+    const components = branch.split('/');
+    requireCode(components.every(part => part && part !== '.' && part !== '..'), 'Invalid branch', 409);
+    const remote = await api('/git/ref/heads/' + components.map(encodeURIComponent).join('/'));
+    const object = remote.object as { sha?: string; type?: string } | undefined;
+    requireCode(remote.ref === 'refs/heads/' + branch && object?.type === 'commit' && typeof object.sha === 'string',
+      'Remote changed. Review the current base and head.', 409);
+    return object.sha;
+  }
+
+  async startingCommit() {
+    const { api } = await this.access({ contents: 'read' });
+    const head = await this.branchHead(api, this.grant.branch);
+    requireCode(/^[0-9a-f]{40}$/.test(head), 'Invalid GitHub commit.', 409);
+    return head;
+  }
+
+  private async forwardRange(api: GitHubApi, head: string) {
+    const base = this.task.base;
+    if (!base || base === head || ![base, head].every(id => /^[a-f0-9]{40}$/.test(id))) return;
+    // Page two omits the file patches. Only ask for the common ancestor,
+    // even when the update spans thousands of commits. For repositories
+    // GitHub cannot compare, use the native Git ancestry check instead.
+    const info = await api('/compare/' + base + '...' + head + '?per_page=1&page=2').catch(() => undefined);
+    if (!info) return;
+    const common = info.merge_base_commit as { sha?: string } | undefined;
+    const original = info.base_commit as { sha?: string } | undefined;
+    if (original?.sha !== base || common?.sha !== base || info.status !== 'ahead') {
+      throw new GithubSyncError('history-diverged');
+    }
+    return { base, request: this.request, confirm: () => this.branchHead(api, this.grant.branch) };
+  }
+
+  async withSyncSource<T>(
+    expectedHead: string,
+    callback: (source: GithubSyncSource) => Promise<T>,
+    signal?: AbortSignal,
+    managed?: { directory: string; base: string },
+  ) {
+    signal?.throwIfAborted();
+    const branch = this.grant.branch;
+    const { api, authorization, repositoryId } = await this.access({ contents: 'read' });
+    const local = this.grant.local && {
+      owner: this.task.owner, grant: this.grant.id, revision: this.grant.local.revision, repositoryId,
+    };
+    const range = local && !managed ? await this.forwardRange(api, expectedHead) : undefined;
+    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization, managed, local, range },
+      callback, signal);
   }
 
   async checkout(number: number, head: string) {
@@ -262,12 +316,7 @@ export class GithubPublication extends GithubRepositoryReader {
   }
 
   private async check(api: GitHubApi, branch: string, sha?: string) {
-    // A tag and a branch can have the same short name. Resolve only a full head ref.
-    const components = branch.split('/');
-    requireCode(components.every(part => part && part !== '.' && part !== '..'), 'Invalid branch', 409);
-    const remote = await api('/git/ref/heads/' + components.map(encodeURIComponent).join('/'));
-    const object = remote.object as { sha?: string; type?: string } | undefined;
-    requireCode(sha && remote.ref === 'refs/heads/' + branch && object?.type === 'commit' && object.sha === sha,
+    requireCode(sha && await this.branchHead(api, branch) === sha,
       'Remote changed. Review the current base and head.', 409);
   }
 

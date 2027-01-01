@@ -48,6 +48,8 @@ import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { FolderRegistry } from './workspace/FolderRegistry.js';
 import { LocalRepository, LocalChannel } from './workspace/LocalRepository.js';
+import { syncFromSource, syncRequest } from './workspace/WorkspaceSync.js';
+import { GitTransfers } from './workspace/GitTransfers.js';
 import type { LocalAgentToolService } from '../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js';
 import { githubActions, publicationActions } from '../../modules/code/domain/GithubActions.js';
 import { taskBranch } from '../../modules/code/infrastructure/repository/TaskBranch.js';
@@ -219,6 +221,7 @@ export class CodeHost {
 
   readonly reasoning = new CodeReasoning(() => getActiveContainer().get<ModelService>(Types.ModelService));
   readonly journal: Journal;
+  readonly transfers = new GitTransfers();
   readonly monitor: CheckMonitor;
   private readonly imports: ManagedRepositories;
   private readonly githubPreferences: GithubPreferences;
@@ -754,7 +757,7 @@ export class CodeHost {
         local,
         getActiveContainer().get<LocalAgentToolService>(Types.LocalAgentToolService),
         () => this.authorize(row),
-        grant.github ? { grant, publisher: () => this.publisher(row) } : undefined,
+        grant.github ? { grant, publisher: () => this.publisher(row), transfers: this.transfers } : undefined,
       );
     }
     return new Repository(this.config(), grant, row, this.installationTokens(grant));
@@ -930,8 +933,7 @@ export class CodeHost {
     const { path, content } = args;
     requireCode(!path && !args.revision && !row.staged && !row.pushed && !row.pullRequest && !row.pendingPublication,
       'Sync an unpublished checkout only.', 409);
-    const request = JSON.parse(field(content, 20000));
-    requireCode(request && ['fetch', 'pull', 'merge', 'rebase'].includes(request.operation));
+    const request = syncRequest(content);
     requireCode(request.operation !== 'merge' || !row.github, 'Use rebase or a fast-forward pull to retain publishable linear history.', 409);
     const verify = async () => {
       requireCode((await this.verifyRepositoryJob(job)).paired && this.authorize(row).interactive,
@@ -939,7 +941,15 @@ export class CodeHost {
     };
     await verify();
     trace();
-    const result = await repo.sync(request.operation, request, verify);
+    const grant = this.authorize(row);
+    if (request.source === 'github' && !row.github) return {
+      status: 'denied', ready: false, githubChecked: false,
+      next: 'GitHub is not linked to this checkout. Do not substitute the host branch.',
+    };
+    const result = await syncFromSource(request, {
+      repo, grant, verify, signal: job.abort.signal,
+      reader: () => new GithubRepositoryReader(grant, row, fetch, this.installationTokens(grant)),
+    });
     if (result.status === 'applied') {
       job.evidence = undefined;
       this.journal.save(row);
@@ -1277,8 +1287,17 @@ export class CodeHost {
     goal: NonNullable<RepositoryAccess['publication']>['goal'], { revision, content }: WorkspaceCall['args']) {
     const { row } = job;
     requireCode(!revision && (goal === 'commit' || row.github) && ((goal !== 'draft' && goal !== 'standard') || !row.pullRequest) &&
-      !job.github?.publication?.requested && !row.pendingPublication && !row.mergedSha &&
-      allowsPublication(primary, access.paired, goal), 'This publication action is unavailable for this checkout.', 403);
+      !job.github?.publication?.requested && !row.pendingPublication && !row.mergedSha,
+      'This publication action is unavailable for this checkout.', 403);
+    // Keep permission denials visible to the model without scheduling a write
+    // or exposing internal errors across the worker boundary.
+    if (!allowsPublication(primary, access.paired, goal)) {
+      requireCode(!access.publication, 'Publication already requested. Use a new turn for further actions.', 409);
+      return {
+        status: 'denied', pending: false, goal,
+        next: 'The checkout does not permit this action from chat. Report the missing permission and any remaining edits. Do not retry or use another action.',
+      };
+    }
     const title = draftTitle(content);
     requireCode(!access.publication || (access.publication.goal === goal && access.publication.title === title),
       'Publication already requested. Use a new turn for further actions.', 409);
@@ -1441,7 +1460,7 @@ export class CodeHost {
         await this.publishChanges({ op, row, repo, body: { body: title, standard: goal === 'standard' } }, step, review, async () => {
           await confirm();
           if (step !== 'commit') row.state = 'review';
-        });
+        }, job.abort.signal);
         row.state = 'running';
         row.pendingPublication = undefined;
         this.journal.save(row, [op]);
@@ -1523,7 +1542,7 @@ export class CodeHost {
       await this.publishChanges({ op, row, repo, body: { body: branch } }, action, review, async () => {
         await confirm();
         row.state = 'review';
-      });
+      }, abort.signal);
       row.pendingPublication = undefined;
       access.confirmed = true;
       row.message = action === 'ready'
@@ -1770,29 +1789,35 @@ export class CodeHost {
     };
   }
 
-  private async readWorkspaceFile(job: Job, path: string) {
-    const { repo } = job;
+  private async workspaceText(job: Job, path: string) {
     try {
-      const file = await repo.file(path, job.abort.signal);
-      await job.edits?.share(path, file.revision, file.content);
-      if (job.edits?.hasApplied(path)) {
-        job.leadReadsAfterApply ??= new Map();
-        job.leadReadsAfterApply.set(path, file.revision);
-      }
-      return file;
+      return await job.repo.file(path, job.abort.signal);
     } catch (error) {
-      // A misspelled or dictated name is recoverable. Never substitute a
-      // different path under the approval for this exact read.
-      if (!(error instanceof CodeError && error.status === 404 && error.message === 'File unavailable')) {
-        throw error;
-      }
+      // Only recover known read refusals. Preserve permission errors and ambiguous writes.
+      if (!(error instanceof CodeError)) throw error;
+      const missing = error.status === 404 && error.message === 'File unavailable';
+      const unsupported = error.status === 422 && error.message === 'Binary or large file';
+      if (!missing && !unsupported) throw error;
       job.abort.signal.throwIfAborted();
       await this.validateJob(job);
       return {
-        error: 'File unavailable',
-        next: 'Use list to check the exact path. Ask the user if there is more than one possible match.',
+        error: error.message,
+        next: missing
+          ? 'Use list to check the exact path. Ask the user if there is more than one possible match.'
+          : 'The text reader accepts UTF-8 files up to 256 KiB. Do not retry this file. Continue with other files or the approved checks.',
       };
     }
+  }
+
+  private async readWorkspaceFile(job: Job, path: string) {
+    const file = await this.workspaceText(job, path);
+    if ('error' in file) return file;
+    await job.edits?.share(path, file.revision, file.content);
+    if (job.edits?.hasApplied(path)) {
+      job.leadReadsAfterApply ??= new Map();
+      job.leadReadsAfterApply.set(path, file.revision);
+    }
+    return file;
   }
 
   private checkImport(job: Job, { path, revision, content }: WorkspaceCall['args']) {
@@ -1837,7 +1862,14 @@ export class CodeHost {
       trace?.edited(result.before, result.after, result.created);
       return { saved: true, source: 'worker' };
     }
-    const before = revision === 'new' ? '' : (await repo.file(path, job.abort.signal)).content;
+    const file = revision === 'new' ? { content: '' } : await this.workspaceText(job, path);
+    if ('error' in file) {
+      const next = file.error === 'File unavailable'
+        ? file.next + ' Only for an intended new file, use revision "new".'
+        : file.next;
+      return { saved: false, next };
+    }
+    const before = file.content;
     job.abort.signal.throwIfAborted();
     await repo.edit(path, content, revision);
     job.leadReadsAfterApply?.delete(path);
@@ -3283,7 +3315,7 @@ export class CodeHost {
       } else if (action === 'file' || action === 'restore') {
         await this.changeFiles(request, action, review.revision, confirm);
       } else {
-        await this.publishChanges(request, action, review, confirm);
+        await this.publishChanges(request, action, review, confirm, abort.signal);
       }
       this.journal.save({ ...row, pendingPublication: undefined }, [op]);
       return project(this.journal.get(owner, row.id), true);
@@ -3385,7 +3417,7 @@ export class CodeHost {
 
   private async publishChanges(
     { op, row, repo, body: b }: Pick<CheckoutMutation, 'op' | 'row' | 'repo' | 'body'>,
-    action: string, review: NonNullable<Task['review']>, confirm: () => Promise<void>,
+    action: string, review: NonNullable<Task['review']>, confirm: () => Promise<void>, signal: AbortSignal,
   ) {
     requireCode(
       !review.truncated &&
@@ -3419,7 +3451,7 @@ export class CodeHost {
       await repo.push(async () => {
         await confirm();
         this.journal.beginPublication(row, { op, sha: row.commitSha!, action: 'push' });
-      });
+      }, signal);
       row.message = 'Pushed to ' + row.destination;
     }
   }
