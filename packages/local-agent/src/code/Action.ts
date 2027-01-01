@@ -86,9 +86,12 @@ async function rejectionReply(op: string, error: unknown, ensure: () => Promise<
   return { accepted: false };
 }
 
+// A transient transport reconnect constructs a new action core in the same
+// process. Only the bounded, expiring partial download store survives it.
+const packs = new GithubPacks();
+
 export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false, api?: string) {
   const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
-  const packs = new GithubPacks();
   const reads = new ReadChunks();
   const used = new Map<string, number>();
   function acceptNonce(nonce: string, expires: number) {
@@ -172,7 +175,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                 await ensure();
                 await audit('started');
                 if (op === 'readChunk') return reads.next(binding, args);
-                const checkout = new Checkout(grant, task, ensure, allowBranches, packs, api ? { api, key } : undefined);
+                const checkout = new Checkout(grant, task, ensure, allowBranches, packs, api ? { api, key, scope: [path, handle, registeredFolder === true] } : undefined);
                 if (op === 'systemCommand') {
                   await checkout.attach(false);
                   await ensure();

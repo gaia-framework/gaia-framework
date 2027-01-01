@@ -3,13 +3,15 @@ import test, { type TestContext } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { gitDigest, gitRangeBytes, gitRangeWindow } from '@gaia-framework/action-executor-core/checkout';
 import { join } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { Checkout, type Scope } from '../code/Checkout.js';
-import { commandTempEnv, configureCode, git, settings } from '../code/Grant.js';
+import { commandTempEnv, configureCode, git, indexGithubPack, settings } from '../code/Grant.js';
 import { codeActions } from '../code/Action.js';
+import { InterruptedRange } from '../code/GitStream.js';
 import type { syncCheckout } from '../code/CheckoutSync.js';
 
 type Reply = Awaited<ReturnType<typeof syncCheckout>>;
@@ -60,9 +62,11 @@ async function githubFixture(t: TestContext, large = false) {
   const grant = { ...f.grant, githubRepository: tip.repository };
   const ranges: number[] = [];
   const failures = new Set<number>();
+  const interruption = new Map<number, () => void>();
   const server = createServer((req, res) => {
     const [start, end] = req.headers.range!.slice(6).split('-').map(Number);
     ranges.push(start);
+    interruption.get(start)?.();
     if (failures.has(start)) {
       res.writeHead(503).end();
       return;
@@ -87,7 +91,7 @@ async function githubFixture(t: TestContext, large = false) {
   await f.review();
   const request = { ...tip, operation: 'pull', apply: true, expectedBase: source };
   const pack = { ...tip, id: randomUUID(), size: bytes.length, digest: gitDigest(bytes) };
-  return { ...f, remote, bytes, tip, grant, checkout, request, pack, endpoint, ranges, failures };
+  return { ...f, remote, bytes, tip, grant, checkout, request, pack, endpoint, ranges, failures, interruption };
 }
 
 async function signedGithub(t: TestContext, large = false) {
@@ -98,8 +102,9 @@ async function signedGithub(t: TestContext, large = false) {
     githubRepository: f.tip.repository, check: 'true', image: 'node@sha256:' + 'b'.repeat(64),
   });
   const key = await readFile((await settings(config)).grants.calendar.keyFile);
-  const core = codeActions(config, { read: true, write: true, shell: false }, undefined, false, false, f.endpoint.api);
-  async function send(op: string, data: object, task = f.task) {
+  const connect = () => codeActions(config, { read: true, write: true, shell: false }, undefined, false, false, f.endpoint.api);
+  let core = connect();
+  async function send(op: string, data: object, task = f.task, abortSignal?: AbortSignal) {
     const body = JSON.stringify({ handle: 'calendar', revision, task, op, args: [data],
       nonce: randomUUID(), expires: Date.now() + 60000 });
     const mac = createHmac('sha256', key).update(body).digest('hex');
@@ -107,12 +112,12 @@ async function signedGithub(t: TestContext, large = false) {
     const message = { id: randomUUID(), action: 'local_agent_code_workspace', payload: { body, mac } };
     assert.ok(Buffer.byteLength(JSON.stringify(message)) <= 16 * 1024);
     await core.handleMessage(message, {
-      env: { rootDir: f.root, allowedRoots: [f.repository, f.grant.worktrees] },
+      env: { rootDir: f.root, allowedRoots: [f.repository, f.grant.worktrees], abortSignal },
       sendResp(response) { reply = response.payload as typeof reply; },
     });
     return reply;
   }
-  return { f, send, journal: config + '.calendar.recent' };
+  return { f, send, reconnect: () => { core = connect(); }, journal: config + '.calendar.recent' };
 }
 
 test('signed GitHub pull retries just the interrupted range and advances only the task checkout', async t => {
@@ -136,6 +141,18 @@ test('signed GitHub pull retries just the interrupted range and advances only th
   assert.equal(await readFile(join(f.repository, 'day.txt'), 'utf8'), 'Host edit\n');
 });
 
+test('cancelling a partial strict import releases the input and checkout', async t => {
+  const f = await fixture(t);
+  const controller = new AbortController();
+  const input = new PassThrough();
+  const pending = indexGithubPack(f.folder, input, controller.signal);
+  input.write('PACK');
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(input.destroyed, true);
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+});
+
 test('a fresh authorization resumes completed download windows after retries run out', async t => {
   const f = await githubFixture(t, true);
   const boundary = gitRangeBytes * gitRangeWindow;
@@ -151,6 +168,25 @@ test('a fresh authorization resumes completed download windows after retries run
   assert.equal(Math.min(...f.ranges), boundary);
   assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
 });
+
+for (const disconnected of [true, false]) {
+  const cause = disconnected ? 'resume after network loss' : 'start over after user cancellation';
+  test('newly signed download on a reconnected agent should ' + cause, async t => {
+    const { f, send, reconnect } = await signedGithub(t, true);
+    const controller = new AbortController();
+    const boundary = gitRangeBytes * gitRangeWindow;
+    f.interruption.set(boundary, () => controller.abort(disconnected ? new InterruptedRange() : undefined));
+    assert.equal((await send('syncGithubStream', f.pack, f.task, controller.signal)).accepted, false);
+    assert.ok(controller.signal.aborted);
+    assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+    reconnect();
+    f.interruption.clear();
+    f.ranges.length = 0;
+    const result = await send('syncGithubStream', { ...f.pack, id: randomUUID() });
+    assert.deepEqual(result.result, { size: f.pack.size, digest: f.pack.digest });
+    assert.equal(Math.min(...f.ranges), disconnected ? boundary : 0);
+  });
+}
 
 test('GitHub sync binds the effective grant, review, source and clean index before importing or applying', async t => {
   const f = await githubFixture(t);

@@ -2,10 +2,11 @@ import { type GithubPublication, githubRepository } from '../../../modules/code/
 import { pushGithub } from '../../../modules/code/infrastructure/repository/GithubPush.js';
 import type { GithubSyncTarget } from '../../../modules/code/infrastructure/repository/Repository.js';
 import { taskBranch } from '../../../modules/code/infrastructure/repository/TaskBranch.js';
-import { fileWindow, type FileWindow, type FilePage } from '@gaia-framework/action-executor-core/checkout';
+import {
+  fileWindow, gitTransferTimeoutMs, type FileWindow, type FilePage, type GitManifest,
+} from '@gaia-framework/action-executor-core/checkout';
 import { DebugError, remoteBrowserFailure } from '@gaia-framework/action-executor-core/debug';
 import { folderRegistry } from './FolderRegistry.js';
-import { type GitManifest, gitTransferTimeoutMs } from '@gaia-framework/action-executor-core/checkout';
 import type { GitTransfers } from './GitTransfers.js';
 import { type Part, readWorkspaceResult } from './GithubTransfer.js';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -332,7 +333,7 @@ export class LocalRepository extends LocalChannel<Task> {
     const { grant, publisher } = this.publication;
     const receive = (path: string) => this.exchange(path, 'push', id =>
       this.send('publicationStream', [githubRepository(grant), { id }], signal), signal);
-    await pushGithub(this.task, publisher(), { baseBranch: grant.branch, receive }, confirm);
+    await pushGithub(this.task, publisher(), { baseBranch: grant.branch, receive }, confirm, signal);
   }
 
   restore(): Promise<never> {

@@ -1,3 +1,4 @@
+import { socketResponseCancellation } from './socketResponseCancellation.js';
 import { consumeFreshGuiActivityClaim, guiActivityRoutingHash, isBoundGuiActivity, GUI_CONTROL_NOT_ADMITTED, isWorkspaceGuiControlBeforeSend, WorkspaceGuiControlNotAdmittedError } from '../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import type { WorkspaceGuiDeliveryAuthorization } from '../../shared/application/services/workspaces/desktop/WorkspaceGuiDeliveryAuthorization.js';
 import { assertWorkspaceGuiSocket, authorizeWorkspaceGuiDelivery, beginWorkspaceGuiActivity, copyWorkspaceGuiInvocation, workspaceGuiCommand, WORKSPACE_GUI_DELIVERY_ACTION } from '../../shared/runtime/workspaces/workspaceGuiDelivery.js';
@@ -678,8 +679,7 @@ implements RoutedSocketInvocationRouter {
     request.abortSignal?.throwIfAborted();
     if (Date.now() >= deadlineAt) throw new Error('invocation_deadline_exceeded');
     assertWorkspaceExpectation(this.scope, request.targetId, request.workspaceExpectation, socket);
-    const failedSend = request.workspaceExpectation ? new AbortController() : undefined;
-    const responseSignal = failedSend ? AbortSignal.any([failedSend.signal, ...(request.abortSignal ? [request.abortSignal] : [])]) : request.abortSignal;
+    const { failedSend, responseSignal } = socketResponseCancellation(request, socket);
     const responseScope = owner.machineAddress ? 'workspace-machine:' + owner.machineAddress.connection.connectionId
       : workspaceSocketResponseScope(this.scope, socket);
     const response = this.coordinator.waitFor<T>(

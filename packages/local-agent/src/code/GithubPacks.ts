@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { open, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Checkout } from './Checkout.js';
-import { commandTempEnv, git, guard, packReviewToFile } from './Grant.js';
+import { commandTempEnv, git, guard, indexGithubPack, packReviewToFile } from './Grant.js';
 
 export type GithubTip = { repository: string; branch: string; source: string };
 // An anonymous file keeps memory bounded and lets the OS reclaim the storage
@@ -51,7 +51,7 @@ type Download = GithubTip & GitManifest & { id: string };
 export class GithubPacks {
   private readonly paused = new Map<string, PartialPack>();
 
-  constructor(private readonly idleMs = 90_000) {}
+  constructor(private readonly idleMs = 5 * 60_000) {}
 
   private async resume(scope: string): Promise<PartialPack> {
     const part = this.paused.get(scope);
@@ -93,7 +93,7 @@ export class GithubPacks {
     guard(validGitManifest(request));
     const { task, grant } = checkout;
     const { size, digest, source, id } = request;
-    const scope = JSON.stringify([grant.revision, grant.repository, grant.githubRepository, grant.branch,
+    const scope = JSON.stringify([endpoint.api, endpoint.scope, grant.revision, grant.repository, grant.githubRepository, grant.branch,
       checkout.root, checkout.branch, task.id, task.owner, task.accessMode, task.base, task.review,
       task.commitSha, source, size, digest]);
     const stream = new GitStream(endpoint, id, signal);
@@ -108,11 +108,14 @@ export class GithubPacks {
       guard(!await hasGithubTip(checkout, source));
       await checkout.ensure();
       const input = part.file.createReadStream({ start: 0, autoClose: false });
-      await git(checkout.root, ['--no-replace-objects', 'index-pack', '--stdin', '--strict'], undefined, input);
+      await indexGithubPack(checkout.root, input, signal);
       guard(await hasGithubTip(checkout, source));
       return result;
     } catch (error) {
-      if (error instanceof InterruptedRange) retained = this.pause(scope, part);
+      // A dropped control socket aborts active HTTP requests as well. A user
+      // stop, revocation or validation error discards the partial file.
+      const interrupted = signal?.aborted ? signal.reason instanceof InterruptedRange : error instanceof InterruptedRange;
+      if (interrupted && part.offset < size) retained = this.pause(scope, part);
       throw error;
     } finally {
       if (!retained) await part.file.close();

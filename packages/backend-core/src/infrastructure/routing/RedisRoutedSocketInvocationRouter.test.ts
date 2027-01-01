@@ -135,7 +135,7 @@ describe('Initial SQL machine routing classification', () => {
 
 describe('Redis mixed legacy and certified machine delivery', () => {
   function setup(sendCommand: (command: string[]) => Promise<unknown>, coordinator = new ToolInvocationCoordinator(),
-    scope: 'workspace-machine' | 'workspace-runner' = 'workspace-machine') {
+    scope: 'workspace-machine' | 'workspace-runner' | 'connected-device' = 'workspace-machine') {
     const redis = sinon.createStubInstance(RedisClientManagerImpl);
     redis.getClient.returns({ sendCommand } as unknown as RedisConnection);
     return new RedisRoutedSocketInvocationRouter(scope, coordinator, redis,
@@ -148,6 +148,26 @@ describe('Redis mixed legacy and certified machine delivery', () => {
     const promise = new Promise<void>(done => { resolve = done; });
     return { resolve, promise };
   }
+  it('drops the routed Code response waiter immediately when the physical connection closes', async () => {
+    const coordinator = new ToolInvocationCoordinator();
+    const owner = { instanceId: 'owner', generation: 1 };
+    const router = setup(async () => JSON.stringify(owner), coordinator, 'connected-device');
+    const events = new EventEmitter();
+    router['owners'].set('paired', owner);
+    router['sockets'].set('paired', {
+      route: 'agent', connectionId: 'physical', userId: 'owner',
+      on: events.on.bind(events), close() {}, send() { events.emit('close'); },
+    });
+    try {
+      await assert.rejects(router['invokeLocally']({
+        targetId: 'paired', action: 'local_agent_code_workspace', timeoutMs: 5000,
+      }, 'transfer', owner), /connection closed/);
+      assert.equal(coordinator.isPending('transfer', 'connected-device'), false);
+    } finally {
+      await router.stop();
+    }
+  });
+
   const operation = { targetId: 'machine', action: 'machine.operation', payload: { operation: 'original' },
     idempotencyKey: 'original-invocation', replayOnReconnect: true, timeoutMs: 2_000 };
 

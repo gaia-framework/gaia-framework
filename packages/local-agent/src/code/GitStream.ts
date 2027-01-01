@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { trimTrailingSlash } from '../transport/urls.js';
 import { guard } from './Grant.js';
 
-export type GitEndpoint = { api: string; key: Buffer };
+export type GitEndpoint = { api: string; key: Buffer; scope?: [string, string, boolean] };
 export class InterruptedRange extends Error {}
 
 function backend(api: string, id: string) {

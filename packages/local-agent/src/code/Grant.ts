@@ -5,7 +5,6 @@ import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -108,23 +107,40 @@ function gitInvocation(cwd: string, args: string[], index?: string) {
   };
 }
 
-async function gitBytes(cwd: string, args: string[], index?: string, input?: string | Buffer | Readable) {
+export async function git(cwd: string, args: string[], index?: string, input?: string | Buffer) {
   const { argv, options } = gitInvocation(cwd, args, index);
   const running = promisify(execFile)(hostExecutable('git', cwd), argv, { ...options, maxBuffer: 24000000, encoding: 'buffer' });
-  if (input instanceof Readable) {
-    const stdin = running.child.stdin;
-    guard(stdin);
-    const [result] = await Promise.all([running, pipeline(input, stdin)]);
-    return result.stdout;
-  }
   running.child.stdin?.on('error', () => {});
   running.child.stdin?.end(input);
   const { stdout } = await running;
-  return stdout;
+  return stdout.toString();
 }
 
-export async function git(cwd: string, args: string[], index?: string, input?: string | Buffer | Readable) {
-  return (await gitBytes(cwd, args, index, input)).toString();
+// An aborted child can emit error before its pipes close. Keep the checkout
+// lease and scratch descriptor until Git has actually exited.
+function packProcess(cwd: string, args: string[], signal?: AbortSignal, output?: FileHandle) {
+  signal?.throwIfAborted();
+  const { argv, options } = gitInvocation(cwd, args);
+  const child = spawn(hostExecutable('git', cwd), argv, {
+    ...options, signal, stdio: ['pipe', output?.fd ?? 'ignore', 'ignore'],
+  });
+  const closed = new Promise<void>((resolve, reject) => {
+    let failure: Error | undefined;
+    child.once('error', error => { failure = error; });
+    child.once('close', status => {
+      if (failure || status !== 0) reject(failure ?? new Error('Git pack operation failed'));
+      else resolve();
+    });
+  });
+  return { child, closed };
+}
+
+export async function indexGithubPack(cwd: string, input: Readable, signal?: AbortSignal) {
+  const { child, closed } = packProcess(cwd, ['--no-replace-objects', 'index-pack', '--stdin', '--strict'], signal);
+  const [result, pipe] = await Promise.allSettled([closed, pipeline(input, child.stdin!, { signal })]);
+  signal?.throwIfAborted();
+  if (result.status === 'rejected') throw result.reason;
+  if (pipe.status === 'rejected') throw pipe.reason;
 }
 
 /** Export only the reviewed commit range. No credentials, remote URLs or arbitrary refs cross the bridge. */
@@ -150,14 +166,11 @@ const packArgs = ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', 
 /** Write directly to a private scratch descriptor. Neither the pack nor stderr is buffered by Node. */
 export async function packReviewToFile(cwd: string, base: string, head: string, output: FileHandle, signal?: AbortSignal) {
   const range = await reviewRange(cwd, base, head);
-  const { argv, options } = gitInvocation(cwd, [...packArgs, '--threads=1', '--window-memory=16m']);
-  signal?.throwIfAborted();
-  const child = spawn(hostExecutable('git', cwd), argv, { ...options, signal, stdio: ['pipe', output.fd, 'ignore'] });
-  const closed = once(child, 'close');
+  const { child, closed } = packProcess(cwd, [...packArgs, '--threads=1', '--window-memory=16m'], signal, output);
   child.stdin?.on('error', () => {});
   child.stdin?.end(range);
-  const [status] = await closed;
-  guard(status === 0);
+  await closed;
+  signal?.throwIfAborted();
 }
 
 // Preview the user's existing checkout with its line-ending policy. Read only this

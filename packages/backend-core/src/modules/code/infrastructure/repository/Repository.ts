@@ -264,8 +264,8 @@ export class Repository {
     await this.git(['update-index', '--add', '--cacheinfo', file?.mode ?? '100644', hash, path]);
   }
 
-  async tree() {
-    return (await this.git(['write-tree'])).trim();
+  async tree(signal?: AbortSignal) {
+    return (await this.git(['write-tree'], undefined, signal)).trim();
   }
 
   async review(checks: Check[] = []): Promise<Review> {
@@ -470,30 +470,32 @@ export class Repository {
     }
   }
 
-  async push(confirm?: () => Promise<void>) {
+  async push(confirm?: () => Promise<void>, signal?: AbortSignal) {
     const dest = this.grant.publish;
     const t = this.task;
     requireCode(t.commitSha && t.pushed !== t.commitSha && t.branch === taskBranch(t, this.grant.branch));
     requireCode(
-      (await this.git(['rev-parse', t.commitSha + '^{tree}'])).trim() === (await this.tree()),
+      (await this.git(['rev-parse', t.commitSha + '^{tree}'], undefined, signal)).trim() === (await this.tree(signal)),
       'Commit this revision first',
       409,
     );
     // Only a fast-forward of our previous publication (or creation of an absent branch).
-    if (t.pushed) await this.git(['merge-base', '--is-ancestor', t.pushed, t.commitSha]);
+    if (t.pushed) await this.git(['merge-base', '--is-ancestor', t.pushed, t.commitSha], undefined, signal);
     const ref = 'refs/heads/' + t.branch;
     const lease = '--force-with-lease=' + ref + ':' + (t.pushed ?? '');
     if (this.grant.github) {
       const publisher = new GithubPublication(this.grant, t, fetch, this.tokens);
-      await pushGithub(t, publisher, this.root, confirm);
+      await pushGithub(t, publisher, this.root, confirm, signal);
       return;
     }
     requireCode(dest && isAbsolute(dest));
     const remote = await realpath(dest);
     requireCode(
-      (await command('git', ['rev-parse', '--is-bare-repository'], remote)).toString().trim() === 'true',
+      (await command('git', ['rev-parse', '--is-bare-repository'], remote, '', signal)).toString().trim() === 'true',
     );
+    signal?.throwIfAborted();
     await confirm?.();
+    signal?.throwIfAborted();
     await this.git(['push', '--porcelain', lease, '--', remote, t.commitSha + ':' + ref]);
     const published = await command('git', ['rev-parse', '--verify', ref], remote);
     if (published.toString().trim() !== t.commitSha) throw new Error('Unconfirmed branch update');

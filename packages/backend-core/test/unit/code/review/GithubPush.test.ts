@@ -61,6 +61,58 @@ describe('GitHub publication boundaries', function () {
     assert.equal(attempts, 1);
   });
 
+  it('stops before contacting the publisher when the local export is canceled', async () => {
+    const { row, publisher } = await histories();
+    const stop = new AbortController();
+    publisher.push = async () => assert.fail('Do not publish a canceled local transfer');
+    const receive = async () => stop.abort();
+    await assert.rejects(pushGithub(row, publisher, { baseBranch: 'main', receive }, undefined, stop.signal),
+      { name: 'AbortError' });
+    assert.equal(row.pushed, undefined);
+  });
+
+  for (const host of ['managed', 'local']) {
+    it('cancels ' + host + ' preflight before accessing the remote', async () => {
+      const { dir, row, left, publisher } = await histories();
+      const stop = new AbortController();
+      row.commitSha = left;
+      publisher.push = async (_send, _confirm, prepare) => {
+        assert.ok(prepare);
+        stop.abort();
+        await prepare(pathToFileURL(dir).href, '');
+        assert.fail('Canceled preparation continued');
+      };
+      const source = host === 'managed' ? dir : { baseBranch: 'main', receive: async () => {} };
+      await assert.rejects(pushGithub(row, publisher, source, undefined, stop.signal), { name: 'AbortError' });
+      assert.equal(row.pushed, undefined);
+    });
+  }
+
+  it('checks cancellation after confirmation and allows an in-flight push to be verified', async () => {
+    const { dir, row, git, left, publisher } = await histories();
+    row.commitSha = left;
+    const stop = new AbortController();
+    const ref = 'refs/heads/' + row.branch;
+    const url = pathToFileURL(dir).href;
+    publisher.push = async (send, confirm, prepare) => {
+      assert.ok(confirm && prepare);
+      await prepare(url, '');
+      await confirm();
+      const sending = send(url, '');
+      stop.abort();
+      await sending;
+      assert.equal(await git('rev-parse', '--verify', ref), left);
+    };
+    const canceled = new AbortController();
+    await assert.rejects(pushGithub(row, publisher, dir, async () => canceled.abort(), canceled.signal),
+      { name: 'AbortError' });
+    assert.equal(await git('for-each-ref', ref), '');
+    assert.equal(row.pushed, undefined);
+    await pushGithub(row, publisher, dir, undefined, stop.signal);
+    assert.equal(stop.signal.aborted, true);
+    assert.equal(row.pushed, left);
+  });
+
   it('independently rejects a non-linear export from a local agent before confirmation', async () => {
     const { dir, row, git, merge, base, publisher } = await histories();
     await git('update-ref', 'refs/heads/main', base);

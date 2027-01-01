@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 import { GithubRepositoryReader } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
 import { withGithubSyncSource } from '../../../../src/modules/code/infrastructure/repository/GithubSync.js';
 import { GithubSyncCache } from '../../../../src/modules/code/infrastructure/repository/GithubSyncCache.js';
@@ -32,14 +33,16 @@ describe('Read-only GitHub sync source', function () {
     assert.equal(program, 'git');
     assert.equal(options?.githubSync, 'download');
     assert.equal(options?.githubAuth, 'Basic ' + Buffer.from('x-access-token:' + authorization).toString('base64'));
-    assert.deepEqual(args.slice(-2), ['https://github.com/' + repository + '.git', ref + ':' + ref]);
+    const spec = args.at(-1);
+    assert.equal(args.at(-2), 'https://github.com/' + repository + '.git');
+    assert.ok(spec === ref + ':' + ref || spec === '+' + ref + ':' + ref);
     assert.ok(!args.join(' ').includes(authorization));
     for (const flag of ['credential.helper=', 'core.hooksPath=/dev/null', 'http.followRedirects=false',
       '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', 'fetch.fsckObjects=true']) {
       assert.ok(args.includes(flag), flag);
     }
     // Substitute just the network transport. Do not pass the authorization option to the file transport.
-    return command(program, [...args.slice(0, -2), session.dir, ref + ':' + ref], cwd, input, signal, index);
+    return command(program, [...args.slice(0, -2), session.dir, spec], cwd, input, signal, index);
   };
 
   async function commit(contents: string | Buffer) {
@@ -109,6 +112,60 @@ describe('Read-only GitHub sync source', function () {
     }, undefined, localFetch, cache), /Cancelled/);
     assert.ok(!existsSync(saved));
     await withGithubSyncSource(next, sync => sync.pack(base), undefined, localFetch, new GithubSyncCache(0));
+    assert.ok(!existsSync(directory));
+  });
+
+  it('refreshes a rewritten cached branch while still rejecting a divergent task base', async () => {
+    const base = await initialize();
+    const oldHead = await commit('first');
+    const request = { ...source, expectedHead: oldHead, local: { owner: 'alice', grant: 'demo', revision: '1' } };
+    const cache = new GithubSyncCache();
+    await withGithubSyncSource(request, sync => sync.pack(base), undefined, localFetch, cache);
+    const saved = directory;
+    await git(session.dir, 'commit', '--amend', '-qm', 'Rewritten');
+    const expectedHead = await git(session.dir, 'rev-parse', 'HEAD');
+    await assert.rejects(withGithubSyncSource({ ...request, expectedHead }, async sync => {
+      assert.equal(sync.directory, saved);
+      assert.equal(await git(saved, 'rev-parse', ref), expectedHead);
+      assert.ok(existsSync(await sync.pack(base)));
+      return sync.pack(oldHead);
+    }, undefined, localFetch, cache), { status: 409, kind: 'history-diverged' });
+    assert.ok(!existsSync(saved));
+  });
+
+  it('retains only verified history across an interrupted agent transfer and reauthenticates before reuse', async () => {
+    const base = await initialize();
+    const expectedHead = await commit('new contents');
+    const request = { ...source, expectedHead, local: { owner: 'alice', grant: 'demo', revision: '1' } };
+    const cache = new GithubSyncCache();
+    const fail = (error: CodeError, stop?: AbortController) => withGithubSyncSource(request, async sync => {
+      assert.ok(existsSync(await sync.pack(base)));
+      stop?.abort();
+      throw error;
+    }, stop?.signal, localFetch, cache);
+    const interrupted = new CodeError(503, 'Disconnected');
+    await assert.rejects(fail(interrupted), error => error === interrupted);
+    const saved = directory;
+    assert.ok(!existsSync(join(saved, 'outgoing')));
+    assert.equal(await git(saved, 'remote'), '');
+    assert.ok(!readFileSync(join(saved, 'config'), 'utf8').includes('extraHeader'));
+    await assert.rejects(fail(new CodeError(409, 'Agent declined')), /Agent declined/);
+    assert.equal(directory, saved);
+    assert.ok(!existsSync(join(saved, 'outgoing')));
+    let attempted;
+    const denied: typeof command = async (_program, _args, cwd) => {
+      attempted = { cwd, head: await git(cwd, 'rev-parse', ref) };
+      throw new Error('Access changed');
+    };
+    let used = false;
+    await assert.rejects(withGithubSyncSource(request, async () => { used = true; }, undefined, denied, cache),
+      { status: 502, kind: 'download-failed' });
+    assert.deepEqual(attempted, { cwd: saved, head: expectedHead });
+    assert.ok(!used);
+    assert.ok(!existsSync(saved));
+    await assert.rejects(fail(new CodeError(403, 'Revoked')), /Revoked/);
+    assert.ok(!existsSync(directory));
+    await assert.rejects(fail(interrupted, new AbortController()), error => error === interrupted);
     assert.ok(!existsSync(directory));
   });
 

@@ -5,6 +5,7 @@ import { freshWorkspaceCommandClaim, markWorkspaceGuiControlBeforeSend, Workspac
 import { WorkspaceGuiControlError } from '../../modules/workspaces/domain/models/WorkspaceGuiControl.js';
 import { workspaceCommandId } from '../../shared/utils/workspaceCommandIdentity.js';
 
+import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { MachineRouteAddress, MachineRoutedConnectionAuthority } from '../../shared/application/services/routing/MachineRoutedConnectionAuthority.js';
 import type { RoutedInvocationMetadataStore } from '../../shared/application/services/routing/RoutedSocketInvocationRouter.js';
@@ -108,6 +109,30 @@ describe("LocalSocketInvocationRouter", () => {
       action: "read_file",
       payload: { path: "README.md" },
     });
+  });
+
+  it('ends pending Code replies on the original socket without interrupting a replacement', async () => {
+    const coordinator = new ToolInvocationCoordinator();
+    const router = new LocalSocketInvocationRouter(coordinator, 'connected-device');
+    const events = new EventEmitter();
+    const request = { targetId: 'paired', action: 'local_agent_code_workspace', timeoutMs: 5000 };
+    let sent!: () => void;
+    const dispatched = new Promise<void>(resolve => { sent = resolve; });
+    await router.register('paired', { ...createSocket('old'), on: events.on.bind(events), send: sent });
+    const pending = router.invoke({ ...request, idempotencyKey: 'old' });
+    await dispatched;
+    await router.register('paired', {
+      ...createSocket('new'),
+      send() {
+        events.emit('close');
+        coordinator.settle('new', true, 'ok', 'connected-device');
+      },
+    });
+    const failure = assert.rejects(pending, /connection closed/);
+    assert.equal(await router.invoke({ ...request, idempotencyKey: 'new' }), 'ok');
+    await failure;
+    assert.equal(coordinator.isPending('old', 'connected-device'), false);
+    await router.stop();
   });
 
   it("removes local authority during unregister and stop", async () => {
