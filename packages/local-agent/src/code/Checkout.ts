@@ -355,7 +355,6 @@ export class Checkout {
   }
 
   async dispatch(op: string, args: any[], signal?: AbortSignal) {
-    const t = this.task;
     try {
       if (op === 'branches') return await this.listBranches();
       if (op === 'inspect') return await this.inspectRepository();
@@ -366,26 +365,31 @@ export class Checkout {
         const destination = this.grant.githubRepository;
         return destination && args[0] === destination ? { ...bound, exportAllowed: true } : bound;
       }
-      if (op === 'nameBranch') {
-        const [branch] = args;
-        guard(!t.branchName && !t.commitSha && this.branch === 'gaia/' + t.id &&
-          typeof branch === 'string' && validTaskBranch(branch, this.grant.branch));
-        await this.ensure();
-        await this.git(['branch', '-m', '--', this.branch, branch]);
-        return branch;
-      }
-      if (op === 'location') return { directory: this.root };
-      if (op === 'last') return await this.compare(t.start!, t.end!, []);
-      if (op === 'entries' && args[0]) return await this.browse(args[0]);
-      if (op === 'file' || op === 'edit') {
-        await this.idx(['read-tree', 'HEAD']);
-        if (op === 'file') return await this.file(args[0]);
-        return await this.edit(args[0], args[1], args[2], args[3]);
-      }
-      return await this.dispatchSnapshot(op, args, signal);
+      return await this.dispatchAttached(op, args, signal);
     } finally {
       await rm(this.index, { force: true });
     }
+  }
+
+  private async dispatchAttached(op: string, args: any[], signal?: AbortSignal) {
+    const t = this.task;
+    if (op === 'nameBranch') {
+      const [branch] = args;
+      guard(!t.branchName && !t.commitSha && this.branch === 'gaia/' + t.id &&
+        typeof branch === 'string' && validTaskBranch(branch, this.grant.branch));
+      await this.ensure();
+      await this.git(['branch', '-m', '--', this.branch, branch]);
+      return branch;
+    }
+    if (op === 'location') return { directory: this.root };
+    if (op === 'last') return await this.compare(t.start!, t.end!, []);
+    if (op === 'entries' && args[0]) return await this.browse(args[0]);
+    if (op === 'file' || op === 'edit') {
+      await this.idx(['read-tree', 'HEAD']);
+      if (op === 'file') return await this.file(args[0]);
+      return await this.edit(args[0], args[1], args[2], args[3]);
+    }
+    return await this.dispatchSnapshot(op, args, signal);
   }
 
   private async listBranches() {

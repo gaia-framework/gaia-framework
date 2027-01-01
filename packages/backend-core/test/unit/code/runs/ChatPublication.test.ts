@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { managedSession } from '../fixtures/ManagedSession.js';
 import type { Grant } from '../../../../src/modules/code/domain/Session.js';
 import { GithubPublication } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
-import { chatPublication } from '../../../../src/infrastructure/code/workspace/GithubFollowUp.js';
+import { chatPublication, githubContext } from '../../../../src/infrastructure/code/workspace/GithubFollowUp.js';
 
 describe('GitHub actions selected by the coding agent', () => {
   const base = 'a'.repeat(40);
@@ -128,6 +128,13 @@ describe('GitHub actions selected by the coding agent', () => {
     await start(); // Lost transport response must not redispatch.
     return host.read(owner, id);
   }
+
+  it('distinguishes unavailable PR transitions from separately authorized pushes', () => {
+    const context = githubContext({ ...fixture.row, pullRequest: undefined });
+    assert.match(context, /No PR is linked/);
+    assert.match(context, /Marking a PR ready and merging are unavailable/);
+    assert.match(context, /repository tool permissions/);
+  });
 
   it('uses tool selections independent of language, one publication per verified turn', async () => {
     commands = ['github_ready', 'github_ready', 'github_merge'];

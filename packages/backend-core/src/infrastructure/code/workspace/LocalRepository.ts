@@ -32,6 +32,28 @@ function workspacePermission(op: string) {
 const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
 type Reply<T> = { accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; chunk?: Part };
 
+// Signed requests must still be accepted within one minute. Materializing
+// and checking a large worktree can take longer after admission.
+function workspaceTimeout(op: string) {
+  if (['check', 'commit'].includes(op)) return 420000;
+  return ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
+}
+
+function requireAcceptedReply(op: string, response: Reply<unknown>) {
+  if (op === 'file' && response?.accepted === false && response.fileUnavailable === true) {
+    throw new CodeError(404, 'File unavailable');
+  }
+  if (op === 'debug' && response?.accepted === false) {
+    const failure = remoteBrowserFailure(response.browserFailure);
+    if (failure) throw failure;
+  }
+  requireCode(
+    response?.accepted === true,
+    'Local Agent declined the operation. Check the grant and working tree.',
+    409,
+  );
+}
+
 export class LocalChannel<T extends Binding = Binding> {
   constructor(
     protected task: T,
@@ -85,7 +107,6 @@ export class LocalChannel<T extends Binding = Binding> {
       const key = this.local.registeredFolder ? binding?.key : await readFile(keyFile!);
       requireCode(key?.length === 32);
       const mac = createHmac('sha256', key).update(body).digest('hex');
-      const timeout = ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
       const response = await this.service.invoke<Reply<T>>(
         t.owner,
         {
@@ -93,26 +114,13 @@ export class LocalChannel<T extends Binding = Binding> {
           payload: { body, mac },
           requiredPermission: workspacePermission(op),
           ...(binding ? { sessionId: binding.sessionId } : { deviceId }),
-          // Signed requests must still be accepted within one minute. Materializing
-          // and checking a large worktree can take longer after admission.
-          timeoutMs: ['check', 'commit'].includes(op) ? 420000 : timeout,
+          timeoutMs: workspaceTimeout(op),
           signal,
           idempotencyKey: nonce,
         },
       );
       this.authorize();
-      if (op === 'file' && response?.accepted === false && response.fileUnavailable === true) {
-        throw new CodeError(404, 'File unavailable');
-      }
-      if (op === 'debug' && response?.accepted === false) {
-        const failure = remoteBrowserFailure(response.browserFailure);
-        if (failure) throw failure;
-      }
-      requireCode(
-        response?.accepted === true,
-        'Local Agent declined the operation. Check the grant and working tree.',
-        409,
-      );
+      requireAcceptedReply(op, response);
       if (!response.chunk) return response.result;
       requireCode(chunkedReply && response.result === undefined, 'Unexpected workspace reply.', 409);
       return await readWorkspaceResult<T>(response.chunk, index =>

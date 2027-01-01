@@ -192,18 +192,23 @@ export class Repository {
     const result = await replayBranch(this.root, this.grant, snapshot, continuing ? {
       target: input.expectedBase, head, base: task.base, version: task.version, revision, choices: input.choices,
     } : undefined, apply ? verify : undefined, operation, github?.head);
+    return this.finishSync(snapshot, result, apply);
+  }
+
+  private finishSync(snapshot: Task, result: Awaited<ReturnType<typeof replayBranch>>, apply: boolean) {
+    const task = this.task;
+    const response = { ...result, source: result.target };
     if (apply) {
       task.base = snapshot.base;
       task.commitSha = snapshot.commitSha === snapshot.base ? undefined : snapshot.commitSha;
       task.commitRevision = task.commitSha ? snapshot.commitRevision : undefined;
       task.lastTurn = undefined;
       task.checkpoints = snapshot.checkpoints;
+      // The replay plan describes the pre-sync checkout. Report the actual refs
+      // and tree even when a fast-forward leaves no separate task commit.
+      return { ...response, status: 'applied', base: snapshot.base, head: snapshot.commitSha,
+        revision: snapshot.commitRevision };
     }
-    const response = { ...result, source: result.target };
-    // The replay plan describes the pre-sync checkout. Report the actual refs
-    // and tree even when a fast-forward leaves no separate task commit.
-    if (apply) return { ...response, status: 'applied', base: snapshot.base, head: snapshot.commitSha,
-      revision: snapshot.commitRevision };
     if (result.conflicts.length) return { ...response, status: 'conflict' };
     return { ...response, status: result.target === task.base ? 'current' : 'preview' };
   }

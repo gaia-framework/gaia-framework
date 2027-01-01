@@ -172,6 +172,12 @@ async function protectUntracked(root: string, head: string, next: string) {
   }
 }
 
+async function updateWorktree(root: string, { from, to }: { from: string; to: string }) {
+  await protectUntracked(root, from, to);
+  // Two-tree checkout refuses to overwrite local changes. Do not use reset --hard.
+  await git(root, ['read-tree', '-m', '-u', from, to]);
+}
+
 async function apply(
   checkout: Checkout, head: string, revision: string, source: string, next: string, sourceRef?: string,
 ) {
@@ -183,9 +189,7 @@ async function apply(
   guard((await checkout.tree()) === revision);
   await requireClean(checkout, head, revision);
   await checkout.ensure();
-  await protectUntracked(root, head, next);
-  // Two-tree checkout refuses to overwrite local changes. Do not use reset --hard.
-  await git(root, ['read-tree', '-m', '-u', head, next]);
+  await updateWorktree(root, { from: head, to: next });
   try {
     await checkout.ensure();
     guard((await git(root, ['symbolic-ref', 'HEAD'])).trim() === 'refs/heads/' + checkout.branch);
@@ -195,8 +199,7 @@ async function apply(
   } catch (error) {
     // A concurrent ref update or revoked grant cannot leave the new index
     // staged against the old branch. Preserve any intervening working edits.
-    await protectUntracked(root, next, head);
-    await git(root, ['read-tree', '-m', '-u', next, head]);
+    await updateWorktree(root, { from: next, to: head });
     throw error;
   }
   return tree;

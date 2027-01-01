@@ -1,4 +1,4 @@
-import { validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
+import { hostExecutable, validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile, rename, lstat, stat, unlink, type FileHandle } from 'node:fs/promises';
 import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
@@ -105,7 +105,7 @@ function gitInvocation(cwd: string, args: string[], index?: string) {
 
 async function gitBytes(cwd: string, args: string[], index?: string, input?: string | Buffer | Readable) {
   const { argv, options } = gitInvocation(cwd, args, index);
-  const running = promisify(execFile)('git', argv, { ...options, maxBuffer: 24000000, encoding: 'buffer' });
+  const running = promisify(execFile)(hostExecutable('git', cwd), argv, { ...options, maxBuffer: 24000000, encoding: 'buffer' });
   if (input instanceof Readable) {
     const stdin = running.child.stdin;
     guard(stdin);
@@ -154,7 +154,7 @@ export async function packReviewToFile(cwd: string, base: string, head: string, 
   const range = await reviewRange(cwd, base, head);
   const { argv, options } = gitInvocation(cwd, [...packArgs, '--threads=1', '--window-memory=16m']);
   signal?.throwIfAborted();
-  const child = spawn('git', argv, { ...options, signal, stdio: ['pipe', output.fd, 'ignore'] });
+  const child = spawn(hostExecutable('git', cwd), argv, { ...options, signal, stdio: ['pipe', output.fd, 'ignore'] });
   const closed = once(child, 'close');
   child.stdin?.on('error', () => {});
   child.stdin?.end(range);
@@ -167,7 +167,7 @@ export async function packReviewToFile(cwd: string, base: string, head: string, 
 export async function sourceLineEndings(cwd: string) {
   const { PATH, SystemRoot, HOME, USERPROFILE, XDG_CONFIG_HOME, PROGRAMDATA } = process.env;
   const { stdout } = await promisify(execFile)(
-    'git',
+    hostExecutable('git', cwd),
     ['config', '--no-includes', '--get', '--default', 'false', '--type=bool-or-str', 'core.autocrlf'],
     {
       cwd,

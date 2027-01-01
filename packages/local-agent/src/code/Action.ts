@@ -70,6 +70,22 @@ function requireAccess(
   if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
 }
 
+function isTransferPacket(op: string, args: unknown[]) {
+  return op === 'readChunk' || op === 'syncGithubPack' || (op === 'publicationPack' && args.length === 2);
+}
+
+async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
+  if (op === 'file' && error instanceof CheckoutFileUnavailable) {
+    await ensure();
+    return { accepted: false, fileUnavailable: true };
+  }
+  if (op === 'debug' && error instanceof DebugError && error.reason) {
+    await ensure();
+    return { accepted: false, browserFailure: error.reason };
+  }
+  return { accepted: false };
+}
+
 export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false) {
   const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
   const packs = new GithubPacks();
@@ -142,11 +158,11 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
             const signal = ctx.env.abortSignal;
             const binding = { handle, grant, task, registeredFolder, folderKey: registeredFolder === true ? key : undefined };
             const browsing = op === 'file' || op === 'readChunk' || op === 'location' || (op === 'entries' && !!args[0]);
-            let reply: unknown = { accepted: false };
+            let reply: unknown;
             try {
               // Serialize nonce replacement separately. A path listing or direct read
               // uses a private index and must not wait behind an entire build.
-              const packet = op === 'readChunk' || op === 'syncGithubPack' || (op === 'publicationPack' && args.length === 2);
+              const packet = isTransferPacket(op, args);
               const resumeAt = await withLease(lock + '.nonce', signal, () =>
                 consumeNonce(path + '.' + handle + '.recent', nonce, expires, packet),
               );
@@ -180,14 +196,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
               reply = success;
             } catch (error) {
               await audit('rejected');
-              if (op === 'file' && error instanceof CheckoutFileUnavailable) {
-                await ensure();
-                reply = { accepted: false, fileUnavailable: true };
-              }
-              if (op === 'debug' && error instanceof DebugError && error.reason) {
-                await ensure();
-                reply = { accepted: false, browserFailure: error.reason };
-              }
+              reply = await rejectionReply(op, error, ensure);
             }
             answer(reply);
           } catch {
