@@ -134,6 +134,19 @@ function checkedBranch(grant: Grant, task: ReplayTask) {
   return { head, base, review, branch, origin: grant.source };
 }
 
+async function verifyHistory(
+  plan: { base: string; target: string; commits: number },
+  mode: ReplayMode,
+  github: boolean,
+  value: (...args: string[]) => Promise<string>,
+) {
+  if (mode === 'fetch' && !github) return;
+  const common = await value('merge-base', plan.base, plan.target).catch(() => '');
+  if (github && common !== plan.base) throw new GithubSyncError('history-diverged');
+  requireCode(common === plan.base, 'The base history was rewritten', 409);
+  requireCode(mode !== 'pull' || plan.commits === 0, 'Cannot fast-forward. Preview merge or rebase instead.', 409);
+}
+
 export async function replayBranch(
   root: string,
   grant: Grant,
@@ -188,11 +201,7 @@ export async function replayBranch(
     origin,
     target,
   ]);
-  if (mode === 'fetch' && !githubHead) return { ...plan, ready: true, conflicts: [] };
-  const common = await value('merge-base', base, target).catch(() => '');
-  if (githubHead && common !== base) throw new GithubSyncError('history-diverged');
-  requireCode(common === base, 'The base history was rewritten', 409);
-  requireCode(mode !== 'pull' || !commits.length, 'Cannot fast-forward. Preview merge or rebase instead.', 409);
+  await verifyHistory(plan, mode, !!githubHead, value);
   if (mode === 'fetch' || (!commits.length && !confirm && !choices.size)) {
     return { ...plan, ready: true, conflicts: [] };
   }

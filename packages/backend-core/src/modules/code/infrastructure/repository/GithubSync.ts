@@ -126,7 +126,7 @@ function cacheKey(source: Download) {
 }
 
 async function useDownloaded<T>(
-  { directory, delta, range, expectedHead }: { directory: string; delta?: string; range?: Download['range']; expectedHead: string },
+  { directory, delta, range, expectedHead }: { directory: string; delta?: string; range: Download['range']; expectedHead: string },
   callback: (source: GithubSyncSource) => Promise<T>, signal?: AbortSignal,
 ) {
   const output = join(directory, 'outgoing');
@@ -142,11 +142,12 @@ async function useDownloaded<T>(
   try {
     return { result: await callback({ directory, pack }) };
   } catch (error) {
-    // A lost connection (503) or exhausted agent retries (409) do not
-    // invalidate verified Git history. Preserve the error for the caller
-    // while allowing only the cleaned bare source back into the cache.
-    if (packed && !signal?.aborted && error instanceof CodeError &&
-        (error.status === 503 || error.status === 409)) return { interrupted: error };
+    // Preserve the same bytes on a lost connection or exhausted range
+    // retries. An agent rejection can mean strict validation failed with
+    // its base, so discard that pack even if the relay could index it.
+    if (packed && !signal?.aborted && error instanceof CodeError && error.status === 503) {
+      return { interrupted: error };
+    }
     throw error;
   } finally {
     if (!delta) await rm(output, { recursive: true, force: true, maxRetries: 3 });

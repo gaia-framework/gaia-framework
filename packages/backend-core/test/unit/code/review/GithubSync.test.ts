@@ -171,7 +171,7 @@ describe('Read-only GitHub sync source', function () {
     assert.ok(!existsSync(join(saved, 'outgoing')));
     assert.equal(await git(saved, 'remote'), '');
     assert.ok(!readFileSync(join(saved, 'config'), 'utf8').includes('extraHeader'));
-    await assert.rejects(fail(new CodeError(409, 'Agent declined')), /Agent declined/);
+    await assert.rejects(fail(new CodeError(503, 'Range interrupted')), /Range interrupted/);
     assert.equal(directory, saved);
     assert.ok(!existsSync(join(saved, 'outgoing')));
     let attempted;
@@ -248,9 +248,21 @@ describe('Read-only GitHub sync source', function () {
       assert.equal(await git(agent, 'show', expectedHead + ':data'), 'new content');
       await assert.rejects(sync.pack('b'.repeat(40)), /Invalid task base/);
     }, undefined, noClone, cache);
+    await assert.rejects(withGithubSyncSource(download, async sync => {
+      assert.equal(sync.directory, directory);
+      await sync.pack(base);
+      throw new CodeError(409, 'Agent rejected the pack');
+    }, undefined, noClone, cache), { status: 409 });
+    assert.equal(requests, 1);
+    assert.ok(!existsSync(directory));
+    await withGithubSyncSource(download, async sync => {
+      directory = sync.directory;
+      assert.ok(existsSync(await sync.pack(base)));
+    }, undefined, noClone, cache);
+    assert.equal(requests, 2);
     live = base;
     await assert.rejects(withGithubSyncSource(download, noClone, undefined, noClone, cache), { kind: 'source-changed' });
-    assert.equal(requests, 1);
+    assert.equal(requests, 2);
     assert.ok(!existsSync(directory));
   });
 

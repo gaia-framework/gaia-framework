@@ -7,6 +7,7 @@ import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { guard, settings, within } from './Grant.js';
 import type { FolderConnection } from './FolderConnection.js';
 import { Checkout, CheckoutFileUnavailable, CheckoutFileNotText } from './Checkout.js';
+import { InterruptedRange } from './GitStream.js';
 import { GithubPacks } from './GithubPacks.js';
 import { ReadChunks } from './ReadChunks.js';
 import { withLease } from './Lease.js';
@@ -71,6 +72,10 @@ function requireAccess(
 }
 
 async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
+  if (op === 'syncGithubStream' && error instanceof InterruptedRange) {
+    await ensure();
+    return { accepted: false, transferInterrupted: true };
+  }
   if (op === 'file' && error instanceof CheckoutFileUnavailable) {
     await ensure();
     return { accepted: false, fileUnavailable: true };

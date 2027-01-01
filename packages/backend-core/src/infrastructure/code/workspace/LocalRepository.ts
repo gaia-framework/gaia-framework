@@ -33,7 +33,10 @@ function workspacePermission(op: string) {
 }
 
 const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
-type Reply<T> = { accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; fileNotText?: boolean; chunk?: Part };
+type Reply<T> = {
+  accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean;
+  fileNotText?: boolean; transferInterrupted?: boolean; chunk?: Part;
+};
 
 // Signed requests must still be accepted within one minute. Materializing
 // and checking a large worktree can take longer after admission.
@@ -44,6 +47,9 @@ function workspaceTimeout(op: string) {
 }
 
 function requireAcceptedReply(op: string, response: Reply<unknown>) {
+  if (op === 'syncGithubStream' && response?.accepted === false && response.transferInterrupted === true) {
+    throw new CodeError(503, 'Git transfer interrupted. Retry to resume the download.');
+  }
   if (op === 'file' && response?.accepted === false && response.fileUnavailable === true) {
     throw new CodeError(404, 'File unavailable');
   }

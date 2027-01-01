@@ -11,8 +11,14 @@ describe('GitHub sync over the Local Agent command channel', () => {
   const base = 'a'.repeat(40);
   const head = 'b'.repeat(40);
   const pack = Buffer.alloc(5 * 1024 * 1024 + 1, 0x45);
-  for (const interrupted of [false, true]) {
-    it(interrupted ? 'rejects a mismatched final digest' : 'dispatches only one signed manifest, with no Git bytes', async () => {
+  const cases = {
+    success: 'dispatches only one signed manifest, with no Git bytes',
+    mismatch: 'rejects a mismatched final digest',
+    interrupted: 'identifies retryable range failures',
+    rejected: 'does not treat an agent rejection as a transport interruption',
+  };
+  for (const [outcome, title] of Object.entries(cases)) {
+    it(title, async () => {
       const { row, dir } = managedSession();
       try {
         Object.assign(row, { base, github: true, branch: 'feature/test', baseBranch: 'main' });
@@ -43,22 +49,20 @@ describe('GitHub sync over the Local Agent command channel', () => {
             assert.equal(manifest.digest, gitDigest(pack));
             assert.equal(manifest.data, undefined);
             received++;
+            if (outcome === 'interrupted') return { accepted: false, transferInterrupted: true };
+            if (outcome === 'rejected') return { accepted: false };
             return { accepted: true, result: {
-              size: pack.length, digest: interrupted ? '0'.repeat(64) : manifest.digest,
+              size: pack.length, digest: outcome === 'mismatch' ? '0'.repeat(64) : manifest.digest,
             } };
           },
         } as unknown as ConstructorParameters<typeof LocalRepository>[2];
         const repo = new LocalRepository(row, local, service, () => {}, { grant, publisher: () => assert.fail(), transfers: new GitTransfers() });
         const preview = repo.sync('pull', {}, async () => {}, { head, reader, signal: new AbortController().signal });
-        if (interrupted) {
-          await assert.rejects(preview, /Git transfer unavailable/);
-          assert.equal(received, 1);
-          assert.equal(runs, 1);
-        } else {
-          assert.equal((await preview).status, 'preview');
-          assert.equal(received, 1);
-          assert.equal(runs, 2);
-        }
+        if (outcome === 'success') assert.equal((await preview).status, 'preview');
+        else if (outcome === 'mismatch') await assert.rejects(preview, /Git transfer unavailable/);
+        else await assert.rejects(preview, { status: outcome === 'interrupted' ? 503 : 409 });
+        assert.equal(received, 1);
+        assert.equal(runs, outcome === 'success' ? 2 : 1);
         assert.equal(row.base, base);
       } finally {
         rmSync(dir, { recursive: true, force: true });

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, mkdir, writeFile, rm, realpath, symlink, utimes } from 'node:fs/promises';
 import { configureCode, git, settings } from '../code/Grant.js';
 import { codeActions } from '../code/Action.js';
+import { Checkout } from '../code/Checkout.js';
+import { InterruptedRange } from '../code/GitStream.js';
 import { DebugError, DebugSession } from '@gaia-framework/action-executor-core/debug';
 
 test('signed worktree operations isolate the original, honor file revisions and revoke access', async (t) => {
@@ -166,6 +168,14 @@ test('signed worktree operations isolate the original, honor file revisions and 
   } finally {
     await rm(lock);
   }
+  const interrupted = t.mock.method(Checkout.prototype, 'dispatch', async () => { throw new InterruptedRange(); });
+  try {
+    assert.deepEqual(await run(sign('syncGithubStream')), { accepted: false, transferInterrupted: true });
+    assert.deepEqual(await run(sign('syncGithub')), { accepted: false });
+  } finally {
+    interrupted.mock.restore();
+  }
+  assert.deepEqual(await run(sign('syncGithubStream')), { accepted: false });
   const read = sign('file', ['readme.md']);
   const f = (await run(read)).result;
   assert.equal(f.content, 'original\n');
