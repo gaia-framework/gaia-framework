@@ -1,3 +1,4 @@
+import { socketResponseCancellation } from './socketResponseCancellation.js';
 import { consumeFreshGuiActivityClaim, guiActivityRoutingHash, isBoundGuiActivity, GUI_CONTROL_NOT_ADMITTED, isWorkspaceGuiControlBeforeSend, WorkspaceGuiControlNotAdmittedError } from '../../shared/runtime/workspaces/WorkspaceGuiInvocationAdmission.js';
 import type { WorkspaceGuiDeliveryAuthorization } from '../../shared/application/services/workspaces/desktop/WorkspaceGuiDeliveryAuthorization.js';
 import { assertWorkspaceGuiSocket, authorizeWorkspaceGuiDelivery, beginWorkspaceGuiActivity, copyWorkspaceGuiInvocation, workspaceGuiCommand, WORKSPACE_GUI_DELIVERY_ACTION } from '../../shared/runtime/workspaces/workspaceGuiDelivery.js';
@@ -117,6 +118,7 @@ implements RoutedSocketInvocationRouter {
   private readonly machineSockets = new Map<string, { address: MachineRouteAddress; socket: SocketWrapper }>();
   private readonly machineInvocations = new Map<string, { targetId: string; readers: number; native?: boolean }>();
   private readonly concurrentDeliveries = new Set<Promise<void>>();
+  private readonly deviceTails = new Map<string, Promise<void>>();
   private readonly pendingJournalReads = new Set<string>();
   private readonly physicalInvocations = new Map<string, { command: string; stored: Promise<boolean> }>();
   private resumeRequestPump?: () => void;
@@ -678,8 +680,7 @@ implements RoutedSocketInvocationRouter {
     request.abortSignal?.throwIfAborted();
     if (Date.now() >= deadlineAt) throw new Error('invocation_deadline_exceeded');
     assertWorkspaceExpectation(this.scope, request.targetId, request.workspaceExpectation, socket);
-    const failedSend = request.workspaceExpectation ? new AbortController() : undefined;
-    const responseSignal = failedSend ? AbortSignal.any([failedSend.signal, ...(request.abortSignal ? [request.abortSignal] : [])]) : request.abortSignal;
+    const { failedSend, responseSignal } = socketResponseCancellation(request, socket);
     const responseScope = owner.machineAddress ? 'workspace-machine:' + owner.machineAddress.connection.connectionId
       : workspaceSocketResponseScope(this.scope, socket);
     const response = this.coordinator.waitFor<T>(
@@ -764,6 +765,13 @@ implements RoutedSocketInvocationRouter {
   }
 
   private requestAdmission(fields: StreamFields) {
+    const target = fields.targetId;
+    if (this.scope === 'connected-device') {
+      // A Code operation can take minutes. Keep reading for other devices, but
+      // queue every later command for this device, including a routed close.
+      const concurrent = !!target && (fields.action === 'local_agent_code_workspace' || this.deviceTails.has(target));
+      return { target, journalRead: false, concurrent, wheelHash: undefined };
+    }
     const wheelHash = this.scope === 'workspace-runner' ? humanWheelHash(fields) : undefined;
     const native = this.machineAuthority !== undefined && this.scope === 'workspace-machine'
       && fields.action === 'machine.operation' && fields.replayOnReconnect === 'true'
@@ -778,13 +786,24 @@ implements RoutedSocketInvocationRouter {
       && fields.pointerProgress === '1' && fields.replayOnReconnect === 'false';
     // An owner-bound journal lookup only observes an existing command. Its round trip
     // must not stall delivery of later input, including input to another workspace.
-    const target = fields.targetId;
     const journalRead = !!target && this.scope === 'workspace-runner' && fields.action === 'command_status'
       && fields.workspaceExpectation !== undefined && fields.replayOnReconnect === 'false'
       && !this.pendingJournalReads.has(target) && this.pendingJournalReads.size < 8;
     const concurrent = native || heldDrag || pointerProgress || journalRead || wheelHash !== undefined;
 
     return { target, journalRead, concurrent, wheelHash };
+  }
+
+  private scheduleDelivery(fields: StreamFields, wheel?: RoutedWheel): Promise<void> {
+    if (this.scope !== 'connected-device') return this.handleRoutedRequest(fields, wheel);
+    const target = fields.targetId;
+    const previous = this.deviceTails.get(target);
+    const run = () => this.handleRoutedRequest(fields);
+    // Recheck ownership and deadline when the device is free, even if writing
+    // its preceding reply to Redis failed. Queued entries count toward capacity.
+    const delivery = previous ? previous.then(run, run) : run();
+    this.deviceTails.set(target, delivery);
+    return delivery;
   }
 
   private async pumpRequests(): Promise<void> {
@@ -828,12 +847,13 @@ implements RoutedSocketInvocationRouter {
             continue;
           }
           if (journalRead) this.pendingJournalReads.add(target);
-          const delivery = this.handleRoutedRequest(entry.fields, precedingWheel);
+          const delivery = this.scheduleDelivery(entry.fields, precedingWheel);
           if (wheelHash !== undefined) wheel = { original: entry.fields, requestHash: wheelHash, completion: delivery, reading: false };
           this.concurrentDeliveries.add(delivery);
           void delivery.finally(() => {
             if (wheel?.completion === delivery) wheel = undefined;
             if (journalRead) this.pendingJournalReads.delete(target);
+            if (this.deviceTails.get(target) === delivery) this.deviceTails.delete(target);
             this.concurrentDeliveries.delete(delivery);
             this.resumeRequestPump?.();
             this.resumeRequestPump = undefined;

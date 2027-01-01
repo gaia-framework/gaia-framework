@@ -1,4 +1,4 @@
-import { hostExecutable } from '@gaia-framework/action-executor-core/checkout';
+import { gitTransferTimeoutMs, hostExecutable } from '@gaia-framework/action-executor-core/checkout';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { isAbsolute } from 'node:path';
@@ -45,7 +45,9 @@ export async function command(
   input: string | Buffer = '',
   signal?: AbortSignal,
   indexFile?: string,
-  { githubAuth, allowConflict = false }: { githubAuth?: string; allowConflict?: boolean } = {},
+  { githubAuth, allowConflict = false, githubSync }: {
+    githubAuth?: string; allowConflict?: boolean; githubSync?: 'download' | 'pack';
+  } = {},
 ) {
   signal?.throwIfAborted();
   if (process.platform === 'win32') {
@@ -62,7 +64,10 @@ export async function command(
     env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraHeader';
     env.GIT_CONFIG_VALUE_0 = 'Authorization: ' + githubAuth;
   }
-  const gitTimeout = args.includes('clone') ? 180000 : 30000;
+  // A local metadata command can name a file "fetch" or "push" after --.
+  const names = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+  const bulk = githubSync || names.some(arg => arg === 'clone' || arg === 'fetch' || arg === 'push');
+  const gitTimeout = bulk ? gitTransferTimeoutMs : 30_000;
   return new Promise<Buffer>((resolve, reject) => {
     const child = execFile(
       hostExecutable(program, cwd),
@@ -76,10 +81,11 @@ export async function command(
         maxBuffer: 24 * 1024 * 1024,
         encoding: 'buffer',
       },
-      (err, out) =>
-        err && !(allowConflict && err.code === 1 && args.includes('merge-tree'))
-          ? reject(new Error(program + ' operation failed'))
-          : resolve(out),
+      (err, out) => {
+        if (err && !(allowConflict && err.code === 1 && args.includes('merge-tree')))
+          return reject(new Error(program + ' operation failed'));
+        resolve(out);
+      },
     );
     child.stdin?.on('error', () => {});
     child.stdin?.end(input);

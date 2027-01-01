@@ -1,10 +1,12 @@
-import { validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
+import { gitTransferTimeoutMs, hostExecutable, validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile, realpath, writeFile, rename, lstat, stat, unlink } from 'node:fs/promises';
+import { readFile, realpath, writeFile, rename, lstat, stat, unlink, type FileHandle } from 'node:fs/promises';
 import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { withLease } from './Lease.js';
 
@@ -58,17 +60,24 @@ export function commandTempEnv() {
   return { TMPDIR: commandScratch, TEMP: commandScratch, TMP: commandScratch };
 }
 
-async function gitBytes(cwd: string, args: string[], index?: string, input?: string) {
+function gitTimeout(command: string) {
+  if (command === 'index-pack' || command === 'pack-objects') return gitTransferTimeoutMs;
+  return ['worktree', 'update-index', 'read-tree', 'hash-object'].includes(command) ? 120000 : 25000;
+}
+
+function gitInvocation(cwd: string, args: string[], index?: string) {
   const checkingIgnore = args[0] === 'check-ignore' || (args[0]?.startsWith('--git-dir=') && args[2] === 'check-ignore');
-  const running = promisify(execFile)(
-    'git',
-    [
+  const command = args[0] === '--no-replace-objects' ? args[1] : args[0];
+  return {
+    argv: [
       '-c',
       'core.hooksPath=/dev/null',
       '-c',
       'core.fsmonitor=false',
       '-c',
       'core.symlinks=false',
+      // A long tracked path plus the task UUID can exceed MAX_PATH.
+      ...(process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : []),
       '-c',
       'core.quotePath=false',
       '-c',
@@ -77,18 +86,18 @@ async function gitBytes(cwd: string, args: string[], index?: string, input?: str
       'submodule.recurse=false',
       ...args,
     ],
-    {
+    options: {
       cwd,
       windowsHide: true,
-      timeout: ['worktree', 'update-index', 'read-tree', 'hash-object'].includes(args[0]) ? 120000 : 25000,
-      maxBuffer: 24000000,
-      encoding: 'buffer',
+      timeout: gitTimeout(command),
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
         ...commandTempEnv(),
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+        // Pin every read and checkout to the same real objects as pack verification.
+        GIT_NO_REPLACE_OBJECTS: '1',
         GIT_TERMINAL_PROMPT: '0',
         GIT_ALLOW_PROTOCOL: 'file',
         GIT_LITERAL_PATHSPECS: checkingIgnore ? undefined : '1',
@@ -99,19 +108,47 @@ async function gitBytes(cwd: string, args: string[], index?: string, input?: str
         GIT_COMMITTER_EMAIL: 'code@localhost',
       },
     },
-  );
+  };
+}
+
+export async function git(cwd: string, args: string[], index?: string, input?: string | Buffer) {
+  const { argv, options } = gitInvocation(cwd, args, index);
+  const running = promisify(execFile)(hostExecutable('git', cwd), argv, { ...options, maxBuffer: 24000000, encoding: 'buffer' });
   running.child.stdin?.on('error', () => {});
   running.child.stdin?.end(input);
   const { stdout } = await running;
-  return stdout;
+  return stdout.toString();
 }
 
-export async function git(cwd: string, args: string[], index?: string, input?: string) {
-  return (await gitBytes(cwd, args, index, input)).toString();
+// An aborted child can emit error before its pipes close. Keep the checkout
+// lease and scratch descriptor until Git has actually exited.
+function packProcess(cwd: string, args: string[], signal?: AbortSignal, output?: FileHandle) {
+  signal?.throwIfAborted();
+  const { argv, options } = gitInvocation(cwd, args);
+  const child = spawn(hostExecutable('git', cwd), argv, {
+    ...options, signal, stdio: ['pipe', output?.fd ?? 'ignore', 'ignore'],
+  });
+  const closed = new Promise<void>((resolve, reject) => {
+    let failure: Error | undefined;
+    child.once('error', error => { failure = error; });
+    child.once('close', status => {
+      if (failure || status !== 0) reject(failure ?? new Error('Git pack operation failed'));
+      else resolve();
+    });
+  });
+  return { child, closed };
+}
+
+export async function indexGithubPack(cwd: string, input: Readable, signal?: AbortSignal) {
+  const { child, closed } = packProcess(cwd, ['--no-replace-objects', 'index-pack', '--stdin', '--strict'], signal);
+  const [result, pipe] = await Promise.allSettled([closed, pipeline(input, child.stdin!, { signal })]);
+  signal?.throwIfAborted();
+  if (result.status === 'rejected') throw result.reason;
+  if (pipe.status === 'rejected') throw pipe.reason;
 }
 
 /** Export only the reviewed commit range. No credentials, remote URLs or arbitrary refs cross the bridge. */
-export async function packReview(cwd: string, base: string, head: string) {
+async function reviewRange(cwd: string, base: string, head: string) {
   guard(/^[a-f0-9]{40}$/.test(base) && /^[a-f0-9]{40}$/.test(head));
   // A second parent would export unreviewed history. Check before making a pack,
   // even though the receiving server independently checks the imported objects.
@@ -125,10 +162,19 @@ export async function packReview(cwd: string, base: string, head: string) {
     expected = parent;
   }
   guard(expected === base);
-  const bytes = await gitBytes(cwd, ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'],
-    undefined, head + '\n^' + base + '\n');
-  guard(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024);
-  return bytes.toString('base64');
+  return head + '\n^' + base + '\n';
+}
+
+const packArgs = ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'];
+
+/** Write directly to a private scratch descriptor. Neither the pack nor stderr is buffered by Node. */
+export async function packReviewToFile(cwd: string, base: string, head: string, output: FileHandle, signal?: AbortSignal) {
+  const range = await reviewRange(cwd, base, head);
+  const { child, closed } = packProcess(cwd, [...packArgs, '--threads=1', '--window-memory=16m'], signal, output);
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(range);
+  await closed;
+  signal?.throwIfAborted();
 }
 
 // Preview the user's existing checkout with its line-ending policy. Read only this
@@ -136,7 +182,7 @@ export async function packReview(cwd: string, base: string, head: string) {
 export async function sourceLineEndings(cwd: string) {
   const { PATH, SystemRoot, HOME, USERPROFILE, XDG_CONFIG_HOME, PROGRAMDATA } = process.env;
   const { stdout } = await promisify(execFile)(
-    'git',
+    hostExecutable('git', cwd),
     ['config', '--no-includes', '--get', '--default', 'false', '--type=bool-or-str', 'core.autocrlf'],
     {
       cwd,
@@ -150,13 +196,23 @@ export async function sourceLineEndings(cwd: string) {
   return value === 'true' || value === 'input' ? value : 'false';
 }
 
-export async function verify(root: string) {
-  guard(await canonical(root));
-  guard(relative(root, (await git(root, ['rev-parse', '--show-toplevel'])).trim()) === '');
+export async function verify(root: string, withHead = false) {
+  await canonical(root);
+  // Bind the checkout location and HEAD in one Git invocation. An unborn
+  // source branch is allowed here, but an attached worktree needs a HEAD.
+  const [location, config, replacements] = await Promise.all([
+    git(root, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir',
+      ...(withHead ? ['HEAD', '--symbolic-full-name', 'HEAD'] : [])]),
+    git(root, ['config', '--local', '--no-includes', '--name-only', '--list']),
+    // The source and its linked worktrees share refs. Refuse a source whose
+    // normal Git view would disagree with the objects used by the agent.
+    withHead ? '' : git(root, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/replace/']),
+  ]);
+  guard(!replacements);
+  const [top, common, head, branch, extra] = location.trimEnd().split(/\r?\n/);
+  guard(common && !extra && relative(root, top) === '');
   // Never run a repository-defined clean/smudge program or include inherited configuration.
-  const names = (await git(root, ['config', '--local', '--no-includes', '--name-only', '--list'])).split(
-    '\n',
-  );
+  const names = config.split('\n');
   guard(
     !names.some((n) =>
       /^(filter\.|include|core\.worktree|extensions\.worktreeconfig|core\.sparsecheckout|core\.sshcommand)/i.test(
@@ -164,6 +220,7 @@ export async function verify(root: string) {
       ),
     ),
   );
+  return { common: await realpath(common), head, branch };
 }
 
 export type Settings = { grants: Record<string, LocalGrant> };

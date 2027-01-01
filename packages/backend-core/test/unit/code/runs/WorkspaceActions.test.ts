@@ -1,7 +1,9 @@
 import { startActivity } from '../../../../src/modules/code/domain/Activity.js';
 import { SharedEdits } from '../../../../src/infrastructure/code/agents/SharedEdits.js';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LocalRepository } from '../../../../src/infrastructure/code/workspace/LocalRepository.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
@@ -19,6 +21,31 @@ describe('Managed Code session — Workspace Actions', function () {
   });
 
   afterEach(() => rmSync(session.dir, { recursive: true, force: true }));
+
+  it('recovers only a confirmed Local Agent file miss after rechecking permission', async () => {
+    const local = { handle: 'test', label: 'QA', deviceId: 'test', keyFile: join(session.dir, 'key'), revision: '1' };
+    writeFileSync(local.keyFile, Buffer.alloc(32));
+    let unavailable = true;
+    let authorized = true;
+    let revoke = false;
+    const service = {
+      async invoke() {
+        if (revoke) authorized = false;
+        return { accepted: false, fileUnavailable: unavailable };
+      },
+    } as unknown as ConstructorParameters<typeof LocalRepository>[2];
+    const repository = new LocalRepository(row, local, service, () => {
+      if (!authorized) throw new CodeError(403, 'Revoked');
+    });
+    const read = () => repository.file('schedule.txt');
+    await assert.rejects(read(), { status: 404, message: 'File unavailable' });
+    await assert.rejects(repository.entries(), { status: 409 });
+    unavailable = false;
+    await assert.rejects(read(), { status: 409 });
+    unavailable = true;
+    revoke = true;
+    await assert.rejects(read(), { status: 403, message: 'Revoked' });
+  });
 
   it('guides the lead past empty searches and rejects a duplicate worker create without replaying the write', async () => {
     const host = conversationHost();
@@ -90,6 +117,7 @@ describe('Managed Code session — Workspace Actions', function () {
     const reads: string[] = [];
     repo.file = async (path) => {
       reads.push(path);
+      if (path === 'movie.mp4') throw new CodeError(422, 'Binary or large file');
       if (path === 'hello dot js') throw new CodeError(404, 'File unavailable');
       throw new CodeError(403, 'Access denied');
     };
@@ -105,6 +133,14 @@ describe('Managed Code session — Workspace Actions', function () {
       const feedback = await read('hello dot js');
       assert.match(JSON.stringify(feedback), /Use list/);
       assert.deepEqual(reads, ['hello dot js']);
+      assert.match(JSON.stringify(await read('movie.mp4')), /256 KiB/);
+      const refusedWrite = (path: string) => host['executeWorkspace']({
+        actor: 'agent', conversation: 'conversation', runId: 'run',
+        args: { action: 'write', content: 'do not create', path, revision: '' },
+      });
+      assert.partialDeepStrictEqual(await refusedWrite('hello dot js'), { saved: false });
+      assert.match(JSON.stringify(await refusedWrite('movie.mp4')), /256 KiB/);
+      await assert.rejects(refusedWrite('hello.js'), /Access denied/);
       await assert.rejects(read('hello.js'), /Access denied/);
     } finally {
       host.journal.close();

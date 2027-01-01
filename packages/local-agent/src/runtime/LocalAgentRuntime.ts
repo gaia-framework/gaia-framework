@@ -1,5 +1,6 @@
 import { FolderConnection, folderRegistrationConfig } from "../code/FolderConnection.js";
 import {codeActions} from "../code/Action.js";
+import {InterruptedRange} from "../code/GitStream.js";
 import path from "node:path";
 import os from "node:os";
 import { randomInt, randomUUID } from "node:crypto";
@@ -195,7 +196,7 @@ async function prepareRuntimeCapabilities(
   registrationScope?: { value?: string },
 ) {
   const folders = options.registerCodeFolders ? new FolderConnection(registrationScope) : undefined;
-  const core = options.codeConfig ? codeActions(options.codeConfig, permissions, folders, options.allowCodeSystemAccess === true, options.allowCodeBranches === true) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
+  const core = options.codeConfig ? codeActions(options.codeConfig, permissions, folders, options.allowCodeSystemAccess === true, options.allowCodeBranches === true, options.backendApiUrl) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
   const displayBackend = await resolveDisplayBackend({
     env: options.displayBackend
       ? { ...process.env, GAIA_DISPLAY_BACKEND: options.displayBackend }
@@ -273,8 +274,8 @@ export async function startLocalAgent(
     displayBackend,
   };
   const activeActions = new Set<AbortController>();
-  const abortActiveActions = () => {
-    for (const controller of activeActions) controller.abort();
+  const abortActiveActions = (reason?: Error) => {
+    for (const controller of activeActions) controller.abort(reason);
     activeActions.clear();
   };
 
@@ -745,7 +746,10 @@ export async function startLocalAgent(
     eventDeliveryController.disconnect();
     stopHeartbeat();
     stopCapabilityRetry();
-    abortActiveActions();
+    // Only transport interruptions qualify for resuming a signed download.
+    // Explicit stop, policy and authentication closures drop pending files.
+    const interrupted = [1001, 1005, 1006, 1011, 1012, 1013, 1014].includes(code);
+    abortActiveActions(interrupted && options.codeConfig ? new InterruptedRange("Device disconnected") : undefined);
     releaseRealtimeMedia();
     const reasonText = reason?.toString();
     const details = code || reasonText
@@ -1193,7 +1197,8 @@ async function startMqttLocalAgent(options: StartLocalAgentOptions): Promise<Loc
     registrationAcknowledged = false;
     stopHelloRetry();
     eventDeliveryController.disconnect();
-    for (const controller of activeActions.values()) controller.abort();
+    const interruption = options.codeConfig ? new InterruptedRange("Broker disconnected") : undefined;
+    for (const controller of activeActions.values()) controller.abort(interruption);
     activeActions.clear();
     emitLifecycle("disconnected", "backend_unreachable", "warn", "Local-agent MQTT broker connection was interrupted.");
   });

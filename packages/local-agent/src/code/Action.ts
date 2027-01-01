@@ -1,16 +1,20 @@
 import { createHmac, randomUUID as leaseId, timingSafeEqual } from 'node:crypto';
 import { systemCommand } from './Sandbox.js';
 import { readFile, appendFile, writeFile, rename } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/action-executor-core';
 import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { guard, settings, within } from './Grant.js';
 import type { FolderConnection } from './FolderConnection.js';
-import { Checkout } from './Checkout.js';
+import { Checkout, CheckoutFileUnavailable, CheckoutFileNotText } from './Checkout.js';
+import { InterruptedRange } from './GitStream.js';
+import { GithubPacks } from './GithubPacks.js';
+import { ReadChunks } from './ReadChunks.js';
 import { withLease } from './Lease.js';
 
 // A restarted helper must reject the same signed packet even after the in-memory cache is lost.
 // The per-grant exclusive lease protects replacement of this small expiry journal.
-async function consumeNonce(file: string, id: string, expires: number) {
+async function consumeNonce(file: string, id: string, expires: number, packet: boolean) {
   const now = Date.now();
   guard(expires >= now);
   const raw = await readFile(file, 'utf8').catch((e) => {
@@ -24,6 +28,11 @@ async function consumeNonce(file: string, id: string, expires: number) {
   const tmp = file + '.' + id;
   await writeFile(tmp, JSON.stringify(active), { mode: 0o600, flag: 'wx' });
   await rename(tmp, file);
+  // The server waits for each packet acknowledgment. Leave space for normal
+  // requests and resume in batches without evicting a single live nonce.
+  if (!packet || active.length < 4000) return 0;
+  active.sort(([, left], [, right]) => left - right);
+  return active[255][1] + 10;
 }
 
 const readOnly = new Set([
@@ -32,6 +41,7 @@ const readOnly = new Set([
   'location',
   'entries',
   'file',
+  'readChunk',
   'tree',
   'review',
   'committed',
@@ -61,8 +71,33 @@ function requireAccess(
   if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
 }
 
-export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false) {
+async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
+  if (op === 'syncGithubStream' && error instanceof InterruptedRange) {
+    await ensure();
+    return { accepted: false, transferInterrupted: true };
+  }
+  if (op === 'file' && error instanceof CheckoutFileUnavailable) {
+    await ensure();
+    return { accepted: false, fileUnavailable: true };
+  }
+  if (op === 'file' && error instanceof CheckoutFileNotText) {
+    await ensure();
+    return { accepted: false, fileNotText: true };
+  }
+  if (op === 'debug' && error instanceof DebugError && error.reason) {
+    await ensure();
+    return { accepted: false, browserFailure: error.reason };
+  }
+  return { accepted: false };
+}
+
+// A transient transport reconnect constructs a new action core in the same
+// process. Only the bounded, expiring partial download store survives it.
+const packs = new GithubPacks();
+
+export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false, api?: string) {
   const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
+  const reads = new ReadChunks();
   const used = new Map<string, number>();
   function acceptNonce(nonce: string, expires: number) {
     const now = Date.now();
@@ -97,7 +132,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                 typeof mac === 'string' &&
                 /^[0-9a-f]{64}$/.test(mac),
             );
-            const { handle, revision, task, op, args, nonce, expires, registeredFolder } = JSON.parse(body);
+            const { handle, revision, task, op, args, nonce, expires, registeredFolder, chunkedReply } = JSON.parse(body);
             guard(typeof handle === 'string' && /^[a-zA-Z0-9][\w-]{0,62}$/.test(handle));
             const grant = (await settings(path)).grants[handle];
             guard(grant && grant.revision === revision);
@@ -108,20 +143,18 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                 timingSafeEqual(createHmac('sha256', key).update(body).digest(), Buffer.from(mac, 'hex')),
             );
             acceptNonce(nonce, expires);
-            guard(
-              typeof op === 'string' &&
-                Array.isArray(args) &&
-                /^[0-9a-f-]{36}$/.test(task.id) &&
-                permissions.read !== false,
-            );
-            const roots = ctx.env.allowedRoots ?? [ctx.env.rootDir];
-            guard(
-              [grant.repository, grant.worktrees].every((p) => roots.some((r) => r === '*' || within(r, p))),
-            );
-            requireAccess(task, op, permissions, lease);
+            guard(typeof op === 'string' && Array.isArray(args) && /^[0-9a-f-]{36}$/.test(task.id));
+            const checkAccess = () => {
+              const roots = ctx.env.allowedRoots ?? [ctx.env.rootDir];
+              guard(permissions.read !== false &&
+                [grant.repository, grant.worktrees].every(p => roots.some(r => r === '*' || within(r, p))));
+              requireAccess(task, op, permissions, lease);
+            };
+            checkAccess();
             const ensure = async () => {
               ctx.env.abortSignal?.throwIfAborted();
               guard((await settings(path)).grants[handle]?.revision === revision);
+              if (registeredFolder === true) guard(folders?.signingKey(handle, grant) === key);
             };
             const audit = (status: string) =>
               appendFile(
@@ -132,19 +165,22 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
               );
             const lock = path + '.' + handle + '.lock';
             const signal = ctx.env.abortSignal;
-            const browsing = op === 'file' || op === 'location' || (op === 'entries' && !!args[0]);
-            let reply: unknown = { accepted: false };
+            const binding = { handle, grant, task, registeredFolder, folderKey: registeredFolder === true ? key : undefined };
+            const browsing = op === 'file' || op === 'readChunk' || op === 'location' || (op === 'entries' && !!args[0]);
+            let reply: unknown;
             try {
               // Serialize nonce replacement separately. A path listing or direct read
               // uses a private index and must not wait behind an entire build.
-              await withLease(lock + '.nonce', signal, () =>
-                consumeNonce(path + '.' + handle + '.recent', nonce, expires),
+              const packet = op === 'readChunk';
+              const resumeAt = await withLease(lock + '.nonce', signal, () =>
+                consumeNonce(path + '.' + handle + '.recent', nonce, expires, packet),
               );
               const dispatch = async () => {
                 guard(expires >= Date.now());
                 await ensure();
                 await audit('started');
-                const checkout = new Checkout(grant, task, ensure, allowBranches);
+                if (op === 'readChunk') return reads.next(binding, args);
+                const checkout = new Checkout(grant, task, ensure, allowBranches, packs, api ? { api, key, scope: [path, handle, registeredFolder === true] } : undefined);
                 if (op === 'systemCommand') {
                   await checkout.attach(false);
                   await ensure();
@@ -155,15 +191,21 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                 return result;
               };
               const result = browsing ? await dispatch() : await withLease(lock, signal, dispatch);
+              // Both leases are released. Keep the pause below the pack's
+              // idle timeout, then recheck the connection before replying.
+              const pauseMs = Math.min(60000, resumeAt - Date.now());
+              if (pauseMs > 0) {
+                await delay(pauseMs, undefined, { signal });
+                checkAccess();
+                if (registeredFolder === true) guard(folders?.signingKey(handle, grant) === key);
+              }
               await ensure();
+              const success = reads.reply(binding, op, nonce, result, chunkedReply === true);
               await audit('completed');
-              reply = { accepted: true, result: result ?? null };
+              reply = success;
             } catch (error) {
               await audit('rejected');
-              if (op === 'debug' && error instanceof DebugError && error.reason) {
-                await ensure();
-                reply = { accepted: false, browserFailure: error.reason };
-              }
+              reply = await rejectionReply(op, error, ensure);
             }
             answer(reply);
           } catch {

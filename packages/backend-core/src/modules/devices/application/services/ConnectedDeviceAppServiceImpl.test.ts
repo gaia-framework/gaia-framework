@@ -1378,6 +1378,24 @@ describe("ConnectedDeviceAppServiceImpl", () => {
     expect(completed.resultPayload).to.deep.equal({ mediaId: "media-1" });
   });
 
+  it("reserves long command leases for workspace operations and keeps ordinary device actions capped", async () => {
+    const { repository, service } = createService();
+    const device = createDevice();
+    device.transport = "local_agent_websocket";
+    device.supportedActions = ["local_agent_code_workspace", "camera_capture_image"];
+    device.actionAvailability = device.supportedActions.map(action => ({
+      action, status: "available", updatedAt: new Date().toISOString(),
+    }));
+    repository.devices.set(device.id, device);
+    for (const action of device.supportedActions) {
+      const command = await service.enqueueCommand("user-1", {
+        deviceId: device.id, action, requiredPermission: "write", timeoutMs: 3600_000,
+      });
+      expect(command.expiresAt.getTime() - command.createdAt.getTime())
+        .to.equal(action === "local_agent_code_workspace" ? 1800_000 : 120_000);
+    }
+  });
+
   it("rejects direct completion for another owner or non-WebSocket transport", async () => {
     const { repository, service } = createService();
     const device = createDevice();

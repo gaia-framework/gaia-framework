@@ -1,4 +1,4 @@
-import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
+import { checkTimeoutMs, checkoutTransferMs, gitTransferTimeoutMs } from '@gaia-framework/action-executor-core/checkout';
 import { githubCommandHelp } from '../../modules/code/infrastructure/repository/GithubOperations.js';
 import { relatedActions } from './workspace/RelatedRepositories.js';
 import { browserTool } from './browser/Tool.js';
@@ -36,7 +36,8 @@ export function repositoryTool(execute: Execute): ToolSpec {
             'For an explicit branch name, repository_branch takes the name in revision on a new checkout. For an explicit request, repository_commit commits locally, repository_push commits and pushes without opening a PR, repository_draft commits, pushes and opens a draft. Use the single requested endpoint and a title in content. ' +
             'For explicit multi-repository tasks with access, call repository_list, repository_start per other target, repository_status, then repository_draft for each requested draft or repository_pr for each explicitly requested non-draft PR including current (empty path and revision for current, target ID and checked revision for others). Report after handling all targets. ' +
             'github_list takes pulls or issues in content. For a requested same-repo PR use github_checkout on a fresh clean task with the number in path. Preview first then repeat with the exact head in revision to import files onto the isolated task branch. ' +
-            'git_sync uses JSON content {operation:fetch|pull|merge|rebase}, empty path and revision. Sync the approved base into a clean unpublished checkout. Use rebase or fast-forward pull on GitHub targets to preserve linear history. Preview first. To apply set apply:true and expectedBase to the returned source. For conflicts include choices:[{id,side:target|task}] on managed or resolutions:[{path,take:base|task}] on local. Never guess conflict decisions. ' +
+            'git_sync uses JSON content, empty path and revision, for a clean unpublished task. For the latest from GitHub or origin use {"operation":"pull","source":"github"} to preview a fast-forward directly from the configured starting branch, or "rebase" to replay task commits. Keep source:"github" on every call. This leaves the host branch untouched. Use "fetch" for inspection only. Omit source only for the approved host branch, where merge is also supported on non-GitHub targets. For comparison alone use {"operation":"fetch","checkGithub":true}. ' +
+            'Preview first. Only apply a requested update with the same operation, source, apply:true and expectedBase set to the exact returned source SHA. Stop on denied, diverged or current. Preview again on source-changed. For conflicts preview again with expectedBase and accumulated choices:[{id,side:target|task}] on managed or resolutions:[{path,take:base|task}] on local. Never guess conflict decisions. Run check after applying. ' +
             githubCommandHelp + ' ' +
             'Other actions starting with github_ take empty path, content and revision. github_status reads hosted CI. github_review reads the linked PR. ' +
             'Only on a direct user request to change that PR, use github_ready to mark the draft ready for review or github_merge to merge an already ready PR. Use only the action authorized this turn. A successful request executes at turn completion. Never claim success in advance. ' +
@@ -173,10 +174,15 @@ function transport(path: WorkerPath) {
     });
 }
 
-function transportTimeout(path: WorkerPath, call: object) {
+const transferActions = new Set(['git_sync', 'repository_push', 'repository_draft', 'repository_pr']);
+
+export function transportTimeout(path: WorkerPath, call: object) {
   if (path === '/chat-task') return 180_000;
   if (path !== '/workspace') return 10_000;
   const { args } = call as Partial<WorkspaceCall>;
+  // The owner may need to prepare a pack, stream it, verify against the
+  // approved base, and transfer it to GitHub in a single worker call.
+  if (args && transferActions.has(args.action)) return 4 * gitTransferTimeoutMs + 60_000;
   if (args?.action !== 'check') return 180_000;
   // The owner may dispatch a local check or run a managed build after transferring the worktree.
   return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;

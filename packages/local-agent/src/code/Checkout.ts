@@ -2,9 +2,11 @@ import { validTaskBranch, stagePatch, fileWindow, type FileWindow } from '@gaia-
 import { createHash, randomUUID } from 'node:crypto';
 import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
-import { guard, git, verify, canonical, packReview, sourceLineEndings, type LocalGrant } from './Grant.js';
+import { guard, git, verify, canonical, sourceLineEndings, type LocalGrant } from './Grant.js';
 import { debugLease } from './DebugLease.js';
-import { syncCheckout } from './CheckoutSync.js';
+import { requireClean, syncCheckout, syncGithub } from './CheckoutSync.js';
+import type { GitEndpoint } from './GitStream.js';
+import { GithubPacks } from './GithubPacks.js';
 import { runCheck, runtimeEnv } from './Sandbox.js';
 
 export function allowedPath(path: string) {
@@ -47,6 +49,10 @@ export type Scope = {
 
 const valid = (hash?: string) => !!hash && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash);
 
+/** Only visible checkout reads may report a recoverable miss to the Code host. */
+export class CheckoutFileUnavailable extends Error {}
+export class CheckoutFileNotText extends Error {}
+
 export class Checkout {
   readonly root: string;
   readonly index: string;
@@ -57,6 +63,8 @@ export class Checkout {
     readonly task: Scope,
     readonly ensure: () => Promise<void>,
     private readonly allowBranches = false,
+    private readonly packs = new GithubPacks(),
+    private readonly endpoint?: GitEndpoint,
   ) {
     if (task.baseBranch !== undefined && task.baseBranch !== grant.branch) {
       guard(allowBranches && validTaskBranch(task.baseBranch, grant.branch));
@@ -78,8 +86,8 @@ export class Checkout {
 
   async attach(create: boolean) {
     const g = this.grant;
-    await verify(g.repository);
     await canonical(g.worktrees);
+    const source = await verify(g.repository);
     if (create) {
       guard(!this.task.base && this.task.branch === (this.task.branchName ?? g.branch));
       if (this.task.branchName) guard(this.task.baseBranch === g.branch);
@@ -93,15 +101,9 @@ export class Checkout {
       await git(g.repository, ['worktree', 'add', '--no-track', '-b', this.branch, '--', this.root, base]);
       this.task.base = base;
     }
-    await verify(this.root);
-    const common = async (root: string) =>
-      realpath((await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim());
-    guard((await common(this.root)) === (await common(g.repository)));
-    guard((await this.git(['symbolic-ref', 'HEAD'])).trim() === 'refs/heads/' + this.branch);
-    guard(
-      valid(this.task.base) &&
-        (await this.git(['rev-parse', 'HEAD'])).trim() === (this.task.commitSha ?? this.task.base),
-    );
+    const current = await verify(this.root, true);
+    guard(current.common === source.common && current.branch === 'refs/heads/' + this.branch);
+    guard(valid(this.task.base) && current.head === (this.task.commitSha ?? this.task.base));
     return { base: this.task.base, branch: this.branch };
   }
 
@@ -110,19 +112,20 @@ export class Checkout {
   private async changedPaths(files: string[], tracked: Map<string, string>) {
     const changed = new Set<string>();
     const candidates: string[] = [];
+    let bytes = 0;
     const checked = new Set<string>();
     for (let i = 0; i < files.length; i += 96) {
       const batch = files.slice(i, i + 96);
       const groups = new Set(batch.map((file) => dirname(file)));
-      for (const parent of groups) {
-        if (parent === '.' || checked.has(parent)) continue;
+      await Promise.all([...groups].map(async parent => {
+        if (parent === '.' || checked.has(parent)) return;
         try {
           await canonical(join(this.root, parent));
           checked.add(parent);
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         }
-      }
+      }));
       await Promise.all(
         batch.map(async (name) => {
           const dest = join(this.root, name);
@@ -130,7 +133,10 @@ export class Checkout {
             const info = await lstat(dest);
             guard(info.isFile() && info.nlink === 1 && relative(dest, await realpath(dest)) === '');
             if (!tracked.has(name) || info.mode & 0o100) changed.add(name);
-            else candidates.push(name);
+            else {
+              candidates.push(name);
+              bytes += info.size;
+            }
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
             changed.add(name);
@@ -138,7 +144,10 @@ export class Checkout {
         }),
       );
     }
-    const workers = Math.min(6, Math.ceil(candidates.length / 512));
+    // A few large blobs can dominate a full scan. Reuse the stat data to
+    // increase parallelism without starting extra Git processes on small trees.
+    const bySize = Math.min(4, Math.ceil(bytes / (128 * 1024 * 1024)));
+    const workers = Math.min(6, candidates.length, Math.max(bySize, Math.ceil(candidates.length / 512)));
     const batches = Array.from({ length: workers }, (_, i) =>
       candidates.slice(
         Math.floor((candidates.length * i) / workers),
@@ -164,27 +173,35 @@ export class Checkout {
   // Track the visible working files in a throwaway index. Do not stage IDE changes.
   async tree() {
     await this.idx(['read-tree', 'HEAD']);
-    const names = (await this.idx(['ls-files', '-co', '--exclude-standard', '-z']))
-      .split('\0')
-      .filter(Boolean);
-    const files = names.filter(allowedPath);
-    guard(files.every((name) => !name.includes('\uFFFD')));
-    // Exclude executable entries from the fast path so Git resolves file modes.
-    const tracked = new Map(
-      (await this.entries()).filter((e) => e.mode === '100644').map((e) => [e.path, e.hash]),
-    );
+    // The tag distinguishes untracked names from index metadata, even if
+    // an untracked name looks like an index record. Use a single listing.
+    const listing = await this.idx(['ls-files', '-t', '-s', '-co', '--exclude-standard', '-z']);
+    const files: string[] = [];
+    const tracked = new Map<string, string>();
+    for (const line of listing.split('\0')) {
+      if (!line) continue;
+      const untracked = line.startsWith('? ');
+      guard(untracked || /^H 100(644|755) (?:[a-f0-9]{40}|[a-f0-9]{64}) 0\t/.test(line));
+      const name = untracked ? line.slice(2) : line.slice(line.indexOf('\t') + 1);
+      if (!allowedPath(name)) continue;
+      guard(!name.includes('\uFFFD'));
+      files.push(name);
+      // Let Git resolve executable modes through update-index.
+      if (line.startsWith('H 100644 ')) tracked.set(name, line.split(' ', 3)[2]);
+    }
     const paths = await this.changedPaths(files, tracked);
-    if (paths.length)
+    if (paths.length) {
       await git(
         this.root,
         ['update-index', '--add', '--remove', '-z', '--stdin'],
         this.index,
         paths.join('\0') + '\0',
       );
+      const list = await this.idx(['ls-files', '-s', '-z']);
+      guard(!list.split('\0').some((line) => line && !/^100(644|755) /.test(line)));
+    }
     const revision = (await this.idx(['write-tree'])).trim();
     guard(valid(revision));
-    const list = await this.idx(['ls-files', '-s', '-z']);
-    guard(!list.split('\0').some((line) => line && !/^100(644|755) /.test(line)));
     return revision;
   }
 
@@ -228,7 +245,10 @@ export class Checkout {
         await mkdir(dir).catch((e) => {
           if (e.code !== 'EEXIST') throw e;
         });
-      await canonical(dir);
+      await canonical(dir).catch(error => {
+        if (!create && error.code === 'ENOENT') throw new CheckoutFileUnavailable();
+        throw error;
+      });
     }
     const dest = join(dir, last);
     const info = await lstat(dest).catch((e) => {
@@ -249,11 +269,14 @@ export class Checkout {
   }
 
   async file(path: string) {
-    guard(await this.visible(path));
+    if (!await this.visible(path)) throw new CheckoutFileUnavailable();
     const { dest, info } = await this.path(path);
-    guard(info && info.size <= 256 * 1024);
+    guard(info);
+    if (info.size > 256 * 1024) throw new CheckoutFileNotText();
     const bytes = await readFile(dest);
-    guard(!bytes.includes(0) && Buffer.from(bytes.toString()).equals(bytes));
+    if (bytes.length > 256 * 1024 || bytes.includes(0) || !Buffer.from(bytes.toString()).equals(bytes)) {
+      throw new CheckoutFileNotText();
+    }
     const revision = createHash('sha256').update(bytes).digest('hex');
     return { path, content: bytes.toString(), revision };
   }
@@ -347,35 +370,41 @@ export class Checkout {
   }
 
   async dispatch(op: string, args: any[], signal?: AbortSignal) {
-    const t = this.task;
     try {
       if (op === 'branches') return await this.listBranches();
       if (op === 'inspect') return await this.inspectRepository();
+      if (op === 'syncGithubStream') return await this.receivePack(args, signal);
+      if (op === 'publicationStream') return await this.publishPack(args, signal);
       const bound = await this.attach(op === 'clone');
       if (op === 'clone') {
         const destination = this.grant.githubRepository;
         return destination && args[0] === destination ? { ...bound, exportAllowed: true } : bound;
       }
-      if (op === 'nameBranch') {
-        const [branch] = args;
-        guard(!t.branchName && !t.commitSha && this.branch === 'gaia/' + t.id &&
-          typeof branch === 'string' && validTaskBranch(branch, this.grant.branch));
-        await this.ensure();
-        await this.git(['branch', '-m', '--', this.branch, branch]);
-        return branch;
-      }
-      if (op === 'location') return { directory: this.root };
-      if (op === 'last') return await this.compare(t.start!, t.end!, []);
-      if (op === 'entries' && args[0]) return await this.browse(args[0]);
-      if (op === 'file' || op === 'edit') {
-        await this.idx(['read-tree', 'HEAD']);
-        if (op === 'file') return await this.file(args[0]);
-        return await this.edit(args[0], args[1], args[2], args[3]);
-      }
-      return await this.dispatchSnapshot(op, args, signal);
+      return await this.dispatchAttached(op, args, signal);
     } finally {
       await rm(this.index, { force: true });
     }
+  }
+
+  private async dispatchAttached(op: string, args: any[], signal?: AbortSignal) {
+    const t = this.task;
+    if (op === 'nameBranch') {
+      const [branch] = args;
+      guard(!t.branchName && !t.commitSha && this.branch === 'gaia/' + t.id &&
+        typeof branch === 'string' && validTaskBranch(branch, this.grant.branch));
+      await this.ensure();
+      await this.git(['branch', '-m', '--', this.branch, branch]);
+      return branch;
+    }
+    if (op === 'location') return { directory: this.root };
+    if (op === 'last') return await this.compare(t.start!, t.end!, []);
+    if (op === 'entries' && args[0]) return await this.browse(args[0]);
+    if (op === 'file' || op === 'edit') {
+      await this.idx(['read-tree', 'HEAD']);
+      if (op === 'file') return await this.file(args[0]);
+      return await this.edit(args[0], args[1], args[2], args[3]);
+    }
+    return await this.dispatchSnapshot(op, args, signal);
   }
 
   private async listBranches() {
@@ -406,17 +435,14 @@ export class Checkout {
       guard(revision === (await this.tree()));
       return result;
     }
-    guard(t.review === revision);
-    if (op === 'sync') {
-      guard(args.length === 1 && (t.accessMode === undefined || t.accessMode === 'workspace' || t.accessMode === 'full'));
-      return await syncCheckout(this, args[0], head, revision, allowedPath);
-    }
-    if (op === 'publicationPack') {
-      guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
-      guard(t.commitSha && valid(t.commitSha) && t.base && valid(t.base));
-      guard((await this.git(['rev-parse', 'HEAD^{tree}'])).trim() === revision);
-      await this.ensure();
-      return packReview(this.root, t.base, t.commitSha);
+    // A signed GitHub lookup can establish the first revision itself.
+    // prepare() still verifies the live contents, index and HEAD. Transfers
+    // and requests with a task commit must already pin that revision.
+    guard(t.review === revision || (op === 'syncGithub' && t.review === undefined && !t.commitSha));
+    if (op === 'sync' || op === 'syncGithub') {
+      this.requireSyncAccess(args);
+      const sync = op === 'sync' ? syncCheckout : syncGithub;
+      return await sync(this, args[0], head, revision, allowedPath);
     }
     if (op === 'debug') {
       guard(this.grant.debug === true);
@@ -436,6 +462,41 @@ export class Checkout {
       );
     }
     return await this.dispatchReview(op, args, head, revision);
+  }
+
+  private requireSyncAccess(args: unknown[]) {
+    const { accessMode } = this.task;
+    guard(args.length === 1 && (accessMode === undefined || accessMode === 'workspace' || accessMode === 'full'));
+  }
+
+  private async verifyTransfer(stage?: 'before-download' | 'before-import') {
+    await this.attach(false);
+    const revision = this.task.review;
+    guard(revision && valid(revision));
+    // Downloads enter an anonymous scratch file. A full rehash is mandatory
+    // before installing objects, and on both sides of an outbound transfer.
+    if (stage !== 'before-download') guard(await this.tree() === revision);
+    await requireClean(this, this.task.commitSha ?? this.task.base!, revision);
+    await this.ensure();
+  }
+
+  private receivePack(args: any[], signal?: AbortSignal) {
+    this.requireSyncAccess(args);
+    guard(this.endpoint);
+    return this.packs.receive(this, args[0], this.endpoint, stage => this.verifyTransfer(stage), signal);
+  }
+
+  private async publishPack(args: any[], signal?: AbortSignal) {
+    const { base, commitSha, accessMode } = this.task;
+    guard(this.endpoint && args.length === 2 && args[1]);
+    guard(accessMode === undefined || accessMode === 'workspace' || accessMode === 'full');
+    guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
+    guard(base && valid(base) && commitSha && valid(commitSha));
+    const verify = async () => {
+      await this.verifyTransfer();
+      guard((await this.git(['--no-replace-objects', 'rev-parse', commitSha + '^{tree}'])).trim() === this.task.review);
+    };
+    return this.packs.send(this, args[1].id, this.endpoint, verify, signal);
   }
 
   private async inspectRepository() {

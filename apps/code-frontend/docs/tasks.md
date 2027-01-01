@@ -32,7 +32,9 @@ Leave the approved group available or choose **Only this repository**, then add 
 
 **Manage GitHub connection** opens **Integrations → GitHub** in GAIA Assistant. The link uses the configured Assistant origin. If it is missing, open the integration in Assistant directly. Save a default and any per-repository override there for [account-backed targets](../../../docs/docs/using-gaia/gaia-code/server.md#use-the-owners-github-connection). The workbench never needs your GitHub token.
 
-For an unpublished checkout, ask for a [preview of approved base updates](../../../docs/docs/using-gaia/gaia-code/server.md#synchronize-an-unpublished-checkout). Pull is fast-forward only. Use rebase for diverged commits that need GitHub publication. A separate clean paired task can [inspect open issues and import an eligible PR](../../../docs/docs/using-gaia/gaia-code/server.md#inspect-issues-and-import-a-pull-request). Imported text changes stay on the task branch.
+In a clean, unpublished paired checkout, ask GAIA to [pull directly from GitHub](../../../docs/docs/using-gaia/gaia-code/workspace.md#bring-in-base-changes-or-review-an-existing-pr) and rerun checks. Managed Docker and Local Agent can update the task while leaving the host branch untouched. The selected repository needs GitHub read access. Pull requires a fast-forward. If your task has its own commits, ask for a rebase preview. See [permissions and limits](../../../docs/docs/using-gaia/gaia-code/server.md#synchronize-an-unpublished-checkout).
+
+A separate clean paired task can [inspect open issues and import an eligible PR](../../../docs/docs/using-gaia/gaia-code/server.md#inspect-issues-and-import-a-pull-request). Imported text changes stay on the task branch.
 
 ## Follow a question
 
