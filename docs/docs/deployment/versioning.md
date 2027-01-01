@@ -64,11 +64,18 @@ rehearse packaging. They have no signing or publication permissions.
    to the exact Framework environment subject. With name-based OIDC subjects
    this is `repo:gaia-framework/gaia-framework:environment:windows-signing`.
    Check the actual subject if immutable IDs or customized claims are enabled.
-3. Follow [macOS signing setup](https://github.com/gaia-framework/gaia-framework/blob/main/apps/local-agent/installers/macos/README.md#automated-packaging)
-   to configure the two variables and five secrets. Use matching Developer
-   ID Application and Installer identities and a team notarization API key.
-   Each Mac job creates a temporary keychain, notarizes and staples the PKG,
-   verifies the package, then deletes the keychain.
+3. Choose the [macOS signing setup](https://github.com/gaia-framework/gaia-framework/blob/main/apps/local-agent/installers/macos/README.md#automated-packaging).
+   With `GAIA_MACOS_SIGNING_MODE=keychain` the release Mac uses its existing
+   Developer ID identities and saved notarization profile. After approval,
+   run `bash scripts/release/local-agent/keychain-stage.sh sign vX.Y.Z FULL_SHA RUN_ID`
+   from the tagged checkout. Use the installer run ID, distinct from the
+   parent release run. The script sends the signed PKGs to a temporary,
+   unpublished draft. Each hosted Mac verifies the signature, ticket and
+   executable contents against its original package. Publication removes
+   the staging draft after all Mac downloads verify. Never publish the draft.
+   Alternatively, configure the two identity variables and five secrets
+   for hosted signing with a temporary keychain and a team API key.
+
 4. Run **Local Agent installers** with `publish` unchecked to test all five
    runners. To test locally, run `node --test scripts/release/local-agent/*.test.ts`
    with Node 24 and `bash apps/local-agent/installers/macos/test/test-release.sh`.

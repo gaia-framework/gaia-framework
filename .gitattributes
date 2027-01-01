@@ -22,3 +22,4 @@ apps/local-agent/installers/linux/**/*.sh text eol=lf
 apps/local-agent/installers/linux/**/*.service text eol=lf
 apps/local-agent/installers/macos/**/*.sh text eol=lf
 apps/local-agent/installers/macos/resources/*.entitlements text eol=lf
+apps/local-agent/installers/macos/resources/*.plist text eol=lf

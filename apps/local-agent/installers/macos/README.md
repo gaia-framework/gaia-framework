@@ -69,16 +69,64 @@ The rehearsal extracts the package and checks identifiers, version, install
 destination, architecture, ad hoc signatures and the helper's Code capabilities.
 It does not install the app. The signing guards use disposable fixtures.
 
-The protected signing job runs the same script with `--release` on a GitHub-hosted
-Mac for a matching stable Framework tag. The build job provides the tested
-executable and its SHA-256 in `GAIA_EXPECTED_SEA_SHA256`. Configure the following
-inputs in the Framework signing environment. Use the same credential format as
-GAIA Code Apple. The agent does not require the Code app's provisioning profile.
+The **Local Agent installers** workflow builds and rehearses a package on each
+native architecture. The protected `macos-signing` environment uses these two
+variables for either signing method. Both certificates must belong to the same
+developer and team. No Code app provisioning profile is required.
+
+| Variable | Value |
+| --- | --- |
+| `GAIA_TEAM_ID` | Ten-character Apple developer team ID |
+| `GAIA_INSTALLER_IDENTITY` | Full `Developer ID Installer: Name (TEAMID)` certificate name |
+
+### Sign with an existing Mac Keychain
+
+Set the GitHub environment variable `GAIA_MACOS_SIGNING_MODE` to `keychain`.
+Keep the Developer ID Application and Installer identities in the release
+Mac's login Keychain, together with an existing `notarytool` profile. On that
+Mac, set the two identity variables above and set `GAIA_NOTARY_PROFILE` to the
+profile name. No private key or profile needs to be exported.
+
+Use a clean checkout of the exact stable tag on `origin/main`, with Xcode
+selected and GitHub CLI authenticated for release access. Approve the
+`macos-signing` environment. While the signing jobs wait, substitute the tag,
+full commit SHA and **Local Agent installers** workflow run ID below.
+
+```sh
+bash scripts/release/local-agent/keychain-stage.sh sign vX.Y.Z FULL_SHA RUN_ID
+```
+
+For a separate release Mac, set `GAIA_KEYCHAIN_BRIDGE` on the operator's
+workstation to an absolute path to a trusted executable. It receives
+`VERSION ARCH UNSIGNED.pkg SIGNED.pkg` and must return the verified package
+at the output path. Keep the identity and profile settings on the signing Mac.
+
+One Mac can sign both architectures. The script downloads the tested packages
+from that run. It extracts the existing app, signs the helper and app, rebuilds
+only the installer, and submits it to Apple for notarization. It uploads the
+stapled packages to a temporary unpublished draft. The hosted jobs independently
+verify the installer and app identities, team, hardened runtime, entitlements,
+architecture, package metadata, payload, stapled ticket and Gatekeeper result.
+They compare both executables after removing signatures from temporary copies.
+Neither signing nor verification launches the downloaded code.
+
+To exercise the same packaging and comparison locally without credentials, use
+the ad hoc package from the earlier rehearsal. Use `x64` for an Intel package.
+
+```sh
+bash scripts/release/local-agent/keychain.sh rehearse 1.20.0 arm64 \
+  /tmp/gaia-agent-rehearsal/gaia-local-agent-v1.20.0-macos-arm64.pkg
+```
+
+### Sign on GitHub-hosted Macs
+
+For hosted signing, leave `GAIA_MACOS_SIGNING_MODE` unset. The signing job runs
+`macos.sh` with `--release` on a matching stable Framework tag. The build job
+provides the tested executable and its SHA-256 in `GAIA_EXPECTED_SEA_SHA256`.
+Configure the following environment secrets in the same format as GAIA Code Apple.
 
 | Input | Type | Value |
 | --- | --- | --- |
-| `GAIA_TEAM_ID` | Variable | Ten-character Apple developer team ID |
-| `GAIA_INSTALLER_IDENTITY` | Variable | Full `Developer ID Installer: Name (TEAMID)` certificate name |
 | `GAIA_MACOS_CERTIFICATES` | Secret | Base64 PKCS#12 containing matching Developer ID Application and Installer identities, private keys and required intermediates |
 | `GAIA_MACOS_PASSWORD` | Secret | Password for the PKCS#12 bundle |
 | `GAIA_NOTARY_KEY` | Secret | Base64 App Store Connect API team private key (`.p8`) |
