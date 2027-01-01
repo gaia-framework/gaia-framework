@@ -106,6 +106,7 @@ export class GithubRepositoryReader {
     requireCode(token && /^[A-Za-z0-9._~+/-]+=*$/.test(token), 'Missing publication credential', 403);
     const authorization = token;
     const api: GitHubApi = (path, body, method) => this.api(authorization, path, body, method);
+    let repositoryId: string | undefined;
     if (app || this.grant.github!.account) {
       const info = await api('');
       requireCode(
@@ -118,8 +119,9 @@ export class GithubRepositoryReader {
         'GitHub repository unavailable or changed',
         409,
       );
+      repositoryId = String(info.id);
     }
-    return { api, authorization };
+    return { api, authorization, repositoryId };
   }
 
   private async api(token: string, path: string, body?: object, method?: 'PUT' | 'PATCH') {
@@ -165,11 +167,16 @@ export class GithubRepositoryReader {
     expectedHead: string,
     callback: (source: GithubSyncSource) => Promise<T>,
     signal?: AbortSignal,
+    managed?: { directory: string; base: string },
   ) {
     signal?.throwIfAborted();
     const branch = this.grant.branch;
-    const { authorization } = await this.access({ contents: 'read' });
-    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization }, callback, signal);
+    const { authorization, repositoryId } = await this.access({ contents: 'read' });
+    const local = this.grant.local && {
+      owner: this.task.owner, grant: this.grant.id, revision: this.grant.local.revision, repositoryId,
+    };
+    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization, managed, local },
+      callback, signal);
   }
 
   async checkout(number: number, head: string) {

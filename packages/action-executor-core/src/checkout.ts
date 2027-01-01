@@ -5,6 +5,10 @@ import { pipeline } from 'node:stream/promises';
 import { hostExecutable } from './runtime/HostExecutable.js';
 
 export { hostExecutable };
+export {
+  gitRangeBytes, gitRangeWindow, gitTransferTimeoutMs, gitRangeLength, gitRangeHeader, gitRangeMac,
+  gitDigest, gitManifest, validGitManifest, readGitRange, writeGitRange, type GitManifest, type GitRange,
+} from './runtime/GitTransfer.js';
 export { validGithubDestination, validTaskBranch } from './runtime/TaskBranch.js';
 
 export type CheckoutEntry = { path: string; mode: string; hash: string };

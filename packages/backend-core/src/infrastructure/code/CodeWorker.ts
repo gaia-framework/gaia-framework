@@ -1,4 +1,4 @@
-import { checkTimeoutMs, checkoutTransferMs } from '@gaia-framework/action-executor-core/checkout';
+import { checkTimeoutMs, checkoutTransferMs, gitTransferTimeoutMs } from '@gaia-framework/action-executor-core/checkout';
 import { githubCommandHelp } from '../../modules/code/infrastructure/repository/GithubOperations.js';
 import { relatedActions } from './workspace/RelatedRepositories.js';
 import { browserTool } from './browser/Tool.js';
@@ -174,10 +174,15 @@ function transport(path: WorkerPath) {
     });
 }
 
-function transportTimeout(path: WorkerPath, call: object) {
+const transferActions = new Set(['git_sync', 'repository_push', 'repository_draft', 'repository_pr']);
+
+export function transportTimeout(path: WorkerPath, call: object) {
   if (path === '/chat-task') return 180_000;
   if (path !== '/workspace') return 10_000;
   const { args } = call as Partial<WorkspaceCall>;
+  // The owner may need to prepare a pack, stream it, verify against the
+  // approved base, and transfer it to GitHub in a single worker call.
+  if (args && transferActions.has(args.action)) return 4 * gitTransferTimeoutMs + 60_000;
   if (args?.action !== 'check') return 180_000;
   // The owner may dispatch a local check or run a managed build after transferring the worktree.
   return Math.max(420_000, checkoutTransferMs + checkTimeoutMs('managed')) + 15_000;

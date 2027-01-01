@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { publicationChunks } from '../../../../src/infrastructure/code/workspace/GithubTransfer.js';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { GithubPublication } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
 import { pushGithub } from '../../../../src/modules/code/infrastructure/repository/GithubPush.js';
@@ -62,7 +61,7 @@ describe('GitHub publication boundaries', function () {
     assert.equal(attempts, 1);
   });
 
-  it('independently rejects a non-linear export from an older agent before confirmation', async () => {
+  it('independently rejects a non-linear export from a local agent before confirmation', async () => {
     const { dir, row, git, merge, base, publisher } = await histories();
     await git('update-ref', 'refs/heads/main', base);
     const bytes = await command('git', ['pack-objects', '--stdout', '--revs'], dir, merge + '\n^' + base + '\n');
@@ -71,13 +70,13 @@ describe('GitHub publication boundaries', function () {
       await prepare(pathToFileURL(dir).href, '');
       assert.fail('An imported merge must never reach the confirmation step');
     };
-    const pack = publicationChunks(async () => bytes.toString('base64'));
-    await assert.rejects(pushGithub(row, publisher, { baseBranch: 'main', pack }),
+    const receive = (path: string) => writeFile(path, bytes, { flag: 'wx' });
+    await assert.rejects(pushGithub(row, publisher, { baseBranch: 'main', receive }),
       { status: 409, message: 'Expected linear task history' });
     assert.equal(row.pushed, undefined);
   });
 
-  it('verifies a multi-packet reviewed export beyond the legacy limit before publishing', async () => {
+  it('verifies a reviewed binary export beyond the legacy limit before publishing', async () => {
     const { dir, row, git, base, publisher } = await histories();
     await git('update-ref', 'refs/heads/main', base);
     const blob = await command('git', ['hash-object', '-w', '--stdin'], dir, randomBytes(5 * 1024 * 1024));
@@ -88,19 +87,15 @@ describe('GitHub publication boundaries', function () {
     row.commitRevision = tree;
     row.review!.revision = tree;
     const bytes = await command('git', ['pack-objects', '--stdout', '--revs'], dir, head + '\n^' + base + '\n');
-    const size = 9 * 1024;
-    const count = Math.ceil(bytes.length / size);
-    assert.ok(count > 512);
+    assert.ok(bytes.length > 4 * 1024 * 1024);
     let prepared = false;
     publisher.push = async (_send, _confirm, prepare) => {
       assert.ok(prepare);
       await prepare(pathToFileURL(dir).href, '');
       prepared = true;
     };
-    const pack = publicationChunks(async ({ index }) => ({
-      index, count, data: bytes.toString('base64', index * size, (index + 1) * size),
-    }));
-    await pushGithub(row, publisher, { baseBranch: 'main', pack });
+    const receive = (path: string) => writeFile(path, bytes, { flag: 'wx' });
+    await pushGithub(row, publisher, { baseBranch: 'main', receive });
     assert.equal(prepared, true);
     assert.equal(row.pushed, head);
   });

@@ -144,7 +144,8 @@ export class ManagedRepositories {
     const snapshot = randomUUID();
     const id = previous?.targetId ?? 'managed-' + randomUUID();
     try {
-      const data = await github.download(config.directory, source(config, snapshot), repository, repositoryId);
+      const data = await github.download(config.directory, source(config, snapshot), repository, repositoryId,
+        previous ? source(config, previous.snapshot) : undefined);
       requireCode(!previous || previous.branch === data.branch && previous.repository === data.repository,
         'The name or default branch changed. Remove and reimport to use it.', 409);
       await verify();

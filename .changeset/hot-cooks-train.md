@@ -1,8 +1,11 @@
 ---
 "@gaia-framework/local-agent": minor
+"@gaia-framework/action-executor-core": minor
 ---
 
 Pull or rebase a paired Local Agent task directly from its approved GitHub branch without updating the original clone. An updated server and agent stream large Git transfers in both directions without a fixed total pack size limit.
+
+Use the shared range protocol for resumable downloads and reviewed uploads. Allow tracked `.env.example` templates to follow the approved upstream without exposing them through file tools.
 
 Keep the selected file content when resolving a rename conflict during a Local Agent merge or rebase. Stop if multiple commits conflict on the same path or if incoming files would overwrite ignored files in the task worktree.
 

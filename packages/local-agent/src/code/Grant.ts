@@ -1,4 +1,4 @@
-import { hostExecutable, validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
+import { gitTransferTimeoutMs, hostExecutable, validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile, rename, lstat, stat, unlink, type FileHandle } from 'node:fs/promises';
 import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
@@ -61,6 +61,11 @@ export function commandTempEnv() {
   return { TMPDIR: commandScratch, TEMP: commandScratch, TMP: commandScratch };
 }
 
+function gitTimeout(command: string) {
+  if (command === 'index-pack' || command === 'pack-objects') return gitTransferTimeoutMs;
+  return ['worktree', 'update-index', 'read-tree', 'hash-object'].includes(command) ? 120000 : 25000;
+}
+
 function gitInvocation(cwd: string, args: string[], index?: string) {
   const checkingIgnore = args[0] === 'check-ignore' || (args[0]?.startsWith('--git-dir=') && args[2] === 'check-ignore');
   const command = args[0] === '--no-replace-objects' ? args[1] : args[0];
@@ -83,7 +88,7 @@ function gitInvocation(cwd: string, args: string[], index?: string) {
     options: {
       cwd,
       windowsHide: true,
-      timeout: ['worktree', 'update-index', 'read-tree', 'hash-object', 'index-pack', 'pack-objects'].includes(command) ? 120000 : 25000,
+      timeout: gitTimeout(command),
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
@@ -141,13 +146,6 @@ async function reviewRange(cwd: string, base: string, head: string) {
 }
 
 const packArgs = ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'];
-
-/** Legacy single-message export for older servers. */
-export async function packReview(cwd: string, base: string, head: string) {
-  const bytes = await gitBytes(cwd, packArgs, undefined, await reviewRange(cwd, base, head));
-  guard(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024);
-  return bytes.toString('base64');
-}
 
 /** Write directly to a private scratch descriptor. Neither the pack nor stderr is buffered by Node. */
 export async function packReviewToFile(cwd: string, base: string, head: string, output: FileHandle, signal?: AbortSignal) {

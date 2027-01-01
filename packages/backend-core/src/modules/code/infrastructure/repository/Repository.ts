@@ -161,10 +161,12 @@ export class Repository {
     const type = await this.git(['--no-replace-objects', 'cat-file', '-t', head], undefined, signal).catch(() => '');
     if (type.trim() === 'commit') return;
     signal.throwIfAborted();
+    const base = this.task.base;
+    requireCode(base, 'Invalid task base.', 409);
     await reader.withSyncSource(head, async ({ directory }) => {
       await this.git(['--no-replace-objects', 'fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules',
         '--', directory, head], undefined, signal);
-    }, signal);
+    }, signal, { directory: this.root, base });
   }
 
   async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>,

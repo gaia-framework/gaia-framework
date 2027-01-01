@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { GithubRepositoryReader } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
 import { withGithubSyncSource } from '../../../../src/modules/code/infrastructure/repository/GithubSync.js';
+import { GithubSyncCache } from '../../../../src/modules/code/infrastructure/repository/GithubSyncCache.js';
+import { gitTransferTimeoutMs } from '@gaia-framework/action-executor-core/checkout';
 import { command } from '../../../../src/modules/code/infrastructure/repository/RepositoryCommand.js';
+import { transportTimeout } from '../../../../src/infrastructure/code/CodeWorker.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
 describe('Read-only GitHub sync source', function () {
@@ -50,6 +53,85 @@ describe('Read-only GitHub sync source', function () {
     await git(session.dir, 'init', '-q', '-b', branch);
     return commit('before');
   }
+
+  it('keeps ordinary worker deadlines short and allows sequential transfer stages', () => {
+    const timeout = (action: string) => transportTimeout('/workspace', { args: { action } });
+    for (const action of ['git_sync', 'repository_push', 'repository_draft', 'repository_pr']) {
+      assert.ok(timeout(action) > 4 * gitTransferTimeoutMs);
+    }
+    assert.equal(timeout('read'), 180_000);
+    assert.equal(transportTimeout('/draft-access', {}), 10_000);
+  });
+
+  it('negotiates only the managed task base, then leaves the task independent of the temporary source', async () => {
+    const base = await initialize();
+    const task = join(session.dir, 'task.git');
+    await git(session.dir, 'clone', '--bare', '--no-local', '--', session.dir, task);
+    const expectedHead = await commit('new contents');
+    const fetch: typeof command = async (...args) => {
+      assert.ok(args[1].includes('--negotiation-tip=' + base));
+      assert.equal(await git(args[2], 'cat-file', '-t', base), 'commit');
+      assert.equal(await git(args[2], 'for-each-ref'), '');
+      return localFetch(...args);
+    };
+    await withGithubSyncSource({ ...source, expectedHead, managed: { directory: task, base } }, async sync => {
+      assert.equal(await git(sync.directory, 'rev-parse', ref), expectedHead);
+      await git(task, 'fetch', '--no-write-fetch-head', '--no-tags', '--', sync.directory, expectedHead);
+    }, undefined, fetch);
+    assert.ok(!existsSync(directory));
+    assert.ok(!existsSync(join(task, 'objects', 'info', 'alternates')));
+    assert.equal(await git(task, 'rev-parse', ref), base);
+    assert.equal(await git(task, 'show', expectedHead + ':data'), 'new contents');
+  });
+
+  it('reuses only private, verified history and removes outgoing packets, failures and over-budget entries', async () => {
+    const base = await initialize();
+    const local = { owner: 'alice', grant: 'demo', revision: '1', repositoryId: '2' };
+    const request = { ...source, expectedHead: await commit('new'), local };
+    const cache = new GithubSyncCache();
+    const pack = await withGithubSyncSource(request, sync => sync.pack(base), undefined, localFetch, cache);
+    const saved = directory;
+    assert.ok(existsSync(saved));
+    assert.ok(!existsSync(pack));
+    const next = { ...request, expectedHead: await commit('newer') };
+    const fail = async () => { throw new Error('Cancelled'); };
+    for (const changed of [{ owner: 'bob' }, { grant: 'other' }, { revision: '2' }, { repositoryId: '3' }]) {
+      await assert.rejects(withGithubSyncSource({ ...next, local: { ...local, ...changed } }, fail,
+        undefined, localFetch, cache), /Cancelled/);
+      assert.notEqual(directory, saved);
+      assert.ok(!existsSync(directory));
+    }
+    await assert.rejects(withGithubSyncSource(next, async sync => {
+      assert.equal(sync.directory, saved);
+      assert.equal(await git(saved, 'rev-parse', ref), next.expectedHead);
+      assert.equal(await git(saved, 'remote'), '');
+      return fail();
+    }, undefined, localFetch, cache), /Cancelled/);
+    assert.ok(!existsSync(saved));
+    await withGithubSyncSource(next, sync => sync.pack(base), undefined, localFetch, new GithubSyncCache(0));
+    assert.ok(!existsSync(directory));
+  });
+
+  it('regenerates identical bytes from a repacked cache when resuming a GitHub transfer', async () => {
+    const base = await initialize();
+    const contents = 'calendar'.repeat(32768);
+    await commit(contents + 'first');
+    const expectedHead = await commit(contents + 'second');
+    const request = { ...source, expectedHead, local: { owner: 'alice', grant: 'demo', revision: '1' } };
+    const cache = new GithubSyncCache();
+    const first = await withGithubSyncSource(request, async sync => {
+      const bytes = readFileSync(await sync.pack(base));
+      await git(sync.directory, '-c', 'pack.compression=9', 'repack', '-aFd', '--window=0');
+      return bytes;
+    }, undefined, localFetch, cache);
+    const saved = directory;
+    await assert.rejects(withGithubSyncSource(request, async sync => {
+      assert.equal(sync.directory, saved);
+      assert.deepEqual(readFileSync(await sync.pack(base)), first);
+      throw new Error('Stop after comparison');
+    }, undefined, localFetch, cache), /Stop after comparison/);
+    assert.ok(!existsSync(saved));
+  });
 
   it('fetches just the approved head and transfers a non-thin pack containing only new objects', async () => {
     const base = await initialize();

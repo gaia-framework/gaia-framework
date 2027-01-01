@@ -6,7 +6,7 @@ import { ActionExecutorCore, type ActionPermissions } from '@gaia-framework/acti
 import { DebugError } from '@gaia-framework/action-executor-core/debug';
 import { guard, settings, within } from './Grant.js';
 import type { FolderConnection } from './FolderConnection.js';
-import { Checkout, CheckoutFileUnavailable } from './Checkout.js';
+import { Checkout, CheckoutFileUnavailable, CheckoutFileNotText } from './Checkout.js';
 import { GithubPacks } from './GithubPacks.js';
 import { ReadChunks } from './ReadChunks.js';
 import { withLease } from './Lease.js';
@@ -70,14 +70,14 @@ function requireAccess(
   if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
 }
 
-function isTransferPacket(op: string, args: unknown[]) {
-  return op === 'readChunk' || op === 'syncGithubPack' || (op === 'publicationPack' && args.length === 2);
-}
-
 async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
   if (op === 'file' && error instanceof CheckoutFileUnavailable) {
     await ensure();
     return { accepted: false, fileUnavailable: true };
+  }
+  if (op === 'file' && error instanceof CheckoutFileNotText) {
+    await ensure();
+    return { accepted: false, fileNotText: true };
   }
   if (op === 'debug' && error instanceof DebugError && error.reason) {
     await ensure();
@@ -86,7 +86,7 @@ async function rejectionReply(op: string, error: unknown, ensure: () => Promise<
   return { accepted: false };
 }
 
-export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false) {
+export function codeActions(path: string, permissions: ActionPermissions, folders?: FolderConnection, allowSystem = false, allowBranches = false, api?: string) {
   const lease = allowSystem && permissions.shell === true ? leaseId() : undefined;
   const packs = new GithubPacks();
   const reads = new ReadChunks();
@@ -146,6 +146,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
             const ensure = async () => {
               ctx.env.abortSignal?.throwIfAborted();
               guard((await settings(path)).grants[handle]?.revision === revision);
+              if (registeredFolder === true) guard(folders?.signingKey(handle, grant) === key);
             };
             const audit = (status: string) =>
               appendFile(
@@ -162,7 +163,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
             try {
               // Serialize nonce replacement separately. A path listing or direct read
               // uses a private index and must not wait behind an entire build.
-              const packet = isTransferPacket(op, args);
+              const packet = op === 'readChunk';
               const resumeAt = await withLease(lock + '.nonce', signal, () =>
                 consumeNonce(path + '.' + handle + '.recent', nonce, expires, packet),
               );
@@ -171,7 +172,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                 await ensure();
                 await audit('started');
                 if (op === 'readChunk') return reads.next(binding, args);
-                const checkout = new Checkout(grant, task, ensure, allowBranches, packs);
+                const checkout = new Checkout(grant, task, ensure, allowBranches, packs, api ? { api, key } : undefined);
                 if (op === 'systemCommand') {
                   await checkout.attach(false);
                   await ensure();

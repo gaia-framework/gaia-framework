@@ -153,6 +153,52 @@ function pathKeys(path: string) {
   return { key, parents };
 }
 
+// Templates can travel with an upstream Git tree, but never become visible to
+// file tools, checks or conflict resolutions. Keep the normal parent policy.
+function changedTemplates(changes: string, allowed: (path: string) => boolean) {
+  const templates = new Map<string, string>();
+  for (const path of changes.split('\0')) {
+    if (!path) continue;
+    guard(!path.includes('\uFFFD'));
+    if (allowed(path)) continue;
+    const start = path.lastIndexOf('/') + 1;
+    guard(path.slice(start) === '.env.example' && allowed(path.slice(0, start) + '_env.example'));
+    const { key } = pathKeys(path);
+    guard(!templates.has(key));
+    templates.set(key, path);
+  }
+  return templates;
+}
+
+async function templateEntries(root: string, ref: string, templates: Map<string, string>) {
+  const entries = await git(root, ['ls-tree', '-rz', ref]);
+  const matched = [];
+  for (const entry of entries.split('\0')) {
+    const path = entry.slice(entry.indexOf('\t') + 1);
+    const expected = templates.get(path.normalize('NFC').toLowerCase());
+    if (!expected) continue;
+    guard(path === expected && entry.startsWith('100644 blob '));
+    matched.push(entry);
+  }
+  return matched.join('\0');
+}
+
+async function validateChanges(
+  root: string,
+  { head, next, common, source }: { head: string; next: string; common: string; source: string },
+  allowed: (path: string) => boolean,
+) {
+  const changes = await git(root, ['diff-tree', '--no-renames', '-r', '-z', '--name-only', head, next]);
+  const templates = changedTemplates(changes, allowed);
+  if (!templates.size) return;
+  const before = await templateEntries(root, head, templates);
+  const after = await templateEntries(root, next, templates);
+  // A merge or rebase must carry the exact upstream blobs, without overwriting
+  // a task's own changes or accepting automatically combined template contents.
+  if (head !== common) guard(before === await templateEntries(root, common, templates));
+  if (next !== source) guard(after === await templateEntries(root, source, templates));
+}
+
 // Status omits ignored files, and read-tree can silently replace them. Include
 // untracked files without standard exclusions and check file/directory swaps.
 async function protectUntracked(root: string, head: string, next: string) {
@@ -273,8 +319,7 @@ async function syncFrom(
   const next = await plan(checkout, request, { head, source, common }, selected, conflicts, allowed);
   if (!next) return result('conflict');
   guard([...selected.keys()].every(path => conflicts.has(path)));
-  const changes = await git(root, ['diff-tree', '--no-renames', '-r', '-z', '--name-only', head, next]);
-  guard(changes.split('\0').every(path => !path || (allowed(path) && !path.includes('\uFFFD'))));
+  await validateChanges(root, { head, next, common, source }, allowed);
   if (!request.apply) return result('preview');
   const updated = await apply(checkout, head, revision, source, next, sourceRef);
   return { ...result('applied'), base: source, head: next, revision: updated };

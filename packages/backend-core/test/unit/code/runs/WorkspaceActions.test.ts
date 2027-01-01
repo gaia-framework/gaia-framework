@@ -117,6 +117,7 @@ describe('Managed Code session — Workspace Actions', function () {
     const reads: string[] = [];
     repo.file = async (path) => {
       reads.push(path);
+      if (path === 'movie.mp4') throw new CodeError(422, 'Binary or large file');
       if (path === 'hello dot js') throw new CodeError(404, 'File unavailable');
       throw new CodeError(403, 'Access denied');
     };
@@ -132,6 +133,14 @@ describe('Managed Code session — Workspace Actions', function () {
       const feedback = await read('hello dot js');
       assert.match(JSON.stringify(feedback), /Use list/);
       assert.deepEqual(reads, ['hello dot js']);
+      assert.match(JSON.stringify(await read('movie.mp4')), /256 KiB/);
+      const refusedWrite = (path: string) => host['executeWorkspace']({
+        actor: 'agent', conversation: 'conversation', runId: 'run',
+        args: { action: 'write', content: 'do not create', path, revision: '' },
+      });
+      assert.partialDeepStrictEqual(await refusedWrite('hello dot js'), { saved: false });
+      assert.match(JSON.stringify(await refusedWrite('movie.mp4')), /256 KiB/);
+      await assert.rejects(refusedWrite('hello.js'), /Access denied/);
       await assert.rejects(read('hello.js'), /Access denied/);
     } finally {
       host.journal.close();

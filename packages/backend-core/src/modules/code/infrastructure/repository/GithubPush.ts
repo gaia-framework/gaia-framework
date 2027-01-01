@@ -1,4 +1,4 @@
-import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { requireCode, type Task } from '../../domain/Session.js';
@@ -10,7 +10,7 @@ function remote(root: string, auth: string, args: string[]) {
   return command('git', [...options, ...args], root, '', undefined, undefined, { githubAuth: auth });
 }
 
-type LocalExport = { baseBranch: string; pack: AsyncIterable<Buffer> };
+type LocalExport = { baseBranch: string; receive: (path: string) => Promise<void> };
 
 async function installPack(root: string) {
   // Never expose a partially received pack to Git. Verify the complete file
@@ -64,7 +64,7 @@ export async function pushGithub(task: Task, publisher: GithubPublication, sourc
   const root = typeof source === 'string' ? source : await mkdtemp(join(tmpdir(), 'gaia-code-publication-'));
   try {
     if (typeof source !== 'string') {
-      await writeFile(join(root, 'incoming.pack'), source.pack, { flag: 'wx', mode: 0o600 });
+      await source.receive(join(root, 'incoming.pack'));
     }
     await publisher.push(
       (url, auth) => remote(root, auth, ['push', '--porcelain', lease, '--', url, task.commitSha + ':' + ref]),

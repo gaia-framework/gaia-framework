@@ -41,6 +41,8 @@ function addParserErrors(operation: Operation): void {
 function addPathParserResponses(path: Path | undefined, ownedMethods: readonly (typeof methods)[number][]): void {
   for (const method of ownedMethods) {
     const operation = path?.[method];
+    // The Code owner authenticates and consumes this binary range directly.
+    if (operation?.operationId === 'uploadCodeGitRange') continue;
     const body = operation?.requestBody;
     if (!operation || !body || '$ref' in body || !usesGlobalParser(body.content)) continue;
 

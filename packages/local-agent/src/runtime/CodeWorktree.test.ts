@@ -171,6 +171,12 @@ test('signed worktree operations isolate the original, honor file revisions and 
   assert.equal(f.content, 'original\n');
   core = codeActions(config, { read: true, write: true, shell: false });
   assert.equal((await run(read)).accepted, false);
+  for (const data of [Buffer.from([0]), Buffer.alloc(256 * 1024 + 1, 'a')]) {
+    const path = join(checkout, 'large.md');
+    await writeFile(path, data);
+    assert.deepEqual(await run(sign('file', ['large.md'])), { accepted: false, fileNotText: true });
+    await rm(path);
+  }
   for (const name of ['unsaved.md', 'missing/guide.md'])
     assert.deepEqual(await run(sign('file', [name])), { accepted: false, fileUnavailable: true });
   for (const name of ['../project/readme.md', '.git/config', '.env'])

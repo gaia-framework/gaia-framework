@@ -2,9 +2,10 @@ import { validTaskBranch, stagePatch, fileWindow, type FileWindow } from '@gaia-
 import { createHash, randomUUID } from 'node:crypto';
 import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
-import { guard, git, verify, canonical, packReview, sourceLineEndings, type LocalGrant } from './Grant.js';
+import { guard, git, verify, canonical, sourceLineEndings, type LocalGrant } from './Grant.js';
 import { debugLease } from './DebugLease.js';
 import { requireClean, syncCheckout, syncGithub } from './CheckoutSync.js';
+import type { GitEndpoint } from './GitStream.js';
 import { GithubPacks } from './GithubPacks.js';
 import { runCheck, runtimeEnv } from './Sandbox.js';
 
@@ -50,6 +51,7 @@ const valid = (hash?: string) => !!hash && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.tes
 
 /** Only visible checkout reads may report a recoverable miss to the Code host. */
 export class CheckoutFileUnavailable extends Error {}
+export class CheckoutFileNotText extends Error {}
 
 export class Checkout {
   readonly root: string;
@@ -62,6 +64,7 @@ export class Checkout {
     readonly ensure: () => Promise<void>,
     private readonly allowBranches = false,
     private readonly packs = new GithubPacks(),
+    private readonly endpoint?: GitEndpoint,
   ) {
     if (task.baseBranch !== undefined && task.baseBranch !== grant.branch) {
       guard(allowBranches && validTaskBranch(task.baseBranch, grant.branch));
@@ -259,9 +262,12 @@ export class Checkout {
   async file(path: string) {
     if (!await this.visible(path)) throw new CheckoutFileUnavailable();
     const { dest, info } = await this.path(path);
-    guard(info && info.size <= 256 * 1024);
+    guard(info);
+    if (info.size > 256 * 1024) throw new CheckoutFileNotText();
     const bytes = await readFile(dest);
-    guard(!bytes.includes(0) && Buffer.from(bytes.toString()).equals(bytes));
+    if (bytes.length > 256 * 1024 || bytes.includes(0) || !Buffer.from(bytes.toString()).equals(bytes)) {
+      throw new CheckoutFileNotText();
+    }
     const revision = createHash('sha256').update(bytes).digest('hex');
     return { path, content: bytes.toString(), revision };
   }
@@ -358,8 +364,8 @@ export class Checkout {
     try {
       if (op === 'branches') return await this.listBranches();
       if (op === 'inspect') return await this.inspectRepository();
-      if (op === 'syncGithubPack') return await this.receivePack(args);
-      if (op === 'publicationPack') return await this.publishPack(args, signal);
+      if (op === 'syncGithubStream') return await this.receivePack(args, signal);
+      if (op === 'publicationStream') return await this.publishPack(args, signal);
       const bound = await this.attach(op === 'clone');
       if (op === 'clone') {
         const destination = this.grant.githubRepository;
@@ -459,14 +465,15 @@ export class Checkout {
     await this.ensure();
   }
 
-  private receivePack(args: any[]) {
+  private receivePack(args: any[], signal?: AbortSignal) {
     this.requireSyncAccess(args);
-    return this.packs.receive(this, args[0], () => this.verifyTransfer());
+    guard(this.endpoint);
+    return this.packs.receive(this, args[0], this.endpoint, () => this.verifyTransfer(), signal);
   }
 
   private async publishPack(args: any[], signal?: AbortSignal) {
     const { base, commitSha, accessMode } = this.task;
-    guard(args.length === 1 || args.length === 2);
+    guard(this.endpoint && args.length === 2 && args[1]);
     guard(accessMode === undefined || accessMode === 'workspace' || accessMode === 'full');
     guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
     guard(base && valid(base) && commitSha && valid(commitSha));
@@ -474,9 +481,7 @@ export class Checkout {
       await this.verifyTransfer();
       guard((await this.git(['--no-replace-objects', 'rev-parse', commitSha + '^{tree}'])).trim() === this.task.review);
     };
-    if (args.length === 2) return this.packs.send(this, args[1], verify, signal);
-    await verify();
-    return packReview(this.root, base, commitSha);
+    return this.packs.send(this, args[1].id, this.endpoint, verify, signal);
   }
 
   private async inspectRepository() {

@@ -847,7 +847,9 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
     const payload = this.normalizeEventPayload(input.payload);
     const commandHash = this.hashCommand(action, payload);
     const now = new Date();
-    const timeoutMs = Math.max(500, Math.min(input.timeoutMs ?? ConnectedDeviceAppServiceImpl.EMBEDDED_DEFAULT_COMMAND_TIMEOUT_MS, 120_000));
+    // The signed workspace command must still be admitted within its original one-minute window.
+    const maximum = action === "local_agent_code_workspace" ? 30 * 60_000 : 120_000;
+    const timeoutMs = Math.max(500, Math.min(input.timeoutMs ?? ConnectedDeviceAppServiceImpl.EMBEDDED_DEFAULT_COMMAND_TIMEOUT_MS, maximum));
 
     const commandId = input.commandId ?? uuidv4();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(commandId)) {
@@ -951,12 +953,13 @@ export class ConnectedDeviceAppServiceImpl implements ConnectedDeviceAppService 
   }
 
   async waitForCommandResult(userId: string, commandId: string, timeoutMs: number): Promise<ConnectedDeviceCommand> {
-    const deadline = Date.now() + Math.max(500, Math.min(timeoutMs, 120_000));
+    let deadline = Date.now() + Math.max(500, Math.min(timeoutMs, 30 * 60_000));
     while (Date.now() <= deadline) {
       const command = await this.repository.findCommandById(commandId);
       if (!command || command.userId !== userId) {
         throw new AppError(404, "Embedded connected-device command not found", { code: "connected_device_device_command_not_found" });
       }
+      deadline = Math.min(deadline, command.expiresAt.getTime());
       if (command.status === "succeeded" || command.status === "failed" || command.status === "expired" || command.status === "canceled" || command.status === "outcome_unknown") {
         return command;
       }

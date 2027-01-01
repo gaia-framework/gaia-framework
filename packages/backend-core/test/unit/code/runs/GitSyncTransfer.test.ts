@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LocalRepository } from '../../../../src/infrastructure/code/workspace/LocalRepository.js';
-import { publicationChunks, sendGithubPack } from '../../../../src/infrastructure/code/workspace/GithubTransfer.js';
+import { gitDigest } from '@gaia-framework/action-executor-core/checkout';
+import { GitTransfers } from '../../../../src/infrastructure/code/workspace/GitTransfers.js';
 import { GithubRepositoryReader } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
 import { managedSession } from '../fixtures/ManagedSession.js';
 
@@ -11,7 +12,7 @@ describe('GitHub sync over the Local Agent command channel', () => {
   const head = 'b'.repeat(40);
   const pack = Buffer.alloc(5 * 1024 * 1024 + 1, 0x45);
   for (const interrupted of [false, true]) {
-    it(interrupted ? 'stops on an out-of-sequence acknowledgement' : 'fits large updates into the default event budget', async () => {
+    it(interrupted ? 'rejects a mismatched final digest' : 'dispatches only one signed manifest, with no Git bytes', async () => {
       const { row, dir } = managedSession();
       try {
         Object.assign(row, { base, github: true, branch: 'feature/test', baseBranch: 'main' });
@@ -23,38 +24,39 @@ describe('GitHub sync over the Local Agent command channel', () => {
         const path = join(dir, 'source.pack');
         writeFileSync(path, pack);
         reader.withSyncSource = async (_, use) => use({ directory: dir, pack: async () => path });
-        const received: Buffer[] = [];
+        let received = 0;
         let runs = 0;
         const service = {
           async invoke(_owner: string, command: { payload: { body: string } }) {
-            assert.ok(Buffer.byteLength(JSON.stringify(command)) < 16384);
+            assert.ok(Buffer.byteLength(JSON.stringify(command)) < 2000);
             const { op, args } = JSON.parse(command.payload.body);
             if (op === 'tree') return { accepted: true, result: base };
             if (op === 'syncGithub') {
               const status = ++runs === 1 ? 'needs-pack' : 'preview';
               return { accepted: true, result: { source: head, status } };
             }
-            assert.equal(op, 'syncGithubPack');
-            const [chunk] = args;
-            assert.equal(chunk.index, received.length);
-            assert.equal(chunk.repository, grant.github.repository);
-            assert.equal(chunk.source, head);
-            received.push(Buffer.from(chunk.data, 'base64'));
+            assert.equal(op, 'syncGithubStream');
+            const [manifest] = args;
+            assert.equal(manifest.repository, grant.github.repository);
+            assert.equal(manifest.source, head);
+            assert.equal(manifest.size, pack.length);
+            assert.equal(manifest.digest, gitDigest(pack));
+            assert.equal(manifest.data, undefined);
+            received++;
             return { accepted: true, result: {
-              received: interrupted ? 0 : received.length, complete: received.length === chunk.count,
+              size: pack.length, digest: interrupted ? '0'.repeat(64) : manifest.digest,
             } };
           },
         } as unknown as ConstructorParameters<typeof LocalRepository>[2];
-        const repo = new LocalRepository(row, local, service, () => {}, { grant, publisher: () => assert.fail() });
+        const repo = new LocalRepository(row, local, service, () => {}, { grant, publisher: () => assert.fail(), transfers: new GitTransfers() });
         const preview = repo.sync('pull', {}, async () => {}, { head, reader, signal: new AbortController().signal });
         if (interrupted) {
-          await assert.rejects(preview, /update interrupted/);
-          assert.equal(received.length, 1);
+          await assert.rejects(preview, /Git transfer unavailable/);
+          assert.equal(received, 1);
           assert.equal(runs, 1);
         } else {
           assert.equal((await preview).status, 'preview');
-          assert.ok(received.length > 512);
-          assert.deepEqual(Buffer.concat(received), pack);
+          assert.equal(received, 1);
           assert.equal(runs, 2);
         }
         assert.equal(row.base, base);
@@ -64,40 +66,18 @@ describe('GitHub sync over the Local Agent command channel', () => {
     });
   }
 
-  it('stops reading the disk pack on cancellation and releases the file', async () => {
+  it('cancels before issuing a transfer command and releases the scratch file', async () => {
     const { dir } = managedSession();
     try {
       const path = join(dir, 'cancel.pack');
       writeFileSync(path, pack);
-      const abort = new AbortController();
-      await assert.rejects(sendGithubPack(path, abort.signal, async part => {
-        assert.equal(part.index, 0);
-        abort.abort();
-        return { received: 1, complete: false };
+      const transfers = new GitTransfers();
+      await assert.rejects(transfers.exchange(path, 'pull', {
+        signal: AbortSignal.abort(), key: Buffer.alloc(32), authorize: () => {}, start: async () => assert.fail(),
       }), { name: 'AbortError' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('rejects reordered or malformed publication packets and midstream downgrades', async () => {
-    const first = { index: 0, count: 2, data: Buffer.alloc(9 * 1024).toString('base64') };
-    for (const invalid of [first, { ...first, index: 1, count: 3 }, { ...first, index: 1, data: '!' }, first.data]) {
-      const chunks = publicationChunks(async request => request.index ? invalid : first);
-      assert.equal((await chunks.next()).done, false);
-      await assert.rejects(chunks.next(), { status: 409 });
-    }
-  });
-
-  it('cancels publication without requesting another packet', async () => {
-    const abort = new AbortController();
-    const chunks = publicationChunks(async ({ index }) => {
-      assert.equal(index, 0);
-      return { index, count: 10, data: Buffer.alloc(9 * 1024).toString('base64') };
-    }, abort.signal);
-    assert.equal((await chunks.next()).done, false);
-    abort.abort();
-    await assert.rejects(chunks.next(), { name: 'AbortError' });
   });
 
   it('reads one immutable Unicode review over multiple signed requests and rejects a reordered page', async () => {

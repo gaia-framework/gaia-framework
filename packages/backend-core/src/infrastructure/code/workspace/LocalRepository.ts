@@ -5,7 +5,9 @@ import { taskBranch } from '../../../modules/code/infrastructure/repository/Task
 import { fileWindow, type FileWindow, type FilePage } from '@gaia-framework/action-executor-core/checkout';
 import { DebugError, remoteBrowserFailure } from '@gaia-framework/action-executor-core/debug';
 import { folderRegistry } from './FolderRegistry.js';
-import { type Part, publicationChunks, readWorkspaceResult, sendGithubPack } from './GithubTransfer.js';
+import { type GitManifest, gitTransferTimeoutMs } from '@gaia-framework/action-executor-core/checkout';
+import type { GitTransfers } from './GitTransfers.js';
+import { type Part, readWorkspaceResult } from './GithubTransfer.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
@@ -25,16 +27,17 @@ type Binding = Pick<
 
 function workspacePermission(op: string) {
   if (['systemCommand', 'check', 'debug'].includes(op)) return 'shell';
-  if (['sync', 'syncGithub', 'syncGithubPack', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op)) return 'write';
+  if (['sync', 'syncGithub', 'syncGithubStream', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationStream'].includes(op)) return 'write';
   return 'read';
 }
 
 const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
-type Reply<T> = { accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; chunk?: Part };
+type Reply<T> = { accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; fileNotText?: boolean; chunk?: Part };
 
 // Signed requests must still be accepted within one minute. Materializing
 // and checking a large worktree can take longer after admission.
 function workspaceTimeout(op: string) {
+  if (op === 'syncGithubStream' || op === 'publicationStream') return gitTransferTimeoutMs;
   if (['check', 'commit'].includes(op)) return 420000;
   return ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
 }
@@ -42,6 +45,9 @@ function workspaceTimeout(op: string) {
 function requireAcceptedReply(op: string, response: Reply<unknown>) {
   if (op === 'file' && response?.accepted === false && response.fileUnavailable === true) {
     throw new CodeError(404, 'File unavailable');
+  }
+  if (op === 'file' && response?.accepted === false && response.fileNotText === true) {
+    throw new CodeError(422, 'Binary or large file');
   }
   if (op === 'debug' && response?.accepted === false) {
     const failure = remoteBrowserFailure(response.browserFailure);
@@ -59,8 +65,17 @@ export class LocalChannel<T extends Binding = Binding> {
     protected task: T,
     private readonly local: NonNullable<Grant['local']>,
     private readonly service: LocalAgentToolService,
-    private readonly authorize: () => void,
+    protected readonly authorize: () => void,
   ) {}
+
+  protected async connection() {
+    const binding = this.local.registeredFolder
+      ? folderRegistry(this.service)?.binding(this.task.owner, this.local)
+      : undefined;
+    const key = this.local.registeredFolder ? binding?.key : await readFile(this.local.keyFile!);
+    requireCode(key?.length === 32);
+    return { key, binding };
+  }
 
   protected async send<T>(
     op: string,
@@ -69,7 +84,7 @@ export class LocalChannel<T extends Binding = Binding> {
     checkpoint?: string,
     syncReview?: string,
   ): Promise<T> {
-    const { deviceId, handle, revision, keyFile } = this.local,
+    const { deviceId, handle, revision } = this.local,
       t = this.task;
     const nonce = randomUUID();
     const chunkedReply = chunkedReads.has(op) || undefined;
@@ -101,11 +116,7 @@ export class LocalChannel<T extends Binding = Binding> {
     });
     this.authorize();
     try {
-      const binding = this.local.registeredFolder
-        ? folderRegistry(this.service)?.binding(t.owner, this.local)
-        : undefined;
-      const key = this.local.registeredFolder ? binding?.key : await readFile(keyFile!);
-      requireCode(key?.length === 32);
+      const { binding, key } = await this.connection();
       const mac = createHmac('sha256', key).update(body).digest('hex');
       const response = await this.service.invoke<Reply<T>>(
         t.owner,
@@ -147,7 +158,7 @@ export class LocalRepository extends LocalChannel<Task> {
 
   constructor(task: Task, local: NonNullable<Grant['local']>, service: LocalAgentToolService,
               authorize: () => void,
-              private readonly publication?: { grant: Grant; publisher: () => GithubPublication }) {
+              private readonly publication?: { grant: Grant; publisher: () => GithubPublication; transfers: GitTransfers }) {
     super(task, local, service, authorize);
   }
 
@@ -199,8 +210,8 @@ export class LocalRepository extends LocalChannel<Task> {
       await reader.withSyncSource(head, async source => {
         const path = await source.pack(base);
         await verify();
-        await sendGithubPack(path, signal, part =>
-          this.send('syncGithubPack', [{ ...ref, ...part }], signal, undefined, current));
+        await this.exchange(path, 'pull', (id, manifest) =>
+          this.send('syncGithubStream', [{ ...ref, id, ...manifest }], signal, undefined, current), signal);
       }, signal);
       await verify();
       result = await run();
@@ -309,11 +320,19 @@ export class LocalRepository extends LocalChannel<Task> {
     return Promise.reject(new CodeError(403, 'Use the approved local check.'));
   }
 
+  private async exchange(path: string, direction: 'pull' | 'push',
+    start: (id: string, manifest?: GitManifest) => Promise<GitManifest>, signal?: AbortSignal) {
+    requireCode(this.publication, 'Local GitHub access unavailable.', 403);
+    const { key } = await this.connection();
+    await this.publication.transfers.exchange(path, direction, { start, signal, key, authorize: this.authorize });
+  }
+
   async push(confirm?: () => Promise<void>, signal?: AbortSignal) {
     requireCode(this.publication && this.task.github, 'Local publication is disabled.', 403);
     const { grant, publisher } = this.publication;
-    const pack = publicationChunks(request => this.send('publicationPack', [githubRepository(grant), request], signal), signal);
-    await pushGithub(this.task, publisher(), { baseBranch: grant.branch, pack }, confirm);
+    const receive = (path: string) => this.exchange(path, 'push', id =>
+      this.send('publicationStream', [githubRepository(grant), { id }], signal), signal);
+    await pushGithub(this.task, publisher(), { baseBranch: grant.branch, receive }, confirm);
   }
 
   restore(): Promise<never> {

@@ -1,4 +1,4 @@
-import { hostExecutable } from '@gaia-framework/action-executor-core/checkout';
+import { gitTransferTimeoutMs, hostExecutable } from '@gaia-framework/action-executor-core/checkout';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { isAbsolute } from 'node:path';
@@ -64,10 +64,10 @@ export async function command(
     env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraHeader';
     env.GIT_CONFIG_VALUE_0 = 'Authorization: ' + githubAuth;
   }
-  let gitTimeout = args.includes('clone') ? 180000 : 30000;
-  // The first GitHub sync needs ancestry for replay, unlike a depth-one publication check.
-  if (githubSync === 'download' && githubAuth && args.includes('fetch')) gitTimeout = 120000;
-  if (githubSync === 'pack') gitTimeout = 180000;
+  // A local metadata command can name a file "fetch" or "push" after --.
+  const names = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+  const bulk = githubSync || names.some(arg => arg === 'clone' || arg === 'fetch' || arg === 'push');
+  const gitTimeout = bulk ? gitTransferTimeoutMs : 30_000;
   return new Promise<Buffer>((resolve, reject) => {
     const child = execFile(
       hostExecutable(program, cwd),

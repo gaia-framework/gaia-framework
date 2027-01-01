@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { gitDigest, gitRangeBytes, gitRangeWindow } from '@gaia-framework/action-executor-core/checkout';
 import { join } from 'node:path';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { Checkout, type Scope } from '../code/Checkout.js';
 import { commandTempEnv, configureCode, git, settings } from '../code/Grant.js';
-import { GithubPacks } from '../code/GithubPacks.js';
 import { codeActions } from '../code/Action.js';
 import type { syncCheckout } from '../code/CheckoutSync.js';
 
@@ -21,7 +22,7 @@ async function commit(repo: string, path: string, value: string) {
   return (await git(repo, ['rev-parse', 'HEAD'])).trim();
 }
 
-async function fixture(t: TestContext, initial = 'Monday\n') {
+async function fixture(t: TestContext, initial = 'Monday\n', template?: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gaia-sync-')));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
   const repository = join(root, 'source');
@@ -29,7 +30,8 @@ async function fixture(t: TestContext, initial = 'Monday\n') {
   await mkdir(repository);
   await mkdir(worktrees);
   await git(repository, ['init', '-b', 'main']);
-  const base = await commit(repository, 'day.txt', initial);
+  const first = await commit(repository, 'day.txt', initial);
+  const base = template === undefined ? first : await commit(repository, '.env.example', template);
   const task: Scope = { id: randomUUID(), owner: 'owner', branch: 'main', expectedBase: base };
   const grant = { repository, worktrees, branch: 'main', revision: '1', keyFile: 'unused' };
   const checkout = new Checkout(grant, task, async () => {});
@@ -56,11 +58,36 @@ async function githubFixture(t: TestContext, large = false) {
   const bytes = await readFile(stem + '-' + hash.trim() + '.pack');
   const tip = { repository: 'example/calendar', branch: 'main', source };
   const grant = { ...f.grant, githubRepository: tip.repository };
-  const checkout = new Checkout(grant, f.task, async () => {});
+  const ranges: number[] = [];
+  const failures = new Set<number>();
+  const server = createServer((req, res) => {
+    const [start, end] = req.headers.range!.slice(6).split('-').map(Number);
+    ranges.push(start);
+    if (failures.has(start)) {
+      res.writeHead(503).end();
+      return;
+    }
+    const data = bytes.subarray(start, end + 1);
+    res.writeHead(206, {
+      'Content-Type': 'application/octet-stream', 'Content-Length': data.length,
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + bytes.length,
+    });
+    if (large && start === gitRangeBytes && ranges.indexOf(start) === ranges.lastIndexOf(start)) {
+      res.write(data.subarray(0, 128));
+      res.destroy();
+    } else res.end(data);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const endpoint = { api: 'http://127.0.0.1:' + address.port + '/api/v1', key: randomBytes(32) };
+  const checkout = new Checkout(grant, f.task, async () => {}, false, undefined, endpoint);
   await f.review();
   const request = { ...tip, operation: 'pull', apply: true, expectedBase: source };
-  const pack = { ...tip, transfer: randomUUID(), index: 0, count: 1, data: bytes.subarray(0, 9 * 1024).toString('base64') };
-  return { ...f, remote, bytes, tip, grant, checkout, request, pack };
+  const pack = { ...tip, id: randomUUID(), size: bytes.length, digest: gitDigest(bytes) };
+  return { ...f, remote, bytes, tip, grant, checkout, request, pack, endpoint, ranges, failures };
 }
 
 async function signedGithub(t: TestContext, large = false) {
@@ -71,7 +98,7 @@ async function signedGithub(t: TestContext, large = false) {
     githubRepository: f.tip.repository, check: 'true', image: 'node@sha256:' + 'b'.repeat(64),
   });
   const key = await readFile((await settings(config)).grants.calendar.keyFile);
-  const core = codeActions(config, { read: true, write: true, shell: false });
+  const core = codeActions(config, { read: true, write: true, shell: false }, undefined, false, false, f.endpoint.api);
   async function send(op: string, data: object, task = f.task) {
     const body = JSON.stringify({ handle: 'calendar', revision, task, op, args: [data],
       nonce: randomUUID(), expires: Date.now() + 60000 });
@@ -88,45 +115,18 @@ async function signedGithub(t: TestContext, large = false) {
   return { f, send, journal: config + '.calendar.recent' };
 }
 
-test('a signed GitHub packet waits for nonce capacity without evicting live requests', async t => {
-  const { f, send, journal } = await signedGithub(t);
-  const packet = (index: number, data: Buffer) => send('syncGithubPack', {
-    ...f.pack, index, count: 3, data: data.toString('base64'),
-  });
-  assert.equal((await packet(0, f.bytes.subarray(0, 16))).accepted, true);
-  const readJournal = async (): Promise<[string, number][]> => JSON.parse(await readFile(journal, 'utf8'));
-  const [first] = await readJournal();
-  const expires = Date.now() + 700;
-  const burst = Array.from({ length: 4094 }, () => [randomUUID(), expires]);
-  await writeFile(journal, JSON.stringify([first, ...burst]));
-  const reply = await packet(1, f.bytes.subarray(16, 32));
-  assert.deepEqual(reply.result, { received: 2, complete: false });
-  assert.ok(Date.now() > expires);
-  assert.equal((await readJournal()).length, 4096);
-  assert.deepEqual((await packet(2, f.bytes.subarray(32))).result, { received: 3, complete: true });
-  const remaining = await readJournal();
-  assert.equal(remaining.length, 3);
-  assert.deepEqual(remaining[0], first);
-});
-
-test('signed GitHub pull streams over 4 MiB in ordered chunks and advances only the task checkout', async t => {
-  const { f, send } = await signedGithub(t, true);
-  const op = 'syncGithubPack';
-  const size = 9 * 1024;
-  const count = Math.ceil(f.bytes.length / size);
-  assert.ok(f.bytes.length > 4 * 1024 * 1024 && count > 512);
-  const part = (index: number) => ({ ...f.pack, count, index,
-    data: f.bytes.subarray(index * size, (index + 1) * size).toString('base64') });
+test('signed GitHub pull retries just the interrupted range and advances only the task checkout', async t => {
+  const { f, send, journal } = await signedGithub(t, true);
+  assert.ok(f.bytes.length > 4 * 1024 * 1024);
   await writeFile(join(f.repository, 'day.txt'), 'Host edit\n');
   assert.equal((await send('sync', f.request)).accepted, false);
   assert.equal((await send('syncGithub', f.request, { ...f.task, accessMode: 'read' })).accepted, false);
   assert.deepEqual((await send('syncGithub', f.request)).result, { status: 'needs-pack' });
-  assert.equal((await send(op, part(1))).accepted, false);
-  assert.deepEqual((await send(op, part(0))).result, { received: 1, complete: false });
-  assert.equal((await send(op, part(1), { ...f.task, owner: 'other' })).accepted, false);
-  for (let index = 1; index < count; index++) {
-    assert.deepEqual((await send(op, part(index))).result, { received: index + 1, complete: index + 1 === count });
-  }
+  const reply = await send('syncGithubStream', f.pack);
+  assert.deepEqual(reply.result, { size: f.bytes.length, digest: gitDigest(f.bytes) });
+  assert.equal(f.ranges.length, Math.ceil(f.bytes.length / gitRangeBytes) + 1);
+  assert.equal(f.ranges.filter(n => n === gitRangeBytes).length, 2);
+  assert.equal(JSON.parse(await readFile(journal, 'utf8')).length, 3);
   assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
   const result = await send('syncGithub', f.request);
   assert.equal(result.accepted, true);
@@ -136,63 +136,58 @@ test('signed GitHub pull streams over 4 MiB in ordered chunks and advances only 
   assert.equal(await readFile(join(f.repository, 'day.txt'), 'utf8'), 'Host edit\n');
 });
 
+test('a fresh authorization resumes completed download windows after retries run out', async t => {
+  const f = await githubFixture(t, true);
+  const boundary = gitRangeBytes * gitRangeWindow;
+  f.failures.add(boundary);
+  await assert.rejects(f.checkout.dispatch('syncGithubStream', [f.pack]));
+  assert.ok(f.ranges.filter(start => start === boundary).length > 1);
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+  f.failures.clear();
+  f.ranges.length = 0;
+  const next = { ...f.pack, id: randomUUID() };
+  const result = await f.checkout.dispatch('syncGithubStream', [next]);
+  assert.deepEqual(result, { size: next.size, digest: next.digest });
+  assert.equal(Math.min(...f.ranges), boundary);
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+});
+
 test('GitHub sync binds the effective grant, review, source and clean index before importing or applying', async t => {
   const f = await githubFixture(t);
   const sync = (args: object) => f.checkout.dispatch('syncGithub', [args]);
-  const receive = (args: object) => f.checkout.dispatch('syncGithubPack', [args]);
+  const receive = (args: object) => f.checkout.dispatch('syncGithubStream', [args]);
   await assert.rejects(sync({ ...f.request, repository: 'example/other' }));
   await assert.rejects(receive({ ...f.pack, branch: 'other' }));
-  await assert.rejects(receive({ ...f.pack, data: 'malformed' }));
-  await assert.rejects(receive({ ...f.pack, data: Buffer.alloc(9 * 1024 + 1).toString('base64') }));
+  await assert.rejects(receive({ ...f.pack, digest: 'malformed' }));
+  await assert.rejects(receive({ ...f.pack, size: Number.MAX_SAFE_INTEGER + 1 }));
   await assert.rejects(sync({ ...f.request, expectedBase: f.base }));
   await assert.rejects(sync({ ...f.request, source: 'main', expectedBase: 'main' }));
   await assert.rejects(sync({ ...f.request, operation: 'merge' }));
-  const pending = { ...f.pack, count: 2 };
-  await receive({ ...pending, data: f.bytes.subarray(0, 16).toString('base64') });
+  await assert.rejects(receive({ ...f.pack, digest: '0'.repeat(64) }));
+  await assert.rejects(receive({ ...f.pack, id: '../wrong' }));
   await writeFile(join(f.folder, 'day.txt'), 'uncommitted\n');
   await f.review();
   await assert.rejects(sync(f.request));
   await git(f.folder, ['add', 'day.txt']);
   await writeFile(join(f.folder, 'day.txt'), 'Monday\n');
   await f.review();
-  await assert.rejects(receive({ ...pending, index: 1, data: f.bytes.subarray(16).toString('base64') }));
   await assert.rejects(receive(f.pack));
   assert.equal(await git(f.folder, ['show', ':day.txt']), 'uncommitted\n');
   assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
   await assert.rejects(git(f.folder, ['cat-file', '-e', f.tip.source]));
 });
 
-test('GitHub imports reject unsafe packet numbers and clean up interrupted or invalid transfers', async t => {
-  const f = await githubFixture(t);
-  const checkout = new Checkout(f.grant, f.task, async () => {}, false, new GithubPacks(100));
-  const receive = (args: object) => checkout.dispatch('syncGithubPack', [args]);
-  const first = { ...f.pack, count: 2, data: f.bytes.subarray(0, 16).toString('base64') };
-  const last = { ...first, index: 1, data: f.bytes.subarray(16).toString('base64') };
-  await assert.rejects(receive({ ...first, count: Number.MAX_SAFE_INTEGER + 1 }));
-  await assert.rejects(receive({ ...first, count: 1.5 }));
-  assert.deepEqual(await receive(first), { received: 1, complete: false });
-  await delay(200);
-  await assert.rejects(receive(last));
-  await receive(first);
-  await assert.rejects(receive({ ...last, index: Number.MAX_SAFE_INTEGER + 1 }));
-  await assert.rejects(receive(last));
-  await assert.rejects(receive({ ...f.pack, data: Buffer.from('invalid').toString('base64') }));
-  assert.deepEqual(await receive(f.pack), { received: 1, complete: true });
-  assert.deepEqual((await readdir(commandTempEnv().TMPDIR)).filter(name => name.endsWith('.pack')), []);
-  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
-});
-
 test('GitHub rebase uses a granted alternate starting branch and rejects a stale tip', async t => {
   const f = await githubFixture(t);
   await git(f.repository, ['branch', 'develop', f.base]);
   f.task.baseBranch = 'develop';
-  const checkout = new Checkout(f.grant, f.task, async () => {}, true);
+  const checkout = new Checkout(f.grant, f.task, async () => {}, true, undefined, f.endpoint);
   await f.advance('local.txt', 'local\n');
   await f.review();
   const request = { ...f.request, branch: 'develop', operation: 'rebase' };
   await assert.rejects(checkout.dispatch('syncGithub', [f.request]));
   assert.deepEqual(await checkout.dispatch('syncGithub', [request]), { status: 'needs-pack' });
-  await checkout.dispatch('syncGithubPack', [{ ...f.pack, branch: 'develop' }]);
+  await checkout.dispatch('syncGithubStream', [{ ...f.pack, branch: 'develop' }]);
   const result = await checkout.dispatch('syncGithub', [request]) as Reply;
   assert.equal(result.status, 'applied');
   assert.equal((await git(f.folder, ['rev-parse', 'HEAD~1'])).trim(), f.tip.source);
@@ -224,6 +219,83 @@ test('local fetch reads the approved branch and pull requires an exact source an
   assert.equal(applied.head, source);
   assert.equal(await readFile(join(f.folder, 'new.txt'), 'utf8'), 'Added upstream\n');
   assert.equal((await git(f.repository, ['rev-parse', 'HEAD'])).trim(), source);
+});
+
+test('pull accepts tracked templates as Git blobs without granting file or review access', async t => {
+  const f = await fixture(t, undefined, 'TIMEZONE=UTC\n');
+  await f.review();
+  await mkdir(join(f.repository, 'app'));
+  await commit(f.repository, 'app/.env.example', 'EXAMPLE=value\n');
+  const source = await commit(f.repository, '.env.example', 'TIMEZONE=local\n');
+  const checkout = new Checkout(f.grant, f.task, async () => {});
+  const request = { operation: 'pull', expectedBase: source } as const;
+  assert.equal((await f.sync(request)).status, 'preview');
+  assert.equal(await readFile(join(f.folder, '.env.example'), 'utf8'), 'TIMEZONE=UTC\n');
+  await writeFile(join(f.folder, '.env.example'), 'TIMEZONE=private\n');
+  await assert.rejects(f.sync({ ...request, apply: true }));
+  assert.equal(await readFile(join(f.folder, '.env.example'), 'utf8'), 'TIMEZONE=private\n');
+  await writeFile(join(f.folder, '.env.example'), 'TIMEZONE=UTC\n');
+  const result = await f.sync({ ...request, apply: true });
+  assert.equal(result.head, source);
+  assert.equal(await readFile(join(f.folder, '.env.example'), 'utf8'), 'TIMEZONE=local\n');
+  assert.equal(await readFile(join(f.folder, 'app/.env.example'), 'utf8'), 'EXAMPLE=value\n');
+  Object.assign(f.task, { base: source, commitSha: source, review: result.revision });
+  await assert.rejects(checkout.dispatch('file', ['app/.env.example']));
+  await assert.rejects(checkout.dispatch('edit', ['.env.example', 'changed', 'new', false]));
+  const files = await checkout.dispatch('entries', []) as { path: string }[];
+  assert.deepEqual(files.map(file => file.path), ['day.txt']);
+  Object.assign(f.task, { start: f.base, end: result.revision });
+  const last = await checkout.dispatch('last', []) as { diff: string; files: unknown[] };
+  assert.equal(last.diff, '');
+  assert.deepEqual(last.files, []);
+  assert.equal((await f.sync(request)).status, 'current');
+});
+
+test('sync rejects template aliases, unsafe parents, executable files and symlinks during preview', async t => {
+  const f = await fixture(t);
+  await f.review();
+  const blob = (await git(f.repository, ['hash-object', '-w', '--stdin'], undefined, 'day.txt')).trim();
+  for (const [mode, path] of [
+    ['100644', '.ENV.EXAMPLE'], ['100644', '.env.example.local'], ['100644', '.ssh/.env.example'],
+    ['100644', '.env.example/nested'], ['100755', '.env.example'], ['120000', '.env.example'],
+  ]) {
+    await git(f.repository, ['read-tree', f.base]);
+    await git(f.repository, ['update-index', '--add', '--cacheinfo', [mode, blob, path].join(',')]);
+    const tree = (await git(f.repository, ['write-tree'])).trim();
+    const source = (await git(f.repository, ['commit-tree', tree, '-p', f.base, '-m', 'Incoming'])).trim();
+    await git(f.repository, ['update-ref', 'refs/heads/main', source]);
+    await assert.rejects(f.sync({ operation: 'pull' }), /Code access denied/, mode + ' ' + path);
+  }
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+});
+
+test('pull never overwrites ignored local templates', async t => {
+  const f = await fixture(t);
+  await f.review();
+  const expectedBase = await commit(f.repository, '.env.example', 'EXAMPLE=upstream\n');
+  await mkdir(join(f.repository, '.git', 'info'), { recursive: true });
+  await writeFile(join(f.repository, '.git', 'info', 'exclude'), '.env.example\n');
+  await writeFile(join(f.folder, '.env.example'), 'EXAMPLE=private\n');
+  await assert.rejects(f.sync({ operation: 'pull', apply: true, expectedBase }));
+  assert.equal(await readFile(join(f.folder, '.env.example'), 'utf8'), 'EXAMPLE=private\n');
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+});
+
+test('rebase accepts only exact upstream template changes, never combined edits or user resolutions', async t => {
+  const text = 'A=1\nB=2\nC=3\nD=4\nE=5\n';
+  const f = await fixture(t, undefined, text);
+  await f.advance('task.txt', 'Local file\n');
+  await f.review();
+  await commit(f.repository, '.env.example', text.replace('A=1', 'A=9'));
+  const request = { operation: 'rebase' } as const;
+  assert.equal((await f.sync(request)).status, 'preview');
+  await f.advance('.env.example', text.replace('E=5', 'E=6'));
+  await f.review();
+  await assert.rejects(f.sync(request), /Code access denied/);
+  await commit(f.repository, '.env.example', text.replace('E=5', 'E=7'));
+  await assert.rejects(f.sync(request), /Code access denied/);
+  await assert.rejects(f.sync({ ...request, resolutions: [{ path: '.env.example', take: 'base' }] }));
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.task.commitSha);
 });
 
 for (const operation of ['merge', 'rebase'] as const) {

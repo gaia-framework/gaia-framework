@@ -1,40 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
 import { CodeError, requireCode } from '../../../modules/code/domain/Session.js';
 
 // Keep base64 plus signed command metadata inside the default 16 KiB event.
 const chunkBytes = 9 * 1024;
 export type Part = { index: number; count: number; data: string };
-type Ack = { received: number; complete: boolean };
-type Request = { transfer: string; index: number };
-
-/** Only one signed packet is in flight. No pack-sized allocation or packet-count ceiling. */
-export async function sendGithubPack(path: string, signal: AbortSignal, send: (part: Part & Request) => Promise<Ack>) {
-  signal.throwIfAborted();
-  const file = await open(path, 'r');
-  try {
-    const { size } = await file.stat();
-    requireCode(Number.isSafeInteger(size) && size > 0, 'Invalid GitHub update.', 409);
-    const count = Math.ceil(size / chunkBytes);
-    const transfer = randomUUID();
-    const buffer = Buffer.alloc(chunkBytes);
-    for (let index = 0; index < count; index++) {
-      signal.throwIfAborted();
-      const length = Math.min(chunkBytes, size - index * chunkBytes);
-      let offset = 0;
-      while (offset < length) {
-        const { bytesRead } = await file.read(buffer, offset, length - offset);
-        requireCode(bytesRead > 0, 'Incomplete GitHub update.', 409);
-        offset += bytesRead;
-      }
-      const ack = await send({ transfer, index, count, data: buffer.toString('base64', 0, length) });
-      requireCode(ack?.received === index + 1 && ack.complete === (index + 1 === count),
-        'GitHub update interrupted.', 409);
-    }
-  } finally {
-    await file.close();
-  }
-}
 
 function decode(data: string, limit: number) {
   requireCode(typeof data === 'string' && data.length > 0 && data.length <= 4 * Math.ceil(limit / 3),
@@ -65,23 +33,5 @@ export async function readWorkspaceResult<T>(first: Part, read: (index: number) 
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result)) as T;
   } catch {
     throw new CodeError(409, 'Invalid workspace reply.');
-  }
-}
-
-/** Older agents answer the first request with one base64 string. Never downgrade mid-transfer. */
-export async function* publicationChunks(read: (request: Request) => Promise<Part | string>, signal?: AbortSignal) {
-  const transfer = randomUUID();
-  let count = 1;
-  for (let index = 0; index < count; index++) {
-    signal?.throwIfAborted();
-    const part = await read({ transfer, index });
-    signal?.throwIfAborted();
-    if (typeof part === 'string') {
-      requireCode(index === 0, 'Interrupted local export.', 409);
-      yield decode(part, 4 * 1024 * 1024);
-      return;
-    }
-    if (index === 0) count = part?.count;
-    yield decodePart(part, index, count);
   }
 }

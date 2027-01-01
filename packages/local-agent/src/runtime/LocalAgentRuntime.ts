@@ -195,7 +195,7 @@ async function prepareRuntimeCapabilities(
   registrationScope?: { value?: string },
 ) {
   const folders = options.registerCodeFolders ? new FolderConnection(registrationScope) : undefined;
-  const core = options.codeConfig ? codeActions(options.codeConfig, permissions, folders, options.allowCodeSystemAccess === true, options.allowCodeBranches === true) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
+  const core = options.codeConfig ? codeActions(options.codeConfig, permissions, folders, options.allowCodeSystemAccess === true, options.allowCodeBranches === true, options.backendApiUrl) : registerLocalAgentActions(options.core ?? new ActionExecutorCore(), permissions);
   const displayBackend = await resolveDisplayBackend({
     env: options.displayBackend
       ? { ...process.env, GAIA_DISPLAY_BACKEND: options.displayBackend }

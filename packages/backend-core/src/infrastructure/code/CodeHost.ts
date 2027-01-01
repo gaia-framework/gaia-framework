@@ -49,6 +49,7 @@ import { join, isAbsolute } from 'node:path';
 import { FolderRegistry } from './workspace/FolderRegistry.js';
 import { LocalRepository, LocalChannel } from './workspace/LocalRepository.js';
 import { syncFromSource, syncRequest } from './workspace/WorkspaceSync.js';
+import { GitTransfers } from './workspace/GitTransfers.js';
 import type { LocalAgentToolService } from '../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js';
 import { githubActions, publicationActions } from '../../modules/code/domain/GithubActions.js';
 import { taskBranch } from '../../modules/code/infrastructure/repository/TaskBranch.js';
@@ -220,6 +221,7 @@ export class CodeHost {
 
   readonly reasoning = new CodeReasoning(() => getActiveContainer().get<ModelService>(Types.ModelService));
   readonly journal: Journal;
+  readonly transfers = new GitTransfers();
   readonly monitor: CheckMonitor;
   private readonly imports: ManagedRepositories;
   private readonly githubPreferences: GithubPreferences;
@@ -755,7 +757,7 @@ export class CodeHost {
         local,
         getActiveContainer().get<LocalAgentToolService>(Types.LocalAgentToolService),
         () => this.authorize(row),
-        grant.github ? { grant, publisher: () => this.publisher(row) } : undefined,
+        grant.github ? { grant, publisher: () => this.publisher(row), transfers: this.transfers } : undefined,
       );
     }
     return new Repository(this.config(), grant, row, this.installationTokens(grant));
@@ -1787,29 +1789,35 @@ export class CodeHost {
     };
   }
 
-  private async readWorkspaceFile(job: Job, path: string) {
-    const { repo } = job;
+  private async workspaceText(job: Job, path: string) {
     try {
-      const file = await repo.file(path, job.abort.signal);
-      await job.edits?.share(path, file.revision, file.content);
-      if (job.edits?.hasApplied(path)) {
-        job.leadReadsAfterApply ??= new Map();
-        job.leadReadsAfterApply.set(path, file.revision);
-      }
-      return file;
+      return await job.repo.file(path, job.abort.signal);
     } catch (error) {
-      // A misspelled or dictated name is recoverable. Never substitute a
-      // different path under the approval for this exact read.
-      if (!(error instanceof CodeError && error.status === 404 && error.message === 'File unavailable')) {
-        throw error;
-      }
+      // Only recover known read refusals. Preserve permission errors and ambiguous writes.
+      if (!(error instanceof CodeError)) throw error;
+      const missing = error.status === 404 && error.message === 'File unavailable';
+      const unsupported = error.status === 422 && error.message === 'Binary or large file';
+      if (!missing && !unsupported) throw error;
       job.abort.signal.throwIfAborted();
       await this.validateJob(job);
       return {
-        error: 'File unavailable',
-        next: 'Use list to check the exact path. Ask the user if there is more than one possible match.',
+        error: error.message,
+        next: missing
+          ? 'Use list to check the exact path. Ask the user if there is more than one possible match.'
+          : 'The text reader accepts UTF-8 files up to 256 KiB. Do not retry this file. Continue with other files or the approved checks.',
       };
     }
+  }
+
+  private async readWorkspaceFile(job: Job, path: string) {
+    const file = await this.workspaceText(job, path);
+    if ('error' in file) return file;
+    await job.edits?.share(path, file.revision, file.content);
+    if (job.edits?.hasApplied(path)) {
+      job.leadReadsAfterApply ??= new Map();
+      job.leadReadsAfterApply.set(path, file.revision);
+    }
+    return file;
   }
 
   private checkImport(job: Job, { path, revision, content }: WorkspaceCall['args']) {
@@ -1854,7 +1862,14 @@ export class CodeHost {
       trace?.edited(result.before, result.after, result.created);
       return { saved: true, source: 'worker' };
     }
-    const before = revision === 'new' ? '' : (await repo.file(path, job.abort.signal)).content;
+    const file = revision === 'new' ? { content: '' } : await this.workspaceText(job, path);
+    if ('error' in file) {
+      const next = file.error === 'File unavailable'
+        ? file.next + ' Only for an intended new file, use revision "new".'
+        : file.next;
+      return { saved: false, next };
+    }
+    const before = file.content;
     job.abort.signal.throwIfAborted();
     await repo.edit(path, content, revision);
     job.leadReadsAfterApply?.delete(path);
