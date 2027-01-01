@@ -24,6 +24,9 @@ assemble_agent_package() (
             notary+=(--keychain "$GAIA_SIGNING_KEYCHAIN")
         fi
     fi
+    # Different signing page sizes can leave different __LINKEDIT sizes
+    # after signature removal. Keep the build and release Macs in sync.
+    sign+=(--pagesize 4096)
     codesign -f "${sign[@]}" --options runtime --entitlements "$resources/Runtime.entitlements" "$contents/Helpers/gaia-local-agent"
     codesign -f "${sign[@]}" --options runtime "$app"
     codesign --verify --deep --strict "$app"

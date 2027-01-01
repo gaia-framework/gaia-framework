@@ -110,6 +110,12 @@ architecture, package metadata, payload, stapled ticket and Gatekeeper result.
 They compare both executables after removing signatures from temporary copies.
 Neither signing nor verification launches the downloaded code.
 
+The build and release Macs can use different macOS versions. Both ad hoc and
+Developer ID signing use `codesign --pagesize 4096` for the helper and app.
+Relying on the host default can change the size of the Mach-O `__LINKEDIT`
+segment in a large executable even after its signature is removed. Pinning
+the page size keeps the byte-for-byte comparison reliable across both Macs.
+
 To exercise the same packaging and comparison locally without credentials, use
 the ad hoc package from the earlier rehearsal. Use `x64` for an Intel package.
 
