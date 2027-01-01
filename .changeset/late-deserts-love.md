@@ -8,4 +8,4 @@ Import GitHub repositories without a cutoff based on GitHub’s size estimate. R
 
 Managed rebase previews now show conflicts in later commits after you resolve the earlier ones. Chat can explain when a checkout lacks permission to commit or publish.
 
-Speed up GitHub synchronization by negotiating against the approved base, reusing compressed Git objects on Managed Docker and requesting incremental packs for Local Agent. Skip redundant downloads and diff generation for up-to-date checkouts.
+Speed up GitHub synchronization by negotiating against the approved base, reusing compressed Git objects on Managed Docker and requesting incremental packs for Local Agent. Skip redundant downloads and diff generation for up-to-date checkouts. Keep other devices responsive during a long transfer on a server with multiple replicas.

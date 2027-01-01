@@ -32,7 +32,7 @@ function workspacePermission(op: string) {
   return 'read';
 }
 
-const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
+const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries', 'branches']);
 type Reply<T> = {
   accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean;
   fileNotText?: boolean; transferInterrupted?: boolean; chunk?: Part;

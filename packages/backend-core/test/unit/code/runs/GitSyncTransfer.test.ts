@@ -84,13 +84,15 @@ describe('GitHub sync over the Local Agent command channel', () => {
     }
   });
 
-  it('reads one immutable Unicode review over multiple signed requests and rejects a reordered page', async () => {
+  it('reads large Unicode reviews and branch lists over signed requests and rejects a reordered page', async () => {
     const { row, dir } = managedSession();
     try {
       const local = { deviceId: 'pc', handle: 'example', label: 'Computer', revision: '1', keyFile: join(dir, 'key') };
       writeFileSync(local.keyFile, Buffer.alloc(32));
       const review = { base, revision: head, diff: '週'.repeat(9000), files: [], checks: [], truncated: false };
-      const bytes = Buffer.from(JSON.stringify(review));
+      const listing = { branches: Array.from({ length: 499 }, (_, i) => 'feature/calendar-recurrence-update-' + i), truncated: false };
+      let bytes = Buffer.from(JSON.stringify(review));
+      let operation = 'review';
       let id = '';
       let invalid = false;
       const service = {
@@ -98,7 +100,7 @@ describe('GitHub sync over the Local Agent command channel', () => {
           const { op, nonce, args, chunkedReply } = JSON.parse(command.payload.body);
           const size = 9 * 1024;
           const count = Math.ceil(bytes.length / size);
-          if (op === 'review') {
+          if (op === operation) {
             assert.equal(chunkedReply, true);
             id = nonce;
             return { accepted: true, chunk: { count, index: 0, data: bytes.toString('base64', 0, size) } };
@@ -106,7 +108,7 @@ describe('GitHub sync over the Local Agent command channel', () => {
           assert.equal(op, 'readChunk');
           assert.equal(chunkedReply, undefined);
           assert.notEqual(nonce, id);
-          assert.deepEqual(args.slice(0, 2), ['review', id]);
+          assert.deepEqual(args.slice(0, 2), [operation, id]);
           const index = args[2];
           const data = bytes.toString('base64', index * size, (index + 1) * size);
           return { accepted: true, result: { index: invalid ? 0 : index, count, data } };
@@ -116,6 +118,12 @@ describe('GitHub sync over the Local Agent command channel', () => {
       assert.deepEqual(await repo.review(), review);
       invalid = true;
       await assert.rejects(repo.review(), { status: 409 });
+
+      invalid = false;
+      operation = 'branches';
+      bytes = Buffer.from(JSON.stringify(listing));
+      assert.ok(bytes.length > 16384);
+      assert.deepEqual(await repo.branches(), listing);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

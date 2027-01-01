@@ -1,4 +1,6 @@
-import { git, guard } from './Grant.js';
+import { lstat, realpath } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { canonical, git, guard } from './Grant.js';
 import type { Checkout } from './Checkout.js';
 import { hasGithubTip, requireGithubTip, type GithubTip } from './GithubPacks.js';
 
@@ -186,6 +188,26 @@ async function templateEntries(root: string, ref: string, templates: Map<string,
   return matched.join('\0');
 }
 
+// The visible file snapshot deliberately skips templates. Git status can
+// miss their edits when stat data matches or the user set assume-unchanged.
+// Hash only affected tracked files, using Git's line-ending normalization.
+async function verifyTemplates(root: string, entries?: string) {
+  if (!entries) return;
+  const names: string[] = [];
+  const expected: string[] = [];
+  for (const entry of entries.split('\0')) {
+    const [header, name] = entry.split('\t');
+    const file = join(root, name);
+    await canonical(dirname(file));
+    const info = await lstat(file);
+    guard(info.isFile() && info.nlink === 1 && relative(file, await realpath(file)) === '');
+    names.push(JSON.stringify(name));
+    expected.push(oid(header.slice('100644 blob '.length)));
+  }
+  const hashes = await git(root, ['hash-object', '--stdin-paths'], undefined, names.join('\n') + '\n');
+  guard(hashes.trimEnd() === expected.join('\n'));
+}
+
 async function validateChanges(
   root: string,
   { head, next, common, source }: { head: string; next: string; common: string; source: string },
@@ -200,6 +222,8 @@ async function validateChanges(
   // a task's own changes or accepting automatically combined template contents.
   if (head !== common) guard(before === await templateEntries(root, common, templates));
   if (next !== source) guard(after === await templateEntries(root, source, templates));
+  await verifyTemplates(root, before);
+  return { before, after };
 }
 
 // Status omits ignored files, and read-tree can silently replace them. Include
@@ -221,14 +245,16 @@ async function protectUntracked(root: string, head: string, next: string) {
   }
 }
 
-async function updateWorktree(root: string, { from, to }: { from: string; to: string }) {
+async function updateWorktree(root: string, { from, to, templates }: { from: string; to: string; templates?: string }) {
   await protectUntracked(root, from, to);
+  await verifyTemplates(root, templates);
   // Two-tree checkout refuses to overwrite local changes. Do not use reset --hard.
   await git(root, ['read-tree', '-m', '-u', from, to]);
 }
 
 async function apply(
   checkout: Checkout, head: string, revision: string, source: string, next: string, sourceRef?: string,
+  templates?: { before: string; after: string },
 ) {
   const { root } = checkout;
   const [revisionId, files] = await Promise.all([
@@ -241,7 +267,7 @@ async function apply(
   guard((await checkout.tree()) === revision);
   await requireClean(checkout, head, revision);
   await checkout.ensure();
-  await updateWorktree(root, { from: head, to: next });
+  await updateWorktree(root, { from: head, to: next, templates: templates?.before });
   try {
     await checkout.ensure();
     guard((await git(root, ['symbolic-ref', 'HEAD'])).trim() === 'refs/heads/' + checkout.branch);
@@ -251,7 +277,7 @@ async function apply(
   } catch (error) {
     // A concurrent ref update or revoked grant cannot leave the new index
     // staged against the old branch. Preserve any intervening working edits.
-    await updateWorktree(root, { from: next, to: head });
+    await updateWorktree(root, { from: next, to: head, templates: templates?.after });
     throw error;
   }
   return tree;
@@ -331,8 +357,8 @@ async function syncFrom(
   const next = await plan(checkout, request, { head, source, common }, selected, conflicts, allowed);
   if (!next) return result('conflict');
   guard([...selected.keys()].every(path => conflicts.has(path)));
-  await validateChanges(root, { head, next, common, source }, allowed);
+  const templates = await validateChanges(root, { head, next, common, source }, allowed);
   if (!request.apply) return result('preview');
-  const updated = await apply(checkout, head, revision, source, next, sourceRef);
+  const updated = await apply(checkout, head, revision, source, next, sourceRef, templates);
   return { ...result('applied'), base: source, head: next, revision: updated };
 }

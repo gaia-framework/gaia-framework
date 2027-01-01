@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Scope } from './Checkout.js';
 import { guard, type LocalGrant } from './Grant.js';
 
-const reads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
+const reads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries', 'branches']);
 const chunkBytes = 9 * 1024;
 type Binding = { handle: string; grant: LocalGrant; task: Scope; registeredFolder?: boolean; folderKey?: Buffer };
 type Snapshot = { binding: Binding; op: string; bytes: Buffer; next: number; timer: NodeJS.Timeout };

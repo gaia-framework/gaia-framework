@@ -96,6 +96,8 @@ function gitInvocation(cwd: string, args: string[], index?: string) {
         ...commandTempEnv(),
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+        // Pin every read and checkout to the same real objects as pack verification.
+        GIT_NO_REPLACE_OBJECTS: '1',
         GIT_TERMINAL_PROMPT: '0',
         GIT_ALLOW_PROTOCOL: 'file',
         GIT_LITERAL_PATHSPECS: checkingIgnore ? undefined : '1',
@@ -198,11 +200,15 @@ export async function verify(root: string, withHead = false) {
   await canonical(root);
   // Bind the checkout location and HEAD in one Git invocation. An unborn
   // source branch is allowed here, but an attached worktree needs a HEAD.
-  const [location, config] = await Promise.all([
+  const [location, config, replacements] = await Promise.all([
     git(root, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir',
       ...(withHead ? ['HEAD', '--symbolic-full-name', 'HEAD'] : [])]),
     git(root, ['config', '--local', '--no-includes', '--name-only', '--list']),
+    // The source and its linked worktrees share refs. Refuse a source whose
+    // normal Git view would disagree with the objects used by the agent.
+    withHead ? '' : git(root, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/replace/']),
   ]);
+  guard(!replacements);
   const [top, common, head, branch, extra] = location.trimEnd().split(/\r?\n/);
   guard(common && !extra && relative(root, top) === '');
   // Never run a repository-defined clean/smudge program or include inherited configuration.

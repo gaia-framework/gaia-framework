@@ -314,6 +314,35 @@ test('local fetch reads the approved branch and pull requires an exact source an
   assert.equal((await git(f.repository, ['rev-parse', 'HEAD'])).trim(), source);
 });
 
+test('sync refuses a replacement view of the approved upstream and leaves the task untouched', async t => {
+  const f = await fixture(t);
+  await f.review();
+  const source = await commit(f.repository, 'day.txt', 'Tuesday\n');
+  await git(f.repository, ['replace', source, f.base]);
+  const request = { operation: 'pull', apply: true, expectedBase: source } as const;
+  await assert.rejects(f.sync(request), /Code access denied/);
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+  assert.equal(await readFile(join(f.folder, 'day.txt'), 'utf8'), 'Monday\n');
+  await git(f.repository, ['replace', '-d', source]);
+  assert.equal((await f.sync(request)).head, source);
+  assert.equal(await readFile(join(f.folder, 'day.txt'), 'utf8'), 'Tuesday\n');
+});
+
+test('sync preserves tracked template edits even if Git reports a clean checkout', async t => {
+  const f = await fixture(t, undefined, 'example=init\n');
+  await f.review();
+  const source = await commit(f.repository, '.env.example', 'example=next\n');
+  const template = join(f.folder, '.env.example');
+  await git(f.folder, ['update-index', '--assume-unchanged', '--', '.env.example']);
+  await writeFile(template, 'example=mine\n');
+  assert.equal(await git(f.folder, ['status', '--porcelain=v1']), '');
+  const request = { operation: 'pull', expectedBase: source } as const;
+  await assert.rejects(f.sync(request), /Code access denied/);
+  await assert.rejects(f.sync({ ...request, apply: true }), /Code access denied/);
+  assert.equal((await git(f.folder, ['rev-parse', 'HEAD'])).trim(), f.base);
+  assert.equal(await readFile(template, 'utf8'), 'example=mine\n');
+});
+
 test('pull accepts tracked templates as Git blobs without granting file or review access', async t => {
   const f = await fixture(t, undefined, 'TIMEZONE=UTC\n');
   await f.review();

@@ -20,7 +20,7 @@ test('only negotiated, oversized reads use the continuation protocol', () => {
   assert.deepEqual(reads.reply(binding, 'commit', randomUUID(), large, true), expected);
   assert.deepEqual(reads.reply(binding, 'review', randomUUID(), 'ok', true), { accepted: true, result: 'ok' });
   assert.throws(() => reads.reply(binding, 'file', randomUUID(), 'x'.repeat(2 * 1024 * 1024), true));
-  for (const op of ['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file']) {
+  for (const op of ['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'branches']) {
     const nonce = randomUUID();
     const first = reads.reply(binding, op, nonce, large, true);
     assert.equal(first.chunk?.count, 2);

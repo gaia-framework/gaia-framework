@@ -168,6 +168,56 @@ describe('Redis mixed legacy and certified machine delivery', () => {
     }
   });
 
+  it('routes a second device during a Code transfer while keeping the first device in order', async () => {
+    const coordinator = new ToolInvocationCoordinator();
+    const owner = { instanceId: 'owner', generation: 1 };
+    const router = setup(async () => JSON.stringify(owner), coordinator, 'connected-device');
+    const sent: string[] = [];
+    for (const target of ['busy', 'other']) {
+      router['owners'].set(target, owner);
+      router['sockets'].set(target, {
+        route: 'agent', userId: 'owner', connectionId: target, on() {}, close() {},
+        send(message) {
+          const { id } = JSON.parse(message);
+          sent.push(id);
+          if (id !== 'transfer') coordinator.settle(id, true, 'ok', 'connected-device');
+        },
+      });
+    }
+    const code = 'local_agent_code_workspace';
+    const start = Date.now();
+    const entry = (id: string, target: string, op?: string) => [id, [
+      'requesterInstanceId', 'code-owner', 'ownerGeneration', '1', 'replayOnReconnect', 'false',
+      'invocationId', id, 'targetId', target, 'action', op ? code : 'local_agent_read_file', 'timeoutMs', '5000',
+      'deadlineAt', String(start + (id === 'expired' ? 500 : 5000)),
+      'payload', JSON.stringify(op ? { body: JSON.stringify({ op }), mac: 'signed' } : { filePath: 'notes.txt' }),
+    ]];
+    const entries = [entry('transfer', 'busy', 'syncGithubStream'), entry('read', 'busy'),
+      entry('expired', 'busy'), entry('follow-up', 'busy', 'review'), entry('independent', 'other')];
+    const reader = { sendCommand: async () => {
+      if (entries.length) return [['stream', entries.splice(0)]];
+      router['stopped'] = true;
+      return null;
+    } } as unknown as RedisConnection;
+    router['getRequestReader'] = async () => reader;
+    const now = sinon.stub(Date, 'now').returns(start);
+    const pump = router['pumpRequests']();
+    try {
+      await nextTurn();
+      assert.deepEqual(sent, ['transfer', 'independent']);
+      now.returns(start + 1000);
+      coordinator.settle('transfer', true, 'ok', 'connected-device');
+      await pump;
+      await Promise.all(router['concurrentDeliveries']);
+      assert.deepEqual(sent, ['transfer', 'independent', 'read', 'follow-up']);
+      assert.equal(router['deviceTails'].size, 0);
+    } finally {
+      now.restore();
+      if (coordinator.isPending('transfer', 'connected-device')) coordinator.settle('transfer', false, 'stop', 'connected-device');
+      await router.stop();
+    }
+  });
+
   const operation = { targetId: 'machine', action: 'machine.operation', payload: { operation: 'original' },
     idempotencyKey: 'original-invocation', replayOnReconnect: true, timeoutMs: 2_000 };
 
