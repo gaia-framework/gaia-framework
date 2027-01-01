@@ -1,5 +1,6 @@
 import { git, guard } from './Grant.js';
 import type { Checkout } from './Checkout.js';
+import { hasGithubTip, requireGithubTip, type GithubTip } from './GithubPacks.js';
 
 type Side = 'task' | 'base';
 type Operation = 'fetch' | 'pull' | 'merge' | 'rebase';
@@ -32,34 +33,39 @@ function choices(request: Request, allowed: (path: string) => boolean) {
   return selected;
 }
 
-// The two input trees and all intermediate objects remain in this repository.
-// Git's merge-tree returns status 1 with both a result tree and the conflict paths.
+type Conflict = Partial<Record<Side, { mode: string; hash: string }>>;
+
+// merge-tree aligns both sides at the destination of a one-sided rename. Looking
+// up that path in the unrenamed commit would mistake its content for a deletion.
+function conflictStages(records: string[]) {
+  const conflicts = new Map<string, Conflict>();
+  for (const record of records) {
+    if (!record) continue;
+    const tab = record.indexOf('\t');
+    const [mode, hash, stage] = record.slice(0, tab).split(' ');
+    guard(tab > 0 && (mode === '100644' || mode === '100755') && /^[123]$/.test(stage));
+    const path = record.slice(tab + 1);
+    const entries = conflicts.get(path) ?? {};
+    if (stage === '2') entries.task = { mode, hash: oid(hash) };
+    if (stage === '3') entries.base = { mode, hash: oid(hash) };
+    conflicts.set(path, entries);
+  }
+  guard(conflicts.size > 0 && conflicts.size <= 128);
+  return conflicts;
+}
+
 async function combine(root: string, ancestor: string, task: string, base: string) {
-  const args = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z',
+  const args = ['merge-tree', '--write-tree', '--no-messages', '-z',
     '--merge-base=' + ancestor, task, base];
   try {
     const result = await git(root, args);
-    return { tree: oid(result.split('\0')[0]), conflicts: [] };
+    return { tree: oid(result.split('\0')[0]), conflicts: new Map<string, Conflict>() };
   } catch (error) {
     const failure = error as { code?: number; stdout?: Buffer };
     if (failure.code !== 1 || !Buffer.isBuffer(failure.stdout)) throw error;
-    const [tree, ...names] = failure.stdout.toString().split('\0');
-    const conflicts = names.filter(Boolean);
-    guard(conflicts.length > 0 && conflicts.length <= 128);
-    return { tree: oid(tree), conflicts };
+    const [tree, ...records] = failure.stdout.toString().split('\0');
+    return { tree: oid(tree), conflicts: conflictStages(records) };
   }
-}
-
-async function takeFile(checkout: Checkout, from: string, path: string) {
-  const entry = await git(checkout.root, ['ls-tree', '-z', from, '--', path]);
-  if (!entry) {
-    await git(checkout.root, ['update-index', '--force-remove', '--', path], checkout.index);
-    return;
-  }
-  const [header, name] = entry.split('\t');
-  const [mode, kind, hash] = header.split(' ');
-  guard(name === path + '\0' && kind === 'blob' && (mode === '100644' || mode === '100755'));
-  await git(checkout.root, ['update-index', '--add', '--cacheinfo', mode, oid(hash), path], checkout.index);
 }
 
 async function resolvedTree(
@@ -72,17 +78,25 @@ async function resolvedTree(
   allowed: (path: string) => boolean,
 ) {
   const result = await combine(checkout.root, ancestor, task, base);
-  if (!result.conflicts.length) return result.tree;
-  for (const path of result.conflicts) {
+  if (!result.conflicts.size) return result.tree;
+  let unresolved = false;
+  for (const path of result.conflicts.keys()) {
     guard(allowed(path) && !path.includes('\uFFFD'));
+    // Resolutions identify a path, not a commit. Never reuse a decision if a
+    // later commit in this rebase conflicts on the same path again.
+    if (conflicts.has(path) || !selected.has(path)) unresolved = true;
     conflicts.add(path);
   }
   guard(conflicts.size <= 128);
-  if (result.conflicts.some(path => !selected.has(path))) return null;
+  if (unresolved) return null;
   await git(checkout.root, ['read-tree', result.tree], checkout.index);
-  for (const path of result.conflicts) {
-    await takeFile(checkout, selected.get(path) === 'task' ? task : base, path);
+  const updates = [];
+  for (const [path, entries] of result.conflicts) {
+    const chosen = entries[selected.get(path)!];
+    const entry = chosen ? chosen.mode + ' ' + chosen.hash : '0 ' + '0'.repeat(task.length);
+    updates.push(entry + '\t' + path + '\0');
   }
+  await git(checkout.root, ['update-index', '-z', '--index-info'], checkout.index, updates.join(''));
   return oid(await git(checkout.root, ['write-tree'], checkout.index));
 }
 
@@ -124,7 +138,7 @@ async function plan(
   return tip;
 }
 
-async function requireClean(checkout: Checkout, head: string, revision: string) {
+export async function requireClean(checkout: Checkout, head: string, revision: string) {
   const { root } = checkout;
   guard(oid(await git(root, ['rev-parse', 'HEAD'])) === head);
   guard(oid(await git(root, ['rev-parse', 'HEAD^{tree}'])) === revision);
@@ -132,8 +146,34 @@ async function requireClean(checkout: Checkout, head: string, revision: string) 
   guard(!(await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])));
 }
 
+function pathKeys(path: string) {
+  const key = path.normalize('NFC').toLowerCase();
+  const parents = [];
+  for (let i = key.indexOf('/'); i !== -1; i = key.indexOf('/', i + 1)) parents.push(key.slice(0, i));
+  return { key, parents };
+}
+
+// Status omits ignored files, and read-tree can silently replace them. Include
+// untracked files without standard exclusions and check file/directory swaps.
+async function protectUntracked(root: string, head: string, next: string) {
+  const additions = await git(root, ['diff-tree', '--no-renames', '-r', '-z', '--name-only', '--diff-filter=A', head, next]);
+  if (!additions) return;
+  const files = new Set<string>();
+  const directories = new Set<string>();
+  for (const path of additions.split('\0').filter(Boolean)) {
+    const { key, parents } = pathKeys(path);
+    files.add(key);
+    for (const parent of parents) directories.add(parent);
+  }
+  const others = await git(root, ['ls-files', '--others', '-z']);
+  for (const path of others.split('\0').filter(Boolean)) {
+    const { key, parents } = pathKeys(path);
+    guard(!files.has(key) && !directories.has(key) && !parents.some(parent => files.has(parent)));
+  }
+}
+
 async function apply(
-  checkout: Checkout, head: string, revision: string, source: string, next: string, sourceRef: string,
+  checkout: Checkout, head: string, revision: string, source: string, next: string, sourceRef?: string,
 ) {
   const { root } = checkout;
   const tree = oid(await git(root, ['rev-parse', next + '^{tree}']));
@@ -143,26 +183,26 @@ async function apply(
   guard((await checkout.tree()) === revision);
   await requireClean(checkout, head, revision);
   await checkout.ensure();
+  await protectUntracked(root, head, next);
   // Two-tree checkout refuses to overwrite local changes. Do not use reset --hard.
   await git(root, ['read-tree', '-m', '-u', head, next]);
   try {
     await checkout.ensure();
     guard((await git(root, ['symbolic-ref', 'HEAD'])).trim() === 'refs/heads/' + checkout.branch);
-    const transaction = [
-      'verify ' + sourceRef + ' ' + source,
-      'update refs/heads/' + checkout.branch + ' ' + next + ' ' + head,
-    ];
+    const transaction = sourceRef ? ['verify ' + sourceRef + ' ' + source] : [];
+    transaction.push('update refs/heads/' + checkout.branch + ' ' + next + ' ' + head);
     await git(root, ['update-ref', '--stdin'], undefined, transaction.join('\n') + '\n');
   } catch (error) {
     // A concurrent ref update or revoked grant cannot leave the new index
     // staged against the old branch. Preserve any intervening working edits.
+    await protectUntracked(root, next, head);
     await git(root, ['read-tree', '-m', '-u', next, head]);
     throw error;
   }
   return tree;
 }
 
-/** Only the granted local branch is a source. Network remotes are never consulted. */
+/** The original sync operation always reads the granted local branch. */
 export async function syncCheckout(
   checkout: Checkout,
   request: Request,
@@ -170,17 +210,52 @@ export async function syncCheckout(
   revision: string,
   allowed: (path: string) => boolean,
 ) {
-  const selected = choices(request, allowed);
-  const { root, grant, task } = checkout;
-  const base = oid(task.base!);
+  guard(request && !Object.hasOwn(request, 'source'));
+  const { root, grant } = checkout;
   guard(/^\w[\w./-]*$/.test(grant.branch) && grant.branch !== checkout.branch);
   const sourceRef = 'refs/heads/' + grant.branch;
   const source = oid(await git(root, ['rev-parse', '--verify', sourceRef + '^{commit}']));
+  const selected = await prepare(checkout, request, head, revision, allowed, source);
+  return syncFrom(checkout, request, { head, revision, source, sourceRef }, allowed, selected);
+}
+
+/** The signed GitHub operation pins an immutable commit without touching a host branch. */
+export async function syncGithub(
+  checkout: Checkout,
+  request: Request & GithubTip,
+  head: string,
+  revision: string,
+  allowed: (path: string) => boolean,
+) {
+  requireGithubTip(checkout, request);
+  guard(request.operation !== 'merge');
+  const { source } = request;
+  const selected = await prepare(checkout, request, head, revision, allowed, source);
+  if (!await hasGithubTip(checkout, source)) return { status: 'needs-pack' };
+  return syncFrom(checkout, request, { head, revision, source }, allowed, selected);
+}
+
+async function prepare(
+  checkout: Checkout, request: Request, head: string, revision: string, allowed: (path: string) => boolean, source: string,
+) {
+  const selected = choices(request, allowed);
   guard(!request.apply || (request.operation !== 'fetch' && request.expectedBase === source));
   guard(request.expectedBase === undefined || request.expectedBase === source);
+  await requireClean(checkout, head, revision);
+  return selected;
+}
+
+async function syncFrom(
+  checkout: Checkout,
+  request: Request,
+  { head, revision, source, sourceRef }: { head: string; revision: string; source: string; sourceRef?: string },
+  allowed: (path: string) => boolean,
+  selected: Map<string, Side>,
+) {
+  const { root, task } = checkout;
+  const base = oid(task.base!);
   const conflicts = new Set<string>();
   const result = (status: Status) => ({ status, base, head, source, revision, conflicts: [...conflicts] });
-  await requireClean(checkout, head, revision);
 
   if (source === base) return result('current');
   if (request.operation === 'fetch') return result('preview');

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { publicationChunks } from '../../../../src/infrastructure/code/workspace/GithubTransfer.js';
 import { rm } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { GithubPublication } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
@@ -69,8 +71,37 @@ describe('GitHub publication boundaries', function () {
       await prepare(pathToFileURL(dir).href, '');
       assert.fail('An imported merge must never reach the confirmation step');
     };
-    await assert.rejects(pushGithub(row, publisher, { baseBranch: 'main', pack: bytes.toString('base64') }),
+    const pack = publicationChunks(async () => bytes.toString('base64'));
+    await assert.rejects(pushGithub(row, publisher, { baseBranch: 'main', pack }),
       { status: 409, message: 'Expected linear task history' });
     assert.equal(row.pushed, undefined);
+  });
+
+  it('verifies a multi-packet reviewed export beyond the legacy limit before publishing', async () => {
+    const { dir, row, git, base, publisher } = await histories();
+    await git('update-ref', 'refs/heads/main', base);
+    const blob = await command('git', ['hash-object', '-w', '--stdin'], dir, randomBytes(5 * 1024 * 1024));
+    const record = '100644 blob ' + blob.toString().trim() + '\tdata\n';
+    const tree = (await command('git', ['mktree'], dir, record)).toString().trim();
+    const head = await git('commit-tree', tree, '-p', base, '-m', 'Review larger file');
+    row.commitSha = head;
+    row.commitRevision = tree;
+    row.review!.revision = tree;
+    const bytes = await command('git', ['pack-objects', '--stdout', '--revs'], dir, head + '\n^' + base + '\n');
+    const size = 9 * 1024;
+    const count = Math.ceil(bytes.length / size);
+    assert.ok(count > 512);
+    let prepared = false;
+    publisher.push = async (_send, _confirm, prepare) => {
+      assert.ok(prepare);
+      await prepare(pathToFileURL(dir).href, '');
+      prepared = true;
+    };
+    const pack = publicationChunks(async ({ index }) => ({
+      index, count, data: bytes.toString('base64', index * size, (index + 1) * size),
+    }));
+    await pushGithub(row, publisher, { baseBranch: 'main', pack });
+    assert.equal(prepared, true);
+    assert.equal(row.pushed, head);
   });
 });

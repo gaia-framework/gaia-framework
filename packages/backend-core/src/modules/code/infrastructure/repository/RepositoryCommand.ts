@@ -45,7 +45,9 @@ export async function command(
   input: string | Buffer = '',
   signal?: AbortSignal,
   indexFile?: string,
-  { githubAuth, allowConflict = false }: { githubAuth?: string; allowConflict?: boolean } = {},
+  { githubAuth, allowConflict = false, githubSync }: {
+    githubAuth?: string; allowConflict?: boolean; githubSync?: 'download' | 'pack';
+  } = {},
 ) {
   signal?.throwIfAborted();
   if (process.platform === 'win32') {
@@ -62,7 +64,10 @@ export async function command(
     env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraHeader';
     env.GIT_CONFIG_VALUE_0 = 'Authorization: ' + githubAuth;
   }
-  const gitTimeout = args.includes('clone') ? 180000 : 30000;
+  let gitTimeout = args.includes('clone') ? 180000 : 30000;
+  // The first GitHub sync needs ancestry for replay, unlike a depth-one publication check.
+  if (githubSync === 'download' && githubAuth && args.includes('fetch')) gitTimeout = 120000;
+  if (githubSync === 'pack') gitTimeout = 180000;
   return new Promise<Buffer>((resolve, reject) => {
     const child = execFile(
       hostExecutable(program, cwd),
@@ -76,10 +81,11 @@ export async function command(
         maxBuffer: 24 * 1024 * 1024,
         encoding: 'buffer',
       },
-      (err, out) =>
-        err && !(allowConflict && err.code === 1 && args.includes('merge-tree'))
-          ? reject(new Error(program + ' operation failed'))
-          : resolve(out),
+      (err, out) => {
+        if (err && !(allowConflict && err.code === 1 && args.includes('merge-tree')))
+          return reject(new Error(program + ' operation failed'));
+        resolve(out);
+      },
     );
     child.stdin?.on('error', () => {});
     child.stdin?.end(input);

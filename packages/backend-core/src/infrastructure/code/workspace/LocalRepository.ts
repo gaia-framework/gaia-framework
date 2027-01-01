@@ -1,9 +1,11 @@
 import { type GithubPublication, githubRepository } from '../../../modules/code/infrastructure/repository/GithubPublication.js';
 import { pushGithub } from '../../../modules/code/infrastructure/repository/GithubPush.js';
+import type { GithubSyncTarget } from '../../../modules/code/infrastructure/repository/Repository.js';
 import { taskBranch } from '../../../modules/code/infrastructure/repository/TaskBranch.js';
 import { fileWindow, type FileWindow, type FilePage } from '@gaia-framework/action-executor-core/checkout';
 import { DebugError, remoteBrowserFailure } from '@gaia-framework/action-executor-core/debug';
 import { folderRegistry } from './FolderRegistry.js';
+import { type Part, publicationChunks, readWorkspaceResult, sendGithubPack } from './GithubTransfer.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
@@ -23,9 +25,12 @@ type Binding = Pick<
 
 function workspacePermission(op: string) {
   if (['systemCommand', 'check', 'debug'].includes(op)) return 'shell';
-  if (['sync', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op)) return 'write';
+  if (['sync', 'syncGithub', 'syncGithubPack', 'clone', 'nameBranch', 'edit', 'commit', 'stage', 'stageHunk', 'publicationPack'].includes(op)) return 'write';
   return 'read';
 }
+
+const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries']);
+type Reply<T> = { accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; chunk?: Part };
 
 export class LocalChannel<T extends Binding = Binding> {
   constructor(
@@ -45,7 +50,9 @@ export class LocalChannel<T extends Binding = Binding> {
     const { deviceId, handle, revision, keyFile } = this.local,
       t = this.task;
     const nonce = randomUUID();
+    const chunkedReply = chunkedReads.has(op) || undefined;
     const body = JSON.stringify({
+      chunkedReply,
       registeredFolder: this.local.registeredFolder,
       handle,
       revision,
@@ -79,7 +86,7 @@ export class LocalChannel<T extends Binding = Binding> {
       requireCode(key?.length === 32);
       const mac = createHmac('sha256', key).update(body).digest('hex');
       const timeout = ['location', 'edit', 'file'].includes(op) ? 60000 : 180000;
-      const response = await this.service.invoke<{ accepted: boolean; result: T; browserFailure?: unknown }>(
+      const response = await this.service.invoke<Reply<T>>(
         t.owner,
         {
           action: 'local_agent_code_workspace',
@@ -94,6 +101,9 @@ export class LocalChannel<T extends Binding = Binding> {
         },
       );
       this.authorize();
+      if (op === 'file' && response?.accepted === false && response.fileUnavailable === true) {
+        throw new CodeError(404, 'File unavailable');
+      }
       if (op === 'debug' && response?.accepted === false) {
         const failure = remoteBrowserFailure(response.browserFailure);
         if (failure) throw failure;
@@ -103,7 +113,10 @@ export class LocalChannel<T extends Binding = Binding> {
         'Local Agent declined the operation. Check the grant and working tree.',
         409,
       );
-      return response.result;
+      if (!response.chunk) return response.result;
+      requireCode(chunkedReply && response.result === undefined, 'Unexpected workspace reply.', 409);
+      return await readWorkspaceResult<T>(response.chunk, index =>
+        this.send<Part>('readChunk', [op, nonce, index], signal, checkpoint, syncReview));
     } catch (err) {
       if (err instanceof CodeError || err instanceof DebugError) throw err;
       throw new CodeError(503, 'Local Agent unavailable. Reconnect it and verify the checkout.');
@@ -118,6 +131,8 @@ export class LocalChannel<T extends Binding = Binding> {
     return this.send<{ base: string; changed: number; paths: string[]; check: boolean }>('inspect');
   }
 }
+
+type SyncResult = { status: string; base: string; source: string; head: string; revision: string; conflicts: string[] };
 
 export class LocalRepository extends LocalChannel<Task> {
   private observed?: string;
@@ -160,15 +175,43 @@ export class LocalRepository extends LocalChannel<Task> {
     }
   }
 
-  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>) {
+  private async syncGithub(github: GithubSyncTarget, request: Record<string, unknown>, current: string,
+    verify: () => Promise<void>) {
+    const { head, reader, signal } = github;
+    const grant = this.publication?.grant;
+    const base = this.task.base;
+    requireCode(grant?.github?.paired && this.task.github && base && /^[a-f0-9]{40}$/.test(head),
+      'GitHub synchronization unavailable.', 403);
+    const ref = { repository: githubRepository(grant), branch: grant.branch, source: head };
+    // Separate operation names make older agents fail closed. Do not forward
+    // user-selected remotes, credentials or Git commands across the bridge.
+    const run = () => this.send<SyncResult>('syncGithub', [{ ...request, ...ref }], signal, undefined, current);
+    let result = await run();
+    if (result.status === 'needs-pack') {
+      await reader.withSyncSource(head, async source => {
+        const path = await source.pack(base);
+        await verify();
+        await sendGithubPack(path, signal, part =>
+          this.send('syncGithubPack', [{ ...ref, ...part }], signal, undefined, current));
+      }, signal);
+      await verify();
+      result = await run();
+    }
+    requireCode(result.source === head, 'Unexpected GitHub synchronization source.', 409);
+    return result;
+  }
+
+  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>,
+    github?: GithubSyncTarget) {
     const task = this.task;
     requireCode(!task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
     const current = await this.tree();
     if (task.commitSha) requireCode(task.commitRevision === current, 'Commit workspace edits first.', 409);
     await verify();
-    const result = await this.send<{ status: string; base: string; source: string; head: string; revision: string; conflicts: string[] }>(
-      'sync', [{ operation, expectedBase: input.expectedBase, apply: input.apply === true, resolutions: input.resolutions }],
-      undefined, undefined, current);
+    const request = { operation, expectedBase: input.expectedBase, apply: input.apply === true, resolutions: input.resolutions };
+    const result = github
+      ? await this.syncGithub(github, request, current, verify)
+      : await this.send<SyncResult>('sync', [request], undefined, undefined, current);
     if (result.status === 'applied') {
       requireCode(input.apply === true && result.base === input.expectedBase &&
         [result.base, result.head, result.revision].every(id => /^[a-f0-9]{40,64}$/.test(id)), 'Invalid synchronization result.', 409);
@@ -176,6 +219,7 @@ export class LocalRepository extends LocalChannel<Task> {
       task.commitSha = result.head === result.base ? undefined : result.head;
       task.commitRevision = task.commitSha ? result.revision : undefined;
       task.lastTurn = undefined;
+      this.observed = result.revision;
     }
     return result;
   }
@@ -257,11 +301,10 @@ export class LocalRepository extends LocalChannel<Task> {
     return Promise.reject(new CodeError(403, 'Use the approved local check.'));
   }
 
-  async push(confirm?: () => Promise<void>) {
+  async push(confirm?: () => Promise<void>, signal?: AbortSignal) {
     requireCode(this.publication && this.task.github, 'Local publication is disabled.', 403);
     const { grant, publisher } = this.publication;
-    const pack = await this.send<string>('publicationPack', [githubRepository(grant)]);
-    requireCode(typeof pack === 'string' && pack.length <= 5592408, 'Invalid local export', 409);
+    const pack = publicationChunks(request => this.send('publicationPack', [githubRepository(grant), request], signal), signal);
     await pushGithub(this.task, publisher(), { baseBranch: grant.branch, pack }, confirm);
   }
 

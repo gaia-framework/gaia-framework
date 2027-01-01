@@ -12,7 +12,7 @@ import {
   fileWindow,
   type FileWindow,
 } from '@gaia-framework/action-executor-core/checkout';
-import { GithubPublication, githubRepository } from './GithubPublication.js';
+import { GithubPublication, githubRepository, type GithubRepositoryReader } from './GithubPublication.js';
 import { command, runtimeEnv } from './RepositoryCommand.js';
 import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -30,6 +30,13 @@ import {
 export { command, runtimeEnv } from './RepositoryCommand.js';
 
 const limit = 256 * 1024;
+
+/** Resolved by the Code host. Never populate this from tool arguments. */
+export type GithubSyncTarget = {
+  head: string;
+  reader: GithubRepositoryReader;
+  signal: AbortSignal;
+};
 
 export class Repository {
   readonly root: string;
@@ -146,19 +153,45 @@ export class Repository {
   private readonly mergeGit = (args: string[], cwd: string) =>
     command('git', ['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', ...args], cwd);
 
-  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>) {
+  private async fetchGithub({ head, reader, signal }: GithubSyncTarget) {
+    requireCode(this.grant.github?.paired && this.task.github && /^[0-9a-f]{40}$/.test(head),
+      'GitHub synchronization unavailable.', 403);
+    // Reuse verified commit objects on a follow-up preview or apply. No
+    // credential, tracking ref or GitHub URL enters the task repository.
+    const type = await this.git(['--no-replace-objects', 'cat-file', '-t', head], undefined, signal).catch(() => '');
+    if (type.trim() === 'commit') return;
+    signal.throwIfAborted();
+    await reader.withSyncSource(head, async ({ directory }) => {
+      await this.git(['--no-replace-objects', 'fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules',
+        '--', directory, head], undefined, signal);
+    }, signal);
+  }
+
+  async sync(operation: 'fetch' | 'pull' | 'merge' | 'rebase', input: Record<string, unknown>, verify: () => Promise<void>,
+    github?: GithubSyncTarget) {
     const task = this.task;
     const head = task.commitSha ?? task.base;
     requireCode(head && !task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
     const revision = await this.tree();
     requireCode((await this.git(['rev-parse', head + '^{tree}'])).trim() === revision,
       'Commit workspace edits before synchronizing.', 409);
+    if (github) {
+      await this.fetchGithub(github);
+      const state = { base: task.base, head, revision, source: github.head, conflicts: [] };
+      if (github.head === task.base) return { ...state, status: 'current' };
+      if (operation === 'pull' && head !== task.base) {
+        return { ...state, status: 'diverged', ready: false };
+      }
+    }
     const snapshot: Task = { ...task, commitSha: head, commitRevision: revision, state: 'review',
       review: await this.review(), checkpoints: [...task.checkpoints] };
     const apply = input.apply === true && operation !== 'fetch';
-    const result = await replayBranch(this.root, this.grant, snapshot, apply ? {
+    // A follow-up preview needs prior decisions to reach conflicts in later commits.
+    // Only the verification callback below authorizes updating the task branch.
+    const continuing = apply || input.expectedBase !== undefined || input.choices !== undefined;
+    const result = await replayBranch(this.root, this.grant, snapshot, continuing ? {
       target: input.expectedBase, head, base: task.base, version: task.version, revision, choices: input.choices,
-    } : undefined, apply ? verify : undefined, operation);
+    } : undefined, apply ? verify : undefined, operation, github?.head);
     if (apply) {
       task.base = snapshot.base;
       task.commitSha = snapshot.commitSha === snapshot.base ? undefined : snapshot.commitSha;
@@ -167,7 +200,10 @@ export class Repository {
       task.checkpoints = snapshot.checkpoints;
     }
     const response = { ...result, source: result.target };
-    if (apply) return { ...response, status: 'applied' };
+    // The replay plan describes the pre-sync checkout. Report the actual refs
+    // and tree even when a fast-forward leaves no separate task commit.
+    if (apply) return { ...response, status: 'applied', base: snapshot.base, head: snapshot.commitSha,
+      revision: snapshot.commitRevision };
     if (result.conflicts.length) return { ...response, status: 'conflict' };
     return { ...response, status: result.target === task.base ? 'current' : 'preview' };
   }

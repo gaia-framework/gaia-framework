@@ -4,7 +4,8 @@ import { join, relative, dirname } from 'node:path';
 import { readFile, lstat, realpath, writeFile, rename, unlink, mkdir, rm } from 'node:fs/promises';
 import { guard, git, verify, canonical, packReview, sourceLineEndings, type LocalGrant } from './Grant.js';
 import { debugLease } from './DebugLease.js';
-import { syncCheckout } from './CheckoutSync.js';
+import { requireClean, syncCheckout, syncGithub } from './CheckoutSync.js';
+import { GithubPacks } from './GithubPacks.js';
 import { runCheck, runtimeEnv } from './Sandbox.js';
 
 export function allowedPath(path: string) {
@@ -47,6 +48,9 @@ export type Scope = {
 
 const valid = (hash?: string) => !!hash && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash);
 
+/** Only visible checkout reads may report a recoverable miss to the Code host. */
+export class CheckoutFileUnavailable extends Error {}
+
 export class Checkout {
   readonly root: string;
   readonly index: string;
@@ -57,6 +61,7 @@ export class Checkout {
     readonly task: Scope,
     readonly ensure: () => Promise<void>,
     private readonly allowBranches = false,
+    private readonly packs = new GithubPacks(),
   ) {
     if (task.baseBranch !== undefined && task.baseBranch !== grant.branch) {
       guard(allowBranches && validTaskBranch(task.baseBranch, grant.branch));
@@ -228,7 +233,10 @@ export class Checkout {
         await mkdir(dir).catch((e) => {
           if (e.code !== 'EEXIST') throw e;
         });
-      await canonical(dir);
+      await canonical(dir).catch(error => {
+        if (!create && error.code === 'ENOENT') throw new CheckoutFileUnavailable();
+        throw error;
+      });
     }
     const dest = join(dir, last);
     const info = await lstat(dest).catch((e) => {
@@ -249,7 +257,7 @@ export class Checkout {
   }
 
   async file(path: string) {
-    guard(await this.visible(path));
+    if (!await this.visible(path)) throw new CheckoutFileUnavailable();
     const { dest, info } = await this.path(path);
     guard(info && info.size <= 256 * 1024);
     const bytes = await readFile(dest);
@@ -351,6 +359,8 @@ export class Checkout {
     try {
       if (op === 'branches') return await this.listBranches();
       if (op === 'inspect') return await this.inspectRepository();
+      if (op === 'syncGithubPack') return await this.receivePack(args);
+      if (op === 'publicationPack') return await this.publishPack(args, signal);
       const bound = await this.attach(op === 'clone');
       if (op === 'clone') {
         const destination = this.grant.githubRepository;
@@ -407,16 +417,10 @@ export class Checkout {
       return result;
     }
     guard(t.review === revision);
-    if (op === 'sync') {
-      guard(args.length === 1 && (t.accessMode === undefined || t.accessMode === 'workspace' || t.accessMode === 'full'));
-      return await syncCheckout(this, args[0], head, revision, allowedPath);
-    }
-    if (op === 'publicationPack') {
-      guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
-      guard(t.commitSha && valid(t.commitSha) && t.base && valid(t.base));
-      guard((await this.git(['rev-parse', 'HEAD^{tree}'])).trim() === revision);
-      await this.ensure();
-      return packReview(this.root, t.base, t.commitSha);
+    if (op === 'sync' || op === 'syncGithub') {
+      this.requireSyncAccess(args);
+      const sync = op === 'sync' ? syncCheckout : syncGithub;
+      return await sync(this, args[0], head, revision, allowedPath);
     }
     if (op === 'debug') {
       guard(this.grant.debug === true);
@@ -436,6 +440,39 @@ export class Checkout {
       );
     }
     return await this.dispatchReview(op, args, head, revision);
+  }
+
+  private requireSyncAccess(args: unknown[]) {
+    const { accessMode } = this.task;
+    guard(args.length === 1 && (accessMode === undefined || accessMode === 'workspace' || accessMode === 'full'));
+  }
+
+  private async verifyTransfer() {
+    await this.attach(false);
+    const revision = await this.tree();
+    guard(this.task.review === revision);
+    await requireClean(this, this.task.commitSha ?? this.task.base!, revision);
+    await this.ensure();
+  }
+
+  private receivePack(args: any[]) {
+    this.requireSyncAccess(args);
+    return this.packs.receive(this, args[0], () => this.verifyTransfer());
+  }
+
+  private async publishPack(args: any[], signal?: AbortSignal) {
+    const { base, commitSha, accessMode } = this.task;
+    guard(args.length === 1 || args.length === 2);
+    guard(accessMode === undefined || accessMode === 'workspace' || accessMode === 'full');
+    guard(this.grant.githubRepository && args[0] === this.grant.githubRepository);
+    guard(base && valid(base) && commitSha && valid(commitSha));
+    const verify = async () => {
+      await this.verifyTransfer();
+      guard((await this.git(['--no-replace-objects', 'rev-parse', commitSha + '^{tree}'])).trim() === this.task.review);
+    };
+    if (args.length === 2) return this.packs.send(this, args[1], verify, signal);
+    await verify();
+    return packReview(this.root, base, commitSha);
   }
 
   private async inspectRepository() {

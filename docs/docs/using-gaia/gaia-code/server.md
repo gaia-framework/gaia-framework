@@ -184,6 +184,8 @@ GitHub publication is off by default. Choose one approved GitHub.com repository 
 
 For local commits in response to a direct chat request, set `"allowChatCommit": true` **on the target**, alongside `branch` and `users`. This optional grant works on either host without GitHub. It permits the model to commit a checked change in the task checkout. It grants no push, pull request or merge access.
 
+If an interactive task can edit files but lacks permission to commit from chat, the tool reports the denial and leaves the edits available for review. Review and commit them before asking GAIA to integrate a newer base. A read-only GitHub connection alone does not grant chat commit permission.
+
 For hosted publication, set the following switches **inside** the target’s `github` object. Choose exactly one credential source. Use `account: true` for the owner’s GAIA GitHub connection, `app` for a pinned installation or `credential` for a server credential. The example below uses a pinned installation and permits manual publication through a ready PR from a paired workbench. Chat publication and merging stay off.
 
 | Setting | Default | What enabling it permits |
@@ -351,11 +353,30 @@ The ready and merge tools return pending requests. After the model finishes, the
 
 ### Synchronize an unpublished checkout
 
-The `git_sync` action requires a paired interactive task. Start with a clean checkout, no staged files, no push, no linked pull request and no pending publication. Use the approved base branch in the configured source repository. If that source is a local clone, update the local base first. The model cannot supply a fetch URL or switch to another remote.
+The `git_sync` action requires a writable, paired interactive task. Use a clean checkout with no staged files, push, linked pull request or pending publication. Leave `path` and `revision` empty. The model supplies JSON in `content`. The server selects the approved repository and starting branch. Requests cannot specify a GitHub URL, credentials or another remote.
 
-Leave `path` and `revision` empty. Send a JSON object in `content` with `operation` set to `fetch`, `pull`, `merge` or `rebase`. Fetch inspects the approved source without moving the task branch. Pull is fast-forward only. For diverging histories prefer rebase when the result will be published to GitHub. Both hosts verify a linear chain of up to 256 task commits before publishing. A merge commit at the approved base is fine. A merge in the task’s own history blocks publication, even if a later commit has only one parent. Local Agent validates the history before exporting the pack, and the server checks it again after import.
+| Request | Behavior |
+| --- | --- |
+| `{"operation":"fetch"}` | Inspect the approved host branch. A result of `current` refers only to that host. |
+| `{"operation":"fetch","checkGithub":true}` | Compare the host tip with GitHub. A `source-mismatch` means they differ and gives no indication which is newer. |
+| `{"operation":"fetch","source":"github"}` | Fetch the selected branch directly from GitHub without moving the task branch. |
+| `{"operation":"pull","source":"github"}` | Preview a fast-forward to the GitHub tip. |
+| `{"operation":"rebase","source":"github"}` | Preview replaying the task’s own commits on the GitHub tip. |
 
-Preview the operation first. To apply a change set `apply: true` and `expectedBase` to the preview’s exact source commit. Resolve conflicts with the user before applying. Managed workspaces use `choices` entries with `id` and `side` of `target` or `task`. Local Agent uses `resolutions` entries with `path` and `take` of `base` or `task`. If the branch moves, preview again. Rerun checks on the new revision.
+GitHub reads require `github.paired` and read access to repository contents. Direct updates require a linked checkout. The server fetches the approved branch in a temporary bare repository and verifies the commit. For Local Agent, the device grant must name the matching `githubRepository` and configure a check. GitHub credentials stay on the server. Neither host needs to advance its own starting branch first.
+
+Update both the server and Local Agent for large transfers. They stream the incremental Git pack through temporary files using ordered, signed messages. Each message carries up to 9 KiB of Git data. There is no fixed total pack size or packet count cutoff. Older single-message publication clients retain their original limits. Allow temporary disk space on both machines. Connection speed, task timeouts and GitHub limits still apply. An interrupted transfer cannot advance the task branch. Reconnect and preview again. File reads, listings and review results can also span several messages. Their existing content and review limits still apply.
+
+To apply, repeat the preview with the same operation and source, add `"apply":true` and set `expectedBase` to the full commit ID returned in `source`. The server checks the GitHub tip again before applying. On `source-changed`, start another preview. If the GitHub history no longer contains the starting commit, stop and inspect the branch. Never fall back silently to a stale host copy.
+
+Omitting `source` uses the host branch. A local merge is available only for tasks without GitHub publication. Both hosts verify a linear chain of up to 256 task commits before publishing. A merge commit already on the approved base is fine. A new merge commit in the task’s own history blocks publication.
+
+Resolve conflicts with the user before applying.
+
+- Managed workspaces use `choices` entries with `id` and `side` of `target` or `task`. Preview again with `expectedBase` and all choices so far to see conflicts in later commits.
+- Local Agent uses `resolutions` entries with `path` and `take` of `base` or `task`. If a later commit conflicts on the same path, the rebase stops for manual review. The agent also stops before replacing ignored files in the task worktree.
+
+If the branch moves, preview again. Rerun checks on the new revision.
 
 ### Inspect issues and import a pull request
 
@@ -622,7 +643,7 @@ node apps/code-frontend/tools/repository.ts link /private/code.json desktop-exam
 
 **How a Local Agent push works.** The signed workspace operation checks the destination, current worktree and committed tree. The agent exports a Git pack covering the task’s commits since the base. This includes intermediate committed history, so review those commits for sensitive content even if the final diff is clean. GitHub credentials stay on the server.
 
-The backend creates a temporary bare repository, fetches the configured GitHub base, checks the base SHA, validates the pack and compares the resulting tree with the reviewed revision. This path supports SHA-1 repositories, a pack of at most **4 MiB** and up to **256 linear commits** back to the base. The backend removes the temporary repository after the push attempt. If the base advanced, review the new base before starting another task. For a larger or nonlinear change, [publish manually on the host](./workspace.md#push-manually-from-the-local-agent-computer).
+The backend receives the pack in a temporary bare repository, fetches the configured GitHub base, checks the base SHA, validates the pack and compares the resulting tree with the reviewed revision. It removes the temporary repository after the push attempt. Streaming changes how the pack travels. Publishing still requires a complete review, a SHA-1 repository and up to **256 linear commits** back to the base. A truncated review blocks publication even when the pack can be transferred. If the base advanced, preview a rebase before publishing an unpublished task. For changes outside the review or history limits, [publish manually on the host](./workspace.md#push-manually-from-the-local-agent-computer).
 
 **Local review status.** When the host advertises `worktreeStatus`, clients can compare a saved review with its checkout through `GET /sessions/{id}/freshness`. The returned version must match the visible session. The web clients verify visible local reviews when opened, on focus and periodically. **Agent offline** means the host could not reach the helper. Reconnect the registered helper and wait for verification. **Files changed** means a successful comparison found a different revision. Inspect the working tree and choose **Rerun** to replace the evidence. Overlapping reads for the same account, task, review, grant and version can share a pending agent request. Completed results are never cached. The host reauthorizes each response and checks the revision independently before writes even when the client displays passing checks.
 

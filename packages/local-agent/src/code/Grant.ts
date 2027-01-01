@@ -1,10 +1,13 @@
 import { validGithubDestination } from '@gaia-framework/action-executor-core/checkout';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile, realpath, writeFile, rename, lstat, stat, unlink } from 'node:fs/promises';
+import { readFile, realpath, writeFile, rename, lstat, stat, unlink, type FileHandle } from 'node:fs/promises';
 import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { withLease } from './Lease.js';
 
@@ -58,11 +61,11 @@ export function commandTempEnv() {
   return { TMPDIR: commandScratch, TEMP: commandScratch, TMP: commandScratch };
 }
 
-async function gitBytes(cwd: string, args: string[], index?: string, input?: string) {
+function gitInvocation(cwd: string, args: string[], index?: string) {
   const checkingIgnore = args[0] === 'check-ignore' || (args[0]?.startsWith('--git-dir=') && args[2] === 'check-ignore');
-  const running = promisify(execFile)(
-    'git',
-    [
+  const command = args[0] === '--no-replace-objects' ? args[1] : args[0];
+  return {
+    argv: [
       '-c',
       'core.hooksPath=/dev/null',
       '-c',
@@ -77,12 +80,10 @@ async function gitBytes(cwd: string, args: string[], index?: string, input?: str
       'submodule.recurse=false',
       ...args,
     ],
-    {
+    options: {
       cwd,
       windowsHide: true,
-      timeout: ['worktree', 'update-index', 'read-tree', 'hash-object'].includes(args[0]) ? 120000 : 25000,
-      maxBuffer: 24000000,
-      encoding: 'buffer',
+      timeout: ['worktree', 'update-index', 'read-tree', 'hash-object', 'index-pack', 'pack-objects'].includes(command) ? 120000 : 25000,
       env: {
         PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
@@ -99,19 +100,30 @@ async function gitBytes(cwd: string, args: string[], index?: string, input?: str
         GIT_COMMITTER_EMAIL: 'code@localhost',
       },
     },
-  );
+  };
+}
+
+async function gitBytes(cwd: string, args: string[], index?: string, input?: string | Buffer | Readable) {
+  const { argv, options } = gitInvocation(cwd, args, index);
+  const running = promisify(execFile)('git', argv, { ...options, maxBuffer: 24000000, encoding: 'buffer' });
+  if (input instanceof Readable) {
+    const stdin = running.child.stdin;
+    guard(stdin);
+    const [result] = await Promise.all([running, pipeline(input, stdin)]);
+    return result.stdout;
+  }
   running.child.stdin?.on('error', () => {});
   running.child.stdin?.end(input);
   const { stdout } = await running;
   return stdout;
 }
 
-export async function git(cwd: string, args: string[], index?: string, input?: string) {
+export async function git(cwd: string, args: string[], index?: string, input?: string | Buffer | Readable) {
   return (await gitBytes(cwd, args, index, input)).toString();
 }
 
 /** Export only the reviewed commit range. No credentials, remote URLs or arbitrary refs cross the bridge. */
-export async function packReview(cwd: string, base: string, head: string) {
+async function reviewRange(cwd: string, base: string, head: string) {
   guard(/^[a-f0-9]{40}$/.test(base) && /^[a-f0-9]{40}$/.test(head));
   // A second parent would export unreviewed history. Check before making a pack,
   // even though the receiving server independently checks the imported objects.
@@ -125,10 +137,29 @@ export async function packReview(cwd: string, base: string, head: string) {
     expected = parent;
   }
   guard(expected === base);
-  const bytes = await gitBytes(cwd, ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'],
-    undefined, head + '\n^' + base + '\n');
+  return head + '\n^' + base + '\n';
+}
+
+const packArgs = ['--no-replace-objects', 'pack-objects', '--stdout', '--revs', '--no-reuse-delta'];
+
+/** Legacy single-message export for older servers. */
+export async function packReview(cwd: string, base: string, head: string) {
+  const bytes = await gitBytes(cwd, packArgs, undefined, await reviewRange(cwd, base, head));
   guard(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024);
   return bytes.toString('base64');
+}
+
+/** Write directly to a private scratch descriptor. Neither the pack nor stderr is buffered by Node. */
+export async function packReviewToFile(cwd: string, base: string, head: string, output: FileHandle, signal?: AbortSignal) {
+  const range = await reviewRange(cwd, base, head);
+  const { argv, options } = gitInvocation(cwd, [...packArgs, '--threads=1', '--window-memory=16m']);
+  signal?.throwIfAborted();
+  const child = spawn('git', argv, { ...options, signal, stdio: ['pipe', output.fd, 'ignore'] });
+  const closed = once(child, 'close');
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(range);
+  const [status] = await closed;
+  guard(status === 0);
 }
 
 // Preview the user's existing checkout with its line-ending policy. Read only this

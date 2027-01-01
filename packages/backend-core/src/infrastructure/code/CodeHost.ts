@@ -48,6 +48,7 @@ import { existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { FolderRegistry } from './workspace/FolderRegistry.js';
 import { LocalRepository, LocalChannel } from './workspace/LocalRepository.js';
+import { syncFromSource, syncRequest } from './workspace/WorkspaceSync.js';
 import type { LocalAgentToolService } from '../../core/infrastructure/ai/tools/implementations/localagent/LocalAgentToolService.js';
 import { githubActions, publicationActions } from '../../modules/code/domain/GithubActions.js';
 import { taskBranch } from '../../modules/code/infrastructure/repository/TaskBranch.js';
@@ -930,8 +931,7 @@ export class CodeHost {
     const { path, content } = args;
     requireCode(!path && !args.revision && !row.staged && !row.pushed && !row.pullRequest && !row.pendingPublication,
       'Sync an unpublished checkout only.', 409);
-    const request = JSON.parse(field(content, 20000));
-    requireCode(request && ['fetch', 'pull', 'merge', 'rebase'].includes(request.operation));
+    const request = syncRequest(content);
     requireCode(request.operation !== 'merge' || !row.github, 'Use rebase or a fast-forward pull to retain publishable linear history.', 409);
     const verify = async () => {
       requireCode((await this.verifyRepositoryJob(job)).paired && this.authorize(row).interactive,
@@ -939,7 +939,15 @@ export class CodeHost {
     };
     await verify();
     trace();
-    const result = await repo.sync(request.operation, request, verify);
+    const grant = this.authorize(row);
+    if (request.source === 'github' && !row.github) return {
+      status: 'denied', ready: false, githubChecked: false,
+      next: 'GitHub is not linked to this checkout. Do not substitute the host branch.',
+    };
+    const result = await syncFromSource(request, {
+      repo, grant, verify, signal: job.abort.signal,
+      reader: () => new GithubRepositoryReader(grant, row, fetch, this.installationTokens(grant)),
+    });
     if (result.status === 'applied') {
       job.evidence = undefined;
       this.journal.save(row);
@@ -1277,8 +1285,17 @@ export class CodeHost {
     goal: NonNullable<RepositoryAccess['publication']>['goal'], { revision, content }: WorkspaceCall['args']) {
     const { row } = job;
     requireCode(!revision && (goal === 'commit' || row.github) && ((goal !== 'draft' && goal !== 'standard') || !row.pullRequest) &&
-      !job.github?.publication?.requested && !row.pendingPublication && !row.mergedSha &&
-      allowsPublication(primary, access.paired, goal), 'This publication action is unavailable for this checkout.', 403);
+      !job.github?.publication?.requested && !row.pendingPublication && !row.mergedSha,
+      'This publication action is unavailable for this checkout.', 403);
+    // Keep permission denials visible to the model without scheduling a write
+    // or exposing internal errors across the worker boundary.
+    if (!allowsPublication(primary, access.paired, goal)) {
+      requireCode(!access.publication, 'Publication already requested. Use a new turn for further actions.', 409);
+      return {
+        status: 'denied', pending: false, goal,
+        next: 'The checkout does not permit this action from chat. Report the missing permission and any remaining edits. Do not retry or use another action.',
+      };
+    }
     const title = draftTitle(content);
     requireCode(!access.publication || (access.publication.goal === goal && access.publication.title === title),
       'Publication already requested. Use a new turn for further actions.', 409);
@@ -1441,7 +1458,7 @@ export class CodeHost {
         await this.publishChanges({ op, row, repo, body: { body: title, standard: goal === 'standard' } }, step, review, async () => {
           await confirm();
           if (step !== 'commit') row.state = 'review';
-        });
+        }, job.abort.signal);
         row.state = 'running';
         row.pendingPublication = undefined;
         this.journal.save(row, [op]);
@@ -1523,7 +1540,7 @@ export class CodeHost {
       await this.publishChanges({ op, row, repo, body: { body: branch } }, action, review, async () => {
         await confirm();
         row.state = 'review';
-      });
+      }, abort.signal);
       row.pendingPublication = undefined;
       access.confirmed = true;
       row.message = action === 'ready'
@@ -3283,7 +3300,7 @@ export class CodeHost {
       } else if (action === 'file' || action === 'restore') {
         await this.changeFiles(request, action, review.revision, confirm);
       } else {
-        await this.publishChanges(request, action, review, confirm);
+        await this.publishChanges(request, action, review, confirm, abort.signal);
       }
       this.journal.save({ ...row, pendingPublication: undefined }, [op]);
       return project(this.journal.get(owner, row.id), true);
@@ -3385,7 +3402,7 @@ export class CodeHost {
 
   private async publishChanges(
     { op, row, repo, body: b }: Pick<CheckoutMutation, 'op' | 'row' | 'repo' | 'body'>,
-    action: string, review: NonNullable<Task['review']>, confirm: () => Promise<void>,
+    action: string, review: NonNullable<Task['review']>, confirm: () => Promise<void>, signal: AbortSignal,
   ) {
     requireCode(
       !review.truncated &&
@@ -3419,7 +3436,7 @@ export class CodeHost {
       await repo.push(async () => {
         await confirm();
         this.journal.beginPublication(row, { op, sha: row.commitSha!, action: 'push' });
-      });
+      }, signal);
       row.message = 'Pushed to ' + row.destination;
     }
   }

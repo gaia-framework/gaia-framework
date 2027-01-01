@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { allowedPath, requireCode, type Task, type Grant } from '../../domain/Session.js';
 import { taskBranch } from './TaskBranch.js';
 import { sourceTip } from './FileMerge.js';
+import { GithubSyncError } from './GithubSync.js';
 import { command } from './Repository.js';
 
 type Conflict = { id: string; kind: 'binary' | 'rename' | 'text'; paths: string[] };
@@ -139,6 +140,7 @@ export async function replayBranch(
   input?: Input,
   confirm?: () => Promise<void>,
   mode: ReplayMode = 'rebase',
+  githubHead?: string,
 ) {
   const { head, base, review, branch, origin } = checkedBranch(grant, task);
   const git = (args: string[], cwd = root, stdin = '', index?: string, merge = false) =>
@@ -153,7 +155,9 @@ export async function replayBranch(
     );
   const value = async (...args: string[]) => (await git(args)).toString().trim();
   const ref = 'refs/heads/' + branch;
-  const target = await sourceTip(git, grant);
+  // A verified GitHub object is already in the task's private object store.
+  // Its branch is rechecked by confirm immediately before the ref update.
+  const target = githubHead ?? await sourceTip(git, grant);
   validatePreview(input, target, head, base, task.version, review.revision);
   requireCode(
     (await value('rev-parse', ref)) === head && (await value('write-tree')) === review.revision,
@@ -169,7 +173,7 @@ export async function replayBranch(
     return { ...plan, ready: true, conflicts: [] };
   }
 
-  await git([
+  if (!githubHead) await git([
     'fetch',
     '--no-tags',
     '--no-write-fetch-head',
@@ -178,8 +182,10 @@ export async function replayBranch(
     origin,
     target,
   ]);
-  requireCode((await value('merge-base', base, target)) === base, 'The base history was rewritten', 409);
   if (mode === 'fetch') return { ...plan, ready: true, conflicts: [] };
+  const common = await value('merge-base', base, target).catch(() => '');
+  if (githubHead && common !== base) throw new GithubSyncError('history-diverged');
+  requireCode(common === base, 'The base history was rewritten', 409);
   requireCode(mode !== 'pull' || !commits.length, 'Cannot fast-forward. Preview merge or rebase instead.', 409);
   const temp = await mkdtemp(join(tmpdir(), 'gaia-replay-'));
   const index = join(temp, 'index');
@@ -188,7 +194,7 @@ export async function replayBranch(
   const verifyPreview = async () => {
     requireCode(
       target !== base &&
-        (await sourceTip(git, grant)) === target &&
+        (githubHead !== undefined || (await sourceTip(git, grant)) === target) &&
         (await value('write-tree')) === review.revision,
       'Refresh the target branch',
       409,

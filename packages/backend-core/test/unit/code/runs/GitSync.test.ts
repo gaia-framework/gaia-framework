@@ -14,7 +14,8 @@ describe('Managed git_sync tool on an isolated task branch', function () {
 
   async function sync(operation: string, options: Record<string, unknown> = {}) {
     const result = await fixture.tool('git_sync', JSON.stringify({ operation, ...options }));
-    return result as { status: string; ready: boolean; source: string; conflicts: { id: string; paths: string[] }[] };
+    return result as { status: string; ready: boolean; source: string; head: string; base: string;
+      revision?: string; conflicts: { id: string; paths: string[] }[] };
   }
 
   it('fetches without moving the branch, then fast-forwards only to the approved source', async () => {
@@ -32,7 +33,11 @@ describe('Managed git_sync tool on an isolated task branch', function () {
     const preview = await sync('pull');
     assert.equal(preview.source, source);
     assert.equal(row.base, original);
-    assert.equal((await sync('pull', { apply: true, expectedBase: source })).status, 'applied');
+    const applied = await sync('pull', { apply: true, expectedBase: source });
+    assert.equal(applied.status, 'applied');
+    assert.equal(applied.base, source);
+    assert.equal(applied.head, source);
+    assert.equal(applied.revision, await repo.tree());
     assert.equal((await repo.file('shared.txt')).content, 'second\n');
     assert.equal(bare('rev-parse', 'feature/calendar'), source);
     assert.equal(bare('rev-parse', 'refs/gaia/pre-rebase/' + original), original);
@@ -56,6 +61,9 @@ describe('Managed git_sync tool on an isolated task branch', function () {
       assert.equal(bare('rev-parse', row.branch), head);
       const applied = await sync(operation, { apply: true, expectedBase: source });
       assert.equal(applied.status, 'applied');
+      assert.equal(applied.base, source);
+      assert.equal(applied.head, bare('rev-parse', row.branch));
+      assert.equal(applied.revision, await repo.tree());
       assert.equal(row.base, source);
       assert.equal(row.commitRevision, await repo.tree());
       const parents = bare('show', '-s', '--format=%P', row.branch);
@@ -80,6 +88,43 @@ describe('Managed git_sync tool on an isolated task branch', function () {
     assert.equal(bare('rev-parse', row.branch), head);
     const choices = [{ id: preview.conflicts[0].id, side: 'task' }];
     assert.equal((await sync('merge', { ...apply, choices })).status, 'applied');
+    assert.equal((await repo.file(file.path)).content, 'mine\n');
+  });
+
+  it('previews successive rebase conflicts without applying earlier decisions to the checkout', async () => {
+    const { repo, row, taskCommit, advance, bare } = fixture;
+    const file = await repo.file('week.ts');
+    await taskCommit(file.path, 'task week\n', file.revision);
+    const head = await taskCommit('month.ts', 'task month\n');
+    const tree = await repo.tree();
+    advance(file.path, 'upstream week\n');
+    const expectedBase = advance('month.ts', 'upstream month\n');
+    const first = await sync('rebase');
+    assert.deepEqual(first.conflicts.map(item => item.paths), [['week.ts']]);
+    const choices = [{ id: first.conflicts[0].id, side: 'task' }];
+    const second = await sync('rebase', { expectedBase, choices });
+    assert.deepEqual(second.conflicts.map(item => item.paths), [['month.ts']]);
+    choices.push({ id: second.conflicts[0].id, side: 'target' });
+    assert.equal((await sync('rebase', { expectedBase, choices })).ready, true);
+    assert.equal(bare('rev-parse', row.branch), head);
+    assert.equal(await repo.tree(), tree);
+    assert.equal((await sync('rebase', { expectedBase, choices, apply: true })).status, 'applied');
+    assert.equal((await repo.file(file.path)).content, 'task week\n');
+    assert.equal((await repo.file('month.ts')).content, 'upstream month\n');
+  });
+
+  it('rejects rebase decisions without a matching source on preview or apply', async () => {
+    const { repo, row, taskCommit, advance, bare } = fixture;
+    const file = await repo.file('week.ts');
+    const head = await taskCommit(file.path, 'mine\n', file.revision);
+    const expectedBase = advance(file.path, 'theirs\n');
+    const preview = await sync('rebase');
+    const choices = [{ id: preview.conflicts[0].id, side: 'task' }];
+    await assert.rejects(sync('rebase', { choices }), /expired/);
+    advance(file.path, 'newer\n');
+    await assert.rejects(sync('rebase', { expectedBase, choices }), /expired/);
+    await assert.rejects(sync('rebase', { expectedBase, choices, apply: true }), /expired/);
+    assert.equal(bare('rev-parse', row.branch), head);
     assert.equal((await repo.file(file.path)).content, 'mine\n');
   });
 

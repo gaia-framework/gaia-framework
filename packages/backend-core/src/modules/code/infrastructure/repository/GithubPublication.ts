@@ -5,6 +5,7 @@ import { requireCode, type Grant, type Task } from '../../domain/Session.js';
 import { executeOperation, operationPermissions, parseOperation } from './GithubOperations.js';
 import { taskBranch } from './TaskBranch.js';
 import { GithubPullRequest, type GitHubApi } from './GithubPullRequest.js';
+import { withGithubSyncSource, type GithubSyncSource } from './GithubSync.js';
 
 type Permissions = Readonly<Record<string, 'read' | 'write'>>;
 
@@ -142,6 +143,35 @@ export class GithubRepositoryReader {
     return response.json() as Promise<Record<string, unknown>>;
   }
 
+  protected async branchHead(api: GitHubApi, branch: string) {
+    // A tag and a branch can have the same short name. Resolve only a full head ref.
+    const components = branch.split('/');
+    requireCode(components.every(part => part && part !== '.' && part !== '..'), 'Invalid branch', 409);
+    const remote = await api('/git/ref/heads/' + components.map(encodeURIComponent).join('/'));
+    const object = remote.object as { sha?: string; type?: string } | undefined;
+    requireCode(remote.ref === 'refs/heads/' + branch && object?.type === 'commit' && typeof object.sha === 'string',
+      'Remote changed. Review the current base and head.', 409);
+    return object.sha;
+  }
+
+  async startingCommit() {
+    const { api } = await this.access({ contents: 'read' });
+    const head = await this.branchHead(api, this.grant.branch);
+    requireCode(/^[0-9a-f]{40}$/.test(head), 'Invalid GitHub commit.', 409);
+    return head;
+  }
+
+  async withSyncSource<T>(
+    expectedHead: string,
+    callback: (source: GithubSyncSource) => Promise<T>,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted();
+    const branch = this.grant.branch;
+    const { authorization } = await this.access({ contents: 'read' });
+    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization }, callback, signal);
+  }
+
   async checkout(number: number, head: string) {
     const { importPull } = await import('./ImportPull.js');
     const { api } = await this.access({ contents: 'read', pull_requests: 'read' });
@@ -262,12 +292,7 @@ export class GithubPublication extends GithubRepositoryReader {
   }
 
   private async check(api: GitHubApi, branch: string, sha?: string) {
-    // A tag and a branch can have the same short name. Resolve only a full head ref.
-    const components = branch.split('/');
-    requireCode(components.every(part => part && part !== '.' && part !== '..'), 'Invalid branch', 409);
-    const remote = await api('/git/ref/heads/' + components.map(encodeURIComponent).join('/'));
-    const object = remote.object as { sha?: string; type?: string } | undefined;
-    requireCode(sha && remote.ref === 'refs/heads/' + branch && object?.type === 'commit' && object.sha === sha,
+    requireCode(sha && await this.branchHead(api, branch) === sha,
       'Remote changed. Review the current base and head.', 409);
   }
 

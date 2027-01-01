@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { requireCode, type Task } from '../../domain/Session.js';
@@ -10,21 +10,29 @@ function remote(root: string, auth: string, args: string[]) {
   return command('git', [...options, ...args], root, '', undefined, undefined, { githubAuth: auth });
 }
 
-type LocalExport = { baseBranch: string; pack: string };
+type LocalExport = { baseBranch: string; pack: AsyncIterable<Buffer> };
+
+async function installPack(root: string) {
+  // Never expose a partially received pack to Git. Verify the complete file
+  // against the downloaded base before installing it in this disposable repo.
+  const hash = (await command('git', ['index-pack', '--strict', 'incoming.pack'], root, '', undefined,
+    undefined, { githubSync: 'pack' })).toString().trim();
+  requireCode(/^[0-9a-f]{40}$/.test(hash), 'Invalid local export.', 409);
+  const prefix = join(root, 'objects', 'pack', 'pack-' + hash);
+  await rename(join(root, 'incoming.pack'), prefix + '.pack');
+  await rename(join(root, 'incoming.idx'), prefix + '.idx');
+}
 
 async function importReview(root: string, task: Task, local: LocalExport, url: string, auth: string) {
-  const git = async (args: string[], data?: Buffer) =>
-    (await command('git', args, root, data)).toString().trim();
+  const git = async (args: string[]) => (await command('git', args, root)).toString().trim();
   const head = task.commitSha!;
   const base = task.base!;
-  const bytes = Buffer.from(local.pack, 'base64');
-  requireCode(bytes.length && bytes.length <= 4 * 1024 * 1024, 'Review export exceeds the limit', 413);
-  await git(['init', '--bare', '-q']);
+  await git(['init', '--bare', '--template=', '-q']);
   // Only this new bare repository sees the server's GitHub credential.
   await remote(root, auth, ['fetch', '--depth=1', '--no-tags', '--no-recurse-submodules', '--', url,
     'refs/heads/' + local.baseBranch]);
   requireCode(await git(['rev-parse', 'FETCH_HEAD']) === base, 'The GitHub base changed', 409);
-  await git(['index-pack', '--stdin', '--strict', '--max-input-size=4194304'], bytes);
+  await installPack(root);
   requireCode(await git(['rev-parse', head + '^{tree}']) === task.commitRevision, 'Unexpected commit tree', 409);
   await requireLinearHistory(root, head, base);
 }
@@ -55,6 +63,9 @@ export async function pushGithub(task: Task, publisher: GithubPublication, sourc
   const lease = '--force-with-lease=' + ref + ':' + (task.pushed ?? '');
   const root = typeof source === 'string' ? source : await mkdtemp(join(tmpdir(), 'gaia-code-publication-'));
   try {
+    if (typeof source !== 'string') {
+      await writeFile(join(root, 'incoming.pack'), source.pack, { flag: 'wx', mode: 0o600 });
+    }
     await publisher.push(
       (url, auth) => remote(root, auth, ['push', '--porcelain', lease, '--', url, task.commitSha + ':' + ref]),
       confirm,
