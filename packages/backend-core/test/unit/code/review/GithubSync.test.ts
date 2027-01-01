@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { GitScratch } from '../../../../src/modules/code/infrastructure/repository/GitScratch.js';
 import { CodeError } from '../../../../src/modules/code/domain/Session.js';
 import { GithubRepositoryReader } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
 import { withGithubSyncSource } from '../../../../src/modules/code/infrastructure/repository/GithubSync.js';
@@ -26,6 +28,26 @@ describe('Read-only GitHub sync source', function () {
     directory = '';
   });
   afterEach(() => rmSync(session.dir, { recursive: true, force: true, maxRetries: 3 }));
+
+  it('reclaims marked scratch from exited processes while preserving live and unrelated files', async () => {
+    const live = await new GitScratch(session.dir).create();
+    const root = dirname(live);
+    const gone = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+    assert.equal(gone.status, 0);
+    const stale = join(root, 'transfer-' + gone.pid + '-abcDEF');
+    const unrelated = join(root, 'transfer-' + gone.pid + '-123456');
+    for (const dir of [stale, unrelated]) {
+      mkdirSync(dir, { mode: 0o700 });
+      writeFileSync(join(dir, 'objects.pack'), 'test');
+    }
+    const marker = '.gaia-temporary-git';
+    writeFileSync(join(stale, marker), basename(stale));
+    writeFileSync(join(unrelated, marker), basename(live));
+    const next = await new GitScratch(session.dir).create();
+    assert.ok(!existsSync(stale));
+    assert.ok(existsSync(join(unrelated, 'objects.pack')));
+    for (const existing of [live, next]) assert.equal(readFileSync(join(existing, marker), 'utf8'), basename(existing));
+  });
 
   const git = async (cwd: string, ...args: string[]) => (await command('git', args, cwd)).toString().trim();
   const localFetch: typeof command = async (program, args, cwd, input, signal, index, options) => {

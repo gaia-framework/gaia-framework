@@ -1,6 +1,6 @@
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { gitScratch } from './GitScratch.js';
 import { requireCode, type Task } from '../../domain/Session.js';
 import type { GithubPublication } from './GithubPublication.js';
 import { command } from './RepositoryCommand.js';
@@ -62,7 +62,7 @@ export async function pushGithub(task: Task, publisher: GithubPublication, sourc
   if (typeof source === 'string') await requireLinearHistory(source, task.commitSha, task.base, signal);
   const ref = 'refs/heads/' + task.branch;
   const lease = '--force-with-lease=' + ref + ':' + (task.pushed ?? '');
-  const root = typeof source === 'string' ? source : await mkdtemp(join(tmpdir(), 'gaia-code-publication-'));
+  const root = typeof source === 'string' ? source : await gitScratch.create();
   try {
     if (typeof source !== 'string') {
       await source.receive(join(root, 'incoming.pack'));

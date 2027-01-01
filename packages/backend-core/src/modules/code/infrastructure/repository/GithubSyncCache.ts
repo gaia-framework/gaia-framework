@@ -1,7 +1,6 @@
 import { rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { gitScratch } from './GitScratch.js';
 import { command } from './RepositoryCommand.js';
 
 type Entry = { directory: string; kib: number; timer: NodeJS.Timeout };
@@ -60,7 +59,7 @@ export class GithubSyncCache {
 
   async use<T>(key: string | undefined, transfer: (directory: string, reused: boolean) => Promise<T>) {
     const previous = key && this.take(key);
-    const directory = previous || await mkdtemp(join(tmpdir(), 'gaia-github-sync-'));
+    const directory = previous || await gitScratch.create();
     let retained = false;
     try {
       const result = await transfer(directory, !!previous);
