@@ -88,7 +88,8 @@ export class GithubPacks {
     }
   }
 
-  async receive(checkout: Checkout, request: Download, endpoint: GitEndpoint, verify: () => Promise<void>, signal?: AbortSignal) {
+  async receive(checkout: Checkout, request: Download, endpoint: GitEndpoint,
+    verify: (stage: 'before-download' | 'before-import') => Promise<void>, signal?: AbortSignal) {
     requireGithubTip(checkout, request);
     guard(validGitManifest(request));
     const { task, grant } = checkout;
@@ -97,14 +98,14 @@ export class GithubPacks {
       checkout.root, checkout.branch, task.id, task.owner, task.accessMode, task.base, task.review,
       task.commitSha, source, size, digest]);
     const stream = new GitStream(endpoint, id, signal);
-    await verify();
+    await verify('before-download');
     const part = await this.resume(scope);
     let retained = false;
     try {
       await stream.copy(part.file, { size, digest }, checkout.ensure, part);
       const result = await gitManifest(part.file, signal);
       guard(result.digest === digest && result.size === size);
-      await verify();
+      await verify('before-import');
       guard(!await hasGithubTip(checkout, source));
       await checkout.ensure();
       const input = part.file.createReadStream({ start: 0, autoClose: false });

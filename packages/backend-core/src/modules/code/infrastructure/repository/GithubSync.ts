@@ -3,12 +3,14 @@ import { lstat, mkdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { CodeError, requireCode } from '../../domain/Session.js';
 import { command } from './RepositoryCommand.js';
+import { githubPackDownload } from './GithubPackDownload.js';
 import { GithubSyncCache } from './GithubSyncCache.js';
 
 /** The pack path is valid only for the duration of the source callback. */
 export type GithubSyncSource = Readonly<{ directory: string; pack: (base: string) => Promise<string> }>;
 type Download = Readonly<{
   repository: string; branch: string; expectedHead: string; authorization: string;
+  range?: { base: string; request: typeof fetch; confirm: () => Promise<string> };
   managed?: { directory: string; base: string };
   local?: { owner: string; grant: string; revision: string; repositoryId?: string };
 }>;
@@ -67,7 +69,7 @@ async function download(directory: string, source: Download, reused: boolean, ru
   const refspec = (reused ? '+' : '') + ref + ':' + ref;
   const githubAuth = 'Basic ' + Buffer.from('x-access-token:' + authorization).toString('base64');
   await run('git', [...options, '-c', 'credential.helper=', '-c', 'http.followRedirects=false',
-    '-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true',
+    '-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true', '-c', 'fetch.unpackLimit=1',
     'fetch', ...negotiation, '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--no-auto-maintenance', '--',
     'https://github.com/' + repository + '.git', refspec],
     directory, '', signal, undefined, { githubAuth, githubSync: 'download' }).catch(() => {
@@ -78,6 +80,19 @@ async function download(directory: string, source: Download, reused: boolean, ru
   if (tip.toString().trim() !== expectedHead) throw new GithubSyncError('source-changed');
 }
 
+async function incremental(directory: string, source: Download, range: NonNullable<Download['range']>,
+  reused: boolean, signal?: AbortSignal) {
+  const path = await githubPackDownload(directory, { ...source, ...range }, reused, signal)
+    .catch(() => {
+      signal?.throwIfAborted();
+      throw new GithubSyncError('download-failed');
+    });
+  signal?.throwIfAborted();
+  if (await range.confirm() !== source.expectedHead) throw new GithubSyncError('source-changed');
+  signal?.throwIfAborted();
+  return path;
+}
+
 /** Only this temporary bare source sees the credential. Never persist a remote or accept a caller-supplied refspec. */
 export async function withGithubSyncSource<T>(
   source: Download,
@@ -86,36 +101,54 @@ export async function withGithubSyncSource<T>(
   run: typeof command = command,
   cache = sources,
 ) {
-  const { repository, branch, expectedHead, local } = source;
-  requireCode(validGithubDestination(repository) && validTaskBranch(branch, '') && commit.test(expectedHead),
-    'Invalid GitHub source.', 409);
+  const { expectedHead, range } = source;
+  const key = cacheKey(source);
   signal?.throwIfAborted();
-  const key = local && !source.managed ? JSON.stringify([local, repository, branch]) : undefined;
   const outcome = await cache.use<{ result: T } | { interrupted: CodeError }>(key, async (directory, reused) => {
-    await download(directory, source, reused, run, signal);
+    const delta = range ? await incremental(directory, source, range, reused, signal) : undefined;
+    if (!delta) await download(directory, source, reused, run, signal);
     signal?.throwIfAborted();
-    const output = join(directory, 'outgoing');
-    await mkdir(output);
-    let packed = false;
-    const pack = async (base: string) => {
-      packed = false;
-      const path = await packRange(directory, expectedHead, base, signal);
-      packed = true;
-      return path;
-    };
-    try {
-      return { result: await callback({ directory, pack }) };
-    } catch (error) {
-      // A lost connection (503) or exhausted agent retries (409) do not
-      // invalidate verified Git history. Preserve the error for the caller
-      // while allowing only the cleaned bare source back into the cache.
-      if (key && packed && !signal?.aborted && error instanceof CodeError &&
-          (error.status === 503 || error.status === 409)) return { interrupted: error };
-      throw error;
-    } finally {
-      await rm(output, { recursive: true, force: true, maxRetries: 3 });
-    }
-  });
+    return useDownloaded({ directory, delta, range, expectedHead }, callback, signal);
+  }, range !== undefined);
   if ('interrupted' in outcome) throw outcome.interrupted;
   return outcome.result;
+}
+
+function cacheKey(source: Download) {
+  const { repository, branch, expectedHead, local, range } = source;
+  requireCode(validGithubDestination(repository) && validTaskBranch(branch, '') && commit.test(expectedHead),
+    'Invalid GitHub source.', 409);
+  requireCode(!range || (local && !source.managed && commit.test(range.base) && range.base !== expectedHead),
+    'Invalid task base.', 409);
+  return local && !source.managed
+    ? JSON.stringify([local, repository, branch, range && [range.base, expectedHead]])
+    : undefined;
+}
+
+async function useDownloaded<T>(
+  { directory, delta, range, expectedHead }: { directory: string; delta?: string; range?: Download['range']; expectedHead: string },
+  callback: (source: GithubSyncSource) => Promise<T>, signal?: AbortSignal,
+) {
+  const output = join(directory, 'outgoing');
+  if (!delta) await mkdir(output);
+  let packed = false;
+  const pack = async (base: string) => {
+    packed = false;
+    requireCode(!range || range.base === base, 'Invalid task base.', 409);
+    const path = delta ?? await packRange(directory, expectedHead, base, signal);
+    packed = true;
+    return path;
+  };
+  try {
+    return { result: await callback({ directory, pack }) };
+  } catch (error) {
+    // A lost connection (503) or exhausted agent retries (409) do not
+    // invalidate verified Git history. Preserve the error for the caller
+    // while allowing only the cleaned bare source back into the cache.
+    if (packed && !signal?.aborted && error instanceof CodeError &&
+        (error.status === 503 || error.status === 409)) return { interrupted: error };
+    throw error;
+  } finally {
+    if (!delta) await rm(output, { recursive: true, force: true, maxRetries: 3 });
+  }
 }

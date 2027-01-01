@@ -140,9 +140,12 @@ async function plan(
 
 export async function requireClean(checkout: Checkout, head: string, revision: string) {
   const { root } = checkout;
-  guard(oid(await git(root, ['rev-parse', 'HEAD'])) === head);
-  guard(oid(await git(root, ['rev-parse', 'HEAD^{tree}'])) === revision);
-  guard(oid(await git(root, ['write-tree'])) === revision);
+  const [live, index] = await Promise.all([
+    git(root, ['--no-replace-objects', 'rev-parse', 'HEAD', 'HEAD^{tree}']),
+    git(root, ['write-tree']),
+  ]);
+  const [commit, tree] = live.trim().split(/\r?\n/);
+  guard(oid(commit) === head && oid(tree) === revision && oid(index) === revision);
   guard(!(await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])));
 }
 
@@ -228,8 +231,11 @@ async function apply(
   checkout: Checkout, head: string, revision: string, source: string, next: string, sourceRef?: string,
 ) {
   const { root } = checkout;
-  const tree = oid(await git(root, ['rev-parse', next + '^{tree}']));
-  const files = await git(root, ['ls-tree', '-rz', next]);
+  const [revisionId, files] = await Promise.all([
+    git(root, ['rev-parse', next + '^{tree}']),
+    git(root, ['ls-tree', '-rz', next]),
+  ]);
+  const tree = oid(revisionId);
   guard(!files.split('\0').some(line => line && !/^100(644|755) blob /.test(line)));
   await checkout.attach(false);
   guard((await checkout.tree()) === revision);
@@ -280,7 +286,11 @@ export async function syncGithub(
   guard(request.operation !== 'merge');
   const { source } = request;
   const selected = await prepare(checkout, request, head, revision, allowed, source);
-  if (!await hasGithubTip(checkout, source)) return { status: 'needs-pack' };
+  // requireClean already resolved the current HEAD and its tree.
+  if (source === head && source === checkout.task.base) {
+    return { status: 'current', base: source, head, source, revision, conflicts: [] };
+  }
+  if (!await hasGithubTip(checkout, source)) return { status: 'needs-pack', revision };
   return syncFrom(checkout, request, { head, revision, source }, allowed, selected);
 }
 
@@ -311,8 +321,10 @@ async function syncFrom(
   // Do not allow repository-defined external merge drivers, nor a rewritten base.
   const config = await git(root, ['config', '--local', '--no-includes', '--name-only', '--list']);
   guard(!config.split('\n').some(name => /^merge\..*\.driver$/i.test(name)));
-  if (oid(await git(root, ['merge-base', base, source])) !== base) return result('diverged');
-  const common = oid(await git(root, ['merge-base', head, source]));
+  // hasGithubTip already verified ancestry for an immutable GitHub source.
+  // A task without local commits needs no additional merge-base traversal.
+  if (sourceRef && oid(await git(root, ['merge-base', base, source])) !== base) return result('diverged');
+  const common = head === base ? base : oid(await git(root, ['merge-base', head, source]));
   if (common === source) return result('current');
   if (request.operation === 'pull' && common !== head) return result('diverged');
 

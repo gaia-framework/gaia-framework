@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -126,7 +126,7 @@ test('signed GitHub pull retries just the interrupted range and advances only th
   await writeFile(join(f.repository, 'day.txt'), 'Host edit\n');
   assert.equal((await send('sync', f.request)).accepted, false);
   assert.equal((await send('syncGithub', f.request, { ...f.task, accessMode: 'read' })).accepted, false);
-  assert.deepEqual((await send('syncGithub', f.request)).result, { status: 'needs-pack' });
+  assert.deepEqual((await send('syncGithub', f.request)).result, { status: 'needs-pack', revision: f.task.review });
   const reply = await send('syncGithubStream', f.pack);
   assert.deepEqual(reply.result, { size: f.bytes.length, digest: gitDigest(f.bytes) });
   assert.equal(f.ranges.length, Math.ceil(f.bytes.length / gitRangeBytes) + 1);
@@ -139,6 +139,63 @@ test('signed GitHub pull retries just the interrupted range and advances only th
   assert.deepEqual(await readFile(join(f.folder, 'from-github.txt')), await readFile(join(f.remote, 'from-github.txt')));
   assert.equal((await git(f.repository, ['rev-parse', 'main'])).trim(), f.base);
   assert.equal(await readFile(join(f.repository, 'day.txt'), 'utf8'), 'Host edit\n');
+});
+
+test('only an initial signed GitHub sync can discover a clean checkout revision', async t => {
+  const { f, send } = await signedGithub(t);
+  const first = { ...f.task, review: undefined };
+  assert.deepEqual((await send('syncGithub', f.request, first)).result,
+    { status: 'needs-pack', revision: f.task.review });
+  assert.equal((await send('syncGithubStream', f.pack, first)).accepted, false);
+  assert.equal((await send('sync', { operation: 'pull' }, first)).accepted, false);
+  assert.equal((await send('syncGithub', f.request, { ...first, commitSha: f.base })).accepted, false);
+  assert.equal((await send('syncGithub', f.request, { ...first, review: f.base })).accepted, false);
+  assert.equal(f.ranges.length, 0);
+  const current = { ...f.request, expectedBase: f.base, source: f.base };
+  assert.deepEqual((await send('syncGithub', current, first)).result,
+    { status: 'current', base: f.base, head: f.base, source: f.base, revision: f.task.review, conflicts: [] });
+
+  // Even an index flag and unchanged timestamps cannot hide a dirty worktree.
+  const day = join(f.folder, 'day.txt');
+  const original = await stat(day);
+  await git(f.folder, ['update-index', '--assume-unchanged', 'day.txt']);
+  await writeFile(day, 'Friday\n');
+  await utimes(day, original.atime, original.mtime);
+  assert.equal((await send('syncGithub', f.request, first)).accepted, false);
+  assert.equal((await send('syncGithub', current, first)).accepted, false);
+  assert.equal((await send('syncGithubStream', f.pack)).accepted, false);
+  assert.ok(f.ranges.length > 0, 'Download must be staged before the final hash check');
+  await assert.rejects(git(f.folder, ['cat-file', '-e', f.tip.source]));
+  assert.equal(await readFile(day, 'utf8'), 'Friday\n');
+});
+
+test('snapshot verifies the attached branch, rejects hard links and distinguishes untracked names from index rows', async t => {
+  const f = await fixture(t);
+  const name = 'H 100644 ' + f.base + ' 0';
+  await writeFile(join(f.folder, name), 'Untracked\n');
+  await f.review();
+  assert.equal(await git(f.folder, ['show', f.task.review + ':' + name]), 'Untracked\n');
+  assert.equal(await git(f.folder, ['ls-files', '--', name]), '');
+  await link(join(f.folder, 'day.txt'), join(f.root, 'other.txt'));
+  await assert.rejects(f.review(), /Code access denied/);
+  await rm(join(f.root, 'other.txt'));
+  await git(f.folder, ['checkout', '--detach', f.base]);
+  await assert.rejects(f.review(), /Code access denied/);
+});
+
+test('pull and snapshot accept tracked paths longer than the Windows legacy limit under the task UUID', async t => {
+  const f = await fixture(t);
+  const directory = 'feature/'.repeat(32);
+  const name = directory + 'calendar.txt';
+  await mkdir(join(f.repository, directory), { recursive: true });
+  const source = await commit(f.repository, name, 'Calendar\n');
+  await f.review();
+  const applied = await f.sync({ operation: 'pull', apply: true, expectedBase: source });
+  assert.equal(applied.status, 'applied');
+  f.task.base = source;
+  await f.review();
+  assert.equal(f.task.review, applied.revision);
+  assert.equal(await readFile(join(f.folder, name), 'utf8'), 'Calendar\n');
 });
 
 test('cancelling a partial strict import releases the input and checkout', async t => {
@@ -222,7 +279,7 @@ test('GitHub rebase uses a granted alternate starting branch and rejects a stale
   await f.review();
   const request = { ...f.request, branch: 'develop', operation: 'rebase' };
   await assert.rejects(checkout.dispatch('syncGithub', [f.request]));
-  assert.deepEqual(await checkout.dispatch('syncGithub', [request]), { status: 'needs-pack' });
+  assert.deepEqual(await checkout.dispatch('syncGithub', [request]), { status: 'needs-pack', revision: f.task.review });
   await checkout.dispatch('syncGithubStream', [{ ...f.pack, branch: 'develop' }]);
   const result = await checkout.dispatch('syncGithub', [request]) as Reply;
   assert.equal(result.status, 'applied');

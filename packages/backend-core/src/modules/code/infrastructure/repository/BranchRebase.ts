@@ -105,14 +105,15 @@ function mergeStages(records: string[]) {
 }
 
 type ReplayMode = 'rebase' | 'merge' | 'pull' | 'fetch';
+export type ReplayTask = Omit<Task, 'review'> & { review?: { revision: string } };
 
 async function replayCommits(head: string, base: string, mode: ReplayMode, value: (...args: string[]) => Promise<string>) {
   if (head === base) return [];
   if (mode === 'merge') return [head];
-  return (await value('rev-list', '--reverse', base + '..' + head)).split('\n');
+  return (await value('rev-list', '--reverse', '--max-count=257', base + '..' + head)).split('\n');
 }
 
-function checkedBranch(grant: Grant, task: Task) {
+function checkedBranch(grant: Grant, task: ReplayTask) {
   const { commitSha: head, base, review, branch } = task;
   requireCode(
     grant.source &&
@@ -136,7 +137,7 @@ function checkedBranch(grant: Grant, task: Task) {
 export async function replayBranch(
   root: string,
   grant: Grant,
-  task: Task,
+  task: ReplayTask,
   input?: Input,
   confirm?: () => Promise<void>,
   mode: ReplayMode = 'rebase',
@@ -159,11 +160,16 @@ export async function replayBranch(
   // Its branch is rechecked by confirm immediately before the ref update.
   const target = githubHead ?? await sourceTip(git, grant);
   validatePreview(input, target, head, base, task.version, review.revision);
-  requireCode(
-    (await value('rev-parse', ref)) === head && (await value('write-tree')) === review.revision,
-    'Checkout changed',
-    409,
-  );
+  // A preview may have already fetched this exact tip. Probe the task ref
+  // and target together without invoking the source's upload-pack again.
+  const [objects, revision] = await Promise.all([
+    git(['cat-file', '--batch-check'], root, ref + '\n' + target + '\n'),
+    value('write-tree'),
+  ]);
+  const [current, fetched] = objects.toString().split('\n');
+  requireCode(current.startsWith(head + ' commit ') && revision === review.revision, 'Checkout changed', 409);
+  const available = fetched.startsWith(target + ' commit ');
+  requireCode(!githubHead || available, 'Missing GitHub commit', 409);
 
   const choices = decisions(input);
   const commits = await replayCommits(head, base, mode, value);
@@ -173,7 +179,7 @@ export async function replayBranch(
     return { ...plan, ready: true, conflicts: [] };
   }
 
-  if (!githubHead) await git([
+  if (!available) await git([
     'fetch',
     '--no-tags',
     '--no-write-fetch-head',
@@ -182,11 +188,14 @@ export async function replayBranch(
     origin,
     target,
   ]);
-  if (mode === 'fetch') return { ...plan, ready: true, conflicts: [] };
+  if (mode === 'fetch' && !githubHead) return { ...plan, ready: true, conflicts: [] };
   const common = await value('merge-base', base, target).catch(() => '');
   if (githubHead && common !== base) throw new GithubSyncError('history-diverged');
   requireCode(common === base, 'The base history was rewritten', 409);
   requireCode(mode !== 'pull' || !commits.length, 'Cannot fast-forward. Preview merge or rebase instead.', 409);
+  if (mode === 'fetch' || (!commits.length && !confirm && !choices.size)) {
+    return { ...plan, ready: true, conflicts: [] };
+  }
   const temp = await mkdtemp(join(tmpdir(), 'gaia-replay-'));
   const index = join(temp, 'index');
   let parent = target,

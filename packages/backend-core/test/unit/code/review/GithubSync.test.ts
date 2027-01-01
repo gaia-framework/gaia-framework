@@ -191,6 +191,85 @@ describe('Read-only GitHub sync source', function () {
     assert.ok(!existsSync(directory));
   });
 
+  it('relays an authenticated v2 delta, rechecks the branch and reuses exact bytes on a retry', async () => {
+    const { dir, row } = session;
+    await initialize();
+    writeFileSync(join(dir, '.gitattributes'), '*.bin -text\n');
+    await git(dir, 'add', '.gitattributes');
+    const base = await commit(randomBytes(256 * 1024));
+    const agent = join(dir, 'agent.git');
+    await git(dir, 'clone', '--bare', '--no-local', '--', dir, agent);
+    const expectedHead = await commit('new content');
+    const local = { owner: row.owner, grant: 'demo', revision: '5' };
+    const cache = new GithubSyncCache();
+    let live = expectedHead;
+    let requests = 0;
+    const request: typeof fetch = async (url, init) => {
+      requests++;
+      assert.equal(url, 'https://github.com/example/calendar.git/git-upload-pack');
+      assert.equal(init?.method, 'POST');
+      assert.equal(init?.redirect, 'error');
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('Git-Protocol'), 'version=2');
+      assert.equal(headers.get('Authorization'), 'Basic ' + Buffer.from('x-access-token:' + authorization).toString('base64'));
+      const input = String(init?.body);
+      assert.ok(input.includes('have ' + base + '\n') && input.includes('want ' + expectedHead + '\n'));
+      assert.ok(!input.includes('thin-pack') && !input.includes(authorization));
+      const reply = spawnSync('git', ['upload-pack', '--stateless-rpc', '.'], {
+        input, cwd: dir, env: { ...process.env, GIT_PROTOCOL: 'version=2' },
+      });
+      assert.equal(reply.status, 0, reply.stderr.toString());
+      // Exercise header and data boundaries split across separate reads.
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const byte of reply.stdout) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      });
+      return new Response(stream, { headers: { 'content-type': 'application/x-git-upload-pack-result' } });
+    };
+    const range = { base, request, confirm: async () => live };
+    const download = { ...source, local, expectedHead, range };
+    const noClone = async () => assert.fail('Unexpected full fetch');
+    let bytes: Buffer;
+    await assert.rejects(withGithubSyncSource(download, async sync => {
+      directory = sync.directory;
+      bytes = readFileSync(await sync.pack(base));
+      assert.ok(bytes.length < 2048);
+      assert.equal(bytes.readUInt32BE(8), 3);
+      await assert.rejects(git(directory, 'cat-file', '-t', base));
+      throw new CodeError(503, 'Disconnected');
+    }, undefined, noClone, cache), /Disconnected/);
+    await withGithubSyncSource(download, async sync => {
+      assert.equal(directory, sync.directory);
+      const pack = readFileSync(await sync.pack(base));
+      assert.deepEqual(pack, bytes);
+      await command('git', ['index-pack', '--stdin', '--strict'], agent, pack);
+      assert.equal(await git(agent, 'show', expectedHead + ':data'), 'new content');
+      await assert.rejects(sync.pack('b'.repeat(40)), /Invalid task base/);
+    }, undefined, noClone, cache);
+    live = base;
+    await assert.rejects(withGithubSyncSource(download, noClone, undefined, noClone, cache), { kind: 'source-changed' });
+    assert.equal(requests, 1);
+    assert.ok(!existsSync(directory));
+  });
+
+  it('rejects corrupt or incomplete upload-pack responses before dispatching a stream', async () => {
+    const base = 'a'.repeat(40);
+    const expectedHead = 'b'.repeat(40);
+    const local = { owner: 'alice', grant: 'demo', revision: '1' };
+    const unexpected = async () => assert.fail('Unexpected callback');
+    for (const body of ['zzzz', '0001', '0008oops', '000dpackfile\n0006\x03!', '000dpackfile\n0006\x01',
+      '000dpackfile\n0005\x020000x', '000dpackfile\n0009\x01PACK0000']) {
+      const request: typeof fetch = async () => new Response(body, {
+        headers: { 'Content-Type': 'application/x-git-upload-pack-result' },
+      });
+      const range = { base, request, confirm: unexpected };
+      await assert.rejects(withGithubSyncSource({ ...source, local, expectedHead, range }, unexpected,
+        undefined, unexpected), { kind: 'download-failed' });
+    }
+  });
+
   it('regenerates identical bytes from a repacked cache when resuming a GitHub transfer', async () => {
     const base = await initialize();
     const contents = 'calendar'.repeat(32768);
@@ -268,6 +347,44 @@ describe('Read-only GitHub sync source', function () {
       throw new Error(authorization);
     }), { status: 502, kind: 'download-failed', message: /^GitHub download failed[^:]*\.$/ });
     assert.equal(existsSync(directory), false);
+  });
+
+  it('negotiates only a verified forward range and stops on mismatched comparison metadata', async () => {
+    const { row } = session;
+    const base = 'a'.repeat(40);
+    const head = 'b'.repeat(40);
+    row.base = base;
+    const grant = {
+      id: 'demo', name: 'Calendar', branch, users: [row.owner], test: 'true',
+      github: { repository, account: true, paired: true },
+      local: { deviceId: 'pc', handle: 'example', label: 'Computer', revision: '1' },
+    };
+    const replies = [
+      { base_commit: { sha: head }, merge_base_commit: { sha: base }, status: 'ahead' },
+      { base_commit: { sha: base }, merge_base_commit: { sha: head }, status: 'diverged' },
+      { base_commit: { sha: base }, merge_base_commit: { sha: base }, status: 'ahead' },
+    ];
+    let transfers = 0;
+    const request: typeof fetch = async (url, init) => {
+      if (init?.method === 'POST') {
+        transfers++;
+        assert.equal(url, 'https://github.com/' + repository + '.git/git-upload-pack');
+        return new Response(null, { status: 403 });
+      }
+      const endpoint = 'https://api.github.com/repos/' + repository;
+      if (url === endpoint) return Response.json({ id: 21, full_name: repository, archived: false, disabled: false });
+      assert.equal(url, endpoint + '/compare/' + base + '...' + head + '?per_page=1&page=2');
+      return Response.json(replies.shift());
+    };
+    const reader = new GithubRepositoryReader(grant, row, request, {
+      resolve: async () => ({ token: authorization, strategy: 'oauth' as const }),
+    });
+    const sync = () => reader.withSyncSource(head, async () => assert.fail('Unexpected callback'));
+    await assert.rejects(sync(), { kind: 'history-diverged' });
+    await assert.rejects(sync(), { kind: 'history-diverged' });
+    assert.equal(transfers, 0);
+    await assert.rejects(sync(), { kind: 'download-failed' });
+    assert.equal(transfers, 1);
   });
 
   it('only requests contents read access and refuses a changed GitHub installation repository', async () => {

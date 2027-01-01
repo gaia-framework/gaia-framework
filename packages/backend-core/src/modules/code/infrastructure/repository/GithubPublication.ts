@@ -5,7 +5,7 @@ import { requireCode, type Grant, type Task } from '../../domain/Session.js';
 import { executeOperation, operationPermissions, parseOperation } from './GithubOperations.js';
 import { taskBranch } from './TaskBranch.js';
 import { GithubPullRequest, type GitHubApi } from './GithubPullRequest.js';
-import { withGithubSyncSource, type GithubSyncSource } from './GithubSync.js';
+import { GithubSyncError, withGithubSyncSource, type GithubSyncSource } from './GithubSync.js';
 
 type Permissions = Readonly<Record<string, 'read' | 'write'>>;
 
@@ -163,6 +163,22 @@ export class GithubRepositoryReader {
     return head;
   }
 
+  private async forwardRange(api: GitHubApi, head: string) {
+    const base = this.task.base;
+    if (!base || base === head || ![base, head].every(id => /^[a-f0-9]{40}$/.test(id))) return;
+    // Page two omits the file patches. Only ask for the common ancestor,
+    // even when the update spans thousands of commits. For repositories
+    // GitHub cannot compare, use the native Git ancestry check instead.
+    const info = await api('/compare/' + base + '...' + head + '?per_page=1&page=2').catch(() => undefined);
+    if (!info) return;
+    const common = info.merge_base_commit as { sha?: string } | undefined;
+    const original = info.base_commit as { sha?: string } | undefined;
+    if (original?.sha !== base || common?.sha !== base || info.status !== 'ahead') {
+      throw new GithubSyncError('history-diverged');
+    }
+    return { base, request: this.request, confirm: () => this.branchHead(api, this.grant.branch) };
+  }
+
   async withSyncSource<T>(
     expectedHead: string,
     callback: (source: GithubSyncSource) => Promise<T>,
@@ -171,11 +187,12 @@ export class GithubRepositoryReader {
   ) {
     signal?.throwIfAborted();
     const branch = this.grant.branch;
-    const { authorization, repositoryId } = await this.access({ contents: 'read' });
+    const { api, authorization, repositoryId } = await this.access({ contents: 'read' });
     const local = this.grant.local && {
       owner: this.task.owner, grant: this.grant.id, revision: this.grant.local.revision, repositoryId,
     };
-    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization, managed, local },
+    const range = local && !managed ? await this.forwardRange(api, expectedHead) : undefined;
+    return withGithubSyncSource({ repository: this.repository, branch, expectedHead, authorization, managed, local, range },
       callback, signal);
   }
 

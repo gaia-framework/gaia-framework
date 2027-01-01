@@ -10,3 +10,5 @@ Use the shared range protocol for resumable downloads and reviewed uploads. Allo
 Keep the selected file content when resolving a rename conflict during a Local Agent merge or rebase. Stop if multiple commits conflict on the same path or if incoming files would overwrite ignored files in the task worktree.
 
 Deliver large file reads and review results in smaller messages to avoid false disconnects. Report missing files in an authorized checkout so GAIA can correct a filename and continue the task.
+
+Reduce redundant Git commands and file scans on large Local Agent checkouts while checking actual file contents before applying updates. Support long Windows task paths.

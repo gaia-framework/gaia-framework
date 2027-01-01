@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { GithubRepositoryReader } from '../../../../src/modules/code/infrastructure/repository/GithubPublication.js';
+import { withGithubSyncSource } from '../../../../src/modules/code/infrastructure/repository/GithubSync.js';
+import { command } from '../../../../src/modules/code/infrastructure/repository/RepositoryCommand.js';
 import { managedSync } from '../fixtures/ManagedSync.js';
 
 describe('Comparing the approved git_sync source with GitHub', function () {
@@ -34,10 +38,10 @@ describe('Comparing the approved git_sync source with GitHub', function () {
     return fixture.tool('git_sync', content) as Promise<Record<string, unknown>>;
   }
 
-  function remoteUpdate() {
+  function remoteUpdate(rewritten = false) {
     const { upstream, advance } = fixture;
     const directory = upstream('rev-parse', '--show-toplevel');
-    upstream('switch', '-q', '-c', 'remote-only');
+    upstream('switch', '-q', rewritten ? '--orphan' : '-c', 'remote-only');
     const head = advance('schedule.txt', 'Holiday hours\n');
     upstream('switch', '-q', 'main');
     let downloads = 0;
@@ -55,6 +59,66 @@ describe('Comparing the approved git_sync source with GitHub', function () {
     };
     return { head, downloads: () => downloads };
   }
+
+  it('installs just the new reachable objects and leaves no persistent dependency on the GitHub source', async () => {
+    await start();
+    const { row, bare, upstream, advance } = fixture;
+    const root = bare('rev-parse', '--absolute-git-dir');
+    const packs = join(root, 'objects', 'pack');
+    const existing = new Set(readdirSync(packs));
+    const { head } = remoteUpdate();
+    advance('unrelated.txt', 'Must not enter the task.\n');
+    upstream('repack', '-ad');
+    const source = upstream('rev-parse', '--show-toplevel');
+    let scratch = '';
+    GithubRepositoryReader.prototype.withSyncSource = async (expectedHead, use, signal, managed) => {
+      assert.equal(managed?.base, row.base);
+      return withGithubSyncSource({ expectedHead, managed, branch: 'remote-only',
+        repository: 'example/calendar', authorization: 'fixture-only' }, use, signal,
+      async (program, args, directory) => {
+        scratch = directory;
+        return command(program, [...args.slice(0, -2), source, args.at(-1)!], directory);
+      });
+    };
+    const refs = bare('show-ref');
+    const result = await direct('fetch');
+    assert.equal(result.status, 'preview');
+    assert.ok(scratch && !existsSync(scratch));
+    assert.equal(bare('show-ref'), refs);
+    const indexes = readdirSync(packs).filter(name => !existing.has(name) && name.endsWith('.idx'));
+    assert.equal(indexes.length, 1);
+    const objects = bare('verify-pack', '-v', join(packs, indexes[0])).split('\n')
+      .map(line => line.split(' ')[0]).filter(oid => /^[a-f0-9]{40}$/.test(oid));
+    const expected = upstream('rev-list', '--objects', '--no-object-names', head, '^' + row.base);
+    assert.deepEqual(new Set(objects), new Set(expected.split(/\r?\n/)));
+    assert.ok(!existsSync(join(root, 'objects', 'info', 'alternates')));
+    bare('fsck', '--strict', '--no-dangling', head);
+  });
+
+  it('rejects a rewritten GitHub history before importing unrelated objects', async () => {
+    await start();
+    const { bare, row } = fixture;
+    remoteUpdate(true);
+    const objects = bare('count-objects', '-v');
+    assert.equal((await direct('fetch')).status, 'history-diverged');
+    assert.equal(bare('count-objects', '-v'), objects);
+    assert.equal(bare('rev-parse', row.branch), row.base);
+  });
+
+  it('returns current without rebuilding a diff, but still verifies the branch and workspace', async () => {
+    await start();
+    const { row, repo, bare } = fixture;
+    const head = row.base;
+    assert.ok(head);
+    globalThis.fetch = async () => Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha: head } });
+    GithubRepositoryReader.prototype.withSyncSource = async () => assert.fail('Unexpected GitHub download');
+    repo.review = async () => assert.fail('Unexpected diff');
+    assert.equal((await direct('pull')).status, 'current');
+    assert.equal((await compare()).status, 'current');
+    const other = bare('commit-tree', head + '^{tree}', '-p', head, '-m', 'Changed externally');
+    bare('update-ref', 'refs/heads/' + row.branch, other, head);
+    await assert.rejects(direct('pull'), /Checkout changed/);
+  });
 
   for (const operation of ['pull', 'rebase']) {
     it('uses GitHub for a ' + operation + ' without updating the host checkout', async () => {

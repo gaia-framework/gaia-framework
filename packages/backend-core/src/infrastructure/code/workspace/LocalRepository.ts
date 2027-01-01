@@ -107,7 +107,7 @@ export class LocalChannel<T extends Binding = Binding> {
         base: t.base,
         expectedBase: t.expectedBase,
         commitSha: t.commitSha,
-        review: syncReview ?? t.review?.revision,
+        review: op === 'syncGithub' ? syncReview : syncReview ?? t.review?.revision,
         start: t.lastTurn?.start,
         end: t.lastTurn?.end,
         checkpoint,
@@ -195,7 +195,7 @@ export class LocalRepository extends LocalChannel<Task> {
     }
   }
 
-  private async syncGithub(github: GithubSyncTarget, request: Record<string, unknown>, current: string,
+  private async syncGithub(github: GithubSyncTarget, request: Record<string, unknown>, current: string | undefined,
     verify: () => Promise<void>) {
     const { head, reader, signal } = github;
     const grant = this.publication?.grant;
@@ -205,19 +205,24 @@ export class LocalRepository extends LocalChannel<Task> {
     const ref = { repository: githubRepository(grant), branch: grant.branch, source: head };
     // Separate operation names make older agents fail closed. Do not forward
     // user-selected remotes, credentials or Git commands across the bridge.
-    const run = () => this.send<SyncResult>('syncGithub', [{ ...request, ...ref }], signal, undefined, current);
-    let result = await run();
+    const run = (revision?: string) => this.send<SyncResult>('syncGithub', [{ ...request, ...ref }], signal, undefined, revision);
+    let result = await run(current);
     if (result.status === 'needs-pack') {
+      const { revision } = result;
+      requireCode(/^[a-f0-9]{40}$/.test(revision) && (!current || current === revision) && base !== head,
+        'Unexpected checkout revision.', 409);
       await reader.withSyncSource(head, async source => {
         const path = await source.pack(base);
         await verify();
         await this.exchange(path, 'pull', (id, manifest) =>
-          this.send('syncGithubStream', [{ ...ref, id, ...manifest }], signal, undefined, current), signal);
+          this.send('syncGithubStream', [{ ...ref, id, ...manifest }], signal, undefined, revision), signal);
       }, signal);
       await verify();
-      result = await run();
+      result = await run(revision);
     }
-    requireCode(result.source === head, 'Unexpected GitHub synchronization source.', 409);
+    requireCode(result.source === head && /^[a-f0-9]{40}$/.test(result.revision),
+      'Unexpected GitHub synchronization source.', 409);
+    if (result.status !== 'applied') this.observed = result.revision;
     return result;
   }
 
@@ -225,8 +230,10 @@ export class LocalRepository extends LocalChannel<Task> {
     github?: GithubSyncTarget) {
     const task = this.task;
     requireCode(!task.pushed && !task.pullRequest && !task.pendingPublication && !task.staged, 'Use a clean unpublished task.', 409);
-    const current = await this.tree();
-    if (task.commitSha) requireCode(task.commitRevision === current, 'Commit workspace edits first.', 409);
+    // The signed GitHub operation already checks the actual HEAD, index and
+    // working files together. Bind any subsequent stream to that observation.
+    const current = github ? task.commitRevision : await this.tree();
+    if (task.commitSha) requireCode(current && task.commitRevision === current, 'Commit workspace edits first.', 409);
     await verify();
     const request = { operation, expectedBase: input.expectedBase, apply: input.apply === true, resolutions: input.resolutions };
     const result = github

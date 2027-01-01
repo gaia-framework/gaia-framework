@@ -76,6 +76,8 @@ function gitInvocation(cwd: string, args: string[], index?: string) {
       'core.fsmonitor=false',
       '-c',
       'core.symlinks=false',
+      // A long tracked path plus the task UUID can exceed MAX_PATH.
+      ...(process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : []),
       '-c',
       'core.quotePath=false',
       '-c',
@@ -192,13 +194,19 @@ export async function sourceLineEndings(cwd: string) {
   return value === 'true' || value === 'input' ? value : 'false';
 }
 
-export async function verify(root: string) {
-  guard(await canonical(root));
-  guard(relative(root, (await git(root, ['rev-parse', '--show-toplevel'])).trim()) === '');
+export async function verify(root: string, withHead = false) {
+  await canonical(root);
+  // Bind the checkout location and HEAD in one Git invocation. An unborn
+  // source branch is allowed here, but an attached worktree needs a HEAD.
+  const [location, config] = await Promise.all([
+    git(root, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir',
+      ...(withHead ? ['HEAD', '--symbolic-full-name', 'HEAD'] : [])]),
+    git(root, ['config', '--local', '--no-includes', '--name-only', '--list']),
+  ]);
+  const [top, common, head, branch, extra] = location.trimEnd().split(/\r?\n/);
+  guard(common && !extra && relative(root, top) === '');
   // Never run a repository-defined clean/smudge program or include inherited configuration.
-  const names = (await git(root, ['config', '--local', '--no-includes', '--name-only', '--list'])).split(
-    '\n',
-  );
+  const names = config.split('\n');
   guard(
     !names.some((n) =>
       /^(filter\.|include|core\.worktree|extensions\.worktreeconfig|core\.sparsecheckout|core\.sshcommand)/i.test(
@@ -206,6 +214,7 @@ export async function verify(root: string) {
       ),
     ),
   );
+  return { common: await realpath(common), head, branch };
 }
 
 export type Settings = { grants: Record<string, LocalGrant> };

@@ -29,11 +29,11 @@ describe('GitHub sync over the Local Agent command channel', () => {
         const service = {
           async invoke(_owner: string, command: { payload: { body: string } }) {
             assert.ok(Buffer.byteLength(JSON.stringify(command)) < 2000);
-            const { op, args } = JSON.parse(command.payload.body);
-            if (op === 'tree') return { accepted: true, result: base };
+            const { op, args, task } = JSON.parse(command.payload.body);
+            assert.equal(task.review, runs ? base : undefined);
             if (op === 'syncGithub') {
               const status = ++runs === 1 ? 'needs-pack' : 'preview';
-              return { accepted: true, result: { source: head, status } };
+              return { accepted: true, result: { source: head, status, revision: base } };
             }
             assert.equal(op, 'syncGithubStream');
             const [manifest] = args;
