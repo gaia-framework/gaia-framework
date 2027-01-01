@@ -1,9 +1,27 @@
 # GAIA Local Agent on macOS
 
-Local pilot for macOS 14 or newer. The menu app launches the existing Framework
+For macOS 14 or newer. The menu app launches the Framework
 single executable. It is independent of the Assistant and GAIA Code applications.
 The installer contains no scripts that start a service, collect credentials or
 modify login settings.
+
+## Install a stable release
+
+Choose the [Framework release](https://github.com/gaia-framework/gaia-framework/releases)
+that matches the server. Download `gaia-local-agent-vX.Y.Z-macos-arm64.pkg` for
+Apple silicon or `gaia-local-agent-vX.Y.Z-macos-x64.pkg` for Intel. Check the
+published checksum and run the following commands, substituting the downloaded
+filename. Confirm the expected Developer ID Installer and an accepted Gatekeeper
+assessment before opening the package in Installer.
+
+```sh
+pkgutil --check-signature gaia-local-agent-vX.Y.Z-macos-arm64.pkg
+spctl --assess --type install --verbose=2 gaia-local-agent-vX.Y.Z-macos-arm64.pkg
+```
+
+Open **GAIA Local Agent** in Applications to connect the computer. The release
+download has no built-in update feed. To update, disconnect the agent, quit it,
+and install the next signed package. Use only signed releases for distribution.
 
 ## Build and verify without installing
 
@@ -36,6 +54,90 @@ an existing Keychain profile in `GAIA_NOTARY_PROFILE`. This signs the binaries,
 submits the package to Apple, staples the result and checks Gatekeeper. Use
 only in an approved release. The runtime alone receives the JIT entitlement.
 No release credentials are required for local inspection.
+
+## Automated packaging
+
+Run these commands at the Framework root to test the signing guards and build
+an unsigned package after building the native SEA. Use an empty output folder.
+
+```sh
+bash apps/local-agent/installers/macos/test/test-release.sh
+bash scripts/release/local-agent/macos.sh 1.20.0 /tmp/gaia-agent-rehearsal
+```
+
+The rehearsal extracts the package and checks identifiers, version, install
+destination, architecture, ad hoc signatures and the helper's Code capabilities.
+It does not install the app. The signing guards use disposable fixtures.
+
+The **Local Agent installers** workflow builds and rehearses a package on each
+native architecture. The protected `macos-signing` environment uses these two
+variables for either signing method. Both certificates must belong to the same
+developer and team. No Code app provisioning profile is required.
+
+| Variable | Value |
+| --- | --- |
+| `GAIA_TEAM_ID` | Ten-character Apple developer team ID |
+| `GAIA_INSTALLER_IDENTITY` | Full `Developer ID Installer: Name (TEAMID)` certificate name |
+
+### Sign with an existing Mac Keychain
+
+Set the GitHub environment variable `GAIA_MACOS_SIGNING_MODE` to `keychain`.
+Keep the Developer ID Application and Installer identities in the release
+Mac's login Keychain, together with an existing `notarytool` profile. On that
+Mac, set the two identity variables above and set `GAIA_NOTARY_PROFILE` to the
+profile name. No private key or profile needs to be exported.
+
+Use a clean checkout of the exact stable tag on `origin/main`, with Xcode
+selected and GitHub CLI authenticated for release access. Approve the
+`macos-signing` environment. While the signing jobs wait, substitute the tag,
+full commit SHA and **Local Agent installers** workflow run ID below.
+
+```sh
+bash scripts/release/local-agent/keychain-stage.sh sign vX.Y.Z FULL_SHA RUN_ID
+```
+
+For a separate release Mac, set `GAIA_KEYCHAIN_BRIDGE` on the operator's
+workstation to an absolute path to a trusted executable. It receives
+`VERSION ARCH UNSIGNED.pkg SIGNED.pkg` and must return the verified package
+at the output path. Keep the identity and profile settings on the signing Mac.
+
+One Mac can sign both architectures. The script downloads the tested packages
+from that run. It extracts the existing app, signs the helper and app, rebuilds
+only the installer, and submits it to Apple for notarization. It uploads the
+stapled packages to a temporary unpublished draft. The hosted jobs independently
+verify the installer and app identities, team, hardened runtime, entitlements,
+architecture, package metadata, payload, stapled ticket and Gatekeeper result.
+They compare both executables after removing signatures from temporary copies.
+Neither signing nor verification launches the downloaded code.
+
+To exercise the same packaging and comparison locally without credentials, use
+the ad hoc package from the earlier rehearsal. Use `x64` for an Intel package.
+
+```sh
+bash scripts/release/local-agent/keychain.sh rehearse 1.20.0 arm64 \
+  /tmp/gaia-agent-rehearsal/gaia-local-agent-v1.20.0-macos-arm64.pkg
+```
+
+### Sign on GitHub-hosted Macs
+
+For hosted signing, leave `GAIA_MACOS_SIGNING_MODE` unset. The signing job runs
+`macos.sh` with `--release` on a matching stable Framework tag. The build job
+provides the tested executable and its SHA-256 in `GAIA_EXPECTED_SEA_SHA256`.
+Configure the following environment secrets in the same format as GAIA Code Apple.
+
+| Input | Type | Value |
+| --- | --- | --- |
+| `GAIA_MACOS_CERTIFICATES` | Secret | Base64 PKCS#12 containing matching Developer ID Application and Installer identities, private keys and required intermediates |
+| `GAIA_MACOS_PASSWORD` | Secret | Password for the PKCS#12 bundle |
+| `GAIA_NOTARY_KEY` | Secret | Base64 App Store Connect API team private key (`.p8`) |
+| `GAIA_NOTARY_KEY_ID` | Secret | API key ID |
+| `GAIA_NOTARY_ISSUER` | Secret | API issuer UUID |
+
+Signing uses a temporary keychain. The script derives the Application identity
+from the Installer name and team, verifies the executable digest, signs the
+helper, app and package, waits for Apple to accept notarization, staples and
+validates the ticket, and verifies the extracted signatures. Only then does
+the package enter the output directory. Never publish the rehearsal package.
 
 ## Rehearse payload replacement without installing
 
@@ -242,7 +344,6 @@ only agent.pkg. Serve it on 127.0.0.1, pass its port as the second argument,
 and stop the test server when finished. The probe creates ephemeral signed
 metadata and expects the unsigned installer to be rejected before handoff.
 
-Release qualification still requires a real Developer ID installation, a
-signed XPC and Keychain test, coordinated multi-user job drain and recovery
-testing. There is no automatic post-install rollback or cross-account drain
-in this pilot. Do not distribute a pilot build.
+For release qualification, also exercise a real Developer ID installation,
+signed XPC and Keychain use, coordinated multi-user job drain and recovery.
+There is no automatic post-install rollback or cross-account drain.

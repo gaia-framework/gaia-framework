@@ -121,9 +121,15 @@ Desktop hosts that own auth refresh, such as WinUI, may supervise helper restart
 
 For development, open the [Local Agent Artifact workflow](https://github.com/gaia-framework/gaia-framework/actions/workflows/local-agent-artifact.yml), select a successful branch build, and download `gaia-local-agent-win-x64` under **Artifacts**. Relevant pushes to `main` and `develop` build this unsigned development ZIP. Maintainers can also select **Run workflow** and choose a branch. Branch builds require no signing credentials.
 
-For distribution, use `gaia-local-agent-{tag}-win-x64.zip` from the corresponding [Framework release](https://github.com/gaia-framework/gaia-framework/releases). Publishing this asset is opt-in for stable platform releases in `gaia-framework/gaia-framework`. To enable it for a future release, maintainers configure the Actions secrets `WINDOWS_CODESIGN_CERT_BASE64` (base64-encoded publisher PFX) and `WINDOWS_CODESIGN_CERT_PASSWORD`, then set the repository variable `PUBLISH_WINDOWS_LOCAL_AGENT` to `true`. The release workflow requires a signed and timestamped executable before attaching the ZIP.
+For installation, choose the [Framework release](https://github.com/gaia-framework/gaia-framework/releases) matching the server. Look for the platform's `gaia-local-agent-vX.Y.Z-PLATFORM-SHA256SUMS.txt` alongside the downloads. Verify the file and publisher before running it.
 
-If a release has no Windows ZIP, developers can [build the executable locally](#single-executable-build) from that tag or use an unsigned branch artifact for testing. The WinUI app can load the local `apps/local-agent/dist/sea/gaia-local-agent.exe` from its ignored artifact folder.
+| Platform | Download |
+| --- | --- |
+| [Windows x64](installers/windows/README.md#framework-release-downloads) | Signed MSI for the tray, or the ZIP for the standalone executable |
+| [macOS 14+](installers/macos/README.md#install-a-stable-release) | Signed, notarized PKG for Apple silicon or Intel |
+| [Linux](installers/linux/README.md#verified-release-downloads) | DEB, RPM or Alpine APK for x86-64 or ARM64 with GitHub provenance |
+
+The [Local Agent installers workflow](../../.github/workflows/local-agent-installers.yml) rehearses packaging on relevant PRs. The [release guide](../../docs/docs/deployment/versioning.md#local-agent-installers) covers signing configuration, retries and verification. If a release lacks a download, developers can [build the executable locally](#single-executable-build) from its tag. The WinUI app can load `apps/local-agent/dist/sea/gaia-local-agent.exe` from its ignored artifact folder.
 
 ### SEA script typecheck
 

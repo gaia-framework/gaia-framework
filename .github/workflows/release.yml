@@ -161,9 +161,30 @@ jobs:
       - name: Run the platform build on the stable tag
         run: gh workflow run main.yml --ref "$TAG"
 
-      - name: Dispatch signed Windows Local Agent publication
-        if: vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'
+      - name: Dispatch legacy Windows ZIP only when the installer pipeline is disabled
+        if: vars.PUBLISH_LOCAL_AGENT_INSTALLERS == 'false' && vars.PUBLISH_WINDOWS_LOCAL_AGENT == 'true'
         run: gh workflow run local-agent-artifact.yml --ref "$TAG"
+
+  local-agent-installers:
+    needs: release
+    if: vars.PUBLISH_LOCAL_AGENT_INSTALLERS != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - name: Publish Local Agent installers and verify the dispatched run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: bash scripts/release/local-agent/dispatch.sh
 
   publish-containers:
     needs: release

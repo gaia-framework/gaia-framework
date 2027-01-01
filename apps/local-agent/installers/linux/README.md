@@ -1,5 +1,65 @@
 # GAIA Local Agent Linux packages
 
+## Verified release downloads
+
+Use the [Framework release](https://github.com/gaia-framework/gaia-framework/releases)
+for your server version. Choose the package for your distribution and CPU.
+The packages include the Node runtime. Alpine requires apk-tools 3.
+
+| Package | x86-64 | ARM64 |
+| --- | --- | --- |
+| Debian, Ubuntu | `gaia-local-agent_VERSION_amd64.deb` | `gaia-local-agent_VERSION_arm64.deb` |
+| Fedora | `gaia-local-agent-VERSION-1.x86_64.rpm` | `gaia-local-agent-VERSION-1.aarch64.rpm` |
+| Alpine | `gaia-local-agent-VERSION-r0.x86_64.apk` | `gaia-local-agent-VERSION-r0.aarch64.apk` |
+
+Verify the GitHub build attestation before installing. Use a private, empty
+directory and a current GitHub CLI. This example selects Debian x86-64.
+Set `version` to a published version and `file` to the matching filename.
+
+```sh
+set -eu
+version=1.20.0
+file="gaia-local-agent_${version}_amd64.deb"
+repo=gaia-framework/gaia-framework
+gh release download "v$version" --repo "$repo" --pattern "$file"
+gh attestation verify "./$file" --repo "$repo" --source-ref "refs/tags/v$version" \
+  --signer-workflow "$repo/.github/workflows/local-agent-installers.yml" \
+  --deny-self-hosted-runners
+```
+
+Stop on any verification error. Release assets use GitHub attestations. They
+do not carry native repository signatures. Install the verified local file
+with `sudo apt install "./$file"` or `sudo dnf install "./$file"` if your package
+policy permits it. Keep repository signature checks enabled.
+
+On Alpine, first install `git`, `libstdc++` and `libgcc` from trusted Alpine
+repositories. Only for the single APK verified above, run
+`doas apk --no-network --allow-untrusted add "./$file"`. This limits the
+exception to local installation with networking disabled. Check
+`gaia-local-agent --capabilities-json` before pairing.
+
+## Build and verify a release candidate
+
+Use Node 24, Yarn, Docker Buildx and a native x86-64 or ARM64 Linux runner.
+From the Framework root, use a new output directory.
+
+```sh
+yarn install --immutable
+yarn build:local-agent
+bash scripts/release/local-agent/linux.sh 1.20.0 artifacts/linux-agent
+```
+
+To rehearse ARM64 locally on an emulation-enabled Docker host, set
+`DOCKER_DEFAULT_PLATFORM=linux/arm64` for the last command. Release jobs
+use native runners. Each runner exports three packages. Pinned Debian and Alpine images build
+the glibc and musl executables separately. Fedora repackages the same glibc
+executable as Debian. Each distribution installs its own package offline
+inside an isolated build stage and verifies the installed version, executable
+bytes, permissions, capabilities and systemd unit where applicable.
+The build step alone creates no GitHub release or attestation.
+
+## Additional lifecycle tests
+
 The test installs into disposable Linux containers. It never runs an installer
 on the developer host. From the Framework root, use local Node 24 images
 with Git and the appropriate package tools. For example, run
@@ -21,7 +81,7 @@ executable payloads exercise the package manager. It checks package versions,
 binary hashes, executable permissions, grant creation, upgrade, downgrade,
 revocation and retained user configuration after uninstall. RPM uses a
 throwaway guest-only key and verifies both signatures before installation.
-The Alpine guest allows the unsigned local fixtures only for this test.
+Only the guest package manager accepts the unsigned test fixtures.
 
 To package a prepared Node single executable on the target CPU and libc,
 run `sh apps/local-agent/installers/linux/package.sh PATH_TO_BINARY 1.0.0 OUTPUT_DIRECTORY`

@@ -1,0 +1,381 @@
+name: Local Agent installers
+run-name: Local Agent installers · ${{ inputs.publish && 'publish' || 'rehearse' }} · ${{ github.ref_name }}
+
+on:
+  pull_request:
+    branches: [develop, main, 'release/**', 'hotfix/**']
+    paths:
+      - '.github/actions/build-local-agent/**'
+      - '.github/workflows/local-agent-installers.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/release/local-agent/**'
+      - 'scripts/release/check-container-ref.sh'
+      - 'apps/local-agent/**'
+      - 'packages/action-executor-core/**'
+      - 'packages/connected-device-protocol/**'
+      - 'packages/device-runtime-core/**'
+      - 'packages/local-agent/**'
+      - '.yarn/**'
+      - '.yarnrc.yml'
+      - 'package.json'
+      - 'yarn.lock'
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Sign and publish for an existing stable Framework tag
+      revision:
+        type: string
+        description: Full release commit SHA (required to publish)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-installers-${{ github.ref }}-${{ inputs.publish || false }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.publish && '0' || '1' }}
+          persist-credentials: false
+      - name: Validate the release or select an unsigned test version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+          ENABLED: ${{ vars.PUBLISH_LOCAL_AGENT_INSTALLERS }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: |
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$ENABLED" != false ]] || { echo 'Installer publishing is disabled' >&2; exit 1; }
+            bash scripts/release/local-agent/check-tag.sh "$REVISION"
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=1.0.0" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - name: Test release safeguards without signing credentials
+        run: |
+          /usr/bin/gh --version
+          node --test scripts/release/local-agent/*.test.ts
+          bash apps/local-agent/installers/macos/test/test-release.sh
+          bash apps/local-agent/installers/macos/test/test-stage.sh
+
+  windows:
+    needs: plan
+    runs-on: windows-2025
+    timeout-minutes: 35
+    outputs:
+      payload: ${{ steps.build.outputs.payload_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ./.github/actions/build-local-agent
+      - name: Verify the Windows payload and test the MSI
+        id: build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          ./scripts/release/local-agent/Test-Windows.ps1
+          ./scripts/release/local-agent/Windows.ps1 -Version $env:VERSION -OutputDirectory rehearsal -PayloadDirectory payload
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: windows-payload
+          path: payload/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 5
+
+  sign-windows:
+    needs: [plan, windows]
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'gaia-framework/gaia-framework' && github.ref_type == 'tag'
+    runs-on: windows-2025
+    environment: windows-signing
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release after approval
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/local-agent/check-tag.sh "$GITHUB_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-payload
+          path: payload
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign both executables and the installer and check the publisher
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          EXPECTED: ${{ needs.windows.outputs.payload }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+          AZURE_SIGNING_RESOURCE_GROUP: ${{ vars.AZURE_SIGNING_RESOURCE_GROUP }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: ./scripts/release/local-agent/Windows.ps1 -Release -Version $env:VERSION -PayloadDirectory payload -ExpectedPayloadSha256 $env:EXPECTED -OutputDirectory downloads
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-windows-x64
+          path: downloads/
+          if-no-files-found: error
+          overwrite: true
+
+  macos:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: &macs
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    outputs:
+      arm64: ${{ steps.build.outputs.arm64 }}
+      x64: ${{ steps.build.outputs.x64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-local-agent
+      - name: Verify the unsigned installer and bind its helper to the signing job
+        id: build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bash scripts/release/local-agent/macos.sh "$VERSION" rehearsal
+          test -s "rehearsal/gaia-local-agent-v$VERSION-macos-$ARCH.pkg"
+          bash scripts/release/local-agent/keychain.sh rehearse "$VERSION" "$ARCH" "rehearsal/gaia-local-agent-v$VERSION-macos-$ARCH.pkg"
+          echo "$ARCH=$(shasum -a 256 apps/local-agent/dist/sea/gaia-local-agent | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: macos-package-${{ matrix.arch }}
+          path: rehearsal/*.pkg
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: macos-payload-${{ matrix.arch }}
+          path: apps/local-agent/dist/sea/gaia-local-agent
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 5
+
+  sign-macos:
+    needs: [plan, macos]
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'gaia-framework/gaia-framework' && github.ref_type == 'tag'
+    strategy:
+      fail-fast: false
+      matrix: *macs
+    runs-on: ${{ matrix.runner }}
+    environment: macos-signing
+    timeout-minutes: 55
+    permissions:
+      actions: read
+      # GitHub requires push access to view an unpublished release draft.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/local-agent/check-tag.sh "$GITHUB_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: vars.GAIA_MACOS_SIGNING_MODE == 'keychain'
+        with:
+          name: macos-package-${{ matrix.arch }}
+          path: rehearsal
+      - name: Receive the notarized package from the release Mac
+        if: vars.GAIA_MACOS_SIGNING_MODE == 'keychain'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/release/local-agent/keychain-stage.sh receive "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$ARCH"
+      - name: Check Apple signatures, notarization and payload against the native build
+        if: vars.GAIA_MACOS_SIGNING_MODE == 'keychain'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          GAIA_TEAM_ID: ${{ vars.GAIA_TEAM_ID }}
+          GAIA_INSTALLER_IDENTITY: ${{ vars.GAIA_INSTALLER_IDENTITY }}
+        run: |
+          file="gaia-local-agent-v$VERSION-macos-$ARCH.pkg"
+          bash scripts/release/local-agent/keychain.sh verify "$VERSION" "$ARCH" "rehearsal/$file" "incoming/$file"
+          mkdir downloads
+          mv "incoming/$file" downloads/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: vars.GAIA_MACOS_SIGNING_MODE != 'keychain'
+        with:
+          name: macos-payload-${{ matrix.arch }}
+          path: apps/local-agent/dist/sea
+      - name: Restore the executable bit
+        if: vars.GAIA_MACOS_SIGNING_MODE != 'keychain'
+        run: chmod 755 apps/local-agent/dist/sea/gaia-local-agent
+      - name: Apply Developer ID signatures, notarize, staple and verify
+        if: vars.GAIA_MACOS_SIGNING_MODE != 'keychain'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          GAIA_EXPECTED_SEA_SHA256: ${{ needs.macos.outputs[matrix.arch] }}
+          GAIA_TEAM_ID: ${{ vars.GAIA_TEAM_ID }}
+          GAIA_INSTALLER_IDENTITY: ${{ vars.GAIA_INSTALLER_IDENTITY }}
+          GAIA_MACOS_CERTIFICATES: ${{ secrets.GAIA_MACOS_CERTIFICATES }}
+          GAIA_MACOS_PASSWORD: ${{ secrets.GAIA_MACOS_PASSWORD }}
+          GAIA_NOTARY_KEY: ${{ secrets.GAIA_NOTARY_KEY }}
+          GAIA_NOTARY_KEY_ID: ${{ secrets.GAIA_NOTARY_KEY_ID }}
+          GAIA_NOTARY_ISSUER: ${{ secrets.GAIA_NOTARY_ISSUER }}
+        run: bash scripts/release/local-agent/macos.sh "$VERSION" downloads --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-macos-${{ matrix.arch }}
+          path: downloads/
+          if-no-files-found: error
+          overwrite: true
+
+  linux:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-local-agent
+      - name: Package and test DEB, RPM and Alpine APK on the native CPU
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash scripts/release/local-agent/linux.sh "$VERSION" downloads
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: downloads/
+          if-no-files-found: error
+          overwrite: true
+
+  # A pending approval for one platform must not delay the others.
+  publish-linux:
+    needs: [plan, linux]
+    if: >-
+      needs.plan.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'tag' && github.repository == 'gaia-framework/gaia-framework' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: &publish-permissions
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      PLATFORM: linux
+    steps: &publish-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-${{ env.PLATFORM }}-x64
+          path: incoming/installer-${{ env.PLATFORM }}-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.PLATFORM != 'windows'
+        with:
+          name: installer-${{ env.PLATFORM }}-arm64
+          path: incoming/installer-${{ env.PLATFORM }}-arm64
+      - name: Validate the release, inventory and previously published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release/local-agent/check-tag.sh "$GITHUB_SHA"
+          node scripts/release/local-agent/publish.ts prepare "$PLATFORM"
+      - name: Attest installers and checksums
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'downloads/*'
+          create-storage-record: false
+      - name: Attach missing files and verify every download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release/local-agent/check-tag.sh "$GITHUB_SHA"
+          node scripts/release/local-agent/publish.ts upload "$PLATFORM"
+      - name: Clean up the unpublished signing draft after verified publication
+        if: env.PLATFORM == 'macos'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/local-agent/keychain-stage.sh cleanup "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID"
+
+  publish-macos:
+    needs: [plan, sign-macos]
+    if: >-
+      needs.plan.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'tag' && github.repository == 'gaia-framework/gaia-framework' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: *publish-permissions
+    env:
+      PLATFORM: macos
+    steps: *publish-steps
+
+  publish-windows:
+    needs: [plan, sign-windows]
+    if: >-
+      needs.plan.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'tag' && github.repository == 'gaia-framework/gaia-framework' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: *publish-permissions
+    env:
+      PLATFORM: windows
+    steps: *publish-steps

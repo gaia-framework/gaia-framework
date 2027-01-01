@@ -950,6 +950,8 @@ For encrypted storage recovery, add `"replicateStorage": true` alongside `coordi
 
 ### Desktop installation
 
+Download the Local Agent for the host computer from the matching [Framework release](https://github.com/gaia-framework/gaia-framework/releases). Verify the platform checksum and build attestation. Installing the agent leaves pairing and folder access under the user's control.
+
 See the [Windows installer](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/windows/README.md),
 [Mac package](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/macos/README.md),
 [Linux packages and login service](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/installers/linux/README.md)
