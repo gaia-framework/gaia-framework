@@ -1,5 +1,11 @@
 # @gaia-framework/backend-core
 
+## 7.20.0-rc.1
+
+### Patch Changes
+
+- dbec638: Use named options to distinguish temporary access renewal from trusted device sign-in. Existing pairing behavior is unchanged.
+
 ## 7.20.0-rc.0
 
 ### Minor Changes
