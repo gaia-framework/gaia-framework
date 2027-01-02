@@ -574,7 +574,7 @@ node apps/local-agent/dist/index.js --code-config /private/agent/grants.json \
   --apply --expected-preview "<previewHash>"
 ```
 
-For a common check, add `--image "$PINNED_IMAGE" --check 'node --test'` to **both** commands. Use an immutable Docker image digest. Connect with `--require-code-only --register-code-folders`, the same `--code-config` and one `--allow-root` per approved checkout and worktree root. Avoid granting the entire parent. Reconnect after changing roots. See the [folder CLI guide](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/docs/code-folders.md) for an example, scan limits and rescanning.
+Without a configured check, a registered folder can still return a diff for review. No test result is recorded. For a common check, add `--image "$PINNED_IMAGE" --check 'node --test'` to **both** commands. Use an immutable Docker image digest. For that fixed Docker check, omit `--deny-shell` on the Code-only connection. Keep Full access off. Connect with `--require-code-only --register-code-folders`, the same `--code-config` and one `--allow-root` per approved checkout and worktree root. Avoid granting the entire parent. Reconnect after changing roots. See the [folder CLI guide](https://github.com/gaia-framework/gaia-framework/blob/develop/apps/local-agent/docs/code-folders.md) for an example, scan limits and rescanning.
 
 ### Connect the grants to the server
 

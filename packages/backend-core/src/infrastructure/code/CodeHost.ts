@@ -2516,7 +2516,8 @@ export class CodeHost {
     const { repo, abort } = job;
     if (job.row.accessMode === 'read') return undefined;
     const grant = this.authorize(job.row);
-    if (grant.managedRepositoryId && !grant.test) return undefined;
+    // A registered folder advertises an empty test when no local check was approved.
+    if (!grant.test && (grant.managedRepositoryId || grant.local?.registeredFolder)) return undefined;
     // An implicit check must never sidestep the operator's code_workspace gate.
     // Users can still explicitly run checks from the review.
     let check;
