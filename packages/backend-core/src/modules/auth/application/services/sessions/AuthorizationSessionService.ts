@@ -26,6 +26,8 @@ export interface AuthorizationSessionService {
   revokeByRefreshToken(refreshToken: string, reason: string, context?: { ip?: string; userAgent?: string }): Promise<void>;
   validateActive(sessionId: string, userId: string, authSessionVersion: number): Promise<boolean>;
   getCurrent(userId: string, sessionId: string, authSessionVersion: number): Promise<AuthorizationSessionSummary | null>;
+  /** Revocation lineage only. Never authenticates an Assistant session. */
+  getDeviceOrigin(userId: string, sessionId: string, authSessionVersion: number): Promise<AuthorizationSessionSummary | null>;
   list(userId: string, currentSessionId?: string): Promise<AuthorizationSessionSummary[]>;
   revoke(userId: string, sessionId: string, reason: string): Promise<boolean>;
   revokeOthers(userId: string, currentSessionId: string, reason: string): Promise<number>;

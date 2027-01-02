@@ -1,3 +1,4 @@
+import { useBrowserPrompt } from './state/useBrowserPrompt';
 import { displayBranch } from './components/navigation/navigationRows';
 import { usePairingTarget } from './state/usePairingTarget';
 import { RelatedTasks } from './components/linked/RelatedTasks';
@@ -166,6 +167,7 @@ function Studio({
   drafts,
   api,
   logout,
+  trusted,
   light,
   toggle,
 }: Readonly<{
@@ -173,6 +175,7 @@ function Studio({
   running: (value: boolean) => void;
   drafts: InterruptedDraft;
   api: CodeClient;
+  trusted?: boolean;
   logout: () => void;
   light: boolean;
   toggle: () => void;
@@ -264,6 +267,14 @@ function Studio({
     [command, setCommand] = useState(''),
     [output, setOutput] = useState('');
   const [recoveryNotice, setRecoveryNotice] = useState('');
+  useEffect(() => {
+    if (!trusted) return;
+    const verify = () => setRecoveryNotice(
+      'In GAIA Assistant, open Code → Devices → Paired devices and choose Verify again. Then retry your action.',
+    );
+    window.addEventListener('code-verification-needed', verify);
+    return () => window.removeEventListener('code-verification-needed', verify);
+  }, [trusted]);
   const taskRequest = useRef<TaskRequest | undefined>(undefined);
   const modelFiles = useBuffers();
   const [launchPage, setLaunchPage] = useState<string>();
@@ -285,6 +296,12 @@ function Studio({
   const { selected, openingTask, listScope } = taskSelection(id, session, caps);
   const { target, chatOnly, chooseTarget, branchName, suggestion, targetGrant, destination } =
     taskDestination(caps, selected, id, selectedTarget ?? '', attach, branch);
+  const promptTarget = id ? selected?.targetId : target;
+  const discardBrowserPrompt = useBrowserPrompt(
+    trusted && caps?.draftScope && promptTarget && !drafts.pending
+      ? JSON.stringify([caps.draftScope, id, promptTarget]) : undefined,
+    prompt, setPrompt,
+  );
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
     listScope,
@@ -550,7 +567,10 @@ function Studio({
       setAttach(undefined);
       setId(next);
       setSession(undefined);
-      if (!followVoice) setPrompt('');
+      if (!followVoice) {
+        discardBrowserPrompt();
+        setPrompt('');
+      }
       edit();
       setAction('');
       setBody('');
@@ -564,7 +584,7 @@ function Studio({
       if (innerWidth < 1150) setSide(false);
       setPane(innerWidth >= 1000 && next ? 'Changes' : undefined);
     },
-    [edit, resetMedia],
+    [edit, resetMedia, discardBrowserPrompt],
   );
 
   const pick = useCallback(
@@ -883,6 +903,7 @@ function Studio({
     const request = taskRequest.current!;
     await media.send();
     const value = await submitTask(api, request);
+    discardBrowserPrompt();
     resetMedia();
     setDelegation(undefined);
     setWorkspace(undefined);
@@ -1281,8 +1302,8 @@ function Studio({
               {light ? <FiMoon /> : <FiSun />}
             </button>
             {speech.settings}
-            <button className="icon" title="Disconnect" onClick={disconnect}>
-              <FiLogOut /> Disconnect
+            <button className="icon" title={trusted ? "Sign out and forget this device" : "Disconnect"} onClick={disconnect}>
+              <FiLogOut /> {trusted ? 'Sign out' : 'Disconnect'}
             </button>
           </footer>
         </aside>

@@ -19,6 +19,7 @@ See the [web walkthroughs](https://github.com/gaia-framework/gaia-framework/blob
 | I want to… | Start here |
 | --- | --- |
 | Install a client and pair it | [Choose a client](#choose-a-client) and [run your first task](#run-your-first-task) |
+| Stay signed in overnight or after a restart | [Choose how long to remember this device](#how-long-does-pairing-last) |
 | Ask Assistant to work on a repository | [Delegate from a personal chat](#delegate-from-a-personal-chat) |
 | Start a conversation without a repository | [Chat first and attach a repository later](./workspace.md#start-without-a-repository) |
 | Open the same session in another client | [Session links](#open-the-same-session-in-another-client) |
@@ -92,14 +93,35 @@ Open the address printed by Vite. The development proxy expects `http://127.0.0.
 ### 3. Pair a client
 
 1. In Assistant web select **Code → Devices → Pair GAIA Code**. Leave desktop access off unless you need a specific Computer.
-2. Enter the one-time code in the standalone client connected to the same server. If the code expires, issue a fresh one.
-3. Confirm the account, repository, host and base branch. Revoke devices from **Devices → Paired sessions**.
+2. In the standalone GAIA Code app, connect to the same server. On a personal device, select **Stay signed in** if available. On a shared device, leave it off. Enter the one-time pairing code.
+3. If you chose to stay signed in, return to **Code → Devices → Paired devices** in Assistant within five minutes. Compare the six digits with those shown in GAIA Code. Decline any unexpected request or mismatch.
+4. For a matching request, [choose the duration](#how-long-does-pairing-last) and select **Approve device**. Return to GAIA Code and check the account, repository, host and base branch.
 
 On the web, **Sign in with GAIA** also works when both apps trust each other's origins. Set `VITE_GAIA_ASSISTANT_ORIGIN` on the workbench and follow [access and reconnection](./server.md#access-and-reconnection). Pairing authorizes a client. A repository grant controls which work it can perform.
 
 ### 4. Review a change
 
 Start with **Find the date filtering tests. Explain the boundary cases and leave files unchanged.** Expand **Worked for** and inspect the tools used. Then ask for a specific fix and a regression test. Review pending decisions, inspect **Changes** and run the configured checks. Confirm the results match the revision under review. A passing check from an earlier revision cannot establish that a later edit works.
+
+## How long does pairing last?
+
+**Stay signed in** lets GAIA Code reconnect after the temporary pairing window ends, even if that window is eight hours. **Until removed** is an optional duration for the same remembered device. Choose it in Assistant when approving the device.
+
+| Where you use GAIA Code | What to select | When pairing expires |
+| --- | --- | --- |
+| Shared computer | Leave **Stay signed in** off. | When temporary access expires. Sign out before leaving the computer. |
+| Personal computer, phone, tablet or browser | Select **Stay signed in** in Code and approve in Assistant with the default duration. | After 90 days of inactivity by default. Each successful device renewal restarts the countdown. |
+| Dedicated computer such as a Mac mini | Select **Stay signed in** in Code, then **Stay signed in until removed** in Assistant. | No inactivity deadline. This option requires an installed app and [server support](./server.md#remembered-devices). |
+
+For example, if you reopen the app on day 60 and it renews successfully, you have another 90 days under the default policy. You can quit the app or restart your computer. On return, use the same device account or browser profile. Clearing site data or losing the device key requires pairing again.
+
+If you leave the app open and idle, you may see **Reconnect** when you return. Select it to refresh your tasks using the saved device key. As long as the device is still approved, you can continue without another pairing code.
+
+Both remembered options use short-lived access tokens and the same repository permissions. Letting your Assistant login time out normally keeps the device paired. Signing out of the Assistant session that approved it ends that access. To remove just one device, sign out in Code or choose **Disconnect** for it in Assistant. If an action needs a recent login, sign in to Assistant and choose **Verify again** for the device.
+
+### Can a task run overnight?
+
+Yes. The server can keep working on an accepted task while the app is closed, even if temporary access expires. Keep the server and execution host available. If a Mac runs Local Agent, it must stay awake to execute commands. [Execution limits](./server.md#execution-limits) and approvals still apply. Reopen the existing task to check progress without sending the prompt again.
 
 ## Open the same session in another client
 

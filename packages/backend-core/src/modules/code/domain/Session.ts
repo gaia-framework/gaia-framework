@@ -104,6 +104,7 @@ export type Config = {
   speech?: boolean;
   speechProviders?: string[];
   accessRenewalSeconds?: number;
+  trustedDevices?: Partial<import('./DevicePolicy.js').DevicePolicy>;
   targets: Grant[];
   folderDevices?: {
     owner: string; deviceId: string; label: string; repositoryGroup: string; allowFullAccess?: boolean;

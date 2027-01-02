@@ -79,6 +79,11 @@ export function createCodeTasksHttpDocument(version: string): ReturnType<typeof 
                 required: ['id', 'expiresAt'],
                 properties: {
                   id: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+                  state: { type: 'string', enum: ['pending', 'trusted'] },
+                  label: { type: 'string' }, platform: { type: 'string' },
+                  lastUsedAt: { type: 'string', format: 'date-time' },
+                  verificationCode: { type: 'string', pattern: '^[0-9]{6}$' },
+                  canStayUntilRemoved: { type: 'boolean' }, untilRemoved: { type: 'boolean' },
                   expiresAt: { type: 'string', format: 'date-time' },
                 },
               },

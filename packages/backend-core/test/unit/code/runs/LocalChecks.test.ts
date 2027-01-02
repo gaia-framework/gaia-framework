@@ -40,19 +40,23 @@ describe('Local Agent workspace verification', () => {
 
   it('does not dispatch a shell action to a registered folder without an approved check', async () => {
     const { host, job } = session.groupFixture();
-    const grant = host.authorize(job.row);
-    grant.local = { handle: 'demo', label: 'Test', deviceId: 'pc', revision: '1', registeredFolder: true };
-    grant.test = '';
-    host.authorize = () => grant;
-    let count = 0;
-    job.repo.check = async () => {
-      count++;
-      return { name: 'Approved check', status: 'passed', output: '' };
-    };
-    assert.equal(await host['checkTurn'](job), undefined);
-    assert.equal(count, 0);
-    grant.test = 'Local Agent check';
-    assert.equal((await host['checkTurn'](job))?.status, 'passed');
-    assert.equal(count, 1);
+    try {
+      const grant = host.authorize(job.row);
+      grant.local = { handle: 'demo', label: 'Test', deviceId: 'pc', revision: '1', registeredFolder: true };
+      grant.test = '';
+      host.authorize = () => grant;
+      let count = 0;
+      job.repo.check = async () => {
+        count++;
+        return { name: 'Approved check', status: 'passed', output: '' };
+      };
+      assert.equal(await host['checkTurn'](job), undefined);
+      assert.equal(count, 0);
+      grant.test = 'Local Agent check';
+      assert.equal((await host['checkTurn'](job))?.status, 'passed');
+      assert.equal(count, 1);
+    } finally {
+      host.journal.close();
+    }
   });
 });

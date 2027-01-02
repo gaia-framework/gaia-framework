@@ -12,6 +12,9 @@ export interface SessionPayload {
   targets?: unknown[];
   code?: string;
   token?: string;
+  id?: string;
+  verificationCode?: string;
+  challenge?: string;
   devices?: { id: string }[];
 }
 

@@ -446,6 +446,12 @@ export type ManagedAction =
   | { action: 'import'; repository: string; repositoryId: string }
   | { action: 'refresh' | 'remove'; targetId: string; revision: string };
 
+export type CodeDevice = {
+  id: string; expiresAt: string; state?: 'pending' | 'trusted'; label?: string; platform?: string;
+  verificationCode?: string; lastUsedAt?: string; canStayUntilRemoved?: boolean; untilRemoved?: boolean;
+};
+export type CodeDeviceProof = { id: string; challenge: string; signature: string };
+
 export class CodeClient {
   readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
   constructor(private readonly transport: Transport) {}
@@ -766,10 +772,35 @@ export class CodeClient {
   }
 
   pairedSessions(disconnectId?: string) {
-    return this.read<{ devices: { id: string; expiresAt: string }[] }>(
+    return this.read<{ devices: CodeDevice[] }>(
       '/code/devices',
       disconnectId ? { id: disconnectId } : undefined,
     );
+  }
+
+  approveDevice(id: string, verificationCode?: string, untilRemoved?: boolean) {
+    return this.read<{ devices: CodeDevice[] }>('/code/devices/approve', { id, verificationCode, untilRemoved });
+  }
+
+  devicePolicy() {
+    return this.read<{ enabled: boolean; idleDays: number; allowUntilRemoved: boolean }>('/code/devices/policy');
+  }
+
+  enrollBrowser(publicKey: string) {
+    return this.read<{ id: string; verificationCode: string; expiresAt: string }>('/code/devices/enroll',
+      { publicKey, platform: 'web', label: 'Web browser' });
+  }
+
+  challenge(id: string) {
+    return this.read<{ challenge: string }>('/code/devices/challenge', { id });
+  }
+
+  resumeDevice(proof: CodeDeviceProof) {
+    return this.read<{ token: string; expiresAt: string; renewable: false }>('/code/devices/resume', proof);
+  }
+
+  forgetDevice(proof: CodeDeviceProof) {
+    return this.read('/code/devices/forget', proof);
   }
 
   pair(computerId?: string) {

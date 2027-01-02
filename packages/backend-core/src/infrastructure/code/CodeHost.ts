@@ -1,3 +1,4 @@
+import { devicePolicy } from '../../modules/code/domain/DevicePolicy.js';
 import { dispatchChat } from './assistant/ChatDispatch.js';
 import { readChatPolicy, type ChatCall } from './assistant/ChatTasks.js';
 import { ChatControl } from './browser/chat/ChatControl.js';
@@ -400,6 +401,7 @@ export class CodeHost {
   private readConfig(): Config {
     this.coordinator?.assertActive();
     const c = JSON.parse(readFileSync(this.file, 'utf8'));
+    devicePolicy(c?.trustedDevices);
     requireCode(
       c.enabled === true &&
         c.coordinatorCluster === this.cluster &&

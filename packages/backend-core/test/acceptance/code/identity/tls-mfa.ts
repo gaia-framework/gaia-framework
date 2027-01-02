@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { hostExecutable } from '@gaia-framework/action-executor-core/checkout';
 // Standalone local acceptance drill. Requires Node 24, OpenSSL 3 and built backend-core.
 import { fork, execFileSync } from 'node:child_process';
@@ -267,6 +268,29 @@ try {
     assert.ok(other);
     const removed = await authorized('/code/devices', { id: other.id });
     assert.deepEqual(removed.devices, initial);
+    const installation = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const { x, y } = installation.publicKey.export({ format: 'jwk' });
+    const publicKey = Buffer.concat([Buffer.from([4]), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')]);
+    const { code } = await authorized('/code/pairings', {});
+    const exchange = await call('/code/exchange', { code });
+    const pairing = { authorization: 'Bearer ' + exchange.data.token };
+    const { id, verificationCode } = (await call('/code/devices/enroll',
+      { label: 'TLS fixture', platform: 'macos', publicKey: publicKey.toString('base64url') }, pairing)).data;
+    assert.ok(id && verificationCode);
+    assert.equal((await call('/code/devices/challenge', { id })).status, 409);
+    await authorized('/code/devices/approve', { id, verificationCode, untilRemoved: true });
+    assert.equal((await call('/code/capabilities', undefined, pairing)).status, 401);
+    async function resume() {
+      const { challenge } = (await call('/code/devices/challenge', { id })).data;
+      assert.ok(challenge);
+      const signature = sign('sha256', Buffer.from(challenge),
+        { key: installation.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+      return call('/code/devices/resume', { id, challenge, signature });
+    }
+    const remembered = await resume();
+    assert.equal(remembered.status, 200);
+    const trusted = { authorization: 'Bearer ' + remembered.data.token };
+    assert.equal((await call('/code/capabilities', undefined, trusted)).status, 200);
     const disconnected = { authorization: 'Bearer ' + secondAccess };
     assert.equal((await call('/code/capabilities', undefined, disconnected)).status, 401);
     assert.equal((await call('/code/devices', { id: other.id }, elevated)).status, 404);
@@ -291,9 +315,14 @@ try {
     assert.equal(stale.status, 403);
     assert.equal(stale.data.reason, 'recent_login');
     assert.ok(!stale.data.code);
+    assert.equal((await call('/code/devices/approve', { id }, elevated)).status, 403);
+    assert.equal((await resume()).status, 200);
     const device = { authorization: 'Bearer ' + localAccess };
     assert.equal((await call('/code/capabilities', undefined, device)).status, 200);
     assert.ok((await call('/auth/logout', {}, elevated)).status < 300);
+    assert.equal((await call('/code/capabilities', undefined, trusted)).status, 401);
+    assert.equal((await resume()).status, 401);
+    console.log('PASS remembered device, recent authentication and explicit parent logout');
     assert.equal(
       (await call('/code/capabilities', undefined, { authorization: 'Bearer ' + localAccess })).status,
       401,

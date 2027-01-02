@@ -1,3 +1,4 @@
+import { useBrowserDevice } from '../state/useBrowserDevice';
 import { clearTabEdits } from '../state/tabDraft';
 import { clearQuestionDrafts } from '@gaia-framework/code-preview-client/react';
 import { InterruptedDraft } from '../state/drafts';
@@ -46,6 +47,7 @@ type AccessProps = {
     expiryWarning?: number;
     running: (value: boolean) => void;
     api: CodeClient;
+    trusted?: boolean;
     logout: () => void;
     toggle: () => void;
     light: boolean;
@@ -189,21 +191,35 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
     setCode('');
     setError(false);
   }, []);
+  const clearDevice = useCallback(() => {
+    drafts.clear();
+    setExpired(false);
+    login('');
+  }, [drafts, login]);
+  const trust = useBrowserDevice(!!token, clearDevice);
+  const [remember, setRemember] = useState(false);
+  const enroll = trust.begin;
   const exchange = useCallback(
     async (value: string) => {
       setError(false);
       setBusy(true);
       try {
         const result = await api.exchange(value);
-        storeExpiry(result);
-        login(result.token);
+        if (remember) {
+          await enroll(makeClient(result.token));
+          setCode('');
+          setRemember(false);
+        } else {
+          storeExpiry(result);
+          login(result.token);
+        }
       } catch {
         setError(true);
       } finally {
         setBusy(false);
       }
     },
-    [api, login],
+    [api, login, enroll, remember],
   );
   useEffect(() => {
     if (!popup || !origin || token) return;
@@ -236,6 +252,7 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
     };
   }, [origin, popup, token, exchange]);
   useEffect(() => {
+    if (!token) return;
     const expire = () => {
       setDiscarded(false);
       setExpired(true);
@@ -243,16 +260,21 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
     };
     window.addEventListener('code-access-ended', expire);
     return () => window.removeEventListener('code-access-ended', expire);
-  }, [login]);
+  }, [login, token]);
   return (
     <div className={'app studio ' + (light ? 'light' : '')}>
-      {token ? (
+      {token || trust.api ? (
         <Studio
           expiryWarning={expiryWarning}
           running={running}
           drafts={drafts}
-          api={api}
+          api={trust.api ?? api}
+          trusted={!!trust.api}
           logout={() => {
+            if (trust.api) {
+              void trust.forget();
+              return;
+            }
             drafts.clear();
             setExpired(false);
             void api.logout().catch(() => {});
@@ -264,6 +286,35 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
           }}
           light={light}
         />
+      ) : trust.phase !== 'pair' ? (
+        <main className="pair">
+          <img src={mark} alt="" />
+          {trust.phase === 'pending' && <>
+            <h1>Confirm this browser</h1>
+            <p>Open Code → Devices → Paired devices in GAIA Assistant. Approve only if the code matches.</p>
+            <output className="device-code">{trust.code}</output>
+            <p>The request expires in five minutes. You can leave this tab open.</p>
+          </>}
+          {trust.phase === 'idle' && <h1>Return to your workspace</h1>}
+          {trust.phase === 'offline' && <>
+            <h1>Can’t reconnect</h1>
+            <p>Check your connection and unlock this browser. Your tasks are saved.</p>
+          </>}
+          {trust.phase === 'verify' && <>
+            <h1>Review device access</h1>
+            <p>Check your workspace permissions in GAIA Assistant. Open Code → Devices → Paired devices and choose Verify again.</p>
+          </>}
+          {trust.phase === 'forgetting' || trust.phase === 'restoring'
+            ? <output>{trust.phase === 'forgetting' ? 'Signing out…' : 'Reconnecting to GAIA Code…'}</output>
+            : <>
+              <button className="primary" type="button" onClick={() => void trust.reconnect()}>
+                {trust.phase === 'pending' ? 'Check approval' : trust.phase === 'idle' ? 'Continue' : 'Retry'}
+              </button>
+              <button type="button" onClick={() => void trust.forget()}>
+                {trust.phase === 'pending' ? 'Cancel pairing' : 'Sign out and forget this device'}
+              </button>
+            </>}
+        </main>
       ) : (
         <form
           className="pair"
@@ -293,6 +344,17 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
                 Discard unsaved edits
               </button>
             </>
+          )}
+          {trust.notice && <p role="status">{trust.notice}</p>}
+          {trust.idleDays && (
+            <div>
+              <label className="stay-signed">
+                <input type="checkbox" checked={remember} disabled={busy || !!popup}
+                  onChange={event => setRemember(event.target.checked)} />
+                Stay signed in on this browser
+              </label>
+              <p className="trust-hint">For a private browser. Confirm in Assistant once. Expires after {trust.idleDays} inactive days.</p>
+            </div>
           )}
           {origin && origin !== location.origin && (
             <>

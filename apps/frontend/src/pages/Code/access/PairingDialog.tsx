@@ -118,7 +118,7 @@ export function PairingDialog({ pair, close }: Readonly<{ pair: Pairing; close: 
             </div>
             <p className="small text-body-secondary mb-0">
               Keep this one-time code private. It grants access to approved repositories, including edits and
-              commands where enabled.
+              commands where enabled. If you chose to stay signed in, open Paired devices next and match the code.
             </p>
           </>
         )}

@@ -9,6 +9,8 @@
 
 ### Recovering unsaved files
 
+With **Stay signed in on this browser**, GAIA Code can restore the latest unsent message after you reopen the browser. It checks the device, permissions and destination first. Review any settings and reattach files before sending. Other tabs on this profile can replace the saved message. Signing out removes the saved copy.
+
 Use **Keep draft in tab** to save an encrypted copy of all modified and new files in the task. Use **Update tab draft** to refresh that copy after further editing. There is no fixed file count. Browser storage quotas still apply, and the original copy stays available if an update fails.
 
 After reloading, open **Files** in the same task and choose **Restore tab draft**. GAIA rechecks each original file and confirms new paths are still available. Files already saved or unavailable are skipped individually. Use **Review conflicts** to compare and copy a draft when its file has changed elsewhere. This view never writes to the checkout. The encrypted copy remains until replaced, discarded or disconnected. Closing the browser tab can also clear the copy.

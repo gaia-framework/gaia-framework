@@ -1160,11 +1160,40 @@ test('opening the device list clears any unissued desktop grant', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Devices' }));
   const label = 'Desktop access for this pairing';
   fireEvent.change(screen.getByLabelText(label), { target: { value: 'QA Desktop' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Paired sessions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Paired devices' }));
   await screen.findByText('No active pairings.');
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(''));
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('explicitly approves a matching device, verifies it again and disconnects just that device', async () => {
+  const info = { id: '1'.repeat(64), platform: 'macos', label: 'Studio Mac', expiresAt: '2030-01-01T00:00:00Z' };
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/approve')) return Response.json({ devices: [{ ...info, state: 'trusted', untilRemoved: true }] });
+    if (init?.method === 'POST') return Response.json({ devices: [] });
+    return Response.json({ devices: [{ ...info, state: 'pending', verificationCode: '009187', canStayUntilRemoved: true }] });
+  });
+  render(<PairCode api={new CodeClient({ request })} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Devices');
+  click('Paired devices');
+  await screen.findByText('009187');
+  const duration = screen.getByLabelText('Stay signed in until removed');
+  expect(duration).not.toBeChecked();
+  fireEvent.click(duration);
+  click('Approve device');
+  await screen.findByText('Until removed');
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({
+    id: info.id, verificationCode: '009187', untilRemoved: true,
+  });
+  click('Verify again');
+  await screen.findByText(/Access verified/);
+  expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({ id: info.id });
+  click('Disconnect Studio Mac');
+  click('Confirm disconnect');
+  await screen.findByText('No active pairings.');
+  expect(JSON.parse(String(request.mock.calls[3][1]?.body))).toEqual({ id: info.id });
 });
 
 test('only extends one manual pairing to a Computer after explicit selection', async () => {

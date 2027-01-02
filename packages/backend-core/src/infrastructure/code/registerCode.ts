@@ -1,3 +1,4 @@
+import { DeviceAccess } from './DeviceAccess.js';
 import { codeWebOrigin } from './workspace/ChatSession.js';
 import { workspaceOptions } from './workspace/WorkspaceAccess.js';
 import { githubActions, withGithubActions } from '../../modules/code/domain/GithubActions.js';
@@ -51,17 +52,35 @@ function decodeBranchTarget(value: string) {
 export async function registerCode(builder: GaiaBackendBuilder, configFile: string) {
   const host = await CodeHost.open(configFile, authority);
   const policy = () => CodeHost.policy(host.config());
+  // The first hash binds account and operator policy. Losing a target narrows
+  // access immediately. New or changed grants need explicit reverification.
+  function scope(owner: string, role: string | undefined) {
+    const targets = host.grants(owner).filter(target => !target.managedRepositoryId);
+    return [digest(policy().deploymentId), digest(JSON.stringify([role, policy(), host.models(), host.managedPolicy(owner), host.canChat(owner)])),
+      ...targets.map(target => digest(JSON.stringify(target)))];
+  }
   async function authority(owner: string, session?: string): Promise<string> {
     const user = await getActiveContainer().get<UserService>(UserTypes.UserService).findByUserId(owner);
     requireCode(user?.status === 'active' && user.type === 'user', 'Code session revoked', 401);
     const p = policy();
     requireCode(!p.roles.length || p.roles.includes(user.role), 'Role cannot access Code', 403);
     if (session) {
-      const active = await getActiveContainer()
-        .get<AuthorizationSessionService>(AuthTypes.AuthorizationSessionService)
-        .getCurrent(owner, session, user.authSessionVersion ?? 0);
+      const service = getActiveContainer().get<AuthorizationSessionService>(AuthTypes.AuthorizationSessionService);
+      const version = user.authSessionVersion ?? 0;
+      const stable = session.startsWith('device:') || session.startsWith('verify:');
+      const device = stable ? devices.get(session.slice(7)) : undefined;
+      requireCode(!device || device.owner === owner, 'Device removed', 401);
+      const active = device
+        ? await service.getDeviceOrigin(owner, device.session, version)
+        : await service.getCurrent(owner, session, version);
       requireCode(active, 'Authorization session ended. Pair again.', 401);
       checkPrincipal(p, user.role, active.assuranceLevel, active.clientId);
+      if (device) requireCode(device.scope[0] === digest(p.deploymentId), 'Deployment changed', 401);
+      if (device && session.startsWith('device:')) {
+        const current = scope(owner, user.role);
+        requireCode(current[1] === device.scope[1] && current.slice(2).every(target => device.scope.includes(target)),
+          'Code permissions changed. Verify this device in Assistant.', 403);
+      }
     }
     const targets = host.grants(owner);
     requireCode(targets.length || host.canChat(owner), 'Code unavailable', 403);
@@ -84,17 +103,25 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     if (kind === 'access') host.journal.resolve(token, kind);
     return binding;
   }
-  function sessionVerifier(token: string, owner: string) {
+  function sessionVerifier(token: string, owner: string, trustedId?: string) {
     const hash = digest(token);
+    const trusted = trustedId && devices.get(trustedId);
+    const granted = trusted && host.journal.activeDevice(hash).authority;
+    const bindingForJob = () => {
+      if (!trusted) return host.journal.activeDevice(hash);
+      const device = devices.get(trusted.id);
+      requireCode(trusted.revision === device.revision, 'Review authorization again', 403);
+      return { ...device, authority: granted, session: 'device:' + device.id };
+    };
     return async () => {
-      const binding = host.journal.activeDevice(hash);
+      const binding = bindingForJob();
       requireCode(binding.owner === owner && binding.session, 'Reconnect to Code', 401);
       requireCode(
         binding.authority === (await authority(owner, binding.session)),
         'Code access changed',
         401,
       );
-      host.journal.activeDevice(hash);
+      bindingForJob();
       checkRecentLogin(policy(), binding.authenticatedAt);
     };
   }
@@ -108,7 +135,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     return data;
   }
   const routines = new RoutineStore(host.journal.db);
-  const workflows = new WorkflowRunner(new WorkflowStore(host.journal.db), {
+  const workflows = new WorkflowRunner(new WorkflowStore(host.journal.db, id => devices.get(id)), {
     latest: (owner, id, revision) => routines.recent(owner, id, revision)[0],
     authority,
     read: (owner, id) => host.read(owner, id),
@@ -183,7 +210,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       (path.endsWith('/browser') && (body.op === 'open' || body.op === 'release')) ||
       (path.endsWith('/approval') && body.decision === 'approve') ||
       (path.endsWith('/shell') && body.op === 'debug' && (body.action === 'start' || body.action === 'restart')) ||
-      path === '/pairings' ||
+      path === '/pairings' || path === '/devices/approve' ||
       (path === '/workflow' && !body.cancel) ||
       (path === '/schedules' && !body.cancel) ||
       (path.endsWith('/actions') &&
@@ -199,11 +226,31 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
   router.put('/git-transfer/:id', host.transfers.handle);
   router.use(express.json({ limit: '512kb' }));
   const computers = new Computers(host.lifetimeSignal);
+  const disconnect = async (key: string) => {
+    computers.revoke(key);
+    speech.disconnect(key);
+    await host.browsers.disconnect(key);
+    await terminals.disconnect(key);
+  };
+  const devices = new DeviceAccess(host, authority, async (owner, sessions) => {
+    const container = getActiveContainer();
+    const user = await container.get<UserService>(UserTypes.UserService).findByUserId(owner);
+    requireCode(user?.status === 'active', 'Account unavailable', 401);
+    const service = container.get<AuthorizationSessionService>(AuthTypes.AuthorizationSessionService);
+    const active = await Promise.all(sessions.map(session =>
+      service.getDeviceOrigin(owner, session, user.authSessionVersion ?? 0)));
+    return new Set(sessions.filter((_, i) => !active[i]));
+  }, disconnect);
   const desktop = new DesktopShares(() => host.config().targets, host.lifetimeSignal);
   router.post('/browser-bridge', pollDesktop(desktop));
   router.use(async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
+      const publicReply = await devices.publicRoute(req);
+      if (publicReply !== undefined) {
+        res.json(publicReply);
+        return;
+      }
       if (req.path === '/exchange' && req.method === 'POST') {
         const code = field(req.body?.code, 100);
         host.journal.checkPair(code);
@@ -228,6 +275,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         res.locals.codeToken = token;
         const binding = await authorize(token, 'access');
         res.locals.codeOwner = binding.owner;
+        res.locals.trustedId = binding.deviceId;
         if (req.path === '/capabilities')
           res.locals.draftScope = digest(
             JSON.stringify(['code-drafts-v1', policy().deploymentId, binding.authority]),
@@ -251,6 +299,8 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
     try {
       const owner: string = res.locals.codeOwner,
         token = res.locals.codeToken;
+      const trustedId: string | undefined = res.locals.trustedId;
+      const deviceKey: string = trustedId ?? (token ? digest(token) : '');
       const principal = req as AuthenticatedRequest;
       if (!token) checkPrincipal(policy(), principal.role, principal.sessionLevel, principal.clientId);
       const grants = host.grants(owner);
@@ -277,8 +327,9 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         if (sensitive)
           checkRecentLogin(policy(), token ? binding?.authenticatedAt : principal.authenticatedAt);
       };
-      const verifySession = token ? sessionVerifier(token, owner) : undefined;
+      const verifySession = token ? sessionVerifier(token, owner, trustedId) : undefined;
       const verifyRepositories = async () => {
+        if (trustedId && verifySession) return verifySession();
         await recheck();
         if (verifySession) await verifySession();
         else checkRecentLogin(policy(), principal.authenticatedAt);
@@ -302,7 +353,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const task = host.read(owner, id);
         const grant = host.authorize(task);
         requireCode(task.accessMode !== 'read' && grant.interactive && grant.browser && !task.routine, 'Browser unavailable.', 403);
-        const key = digest(token);
+        const key = deviceKey;
         try {
           const result = await host.browsers.request({
             key, grant, task, desktop, computers, repository: host.repository(task),
@@ -336,21 +387,22 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         };
         // Only the interactive HTTP composer can bind a reviewed push to a
         // turn. Voice, linked tasks and queued prompts carry no such authority.
-        const verifyPublication = kind === 'turns' && body.githubHead !== undefined ? async () => {
+        const verifyJob = async () => {
+          // Only an accepted job may outlive its HTTP credential. Check the
+          // original scope, device revision and login age at each sensitive step.
+          if (trustedId && verifySession) return verifySession();
           await revalidate();
           if (verifySession) await verifySession();
           else checkRecentLogin(policy(), principal.authenticatedAt);
-        } : undefined;
+        };
+        const verifyPublication = kind === 'turns' && body.githubHead !== undefined ? verifyJob : undefined;
         send(
           await host.mutate(owner, id, kind, body, !!token, undefined, {
             verifyPublication,
-            verifyRepositories: async () => {
-              await revalidate();
-              await verifyRepositories();
-            },
+            verifyRepositories: verifyJob,
             revalidate,
             verifySession,
-            deviceKey: token ? digest(token) : undefined,
+            deviceKey: token ? deviceKey : undefined,
             desktop,
           }),
         );
@@ -387,7 +439,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
       const readSession = async (id: string, kind: string) => {
         const row = host.read(owner, id);
         if (!kind) {
-          const browserActivity = token ? host.browsers.active(id, digest(token))?.summary : undefined;
+          const browserActivity = token ? host.browsers.active(id, deviceKey)?.summary : undefined;
           const related = host.relatedTasks(row);
           send({ ...project(row, true), githubMonitor: host.monitor.status(row), browserActivity, relatedTasks: related.length ? related : undefined });
           return;
@@ -473,7 +525,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           }
           if (post && (kind === 'rename' || kind === 'answer')) {
             await recheck();
-            send(host.updateConversation(owner, id, kind, body, token ? digest(token) : undefined));
+            send(host.updateConversation(owner, id, kind, body, token ? deviceKey : undefined));
             return;
           }
           if (!post && kind === 'ci') {
@@ -529,10 +581,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
               'Only isolated debugging is supported',
               403,
             );
-            send(await repo.debug(digest(token), body));
+            send(await repo.debug(deviceKey, body));
             return;
           }
-          send(await terminals.request(task, digest(token), repo, host.config().image, body));
+          send(await terminals.request(task, deviceKey, repo, host.config().image, body));
         };
 
         if (kind === 'browser') return browserRequest(id);
@@ -593,7 +645,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         send(
           await speech.handle({
             owner,
-            device: digest(token),
+            device: deviceKey,
             path,
             req,
             res,
@@ -610,7 +662,10 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
 
       const githubRoutes = async () => {
         if (path === '/github/repositories') {
-          return send(await host.githubRepositories(owner, post ? body : req.query, post, verifyRepositories));
+          return send(await host.githubRepositories(owner, post ? body : req.query, post, async () => {
+            await recheck();
+            await verifyRepositories();
+          }));
         }
         requireCode(!token, 'Manage GitHub access in GAIA integrations.', 403);
         if (post) await verifyRepositories();
@@ -753,7 +808,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
                 body,
                 !!token,
                 undefined,
-                { verifySession, verifyRepositories, deviceKey: token ? digest(token) : undefined, desktop },
+                { verifySession, verifyRepositories, deviceKey: token ? deviceKey : undefined, desktop },
               ),
             );
             return;
@@ -770,25 +825,27 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             return;
           }
           if (post && path === '/logout' && token) {
-            host.journal.revoke(token);
-            computers.revoke(digest(token));
-            speech.disconnect(digest(token));
-            await host.browsers.disconnect(digest(token));
-            await terminals.disconnect(digest(token));
-            send({});
-            return;
-          }
-          if (path === '/devices') {
-            requireCode(!token, 'Manage paired sessions in Assistant', 403);
-            if (post) {
-              const device = host.journal.disconnect(owner, field(body.id, 64));
-              computers.revoke(device);
-              await host.browsers.disconnect(device);
-              speech.disconnect(device);
-              await terminals.disconnect(device);
+            if (trustedId) await devices.remove(owner, trustedId);
+            else {
+              host.journal.revoke(token);
+              await disconnect(deviceKey);
             }
-            send({ devices: host.journal.devices(owner) });
-            return;
+            return send({});
+          }
+          if (post && path === '/devices/enroll') {
+            requireCode(token && !trustedId, 'Use a temporary pairing first', 403);
+            await devices.prune(owner);
+            return send(host.journal.trusted.enroll(owner, deviceKey, body, devices.policy()));
+          }
+          if (path === '/devices' || path === '/devices/approve') {
+            requireCode(!token, 'Manage paired sessions in Assistant', 403);
+            if (path === '/devices/approve') {
+              requireCode(post, 'Approval requires POST', 405);
+              return send(await devices.approve(owner, body, res.locals.codeSession, principal.authenticatedAt,
+                () => scope(owner, principal.role)));
+            }
+            if (post) await devices.remove(owner, field(body.id, 64));
+            return send(await devices.list(owner));
           }
           if (post && path === '/pairings') {
             requireCode(!token, 'Create pairings in Assistant', 403);
@@ -810,7 +867,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
         const automationRoutes = async () => {
           if (path === '/workflow') {
             requireCode(token, 'Pair first', 403);
-            send(workflows.request(owner, digest(token), post ? body : undefined));
+            send(workflows.request(owner, deviceKey, post ? body : undefined));
             return;
           }
           if (path === '/routines') {
@@ -861,7 +918,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           requireCode(false, 'Missing route', 404);
         };
 
-        if (path === '/devices' || (post && path === '/pairings') ||
+        if (path === '/devices' || (post && ['/pairings', '/devices/enroll', '/devices/approve'].includes(path)) ||
           (post && token && (path === '/renew' || path === '/logout'))) return deviceRoutes();
         if (path === '/workflow' || path === '/routines' || (post && path === '/schedules')) return automationRoutes();
         if (!path.startsWith('/sessions/')) return workspaceRoutes();
