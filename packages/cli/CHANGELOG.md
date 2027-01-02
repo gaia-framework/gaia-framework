@@ -1,5 +1,12 @@
 # @gaia-framework/cli
 
+## 1.1.21-rc.0
+
+### Patch Changes
+
+- Updated dependencies [6311344]
+  - @gaia-framework/local-agent@1.7.1-rc.0
+
 ## 1.1.20
 
 ### Patch Changes

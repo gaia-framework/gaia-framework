@@ -1,5 +1,11 @@
 # @gaia-framework/local-agent
 
+## 1.7.1-rc.0
+
+### Patch Changes
+
+- 6311344: Keep Code failures in Recent while clearing individual alerts across devices. Allow an explicit check-only retry when verification provably never started and the retained checkout is unchanged.
+
 ## 1.7.0
 
 ### Minor Changes
