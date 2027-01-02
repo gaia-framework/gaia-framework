@@ -54,6 +54,7 @@ export class CheckoutFileUnavailable extends Error {}
 export class CheckoutFileNotText extends Error {}
 
 export class Checkout {
+  checkStarted = false;
   readonly root: string;
   readonly index: string;
   readonly branch: string;
@@ -431,7 +432,9 @@ export class Checkout {
     }
     if (op === 'check') {
       guard(revision === args[0]);
-      const result = await runCheck(this.grant, this.root, await this.entries(), signal);
+      const files = await this.entries();
+      this.checkStarted = true;
+      const result = await runCheck(this.grant, this.root, files, signal);
       guard(revision === (await this.tree()));
       return result;
     }

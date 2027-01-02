@@ -24,7 +24,7 @@ export interface Organization {
   checkBatch?: LinkedCheck[];
   version: number;
   projects: { id: string; name: string; pinned: boolean }[];
-  items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
+  items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number; acknowledgedFailureId?: string }[];
 }
 
 export interface Discussion {
@@ -194,6 +194,7 @@ export interface CodeCapabilities {
   turnModels?: boolean;
   worktreeStatus?: boolean;
   projects?: boolean;
+  failureRecovery?: boolean;
   renameSessions?: boolean;
   questions?: boolean;
   groupedQuestions?: boolean;
@@ -230,6 +231,16 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  attentionReason?: 'question' | 'approval' | 'blocked' | 'failure' | 'none';
+  checkConfigured?: boolean;
+  canContinue?: boolean;
+  failure?: {
+    id: string;
+    phase: 'setup' | 'execution' | 'verification';
+    outcome: 'failed' | 'incomplete' | 'unknown' | 'unconfigured' | 'other';
+    revision?: string;
+    retryCheck: boolean;
+  };
   chatOnly?: boolean;
   suggestedTargetId?: string;
   accessMode?: 'read' | 'workspace' | 'full';
@@ -325,6 +336,7 @@ export interface CodeSteeringNote {
 }
 
 export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'host' | 'branch' | 'state' | 'version'> {
+  failureId?: string;
   needsInput?: boolean;
   changedFiles?: number;
   paths?: string[];
@@ -335,6 +347,7 @@ export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'ho
 }
 
 export interface CodeSession extends CodeSummary {
+  checkAttempts?: { id: string; actor: 'owner'; revision: string; started: string; outcome: string }[];
   githubMonitor?: { status: string; sha: string };
   relatedTasks?: RelatedTask[];
   browserActivity?: import('./browser/SharedBrowser').BrowserActivity;
@@ -445,6 +458,12 @@ export type GithubCatalog = {
 export type ManagedAction =
   | { action: 'import'; repository: string; repositoryId: string }
   | { action: 'refresh' | 'remove'; targetId: string; revision: string };
+
+export type CodeDevice = {
+  id: string; expiresAt: string; state?: 'pending' | 'trusted'; label?: string; platform?: string;
+  verificationCode?: string; lastUsedAt?: string; canStayUntilRemoved?: boolean; untilRemoved?: boolean;
+};
+export type CodeDeviceProof = { id: string; challenge: string; signature: string };
 
 export class CodeClient {
   readonly speech = new CodeSpeechClient((path, body, options) => this.read(path, body, options));
@@ -714,6 +733,8 @@ export class CodeClient {
     name?: string;
     pinned?: boolean;
     archived?: boolean;
+    failureId?: string;
+    acknowledged?: boolean;
     sessionVersion?: number;
   }) {
     return this.read<Organization>('/code/projects', body);
@@ -766,10 +787,35 @@ export class CodeClient {
   }
 
   pairedSessions(disconnectId?: string) {
-    return this.read<{ devices: { id: string; expiresAt: string }[] }>(
+    return this.read<{ devices: CodeDevice[] }>(
       '/code/devices',
       disconnectId ? { id: disconnectId } : undefined,
     );
+  }
+
+  approveDevice(id: string, verificationCode?: string, untilRemoved?: boolean) {
+    return this.read<{ devices: CodeDevice[] }>('/code/devices/approve', { id, verificationCode, untilRemoved });
+  }
+
+  devicePolicy() {
+    return this.read<{ enabled: boolean; idleDays: number; allowUntilRemoved: boolean }>('/code/devices/policy');
+  }
+
+  enrollBrowser(publicKey: string) {
+    return this.read<{ id: string; verificationCode: string; expiresAt: string }>('/code/devices/enroll',
+      { publicKey, platform: 'web', label: 'Web browser' });
+  }
+
+  challenge(id: string) {
+    return this.read<{ challenge: string }>('/code/devices/challenge', { id });
+  }
+
+  resumeDevice(proof: CodeDeviceProof) {
+    return this.read<{ token: string; expiresAt: string; renewable: false }>('/code/devices/resume', proof);
+  }
+
+  forgetDevice(proof: CodeDeviceProof) {
+    return this.read('/code/devices/forget', proof);
   }
 
   pair(computerId?: string) {
@@ -812,6 +858,7 @@ export class CodeClient {
       version: number;
       requestId: string;
       action: string;
+      failureId?: string;
       revision: string;
       body?: string;
       path?: string;

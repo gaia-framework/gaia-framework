@@ -161,6 +161,7 @@ const target: Grant = {
 const routines: Routine[] = [];
 const settings = {
   routines,
+  trustedDevices: { enabled: true, allowUntilRemoved: true },
   access: {
     deploymentId: 'qa-replica-lab',
     roles: ['owner'],

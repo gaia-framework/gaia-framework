@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CodeClient } from '../src/CodeClient.ts';
+import { CodeClient, type CodeSession } from '../src/CodeClient.ts';
+import { passedOnRetry } from '../src/attention.ts';
+
+test('only a matching, complete, successful check-only retry qualifies as passed on retry', () => {
+  const session = {
+    state: 'review', attempt: 'retry',
+    review: { revision: 'edited', checks: [{ status: 'passed' }] },
+    checkAttempts: [{ id: 'retry', revision: 'edited', outcome: 'passed' }],
+  } as CodeSession;
+  assert.equal(passedOnRetry(session), true);
+  assert.equal(passedOnRetry({ ...session, attempt: 'next' }), false);
+  assert.equal(passedOnRetry({ ...session, state: 'running' }), false);
+  assert.equal(passedOnRetry({ ...session, checkAttempts: [] }), false);
+  const review = session.review!;
+  for (const change of [{ revision: 'new' }, { checks: [] }, { truncated: true }]) {
+    assert.equal(passedOnRetry({ ...session, review: { ...review, ...change } }), false);
+  }
+  review.checks[0].status = 'failed';
+  assert.equal(passedOnRetry(session), false);
+});
 
 test('a matching stream receipt can cancel a stalled steering request without resubmitting it', async () => {
   const receipt = new AbortController();

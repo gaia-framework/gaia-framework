@@ -79,6 +79,22 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
         },
       },
       repository: { type: 'string' },
+      attentionReason: { type: 'string', enum: ['question', 'approval', 'blocked', 'failure', 'none'] },
+      canContinue: { type: 'boolean' },
+      checkConfigured: { type: 'boolean' },
+      failure: {
+        type: 'object', required: ['id', 'phase', 'outcome', 'retryCheck'],
+        properties: {
+          id: { type: 'string' }, revision: { type: 'string' }, retryCheck: { type: 'boolean' },
+          phase: { type: 'string', enum: ['setup', 'execution', 'verification'] },
+          outcome: { type: 'string', enum: ['failed', 'incomplete', 'unknown', 'unconfigured', 'other'] },
+        },
+      },
+      checkAttempts: {
+        type: 'array', items: { type: 'object', properties: {
+          id: { type: 'string' }, actor: { type: 'string', enum: ['owner'] }, revision: { type: 'string' }, started: { type: 'string' }, outcome: { type: 'string' },
+        } },
+      },
       chatOnly: { type: 'boolean' },
       suggestedTargetId: { type: 'string' },
       targetId: { type: 'string' },
@@ -180,7 +196,7 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
               properties: {
                 id: { type: 'string' }, targetId: { type: 'string' }, repository: { type: 'string' },
                 host: { type: 'string' }, branch: { type: 'string' }, version: { type: 'integer' },
-                state: { type: 'string' }, needsInput: { type: 'boolean' }, revision: { type: 'string' },
+                state: { type: 'string' }, needsInput: { type: 'boolean' }, failureId: { type: 'string' }, revision: { type: 'string' },
                 changedFiles: { type: 'integer' }, paths: { type: 'array', maxItems: 8, items: { type: 'string' } }, checks: { type: 'array', items: { type: 'string' } },
                 truncated: { type: 'boolean' }, pullRequest: { type: 'string' },
                 pullRequestReady: { type: 'boolean' }, mergedSha: { type: 'string' },
@@ -363,6 +379,7 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
       version: { type: 'integer' },
       requestId: { type: 'string' },
       revision: { type: 'string' },
+      failureId: { type: 'string' },
       action: {
         type: 'string',
         enum: [

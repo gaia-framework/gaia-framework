@@ -39,7 +39,7 @@ async function keyFor(token: string, context: Context) {
 }
 
 function grant(store: Storage) {
-  const token = store.getItem('gaia-code');
+  const token = store.getItem('gaia-code') ?? store.getItem('code-stash');
   if (!token) throw new Error('Access ended');
   return token;
 }

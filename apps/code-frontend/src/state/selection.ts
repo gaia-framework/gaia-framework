@@ -22,6 +22,8 @@ export function initialSelection() {
 export function rememberSelection(value: string) {
   const id = selectionId(value);
   try {
+    const device = sessionStorage.getItem('code-device');
+    if (device) localStorage.setItem('code-last-' + device, id);
     if (id) sessionStorage.setItem('code-selection', id);
     else sessionStorage.removeItem('code-selection');
   } catch {

@@ -1,3 +1,4 @@
+import { failureOf } from './Recovery.js';
 import { randomUUID } from 'node:crypto';
 import { field, requireCode } from './Session.js';
 
@@ -13,7 +14,7 @@ export interface Organization {
   linkedChecks?: CheckReceipt[];
   checkBatch?: CheckReceipt[];
   projects: { id: string; name: string; pinned: boolean }[];
-  items: { sessionId: string; pinned: boolean; projectId?: string; archivedVersion?: number }[];
+  items: { sessionId: string; pinned: boolean; projectId?: string; archivedVersion?: number; acknowledgedFailureId?: string }[];
 }
 
 export function organize(
@@ -21,6 +22,7 @@ export function organize(
   input: Record<string, unknown>,
   authorize: (id: string) => void | import('./Session.js').Task,
 ) {
+  if (input.action === 'acknowledgeFailure') return acknowledge(state, input, authorize);
   requireCode(state.version === input.version, 'Organization changed. Refresh and try again.', 409);
   const { action, pinned } = input;
   const project = state.projects.find((p) => p.id === input.projectId);
@@ -70,7 +72,24 @@ export function organize(
   } else {
     updateSession(state, input, authorize, project);
   }
-  state.items = state.items.filter((i) => i.pinned || i.projectId || i.archivedVersion);
+  state.items = state.items.filter((i) => i.pinned || i.projectId || i.archivedVersion || i.acknowledgedFailureId);
+  state.version++;
+  return state;
+}
+
+function acknowledge(state: Organization, input: Record<string, unknown>, authorize: Parameters<typeof organize>[2]) {
+  const sessionId = field(input.sessionId, 80);
+  const row = authorize(sessionId);
+  const id = field(input.failureId, 128);
+  requireCode(typeof input.acknowledged === 'boolean' && Number.isSafeInteger(input.version));
+  requireCode(row && row.id === sessionId && failureOf(row)?.id === id, 'Failure changed. Refresh this task.', 409);
+  const item = state.items.find(entry => entry.sessionId === sessionId);
+  if ((item?.acknowledgedFailureId === id) === input.acknowledged) return state;
+  requireCode(state.version === input.version, 'Organization changed. Refresh and try again.', 409);
+  if (!item) state.items.push({ sessionId, pinned: false, acknowledgedFailureId: id });
+  else if (input.acknowledged) item.acknowledgedFailureId = id;
+  else if (item.pinned || item.projectId || item.archivedVersion) delete item.acknowledgedFailureId;
+  else state.items = state.items.filter(entry => entry !== item);
   state.version++;
   return state;
 }

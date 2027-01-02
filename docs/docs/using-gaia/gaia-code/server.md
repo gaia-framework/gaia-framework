@@ -555,7 +555,7 @@ Select a dedicated parent such as `C:\src\calendar` and a private worktree direc
 
 The checkbox defaults to off. The Code-only agent offers up to 128 approved repositories on connection, then checks the saved grants every 15 seconds and sends changes. It does not scan for new clones on that timer. Registration sends names, branches, handles, revisions, path fingerprints and check availability. The agent retains its grant keys. Treat the server as trusted because the connection can disclose paths, and task source and output can reach the model.
 
-After registration, refresh the repository picker and look for **Local Agent · Studio PC** under the same owner. Pair standalone clients after registering. Changes to the authorized targets can require [pairing again](#access-and-reconnection). A tray connection alone does not prove registration succeeded. If targets are absent, check the device identity, active Code owner, registration checkbox and agent version before changing credentials.
+After registration, refresh the repository picker and look for **Local Agent · Studio PC** under the same owner. Pair standalone clients after registering. Changes to authorized targets can require [a new temporary pairing](#access-and-reconnection) or [verification in Assistant](#remembered-devices) for a remembered device. A tray connection alone does not prove registration succeeded. If targets are absent, check the device identity, active Code owner, registration checkbox and agent version before changing credentials.
 
 Only the active connection supplies these targets. Disconnecting removes them from the live list. Reconnect and register again to restore access. To add repositories, review the parent again on Windows or choose **Review new repositories** on macOS. Stop active work before revoking. Revoke the folder grants on the computer and reconnect with the remaining roots. Remove the device entry and restart the Code owner to end that server trust. This leaves source, worktrees and saved tasks intact.
 
@@ -671,11 +671,13 @@ The file browser requests 250 paths at a time. GET `/code/sessions/{id}/tree` su
 
 **Sign in with GAIA** is available on the web when both deployments trust each other. Build the workbench with `VITE_GAIA_ASSISTANT_ORIGIN` set to the exact Assistant origin and configure Assistant with `VITE_GAIA_CODE_ORIGIN` set to the exact workbench origin. Use separate trusted HTTPS origins without paths, credentials or query parameters. Loopback HTTP is for development. The GAIA window authenticates the user, then requests explicit approval. Both sides check the origin, peer window and sign-in request. The workbench receives only a one-time Code grant. Keep the manual path available for browsers that block pop-ups or isolate windows.
 
-**Manual pairing.** Use a human GAIA session and open **Code → Devices → Pair GAIA Code**. Exchange the code before the displayed deadline (two minutes by default). Generating a new code replaces the unused one. Exchange is atomic. Each paired credential is scoped to Code and lasts at most an hour. Keep it out of URLs and logs. In Assistant web, **Devices → Paired sessions** shows expiration times and lets the owner disconnect one client. That blocks further requests. Stop running work separately.
+**Manual pairing.** Use a human GAIA session and open **Code → Devices → Pair GAIA Code**. Exchange the code before the displayed deadline (two minutes by default). Generating a new code replaces the unused one. Exchange is atomic. Each paired credential is scoped to Code and lasts at most an hour. Keep it out of URLs and logs. In Assistant web, **Devices → Paired devices** shows expiration times and lets the owner disconnect one client. That blocks further requests. Stop running work separately.
 
-The API checks the current account status, human identity, role, authentication session version, allowed models and repository grants. Pair again after an authority change or the first upgrade from an unbound credential. A paired Code client cannot issue new pairings or disconnect other clients. Approving hosted actions also requires [paired publication access](#optional-github-publication) on the specific repository. Use TLS and a private journal directory. Avoid request-body logging for exchange and socket authentication.
+The API checks the current account status, human identity, role, authentication session version, allowed models and repository grants. Temporary devices must pair again after an authority change or the first upgrade from an unbound credential. Remembered devices can verify changed permissions in Assistant. A paired Code client cannot issue new pairings or disconnect other clients. Approving hosted actions also requires [paired publication access](#optional-github-publication) on the specific repository. Use TLS and a private journal directory. Avoid request-body logging for exchange and socket authentication.
 
-**Unsent changes in Code web.** When a pairing ends unexpectedly, the tab hides the workspace and keeps the current prompt and unsaved file buffers in memory. Reconnect from the same tab. The client checks the account and grant scope, the repository and access to the original task before showing the draft. A different scope or a denied task discards it. A connection failure during that check allows another attempt. The original file revision still applies, so reread conflicting edits before saving. Reconnecting never submits the prompt, runs a command or approves publication. Reloading or closing the tab loses the in-memory draft. Explicit disconnect discards it.
+**Unsent changes in Code web.** When a pairing ends unexpectedly, the tab hides the workspace and keeps the current prompt and unsaved file buffers in memory. Reconnect from the same tab. The client checks the account and grant scope, the repository and access to the original task before showing the draft. A different scope or a denied task discards it. A connection failure during that check allows another attempt. The original file revision still applies, so reread conflicting edits before saving. Reconnecting never submits the prompt, runs a command or approves publication. Temporary pairing keeps this recovery in memory only, so reloading or closing the tab loses it. Explicit disconnect discards it.
+
+A remembered browser can also recover the most recent unsent message after restart. It encrypts the text using a separate non-exportable key in the same browser profile. Recovery requires a matching device, grant scope and destination. Only text is restored across restarts. Reattach files and review the destination, branch and permissions before sending. A browser that blocks storage or clears site data cannot restore that copy.
 
 **Keeping existing file edits through a reload.** In Files, choose **Keep draft in tab**. The web app keeps one explicit snapshot of changed, existing files per task. Use **Update tab draft** after further editing. Browser storage limits apply. New files, the merge dialog, prompts, commands and approval decisions are excluded. After reloading in the same paired tab, open Files and choose **Restore tab draft**. Restore requires a fresh authorized read of each original file and an exact match of its path, revision and content. It changes only editor buffers. Save each file separately. **Discard tab draft** removes the snapshot and retains open buffers.
 
@@ -717,15 +719,15 @@ check alone cannot establish MFA or user permissions.
 
 Use a unique stable deployment ID. Roles and host grants must both allow the owner. The optional `clients` list limits the originating GAIA sign-in clients. This example permits only the web Assistant to authorize access. Include the registered native Assistant client IDs if needed. Omit the list to accept all registered human clients. Verify that the deployment can issue the selected assurance level (`baseline`, `elevated` or `phishing_resistant`) before switching it on.
 
-The API validates the GAIA access-token audience through the human-session middleware. A Code token never provides general GAIA access. Exchange consumes a code once. The resulting token inherits the original authentication time and parent session. Logout, expiry or revocation of that session cuts off paired access. Re-pair devices after upgrading older unbound credentials. Code checks role, client, assurance, grants, models and policy again on access. Avoid tokens in addresses, command lines and diagnostics.
+The API validates the GAIA access-token audience through the human-session middleware. A Code token never provides general GAIA access. Exchange consumes a code once. The temporary token inherits the original authentication time and parent session. Logout, expiry or revocation of that session cuts off paired access. Re-pair devices after upgrading older unbound credentials. Code checks role, client, assurance, grants, models and policy again on access. Avoid tokens in addresses, command lines and diagnostics.
 
-Set pairing lifetime to 15–120 seconds, device lifetime to 60–3600 seconds and approval freshness to 60–86400 seconds. Production defaults are 120, 3600 and 900 respectively. Pairing, creating a schedule, restoring a checkpoint and Git approval require recent authentication. Sign in again and issue a fresh pairing when required. Renewing a token alone cannot make a stale login recent. Already accepted work and approved schedules have separate lifecycles. Stop or cancel them explicitly. A changed authorization invalidates matching future schedule launches.
+Set pairing lifetime to 15–120 seconds, access token lifetime to 60–3600 seconds and approval freshness to 60–86400 seconds. Production defaults are 120, 3600 and 900 respectively. Pairing, creating a schedule, restoring a checkpoint and Git approval require recent authentication. Sign in again, then verify a remembered device or issue a new temporary pairing as appropriate. Renewing a token alone cannot make a stale login recent. Already accepted work and approved schedules have separate lifecycles. Stop or cancel them explicitly. A changed authorization invalidates matching future schedule launches.
 
 **An open agent connection.** When both peers support renewal, the agent requests a fresh scoped credential after 70% of the socket credential lifetime. The current 600-second lifetime gives a seven-minute renewal interval. The server authenticates the existing connection and verifies the replacement user and session before acknowledging it. The device credential stays out of socket messages. This does not extend the underlying device session, renew an expired account grant or lift revocation.
 
 **After a network outage.** Code mode enables service reconnect by default. Use `--no-reconnect` or `LOCAL_AGENT_RECONNECT=false` to opt out. With `--auto-session`, use a supported device credential and the same device ID and private Code configuration on restart. An explicit session ID can only resume while that session remains valid. If the helper has stopped, start it again with those settings or reconnect from the tray. Replace revoked or expired credentials through the approved sign-in flow. Once online, refresh the saved review. Inspect any changed checkout and run checks before publishing. Clients must never resend a pending write on reconnect.
 
-**Active pairing.** The optional top-level `accessRenewalSeconds` is an absolute
+**Temporary pairing.** The optional top-level `accessRenewalSeconds` is an absolute
 renewal horizon from exchange, up to 86400 seconds. Zero disables extension.
 Production and explicitly configured device lifetimes default to no renewal.
 Development with the default device lifetime allows renewal for eight hours.
@@ -737,8 +739,52 @@ age. Disconnect, revocation and expiry still require a fresh pairing.
 turn uses a durable GAIA run. The enrolled Local Agent serves approved
 repositories on its host across tasks. Closing a tab or rotating a live event
 stream does not end the run. Clients refresh the task from the server when
-they reconnect. If access has expired, pair again and reopen the task.
+they reconnect. If temporary access has expired, pair again and reopen the task.
 Do not resubmit a prompt to recover a dropped connection.
+
+### Remembered devices
+
+Deploy the upgraded Code backend on every coordinator first. Back up the existing Code journal and Assistant database together. The coordinator adds a device table and a nullable device reference to the credential table when it opens the journal. Existing pairings stay temporary. Upgrade Assistant and the Code apps before offering the option. Old clients can still pair temporarily.
+
+Merge this top-level section into the private JSON file selected by `GAIA_CODE_CONFIG`, alongside `access`, `directory` and `targets`. Keep the existing `deploymentId` and journal directory. Never copy the same deployment identity and trust database to a different service.
+
+```json
+{
+  "trustedDevices": {
+    "enabled": true,
+    "idleDays": 90,
+    "allowUntilRemoved": true
+  }
+}
+```
+
+| Setting under `trustedDevices` | Default | Effect |
+| --- | --- | --- |
+| `enabled` | `false` | Offers **Stay signed in** during pairing. Each installation still needs separate approval in Assistant. |
+| `idleDays` | `90` | Sets the inactivity deadline in whole days from 1 to 3650. The clock starts at approval and resets after a successful device proof. |
+| `allowUntilRemoved` | `false` | Offers **Stay signed in until removed** during initial approval for installed apps. Only devices approved with that choice skip the inactivity deadline. Browsers always use `idleDays`. |
+
+Keep `access.accessSeconds` short. For example, with `access.accessSeconds` set to `3600` and top-level `accessRenewalSeconds` set to `28800`, a temporary client can renew one-hour access only within eight hours of exchange. A remembered device can request fresh one-hour access after that window by proving it holds the device key. Neither duration increases repository permissions or resets the age of the user's login.
+
+Restart the Code backend with the updated configuration. Follow the [pairing guide](./overview.md#how-long-does-pairing-last) on each device. Check the device in person and compare the six digits before approving. The client supplies its name and platform, so neither proves its hardware identity. To change the duration of an existing approval, disconnect the device and pair it again. **Verify again** keeps the existing duration choice.
+
+Use HTTPS outside isolated loopback development. Keep the Code web origin private to this application. The browser stores a non-exportable signing key in IndexedDB under that origin. Code requests still omit cookies. Clearing site data, changing profiles or losing access to a device key requires new pairing. Browser storage does not protect against compromised same-origin scripts. Native clients use operating system key storage. Keep the login account and device protected.
+
+| Event | What to expect |
+| --- | --- |
+| A one-time code is exchanged | The client receives temporary Code access. A request to remember the installation expires in five minutes and requires separate confirmation by a signed-in human in Assistant. Compare the six digits. Desktop control is not inherited. |
+| The app quits or the device sleeps | No keepalive is needed. On return the device proves possession of its key to obtain short-lived Code access. Temporary renewal settings, such as an eight-hour window, apply only to temporary pairing. An idle client waits for interaction instead of extending device access by polling. |
+| The Assistant cookie expires or rotates normally | Separately approved devices retain access. Keep the authorizing session record for revocation checks. Deleting that record invalidates the device. |
+| A reviewer signs out of the authorizing Assistant session | Access through that session ends, including existing Code tokens. **Sign out everywhere** ends all devices. Sign out on one Code installation to forget only that installation. Remove a lost device from Assistant even if it is offline. |
+| An action needs recent authentication | Sign in again in Assistant and select **Verify again** for that device. This invalidates its old access tokens. Return to Code and review the action. An automatic proof never counts as an interactive login. |
+| A grant is removed | The server checks authorization on requests and before further work. A narrower scope can reconnect to remaining repositories. New grants, a changed role or operator policy may require verification. |
+| The network goes down | Reconnect to read the existing task. Do not resend a write. An offline sign-out can retain a signed removal receipt for delivery on reconnect. If the device is lost or storage is cleared before delivery, remove it in Assistant. |
+
+**Long runs.** The backend owns accepted tasks. A 15-hour turn can outlive a one-hour Code token. Closing the Code app never unenrolls Local Agent. Keep the execution machine, agent and backend available. Review [execution limits](#execution-limits) and any provider or deployment budgets. New privileged operations can require approval. A workflow's separate one-hour authorization for launching future steps is unchanged. Stop active work explicitly. If an execution machine reboots mid-command, inspect the last receipt and the checkout before deciding whether to retry.
+
+**Protocol.** Discover `GET /devices/policy` under `/api/v1/code`. A temporary client submits its P-256 public key to `POST /devices/enroll`. The owner approves the matching code via `POST /devices/approve`. The same endpoint without a verification code verifies an existing installation again. Assistant uses `GET /devices` to list and `POST /devices` to remove. The client signs a single-use, 60-second `/devices/challenge` for `/devices/resume`. Each signature covers the exact UTF-8 challenge and uses ECDSA SHA-256 with a raw 64-byte signature encoded as unpadded base64url. A separate forget proof is valid only on `/devices/forget`. The offline receipt signs `GAIA-Code-forget-v1.{id}.offline`. Use a new challenge after a coordinator change. Keep tokens, proof material and pairing codes out of logs and URLs.
+
+**Rollback.** Disable `trustedDevices.enabled` to pause trusted access. Remove grants in Assistant before permanently retiring the feature. Keep the journal and revocation records consistent across recovery. Restoring an old backup can restore obsolete grants. Disable trust and revoke affected Assistant sessions before bringing a restored deployment online.
 
 ### Model, reasoning and permissions
 
@@ -1037,3 +1083,13 @@ For several repositories, request a separate task per target. An Assistant tool 
 ## Next steps
 
 See [workspace operations](./workspace.md) for linked tasks, previews, check groups, debugging and Android capture.
+
+## Failure recovery and compatibility
+
+Upgrade the server first, then Local Agent and the SDKs before updating applications. The server advertises `failureRecovery` with `projects`. Existing databases need no manual migration. The additive fields are optional for earlier clients. An older agent’s generic rejection does not prove whether a command ran. GAIA withholds check-only retry in that case.
+
+Session lists and details expose `attentionReason`, `checkConfigured`, `canContinue` and, for a failure, an opaque `failure.id`, phase, outcome, optional revision and `retryCheck`. Compare `acknowledgedFailureId` from the owner’s organization item with the current failure ID. Only the matching failure alert is dismissed. A live question or approval, or a blocker, takes priority. Routine monitoring continues to report the actual result.
+
+Send `action: "acknowledgeFailure"` to `POST /api/v1/code/projects` with the organization `version`, `sessionId`, `failureId` and Boolean `acknowledged`. Keep the returned organization. On conflict, reload both resources before offering another change. Apply `archivedVersion` only to an inactive session at that exact session version. While the first supported organization read is pending, wait to show counts. Retain a previous valid snapshot during transient errors and remove it when access ends.
+
+When `failure.retryCheck` is true, use `POST /api/v1/code/sessions/{id}/actions` with `action: "rerun"`, a unique `requestId`, the session `version`, `revision` and `failureId`. Reuse the request ID to reconcile a lost response. Refresh status before another action. The server verifies access, the checkout, revision and concurrency and records the attempt before execution. Details retain up to 50 check-only retry receipts in `checkAttempts`. The original failed turn remains in history. A restart with unconfirmed work requires inspection. Clients must never infer eligibility from text, exception strings or the presence of a diff.

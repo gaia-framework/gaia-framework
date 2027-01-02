@@ -24,7 +24,7 @@ describe('Local Agent workspace verification', () => {
         const { op, args } = JSON.parse(request.payload.body);
         if (op === 'edit') revision = 'edited';
         if (op === 'check') checked.push(args[0]);
-        const result = { tree: revision, review: { revision }, check: { status: 'passed' } };
+        const result = { tree: revision, review: { revision }, check: { name: 'test', output: 'ok', status: 'passed' } };
         return { accepted: true, result: result[op as keyof typeof result] };
       },
     } as unknown as ConstructorParameters<typeof LocalRepository>[2];
@@ -40,19 +40,24 @@ describe('Local Agent workspace verification', () => {
 
   it('does not dispatch a shell action to a registered folder without an approved check', async () => {
     const { host, job } = session.groupFixture();
-    const grant = host.authorize(job.row);
-    grant.local = { handle: 'demo', label: 'Test', deviceId: 'pc', revision: '1', registeredFolder: true };
-    grant.test = '';
-    host.authorize = () => grant;
-    let count = 0;
-    job.repo.check = async () => {
-      count++;
-      return { name: 'Approved check', status: 'passed', output: '' };
-    };
-    assert.equal(await host['checkTurn'](job), undefined);
-    assert.equal(count, 0);
-    grant.test = 'Local Agent check';
-    assert.equal((await host['checkTurn'](job))?.status, 'passed');
-    assert.equal(count, 1);
+    try {
+      const grant = host.authorize(job.row);
+      grant.local = { handle: 'demo', label: 'Test', deviceId: 'pc', revision: '1', registeredFolder: true };
+      grant.test = '';
+      host.authorize = () => grant;
+      let count = 0;
+      job.repo.tree = () => Promise.resolve('edited');
+      job.repo.check = async () => {
+        count++;
+        return { name: 'Approved check', status: 'passed', output: '' };
+      };
+      assert.equal(await host['checkTurn'](job), undefined);
+      assert.equal(count, 0);
+      grant.test = 'Local Agent check';
+      assert.equal((await host['checkTurn'](job))?.status, 'passed');
+      assert.equal(count, 1);
+    } finally {
+      host.journal.close();
+    }
   });
 });

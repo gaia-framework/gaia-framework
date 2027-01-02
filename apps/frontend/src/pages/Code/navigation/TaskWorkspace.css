@@ -57,6 +57,7 @@
 }
 
 .code-navigation .workspace-search input {
+  padding-inline-start: 2.6rem;
   border-radius: 0.7rem;
   font-size: 0.88rem;
 }

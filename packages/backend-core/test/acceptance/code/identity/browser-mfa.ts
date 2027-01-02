@@ -1,6 +1,6 @@
 // Optional browser leg of tls-mfa.ts. Uses only a synthetic owner and an ephemeral test certificate.
 import assert from 'node:assert/strict';
-import { createHash, X509Certificate } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { access } from 'node:fs/promises';
 import { createServer } from 'node:https';
@@ -101,7 +101,7 @@ async function signOut(page: Page, api: string) {
   assert.ok(loggedOut, 'Expected the temporary browser session to sign out');
 }
 
-async function pairAndDisconnect(page: Page, web: string, api: string, call: TlsCall) {
+async function pairAndDisconnect(page: Page, web: string, api: string, call: TlsCall, remember: boolean) {
   await page.goto(web + '/code', { waitUntil: 'domcontentloaded' });
   await clickButton(page, 'Devices');
   await clickButton(page, 'Pair GAIA Code');
@@ -121,11 +121,39 @@ async function pairAndDisconnect(page: Page, web: string, api: string, call: Tls
   assert.equal((await call('/code/capabilities', undefined, device)).status, 200);
   await page.keyboard.press('Escape');
   await page.waitForSelector('.code-pairing', { hidden: true });
-  await clickButton(page, 'Paired sessions');
+  let access = device;
+  if (remember) {
+    const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const { x, y } = keys.publicKey.export({ format: 'jwk' });
+    assert.ok(x && y);
+    const publicKey = Buffer.concat([Buffer.from([4]), Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')]);
+    const { id, verificationCode } = (await call('/code/devices/enroll', {
+      label: 'Test computer', platform: 'macos', publicKey: publicKey.toString('base64url'),
+    }, device)).data;
+    assert.ok(id && verificationCode);
+    await clickButton(page, 'Paired devices');
+    await page.waitForFunction(code => document.body.innerText.includes(code), {}, verificationCode);
+    const duration = '#until-' + id;
+    assert.equal(await page.$eval(duration, el => (el as HTMLInputElement).checked), false);
+    await page.click(duration);
+    await clickButton(page, 'Approve device');
+    await page.waitForFunction(() => document.body.innerText.includes('Until removed'));
+    assert.equal((await call('/code/capabilities', undefined, device)).status, 401);
+    const { challenge } = (await call('/code/devices/challenge', { id })).data;
+    assert.ok(challenge);
+    const signature = sign('sha256', Buffer.from(challenge),
+      { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    const resumed = await call('/code/devices/resume', { id, challenge, signature });
+    assert.equal(resumed.status, 200);
+    access = { authorization: 'Bearer ' + resumed.data.token };
+    assert.equal((await call('/code/capabilities', undefined, access)).status, 200);
+  } else {
+    await clickButton(page, 'Paired devices');
+  }
   await clickButton(page, 'Disconnect');
   await clickButton(page, 'Confirm disconnect');
   await page.waitForFunction(() => document.body.innerText.includes('No active pairings.'));
-  assert.equal((await call('/code/capabilities', undefined, device)).status, 401);
+  assert.equal((await call('/code/capabilities', undefined, access)).status, 401);
 }
 
 export async function verifyBrowserMfa({ api, web, cert, key, password, otp, call }: BrowserFixture) {
@@ -159,11 +187,14 @@ export async function verifyBrowserMfa({ api, web, cert, key, password, otp, cal
     });
     await signIn(page, web, password, otp);
     const errors: unknown[] = [];
-    await pairAndDisconnect(page, web, api, call).catch((error) => errors.push(error));
+    for (const remember of [false, true]) {
+      await pairAndDisconnect(page, web, api, call, remember).catch((error) => errors.push(error));
+      if (errors.length) break;
+    }
     await signOut(page, api).catch((error) => errors.push(error));
     if (errors.length === 1) throw errors[0];
     if (errors.length) throw new AggregateError(errors, 'Browser pairing and logout failed');
-    console.log('PASS browser email sign-in, TOTP, pairing, device access, disconnect and sign-out');
+    console.log('PASS browser email sign-in, TOTP, temporary and remembered pairing, device access, disconnect and sign-out');
   } finally {
     await browser?.close();
     server.closeAllConnections();

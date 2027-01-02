@@ -683,3 +683,28 @@
     clip-path: inset(50%);
   }
 }
+
+.pair .stay-signed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.pair .stay-signed input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.pair .trust-hint {
+  font-size: 0.9em;
+  margin: 5px 0 0 26px;
+}
+.pair .device-code {
+  font: 600 2rem/1.4 ui-monospace, monospace;
+  letter-spacing: 0.24em;
+  padding: 14px;
+  text-align: center;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}

@@ -53,7 +53,7 @@ export function AuthorizeCode({ api }: Readonly<{ api: CodeClient }>) {
         </p>
         <p>
           This tab can access approved repositories, including edits and commands where enabled. Your server
-          sets the time limit and may renew access while you work. Disconnect this tab under Paired sessions.
+          sets the time limit and may renew access while you work. Manage access under Devices → Paired devices.
         </p>
         {status === 'error' && (
           <Alert variant="warning">

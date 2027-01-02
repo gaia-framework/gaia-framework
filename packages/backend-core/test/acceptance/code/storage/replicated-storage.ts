@@ -2,7 +2,7 @@ import { hostExecutable } from '@gaia-framework/action-executor-core/checkout';
 // Standalone proof. Requires Node 24, a compiled backend-core and Docker with a free bridge subnet.
 import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -19,7 +19,7 @@ import {
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { Coordinator } from '../../../../build/src/modules/code/infrastructure/replication/Coordinator.js';
-import { Journal } from '../../../../build/src/modules/code/infrastructure/persistence/Journal.js';
+import { Journal, digest } from '../../../../build/src/modules/code/infrastructure/persistence/Journal.js';
 import { once } from 'node:events';
 import pg from 'pg';
 import { createServer } from 'node:net';
@@ -501,6 +501,8 @@ try {
   if (synchronous) await requireReplay(primary, secondary);
   if (replicatedIdentity) sql(primary, 'CREATE DATABASE code_identity');
   const approval = 'approved-' + randomUUID();
+  const devicePolicy = { enabled: true, idleDays: 90, allowUntilRemoved: true };
+  let paired: { id: string; token: string; challenge: string } | undefined;
   let verify;
   if (withApi) verify = await provision();
   else {
@@ -512,6 +514,16 @@ try {
 
     await replica.write(async () => {
       if (large) checksum = populate(join(root, 'disk-a', 'large.git'));
+      const initial = j.issue('owner', 'access', 'fixture', 'parent');
+      const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const { x, y } = publicKey.export({ format: 'jwk' });
+      const bytes = Buffer.concat([Buffer.from([4]), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')]);
+      const { id, verificationCode } = j.trusted.enroll('owner', digest(initial.token),
+        { platform: 'macos', label: 'Replica', publicKey: bytes.toString('base64url') }, devicePolicy);
+      j.trusted.approve('owner', { id, verificationCode, untilRemoved: true },
+        { session: 'parent', authenticatedAt: new Date(), authority: 'fixture', scope: [] }, devicePolicy);
+      paired = { id, ...j.trusted.proofs.challenge(id, false),
+        token: j.issue('owner', 'access', 'fixture', 'device:' + id, 3600, new Date(), 0, id).token };
       j.reserve('owner', 'draft', approval, 'session');
       const release = replica.retain();
       await replica.write(() => j.finish('owner', 'draft', { revision: uuid }));
@@ -592,6 +604,14 @@ try {
     }
     assert.ok(second.replica);
     await second.replica.attach(restored.db);
+    assert.ok(paired);
+    const { id, token, challenge } = paired;
+    const active = restored.trusted.get(id, devicePolicy);
+    assert.equal(active.untilRemoved, true);
+    assert.equal(restored.credential(token, 'access').deviceId, id);
+    assert.throws(() => restored.trusted.proofs.consume(id, active.publicKey,
+      { challenge, signature: 'a'.repeat(86) }, false), { status: 409 });
+    await second.replica.write(() => restored.trusted.remove('owner', id));
     restored.close();
     await second.close();
   }
@@ -605,6 +625,12 @@ try {
   const journal = new Journal(join(root, 'disk-b'));
   assert.ok(resumed.replica);
   await resumed.replica.attach(journal.db);
+  if (paired) {
+    const { id, token } = paired;
+    assert.throws(() => journal.trusted.get(id, devicePolicy), { status: 401 });
+    assert.throws(() => journal.credential(token, 'access'), { status: 401 });
+    console.log('Remembered device survived promotion. Removal invalidated the grant and access token across restarts.');
+  }
   let dirtyEpoch: string | undefined;
   await resumed.replica.write(async () => {
     dirtyEpoch = readFileSync(join(root, 'disk-b', 'replica.epoch'), 'utf8');

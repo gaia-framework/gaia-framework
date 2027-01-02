@@ -92,7 +92,16 @@ describe("KnexAuthorizationSessionRepository", () => {
       const expired = await signIn(owner, "gaia-web");
       await knex("auth_sessions").where({ id: expired.session.id }).update({ [expiry]: now });
       expect(await service.getCurrent(owner, expired.session.id, 0)).to.be.null;
+      expect(await service.getDeviceOrigin(owner, expired.session.id, 0)).not.to.be.null;
+      expect(await service.getDeviceOrigin(neighbor, expired.session.id, 0)).to.be.null;
+      expect(await service.getDeviceOrigin(owner, expired.session.id, 1)).to.be.null;
     }
+    const replaced = await signIn(owner, "gaia-web");
+    await service.revokeByRefreshToken(replaced.refresh_token, "browser_session_replaced");
+    expect(await service.getCurrent(owner, replaced.session.id, 0)).to.be.null;
+    expect(await service.getDeviceOrigin(owner, replaced.session.id, 0)).not.to.be.null;
+    await repository.revokeOtherSessions(owner, current.session.id, "sign_out_others", new Date());
+    expect(await service.getDeviceOrigin(owner, replaced.session.id, 0)).to.be.null;
   });
 
   it("rotates once and revokes the session family when the consumed token is replayed", async () => {

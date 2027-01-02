@@ -75,7 +75,7 @@ const AccountMenu: React.FC = () => {
           Settings
         </Dropdown.Item>
         <Dropdown.Divider />
-        <Dropdown.Item className="account-menu__logout" onClick={() => void logout()}>
+        <Dropdown.Item className="account-menu__logout" title="Logging out also disconnects GAIA Code devices approved by this session." onClick={() => void logout()}>
           <span className="account-menu__item-symbol" aria-hidden="true">↪</span>
           {"Log out"}
         </Dropdown.Item>
