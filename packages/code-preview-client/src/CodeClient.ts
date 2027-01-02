@@ -336,6 +336,7 @@ export interface CodeSteeringNote {
 }
 
 export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'host' | 'branch' | 'state' | 'version'> {
+  failureId?: string;
   needsInput?: boolean;
   changedFiles?: number;
   paths?: string[];
@@ -346,7 +347,7 @@ export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'ho
 }
 
 export interface CodeSession extends CodeSummary {
-  checkAttempts?: { id: string; revision: string; started: string; outcome: string }[];
+  checkAttempts?: { id: string; actor: 'owner'; revision: string; started: string; outcome: string }[];
   githubMonitor?: { status: string; sha: string };
   relatedTasks?: RelatedTask[];
   browserActivity?: import('./browser/SharedBrowser').BrowserActivity;

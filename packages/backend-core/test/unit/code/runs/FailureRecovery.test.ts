@@ -65,7 +65,7 @@ describe('Code failure occurrences', () => {
       assert.notEqual((await get('/sessions')).body.sessions[0].failure.id, failureId);
       await post({ ...ack, version: version + 2 }).expect(409);
       lab.identity.owner = 'someone-else';
-      await post(ack).expect(404);
+      await post(ack).expect(403);
     } finally { lab.close(); }
   });
 
@@ -133,6 +133,7 @@ describe('Check-only retry', () => {
       assert.equal(task.history[0].summary, 'Verification did not start.');
       assert.equal(task.checkAttempts?.length, 1);
       assert.equal(task.checkAttempts?.[0].outcome, 'passed');
+      assert.equal(task.checkAttempts?.[0].actor, 'owner');
       assert.notEqual(task.attempt, lab.row.attempt);
       assert.equal(failureOf(task), undefined);
     } finally { lab.close(); }
@@ -144,7 +145,11 @@ describe('Check-only retry', () => {
       await assert.rejects(lab.retry({ failureId: 'old' }), { status: 409 });
       await assert.rejects(lab.retry({ action: 'commit' }), { status: 409 });
       lab.repo.tree = () => Promise.resolve('other');
+      lab.repo.review = () => Promise.resolve({ ...snapshot, revision: 'other', diff: '+other' });
       await assert.rejects(lab.retry(), { status: 409 });
+      assert.equal(lab.read().review?.diff, '+other');
+      assert.equal(failureOf(lab.read())?.id, failureOf(lab.row)?.id);
+      assert.equal(failureOf(lab.read())?.retryCheck, false);
       assert.equal(lab.count(), 0);
       for (const variant of [{ accessMode: 'read' }, { checkConfigured: false }, { base: undefined },
         { verification: undefined }, { verification: { revision, outcome: 'unknown' } }]) {

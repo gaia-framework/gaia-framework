@@ -288,7 +288,10 @@ export class LocalRepository extends LocalChannel<Task> {
   }
 
   async check(signal: AbortSignal) {
-    return this.send<Check>('check', [this.observed ?? (await this.tree())], signal);
+    const check = await this.send<Check>('check', [this.observed ?? (await this.tree())], signal);
+    requireCode(check && ['passed', 'failed'].includes(check.status) &&
+      typeof check.name === 'string' && typeof check.output === 'string', 'Check result could not be verified.', 502);
+    return check;
   }
 
   async review(checks: Check[] = []) {

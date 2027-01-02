@@ -830,6 +830,22 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           if (post) await devices.remove(owner, field(body.id, 64));
           return send(await devices.list(owner));
         };
+        const pairDevice = async () => {
+          requireCode(!token, 'Create pairings in Assistant', 403);
+          const computer = body.computerId ? computers.authorize(
+            principal, field(body.computerId, 128), allowedComputers(),
+          ) : undefined;
+          const { token: code, expiresAt } = host.journal.issue(
+            owner,
+            'pair',
+            await authority(owner, res.locals.codeSession),
+            res.locals.codeSession,
+            policy().pairingSeconds,
+            principal.authenticatedAt,
+          );
+          if (computer) computers.offer(code, computer, expiresAt);
+          send({ code, expiresAt });
+        };
         const deviceRoutes = async () => {
           if (post && path === '/renew' && token) {
             send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
@@ -849,22 +865,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             return send(host.journal.trusted.enroll(owner, deviceKey, body, devices.policy()));
           }
           if (path === '/devices' || path === '/devices/approve') return manageDevices();
-          if (post && path === '/pairings') {
-            requireCode(!token, 'Create pairings in Assistant', 403);
-            const computer = body.computerId ? computers.authorize(
-              principal, field(body.computerId, 128), allowedComputers(),
-            ) : undefined;
-            const { token: code, expiresAt } = host.journal.issue(
-              owner,
-              'pair',
-              await authority(owner, res.locals.codeSession),
-              res.locals.codeSession,
-              policy().pairingSeconds,
-              principal.authenticatedAt,
-            );
-            if (computer) computers.offer(code, computer, expiresAt);
-            send({ code, expiresAt });
-          }
+          if (post && path === '/pairings') return pairDevice();
         };
         const automationRoutes = async () => {
           if (path === '/workflow') {

@@ -2,7 +2,7 @@ import type { CodeSession, CodeSummary, Organization } from './CodeClient';
 
 type SessionItem = Organization['items'][number];
 
-export function archivedSession(row: CodeSummary, item?: SessionItem) {
+export function archivedSession(row: Pick<CodeSummary, 'version' | 'state'>, item?: SessionItem) {
   return !!item && item.archivedVersion === row.version && !['queued', 'running', 'stopping'].includes(row.state);
 }
 

@@ -113,8 +113,6 @@ export const Navigation = memo(function Navigation({
     [rows, data, q, archive],
   );
   const filtered = filter !== 'all';
-  const showActive = active.length > 0 || filter === 'active';
-  const showAttention = attention.length > 0 || filter === 'attention';
   const shown = useMemo(() => {
     if (filter === 'active') return active;
     if (filter === 'attention') return attention;
@@ -422,6 +420,20 @@ export const Navigation = memo(function Navigation({
 
   return (
     <>
+      <TaskFilters active={active} attention={attention} filter={filter} setFilter={setFilter} />
+      {sessions}
+    </>
+  );
+});
+
+function TaskFilters({ active, attention, filter, setFilter }: Readonly<Pick<Props, 'filter' | 'setFilter'> & {
+  active: CodeSummary[];
+  attention: CodeSummary[];
+}>) {
+  const showActive = active.length > 0 || filter === 'active';
+  const showAttention = attention.length > 0 || filter === 'attention';
+  return (
+    <>
       {(showActive || showAttention) && (
         <fieldset className="task-filters" aria-label="Filter tasks">
           {showActive && (
@@ -444,7 +456,6 @@ export const Navigation = memo(function Navigation({
           )}
         </fieldset>
       )}
-      {sessions}
     </>
   );
-});
+}

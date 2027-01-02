@@ -1,11 +1,10 @@
 import { archivedSession, latestSessions, sessionNeedsAttention } from '@gaia-framework/code-preview-client/attention';
-import { type CodeClient, type CodeCapabilities } from '@gaia-framework/code-preview-client';
 import { Acknowledge } from '@gaia-framework/code-preview-client/react';
 import { useState } from 'react';
 import { Form } from 'react-bootstrap';
 import { FiChevronRight, FiSearch, FiStar } from 'react-icons/fi';
 import { taskState } from './taskState';
-import type { CodeSummary, Organization } from '@gaia-framework/code-preview-client';
+import type { CodeSummary, Organization, CodeClient, CodeCapabilities } from '@gaia-framework/code-preview-client';
 
 type Props = {
   list: CodeSummary[];

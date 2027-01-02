@@ -15,11 +15,12 @@ export function failureOf(row: Task): Failure | undefined {
   const verdict = row.state === 'review' && row.review?.checks.some(check => check.status === 'failed');
   if (!verdict && row.state !== 'failed') return;
   const revision = row.review?.revision;
-  const phase = verdict || row.verification ? 'verification' : row.base || row.chatOnly ? 'execution' : 'setup';
+  const fallback = row.base || row.chatOnly ? 'execution' : 'setup';
+  const phase = verdict || row.verification ? 'verification' : fallback;
   const outcome = verdict ? 'failed' : row.verification?.outcome ?? 'other';
   // Rename, project moves and cache eviction cannot turn the same incident into a new alert.
   const attempt = row.attempt ?? row.history?.at(-1)?.activity?.id ?? (row.historyStart ?? 0) + (row.history?.length ?? 0);
-  const id = createHash('sha256').update(JSON.stringify([row.id, attempt, phase, outcome, revision])).digest('hex');
+  const id = createHash('sha256').update(JSON.stringify([row.id, attempt, phase, outcome, row.verification?.revision ?? revision])).digest('hex');
   const retryCheck = !!(outcome === 'incomplete' && revision && row.base && row.checkConfigured &&
     row.verification?.revision === revision && row.accessMode !== 'read' && !row.pendingPublication &&
     !row.queuedPrompt && !row.approval && !row.question);

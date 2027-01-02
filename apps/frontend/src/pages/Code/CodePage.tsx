@@ -1,4 +1,3 @@
-import { FailureRecovery } from '@gaia-framework/code-preview-client/react';
 import { CodeHistory } from './conversation/CodeHistory';
 import type { CodeDraft, CodeInput, CodeRequest } from './conversation/codeDraft';
 import { CodeMonitor } from './automation/CodeMonitor';
@@ -21,7 +20,7 @@ import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
 import { PairCode } from './access/PairCode';
-import { ReviewActions } from './review/ReviewActions';
+import { ReviewActions, SessionRecovery } from './review/ReviewActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeCapabilities,
@@ -428,6 +427,21 @@ function selectedSession(detail?: CodeSession, selection?: string) {
   return selection && detail?.id === selection ? detail : undefined;
 }
 
+function loadedTasks(rows: CodeSummary[], current?: CodeSession, origin?: string) {
+  const summaries = rows.map(row =>
+    row.id === current?.id && row.version < current.version ? { ...current, origin: row.origin } : row,
+  );
+  return origin ? summaries.filter(item => item.origin === origin) : summaries;
+}
+
+function updateSnapshot(previous: Organization | undefined, next: Organization) {
+  return previous && previous.version > next.version ? previous : next;
+}
+
+function selectedCapabilities(initial: CodeCapabilities, update?: {previous: CodeCapabilities; next: CodeCapabilities}) {
+  return update?.previous === initial ? update.next : initial;
+}
+
 export function SessionManager({
   api,
   caps: initialCapabilities,
@@ -455,7 +469,7 @@ export function SessionManager({
 }>) {
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [updated, setUpdated] = useState<{ previous: CodeCapabilities; next: CodeCapabilities }>();
-  const caps = updated?.previous === initialCapabilities ? updated.next : initialCapabilities;
+  const caps = selectedCapabilities(initialCapabilities, updated);
   const [tasksOpen, setTasksOpen] = useState(false);
   // Keep drafts out of persistent storage and scoped to the mounted account.
   const drafts = useRef(new Map<string | undefined, string>());
@@ -466,7 +480,7 @@ export function SessionManager({
     if (!org) return;
     try {
       const next = await api.organization({ ...input, version: org.version });
-      setOrg(previous => previous && previous.version > next.version ? previous : next);
+      setOrg(previous => updateSnapshot(previous, next));
     } finally { setReload(n => n + 1); }
   }
   const [list, setList] = useState<CodeSummary[]>([]);
@@ -506,6 +520,11 @@ export function SessionManager({
     const { signal } = controller;
     let timer: number;
     let backoff = 3000;
+    function updateGroups(organization?: Organization) {
+      setOrgError(!!caps.projects && !organization);
+      if (organization) setOrg(prev => updateSnapshot(prev, organization));
+      else if (!caps.projects) setOrg(undefined);
+    }
     async function refresh() {
       try {
         const [rows, organization] = await Promise.all([
@@ -521,13 +540,9 @@ export function SessionManager({
         backoff = 3000;
         setConnection('');
         const current = found && receive(found);
-        const summaries = rows.map((row) =>
-          row.id === current?.id && row.version < current.version ? { ...current, origin: row.origin } : row,
-        );
-        setOrgError(!!caps.projects && !organization);
-        if (organization) setOrg(prev => prev && prev.version > organization.version ? prev : organization);
-        else if (!caps.projects) setOrg(undefined);
-        setList(origin ? summaries.filter((item) => item.origin === origin) : summaries);
+        const summaries = loadedTasks(rows, current, origin);
+        updateGroups(organization);
+        setList(summaries);
         const isRunning = summaries.some((item) => active(item.state)) || (current && active(current.state));
         timer = window.setTimeout(
           () => {
@@ -818,9 +833,11 @@ export function SessionManager({
                 }}
               />
               {caps.failureRecovery && selected.failure && (
-                <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy}
-                  archive={caps.archive} change={changeOrg}
-                  resume={() => document.getElementById('code-request')?.focus()}
+                <SessionRecovery key={selected.failure.id} session={selected} org={org} disabled={busy}
+                  caps={caps} api={api} change={changeOrg} onUpdate={value => {
+                    if (value) receive(value);
+                    setReload(n => n + 1);
+                  }}
                 />
               )}
               {canStop && (

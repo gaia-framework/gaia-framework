@@ -660,9 +660,6 @@ html[data-gaia-theme="dark"] .code-modal .btn-close {
   color: var(--gaia-dialog-primary);
   font-size: .9rem;
 }
-.code-sheet .code-navigation .workspace-search input {
-  padding-inline-start: 2.6rem;
-}
 .code-task-intro {
   font-size: 0.95rem;
   margin-bottom: 0.8rem;

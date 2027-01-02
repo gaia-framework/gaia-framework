@@ -202,7 +202,7 @@ export type SessionListing = {
 
 export type Task = SessionListing & {
   verification?: { outcome: 'incomplete' | 'unknown' | 'unconfigured'; revision?: string };
-  checkAttempts?: { id: string; revision: string; started: string; outcome: string }[];
+  checkAttempts?: { id: string; actor: 'owner'; revision: string; started: string; outcome: string }[];
   steerable?: boolean;
   // Pinned to the operator list at consent. Never silently broaden an existing session.
   autoApprovalScope?: string[];

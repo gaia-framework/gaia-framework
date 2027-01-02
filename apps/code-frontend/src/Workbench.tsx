@@ -1,5 +1,3 @@
-import type { Organization } from '@gaia-framework/code-preview-client';
-import { FailureRecovery } from '@gaia-framework/code-preview-client/react';
 import { useBrowserPrompt } from './state/useBrowserPrompt';
 import { displayBranch } from './components/navigation/navigationRows';
 import { usePairingTarget } from './state/usePairingTarget';
@@ -36,6 +34,7 @@ import {
   ContextMeter,
   useCodeReasoning,
   occurrenceKeys,
+  FailureRecovery,
   useTurnPages,
   reasoningLabel,
   scrollRegion,
@@ -85,6 +84,7 @@ import {
   nativeCodeLink,
   taskDestination,
   type CodeCapabilities,
+  type Organization,
   type CodeSession,
 } from '@gaia-framework/code-preview-client';
 import {
@@ -166,6 +166,11 @@ function composerPlaceholder(chatOnly: boolean, target: string, id: string) {
 function browserDraftKey(trusted: boolean | undefined, scope: string | undefined, target: string, id: string, blocked: boolean) {
   if (!trusted || !scope || !target || blocked) return;
   return JSON.stringify([scope, id, target]);
+}
+
+function availableModels(id: string, selected: CodeSession | undefined, caps: CodeCapabilities | null | undefined, model: string) {
+  if (id && !(selected && caps?.turnModels)) return [model];
+  return caps?.models?.length ? caps.models : [model];
 }
 
 function Studio({
@@ -349,7 +354,7 @@ function Studio({
   };
   const modelPicker = (locked = false) => (
     <ModelPicker
-      models={(!id || (selected && caps?.turnModels)) && caps?.models?.length ? caps.models : [currentModel]}
+      models={availableModels(id, selected, caps, currentModel)}
       model={currentModel}
       disabled={busy || locked}
       reasoning={reasoning}
@@ -1364,7 +1369,7 @@ function Studio({
               </span>
             </button>}
           </div>}
-          <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy}
+          <RelatedTasks api={api} org={org} key={selected.id} session={selected} open={pick} disabled={busy}
             localStatus={local && !currentChecks ? status : undefined}>
             {publishActions()}
           </RelatedTasks>
@@ -1436,11 +1441,26 @@ function Studio({
 
   const currentTask = () => {
     if (!selected) return null;
+    const recovery = caps?.failureRecovery && selected.failure && (
+      <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy || !!dirty}
+        archive={caps.archive}
+        resume={() => composer.current?.focus()}
+        retry={caps.canReview && !readOnly && caps.actions?.includes('rerun') ? () => void perform('rerun') : undefined}
+        notice={issue?.[1]}
+        change={async input => {
+          if (!org) return;
+          try {
+            const next = await api.organization({ ...input, version: org.version });
+            setOrg(prev => prev && prev.version > next.version ? prev : next);
+          } finally { refreshNow(); }
+        }}
+      />
+    );
     if (selected.chatOnly)
-      return selected.state === 'failed' ? <p role="alert">{selected.message}</p> : null;
+      return recovery || (selected.state === 'failed' && <p role="alert">{selected.message}</p>);
     return (
       <>
-        {(!review || selected.state !== 'review') &&
+        {!selected.failure && (!review || selected.state !== 'review') &&
           !reportedStop &&
           (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
             <output className={'check-state ' + tone}>
@@ -1455,7 +1475,7 @@ function Studio({
           selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
         {issue && !selected.failure && <p><output>{issue[1]}</output></p>}
         {!review && workingFolder && <div className="revision-tools">{workingFolder}</div>}
-        {!review && <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy} />}
+        {!review && <RelatedTasks api={api} org={org} key={selected.id} session={selected} open={pick} disabled={busy} />}
         {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
         {selected.state === 'blocked' &&
           !review &&
@@ -1474,21 +1494,7 @@ function Studio({
               Verify retained checkout
             </button>
           )}
-        {caps?.failureRecovery && selected.failure && (
-          <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy || !!dirty}
-            archive={caps.archive}
-            resume={() => composer.current?.focus()}
-            retry={caps.canReview && !readOnly && caps.actions?.includes('rerun') ? () => void perform('rerun') : undefined}
-            notice={issue?.[1]}
-            change={async input => {
-              if (!org) return;
-              try {
-                const next = await api.organization({ ...input, version: org.version });
-                setOrg(prev => prev && prev.version > next.version ? prev : next);
-              } finally { refreshNow(); }
-            }}
-          />
-        )}
+        {recovery}
         {reviewActions()}
       </>
     );
@@ -1667,7 +1673,7 @@ function Studio({
                 (!id && (!target || speech.inCall)) ||
                 (inspecting && !inspection.data) ||
                 !!(id && !selected) ||
-                selected?.state === 'blocked'
+                selected?.canContinue === false || selected?.state === 'blocked'
               }
             >
               <FiArrowUp />

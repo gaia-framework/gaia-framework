@@ -1,4 +1,4 @@
-import { GitHubReview } from '@gaia-framework/code-preview-client/react';
+import { FailureRecovery, GitHubReview } from '@gaia-framework/code-preview-client/react';
 import { actionHint } from '../access/codeAccessMessage';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Form, Modal } from 'react-bootstrap';
@@ -8,6 +8,7 @@ import {
   type CodeClient,
   type CodeCapabilities,
   type CodeSession,
+  type Organization,
 } from '@gaia-framework/code-preview-client';
 
 const actionLabels = {
@@ -24,7 +25,7 @@ const actionLabels = {
 type ReviewAction = keyof typeof actionLabels;
 
 function reviewNotice(state?: LocalReviewState) {
-  if (state === 'changed') return 'Files changed. Rerun checks to update this review.';
+  if (state === 'changed') return 'Files changed. Inspect the current checkout before continuing.';
   if (state === 'offline') return 'Local Agent offline. Reconnect it to verify this review.';
   if (state === 'denied') return 'Check the repository grant on the Local Agent.';
   if (state === 'retry') return 'Waiting for the Local Agent. GAIA will retry automatically.';
@@ -97,6 +98,40 @@ function ReviewSummary({
   );
 }
 
+export function SessionRecovery({ session, org, disabled, api, caps, change, onUpdate }: Readonly<{
+  session: CodeSession;
+  org?: Organization;
+  disabled: boolean;
+  api: CodeClient;
+  caps: CodeCapabilities;
+  change: (input: Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'version'>) => Promise<void>;
+  onUpdate: (value?: CodeSession) => void;
+}>) {
+  const { current, notice } = useLocalReview(api, session, caps);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const canRetry = caps.canReview && session.accessMode !== 'read' && caps.actions?.includes('rerun');
+  async function retry() {
+    if (!current || sending || !session.review || !session.failure?.retryCheck) return;
+    setSending(true);
+    try {
+      onUpdate(await api.action(session.id, {
+        action: 'rerun', requestId: crypto.randomUUID(), version: session.version,
+        revision: session.review.revision, failureId: session.failure.id,
+      }));
+    } catch (cause) {
+      setError(actionHint(cause) ?? 'Could not confirm the check. Refresh the task to see its status.');
+      onUpdate();
+    } finally { setSending(false); }
+  }
+  return <>
+    {error && <p role="alert">{error}</p>}
+    <FailureRecovery session={session} org={org} disabled={disabled || sending} archive={caps.archive}
+      change={change} resume={() => document.getElementById('code-request')?.focus()}
+      notice={current ? undefined : notice} retry={canRetry ? retry : undefined} />
+  </>;
+}
+
 export function ReviewActions({
   session,
   api,
@@ -118,7 +153,7 @@ export function ReviewActions({
   const r = session.review;
   const { current, notice } = useLocalReview(api, session, caps);
   const blocked = !current && ['commit', 'push', 'draft'].includes(action);
-  if (!r || (session.state !== 'review' && !session.failure?.retryCheck)) return null;
+  if (!r || session.state !== 'review') return null;
   const readOnly = session.accessMode === 'read';
   const hostedControls = !readOnly && !!session.github && !!session.githubActions;
   const publish =
@@ -170,13 +205,6 @@ export function ReviewActions({
         {label}
       </Button>
     );
-  if (session.state === 'failed') return (
-    <div className="my-3">
-      {!current && <output>{notice}</output>}
-      {error && <p role="alert">{error}</p>}
-      {current && caps.canReview && caps.failureRecovery && button('rerun', 'Retry check')}
-    </div>
-  );
   return (
     <div className="my-3">
       {!current && <output className="text-body-secondary">{notice}</output>}

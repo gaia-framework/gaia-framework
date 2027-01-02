@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { CodeClient, CodeSession, RelatedTask } from '@gaia-framework/code-preview-client';
+import { archivedSession } from '@gaia-framework/code-preview-client/attention';
+import type { CodeClient, CodeSession, Organization, RelatedTask } from '@gaia-framework/code-preview-client';
 import { PullLink } from '@gaia-framework/code-preview-client/react';
 import { FiCheckCircle, FiChevronRight, FiGitBranch, FiLayers, FiX } from 'react-icons/fi';
 import { taskLabels } from '../../state/taskStatus';
@@ -17,13 +18,17 @@ function taskProgress(task: RelatedTask) {
 }
 
 function asRelated(session: CodeSession): RelatedTask {
-  return { ...session, checks: session.review?.checks.map(check => check.status),
+  return { ...session, failureId: session.failure?.id, checks: session.review?.checks.map(check => check.status),
     paths: session.review?.files?.slice(0, 8).map(file => file.path),
     changedFiles: session.review?.files?.length, needsInput: !!(session.question || session.approval) };
 }
 
-function needsAttention(task: RelatedTask) {
-  return task.needsInput || task.state === 'blocked' || task.state === 'failed' || task.checks?.includes('failed');
+function needsAttention(task: RelatedTask, org?: Organization) {
+  const item = org?.items.find(entry => entry.sessionId === task.id);
+  if (archivedSession(task, item)) return false;
+  if (task.needsInput || task.state === 'blocked') return true;
+  if (task.failureId && task.failureId === item?.acknowledgedFailureId) return false;
+  return task.state === 'failed' || task.checks?.includes('failed');
 }
 
 function counted(count: number, singular: string, plural: string) {
@@ -31,8 +36,8 @@ function counted(count: number, singular: string, plural: string) {
   return count + ' ' + (count === 1 ? singular : plural);
 }
 
-function summaryFor(tasks: RelatedTask[]) {
-  const attention = tasks.filter(needsAttention).length;
+function summaryFor(tasks: RelatedTask[], org?: Organization) {
+  const attention = org ? tasks.filter(task => needsAttention(task, org)).length : 0;
   const pulls = tasks.filter(task => task.pullRequest).length;
   const files = tasks.reduce((count, task) => count + (task.changedFiles ?? 0), 0);
   return [
@@ -42,8 +47,9 @@ function summaryFor(tasks: RelatedTask[]) {
   ].filter(Boolean).join(' · ');
 }
 
-export function RelatedTasks({ api, session, open, disabled, localStatus, children }: Readonly<{
+export function RelatedTasks({ api, org, session, open, disabled, localStatus, children }: Readonly<{
   api: CodeClient;
+  org?: Organization;
   session: CodeSession;
   open: (id: string) => void;
   disabled: boolean;
@@ -65,7 +71,7 @@ export function RelatedTasks({ api, session, open, disabled, localStatus, childr
   const tasks = [asRelated(root), ...(root.relatedTasks ?? [])].map(task =>
     task.id === session.id ? asRelated(session) : task);
   if (tasks.length < 2 && !parentId) return children;
-  const summary = summaryFor(tasks);
+  const summary = summaryFor(tasks, org);
   const title = tasks.length > 1 ? 'Repositories (' + tasks.length + ')' : 'Repositories';
   const filter = query.trim().toLowerCase();
   const progressFor = (task: RelatedTask) =>
@@ -74,7 +80,7 @@ export function RelatedTasks({ api, session, open, disabled, localStatus, childr
   // even when a large list extends well below the fold.
   const priority = (task: RelatedTask) => {
     if (task.id === session.id) return 0;
-    return needsAttention(task) ? 1 : 2;
+    return needsAttention(task, org) ? 1 : 2;
   };
   const visible = tasks
     .filter(task => [task.repository, task.host, task.branch, task.pullRequest, progressFor(task)]

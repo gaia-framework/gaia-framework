@@ -1251,7 +1251,7 @@ export class CodeHost {
       if (!allowed.some(grant => grant.id === task.targetId)) return [];
       try {
         this.authorize(task);
-        return [taskStatus(task)];
+        return [{ ...taskStatus(task), failureId: failureOf(task)?.id }];
       } catch (error) {
         if (error instanceof CodeError) return [];
         throw error;
@@ -2485,12 +2485,18 @@ export class CodeHost {
       row.review = await this.validateJob(job)
         .then(() => repo.review())
         .catch(() => undefined);
+    this.recordVerificationFailure(job, error, cancelled, !!prompt);
+  }
+
+  private recordVerificationFailure(job: Job, error: unknown, cancelled: boolean, hadPrompt: boolean) {
+    const { row } = job;
+    const last = row.history.at(-1);
     if (row.state === 'failed' && job.verifying) {
       const safe = error instanceof CheckNotStarted && job.verifying === row.review?.revision &&
         !job.github?.publication?.requested && !job.repositories?.publication && cancelled;
       row.verification = { revision: job.verifying, outcome: safe ? 'incomplete' : 'unknown' };
       row.message = safe ? 'Verification did not start.' : 'Verification outcome unknown. Inspect the workspace before continuing.';
-      if (prompt && last) last.summary = row.message;
+      if (hadPrompt && last) last.summary = row.message;
     }
   }
 
@@ -2698,7 +2704,7 @@ export class CodeHost {
     row.attempt = randomUUID();
     if (options.retryRevision) {
       row.checkAttempts = [...(row.checkAttempts ?? []).slice(-49), {
-        id: row.attempt, revision: options.retryRevision, started: new Date().toISOString(), outcome: 'pending',
+        id: row.attempt, actor: 'owner', revision: options.retryRevision, started: new Date().toISOString(), outcome: 'pending',
       }];
     }
     row.steerable = !!prompt && !reviewOnly && !row.routine && !row.chatOnly;
@@ -3008,11 +3014,18 @@ export class CodeHost {
       (body.failureId === undefined || body.failureId === failure.id), 'Verification changed or unavailable.', 409);
     requireCode(this.authorize(row).test?.trim(), 'No check configured.', 409);
     const revision = await repo.tree();
+    const changed = revision === failure.revision ? undefined : await repo.review();
     await this.coordinator?.verifyLeadership();
     await request.revalidate?.();
     const replay = this.afterConsent(request);
     if (replay) return replay;
-    requireCode(revision === failure.revision, 'Checkout changed. Review the current files first.', 409);
+    if (changed) {
+      requireCode(changed.revision === revision, 'Checkout changed again. Refresh before continuing.', 409);
+      row.review = changed;
+      row.message = 'Checkout changed. Inspect the updated diff and continue with new instructions.';
+      this.journal.save(row);
+      throw new CodeError(409, row.message);
+    }
     this.launch(row, repo, undefined, { receipt: { id: op, hash }, retryRevision: revision });
     return project(row, true);
   }

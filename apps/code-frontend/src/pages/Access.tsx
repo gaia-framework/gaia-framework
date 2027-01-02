@@ -382,7 +382,8 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
 }
 
 function Reconnect({ trust }: Readonly<{ trust: ReturnType<typeof useBrowserDevice> }>) {
-  const label = { pending: 'Check approval', idle: 'Continue' }[trust.phase as 'pending' | 'idle'] ?? 'Retry';
+  const labels: Partial<Record<typeof trust.phase, string>> = { pending: 'Check approval', idle: 'Continue' };
+  const label = labels[trust.phase] ?? 'Retry';
   return (
     <main className="pair">
       <img src={mark} alt="" />
