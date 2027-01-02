@@ -275,8 +275,10 @@ export class LocalRepository extends LocalChannel<Task> {
     return this.send<{ path: string; content: string; revision: string }>('file', [path], signal);
   }
 
-  edit(path: string, content: string, revision: string, remove = false) {
-    return this.send<void>('edit', [path, content, revision, remove]);
+  async edit(path: string, content: string, revision: string, remove = false) {
+    await this.send<void>('edit', [path, content, revision, remove]);
+    // Re-read the worktree before checking this edit. Keep the agent's revision guard.
+    this.observed = undefined;
   }
 
   async tree() {
