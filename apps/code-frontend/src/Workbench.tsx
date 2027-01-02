@@ -3,6 +3,7 @@ import { displayBranch } from './components/navigation/navigationRows';
 import { usePairingTarget } from './state/usePairingTarget';
 import { RelatedTasks } from './components/linked/RelatedTasks';
 import { useSpeech } from './speech/useSpeech';
+import { passedOnRetry } from '@gaia-framework/code-preview-client/attention';
 import { initialSelection, rememberSelection, repositorySelection, selectionId } from './state/selection';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/settings/Preferences';
@@ -1042,7 +1043,8 @@ function Studio({
     if (issue) return issue[0];
     if (selected.checkConfigured === false && !review?.checks.length) return 'No check configured';
     if (review?.truncated) return 'Review incomplete';
-    return workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
+    const label = workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
+    return passedOnRetry(selected) ? label + ' on retry' : label;
   };
 
   const status = reviewStatus();
@@ -1452,7 +1454,7 @@ function Studio({
         archive={caps.archive}
         resume={() => composer.current?.focus()}
         retry={caps.canReview && !readOnly && caps.actions?.includes('rerun') ? () => void perform('rerun') : undefined}
-        notice={issue?.[1]}
+        notice={worktree === 'checking' ? 'Checking for local changes…' : issue?.[1]}
         change={async input => {
           if (!org) return;
           try {

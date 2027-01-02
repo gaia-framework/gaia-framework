@@ -273,7 +273,7 @@ dialog.gc-routines {
   flex-wrap: wrap;
   gap: .5rem;
 }
-.code-recovery small { opacity: .8; }
+.code-recovery small { color: var(--hint, var(--bs-secondary-color, currentColor)); }
 .code-recovery button {
   background: transparent;
   color: inherit;
@@ -281,6 +281,22 @@ dialog.gc-routines {
   padding: .4rem .65rem;
   border-radius: .5rem;
   font-size: .9em;
+}
+.code-recovery button:not(.recovery-retry, .recovery-continue) {
+  border-color: transparent;
+}
+.code-recovery .recovery-retry {
+  --retry-accent: var(--accent, var(--gaia-dialog-primary, var(--bs-primary, Highlight)));
+  font-weight: 600;
+  background: color-mix(in srgb, var(--retry-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--retry-accent) 55%, transparent);
+}
+.code-recovery .recovery-retry:hover:enabled {
+  background: color-mix(in srgb, var(--retry-accent) 26%, transparent);
+}
+.code-recovery button:focus-visible {
+  outline: 2px solid var(--accent, var(--gaia-dialog-primary, Highlight));
+  outline-offset: 2px;
 }
 .code-recovery button:hover:enabled {
   background: color-mix(in srgb, currentColor 10%, transparent);

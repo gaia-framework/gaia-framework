@@ -59,15 +59,15 @@ export function FailureRecovery({ session, disabled, org, retry, resume, change,
       <strong><RecoveryExplanation session={session} /></strong>
       {notice && <output>{notice}</output>}
       <div>
-        {session.failure.retryCheck && retry && <button type="button" disabled={unavailable || !!notice} onClick={retry}>Retry check</button>}
-        {session.canContinue && resume && <button type="button" disabled={unavailable} onClick={resume}>Continue</button>}
+        {session.failure.retryCheck && retry && <button type="button" className="recovery-retry" disabled={unavailable || !!notice} onClick={retry}>Retry check</button>}
+        {session.canContinue && resume && <button type="button" className="recovery-continue" disabled={unavailable} onClick={resume}>Continue</button>}
         <Acknowledge session={session} org={org} change={update} disabled={unavailable} />
         {org && archive && <button type="button" disabled={unavailable} onClick={() => void update({
           action: 'archive', sessionId: session.id, sessionVersion: session.version, archived: !archived,
         })}>{archived ? 'Restore' : 'Archive'}</button>}
       </div>
-      {org && !saved && !archived && <small>Clear this alert and keep the task in Recent. The failure stays in history.</small>}
-      {saved && <output>Failure acknowledged. A new failure will alert you again.</output>}
+      {org && !saved && !archived && <small>Acknowledging clears the alert and keeps the task in Recent.</small>}
+      {saved && <output>Acknowledged. A new failure will alert you again.</output>}
       {error && <p role="alert">Couldn’t save this change. Refresh the task and try again.</p>}
     </section>
   );

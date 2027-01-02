@@ -15,6 +15,7 @@ import {
 import { AuthorizeCode } from './access/AuthorizeCode';
 import { taskState } from './navigation/taskState';
 import { sessionBranch, Sessions } from './navigation/Sessions';
+import { passedOnRetry } from '@gaia-framework/code-preview-client/attention';
 import { nativeCodeLink, taskDestination } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
@@ -215,7 +216,7 @@ function SessionDetails({
           {selected.review.checks.map((check) => (
             <details className="code-check-result" key={checkKey(check.name)}>
               <summary>
-                {check.name} · {check.status}
+                {check.name} · {passedOnRetry(selected) ? 'passed on retry' : check.status}
               </summary>
               <pre>{check.output}</pre>
             </details>

@@ -15,6 +15,15 @@ export function sessionNeedsAttention(row: CodeSummary, item?: SessionItem) {
   return row.state === 'failed' || (row as CodeSession).review?.checks.some(c => c.status === 'failed') === true;
 }
 
+export function passedOnRetry(session: CodeSession) {
+  const attempt = session.checkAttempts?.at(-1);
+  const review = session.review;
+  return session.state === 'review' && !session.failure && !!review && !review.truncated &&
+    attempt?.outcome === 'passed' && attempt.id === session.attempt &&
+    attempt.revision === review.revision && review.checks.length > 0 &&
+    review.checks.every(check => check.status === 'passed');
+}
+
 export function latestSessions(rows: CodeSummary[]) {
   const unique = new Map<string, CodeSummary>();
   for (const row of rows) {
