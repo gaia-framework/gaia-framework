@@ -460,9 +460,9 @@ export class Journal {
     session?: string,
     lifetime?: number,
     authenticatedAt?: Date,
-    renewalSeconds = 0,
-    deviceId?: string,
+    options: { renewalSeconds?: number; deviceId?: string } = {},
   ) {
+    const { renewalSeconds = 0, deviceId } = options;
     const token =
       (kind === 'pair' ? 'pair_' : 'gc_') + randomBytes(kind === 'pair' ? 16 : 32).toString('base64url');
     const now = Date.now();
