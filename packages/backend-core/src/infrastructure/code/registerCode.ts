@@ -263,7 +263,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             binding.session,
             policy().accessSeconds,
             binding.authenticatedAt,
-            CodeHost.renewalSeconds(host.config()),
+            { renewalSeconds: CodeHost.renewalSeconds(host.config()) },
           );
         });
         computers.bind(code, token.token);

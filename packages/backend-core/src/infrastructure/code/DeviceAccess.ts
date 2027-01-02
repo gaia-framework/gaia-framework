@@ -49,8 +49,10 @@ export class DeviceAccess {
     return this.host.write(() => {
       store.touch(id, revision, this.policy());
       const lifetime = CodeHost.policy(this.host.config()).accessSeconds;
-      return { ...this.host.journal.issue(owner, 'access', authority, session, lifetime, authenticatedAt, 0, id),
-        renewable: false };
+      const access = this.host.journal.issue(owner, 'access', authority, session, lifetime, authenticatedAt, {
+        deviceId: id,
+      });
+      return { ...access, renewable: false };
     });
   }
 
