@@ -173,6 +173,12 @@ function availableModels(id: string, selected: CodeSession | undefined, caps: Co
   return caps?.models?.length ? caps.models : [model];
 }
 
+type ScopedAccess = { scope: string; value: AccessChoice };
+
+function idleAccess(active: boolean, scope: string, access?: ScopedAccess) {
+  return !active && access?.scope === scope ? access.value : undefined;
+}
+
 function Studio({
   expiryWarning,
   running,
@@ -344,7 +350,7 @@ function Studio({
   const restoreAttachments = media.restore;
   const reasoning = useCodeReasoning(caps, currentModel, selected);
   const { restoreEffort } = reasoning;
-  const [access, setAccess] = useState<{ scope: string; value: AccessChoice }>();
+  const [access, setAccess] = useState<ScopedAccess>();
   const resetSingleTurn = () => {
     setAccess((previous) =>
       previous?.value.debugging === 'turn'
@@ -454,7 +460,7 @@ function Studio({
   const scope = JSON.stringify([id, target, selected?.version]);
   const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
   const { canDebug, sessionAccess, tools, permissions, saved } = sessionPermissions(
-    id, caps, selected, destination, !active && access?.scope === scope ? access.value : undefined,
+    id, caps, selected, destination, idleAccess(active, scope, access),
   );
   const local = targetGrant?.local;
   const worktree = useWorktreeState(

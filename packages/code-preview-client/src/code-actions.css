@@ -263,6 +263,11 @@ dialog.gc-routines {
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
+.code-recovery > strong {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 .code-recovery > div {
   display: flex;
   flex-wrap: wrap;

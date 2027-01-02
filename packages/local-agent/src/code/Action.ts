@@ -83,6 +83,7 @@ async function dispatchOperation(checkout: Checkout, op: string, args: unknown[]
 }
 
 async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
+  if (error instanceof CheckRefused) return { accepted: false, checkNotStarted: true };
   if (op === 'syncGithubStream' && error instanceof InterruptedRange) {
     await ensure();
     return { accepted: false, transferInterrupted: true };
@@ -216,9 +217,7 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
               reply = success;
             } catch (error) {
               await audit('rejected');
-              reply = error instanceof CheckRefused
-                ? { accepted: false, checkNotStarted: true }
-                : await rejectionReply(op, error, ensure);
+              reply = await rejectionReply(op, error, ensure);
             }
             answer(reply);
           } catch {

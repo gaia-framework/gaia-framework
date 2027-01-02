@@ -241,24 +241,28 @@ export const Navigation = memo(function Navigation({
     );
   }
 
+  if (enabled && !data) return <NavigationStatus error={error} refresh={refresh} />;
+
+  const pinnedProjects = all.filter(p => p.pinned);
+  const otherProjects = all.filter(p => !p.pinned);
   const sessions = (
     <div className="sessions">
       {stale && <small><output>Couldn’t refresh the task list. Retrying…</output></small>}
       {loading && <small><output>Loading tasks…</output></small>}
       {data && !filtered && (
         <>
-          {(pinned.length > 0 || all.some((p) => p.pinned)) && (
+          {(pinned.length + pinnedProjects.length > 0) && (
             <details open>
               <summary>Pinned</summary>
-              {all.filter((p) => p.pinned).map(project)}
+              {pinnedProjects.map(project)}
               <TaskRows key={q} rows={pinned} entry={entry} />
             </details>
           )}
           <div className="nav-group">
-            <details open={all.some((p) => !p.pinned)}>
+            <details open={otherProjects.length > 0}>
               <summary>Projects</summary>
-              {all.filter((p) => !p.pinned).map(project)}
-              {!q && all.every((p) => p.pinned) && (
+              {otherProjects.map(project)}
+              {!q && !otherProjects.length && (
                 <small>{all.length ? 'All projects are pinned.' : 'Group related tasks by project.'}</small>
               )}
             </details>
@@ -414,10 +418,6 @@ export const Navigation = memo(function Navigation({
     </div>
   );
 
-  if (enabled && !data) return error
-    ? <p role="alert">{error} <button onClick={refresh}>Retry</button></p>
-    : <output>Loading tasks…</output>;
-
   return (
     <>
       <TaskFilters active={active} attention={attention} filter={filter} setFilter={setFilter} />
@@ -425,6 +425,11 @@ export const Navigation = memo(function Navigation({
     </>
   );
 });
+
+function NavigationStatus({ error, refresh }: Readonly<{ error: string; refresh: () => void }>) {
+  if (!error) return <output>Loading tasks…</output>;
+  return <p role="alert">{error} <button onClick={refresh}>Retry</button></p>;
+}
 
 function TaskFilters({ active, attention, filter, setFilter }: Readonly<Pick<Props, 'filter' | 'setFilter'> & {
   active: CodeSummary[];
