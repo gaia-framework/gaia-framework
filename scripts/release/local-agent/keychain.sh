@@ -35,6 +35,7 @@ case "$mode" in
 esac
 
 installer="$(cd "$(dirname "$0")/../../../apps/local-agent/installers/macos" && pwd -P)"
+source "$installer/assemble.sh"
 work="$(mktemp -d "${TMPDIR:-/tmp}/gaia-agent-sign.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 1' INT TERM
@@ -110,14 +111,9 @@ compare_apps() {
     # Compare modes and ownership too. Sizes and checksums change when signed.
     lsbom -p fmUG "$work/base/Bom" > "$work/base.bom"
     lsbom -p fmUG "$work/signed/Bom" | cmp "$work/base.bom" -
-    # Strip the Mach-O signatures on disposable copies only. CodeResources
-    # was already validated by codesign and changes with nested signatures.
+    # Both original apps have passed signature, entitlement and architecture checks.
     for binary in "$launcher" "$helper"; do
-        cp -X "$base/$binary" "$work/before"
-        cp -X "$signed/$binary" "$work/after"
-        codesign --remove-signature "$work/before"
-        codesign --remove-signature "$work/after"
-        cmp "$work/before" "$work/after"
+        compare_agent_executables "$base/$binary" "$signed/$binary" "$work"
     done
 }
 
@@ -126,7 +122,6 @@ inspect "$work/tested.pkg" "$work/base" adhoc
 if [[ "$mode" == verify ]]; then
     cp -X "$5" "$work/Agent.pkg"
 else
-    source "$installer/assemble.sh"
     (umask 022; cp -RX "$work/base/Payload" "$work/payload")
     signing=''
     if [[ "$mode" == sign ]]; then signing=--release; fi

@@ -71,3 +71,37 @@ reject 77
 [[ "$(tail -n 1 "$work/tmp/security.log")" == delete-keychain ]] || exit 1
 [[ -z "$(find "$work/tmp" -type d -name 'gaia-agent-package.*' -print)" ]] || exit 1
 echo "macOS signing guards and temporary keychain cleanup passed."
+
+# Capture the real argument lists for both signing paths without Apple tools.
+source "$root/apps/local-agent/installers/macos/assemble.sh"
+GAIA_APP_IDENTITY='Developer ID Application: Sample (A123456789)'
+GAIA_INSTALLER_IDENTITY='Developer ID Installer: Sample (A123456789)'
+GAIA_NOTARY_PROFILE=fixture
+codesign() {
+    local previous='' signer='' page='' argument
+    for argument in "$@"; do
+        case "$previous" in
+            -s) signer="$argument" ;;
+            --pagesize) page="$argument" ;;
+            *) : ;;
+        esac
+        previous="$argument"
+    done
+    if [[ -n "$signer" ]]; then
+        printf '%s|%s|%s\n' "$signer" "$page" "$argument" >> "$work/signing.log"
+    fi
+}
+pkgbuild() { :; }
+plutil() {
+    local action="$1"
+    if [[ "$action" == -extract ]]; then echo Accepted; fi
+}
+xcrun() { :; }
+spctl() { :; }
+assemble_agent_package "$work" 1.2.3 ''
+assemble_agent_package "$work" 1.2.3 --release
+app="$work/payload/GAIA Local Agent.app"
+for identity in - "$GAIA_APP_IDENTITY"; do
+    printf '%s|4096|%s\n' "$identity" "$app/Contents/Helpers/gaia-local-agent" "$identity" "$app"
+done | diff -u - "$work/signing.log"
+echo "Both ad hoc and Developer ID signatures use 4096-byte pages on the helper and app."

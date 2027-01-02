@@ -40,7 +40,23 @@ remove_version() {
     [[ ! -e "$app" && ! -L "$app" ]] || exit 1
     if pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then exit 1; fi
 }
+check_signing_layout() {
+    local launcher="$app/Contents/MacOS/LocalAgent" helper="$app/Contents/Helpers/gaia-local-agent" executable
+    source "$root/assemble.sh"
+    for executable in "$launcher" "$helper"; do
+        cp -X "$executable" "$work/resigned"
+        codesign -f -s - --pagesize 16384 --options runtime "$work/resigned"
+        codesign --verify --strict "$work/resigned"
+        compare_agent_executables "$executable" "$work/resigned" "$work"
+    done
+    # A different executable must fail the byte comparison, not a signing step.
+    local status=0
+    compare_agent_executables "$launcher" "$helper" "$work" || status=$?
+    [[ "$status" == 1 ]]
+    echo 'PASS signing page changes accepted and different executable rejected'
+}
 install_version 1.0.0
+check_signing_layout
 install_version 1.0.1
 # Simulate failed post-install health verification and restore the last known package.
 if verify 1.0.0; then exit 1; fi
