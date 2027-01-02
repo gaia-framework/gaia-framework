@@ -83,7 +83,8 @@ function CodeSessions({ api, close }: Readonly<{ api: CodeClient; close: () => v
                 <div className="small text-body-secondary">Last used {new Date(item.lastUsedAt).toLocaleString()}</div>
               )}
               <div className="small text-body-secondary">
-                {item.untilRemoved ? 'Until removed' : (item.state === 'pending' ? 'Approve by ' : 'Expires ') + new Date(item.expiresAt).toLocaleString()}
+                {item.untilRemoved && 'Until removed'}
+                {!item.untilRemoved && <>{item.state === 'pending' ? 'Approve by ' : 'Expires '}{new Date(item.expiresAt).toLocaleString()}</>}
               </div>
             </div>
             {item.state === 'pending' && (

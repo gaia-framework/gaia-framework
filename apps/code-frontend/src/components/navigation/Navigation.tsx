@@ -1,3 +1,4 @@
+import { Acknowledge } from '@gaia-framework/code-preview-client/react';
 import { memo, useMemo, useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
@@ -13,6 +14,10 @@ type Change = Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'vers
 type Props = {
   api: CodeClient;
   enabled: boolean;
+  data?: Organization;
+  setData: React.Dispatch<React.SetStateAction<Organization | undefined>>;
+  recovery?: boolean;
+  reload?: number;
   archive?: boolean;
   canRename?: boolean;
   refresh: () => void;
@@ -30,6 +35,7 @@ type Props = {
 export const Navigation = memo(function Navigation({
   api,
   enabled,
+  data, setData, recovery, reload,
   archive,
   canRename,
   refresh,
@@ -43,8 +49,7 @@ export const Navigation = memo(function Navigation({
   id,
   pick,
 }: Props) {
-  const [data, setData] = useState<Organization>(),
-    [error, setError] = useState(''),
+  const [error, setError] = useState(''),
     [saving, setSaving] = useState(false);
   const [task, setTask] = useState<CodeSummary>(),
     [folder, setFolder] = useState<Project>(),
@@ -68,8 +73,10 @@ export const Navigation = memo(function Navigation({
           if (!mounted) return;
           accept(projects);
           setError((previous) => (previous === failure ? '' : previous));
-        } catch {
-          if (mounted) setError(failure);
+        } catch (cause) {
+          if (!mounted) return;
+          if ([401, 403].includes((cause as { status?: number })?.status ?? 0)) setData(undefined);
+          setError(failure);
         }
       }
       if (mounted) timer = window.setTimeout(read, 12000);
@@ -80,7 +87,7 @@ export const Navigation = memo(function Navigation({
       mounted = false;
       clearTimeout(timer);
     };
-  }, [api, enabled]);
+  }, [api, enabled, reload, setData]);
 
   async function change(input: Change) {
     if (!data || saving) return;
@@ -144,8 +151,9 @@ export const Navigation = memo(function Navigation({
   function entry(s: CodeSummary) {
     const reference = references.get(s.id);
     const taskStatus = () => {
-      if (s.approval) return 'Approval';
-      if (s.question) return 'Question';
+      if ((s.state === 'running' || s.state === 'review') && s.question) return 'Question';
+      if (s.state === 'running' && s.approval) return 'Approval';
+      if (s.failure?.outcome === 'failed') return 'Check failed';
       return taskStateLabel(s.state);
     };
 
@@ -173,7 +181,7 @@ export const Navigation = memo(function Navigation({
               {reference && reference + ' · '}
               {s.repository}
             </span>
-            <span className={needsAttention(s) ? 'task-attention' : undefined}>{taskStatus()}</span>
+            <span className={needsAttention(s, meta.get(s.id)) ? 'task-attention' : undefined}>{taskStatus()}</span>
           </small>
         </button>
         {data && (
@@ -304,6 +312,7 @@ export const Navigation = memo(function Navigation({
               ) : (
                 <strong className="task-title">{task.title}</strong>
               )}
+              {recovery && <Acknowledge session={task} org={data} disabled={saving} change={change} />}
               {archive && !['queued', 'running', 'stopping'].includes(task.state) && (
                 <>
                   <button
@@ -407,6 +416,10 @@ export const Navigation = memo(function Navigation({
     </div>
   );
 
+  if (enabled && !data) return error
+    ? <p role="alert">{error} <button onClick={refresh}>Retry</button></p>
+    : <output>Loading tasks…</output>;
+
   return (
     <>
       {(showActive || showAttention) && (
@@ -423,7 +436,7 @@ export const Navigation = memo(function Navigation({
           {showAttention && (
             <button
               aria-pressed={filter === 'attention'}
-              title="Show questions, approvals and blocked tasks"
+              title="Show questions, approvals, blockers and new failures"
               onClick={() => setFilter(filter === 'attention' ? 'all' : 'attention')}
             >
               Needs you <span>{attention.length}</span>

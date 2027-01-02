@@ -175,6 +175,22 @@ For account-backed repositories, manage [GitHub access in Assistant](./server.md
 - **Automate repeatable work.** Configure [approved routines](./server.md#approved-routines), saved checks, watchers or linked workflows. Limit each grant to reviewed repositories, users and commands.
 - **Publish deliberately.** Configure [GitHub access](./server.md#optional-github-publication) only when needed. Inspect the diff, destination and current checks before approving each step. Reconcile uncertain pushes and pull requests before retrying.
 
+## Recover a task
+
+Open the task and inspect the saved files first. A failed task can still have useful edits. The check result and the saved diff describe the captured revision. If the Local Agent reports newer files, inspect the current checkout before continuing.
+
+| Action | What happens |
+| --- | --- |
+| **Retry check** | Runs only the configured check on the same revision when GAIA can prove it never started. It does not call the model, repeat edits, commit or publish. |
+| **Rerun checks** | Runs checks again after a completed verdict. Read the output of a failed test first. |
+| **Continue** | Focuses the existing session’s composer. Edit the draft or give new instructions. A new turn starts only when you send it. |
+| **Acknowledge failure** | Clears this failure from **Needs you** on your devices after refresh. It stays in Recent and keeps the original result and history. **Undo acknowledgment** restores the alert. |
+| **Archive** | Puts an inactive task away without deleting it. Search Archived and choose **Restore** to bring it back. New activity also brings it back. |
+
+A new failure alerts you even on the same revision. Acknowledgment never answers a question, approves a tool or clears a blocker. Pinned and project entries refer to the same task. Counts reflect the latest loaded version of each matching task, excluding current archives. A running task with an approval can also need attention.
+
+**No check configured** means the repository has no approved check. A successful edit does not imply tests passed. **Verification outcome unknown** means GAIA could not confirm what ran. Inspect the logs and files before deciding whether to run anything else. If the checkout is unavailable, reconnect the Local Agent or check your repository access first.
+
 ## Compare independent tasks
 
 Open **Linked tasks** to compare two existing tasks, even when one runs in Managed Docker and the other runs on a Local Agent. Choose a project to narrow the list or keep **All active tasks** selected. Check the host, branch and review revision on each side before rerunning checks. Each task keeps its own checkout and conversation.

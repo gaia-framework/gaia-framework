@@ -75,7 +75,9 @@ export function useBrowserDevice(temporary: boolean, clear: () => void) {
     let mounted = true;
     const deliver = () => {
       void sendRemovals().then(ok => {
-        if (mounted) setNotice(value => ok ? (value === waiting ? '' : value) : waiting);
+        if (!mounted) return;
+        if (ok) setNotice(value => value === waiting ? '' : value);
+        else setNotice(waiting);
       }).catch(() => {});
     };
     deliver();

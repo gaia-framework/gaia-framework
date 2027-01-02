@@ -1083,3 +1083,13 @@ For several repositories, request a separate task per target. An Assistant tool 
 ## Next steps
 
 See [workspace operations](./workspace.md) for linked tasks, previews, check groups, debugging and Android capture.
+
+## Failure recovery and compatibility
+
+Upgrade the server first, then Local Agent and the SDKs before updating applications. The server advertises `failureRecovery` with `projects`. Existing databases need no manual migration. The additive fields are optional for earlier clients. An older agent’s generic rejection does not prove whether a command ran. GAIA withholds check-only retry in that case.
+
+Session lists and details expose `attentionReason`, `checkConfigured`, `canContinue` and, for a failure, an opaque `failure.id`, phase, outcome, optional revision and `retryCheck`. Compare `acknowledgedFailureId` from the owner’s organization item with the current failure ID. Only the matching failure alert is dismissed. A live question or approval, or a blocker, takes priority. Routine monitoring continues to report the actual result.
+
+Send `action: "acknowledgeFailure"` to `POST /api/v1/code/projects` with the organization `version`, `sessionId`, `failureId` and Boolean `acknowledged`. Keep the returned organization. On conflict, reload both resources before offering another change. Apply `archivedVersion` only to an inactive session at that exact session version. While the first supported organization read is pending, wait to show counts. Retain a previous valid snapshot during transient errors and remove it when access ends.
+
+When `failure.retryCheck` is true, use `POST /api/v1/code/sessions/{id}/actions` with `action: "rerun"`, a unique `requestId`, the session `version`, `revision` and `failureId`. Reuse the request ID to reconcile a lost response. Refresh status before another action. The server verifies access, the checkout, revision and concurrency and records the attempt before execution. Details retain up to 50 check-only retry receipts in `checkAttempts`. The original failed turn remains in history. A restart with unconfirmed work requires inspection. Clients must never infer eligibility from text, exception strings or the presence of a diff.

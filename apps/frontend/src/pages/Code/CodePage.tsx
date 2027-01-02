@@ -1,3 +1,4 @@
+import { FailureRecovery } from '@gaia-framework/code-preview-client/react';
 import { CodeHistory } from './conversation/CodeHistory';
 import type { CodeDraft, CodeInput, CodeRequest } from './conversation/codeDraft';
 import { CodeMonitor } from './automation/CodeMonitor';
@@ -188,6 +189,7 @@ function SessionDetails({
           Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
         </Alert>
       )}
+      {selected.checkConfigured === false && !selected.chatOnly && <p>No check configured.</p>}
       {selected.review && (
         <>
           <ReviewDiff
@@ -397,7 +399,8 @@ function taskAvailability(
   selected?: CodeSession,
 ) {
   const queueable = !selected?.chatOnly && selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
-  const canContinue = queueable || !!(selected && ['review', 'failed', 'stopped'].includes(selected.state));
+  const canContinue = queueable || !!(selected && selected.canContinue !== false &&
+    ['review', 'failed', 'stopped'].includes(selected.state));
   const canSend = selection ? canContinue : caps.canCreate && !!target;
   const canStop = !!selected && ['queued', 'running'].includes(selected.state);
   return { queueable, canContinue, canSend, canStop };
@@ -458,6 +461,14 @@ export function SessionManager({
   const drafts = useRef(new Map<string | undefined, string>());
   const [routines, setRoutines] = useState(false);
   const [org, setOrg] = useState<Organization>();
+  const [orgError, setOrgError] = useState(false);
+  async function changeOrg(input: Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'version'>) {
+    if (!org) return;
+    try {
+      const next = await api.organization({ ...input, version: org.version });
+      setOrg(previous => previous && previous.version > next.version ? previous : next);
+    } finally { setReload(n => n + 1); }
+  }
   const [list, setList] = useState<CodeSummary[]>([]);
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
@@ -499,7 +510,10 @@ export function SessionManager({
       try {
         const [rows, organization] = await Promise.all([
           api.list({ signal }, origin),
-          caps.projects ? api.organization().catch(() => undefined) : undefined,
+          caps.projects ? api.organization().catch(cause => {
+            if ([401, 403].includes(cause?.status)) throw cause;
+            return undefined;
+          }) : undefined,
         ]);
         if (signal.aborted) return;
         const found = selection ? await api.get(selection, { signal }) : undefined;
@@ -510,7 +524,9 @@ export function SessionManager({
         const summaries = rows.map((row) =>
           row.id === current?.id && row.version < current.version ? { ...current, origin: row.origin } : row,
         );
-        setOrg(organization);
+        setOrgError(!!caps.projects && !organization);
+        if (organization) setOrg(prev => prev && prev.version > organization.version ? prev : organization);
+        else if (!caps.projects) setOrg(undefined);
         setList(origin ? summaries.filter((item) => item.origin === origin) : summaries);
         const isRunning = summaries.some((item) => active(item.state)) || (current && active(current.state));
         timer = window.setTimeout(
@@ -780,7 +796,9 @@ export function SessionManager({
               )}
             </div>
             <div className="code-task-browser">
-              <Sessions list={list} org={org} selection={selection} busy={busy} select={select} />
+              {orgError && <p role="alert">Couldn’t refresh task groups. <button onClick={() => setReload(n => n + 1)}>Retry</button></p>}
+              {(!caps.projects || org) && <Sessions list={list} org={org} selection={selection} busy={busy} select={select}
+                change={changeOrg} caps={caps} />}
             </div>
           </div>
         )}
@@ -799,6 +817,12 @@ export function SessionManager({
                   setReload((n) => n + 1);
                 }}
               />
+              {caps.failureRecovery && selected.failure && (
+                <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy}
+                  archive={caps.archive} change={changeOrg}
+                  resume={() => document.getElementById('code-request')?.focus()}
+                />
+              )}
               {canStop && (
                 <Button
                   className="mt-3 code-round-action"

@@ -1,3 +1,4 @@
+import { recoverySummary } from './Recovery.js';
 import type { ReasoningEffort } from '../../../core/domain/models/llms/LLMSettings.js';
 import type { CodeAttachment } from './Attachments.js';
 
@@ -162,6 +163,10 @@ export function finishSteering(row: Task) {
 }
 
 export type SessionListing = {
+  attentionReason?: import('./Recovery.js').Attention;
+  failure?: import('./Recovery.js').Failure;
+  checkConfigured?: boolean;
+  canContinue?: boolean;
   chatOnly?: boolean;
   suggestedTargetId?: string;
   permissions?: SessionPermissions;
@@ -196,6 +201,8 @@ export type SessionListing = {
 };
 
 export type Task = SessionListing & {
+  verification?: { outcome: 'incomplete' | 'unknown' | 'unconfigured'; revision?: string };
+  checkAttempts?: { id: string; revision: string; started: string; outcome: string }[];
   steerable?: boolean;
   // Pinned to the operator list at consent. Never silently broaden an existing session.
   autoApprovalScope?: string[];
@@ -253,6 +260,11 @@ export class CodeError extends Error {
   }
 }
 
+// Only an explicit refusal before command execution can authorize a safe retry.
+export class CheckNotStarted extends CodeError {
+  constructor() { super(409, 'Verification could not start. Check the workspace and try again.'); }
+}
+
 export function requireCode(ok: unknown, message = 'Invalid request', status = 400): asserts ok {
   if (!ok) throw new CodeError(status, message);
 }
@@ -298,6 +310,7 @@ export function allowedPath(path: string) {
 export function projectSummary(row: SessionListing, includeOrigin = false) {
   const { id, title, repository, branch, host, model, state, version, updatedAt, targetId, origin } = row;
   return {
+    ...recoverySummary(row),
     chatOnly: row.chatOnly,
     suggestedTargetId: row.suggestedTargetId,
     permissions: row.permissions,
@@ -305,7 +318,7 @@ export function projectSummary(row: SessionListing, includeOrigin = false) {
     baseBranch: row.baseBranch,
     parentTaskId: row.parentTaskId,
     approval: row.state === 'running' ? row.approval : undefined,
-    question: row.question,
+    question: row.state === 'running' || row.state === 'review' ? row.question : undefined,
     compaction: row.compaction,
     id,
     title,
@@ -347,6 +360,7 @@ export function project(row: Task, full: boolean, includeOrigin = false) {
   } = row;
   return {
     ...summary,
+    checkAttempts: row.checkAttempts,
     steerable: !!row.steerable && row.state === 'running' && !row.approval && !row.routine,
     steering: history.at(-1)?.activity?.id === attempt ? history.at(-1)?.steering : undefined,
     hasLastTurn: !!row.lastTurn,

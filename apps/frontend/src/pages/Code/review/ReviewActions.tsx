@@ -34,7 +34,7 @@ function reviewNotice(state?: LocalReviewState) {
 function useLocalReview(api: CodeClient, session: CodeSession, caps: CodeCapabilities) {
   const r = session.review;
   const revision =
-    session.state === 'review' && caps.targets.find((t) => t.id === session.targetId)?.local
+    (session.state === 'review' || session.failure?.retryCheck) && caps.targets.find((t) => t.id === session.targetId)?.local
       ? r?.revision
       : undefined;
   const [validation, setValidation] = useState<{
@@ -118,7 +118,7 @@ export function ReviewActions({
   const r = session.review;
   const { current, notice } = useLocalReview(api, session, caps);
   const blocked = !current && ['commit', 'push', 'draft'].includes(action);
-  if (!r || session.state !== 'review') return null;
+  if (!r || (session.state !== 'review' && !session.failure?.retryCheck)) return null;
   const readOnly = session.accessMode === 'read';
   const hostedControls = !readOnly && !!session.github && !!session.githubActions;
   const publish =
@@ -137,6 +137,7 @@ export function ReviewActions({
         action: kind,
         requestId: crypto.randomUUID(),
         revision: r.revision,
+        failureId: kind === 'rerun' ? session.failure?.id : undefined,
         version: session.version,
         body: body.trim(),
       });
@@ -169,11 +170,18 @@ export function ReviewActions({
         {label}
       </Button>
     );
+  if (session.state === 'failed') return (
+    <div className="my-3">
+      {!current && <output>{notice}</output>}
+      {error && <p role="alert">{error}</p>}
+      {current && caps.canReview && caps.failureRecovery && button('rerun', 'Retry check')}
+    </div>
+  );
   return (
     <div className="my-3">
       {!current && <output className="text-body-secondary">{notice}</output>}
       <div className="d-flex gap-2 flex-wrap">
-        {button('rerun', 'Rerun checks')}
+        {session.checkConfigured !== false && button('rerun', 'Rerun checks')}
         {button('comment', 'Add note')}
         {!!publish && session.commitRevision !== r.revision && button('commit', 'Commit')}
         {!hostedControls && !!publish &&

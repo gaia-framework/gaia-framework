@@ -115,7 +115,7 @@ export class AuthorizationSessionServiceImpl implements AuthorizationSessionServ
 
   async getDeviceOrigin(userId: string, sessionId: string, authSessionVersion: number): Promise<AuthorizationSessionSummary | null> {
     const session = await this.sessions.findById(sessionId);
-    if (!session || session.userId !== userId || session.authSessionVersion !== authSessionVersion) return null;
+    if (session?.userId !== userId || session.authSessionVersion !== authSessionVersion) return null;
     // Idle and absolute expiry only end interactive access. Cookie replacement
     // retires a browser token family without withdrawing separately approved access.
     if (session.revokedAt && session.revocationReason !== 'browser_session_replaced') return null;

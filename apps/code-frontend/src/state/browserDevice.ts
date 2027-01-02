@@ -13,7 +13,7 @@ const key = 'installation';
 const encoder = new TextEncoder();
 
 function encode(bytes: ArrayBuffer) {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return btoa(String.fromCodePoint(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
 // IndexedDB clones a non-exportable Web Crypto handle. No bearer or serialised
@@ -22,7 +22,7 @@ function update(fn?: (value: Slot) => void) {
   return new Promise<Slot>((resolve, reject) => {
     const open = indexedDB.open('gaia-code-devices', 1);
     open.onupgradeneeded = () => open.result.createObjectStore(store);
-    open.onerror = () => reject(open.error);
+    open.onerror = () => reject(open.error ?? new Error('Cannot open device storage'));
     open.onsuccess = () => {
       const db = open.result;
       const tx = db.transaction(store, fn ? 'readwrite' : 'readonly');
@@ -37,7 +37,7 @@ function update(fn?: (value: Slot) => void) {
         }
       };
       tx.oncomplete = () => { db.close(); resolve(slot); };
-      tx.onabort = () => { db.close(); reject(tx.error); };
+      tx.onabort = () => { db.close(); reject(tx.error ?? new Error('Device storage update failed')); };
     };
   });
 }
@@ -145,7 +145,10 @@ export class BrowserDevice {
     await update(slot => {
       if (slot.device?.id !== this.id) return;
       delete slot.device;
-      if (receipt) (slot.removals ??= []).push(receipt);
+      if (receipt) {
+        slot.removals ??= [];
+        slot.removals.push(receipt);
+      }
     });
     localStorage.removeItem('code-last-' + this.id);
     localStorage.setItem('code-forgotten', this.id);

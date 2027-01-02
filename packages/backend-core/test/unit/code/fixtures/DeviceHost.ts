@@ -38,14 +38,14 @@ export async function deviceHost() {
   }
   container.bind(Types.ToolRegistry).toConstantValue({ getApprovalPolicyForFunction: () => undefined });
   container.bind(Types.ModelService).toConstantValue({
-    getModelInfo: async () => ({ supportsReasoning: true, supportedReasoningEfforts: ['low', 'high'] }),
+    getModelInfo: () => Promise.resolve({ supportsReasoning: true, supportedReasoningEfforts: ['low', 'high'] }),
   });
   container.bind(UserTypes.UserService).toConstantValue({
-    findByUserId: async () => ({ status: identity.active ? 'active' : 'disabled', type: 'user', role: 'user' }),
+    findByUserId: () => Promise.resolve({ status: identity.active ? 'active' : 'disabled', type: 'user', role: 'user' }),
   });
   container.bind(AuthTypes.AuthorizationSessionService).toConstantValue({
-    getCurrent: async () => identity.revoked || identity.expired ? null : { assuranceLevel: 'baseline' },
-    getDeviceOrigin: async () => identity.revoked ? null : { assuranceLevel: 'baseline' },
+    getCurrent: () => Promise.resolve(identity.revoked || identity.expired ? null : { assuranceLevel: 'baseline' }),
+    getDeviceOrigin: () => Promise.resolve(identity.revoked ? null : { assuranceLevel: 'baseline' }),
   });
   container.bind(Types.AuthMiddleware).toConstantValue({
     authenticateHumanSession(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -78,6 +78,7 @@ export async function deviceHost() {
   const register = mocks.stub(builder, 'registerRouter').returnsThis();
   const { host } = await registerCode(builder, path);
   const app = express();
+  app.disable('x-powered-by');
   const [base, router] = register.firstCall.args;
   app.use('/api/v1' + base, router);
   row.policy = digest(JSON.stringify([row.model, image, grant]));

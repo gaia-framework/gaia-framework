@@ -1,3 +1,5 @@
+import type { Organization } from '@gaia-framework/code-preview-client';
+import { FailureRecovery } from '@gaia-framework/code-preview-client/react';
 import { useBrowserPrompt } from './state/useBrowserPrompt';
 import { displayBranch } from './components/navigation/navigationRows';
 import { usePairingTarget } from './state/usePairingTarget';
@@ -142,13 +144,13 @@ function reviewChecks(selected: CodeSession | undefined, worktree: ReturnType<ty
   const review = selected?.review;
   const checkResult = verification(review?.checks ?? []);
   const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
-  const checksAvailable = ready && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
+  const checksAvailable = ready && selected?.checkConfigured !== false && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
   const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
   return { checkResult, currentChecks, checksAvailable, verified };
 }
 
 function reviewRevision(selected: CodeSession | undefined, local?: boolean) {
-  return local && selected?.state === 'review' ? selected.review?.revision : undefined;
+  return local && (selected?.state === 'review' || selected?.failure?.retryCheck) ? selected.review?.revision : undefined;
 }
 
 function composerHead(selected: CodeSession | undefined, active: boolean, inCall: boolean) {
@@ -159,6 +161,11 @@ function composerHead(selected: CodeSession | undefined, active: boolean, inCall
 function composerPlaceholder(chatOnly: boolean, target: string, id: string) {
   if (chatOnly) return target === '@chat' ? 'Ask a question or name a repository…' : 'What should GAIA do in this repository?';
   return id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…';
+}
+
+function browserDraftKey(trusted: boolean | undefined, scope: string | undefined, target: string, id: string, blocked: boolean) {
+  if (!trusted || !scope || !target || blocked) return;
+  return JSON.stringify([scope, id, target]);
 }
 
 function Studio({
@@ -180,6 +187,7 @@ function Studio({
   light: boolean;
   toggle: () => void;
 }>) {
+  const [org, setOrg] = useState<Organization>();
   const [merging, setMerging] = useState(false);
   const [linked, setLinked] = useState(false);
   const [routines, setRoutines] = useState(false);
@@ -298,8 +306,7 @@ function Studio({
     taskDestination(caps, selected, id, selectedTarget ?? '', attach, branch);
   const promptTarget = id ? selected?.targetId : target;
   const discardBrowserPrompt = useBrowserPrompt(
-    trusted && caps?.draftScope && promptTarget && !drafts.pending
-      ? JSON.stringify([caps.draftScope, id, promptTarget]) : undefined,
+    browserDraftKey(trusted, caps?.draftScope, promptTarget ?? '', id, !!drafts.pending),
     prompt, setPrompt,
   );
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
@@ -965,6 +972,7 @@ function Studio({
     const r = await api.action(id, {
       ...base,
       action: kind,
+      failureId: kind === 'rerun' ? selected?.failure?.id : undefined,
       hunk,
       path: kind === 'comment' ? locationHint?.path : path,
       line: kind === 'comment' ? locationHint?.line : undefined,
@@ -1021,6 +1029,7 @@ function Studio({
     if (selected.state !== 'review') return taskLabels[selected.state];
     if (worktree === 'checking') return 'Checking for local changes…';
     if (issue) return issue[0];
+    if (selected.checkConfigured === false && !review?.checks.length) return 'No check configured';
     if (review?.truncated) return 'Review incomplete';
     return workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
   };
@@ -1282,6 +1291,10 @@ function Studio({
           </label>
           <Navigation
             api={api}
+            data={org}
+            setData={setOrg}
+            recovery={caps?.failureRecovery}
+            reload={reload}
             enabled={!!caps?.projects}
             archive={caps?.archive}
             canRename={caps?.renameSessions}
@@ -1320,7 +1333,7 @@ function Studio({
     const commentKey = occurrenceKeys();
     const fileCount = review.files?.length ?? patches.length;
     const showDiff = fileCount > 0 || !!review.diff || review.truncated;
-    const showChecks = !readOnly || !!review.checks.length || !!issue;
+    const showChecks = (!readOnly && selected.state === 'review') || !!review.checks.length || !!issue;
     const related = !!(selected.parentTaskId || selected.relatedTasks?.length);
     const showResult = showDiff || showChecks || ready || workingFolder || related ||
       (selected.github && (selected.pushed || selected.commitSha || selected.pullRequest || selected.mergedSha));
@@ -1440,7 +1453,7 @@ function Studio({
           selected.state !== 'blocked' &&
           selected.message &&
           selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
-        {issue && <p><output>{issue[1]}</output></p>}
+        {issue && !selected.failure && <p><output>{issue[1]}</output></p>}
         {!review && workingFolder && <div className="revision-tools">{workingFolder}</div>}
         {!review && <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy} />}
         {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
@@ -1461,6 +1474,21 @@ function Studio({
               Verify retained checkout
             </button>
           )}
+        {caps?.failureRecovery && selected.failure && (
+          <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy || !!dirty}
+            archive={caps.archive}
+            resume={() => composer.current?.focus()}
+            retry={caps.canReview && !readOnly && caps.actions?.includes('rerun') ? () => void perform('rerun') : undefined}
+            notice={issue?.[1]}
+            change={async input => {
+              if (!org) return;
+              try {
+                const next = await api.organization({ ...input, version: org.version });
+                setOrg(prev => prev && prev.version > next.version ? prev : next);
+              } finally { refreshNow(); }
+            }}
+          />
+        )}
         {reviewActions()}
       </>
     );
@@ -1565,7 +1593,7 @@ function Studio({
           onPaste={chatOnly ? undefined : media.paste}
           className={id && prompt.includes('\n') ? 'multiline' : undefined}
           value={prompt}
-          disabled={busy}
+          disabled={busy || selected?.canContinue === false}
           rows={3}
           maxLength={promptLimit}
           placeholder={composerPlaceholder(chatOnly, target, id)}

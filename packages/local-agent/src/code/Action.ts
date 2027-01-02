@@ -71,6 +71,8 @@ function requireAccess(
   if (op === 'check' || op === 'debug') guard(permissions.shell !== false);
 }
 
+class CheckRefused extends Error {}
+
 async function rejectionReply(op: string, error: unknown, ensure: () => Promise<void>) {
   if (op === 'syncGithubStream' && error instanceof InterruptedRange) {
     await ensure();
@@ -186,7 +188,10 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
                   await ensure();
                   return systemCommand(checkout.root, args[0], signal);
                 }
-                const result = await checkout.dispatch(op, args, signal);
+                const result = await checkout.dispatch(op, args, signal).catch(error => {
+                  if (op === 'check' && !checkout.checkStarted) throw new CheckRefused();
+                  throw error;
+                });
                 if (op === 'clone' && task.accessMode === 'full') return { ...Object(result), systemLease: lease };
                 return result;
               };
@@ -205,7 +210,9 @@ export function codeActions(path: string, permissions: ActionPermissions, folder
               reply = success;
             } catch (error) {
               await audit('rejected');
-              reply = await rejectionReply(op, error, ensure);
+              reply = error instanceof CheckRefused
+                ? { accepted: false, checkNotStarted: true }
+                : await rejectionReply(op, error, ensure);
             }
             answer(reply);
           } catch {

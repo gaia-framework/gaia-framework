@@ -120,8 +120,8 @@ test('active and attention filters respect search, pinning and the current archi
   };
   const index = refreshTaskIndex([], rows);
   const full = navigationRows(index, organization, '', true);
-  assert.deepEqual(full.active, [rows[2], rows[1], rows[0]]);
-  assert.deepEqual(full.attention, [rows[4], rows[3], rows[0]]);
+  assert.deepEqual(full.active, [rows[7], rows[2], rows[1], rows[0]]);
+  assert.deepEqual(full.attention, [rows[5], rows[4], rows[3], rows[0]]);
   const release = navigationRows(index, organization, 'release', true);
   assert.deepEqual(release.active, [rows[1]]);
   assert.deepEqual(release.attention, []);
@@ -274,4 +274,31 @@ test('the Changes pane stops promising a snapshot when the task ends', () => {
   }
   assert.match(emptyChanges('running', false), /waiting/i);
   assert.match(emptyChanges('stopped', false), /stopped/i);
+});
+
+test('attention, archive and search count only current, visible task occurrences', () => {
+  const failure = { id: 'failure', phase: 'verification', outcome: 'failed', retryCheck: false } as const;
+  const base = {
+    id: 'review', title: 'Calendar', repository: 'App', branch: 'main', host: 'Managed',
+    state: 'review' as const, model: 'test', version: 2, updatedAt: '',
+  };
+  const running = { ...base, id: 'running', state: 'running' as const };
+  const blocked = { ...base, id: 'blocked', state: 'blocked' as const };
+  const rows = [{ ...blocked, version: 1 }, running, blocked, base, running];
+  const item = { sessionId: 'blocked', archivedVersion: 2, pinned: true };
+  const org = { version: 12, projects: [], items: [item, { ...item, sessionId: running.id }] };
+  const initial = navigationRows(rows, undefined, '', true);
+  assert.deepEqual(initial.matches, [blocked, running, base]);
+  assert.deepEqual(initial.attention, [blocked]);
+  const archived = navigationRows(rows, org, 'calendar', true);
+  assert.deepEqual(archived.matches, [running, base]);
+  assert.deepEqual(archived.active, [running]);
+  assert.deepEqual(archived.attention, []);
+  assert.deepEqual(archived.previous, [blocked]);
+  assert.deepEqual(navigationRows(rows, org, 'other', true).previous, []);
+  const incident = { ...base, version: 3, failure };
+  const saved = { ...org, items: [{ ...item, sessionId: 'review', acknowledgedFailureId: failure.id }] };
+  assert.deepEqual(navigationRows([incident], saved, '', true).attention, []);
+  const again = { ...incident, failure: { ...failure, id: 'new' } };
+  assert.deepEqual(navigationRows([again], saved, '', true).attention, [again]);
 });

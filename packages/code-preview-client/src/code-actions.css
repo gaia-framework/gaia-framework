@@ -252,3 +252,35 @@ dialog.gc-routines {
 .gc-integrations output:not(:empty) {
   margin-top: 8px;
 }
+
+.code-recovery {
+  display: grid;
+  gap: .6rem;
+  padding: .85rem 1rem;
+  margin-block: .85rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.code-recovery > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.code-recovery small { opacity: .8; }
+.code-recovery button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  padding: .4rem .65rem;
+  border-radius: .5rem;
+  font-size: .9em;
+}
+.code-recovery button:hover:enabled {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.code-recovery button:disabled { opacity: .55; }
+@media (pointer: coarse) {
+  .code-recovery button { min-height: 44px; }
+}

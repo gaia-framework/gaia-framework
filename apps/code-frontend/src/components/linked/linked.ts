@@ -1,3 +1,4 @@
+import { archivedSession, latestSessions } from '@gaia-framework/code-preview-client/attention';
 import type {
   CodeCapabilities,
   CodeClient,
@@ -23,11 +24,11 @@ export type Result =
 
 export function candidates(rows: CodeSummary[], org: Organization, project: string) {
   const membership = new Map(org.items.map((item) => [item.sessionId, item]));
-  return rows.filter((row) => {
+  return latestSessions(rows).filter((row) => {
     const item = membership.get(row.id);
     return (
       (!project || item?.projectId === project) &&
-      (item?.archivedVersion === undefined || item.archivedVersion < row.version)
+      !archivedSession(row, item)
     );
   });
 }
@@ -42,7 +43,7 @@ export function available(session: CodeSession, caps: CodeCapabilities) {
     !!session.review?.revision &&
     !session.queuedPrompt;
   return {
-    checks: ready && caps.actions?.includes('rerun') === true,
+    checks: ready && session.checkConfigured !== false && session.accessMode !== 'read' && caps.actions?.includes('rerun') === true,
     handoff: ready && caps.canCreate && !session.routine && !session.interruptedBase,
     local: target?.local,
   };

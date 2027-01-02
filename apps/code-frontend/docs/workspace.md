@@ -50,3 +50,19 @@ An app click, a debugger action or a terminal command may have succeeded even wh
 - In **Browser**, use **Refresh view** to check the same session and request a fresh image. If a frame still cannot be captured, **Stop app** can verify the current app and stop it without taking another screenshot. If launch or shutdown was interrupted, use **Check session** or **Open or resume snapshot** to see what is still running.
 - In **Terminal**, use **Refresh status** and inspect the output before sending another command. An interrupted interactive terminal returns to line mode.
 - If the snapshot has ended, open a fresh one. Check any external effects separately before repeating an action.
+
+## Recover a task
+
+Open the task and inspect the saved files first. A failed task can still have useful edits. The check result and the saved diff describe the captured revision. If the Local Agent reports newer files, inspect the current checkout before continuing.
+
+| Action | What happens |
+| --- | --- |
+| **Retry check** | Runs only the configured check on the same revision when GAIA can prove it never started. It does not call the model, repeat edits, commit or publish. |
+| **Rerun checks** | Runs checks again after a completed verdict. Read the output of a failed test first. |
+| **Continue** | Focuses the existing session’s composer. Edit the draft or give new instructions. A new turn starts only when you send it. |
+| **Acknowledge failure** | Clears this failure from **Needs you** on your devices after refresh. It stays in Recent and keeps the original result and history. **Undo acknowledgment** restores the alert. |
+| **Archive** | Puts an inactive task away without deleting it. Search Archived and choose **Restore** to bring it back. New activity also brings it back. |
+
+A new failure alerts you even on the same revision. Acknowledgment never answers a question, approves a tool or clears a blocker. Pinned and project entries refer to the same task. Counts reflect the latest loaded version of each matching task, excluding current archives. A running task with an approval can also need attention.
+
+**No check configured** means the repository has no approved check. A successful edit does not imply tests passed. **Verification outcome unknown** means GAIA could not confirm what ran. Inspect the logs and files before deciding whether to run anything else. If the checkout is unavailable, reconnect the Local Agent or check your repository access first.

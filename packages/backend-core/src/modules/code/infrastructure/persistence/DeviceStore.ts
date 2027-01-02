@@ -38,7 +38,7 @@ export class DeviceStore {
     return {
       id: String(row.id), label: String(row.label), platform: String(row.platform),
       state: row.verification ? 'pending' : 'trusted',
-      ...(row.verification ? { verificationCode: String(row.verification) } : {}),
+      ...(typeof row.verification === 'string' && row.verification ? { verificationCode: row.verification } : {}),
       lastUsedAt: iso(Number(row.lastUsed)), untilRemoved: !Number.isFinite(expiry),
       canStayUntilRemoved: policy.allowUntilRemoved && row.platform !== 'web',
       expiresAt: Number.isFinite(expiry) ? iso(expiry) : '9999-12-31T23:59:59.000Z',

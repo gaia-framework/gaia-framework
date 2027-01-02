@@ -261,9 +261,8 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
     window.addEventListener('code-access-ended', expire);
     return () => window.removeEventListener('code-access-ended', expire);
   }, [login, token]);
-  return (
-    <div className={'app studio ' + (light ? 'light' : '')}>
-      {token || trust.api ? (
+  function content() {
+    if (token || trust.api) return (
         <Studio
           expiryWarning={expiryWarning}
           running={running}
@@ -286,121 +285,132 @@ function Pairing({ Studio }: Readonly<AccessProps>) {
           }}
           light={light}
         />
-      ) : trust.phase !== 'pair' ? (
-        <main className="pair">
-          <img src={mark} alt="" />
-          {trust.phase === 'pending' && <>
-            <h1>Confirm this browser</h1>
-            <p>Open Code → Devices → Paired devices in GAIA Assistant. Approve only if the code matches.</p>
-            <output className="device-code">{trust.code}</output>
-            <p>The request expires in five minutes. You can leave this tab open.</p>
-          </>}
-          {trust.phase === 'idle' && <h1>Return to your workspace</h1>}
-          {trust.phase === 'offline' && <>
-            <h1>Can’t reconnect</h1>
-            <p>Check your connection and unlock this browser. Your tasks are saved.</p>
-          </>}
-          {trust.phase === 'verify' && <>
-            <h1>Review device access</h1>
-            <p>Check your workspace permissions in GAIA Assistant. Open Code → Devices → Paired devices and choose Verify again.</p>
-          </>}
-          {trust.phase === 'forgetting' || trust.phase === 'restoring'
-            ? <output>{trust.phase === 'forgetting' ? 'Signing out…' : 'Reconnecting to GAIA Code…'}</output>
-            : <>
-              <button className="primary" type="button" onClick={() => void trust.reconnect()}>
-                {trust.phase === 'pending' ? 'Check approval' : trust.phase === 'idle' ? 'Continue' : 'Retry'}
-              </button>
-              <button type="button" onClick={() => void trust.forget()}>
-                {trust.phase === 'pending' ? 'Cancel pairing' : 'Sign out and forget this device'}
-              </button>
-            </>}
-        </main>
-      ) : (
-        <form
-          className="pair"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!busy && !popup && code.trim()) await exchange(code.trim());
-          }}
-        >
-          <img src={mark} alt="" />
-          <h1>{expired ? 'Reconnect GAIA Code' : 'Connect GAIA Code'}</h1>
-          {expired && <p><output>Pair again to return to your workspace. Your tasks are saved.</output></p>}
-          {expired && drafts.hasEdits && !discarded && (
-            <>
-              <p>
-                Unsaved edits are held in this tab. Reconnect with the same account and access to recover
-                them.
-              </p>
+    );
+    if (trust.phase !== 'pair') return <Reconnect trust={trust} />;
+    return pairingForm();
+  }
+
+  function pairingForm() {
+    return (
+      <form
+        className="pair"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!busy && !popup && code.trim()) await exchange(code.trim());
+        }}
+      >
+        <img src={mark} alt="" />
+        <h1>{expired ? 'Reconnect GAIA Code' : 'Connect GAIA Code'}</h1>
+        {expired && <p><output>Pair again to return to your workspace. Your tasks are saved.</output></p>}
+        {expired && drafts.hasEdits && !discarded && (
+          <>
+            <p>
+              Unsaved edits are held in this tab. Reconnect with the same account and access to recover
+              them.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Discard unsaved edits in this tab?')) {
+                  drafts.clear();
+                  setDiscarded(true);
+                }
+              }}
+            >
+              Discard unsaved edits
+            </button>
+          </>
+        )}
+        {trust.notice && <output>{trust.notice}</output>}
+        {trust.idleDays && (
+          <div>
+            <label className="stay-signed">
+              <input type="checkbox" checked={remember} disabled={busy || !!popup}
+                onChange={event => setRemember(event.target.checked)} />
+              {'Stay signed in on this browser'}
+            </label>
+            <p className="trust-hint">For a private browser. Confirm in Assistant once. Expires after {trust.idleDays} inactive days.</p>
+          </div>
+        )}
+        {origin && origin !== location.origin && (
+          <>
+            <button type="button" className="primary" onClick={startSignIn} disabled={busy || !!popup}>
+              {popup ? 'Waiting for approval…' : 'Sign in with GAIA'} <FiChevronRight />
+            </button>
+            {popup && (
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Discard unsaved edits in this tab?')) {
-                    drafts.clear();
-                    setDiscarded(true);
-                  }
+                  popup.peer.close();
+                  setPopup(undefined);
                 }}
               >
-                Discard unsaved edits
+                Cancel sign-in
               </button>
-            </>
-          )}
-          {trust.notice && <p role="status">{trust.notice}</p>}
-          {trust.idleDays && (
-            <div>
-              <label className="stay-signed">
-                <input type="checkbox" checked={remember} disabled={busy || !!popup}
-                  onChange={event => setRemember(event.target.checked)} />
-                Stay signed in on this browser
-              </label>
-              <p className="trust-hint">For a private browser. Confirm in Assistant once. Expires after {trust.idleDays} inactive days.</p>
-            </div>
-          )}
-          {origin && origin !== location.origin && (
-            <>
-              <button type="button" className="primary" onClick={startSignIn} disabled={busy || !!popup}>
-                {popup ? 'Waiting for approval…' : 'Sign in with GAIA'} <FiChevronRight />
-              </button>
-              {popup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    popup.peer.close();
-                    setPopup(undefined);
-                  }}
-                >
-                  Cancel sign-in
-                </button>
-              )}
-              {popupError && (
-                <p role="alert">Sign-in window unavailable. Allow pop-ups or use a pairing code.</p>
-              )}
-            </>
-          )}
-          <p>
-            {origin ? 'Or use a pairing code. ' : ''}In GAIA Assistant on the web, open <b>Code → Devices</b> and choose <b>Pair GAIA Code</b>.
-            Enter the one-time code to access your approved repositories.
-          </p>
-          <label htmlFor="pair">Pairing code</label>
-          <input
-            id="pair"
-            type="password"
-            autoComplete="off"
-            readOnly={busy}
-            aria-invalid={error}
-            aria-describedby={error ? 'pair-error' : undefined}
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value);
-              setError(false);
-            }}
-          />
-          {error && <p role="alert" id="pair-error">Pairing failed. Check the server and request a fresh code.</p>}
-          <button type="submit" disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>
-            {busy ? 'Connecting…' : 'Connect'} <FiChevronRight />
+            )}
+            {popupError && (
+              <p role="alert">Sign-in window unavailable. Allow pop-ups or use a pairing code.</p>
+            )}
+          </>
+        )}
+        <p>
+          {origin ? 'Or use a pairing code. ' : ''}In GAIA Assistant on the web, open <b>Code → Devices</b> and choose <b>Pair GAIA Code</b>.
+          Enter the one-time code to access your approved repositories.
+        </p>
+        <label htmlFor="pair">Pairing code</label>
+        <input
+          id="pair"
+          type="password"
+          autoComplete="off"
+          readOnly={busy}
+          aria-invalid={error}
+          aria-describedby={error ? 'pair-error' : undefined}
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setError(false);
+          }}
+        />
+        {error && <p role="alert" id="pair-error">Pairing failed. Check the server and request a fresh code.</p>}
+        <button type="submit" disabled={!code.trim() || busy || !!popup} className={origin ? undefined : 'primary'}>
+          {busy ? 'Connecting…' : 'Connect'} <FiChevronRight />
+        </button>
+      </form>
+    );
+  }
+  return <div className={'app studio ' + (light ? 'light' : '')}>{content()}</div>;
+}
+
+function Reconnect({ trust }: Readonly<{ trust: ReturnType<typeof useBrowserDevice> }>) {
+  const label = { pending: 'Check approval', idle: 'Continue' }[trust.phase as 'pending' | 'idle'] ?? 'Retry';
+  return (
+    <main className="pair">
+      <img src={mark} alt="" />
+      {trust.phase === 'pending' && <>
+        <h1>Confirm this browser</h1>
+        <p>Open Code → Devices → Paired devices in GAIA Assistant. Approve only if the code matches.</p>
+        <output className="device-code">{trust.code}</output>
+        <p>The request expires in five minutes. You can leave this tab open.</p>
+      </>}
+      {trust.phase === 'idle' && <h1>Return to your workspace</h1>}
+      {trust.phase === 'offline' && <>
+        <h1>Can’t reconnect</h1>
+        <p>Check your connection and unlock this browser. Your tasks are saved.</p>
+      </>}
+      {trust.phase === 'verify' && <>
+        <h1>Review device access</h1>
+        <p>Check your workspace permissions in GAIA Assistant. Open Code → Devices → Paired devices and choose Verify again.</p>
+      </>}
+      {trust.phase === 'forgetting' || trust.phase === 'restoring'
+        ? <output>{trust.phase === 'forgetting' ? 'Signing out…' : 'Reconnecting to GAIA Code…'}</output>
+        : <>
+          <button className="primary" type="button" onClick={() => void trust.reconnect()}>
+            {label}
           </button>
-        </form>
-      )}
-    </div>
+          <button type="button" onClick={() => void trust.forget()}>
+            {trust.phase === 'pending' ? 'Cancel pairing' : 'Sign out and forget this device'}
+          </button>
+        </>}
+    </main>
   );
 }

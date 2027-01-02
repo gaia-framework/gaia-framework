@@ -12,7 +12,7 @@ import { type Part, readWorkspaceResult } from './GithubTransfer.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
-  CodeError,
+  CodeError, CheckNotStarted,
   requireCode,
   type Grant,
   type Task,
@@ -34,7 +34,7 @@ function workspacePermission(op: string) {
 
 const chunkedReads = new Set(['review', 'preview', 'committed', 'uncommitted', 'staged', 'unstaged', 'last', 'file', 'entries', 'branches']);
 type Reply<T> = {
-  accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean;
+  accepted: boolean; result: T; browserFailure?: unknown; fileUnavailable?: boolean; checkNotStarted?: boolean;
   fileNotText?: boolean; transferInterrupted?: boolean; chunk?: Part;
 };
 
@@ -47,6 +47,7 @@ function workspaceTimeout(op: string) {
 }
 
 function requireAcceptedReply(op: string, response: Reply<unknown>) {
+  if (op === 'check' && response?.accepted === false && response.checkNotStarted === true) throw new CheckNotStarted();
   if (op === 'syncGithubStream' && response?.accepted === false && response.transferInterrupted === true) {
     throw new CodeError(503, 'Git transfer interrupted. Retry to resume the download.');
   }

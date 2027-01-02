@@ -23,7 +23,7 @@ export function enrollment(input: Record<string, unknown>) {
   const { label, platform, publicKey } = input;
   requireCode(typeof label === 'string' && label.length <= 60 && label.trim() &&
     !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(label));
-  requireCode(typeof platform === 'string' && devicePlatforms.some(p => p === platform));
+  requireCode(typeof platform === 'string' && (devicePlatforms as readonly string[]).includes(platform));
   requireCode(typeof publicKey === 'string' && /^[\w-]{87}$/.test(publicKey));
   return { label: label.trim(), platform, publicKey };
 }

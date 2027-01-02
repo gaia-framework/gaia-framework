@@ -79,6 +79,22 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
         },
       },
       repository: { type: 'string' },
+      attentionReason: { type: 'string', enum: ['question', 'approval', 'blocked', 'failure', 'none'] },
+      canContinue: { type: 'boolean' },
+      checkConfigured: { type: 'boolean' },
+      failure: {
+        type: 'object', required: ['id', 'phase', 'outcome', 'retryCheck'],
+        properties: {
+          id: { type: 'string' }, revision: { type: 'string' }, retryCheck: { type: 'boolean' },
+          phase: { type: 'string', enum: ['setup', 'execution', 'verification'] },
+          outcome: { type: 'string', enum: ['failed', 'incomplete', 'unknown', 'unconfigured', 'other'] },
+        },
+      },
+      checkAttempts: {
+        type: 'array', items: { type: 'object', properties: {
+          id: { type: 'string' }, revision: { type: 'string' }, started: { type: 'string' }, outcome: { type: 'string' },
+        } },
+      },
       chatOnly: { type: 'boolean' },
       suggestedTargetId: { type: 'string' },
       targetId: { type: 'string' },
@@ -363,6 +379,7 @@ export const taskSchemas: NonNullable<ZodOpenApiComponentsObject['schemas']> = {
       version: { type: 'integer' },
       requestId: { type: 'string' },
       revision: { type: 'string' },
+      failureId: { type: 'string' },
       action: {
         type: 'string',
         enum: [

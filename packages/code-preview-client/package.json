@@ -6,6 +6,7 @@
   "license": "MIT",
   "exports": {
     ".": "./src/CodeClient.ts",
+    "./attention": "./src/attention.ts",
     "./react": "./src/CodeActions.tsx"
   },
   "peerDependencies": {

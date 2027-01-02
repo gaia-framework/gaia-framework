@@ -24,7 +24,7 @@ export interface Organization {
   checkBatch?: LinkedCheck[];
   version: number;
   projects: { id: string; name: string; pinned: boolean }[];
-  items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number }[];
+  items: { sessionId: string; projectId?: string; pinned: boolean; archivedVersion?: number; acknowledgedFailureId?: string }[];
 }
 
 export interface Discussion {
@@ -194,6 +194,7 @@ export interface CodeCapabilities {
   turnModels?: boolean;
   worktreeStatus?: boolean;
   projects?: boolean;
+  failureRecovery?: boolean;
   renameSessions?: boolean;
   questions?: boolean;
   groupedQuestions?: boolean;
@@ -230,6 +231,16 @@ export interface CodeCapabilities {
 }
 
 export interface CodeSummary {
+  attentionReason?: 'question' | 'approval' | 'blocked' | 'failure' | 'none';
+  checkConfigured?: boolean;
+  canContinue?: boolean;
+  failure?: {
+    id: string;
+    phase: 'setup' | 'execution' | 'verification';
+    outcome: 'failed' | 'incomplete' | 'unknown' | 'unconfigured' | 'other';
+    revision?: string;
+    retryCheck: boolean;
+  };
   chatOnly?: boolean;
   suggestedTargetId?: string;
   accessMode?: 'read' | 'workspace' | 'full';
@@ -335,6 +346,7 @@ export interface RelatedTask extends Pick<CodeSummary, 'id' | 'repository' | 'ho
 }
 
 export interface CodeSession extends CodeSummary {
+  checkAttempts?: { id: string; revision: string; started: string; outcome: string }[];
   githubMonitor?: { status: string; sha: string };
   relatedTasks?: RelatedTask[];
   browserActivity?: import('./browser/SharedBrowser').BrowserActivity;
@@ -720,6 +732,8 @@ export class CodeClient {
     name?: string;
     pinned?: boolean;
     archived?: boolean;
+    failureId?: string;
+    acknowledged?: boolean;
     sessionVersion?: number;
   }) {
     return this.read<Organization>('/code/projects', body);
@@ -843,6 +857,7 @@ export class CodeClient {
       version: number;
       requestId: string;
       action: string;
+      failureId?: string;
       revision: string;
       body?: string;
       path?: string;

@@ -757,6 +757,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             mergePreview: !!token && grants.some((g) => !!g.interactive && !g.local),
             extensions: token ? host.extensions(owner) : undefined,
             archive: true,
+            failureRecovery: true,
             reviewScopes: true,
             repositoryOptional: true,
             managedRepositories: !!host.managedPolicy(owner) || undefined,
@@ -819,6 +820,16 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
           const page = host.listSessions(owner, req.query.cursor, origin);
           send({ sessions: page.sessions.map((s) => projectSummary(s, !token)), next: page.next });
         };
+        const manageDevices = async () => {
+          requireCode(!token, 'Manage paired sessions in Assistant', 403);
+          if (path === '/devices/approve') {
+            requireCode(post, 'Approval requires POST', 405);
+            return send(await devices.approve(owner, body, res.locals.codeSession, principal.authenticatedAt,
+              () => scope(owner, principal.role)));
+          }
+          if (post) await devices.remove(owner, field(body.id, 64));
+          return send(await devices.list(owner));
+        };
         const deviceRoutes = async () => {
           if (post && path === '/renew' && token) {
             send(host.journal.renew(token, policy().accessSeconds, CodeHost.renewalSeconds(host.config()) > 0));
@@ -837,16 +848,7 @@ export async function registerCode(builder: GaiaBackendBuilder, configFile: stri
             await devices.prune(owner);
             return send(host.journal.trusted.enroll(owner, deviceKey, body, devices.policy()));
           }
-          if (path === '/devices' || path === '/devices/approve') {
-            requireCode(!token, 'Manage paired sessions in Assistant', 403);
-            if (path === '/devices/approve') {
-              requireCode(post, 'Approval requires POST', 405);
-              return send(await devices.approve(owner, body, res.locals.codeSession, principal.authenticatedAt,
-                () => scope(owner, principal.role)));
-            }
-            if (post) await devices.remove(owner, field(body.id, 64));
-            return send(await devices.list(owner));
-          }
+          if (path === '/devices' || path === '/devices/approve') return manageDevices();
           if (post && path === '/pairings') {
             requireCode(!token, 'Create pairings in Assistant', 403);
             const computer = body.computerId ? computers.authorize(
