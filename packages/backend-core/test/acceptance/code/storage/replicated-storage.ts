@@ -523,7 +523,7 @@ try {
       j.trusted.approve('owner', { id, verificationCode, untilRemoved: true },
         { session: 'parent', authenticatedAt: new Date(), authority: 'fixture', scope: [] }, devicePolicy);
       paired = { id, ...j.trusted.proofs.challenge(id, false),
-        token: j.issue('owner', 'access', 'fixture', 'device:' + id, 3600, new Date(), 0, id).token };
+        token: j.issue('owner', 'access', 'fixture', 'device:' + id, 3600, new Date(), { deviceId: id }).token };
       j.reserve('owner', 'draft', approval, 'session');
       const release = replica.retain();
       await replica.write(() => j.finish('owner', 'draft', { revision: uuid }));
