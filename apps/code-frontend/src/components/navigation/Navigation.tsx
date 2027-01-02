@@ -1,5 +1,5 @@
 import { Acknowledge } from '@gaia-framework/code-preview-client/react';
-import { memo, useMemo, useEffect, useState, useRef } from 'react';
+import { memo, useCallback, useMemo, useEffect, useState, useRef } from 'react';
 import { FiArchive, FiFolder, FiFolderPlus, FiMoreHorizontal, FiStar, FiX } from 'react-icons/fi';
 import type { Organization, CodeClient, CodeSummary } from '@gaia-framework/code-preview-client';
 
@@ -56,9 +56,9 @@ export const Navigation = memo(function Navigation({
     [name, setName] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
 
-  function accept(value: Organization) {
+  const accept = useCallback((value: Organization) => {
     setData((prev) => (prev && prev.version > value.version ? prev : value));
-  }
+  }, [setData]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -87,7 +87,7 @@ export const Navigation = memo(function Navigation({
       mounted = false;
       clearTimeout(timer);
     };
-  }, [api, enabled, reload, setData]);
+  }, [accept, api, enabled, reload, setData]);
 
   async function change(input: Change) {
     if (!data || saving) return;
