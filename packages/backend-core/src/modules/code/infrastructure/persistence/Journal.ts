@@ -37,6 +37,14 @@ function retainGithubReview(task: Task) {
   }
 }
 
+function interruptCheck(task: Task) {
+  const attempt = task.checkAttempts?.at(-1);
+  if (attempt?.outcome === 'pending' && attempt.id === task.attempt) {
+    // A crash cannot tell us whether the executor already ran the command.
+    attempt.outcome = 'unknown';
+  }
+}
+
 function interruptPublication(task: Task) {
   task.message = 'Publication interrupted. Verify the retained checkout and remote result before continuing.';
   const turn = task.history.at(-1);
@@ -156,6 +164,7 @@ export class Journal {
         task.compaction = { state: 'failed', at: new Date().toISOString() };
       }
       finishSteering(task);
+      interruptCheck(task);
       if (task.pendingPublication) {
         interruptPublication(task);
         this.save(task);
