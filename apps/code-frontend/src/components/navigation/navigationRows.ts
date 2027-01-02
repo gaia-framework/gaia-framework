@@ -1,11 +1,10 @@
+import { archivedSession, latestSessions, sessionNeedsAttention } from '@gaia-framework/code-preview-client/attention';
 import type { CodeSummary, Organization } from '@gaia-framework/code-preview-client';
 import { isActiveTask } from '../../state/taskStatus.ts';
 
 export type TaskFilter = 'all' | 'active' | 'attention';
 
-export function needsAttention(row: CodeSummary) {
-  return !!(row.approval || row.question || row.state === 'blocked');
-}
+export const needsAttention = sessionNeedsAttention;
 
 // Group only in unfiltered Recents. An archived parent cannot reveal its active children there.
 export function groupRecentTasks(rows: CodeSummary[], selected: string) {
@@ -87,10 +86,10 @@ export function navigationRows(
   const folders = new Map<string, CodeSummary[]>();
   const titles = new Map<string, CodeSummary[]>();
 
-  const isArchived = (row: CodeSummary) => archive && meta.get(row.id)?.archivedVersion === row.version;
+  const isArchived = (row: CodeSummary) => archive && archivedSession(row, meta.get(row.id));
 
   // All groups follow the same stable order as the task index.
-  for (const row of rows) {
+  for (const row of latestSessions(rows)) {
     const item = meta.get(row.id);
     if (!matchesQuery(row, query, names.get(item?.projectId ?? ''))) continue;
     appendToGroup(titles, titleGroup(row), row);
@@ -101,7 +100,7 @@ export function navigationRows(
     }
     matches.push(row);
     if (isActiveTask(row)) active.push(row);
-    if (needsAttention(row)) attention.push(row);
+    if (needsAttention(row, item)) attention.push(row);
     if (item?.pinned) pinned.push(row);
     if (item?.projectId) appendToGroup(folders, item.projectId, row);
   }

@@ -1,5 +1,41 @@
 # @gaia-framework/backend-core
 
+## 7.20.0
+
+### Minor Changes
+
+- 65af9c1: Add opt-in remembered GAIA Code devices. Assistant can approve and remove installations, and Code clients can reconnect using a signed device challenge after temporary access expires. Existing temporary pairing remains available.
+- 6311344: Keep Code failures in Recent while clearing individual alerts across devices. Allow an explicit check-only retry when verification provably never started and the retained checkout is unchanged.
+
+### Patch Changes
+
+- dbec638: Use named options to distinguish temporary access renewal from trusted device sign-in. Existing pairing behavior is unchanged.
+- ae83a9f: GAIA Code now checks the current Local Agent worktree after an edit. Registered folders without an approved check can return a diff for review without attempting to run a command.
+- b84bf35: Verify trusted device access across storage replicas using the same renewal options as the server.
+
+## 7.20.0-rc.2
+
+### Patch Changes
+
+- b84bf35: Verify trusted device access across storage replicas using the same renewal options as the server.
+
+## 7.20.0-rc.1
+
+### Patch Changes
+
+- dbec638: Use named options to distinguish temporary access renewal from trusted device sign-in. Existing pairing behavior is unchanged.
+
+## 7.20.0-rc.0
+
+### Minor Changes
+
+- 65af9c1: Add opt-in remembered GAIA Code devices. Assistant can approve and remove installations, and Code clients can reconnect using a signed device challenge after temporary access expires. Existing temporary pairing remains available.
+- 6311344: Keep Code failures in Recent while clearing individual alerts across devices. Allow an explicit check-only retry when verification provably never started and the retained checkout is unchanged.
+
+### Patch Changes
+
+- ae83a9f: GAIA Code now checks the current Local Agent worktree after an edit. Registered folders without an approved check can return a diff for review without attempting to run a command.
+
 ## 7.19.0
 
 ### Minor Changes

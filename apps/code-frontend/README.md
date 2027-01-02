@@ -10,6 +10,10 @@ Work on a repository in a paired GAIA session. Ask the coding agent to make a ch
 
 Both videos show the running web client with sample repositories, simulated agent replies and GitHub results.
 
+## Returning to a workspace
+
+Use temporary pairing on shared computers. In a private browser, select **Stay signed in on this browser** when offered. Match the six digits under **Code → Devices → Paired devices** in Assistant. Reopening the browser gets fresh Code access and can restore the most recent encrypted draft after checking the original task. Nothing is sent automatically. **Sign out** forgets the browser. See [server policy and recovery](../../docs/docs/using-gaia/gaia-code/server.md#remembered-devices).
+
 ## Run locally
 
 Use Node.js 24 and the repository's Yarn version. On your [GAIA server](../../docs/docs/getting-started/setup.md), set `GAIA_CODE_CONFIG` to the absolute path of the [private configuration file](../../docs/docs/using-gaia/gaia-code/server.md) with an approved repository. Set `VITE_GAIA_CODE_PREVIEW=true` on GAIA Assistant to show the Code page. Restart the affected services after changing their settings.

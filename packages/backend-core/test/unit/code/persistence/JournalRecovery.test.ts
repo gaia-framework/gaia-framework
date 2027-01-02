@@ -20,6 +20,32 @@ describe('Managed Code session — Journal Recovery', function () {
 
   afterEach(() => rmSync(session.dir, { recursive: true, force: true }));
 
+  it('closes only the interrupted check as unknown and preserves its receipt on restart', () => {
+    let journal = new Journal(dir);
+    row.attempt = 'retry';
+    row.base = 'a'.repeat(40);
+    row.history = [{ prompt: 'Edit', summary: 'Verification did not start.' }];
+    const details = { actor: 'owner' as const, revision: 'tree', started: new Date().toISOString() };
+    row.checkAttempts = [
+      { ...details, id: 'original', outcome: 'incomplete' },
+      { ...details, id: row.attempt, outcome: 'pending' },
+    ];
+    journal.save(row);
+    journal.reserve(row.owner, 'retry-request', 'fingerprint', row.id);
+    journal.close();
+    journal = new Journal(dir);
+    try {
+      const recovered = journal.get(row.owner, row.id);
+      assert.equal(recovered.state, 'blocked');
+      assert.deepEqual(recovered.checkAttempts?.map(entry => entry.outcome), ['incomplete', 'unknown']);
+      assert.deepEqual(recovered.history, row.history);
+      assert.equal(recovered.interruptedBase, row.base);
+      assert.equal(journal.prior(row.owner, 'retry-request', 'fingerprint')?.id, row.id);
+    } finally {
+      journal.close();
+    }
+  });
+
   it('preserves replay receipts and blocks uncertain work on restart', () => {
     let j = new Journal(dir);
     j.save(row);

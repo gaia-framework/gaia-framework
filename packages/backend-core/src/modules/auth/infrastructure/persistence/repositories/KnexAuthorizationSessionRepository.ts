@@ -155,7 +155,8 @@ export class KnexAuthorizationSessionRepository implements AuthorizationSessionR
 
   async revokeSession(sessionId: string, userId: string, reason: string, now: Date): Promise<boolean> {
     return this.knex.transaction(async trx => {
-      const changed = await trx("auth_sessions").where({ id: sessionId, userId }).whereNull("revokedAt")
+      const changed = await trx("auth_sessions").where({ id: sessionId, userId })
+        .where(q => q.whereNull("revokedAt").orWhere("revocationReason", "browser_session_replaced"))
         .update({ revokedAt: now, revocationReason: reason, updatedAt: now });
       if (changed) await trx("auth_refresh_tokens").where({ sessionId }).whereNull("revokedAt").update({ revokedAt: now, updatedAt: now });
       return changed === 1;
@@ -203,15 +204,16 @@ export class KnexAuthorizationSessionRepository implements AuthorizationSessionR
     transaction: DatabaseTransactionContext,
   ): Promise<{ retained: boolean; revokedSessionIds: string[] }> {
     const trx = getKnexTransaction(transaction);
-    const activeRows = await trx('auth_sessions')
-      .select('id')
+    const origins = await trx('auth_sessions')
+      .select('id', 'revokedAt', 'idleExpiresAt', 'absoluteExpiresAt')
       .where({ userId })
-      .whereNull('revokedAt')
-      .andWhere('idleExpiresAt', '>', now)
-      .andWhere('absoluteExpiresAt', '>', now)
-      .forUpdate() as Array<{ id: string }>;
-    const retained = Boolean(sessionId && activeRows.some(row => row.id === sessionId));
-    const revokedSessionIds = activeRows
+      .where(q => q.whereNull('revokedAt').orWhere('revocationReason', 'browser_session_replaced'))
+      .forUpdate() as SessionRow[];
+    // Expired or replaced sessions cannot be retained, but may still be the
+    // revocation lineage of a remembered installation.
+    const retained = Boolean(sessionId && origins.some(row => row.id === sessionId && !row.revokedAt &&
+      new Date(row.idleExpiresAt) > now && new Date(row.absoluteExpiresAt) > now));
+    const revokedSessionIds = origins
       .filter(row => !retained || row.id !== sessionId)
       .map(row => row.id);
     if (revokedSessionIds.length > 0) {
@@ -235,7 +237,9 @@ export class KnexAuthorizationSessionRepository implements AuthorizationSessionR
     refine: (query: Knex.QueryBuilder) => Knex.QueryBuilder,
   ): Promise<number> {
     return this.knex.transaction(async trx => {
-      const query = refine(trx("auth_sessions").where({ userId }).whereNull("revokedAt"));
+      // Include replaced browser sessions so sign-out also ends their linked devices.
+      const query = refine(trx("auth_sessions").where({ userId })
+        .where(q => q.whereNull("revokedAt").orWhere("revocationReason", "browser_session_replaced")));
       const rows = await query.clone().select("id");
       if (rows.length === 0) return 0;
       const ids = rows.map((row: { id: string }) => row.id);
@@ -246,7 +250,8 @@ export class KnexAuthorizationSessionRepository implements AuthorizationSessionR
   }
 
   private async revokeFamily(trx: Knex.Transaction, sessionId: string, reason: string, now: Date): Promise<void> {
-    await trx("auth_sessions").where({ id: sessionId }).whereNull("revokedAt")
+    await trx("auth_sessions").where({ id: sessionId })
+      .where(q => q.whereNull("revokedAt").orWhere("revocationReason", "browser_session_replaced"))
       .update({ revokedAt: now, revocationReason: reason, updatedAt: now });
     await trx("auth_refresh_tokens").where({ sessionId }).whereNull("revokedAt").update({ revokedAt: now, updatedAt: now });
   }

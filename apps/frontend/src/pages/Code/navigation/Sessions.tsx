@@ -1,20 +1,24 @@
+import { archivedSession, latestSessions, sessionNeedsAttention } from '@gaia-framework/code-preview-client/attention';
+import { Acknowledge } from '@gaia-framework/code-preview-client/react';
 import { useState } from 'react';
 import { Form } from 'react-bootstrap';
 import { FiChevronRight, FiSearch, FiStar } from 'react-icons/fi';
 import { taskState } from './taskState';
-import type { CodeSummary, Organization } from '@gaia-framework/code-preview-client';
+import type { CodeSummary, Organization, CodeClient, CodeCapabilities } from '@gaia-framework/code-preview-client';
 
 type Props = {
   list: CodeSummary[];
   org?: Organization;
   selection?: string;
+  caps?: CodeCapabilities;
+  change?: (input: Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'version'>) => Promise<void>;
   busy: boolean;
   select: (id: string) => void;
 };
 
 function sessionGroup(row: CodeSummary, item?: Organization['items'][number]) {
-  if (item?.archivedVersion === row.version) return 'Archived';
-  if (row.approval || row.question || ['failed', 'blocked'].includes(row.state)) return 'Needs attention';
+  if (archivedSession(row, item)) return 'Archived';
+  if (sessionNeedsAttention(row, item)) return 'Needs attention';
   if (['running', 'stopping', 'queued'].includes(row.state)) return 'Running';
   return item?.pinned ? 'Pinned' : 'Recent';
 }
@@ -23,7 +27,8 @@ export function sessionBranch(branch: string) {
   return /^gaia\/[\da-f-]{36}$/i.test(branch) ? branch.slice(0, 13) : branch;
 }
 
-export function Sessions({ list, org, selection, busy, select }: Readonly<Props>) {
+export function Sessions({ list, org, selection, busy, select, change, caps }: Readonly<Props>) {
+  const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
   const q = query.toLowerCase().trim();
   const meta = new Map(org?.items.map((i) => [i.sessionId, i]));
@@ -38,7 +43,7 @@ export function Sessions({ list, org, selection, busy, select }: Readonly<Props>
   function project(id: string) {
     return projects.get(meta.get(id)?.projectId ?? '');
   }
-  for (const row of list) {
+  for (const row of latestSessions(list)) {
     if (
       q &&
       ![row.title, row.repository, row.host, row.branch, project(row.id)].join(' ').toLowerCase().includes(q)
@@ -59,6 +64,7 @@ export function Sessions({ list, org, selection, busy, select }: Readonly<Props>
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
+      {error && <p role="alert">Task changed. Refresh and try again.</p>}
       <div className="code-task-list">
         {Object.entries(groups).map(
           ([name, rows]) =>
@@ -72,9 +78,9 @@ export function Sessions({ list, org, selection, busy, select }: Readonly<Props>
                   <FiChevronRight aria-hidden="true" /> {name} · {rows.length}
                 </summary>
                 {rows.map((row) => (
+                  <div className="code-task-entry" key={row.id}>
                   <button
                     className="code-row"
-                    key={row.id}
                     disabled={busy}
                     aria-pressed={selection === row.id}
                     onClick={() => select(row.id)}
@@ -111,6 +117,18 @@ export function Sessions({ list, org, selection, busy, select }: Readonly<Props>
                       )}
                     </small>
                   </button>
+                  {caps?.archive && change && org && !['running', 'stopping', 'queued'].includes(row.state) &&
+                    <details className="code-row-options">
+                      <summary aria-label={'Manage ' + row.title}>•••</summary>
+                      {caps.failureRecovery && <Acknowledge session={row} org={org} disabled={busy}
+                        change={input => change(input).then(() => setError(false), () => setError(true))} />}
+                      <button type="button" disabled={busy} onClick={() => void change({
+                        action: 'archive', sessionId: row.id, sessionVersion: row.version, archived: name !== 'Archived',
+                      }).then(() => setError(false), () => setError(true))}>
+                        {name === 'Archived' ? 'Restore' : 'Archive'}
+                      </button>
+                    </details>}
+                  </div>
                 ))}
               </details>
             ),

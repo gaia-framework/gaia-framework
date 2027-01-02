@@ -15,12 +15,13 @@ import {
 import { AuthorizeCode } from './access/AuthorizeCode';
 import { taskState } from './navigation/taskState';
 import { sessionBranch, Sessions } from './navigation/Sessions';
+import { passedOnRetry } from '@gaia-framework/code-preview-client/attention';
 import { nativeCodeLink, taskDestination } from '@gaia-framework/code-preview-client';
 import { codeLink } from './conversation/handoff';
 import { env } from '../../config/env';
 import { ReviewDiff } from './review/ReviewDiff';
 import { PairCode } from './access/PairCode';
-import { ReviewActions } from './review/ReviewActions';
+import { ReviewActions, SessionRecovery } from './review/ReviewActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodeCapabilities,
@@ -188,6 +189,7 @@ function SessionDetails({
           Up next · {selected.queuedModel ?? selected.model} · {selected.queuedPrompt}
         </Alert>
       )}
+      {selected.checkConfigured === false && !selected.chatOnly && <p>No check configured.</p>}
       {selected.review && (
         <>
           <ReviewDiff
@@ -214,7 +216,7 @@ function SessionDetails({
           {selected.review.checks.map((check) => (
             <details className="code-check-result" key={checkKey(check.name)}>
               <summary>
-                {check.name} · {check.status}
+                {check.name} · {passedOnRetry(selected) ? 'passed on retry' : check.status}
               </summary>
               <pre>{check.output}</pre>
             </details>
@@ -397,7 +399,8 @@ function taskAvailability(
   selected?: CodeSession,
 ) {
   const queueable = !selected?.chatOnly && selected?.state === 'running' && !!selected.attempt && !selected.queuedPrompt;
-  const canContinue = queueable || !!(selected && ['review', 'failed', 'stopped'].includes(selected.state));
+  const canContinue = queueable || !!(selected && selected.canContinue !== false &&
+    ['review', 'failed', 'stopped'].includes(selected.state));
   const canSend = selection ? canContinue : caps.canCreate && !!target;
   const canStop = !!selected && ['queued', 'running'].includes(selected.state);
   return { queueable, canContinue, canSend, canStop };
@@ -423,6 +426,21 @@ function sessionDestination(
 
 function selectedSession(detail?: CodeSession, selection?: string) {
   return selection && detail?.id === selection ? detail : undefined;
+}
+
+function loadedTasks(rows: CodeSummary[], current?: CodeSession, origin?: string) {
+  const summaries = rows.map(row =>
+    row.id === current?.id && row.version < current.version ? { ...current, origin: row.origin } : row,
+  );
+  return origin ? summaries.filter(item => item.origin === origin) : summaries;
+}
+
+function updateSnapshot(previous: Organization | undefined, next: Organization) {
+  return previous && previous.version > next.version ? previous : next;
+}
+
+function selectedCapabilities(initial: CodeCapabilities, update?: {previous: CodeCapabilities; next: CodeCapabilities}) {
+  return update?.previous === initial ? update.next : initial;
 }
 
 export function SessionManager({
@@ -452,12 +470,20 @@ export function SessionManager({
 }>) {
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [updated, setUpdated] = useState<{ previous: CodeCapabilities; next: CodeCapabilities }>();
-  const caps = updated?.previous === initialCapabilities ? updated.next : initialCapabilities;
+  const caps = selectedCapabilities(initialCapabilities, updated);
   const [tasksOpen, setTasksOpen] = useState(false);
   // Keep drafts out of persistent storage and scoped to the mounted account.
   const drafts = useRef(new Map<string | undefined, string>());
   const [routines, setRoutines] = useState(false);
   const [org, setOrg] = useState<Organization>();
+  const [orgError, setOrgError] = useState(false);
+  async function changeOrg(input: Omit<NonNullable<Parameters<CodeClient['organization']>[0]>, 'version'>) {
+    if (!org) return;
+    try {
+      const next = await api.organization({ ...input, version: org.version });
+      setOrg(previous => updateSnapshot(previous, next));
+    } finally { setReload(n => n + 1); }
+  }
   const [list, setList] = useState<CodeSummary[]>([]);
   const [selection, setSelection] = useState<string | undefined>(initial);
   const [detail, setDetail] = useState<CodeSession>();
@@ -495,11 +521,19 @@ export function SessionManager({
     const { signal } = controller;
     let timer: number;
     let backoff = 3000;
+    function updateGroups(organization?: Organization) {
+      setOrgError(!!caps.projects && !organization);
+      if (organization) setOrg(prev => updateSnapshot(prev, organization));
+      else if (!caps.projects) setOrg(undefined);
+    }
     async function refresh() {
       try {
         const [rows, organization] = await Promise.all([
           api.list({ signal }, origin),
-          caps.projects ? api.organization().catch(() => undefined) : undefined,
+          caps.projects ? api.organization().catch(cause => {
+            if ([401, 403].includes(cause?.status)) throw cause;
+            return undefined;
+          }) : undefined,
         ]);
         if (signal.aborted) return;
         const found = selection ? await api.get(selection, { signal }) : undefined;
@@ -507,11 +541,9 @@ export function SessionManager({
         backoff = 3000;
         setConnection('');
         const current = found && receive(found);
-        const summaries = rows.map((row) =>
-          row.id === current?.id && row.version < current.version ? { ...current, origin: row.origin } : row,
-        );
-        setOrg(organization);
-        setList(origin ? summaries.filter((item) => item.origin === origin) : summaries);
+        const summaries = loadedTasks(rows, current, origin);
+        updateGroups(organization);
+        setList(summaries);
         const isRunning = summaries.some((item) => active(item.state)) || (current && active(current.state));
         timer = window.setTimeout(
           () => {
@@ -780,7 +812,9 @@ export function SessionManager({
               )}
             </div>
             <div className="code-task-browser">
-              <Sessions list={list} org={org} selection={selection} busy={busy} select={select} />
+              {orgError && <p role="alert">Couldn’t refresh task groups. <button onClick={() => setReload(n => n + 1)}>Retry</button></p>}
+              {(!caps.projects || org) && <Sessions list={list} org={org} selection={selection} busy={busy} select={select}
+                change={changeOrg} caps={caps} />}
             </div>
           </div>
         )}
@@ -799,6 +833,14 @@ export function SessionManager({
                   setReload((n) => n + 1);
                 }}
               />
+              {caps.failureRecovery && selected.failure && (
+                <SessionRecovery key={selected.failure.id} session={selected} org={org} disabled={busy}
+                  caps={caps} api={api} change={changeOrg} onUpdate={value => {
+                    if (value) receive(value);
+                    setReload(n => n + 1);
+                  }}
+                />
+              )}
               {canStop && (
                 <Button
                   className="mt-3 code-round-action"

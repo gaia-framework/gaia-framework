@@ -188,7 +188,7 @@ export const AuthorizationSessionsSection = () => {
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <p id={confirmDescriptionId} className="mb-0">You’ll stay signed in here. You’ll need to sign in again wherever you used those sessions.</p>
+          <p id={confirmDescriptionId} className="mb-0">You’ll stay signed in here. You’ll need to sign in again wherever you used those sessions. GAIA Code devices they approved will disconnect.</p>
           {error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
         </Modal.Body>
         <Modal.Footer>
@@ -207,7 +207,7 @@ export const AuthorizationSessionsSection = () => {
           </Button>
         ) : (
           <div className="authorization-sessions-confirm" role="alert">
-            <span>This revokes every session, including this one.</span>
+            <span>This revokes every session, including this one. All paired GAIA Code devices will disconnect.</span>
             <Button size="sm" variant="outline-secondary" disabled={bulkAction !== null} onClick={() => setConfirmAll(false)}>Cancel</Button>
             <Button size="sm" variant="danger" disabled={bulkAction !== null || pendingSessionId !== null} onClick={() => void revokeAll()}>
               {bulkAction === 'all' ? <Spinner size="sm" animation="border" /> : 'Confirm'}

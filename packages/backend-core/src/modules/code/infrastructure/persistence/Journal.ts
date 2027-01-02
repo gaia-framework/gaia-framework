@@ -1,3 +1,4 @@
+import { DeviceStore } from './DeviceStore.js';
 import { finishActivity, type ActivityDetail } from '../../domain/Activity.js';
 import { organize, type Organization } from '../../domain/Organization.js';
 import { EventEmitter } from 'node:events';
@@ -36,6 +37,14 @@ function retainGithubReview(task: Task) {
   }
 }
 
+function interruptCheck(task: Task) {
+  const attempt = task.checkAttempts?.at(-1);
+  if (attempt?.outcome === 'pending' && attempt.id === task.attempt) {
+    // A crash cannot tell us whether the executor already ran the command.
+    attempt.outcome = 'unknown';
+  }
+}
+
 function interruptPublication(task: Task) {
   task.message = 'Publication interrupted. Verify the retained checkout and remote result before continuing.';
   const turn = task.history.at(-1);
@@ -47,6 +56,7 @@ function interruptPublication(task: Task) {
 
 export class Journal {
   readonly db!: DatabaseSync;
+  readonly trusted: DeviceStore;
   readonly turns: TurnArchive;
   readonly changes = new EventEmitter();
   // A second process must win exclusive ownership before inspecting interrupted jobs.
@@ -67,6 +77,7 @@ export class Journal {
     try {
       this.db = new DatabaseSync(join(dir, 'sessions.db'));
       this.initialize();
+      this.trusted = new DeviceStore(this.db);
       this.turns = new TurnArchive(this.db);
       this.recover();
     } catch (error) {
@@ -153,6 +164,7 @@ export class Journal {
         task.compaction = { state: 'failed', at: new Date().toISOString() };
       }
       finishSteering(task);
+      interruptCheck(task);
       if (task.pendingPublication) {
         interruptPublication(task);
         this.save(task);
@@ -448,8 +460,9 @@ export class Journal {
     session?: string,
     lifetime?: number,
     authenticatedAt?: Date,
-    renewalSeconds = 0,
+    options: { renewalSeconds?: number; deviceId?: string } = {},
   ) {
+    const { renewalSeconds = 0, deviceId } = options;
     const token =
       (kind === 'pair' ? 'pair_' : 'gc_') + randomBytes(kind === 'pair' ? 16 : 32).toString('base64url');
     const now = Date.now();
@@ -461,7 +474,7 @@ export class Journal {
       .run(Date.now(), owner, kind, 'pair');
     this.db
       .prepare(
-        'INSERT INTO keys(hash,owner,kind,expiry,authority,session,authenticated,renewUntil) VALUES(?,?,?,?,?,?,?,?)',
+        'INSERT INTO keys(hash,owner,kind,expiry,authority,session,authenticated,renewUntil,deviceId) VALUES(?,?,?,?,?,?,?,?,?)',
       )
       .run(
         digest(token),
@@ -472,6 +485,7 @@ export class Journal {
         session ?? null,
         authenticatedAt?.getTime() ?? null,
         until,
+        deviceId ?? null,
       );
     return { token, expiresAt: new Date(expiry).toISOString(), ...(until ? { renewable: true } : {}) };
   }
@@ -519,14 +533,15 @@ export class Journal {
   private credentialByHash(hash: string, kind: 'pair' | 'access') {
     const query =
       kind === 'pair'
-        ? 'DELETE FROM keys WHERE hash=? AND kind=? AND expiry>? RETURNING owner,authority,session,authenticated'
-        : 'SELECT owner,authority,session,authenticated FROM keys WHERE hash=? AND kind=? AND expiry>?';
+        ? 'DELETE FROM keys WHERE hash=? AND kind=? AND expiry>? RETURNING owner,authority,session,authenticated,deviceId'
+        : 'SELECT owner,authority,session,authenticated,deviceId FROM keys WHERE hash=? AND kind=? AND expiry>?';
     const row = this.db.prepare(query).get(hash, kind, Date.now());
     requireCode(row, 'Code session expired', 401);
     return {
       owner: String(row.owner),
       authority: String(row.authority),
       authenticatedAt: typeof row.authenticated === 'number' ? new Date(row.authenticated) : undefined,
+      ...(row.deviceId ? { deviceId: String(row.deviceId) } : {}),
       session: row.session ? String(row.session) : undefined,
     };
   }
@@ -534,9 +549,9 @@ export class Journal {
   devices(owner: string) {
     return this.db
       .prepare(
-        "SELECT hash,expiry FROM keys WHERE kind='access' AND owner=? AND expiry>? ORDER BY expiry DESC",
+        "SELECT hash,expiry FROM keys WHERE kind='access' AND owner=? AND expiry>? AND deviceId IS NULL AND NOT EXISTS (SELECT 1 FROM code_devices WHERE origin=keys.hash AND verification IS NOT NULL AND expiry>?) ORDER BY expiry DESC",
       )
-      .all(owner, Date.now())
+      .all(owner, Date.now(), Date.now())
       .map((row) => ({
         id: digest('paired-device/' + String(row.hash)),
         expiresAt: new Date(Number(row.expiry)).toISOString(),
@@ -544,14 +559,16 @@ export class Journal {
   }
 
   disconnect(owner: string, id: string) {
-    const rows = this.db.prepare("SELECT hash FROM keys WHERE kind='access' AND owner=?").all(owner);
+    const rows = this.db.prepare("SELECT hash FROM keys WHERE kind='access' AND owner=? AND deviceId IS NULL").all(owner);
     const target = rows.find((row) => digest('paired-device/' + String(row.hash)) === id);
     requireCode(target, 'Pairing no longer active', 404);
     this.db.prepare("DELETE FROM keys WHERE hash=? AND kind='access' AND owner=?").run(target.hash, owner);
+    this.trusted.cancelPending(String(target.hash));
     return String(target.hash);
   }
 
   revoke(token: string) {
+    this.trusted.cancelPending(digest(token));
     this.db.prepare('DELETE FROM keys WHERE hash=?').run(digest(token));
   }
 }

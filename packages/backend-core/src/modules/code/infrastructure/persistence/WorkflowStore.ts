@@ -5,7 +5,10 @@ import { requireCode } from '../../domain/Session.js';
 export class WorkflowStore {
   private cursor = 0;
 
-  constructor(private readonly db: DatabaseSync) {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly trusted?: (id: string) => { owner: string; authority: string },
+  ) {
     db.exec(`CREATE TABLE IF NOT EXISTS code_workflows(
       owner TEXT PRIMARY KEY, active INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS workflow_active ON code_workflows(active);
@@ -72,6 +75,11 @@ export class WorkflowStore {
     const row = this.db
       .prepare("SELECT session,authority FROM keys WHERE owner=? AND hash=? AND kind='access' AND expiry>?")
       .get(owner, hash, Date.now());
+    if (!row && this.trusted) {
+      const device = this.trusted(hash);
+      requireCode(device.owner === owner, 'Workflow authorization expired', 401);
+      return { session: 'device:' + hash, authority: device.authority };
+    }
     requireCode(row?.session && row.authority, 'Workflow authorization expired', 401);
     return { session: String(row.session), authority: String(row.authority) };
   }

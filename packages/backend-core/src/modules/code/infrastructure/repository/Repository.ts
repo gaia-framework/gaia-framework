@@ -1,3 +1,4 @@
+import { CheckNotStarted } from '../../domain/Session.js';
 import { browserPolicy, browserResources } from '@gaia-framework/action-executor-core/debug';
 import { pushGithub } from './GithubPush.js';
 import { taskBranch } from './TaskBranch.js';
@@ -599,7 +600,10 @@ export class Repository {
     mode?: 'chromium' | 'check',
   ) {
     const sandbox = mode === 'chromium' ? mode : undefined;
-    const files = await this.entries();
+    const files = await this.entries().catch(error => {
+      if (mode === 'check') throw new CheckNotStarted();
+      throw error;
+    });
     const name = 'gaia-code-' + randomUUID();
     try {
       const bytes = await this.transfer(

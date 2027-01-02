@@ -1,3 +1,4 @@
+import { devicePaths } from './devicePaths.js';
 import type { ZodOpenApiPathsObject } from 'zod-openapi';
 import { rejected, unconfirmed } from './parameters.js';
 
@@ -10,6 +11,7 @@ const preferenceResponses = {
 };
 
 export const accessPaths: ZodOpenApiPathsObject = {
+  ...devicePaths,
   '/github/repositories': {
     get: {
       operationId: 'listManagedCodeRepositories',

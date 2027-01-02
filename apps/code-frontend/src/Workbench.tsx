@@ -1,7 +1,9 @@
+import { useBrowserPrompt } from './state/useBrowserPrompt';
 import { displayBranch } from './components/navigation/navigationRows';
 import { usePairingTarget } from './state/usePairingTarget';
 import { RelatedTasks } from './components/linked/RelatedTasks';
 import { useSpeech } from './speech/useSpeech';
+import { passedOnRetry } from '@gaia-framework/code-preview-client/attention';
 import { initialSelection, rememberSelection, repositorySelection, selectionId } from './state/selection';
 import { SpeechContext } from './speech/AnswerActions';
 import { defaultModel } from './speech/settings/Preferences';
@@ -33,6 +35,7 @@ import {
   ContextMeter,
   useCodeReasoning,
   occurrenceKeys,
+  FailureRecovery,
   useTurnPages,
   reasoningLabel,
   scrollRegion,
@@ -82,6 +85,7 @@ import {
   nativeCodeLink,
   taskDestination,
   type CodeCapabilities,
+  type Organization,
   type CodeSession,
 } from '@gaia-framework/code-preview-client';
 import {
@@ -141,13 +145,13 @@ function reviewChecks(selected: CodeSession | undefined, worktree: ReturnType<ty
   const review = selected?.review;
   const checkResult = verification(review?.checks ?? []);
   const currentChecks = selected?.state === 'review' && worktree === 'current' && !!review;
-  const checksAvailable = ready && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
+  const checksAvailable = ready && selected?.checkConfigured !== false && !!review && !dirty && (worktree === 'current' || worktree === 'changed');
   const verified = currentChecks && !review.truncated && checkResult.kind === 'passed';
   return { checkResult, currentChecks, checksAvailable, verified };
 }
 
 function reviewRevision(selected: CodeSession | undefined, local?: boolean) {
-  return local && selected?.state === 'review' ? selected.review?.revision : undefined;
+  return local && (selected?.state === 'review' || selected?.failure?.retryCheck) ? selected.review?.revision : undefined;
 }
 
 function composerHead(selected: CodeSession | undefined, active: boolean, inCall: boolean) {
@@ -160,12 +164,29 @@ function composerPlaceholder(chatOnly: boolean, target: string, id: string) {
   return id ? 'Ask for a follow-up…' : 'Describe a change or ask about the code…';
 }
 
+function browserDraftKey(trusted: boolean | undefined, scope: string | undefined, target: string, id: string, blocked: boolean) {
+  if (!trusted || !scope || !target || blocked) return;
+  return JSON.stringify([scope, id, target]);
+}
+
+function availableModels(id: string, selected: CodeSession | undefined, caps: CodeCapabilities | null | undefined, model: string) {
+  if (id && !(selected && caps?.turnModels)) return [model];
+  return caps?.models?.length ? caps.models : [model];
+}
+
+type ScopedAccess = { scope: string; value: AccessChoice };
+
+function idleAccess(active: boolean, scope: string, access?: ScopedAccess) {
+  return !active && access?.scope === scope ? access.value : undefined;
+}
+
 function Studio({
   expiryWarning,
   running,
   drafts,
   api,
   logout,
+  trusted,
   light,
   toggle,
 }: Readonly<{
@@ -173,10 +194,12 @@ function Studio({
   running: (value: boolean) => void;
   drafts: InterruptedDraft;
   api: CodeClient;
+  trusted?: boolean;
   logout: () => void;
   light: boolean;
   toggle: () => void;
 }>) {
+  const [org, setOrg] = useState<Organization>();
   const [merging, setMerging] = useState(false);
   const [linked, setLinked] = useState(false);
   const [routines, setRoutines] = useState(false);
@@ -264,6 +287,14 @@ function Studio({
     [command, setCommand] = useState(''),
     [output, setOutput] = useState('');
   const [recoveryNotice, setRecoveryNotice] = useState('');
+  useEffect(() => {
+    if (!trusted) return;
+    const verify = () => setRecoveryNotice(
+      'In GAIA Assistant, open Code → Devices → Paired devices and choose Verify again. Then retry your action.',
+    );
+    window.addEventListener('code-verification-needed', verify);
+    return () => window.removeEventListener('code-verification-needed', verify);
+  }, [trusted]);
   const taskRequest = useRef<TaskRequest | undefined>(undefined);
   const modelFiles = useBuffers();
   const [launchPage, setLaunchPage] = useState<string>();
@@ -285,6 +316,11 @@ function Studio({
   const { selected, openingTask, listScope } = taskSelection(id, session, caps);
   const { target, chatOnly, chooseTarget, branchName, suggestion, targetGrant, destination } =
     taskDestination(caps, selected, id, selectedTarget ?? '', attach, branch);
+  const promptTarget = id ? selected?.targetId : target;
+  const discardBrowserPrompt = useBrowserPrompt(
+    browserDraftKey(trusted, caps?.draftScope, promptTarget ?? '', id, !!drafts.pending),
+    prompt, setPrompt,
+  );
   const { rows, navigation, stale, loading, refreshOrder } = useTaskList(
     api,
     listScope,
@@ -315,7 +351,7 @@ function Studio({
   const restoreAttachments = media.restore;
   const reasoning = useCodeReasoning(caps, currentModel, selected);
   const { restoreEffort } = reasoning;
-  const [access, setAccess] = useState<{ scope: string; value: AccessChoice }>();
+  const [access, setAccess] = useState<ScopedAccess>();
   const resetSingleTurn = () => {
     setAccess((previous) =>
       previous?.value.debugging === 'turn'
@@ -325,7 +361,7 @@ function Studio({
   };
   const modelPicker = (locked = false) => (
     <ModelPicker
-      models={(!id || (selected && caps?.turnModels)) && caps?.models?.length ? caps.models : [currentModel]}
+      models={availableModels(id, selected, caps, currentModel)}
       model={currentModel}
       disabled={busy || locked}
       reasoning={reasoning}
@@ -425,7 +461,7 @@ function Studio({
   const scope = JSON.stringify([id, target, selected?.version]);
   const { canEdit, shared, agentWorkspace, agentEdits } = workspaceChoice(id, caps, destination, delegation, workspace);
   const { canDebug, sessionAccess, tools, permissions, saved } = sessionPermissions(
-    id, caps, selected, destination, !active && access?.scope === scope ? access.value : undefined,
+    id, caps, selected, destination, idleAccess(active, scope, access),
   );
   const local = targetGrant?.local;
   const worktree = useWorktreeState(
@@ -550,7 +586,10 @@ function Studio({
       setAttach(undefined);
       setId(next);
       setSession(undefined);
-      if (!followVoice) setPrompt('');
+      if (!followVoice) {
+        discardBrowserPrompt();
+        setPrompt('');
+      }
       edit();
       setAction('');
       setBody('');
@@ -564,7 +603,7 @@ function Studio({
       if (innerWidth < 1150) setSide(false);
       setPane(innerWidth >= 1000 && next ? 'Changes' : undefined);
     },
-    [edit, resetMedia],
+    [edit, resetMedia, discardBrowserPrompt],
   );
 
   const pick = useCallback(
@@ -883,6 +922,7 @@ function Studio({
     const request = taskRequest.current!;
     await media.send();
     const value = await submitTask(api, request);
+    discardBrowserPrompt();
     resetMedia();
     setDelegation(undefined);
     setWorkspace(undefined);
@@ -944,6 +984,7 @@ function Studio({
     const r = await api.action(id, {
       ...base,
       action: kind,
+      failureId: kind === 'rerun' ? selected?.failure?.id : undefined,
       hunk,
       path: kind === 'comment' ? locationHint?.path : path,
       line: kind === 'comment' ? locationHint?.line : undefined,
@@ -1000,8 +1041,10 @@ function Studio({
     if (selected.state !== 'review') return taskLabels[selected.state];
     if (worktree === 'checking') return 'Checking for local changes…';
     if (issue) return issue[0];
+    if (selected.checkConfigured === false && !review?.checks.length) return 'No check configured';
     if (review?.truncated) return 'Review incomplete';
-    return workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
+    const label = workspaceStatus(checkResult, !!selected.github && !!selected.pushed);
+    return passedOnRetry(selected) ? label + ' on retry' : label;
   };
 
   const status = reviewStatus();
@@ -1261,6 +1304,10 @@ function Studio({
           </label>
           <Navigation
             api={api}
+            data={org}
+            setData={setOrg}
+            recovery={caps?.failureRecovery}
+            reload={reload}
             enabled={!!caps?.projects}
             archive={caps?.archive}
             canRename={caps?.renameSessions}
@@ -1281,8 +1328,8 @@ function Studio({
               {light ? <FiMoon /> : <FiSun />}
             </button>
             {speech.settings}
-            <button className="icon" title="Disconnect" onClick={disconnect}>
-              <FiLogOut /> Disconnect
+            <button className="icon" title={trusted ? "Sign out and forget this device" : "Disconnect"} onClick={disconnect}>
+              <FiLogOut /> {trusted ? 'Sign out' : 'Disconnect'}
             </button>
           </footer>
         </aside>
@@ -1299,7 +1346,7 @@ function Studio({
     const commentKey = occurrenceKeys();
     const fileCount = review.files?.length ?? patches.length;
     const showDiff = fileCount > 0 || !!review.diff || review.truncated;
-    const showChecks = !readOnly || !!review.checks.length || !!issue;
+    const showChecks = (!readOnly && selected.state === 'review') || !!review.checks.length || !!issue;
     const related = !!(selected.parentTaskId || selected.relatedTasks?.length);
     const showResult = showDiff || showChecks || ready || workingFolder || related ||
       (selected.github && (selected.pushed || selected.commitSha || selected.pullRequest || selected.mergedSha));
@@ -1330,7 +1377,7 @@ function Studio({
               </span>
             </button>}
           </div>}
-          <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy}
+          <RelatedTasks api={api} org={org} key={selected.id} session={selected} open={pick} disabled={busy}
             localStatus={local && !currentChecks ? status : undefined}>
             {publishActions()}
           </RelatedTasks>
@@ -1402,11 +1449,26 @@ function Studio({
 
   const currentTask = () => {
     if (!selected) return null;
+    const recovery = caps?.failureRecovery && selected.failure && (
+      <FailureRecovery key={selected.failure.id} session={selected} org={org} disabled={busy || !!dirty}
+        archive={caps.archive}
+        resume={() => composer.current?.focus()}
+        retry={caps.canReview && !readOnly && caps.actions?.includes('rerun') ? () => void perform('rerun') : undefined}
+        notice={worktree === 'checking' ? 'Checking for local changes…' : issue?.[1]}
+        change={async input => {
+          if (!org) return;
+          try {
+            const next = await api.organization({ ...input, version: org.version });
+            setOrg(prev => prev && prev.version > next.version ? prev : next);
+          } finally { refreshNow(); }
+        }}
+      />
+    );
     if (selected.chatOnly)
-      return selected.state === 'failed' ? <p role="alert">{selected.message}</p> : null;
+      return recovery || (selected.state === 'failed' && <p role="alert">{selected.message}</p>);
     return (
       <>
-        {(!review || selected.state !== 'review') &&
+        {!selected.failure && (!review || selected.state !== 'review') &&
           !reportedStop &&
           (!active || currentActivity?.status !== 'running' || selected.state === 'stopping') && (
             <output className={'check-state ' + tone}>
@@ -1419,9 +1481,9 @@ function Studio({
           selected.state !== 'blocked' &&
           selected.message &&
           selected.message.replace(/\.$/, '') !== status && <p>{selected.message}</p>}
-        {issue && <p><output>{issue[1]}</output></p>}
+        {issue && !selected.failure && <p><output>{issue[1]}</output></p>}
         {!review && workingFolder && <div className="revision-tools">{workingFolder}</div>}
-        {!review && <RelatedTasks api={api} key={selected.id} session={selected} open={pick} disabled={busy} />}
+        {!review && <RelatedTasks api={api} org={org} key={selected.id} session={selected} open={pick} disabled={busy} />}
         {selected.state === 'blocked' && <p role="alert">{selected.message}</p>}
         {selected.state === 'blocked' &&
           !review &&
@@ -1440,6 +1502,7 @@ function Studio({
               Verify retained checkout
             </button>
           )}
+        {recovery}
         {reviewActions()}
       </>
     );
@@ -1544,7 +1607,7 @@ function Studio({
           onPaste={chatOnly ? undefined : media.paste}
           className={id && prompt.includes('\n') ? 'multiline' : undefined}
           value={prompt}
-          disabled={busy}
+          disabled={busy || selected?.canContinue === false}
           rows={3}
           maxLength={promptLimit}
           placeholder={composerPlaceholder(chatOnly, target, id)}
@@ -1618,7 +1681,7 @@ function Studio({
                 (!id && (!target || speech.inCall)) ||
                 (inspecting && !inspection.data) ||
                 !!(id && !selected) ||
-                selected?.state === 'blocked'
+                selected?.canContinue === false || selected?.state === 'blocked'
               }
             >
               <FiArrowUp />

@@ -1,3 +1,6 @@
+import { CheckNotStarted } from '../../modules/code/domain/Session.js';
+import { failureOf } from '../../modules/code/domain/Recovery.js';
+import { devicePolicy } from '../../modules/code/domain/DevicePolicy.js';
 import { dispatchChat } from './assistant/ChatDispatch.js';
 import { readChatPolicy, type ChatCall } from './assistant/ChatTasks.js';
 import { ChatControl } from './browser/chat/ChatControl.js';
@@ -90,6 +93,8 @@ import {
 } from '../../modules/code/domain/Session.js';
 
 type Job = {
+  verifying?: string;
+  retryRevision?: string;
   delegated?: boolean;
   repositories?: RepositoryAccess;
   github?: GithubFollowUp;
@@ -400,6 +405,7 @@ export class CodeHost {
   private readConfig(): Config {
     this.coordinator?.assertActive();
     const c = JSON.parse(readFileSync(this.file, 'utf8'));
+    devicePolicy(c?.trustedDevices);
     requireCode(
       c.enabled === true &&
         c.coordinatorCluster === this.cluster &&
@@ -673,7 +679,7 @@ export class CodeHost {
   async freshness(owner: string, id: string) {
     const task = this.read(owner, id);
     requireCode(
-      task.state === 'review' && task.review && this.authorize(task).local,
+      (task.state === 'review' || failureOf(task)?.retryCheck) && task.review && this.authorize(task).local,
       'Review unavailable',
       409,
     );
@@ -690,7 +696,7 @@ export class CodeHost {
     }
     const revision = await pending;
     const current = this.read(owner, id);
-    requireCode(current.version === version && current.state === 'review', 'Review changed', 409);
+    requireCode(current.version === version && current.state === task.state, 'Review changed', 409);
     return { current: revision === review.revision, version };
   }
 
@@ -1245,7 +1251,7 @@ export class CodeHost {
       if (!allowed.some(grant => grant.id === task.targetId)) return [];
       try {
         this.authorize(task);
-        return [taskStatus(task)];
+        return [{ ...taskStatus(task), failureId: failureOf(task)?.id }];
       } catch (error) {
         if (error instanceof CodeError) return [];
         throw error;
@@ -2407,6 +2413,7 @@ export class CodeHost {
       abort.signal.throwIfAborted();
       const start = await repo.tree();
       abort.signal.throwIfAborted();
+      requireCode(!job.retryRevision || start === job.retryRevision, 'Checkout changed before verification.', 409);
       if (!row.checkpoints.includes(start)) row.checkpoints.push(start);
       if (prompt) {
         await this.runPrompt(job, prompt);
@@ -2435,6 +2442,8 @@ export class CodeHost {
     const check = lookupOnly ? undefined : await this.checkTurn(job, prompt);
     await this.validateJob(job);
     row.review = retained ?? await repo.review(check ? [check] : []);
+    if (job.verifying) requireCode(row.review.revision === job.verifying, 'Checkout changed during verification.', 409);
+    job.verifying = undefined;
     if (prompt && !retained) row.lastTurn = { start, end: row.review.revision };
     return check;
   }
@@ -2476,6 +2485,19 @@ export class CodeHost {
       row.review = await this.validateJob(job)
         .then(() => repo.review())
         .catch(() => undefined);
+    this.recordVerificationFailure(job, error, cancelled, !!prompt);
+  }
+
+  private recordVerificationFailure(job: Job, error: unknown, cancelled: boolean, hadPrompt: boolean) {
+    const { row } = job;
+    const last = row.history.at(-1);
+    if (row.state === 'failed' && job.verifying) {
+      const safe = error instanceof CheckNotStarted && job.verifying === row.review?.revision &&
+        !job.github?.publication?.requested && !job.repositories?.publication && cancelled;
+      row.verification = { revision: job.verifying, outcome: safe ? 'incomplete' : 'unknown' };
+      row.message = safe ? 'Verification did not start.' : 'Verification outcome unknown. Inspect the workspace before continuing.';
+      if (hadPrompt && last) last.summary = row.message;
+    }
   }
 
   private async refreshConsent(job: Job) {
@@ -2516,18 +2538,21 @@ export class CodeHost {
     const { repo, abort } = job;
     if (job.row.accessMode === 'read') return undefined;
     const grant = this.authorize(job.row);
-    if (grant.managedRepositoryId && !grant.test) return undefined;
+    // A registered folder advertises an empty test when no local check was approved.
+    if (!grant.test?.trim()) return undefined;
     // An implicit check must never sidestep the operator's code_workspace gate.
     // Users can still explicitly run checks from the review.
     let check;
     if (job.evidence && job.evidence.revision === (await repo.tree())) {
       check = job.evidence.check;
     } else if (!prompt) {
+      job.verifying = job.retryRevision ?? await repo.tree();
       check = await repo.check(abort.signal);
     } else if (
       !job.declined &&
       configuredToolApprovalPolicy(getActiveConfigService(), 'code_workspace', undefined)?.mode !== 'always'
     ) {
+      job.verifying = await repo.tree();
       check = await this.tracedCheck(job);
     }
     return check;
@@ -2535,6 +2560,7 @@ export class CodeHost {
 
   private checkMessage(job: Job, check?: Awaited<ReturnType<Repository['check']>>) {
     if (check) return check.status === 'passed' ? 'Checks passed.' : 'The check failed. Review the output.';
+    if (job.row.checkConfigured === false) return 'No check configured.';
     return job.declined
       ? 'Tool request declined. Review changes before running checks.'
       : 'No checks ran. Start checks from the review when ready.';
@@ -2556,6 +2582,9 @@ export class CodeHost {
 
   private finishTurn(job: Job, prompt?: string) {
     const { row } = job;
+    const attempt = row.checkAttempts?.at(-1);
+    if (attempt && attempt.id === row.attempt) attempt.outcome =
+      row.verification?.outcome ?? row.review?.checks[0]?.status ?? row.state;
     row.githubFollowUpReview = undefined;
     // A late reply gets one ordinary follow-up. It never inherits debugger approval.
     const next = job.reply?.answer ? clarificationPrompt(job.reply, row.queuedPrompt) : row.queuedPrompt;
@@ -2663,13 +2692,21 @@ export class CodeHost {
       connectChrome?: NonNullable<Job['connectChrome']>;
       github?: GithubFollowUp;
       delegated?: boolean;
+      retryRevision?: string;
       repositories?: RepositoryAccess;
     },
   ) {
     const { model = row.model, reasoningEffort, reviewOnly, authority, debug } = options;
     const prompt = typeof input === 'string' ? input : input?.prompt;
+    row.checkConfigured = !row.chatOnly && !!this.authorize(row).test?.trim();
+    row.verification = undefined;
     row.state = 'running';
     row.attempt = randomUUID();
+    if (options.retryRevision) {
+      row.checkAttempts = [...(row.checkAttempts ?? []).slice(-49), {
+        id: row.attempt, actor: 'owner', revision: options.retryRevision, started: new Date().toISOString(), outcome: 'pending',
+      }];
+    }
     row.steerable = !!prompt && !reviewOnly && !row.routine && !row.chatOnly;
     row.message = row.chatOnly ? 'Thinking' : 'Preparing checkout';
     row.suggestedTargetId = undefined;
@@ -2698,6 +2735,7 @@ export class CodeHost {
       authority,
       consent: options.consent,
       github: options.github,
+      retryRevision: options.retryRevision,
       delegated: options.delegated,
       repositories: options.repositories,
       browser: options.browser,
@@ -2969,8 +3007,36 @@ export class CodeHost {
     }
   }
 
+  private async retryVerification(request: CheckoutMutation) {
+    const { row, body, repo, current, op, hash } = request;
+    const failure = failureOf(row);
+    requireCode(!current && failure?.retryCheck && failure.revision && body.revision === failure.revision &&
+      (body.failureId === undefined || body.failureId === failure.id), 'Verification changed or unavailable.', 409);
+    requireCode(this.authorize(row).test?.trim(), 'No check configured.', 409);
+    const revision = await repo.tree();
+    const changed = revision === failure.revision ? undefined : await repo.review();
+    await this.coordinator?.verifyLeadership();
+    await request.revalidate?.();
+    const replay = this.afterConsent(request);
+    if (replay) return replay;
+    if (changed) {
+      requireCode(changed.revision === revision, 'Checkout changed again. Refresh before continuing.', 409);
+      row.review = changed;
+      row.message = 'Checkout changed. Inspect the updated diff and continue with new instructions.';
+      this.journal.save(row);
+      throw new CodeError(409, row.message);
+    }
+    this.launch(row, repo, undefined, { receipt: { id: op, hash }, retryRevision: revision });
+    return project(row, true);
+  }
+
   private async mutateCheckout(request: CheckoutMutation) {
     const { kind, body: b, owner, op, hash, revalidate } = request;
+    if (kind === 'actions' && b.action === 'rerun') {
+      if (request.row.state === 'failed') return this.retryVerification(request);
+      requireCode(b.failureId === undefined || b.failureId === failureOf(request.row)?.id, 'Failure changed.', 409);
+      requireCode(this.authorize(request.row).test?.trim(), 'No check configured.', 409);
+    }
     if (kind === 'actions' && b.action === 'snapshot') return this.snapshotBlockedTask(request);
     if (kind === 'actions' && b.action === 'recover') return this.recoverCheckout(request);
 

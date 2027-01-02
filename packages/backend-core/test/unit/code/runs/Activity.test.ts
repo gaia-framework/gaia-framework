@@ -115,7 +115,7 @@ describe('Public coding turn activity', () => {
     const journal = new Journal(dir);
     try {
       const login = new Date(Date.now() - 900000);
-      const pair = journal.issue('owner', 'access', 'policy', 'session', 60, login, 120);
+      const pair = journal.issue('owner', 'access', 'policy', 'session', 60, login, { renewalSeconds: 120 });
       assert.equal(pair.renewable, true);
       assert.equal(journal.renew(pair.token, 60, false).expiresAt, pair.expiresAt);
       const result = journal.renew(pair.token, 3600, true);
@@ -124,7 +124,7 @@ describe('Public coding turn activity', () => {
       assert.deepEqual(journal.credential(pair.token, 'access').authenticatedAt, login);
       journal.revoke(pair.token);
       assert.throws(() => journal.renew(pair.token, 60, true));
-      const expired = journal.issue('owner', 'access', 'policy', 'session', -1, login, 600);
+      const expired = journal.issue('owner', 'access', 'policy', 'session', -1, login, { renewalSeconds: 600 });
       assert.throws(() => journal.renew(expired.token, 60, true));
       const legacy = journal.issue('owner', 'access');
       assert.equal(journal.renew(legacy.token, 3600, true).expiresAt, legacy.expiresAt);

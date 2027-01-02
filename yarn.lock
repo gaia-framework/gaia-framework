@@ -3476,7 +3476,7 @@ __metadata:
     typescript: "npm:5.9.3"
   peerDependencies:
     "@gaia-framework/action-executor-core": ">=1.4.0"
-    "@gaia-framework/local-agent": ">=1.7.0"
+    "@gaia-framework/local-agent": ">=1.7.1"
     serialport: ^13.0.0
   peerDependenciesMeta:
     serialport:
@@ -3502,7 +3502,7 @@ __metadata:
     "@types/node": "npm:24.19.2"
     typescript: "npm:5.9.3"
   peerDependencies:
-    "@gaia-framework/backend-core": ^7.19.0
+    "@gaia-framework/backend-core": ^7.20.0
   languageName: unknown
   linkType: soft
 

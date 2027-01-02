@@ -6,7 +6,8 @@ const labels = {
 };
 
 export function taskState(row: CodeSummary) {
-  if (row.question) return 'Question';
-  if (row.approval) return 'Approval needed';
+  if ((row.state === 'running' || row.state === 'review') && row.question) return 'Question';
+  if (row.failure?.outcome === 'failed') return 'Check failed';
+  if (row.state === 'running' && row.approval) return 'Approval needed';
   return labels[row.state] ?? row.state;
 }

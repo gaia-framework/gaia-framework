@@ -1,3 +1,4 @@
+import { recoverySummary } from '../../../modules/code/domain/Recovery.js';
 import { field, requireCode, type Task } from '../../../modules/code/domain/Session.js';
 import { savedChecks } from '../../../modules/code/domain/Routine.js';
 import type { CodeHost } from '../CodeHost.js';
@@ -16,7 +17,7 @@ function summary(row: Task) {
     sessionId: row.id, repository: row.repository, host: row.host, branch: row.branchName ?? row.branch,
     state: row.state, version: row.version, updatedAt: row.updatedAt, access: row.accessMode ?? 'workspace',
     attempt: row.state === 'running' ? row.attempt : undefined,
-    needsAttention: !!(row.approval || row.question || row.state === 'blocked'),
+    needsAttention: recoverySummary(row).attentionReason !== 'none',
     savedChecks: savedChecks(row),
   };
 }

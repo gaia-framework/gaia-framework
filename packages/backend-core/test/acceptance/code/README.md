@@ -133,8 +133,10 @@ To include the actual Assistant sign-in and pairing screens, build
 `PUPPETEER_EXECUTABLE_PATH` to the local Chrome executable. The headless
 browser uses a fresh profile and pins the temporary test certificate key.
 Only the two loopback test origins serve the page and its API. At phone
-width the test enters a real TOTP, pairs a second client, disconnects it
-from the Assistant, then verifies its next request is refused. This adds
+width the test enters a real TOTP and exercises both temporary pairing
+and a remembered installation. It confirms a matching code, explicitly
+selects until-removed access, checks the signed reconnect, then disconnects
+each device from Assistant and verifies that further requests are refused. This adds
 one authenticator window to the normal drill.
 
 If concurrent builds on a development machine delay backend startup,
