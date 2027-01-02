@@ -1,5 +1,11 @@
 # @gaia-framework/backend-core
 
+## 7.20.0-rc.2
+
+### Patch Changes
+
+- b84bf35: Verify trusted device access across storage replicas using the same renewal options as the server.
+
 ## 7.20.0-rc.1
 
 ### Patch Changes
